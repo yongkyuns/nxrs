@@ -1,11 +1,13 @@
-# Time synchronization controller
+# Time synchronization
 
 `nxrs-time-sync-service` supplies a synchronous UTC discipline owner. Import the
 library as `time_sync`, give it one [`time::Control`](../../hal/time/README.md),
 and deliver observations from already admitted sources. It selects a usable
 reference, seeds an unknown clock, requests bounded smooth corrections, and
 reports measured quality. The caller drives it from an existing execution owner.
-There is no worker, queue, socket, timer executor or heap allocation in the service.
+The controller creates no worker, queue, socket, timer executor or heap allocation.
+The `ntp` module can acquire a sample through a caller-supplied std UDP socket,
+with no additional crate dependency or execution owner.
 
 Read clocks and wait with Rust std. The distinction between system-clock control,
 source acquisition and retained hardware time is defined in the
@@ -84,6 +86,81 @@ future timestamps, observations older than `max_holdover`, non-increasing source
 timestamps, and unacceptable uncertainty before replacing retained evidence.
 Representability checks fail explicitly. Accepted evidence may remain retained
 after a backend operation fails, but the operation is not reported as applied.
+
+## Acquire a bounded NTP sample
+
+`ntp::Query` performs one plain unicast NTPv4 exchange. It returns an
+`Observation`; it never changes the clock. The existing connectivity or service
+owner retains the query and passes a completed sample to `Controller::observe`.
+No socket HAL, network worker, retry queue or separate source registry is needed.
+
+Start an exchange with a dedicated, already-bound `std::net::UdpSocket`, a numeric
+server `SocketAddr`, an admitted source slot, the current controller `Epoch`, a
+fresh unpredictable nonzero eight-byte nonce, and `ntp::Config`. The query sets
+the socket nonblocking, connects it to that peer and sends one request. Binding
+to an ephemeral local port is appropriate when product network policy permits.
+DNS, interface selection, server admission and nonce generation belong to the
+caller; do not derive a nonce from an uninitialized wall clock.
+
+Configuration contains the exchange timeout, an explicit `SystemTime` era pivot,
+the local oscillator drift bound in ppm, and a bound on each `Instant` read's
+resolution. The pivot may come from provisioning, a build date or validated RTC
+retention. It must be within half an NTP era (about 68 years) of the source time.
+The sampler never reads the current wall clock to choose an era, so an unknown
+startup clock does not prevent acquisition. Exact half-era ambiguity is rejected.
+
+Each `poll` receives at most one datagram and returns `Ok(None)` while pending.
+The fixed monotonic deadline never extends for unrelated or malformed traffic.
+`deadline()` is the timeout, not a readiness notification: call `poll` at the
+existing owner's network cadence or on qualified socket readiness. Waiting until
+the timeout before polling would discard the sample. Excess delivery or polling
+delay also increases uncertainty and can make the sample unusable for policy.
+
+The receiver accepts exactly 48 bytes, the selected peer, NTPv4 server mode and
+the original nonce. It checks the source address returned by `recv_from` even
+on the connected socket. It validates stratum, timestamp ordering and representability
+using the packet fields defined by [RFC 5905](https://www.rfc-editor.org/rfc/rfc5905.html).
+An associated `RATE` reply returns `RateLimited { minimum_interval }`; the caller
+must reduce its request rate, taking this bounded hint and its previous interval
+into account. The hint is clamped to 64–8192 seconds; the upper limit follows
+[RFC 8633 §5.4](https://www.rfc-editor.org/rfc/rfc8633.html#section-5.4).
+`DENY` and `RSTR` return `Denied` and require retiring that server.
+Unsynchronized servers return `Unsynchronized`. Announced leap insertion/deletion
+returns `UnsupportedLeap` until a coordinated POSIX leap policy is implemented.
+Extensions, authenticated NTP/NTS, broadcast and interleaved mode are outside
+this source's contract. Peer and nonce matching do not authenticate UTC.
+
+The sample's `at` is the `Instant` captured immediately after receiving the
+reply. For measured round-trip duration M, per-read resolution q and oscillator
+bound p ppm, the sampler uses the conservative elapsed upper bound
+`R = ceil((M + 2q) × 1,000,000 / (1,000,000 − p))`. It estimates UTC as the
+server's transmit timestamp plus `floor(R / 2)`, with uncertainty
+`ceil(R / 2) + B`. B includes the server's root dispersion, half its nonnegative
+root delay, precision and timestamp conversion rounding. Negative root delay
+contributes zero. Server processing and local scheduling remain in R; the source
+does not assume symmetric network latency or subtract processing time. B assumes
+an admitted server reports truthful error metadata; it is not an independently
+proved absolute bound. The controller still applies its own admission budget.
+
+Success and terminal errors complete the exchange; another poll returns
+`Completed`. Drop the query to release its socket, including after an error.
+Keep at most the number of outstanding exchanges that the existing owner has
+budgeted. Dropping an `Option<Query>` on network loss, interface change, sleep or
+shutdown cancels acquisition without another task to join. A later exchange
+needs a new nonce and the current controller epoch. A result always retains the epoch
+captured at start, so a delayed pre-sleep result cannot be relabeled after resume.
+The query uses fixed Rust storage; the socket and native network buffers retain
+their normal OS resource costs.
+
+The target must qualify std's nonblocking UDP behavior. In the pinned NuttX
+source, unbuffered UDP send waits for transmission even with `O_NONBLOCK`; the
+[NTP qualification profile](../../tests/profiles/mps2-an521-ntp.toml) therefore
+requires `NET_UDP_WRITE_BUFFERS`. Its loopback witness does not qualify a physical
+interface's address resolution, driver scheduling or resource contention. The
+profile also disables `NET_UDP_NOTIFIER`, whose transmit-drain path can otherwise
+wait during socket close despite nonblocking mode. Deadline checks cannot
+interrupt these kernel waits. Keep send, receive and close qualification with
+the product's network transport before activation.
 
 ## Correct and verify
 
@@ -190,8 +267,14 @@ replay them at their documented source revision. The separate
 compares the original and simplified implementations with matched release
 settings and checks seed, slew readback, and suspend/resume on the target model.
 
+The [NTP fixture](../../tests/nuttx-std/time-sync/ntp/README.md) checks the sampler
+through real std UDP sockets and the controller on the NuttX target model. Its
+separate minimal consumers measure the NTP increment over an existing UDP path;
+the runtime witness and native network enablement are not that increment.
+
 No product selects this service yet. GNSS time reporting independent of position
-is available; its physical timing and provenance admission, bounded NTP sampling,
-physical RTC retention and application sleep integration remain tracked in
+and bounded NTP sampling are available. Product source admission and refresh,
+GNSS physical timing and provenance, physical RTC retention and application sleep
+integration remain tracked in
 [case #490](https://github.com/yongkyuns/nxrs/issues/490). Motion Tracker's existing
 historical capture-to-UTC mapping is unchanged.
