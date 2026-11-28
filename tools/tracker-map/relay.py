@@ -1,4 +1,4 @@
-"""Serve one visible OpenStreetMap tile per pinned-TLS tracker connection."""
+"""Serve a visible map tile or an explicitly bounded UTC sample over pinned TLS."""
 
 import argparse
 from io import BytesIO
@@ -11,6 +11,11 @@ from PIL import Image, ImageFilter
 from requests import RequestException
 from requests_cache import CachedSession
 from tracker_tile_packet import MAGIC, REQUEST, SIDE, pack
+from tracker_time_packet import (
+    REQUEST as TIME_REQUEST,
+    clock_error_ms,
+    reply as time_reply,
+)
 
 MAX_PNG = 256 * 1024
 USER_AGENT = "NxrsTrackerTileRelay/1 (+https://github.com/yongkyuns/nxrs)"
@@ -47,7 +52,9 @@ def raster(png):
         )
 
 
-def reply(request, fetch):
+def reply(request, fetch, utc_error_ms=None):
+    if request[:4] == TIME_REQUEST[:4]:
+        return time_reply(request, utc_error_ms)
     magic, zoom, x, y = REQUEST.unpack(request)
     if magic != MAGIC or not (15 <= zoom <= 18 and x < 1 << zoom and y < 1 << zoom):
         raise ValueError("invalid tile request")
@@ -78,6 +85,10 @@ def main():
     parser.add_argument("--cert", type=Path, required=True, help="P-256 PEM certificate")
     parser.add_argument("--key", type=Path, required=True, help="PEM private key")
     parser.add_argument("--cache", type=Path, default=Path("tracker-tiles.sqlite"))
+    parser.add_argument(
+        "--utc-error-ms", type=clock_error_ms,
+        help="asserted absolute host UTC clock error; omit when unknown (time unavailable)",
+    )
     args = parser.parse_args()
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -96,7 +107,7 @@ def main():
                     with context.wrap_socket(conn, server_side=True) as peer:
                         with peer.makefile("rb") as incoming:
                             request = incoming.read(REQUEST.size)
-                        packet = reply(request, fetch)
+                        packet = reply(request, fetch, args.utc_error_ms)
                         # Each TLS write fits the firmware's input record buffer.
                         for offset in range(0, len(packet), 1024):
                             peer.sendall(packet[offset:offset + 1024])
