@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "scope": "Independent GNSS UTC reporting in the unchanged GNSS-only CoreS3 release consumer; this is not a complete product or time-controller footprint.",
+  "consumer": "tests/nuttx-std/device-composition/gnss/Cargo.toml",
+  "consumer_source_sha256": "428e599a2db156073661d7f7ff8ec1dd31a15500f541034323144d6dbb720cc3",
+  "profile": "cores3",
+  "overlays": [
+    "tests/nuttx-std/device-composition/overlays/two-bmi270.toml",
+    "tests/nuttx-std/device-composition/overlays/mixed-imu.toml"
+  ],
+  "command": "cargo +1.100.0 nxrs build --manifest-path tests/nuttx-std/device-composition/gnss/Cargo.toml --platform cores3 --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml --size-optimized --out <owned-output>",
+  "actual_shared_command": [
+    "cargo",
+    "+1.100.0",
+    "nxrs",
+    "--workspace-root",
+    "/dev/shm/nxrs-gnss-time-baseline",
+    "build",
+    "--manifest-path",
+    "/dev/shm/nxrs-gnss-time-baseline/tests/nuttx-std/device-composition/gnss/Cargo.toml",
+    "--platform",
+    "cores3",
+    "--overlay",
+    "/dev/shm/nxrs-gnss-time-baseline/tests/nuttx-std/device-composition/overlays/two-bmi270.toml",
+    "--overlay",
+    "/dev/shm/nxrs-gnss-time-baseline/tests/nuttx-std/device-composition/overlays/mixed-imu.toml",
+    "--size-optimized",
+    "--out",
+    "/workspace/scratch/706f9e3bc115/nxrs/target/gnss-time/firmware"
+  ],
+  "build": {
+    "target": "xtensa-esp32s3-nuttx",
+    "rustc": "1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)",
+    "native_gcc": "xtensa-esp-elf-gcc (crosstool-NG esp-16.2.0_20261109) 16.2.0",
+    "rust_optimization": "z, fat LTO, one codegen unit, immediate panic abort",
+    "native_optimization": "-Os",
+    "diagnostics": "The unchanged CoreS3 profile enables native DEBUG_FEATURES/ASSERTIONS/SYMBOLS. Nonallocated debug sections are excluded from size accounting."
+  },
+  "matched_inputs": {
+    "same_command_source_path_output_and_tool_environment": true,
+    "same_consumer_bytes": true,
+    "same_native_context_std_receipts_effective_config": true,
+    "identical_artifact_sha256": {
+      "nuttx/.config": "3ba6ad404a9206c3da8dd785090507c824572fc964654303128a393206736650",
+      "native-context.json": "07adf3858d6df3ef47c34e2937309d4af29882470ae6432286df76aa30b7280e",
+      "std-patch.json": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "std-source.json": "0add747aa74a61fc92039584bc501c5b1ff32746360b61250b058b9a651a8876",
+      "downloads.sha256": "45c65e797f58eacfc046f6852a3715ca4f5744ccf74ee7c1174062e40e5af519"
+    },
+    "native_receipt_input_differences": [
+      "/profile_input_fingerprint"
+    ],
+    "fingerprint_explanation": "driver/ubx/Cargo.toml adds a direct reference to the already-transitive kinavis-kernel dependency. Its tracked hash and derived configuration identity change; resolved profile data, native compiler inputs, helpers and effective Kconfig are identical.",
+    "native_inputs_sha256_excluding_only_profile_fingerprint": "a474f14dbefc91561c8ea6d2b156671f6863933cdaed968ec5dd81dd605d1dec",
+    "resolved_profile_semantic_digest": "e8991d00ab01dab05677ae8dfc8500953ff6551d7f0406acd2169029a4aecbb4",
+    "same_target_package_set": true,
+    "target_package_count": 27,
+    "target_package_set_sha256": "a2da35fedc133b70549b78da4aaa95e6183a3f0a591db2536be451c131036a12",
+    "source_changes_match_exact_git_diff": [
+      "Cargo.lock",
+      "docs/architecture.md",
+      "driver/peripheral/src/gnss.rs",
+      "driver/ubx/Cargo.toml",
+      "driver/ubx/src/lib.rs",
+      "driver/ubx/src/tests.rs",
+      "driver/ubx/src/ubx.rs",
+      "hal/gnss/README.md",
+      "hal/gnss/src/api.rs",
+      "hal/gnss/src/lib.rs",
+      "hal/gnss/src/receiver.rs",
+      "hal/gnss/src/tests.rs",
+      "service/navigation/src/gnss.rs",
+      "service/navigation/src/observations.rs",
+      "service/navigation/src/observations/fixed.rs",
+      "service/time-sync/README.md"
+    ]
+  },
+  "variants": {
+    "baseline": {
+      "measured_commit": "299f160157e92a8ee9520bb3de5355bda156ee07",
+      "source_tree": "6ef2f411fa8bab9b4a408bc408ff33d6c18f2e34",
+      "clean_before_and_after": true,
+      "source_manifest_unchanged": true,
+      "source_manifest_sha256": "111bd277cce48b5bcceab3f2b0db2bb60db5d37f4d9a23c44e7548d65bda70af",
+      "abi_witnesses_passed": 135,
+      "allocated_flash_bytes": 249946,
+      "resident_static_ram_bytes": 61056,
+      "image_file_bytes": 295352,
+      "frozen_artifacts_rehashed": 63,
+      "full_record": "/dev/shm/nxrs-gnss-time-size/baseline/result.json",
+      "full_record_sha256": "0b836d638ead061c110f0c5d9b838015b381b78539f23edd7dfc9ab89bf6441c",
+      "frozen_artifact_directory": "/dev/shm/nxrs-gnss-time-size/baseline/frozen",
+      "artifact_sha256": {
+        "nuttx/nuttx": "d4751211372b4baabfc92a4f5725ab7e40a5dccad16727dfaec4263499fb489d",
+        "nuttx/nuttx.bin": "16c326591a4d7ca25f5d44ffba0a7ee14034ccd641c4fa82df3d368068419b1a",
+        "nuttx/nuttx.map": "e4e01c12c9bb40af0264fc43f7c8654ae7e78a376b7de8b7efbd0a69edc4a4d6",
+        "sections.txt": "8b7f2d30e61b009d85aecb8362f715f04c1aa879eba4e0c74549010dbe616395",
+        "abi-report.json": "14e70091ec6a7b5d60185978e7cceeaafa6f84af94cb8f02e2eb3e59383b0e49",
+        ".nxrs-build-cache.json": "2d4f2cb96b7a0f41e9c8479161d2988a531589dd284379c02749997c1d75df73"
+      }
+    },
+    "candidate": {
+      "measured_commit": "1d6320211da2e463ed4326d880993e3fd93569d5",
+      "source_tree": "14513500e331cc94b5218315908ccd036527620f",
+      "clean_before_and_after": true,
+      "source_manifest_unchanged": true,
+      "source_manifest_sha256": "9e00be795cafd84ab628c4158fedfd1bbb8cee42aec8347d13653dd49a3a0c06",
+      "abi_witnesses_passed": 135,
+      "allocated_flash_bytes": 250082,
+      "resident_static_ram_bytes": 61072,
+      "image_file_bytes": 295384,
+      "frozen_artifacts_rehashed": 63,
+      "full_record": "/dev/shm/nxrs-gnss-time-size/candidate/result.json",
+      "full_record_sha256": "27240df105cfe661905d4953b99ce8668e6557e86025fed4ff070434f0c11304",
+      "frozen_artifact_directory": "/dev/shm/nxrs-gnss-time-size/candidate/frozen",
+      "artifact_sha256": {
+        "nuttx/nuttx": "9efc12f8210c7f88f430f29df9b5273a9a041cf47b47f814a8f798e1e421107c",
+        "nuttx/nuttx.bin": "933f4d7c5f10203d5b7eb0c1e39c0993e506c8b89841d40a49904d487ff063ec",
+        "nuttx/nuttx.map": "43cf012c9e073c4d2f03a7a6091561d0af66b19b334f83e91240b4f133817193",
+        "sections.txt": "b84503e88a38720c1a7df4e3aa861d14ddad6f6063725fd35d7b8997f696334d",
+        "abi-report.json": "0b082d11e36595a6d8ca66484ff56957abdd6da7d6bae37e505d9f182bac6a99",
+        ".nxrs-build-cache.json": "577dcb399a5b3d58dec8dedd5d6b1dd7491f3877656a0cbd5e9f014934ed9a37"
+      },
+      "equivalent_published_commit": "38451397cc60f725c68fd483d220e0295172d4e3",
+      "publication_identity": "The published commit has the identical measured source tree; later evidence-only documentation is outside this build."
+    }
+  },
+  "delta_bytes": {
+    "allocated_flash_bytes": 136,
+    "resident_static_ram_bytes": 16,
+    "image_file_bytes": 32
+  },
+  "section_changes": [
+    {
+      "section": ".dram0.data",
+      "baseline_bytes": 12044,
+      "candidate_bytes": 12060,
+      "delta_bytes": 16
+    },
+    {
+      "section": ".flash.rodata",
+      "baseline_bytes": 33208,
+      "candidate_bytes": 33240,
+      "delta_bytes": 32
+    },
+    {
+      "section": ".flash.text",
+      "baseline_bytes": 168466,
+      "candidate_bytes": 168554,
+      "delta_bytes": 88
+    }
+  ],
+  "canonical_device_object": {
+    "symbol": "composition::gnss_factory::PRIMARY_DEVICE",
+    "baseline_bytes": 584,
+    "candidate_bytes": 600,
+    "note": "The complete selected device object grows by 16 bytes, matching the independent time-epoch deduplication state; this is not a standalone Receiver layout measurement."
+  },
+  "accounting": {
+    "flash_sections": [
+      ".iram0.vectors",
+      ".iram0.text",
+      ".dram0.data",
+      ".flash.text",
+      ".flash.rodata",
+      ".rtc.data"
+    ],
+    "resident_ram_sections": [
+      ".iram0.vectors",
+      ".iram0.text",
+      ".iram0.text_end",
+      ".dram0.bss",
+      ".noinit",
+      ".dram0.data",
+      ".rtc.data",
+      ".rtc_reserved"
+    ],
+    "excluded_dummy_padding": [
+      {
+        "name": ".dram0.dummy",
+        "size": 19968
+      },
+      {
+        "name": ".flash.rodata_dummy",
+        "size": 262144
+      }
+    ],
+    "note": "Allocated flash excludes NOBITS, debug and dummy padding. Resident static RAM counts physical allocated IRAM, DRAM, BSS, noinit and RTC storage once. nuttx.bin additionally includes image metadata and alignment. This does not measure runtime heap or peak stack.",
+    "excluded_iram_aliases": []
+  },
+  "hash_encoding": "File SHA-256 hashes raw bytes. Structured manifest digests hash UTF-8 JSON with sorted keys and compact separators.",
+  "limits": [
+    "Target linking and host contracts do not qualify physical GNSS, UTC independence, PPS latency or epoch-to-host delay.",
+    "Section accounting does not measure runtime heap, peak task stack or queue occupancy.",
+    "LTO and alignment make this the net linked increment for this specific consumer; symbol deltas are not universal per-function costs."
+  ]
+}

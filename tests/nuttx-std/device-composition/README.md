@@ -113,3 +113,55 @@ These checks exercise the fixture's public API calls and session cleanup. The
 host mock catalogue has no profile-generated aliases, so target alias
 assertions are omitted on the host. Host success does not replace the three
 target builds or the final ELF checks.
+
+## GNSS time-report footprint
+
+The independent UTC-report change is measured with the **unchanged GNSS-only
+consumer** above. Its callback passes every event through `black_box`, keeping
+the real receiver parsing and HAL delivery path reachable under LTO. It adds no
+time-control service or diagnostic fixture. The comparison uses baseline
+[`299f160`](https://github.com/yongkyuns/nxrs/commit/299f160157e92a8ee9520bb3de5355bda156ee07)
+and the source tree published as
+[`3845139`](https://github.com/yongkyuns/nxrs/commit/38451397cc60f725c68fd483d220e0295172d4e3).
+The [retained record](gnss/time-report-footprint.json) binds revisions, source
+manifests, configuration, tools, native receipts and firmware hashes.
+
+| Metric | Baseline | Time reports | Increase |
+| --- | ---: | ---: | ---: |
+| Allocated flash | 249,946 B | 250,082 B | **136 B** |
+| Resident static RAM | 61,056 B | 61,072 B | **16 B** |
+| Firmware image file | 295,352 B | 295,384 B | **32 B** |
+
+The flash increment is 88 bytes of executable code, 32 bytes of read-only data
+and 16 bytes of initialized data. The canonical device object grows from 584 to
+600 bytes, matching the independent time-epoch duplicate check. There is no
+additional worker, queue, receiver subscription or allocation. Both target
+graphs contain the same 27 compiled packages; calendar conversion reuses the
+already-present `kinavis-kernel` dependency.
+
+Reproduce each revision with the same prepared toolchain and source path,
+archiving the first result before reusing the output directory:
+
+```sh
+cargo +1.100.0 nxrs build \
+  --manifest-path tests/nuttx-std/device-composition/gnss/Cargo.toml \
+  --platform cores3 \
+  --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml \
+  --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml \
+  --size-optimized \
+  --out target/firmware/device-composition/gnss-time
+```
+
+Both builds pass 135 native ABI witnesses. Rust uses `opt-level = "z"`, fat LTO,
+one codegen unit and immediate panic abort; native code uses `-Os`. Effective
+native configuration and std receipts match byte for byte. The CoreS3 profile's
+native diagnostics remain enabled in both builds. The only native receipt-input
+difference is the expected manifest fingerprint after declaring the already
+transitive calendar dependency directly.
+
+Allocated flash excludes nonallocated debug sections, NOBITS and dummy padding;
+resident RAM counts physical storage once. The image file includes metadata and
+alignment, so its delta is not the code-cost metric. These are net linked costs
+for this consumer, not a whole-product budget or peak heap/stack measurement.
+Target linking and host contracts do not qualify physical receiver timing, UTC
+provenance or the PPS-to-`Instant` association required for clock synchronization.
