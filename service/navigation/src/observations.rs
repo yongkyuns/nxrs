@@ -128,7 +128,9 @@ impl<const IMUS: usize> Observations<IMUS> {
                 self.imu_sample(index, sample, received)
             }
             Input::Gnss(gnss::Event::Fix(fix)) => self.gnss_fix(fix, received),
-            Input::Gnss(gnss::Event::Satellites(_) | gnss::Event::InvalidFrame) => {}
+            Input::Gnss(
+                gnss::Event::Time(_) | gnss::Event::Satellites(_) | gnss::Event::InvalidFrame,
+            ) => {}
             Input::Imu(index, imu::Event::Failed(error)) => {
                 return self
                     .imu_failed(index)
@@ -160,6 +162,18 @@ pub enum Measurement {
 }
 
 impl Observation {
+    /// Receiver UTC and the monotonic callback receipt time, before queuing.
+    ///
+    /// The UTC belongs to the receiver's solution epoch, not this receipt time.
+    /// Clock synchronization still requires independent source admission and a
+    /// qualified bound on the epoch-to-receipt delay and receiver error.
+    pub fn gnss_time(&self) -> Option<(gnss::TimeReport, Instant)> {
+        match self.input {
+            Input::Gnss(gnss::Event::Time(report)) => Some((report, self.received)),
+            _ => None,
+        }
+    }
+
     pub fn measurement(&self) -> Option<Measurement> {
         match self.input {
             Input::Imu(index, imu::Event::Sample(sample)) => Some(Measurement::Imu(index, sample)),
@@ -399,6 +413,103 @@ mod tests {
             delivered.input,
             Input::Gnss(gnss::Event::Failed(gnss::DeviceError::Io))
         ));
+    }
+
+    #[test]
+    fn gnss_time_retains_the_report_and_callback_receipt_through_the_inbox() {
+        let report = gnss::TimeReport {
+            unix_seconds: 1_704_585_600,
+            nanoseconds: 750_000_000,
+            time_accuracy_ns: 77,
+        };
+        let (sender, inbox) = messaging::bounded(1);
+        let mut deliver = sink(sender, Input::Gnss, move |observation| {
+            let (time, received) = observation.gnss_time().unwrap();
+            assert_eq!(time, report);
+            assert!(received <= Instant::now());
+            Some(observation)
+        });
+        let before = Instant::now();
+        deliver(gnss::Event::Time(report)).unwrap();
+        let after = Instant::now();
+        let observation = inbox.try_recv().unwrap();
+        let (time, received) = observation.gnss_time().unwrap();
+        assert_eq!((time, received), (report, observation.received));
+        assert!((before..=after).contains(&received));
+        assert!(observation.measurement().is_none());
+        assert!(Observation {
+            input: Input::Gnss(gnss::Event::InvalidFrame),
+            received,
+        }
+        .gnss_time()
+        .is_none());
+    }
+
+    #[test]
+    fn time_reports_do_not_create_refresh_or_recover_navigation_readings() {
+        let freshness = Duration::from_secs(3);
+        let mut values = Observations::<0>::new(Duration::ZERO, Some(freshness));
+        let (_, mut writer, [mut display, mut links]) =
+            fixed_readers::<0>(Duration::ZERO, freshness);
+        let now = Instant::now();
+        let time = |received| Observation {
+            input: Input::Gnss(gnss::Event::Time(gnss::TimeReport {
+                unix_seconds: 1_704_585_600,
+                nanoseconds: 0,
+                time_accuracy_ns: 77,
+            })),
+            received,
+        };
+        assert_eq!(values.observe(&time(now)), None);
+        assert!(matches!(writer.record(&time(now)), Ok(None)));
+        assert_eq!(values.snapshot(now).gnss, Some(Reading::Waiting));
+        assert_eq!(display.snapshot(now).gnss, Some(Reading::Waiting));
+        assert_eq!(display.satellites(now), Reading::Waiting);
+
+        let fix = gnss::GnssFix {
+            sequence: 1,
+            timestamp_us: 123,
+            is_capture_time: false,
+            receiver_utc_ms: None,
+            latitude_deg: 45.0,
+            longitude_deg: -76.0,
+            speed_mps: 0.0,
+            course_rad: None,
+            quality: None,
+        };
+        let satellites = gnss::SatelliteReport::new(4, 3, Some(38), 3_000, 3, []);
+        for event in [gnss::Event::Fix(fix), gnss::Event::Satellites(satellites)] {
+            let observation = Observation {
+                input: Input::Gnss(event),
+                received: now,
+            };
+            assert_eq!(values.observe(&observation), None);
+            writer.record(&observation).unwrap();
+        }
+        assert_eq!(display.snapshot(now).gnss, Some(Reading::Live(fix)));
+        assert_eq!(display.satellites(now), Reading::Live(satellites));
+        let later = now + Duration::from_secs(7);
+        assert_eq!(values.observe(&time(later)), None);
+        assert!(matches!(writer.record(&time(later)), Ok(None)));
+        assert_eq!(values.snapshot(later).gnss, Some(Reading::Stale));
+        assert_eq!(display.snapshot(later).gnss, Some(Reading::Stale));
+        assert_eq!(links.snapshot(later).gnss, Some(Reading::Stale));
+        assert_eq!(display.satellites(later), Reading::Stale);
+
+        let failure = Observation {
+            input: Input::Gnss(gnss::Event::Failed(gnss::DeviceError::Io)),
+            received: later,
+        };
+        assert_eq!(
+            values.observe(&failure),
+            Some(SensorFault::Gnss(gnss::DeviceError::Io))
+        );
+        assert!(writer.record(&failure).is_err());
+        assert_eq!(values.observe(&time(later)), None);
+        assert!(matches!(writer.record(&time(later)), Ok(None)));
+        assert_eq!(values.snapshot(later).gnss, Some(Reading::Fault));
+        assert_eq!(display.snapshot(later).gnss, Some(Reading::Fault));
+        assert_eq!(display.satellites(later), Reading::Fault);
     }
 
     #[test]

@@ -225,6 +225,15 @@ observations; pending adjustment must be cancelled successfully before sleep.
 After OS/BSP clock restoration, resuming establishes a new observation epoch.
 A reset requires a new controller, and `Instant` must not be persisted across it.
 
+GNSS reports UTC independently of position through its existing acquisition session.
+The navigation observation callback exposes that report and its original
+receipt `Instant`, without another worker or retained reader. Position and
+satellite health remain independent of time reports. Receiver accuracy is an
+estimate; a source adapter must establish provenance and a bounded association
+between receiver UTC and local `Instant` before admitting it to the controller.
+In particular, time supplied to a receiver as aiding cannot be counted again
+as fresh independent evidence. See [GNSS receiver time](../hal/gnss/README.md#receiver-time).
+
 [`hal/time`](../hal/time/README.md) supplies mutation controls;
 `hal/rtc` retains direct hardware-clock access. RTC writes that also change OS
 time must share the synchronization owner's lifecycle. Product activation,

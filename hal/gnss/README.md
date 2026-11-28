@@ -20,6 +20,56 @@ report's age relative to the fix epoch, up to one configured NAV-SAT interval.
 includes constellation, satellite ID, and C/N₀ for up to 24 strongest
 measured signals. The report's aggregate counts cover the full receiver list.
 
+## Receiver time
+
+`Event::Time(TimeReport)` delivers receiver UTC independently of position. The
+report contains signed Unix seconds, a normalized nanosecond fraction, and
+`time_accuracy_ns`, the receiver's accuracy **estimate**. It does not claim a
+bound on host-clock error or prove that the time was independently obtained from
+satellites. Time reports do not create a fix or refresh position/satellite health.
+
+The M9 driver extracts time from checksum-checked NAV-PVT before position
+admission. It requires valid date, valid time and fully resolved seconds, checks
+the civil date and signed fractional range, and normalizes negative fractions
+across second/date boundaries. A time-only solution or an invalid position can
+therefore still produce `Time`; an invalid UTC field does not discard a usable
+position. The existing navigation UTC field uses the same decoded value.
+Explicit civil second `60` is omitted because this interface uses POSIX time.
+That admission rule is not a complete leap-event synchronization policy.
+
+The HAL suppresses a repeated time epoch separately from repeated fixes. This
+uses one additional optional epoch per receiver; it adds no worker, queue,
+allocation or receiver subscription. NAV-PVT is already enabled at each
+navigation epoch. Session creation resets both duplicate checks.
+
+For direct `Device::open` consumers, capture `std::time::Instant::now()` at the
+start of the sink callback. The existing navigation observation path already
+does this before its callback and queue admission:
+`navigation::observations::Observation::gnss_time()` returns the report and that
+original receipt `Instant`. Route it from `start_gnss_with` through the owner's
+existing event path when needed. Fixed position/satellite readers ignore it;
+the position-only `GnssService` filters it before its inbox.
+
+Receipt time is not the receiver's solution epoch. Before constructing a
+[`time_sync::Observation`](../../service/time-sync/README.md), qualify the
+receiver's time provenance and the UTC-to-local-`Instant` association. A coarse
+serial association needs an epoch-to-callback latency bound covering receiver
+output, UART buffering, task scheduling and parsing, plus a justified receiver
+error bound and timestamp quantization. Wire serialization time alone is
+insufficient. Existing PPS fix timestamps do not establish this clock-source
+contract: interrupt latency, pulse association and the conversion to `Instant`
+still need qualification. No raw time report automatically changes system time.
+
+In particular, host-injected GNSS aiding must not return as fresh independent
+clock evidence. Date/time validity and fully resolved seconds alone do not
+establish that independence. The M9 confirmation flags need qualification on
+the selected receiver firmware before they can support an admission policy.
+See the M9 interface description, section 3.15.11, and the
+[NEO-M9N integration manual](https://content.u-blox.com/sites/default/files/NEO-M9N_Integrationmanual_UBX-19014286.pdf),
+sections 3.12–3.13, for receiver time and pulse semantics.
+
+## Receiver ownership
+
 The NuttX provider owns a nonblocking UART. The CoreS3 profile declares a UART
 resource and an M9 receiver. The [driver binding](../../driver/ubx/bindings.toml)
 declares supported receiver/resource combinations. The composition crate in `platform/`

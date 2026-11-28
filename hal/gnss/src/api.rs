@@ -1,4 +1,4 @@
-//! GNSS fix contract; no receiver protocol, OS, or runtime ownership.
+//! GNSS report contract; no receiver protocol, OS, or runtime ownership.
 #![forbid(unsafe_code)]
 
 /// Failures reported by this capability's providers.
@@ -29,6 +29,22 @@ pub struct GnssFix {
     pub course_rad: Option<f32>,
     /// Receiver-provided accuracy and satellite data when available.
     pub quality: Option<FixQuality>,
+}
+
+/// Resolved receiver UTC, independent of a usable position fix.
+///
+/// This is time at the receiver's solution epoch, not at callback delivery.
+/// Valid receiver time can come from retained state or host aiding; this report
+/// does not establish an independent time source or a local clock correlation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeReport {
+    /// Whole Unix seconds, rounded down before the normalized fraction.
+    pub unix_seconds: i64,
+    /// Fraction of the second, in 0..1_000_000_000.
+    pub nanoseconds: u32,
+    /// Receiver accuracy estimate in nanoseconds, not a guaranteed error bound.
+    /// It excludes transport, buffering and local timestamp uncertainty.
+    pub time_accuracy_ns: u32,
 }
 
 /// Receiver estimates and satellite usage at the solution epoch.
@@ -126,6 +142,7 @@ impl SatelliteReport {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Fix(GnssFix),
+    Time(TimeReport),
     Satellites(SatelliteReport),
     /// Recoverable rejected wire frame; parsing continues at the next frame.
     InvalidFrame,

@@ -64,8 +64,20 @@ transport delay. A statistical standard deviation is not an absolute bound.
 
 Delivery time is not automatically the measurement epoch. Do not reinterpret
 numeric GNSS ticks as an opaque std `Instant`, or label an old exchange with a
-new post-wake epoch. Current GNSS UTC reports do not yet supply this qualified
-association; adding that report must reuse the existing receiver session.
+new post-wake epoch. [`gnss::Event::Time`](../../hal/gnss/README.md#receiver-time)
+now supplies UTC independently of position through the existing receiver
+session. `navigation::observations::Observation::gnss_time()` exposes that report
+and the original callback receipt `Instant`, before queueing. Direct HAL
+consumers can capture the same receipt time in their sink.
+
+These are receiver data, not an automatically admitted clock observation.
+Qualify provenance, receiver error and epoch-to-receipt delay before assigning
+UTC and an absolute uncertainty to a local `Instant`. `time_accuracy_ns` is an
+estimate; it is not the controller's `uncertainty`. An aiding write or valid UTC
+echo must not renew confidence in the clock that supplied the aid. Capture the
+controller epoch before starting acquisition, preserve it through delivery,
+and reestablish source admission after sleep. The generic controller needs no
+GNSS dependency or additional worker to consume a qualified observation.
 
 `observe` rejects a wrong source/epoch, pre-construction or pre-resume data,
 future timestamps, observations older than `max_holdover`, non-increasing source
@@ -178,8 +190,8 @@ replay them at their documented source revision. The separate
 compares the original and simplified implementations with matched release
 settings and checks seed, slew readback, and suspend/resume on the target model.
 
-No product selects this service yet. Time-only GNSS reporting and epoch
-correlation, bounded NTP sampling, physical RTC retention and application
-sleep integration remain tracked in
+No product selects this service yet. GNSS time reporting independent of position
+is available; its physical timing and provenance admission, bounded NTP sampling,
+physical RTC retention and application sleep integration remain tracked in
 [case #490](https://github.com/yongkyuns/nxrs/issues/490). Motion Tracker's existing
 historical capture-to-UTC mapping is unchanged.

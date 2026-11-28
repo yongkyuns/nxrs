@@ -26,6 +26,32 @@ fn pvt(epoch: u32) -> [u8; 92] {
     p[72..76].copy_from_slice(&100_000u32.to_le_bytes());
     p
 }
+
+fn timed_pvt(epoch: u32) -> [u8; 92] {
+    let mut payload = pvt(epoch);
+    payload[4..6].copy_from_slice(&2026u16.to_le_bytes());
+    payload[6..11].copy_from_slice(&[1, 1, 0, 0, 0]);
+    payload[11] = 7;
+    payload[12..16].copy_from_slice(&25u32.to_le_bytes());
+    payload
+}
+
+fn decode_pvt(
+    payload: &[u8],
+) -> (
+    Vec<peripheral::gnss::TimeReport>,
+    Vec<Result<NavPvt, DriverError>>,
+) {
+    let mut times = Vec::new();
+    let mut fixes = Vec::new();
+    ubx::Decoder::default().consume(&frame(1, 7, payload), &mut |event| match event {
+        ubx::Event::Time(time) => times.push(time),
+        ubx::Event::NavPvt(fix) => fixes.push(fix.copied()),
+        _ => {}
+    });
+    (times, fixes)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Fault {
     None,
@@ -138,6 +164,186 @@ fn nav_pvt_only_exports_resolved_utc_and_preserves_negative_fraction() {
         });
         assert_eq!(report, Some(expected));
     }
+}
+
+#[test]
+fn utc_is_reported_independently_of_position_admission() {
+    let expected = peripheral::gnss::TimeReport {
+        epoch_ms: 1_000,
+        unix_seconds: 1_767_225_600,
+        nanoseconds: 0,
+        time_accuracy_ns: 25,
+    };
+    for (offset, value) in [(20, 0), (20, 1), (20, 5), (20, 0xff), (21, 0), (78, 1)] {
+        let mut payload = timed_pvt(1_000);
+        payload[offset] = value;
+        let (times, fixes) = decode_pvt(&payload);
+        assert_eq!(times, [expected]);
+        assert_eq!(fixes, [Err(DriverError::NoFix)]);
+    }
+    for (offset, value) in [
+        (24, 1_800_000_001i32),
+        (28, 900_000_001),
+        (60, -1),
+        (64, 36_000_001),
+    ] {
+        let mut payload = timed_pvt(1_000);
+        payload[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        let (times, fixes) = decode_pvt(&payload);
+        assert_eq!(times, [expected]);
+        assert_eq!(fixes, [Err(DriverError::InvalidData)]);
+    }
+}
+
+#[test]
+fn invalid_utc_does_not_reject_a_valid_position() {
+    let check = |payload: &[u8]| {
+        let (times, fixes) = decode_pvt(payload);
+        assert!(times.is_empty());
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].unwrap().receiver_utc_ms, None);
+    };
+    for flags in 0..7 {
+        let mut payload = timed_pvt(1_000);
+        payload[11] = flags;
+        check(&payload);
+    }
+    for (year, month, day, hour, minute, second) in [
+        (2025u16, 2, 29, 0, 0, 0),
+        (2100, 2, 29, 0, 0, 0),
+        (2026, 0, 1, 0, 0, 0),
+        (2026, 13, 1, 0, 0, 0),
+        (2026, 1, 0, 0, 0, 0),
+        (2026, 1, 32, 0, 0, 0),
+        (2026, 4, 31, 0, 0, 0),
+        (2026, 1, 1, 24, 0, 0),
+        (2026, 1, 1, 0, 60, 0),
+        (2026, 1, 1, 23, 59, 60),
+        (2026, 1, 1, 0, 0, 61),
+    ] {
+        let mut payload = timed_pvt(1_000);
+        payload[4..6].copy_from_slice(&year.to_le_bytes());
+        payload[6..11].copy_from_slice(&[month, day, hour, minute, second]);
+        check(&payload);
+    }
+    // The old PVT instant helper accepted fractions outside the UBX range.
+    for nano in [-1_000_000_001i32, 1_000_000_001, i32::MIN, i32::MAX] {
+        let mut payload = timed_pvt(1_000);
+        payload[16..20].copy_from_slice(&nano.to_le_bytes());
+        check(&payload);
+    }
+}
+
+#[test]
+fn utc_normalizes_fractions_and_keeps_the_calendar_range() {
+    // Independent Unix-second constants, including Gregorian century rules and
+    // dates beyond the i64 Unix-nanosecond range used by the old navigation path.
+    for (year, month, day, nano, seconds, nanoseconds) in [
+        (1970u16, 1, 1, -1i32, -1i64, 999_999_999),
+        (2026, 1, 1, -700_000, 1_767_225_599, 999_300_000),
+        (2026, 1, 1, 123_456_789, 1_767_225_600, 123_456_789),
+        (2026, 1, 1, -1_000_000_000, 1_767_225_599, 0),
+        (2026, 1, 1, 1_000_000_000, 1_767_225_601, 0),
+        (2000, 2, 29, 0, 951_782_400, 0),
+        (2100, 3, 1, 0, 4_107_542_400, 0),
+        (2263, 1, 1, 999_999_999, 9_246_182_400, 999_999_999),
+        (2400, 2, 29, 0, 13_574_563_200, 0),
+    ] {
+        let mut payload = timed_pvt(1_000);
+        payload[4..6].copy_from_slice(&year.to_le_bytes());
+        payload[6..8].copy_from_slice(&[month, day]);
+        payload[16..20].copy_from_slice(&nano.to_le_bytes());
+        let (times, fixes) = decode_pvt(&payload);
+        assert_eq!(times.len(), 1);
+        assert_eq!(
+            (times[0].unix_seconds, times[0].nanoseconds),
+            (seconds, nanoseconds)
+        );
+        assert_eq!(
+            fixes[0].unwrap().receiver_utc_ms,
+            Some(seconds * 1_000 + i64::from(nanoseconds / 1_000_000))
+        );
+    }
+}
+
+#[test]
+fn time_preserves_receiver_accuracy_and_checks_epoch_range() {
+    for epoch in [0u32, 604_799_999] {
+        for accuracy in [0u32, 1, u32::MAX] {
+            let mut payload = timed_pvt(epoch);
+            payload[12..16].copy_from_slice(&accuracy.to_le_bytes());
+            let (times, _) = decode_pvt(&payload);
+            assert_eq!(times.len(), 1);
+            assert_eq!(times[0].epoch_ms, u64::from(epoch));
+            assert_eq!(times[0].time_accuracy_ns, accuracy);
+        }
+    }
+    for epoch in [604_800_000, u32::MAX] {
+        let (times, fixes) = decode_pvt(&timed_pvt(epoch));
+        assert!(times.is_empty());
+        assert_eq!(fixes, [Err(DriverError::InvalidData)]);
+    }
+}
+
+#[test]
+fn time_requires_a_complete_checked_nav_pvt_frame() {
+    let payload = timed_pvt(1_000);
+    let wire = frame(1, 7, &payload);
+    for split in 0..=wire.len() {
+        let mut decoder = ubx::Decoder::default();
+        let mut times = Vec::new();
+        decoder.consume(&wire[..split], &mut |event| {
+            if let ubx::Event::Time(time) = event {
+                times.push(time);
+            }
+        });
+        if split < wire.len() {
+            assert!(times.is_empty());
+        }
+        decoder.consume(&wire[split..], &mut |event| {
+            if let ubx::Event::Time(time) = event {
+                times.push(time);
+            }
+        });
+        assert_eq!(times.len(), 1);
+    }
+    let mut corrupt = wire;
+    *corrupt.last_mut().unwrap() ^= 1;
+    for wire in [
+        corrupt,
+        frame(1, 7, &payload[..91]),
+        frame(1, 7, &payload[..84]),
+    ] {
+        ubx::Decoder::default().consume(&wire, &mut |event| {
+            assert!(!matches!(event, ubx::Event::Time(_)));
+        });
+    }
+}
+
+#[test]
+fn receiver_forwards_time_before_reporting_no_position_fix() {
+    use peripheral::gnss::Receiver;
+
+    let mut payload = timed_pvt(1_000);
+    payload[20] = 0;
+    let mut driver = Driver::new(Stream {
+        input: frame(1, 7, &payload).into(),
+        ..Stream::default()
+    });
+    let mut order = Vec::new();
+    while !driver.io().input.is_empty() {
+        driver
+            .read_available(|event| match event {
+                Ok(Report::Time(time)) => {
+                    assert_eq!(time.unix_seconds, 1_767_225_600);
+                    order.push("time");
+                }
+                Err(DriverError::NoFix) => order.push("no fix"),
+                _ => panic!("unexpected receiver report"),
+            })
+            .unwrap();
+    }
+    assert_eq!(order, ["time", "no fix"]);
 }
 
 #[test]
