@@ -1,7 +1,7 @@
 use super::{
     export::{Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
     publication::Publisher,
-    tiles::{Key, Receiver, Response},
+    remote::{Key, Receiver, Response},
     wire,
 };
 use crate::{text::Text, tracker::Snapshot};

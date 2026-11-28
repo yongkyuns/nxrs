@@ -302,7 +302,7 @@ impl Receiver {
     }
 }
 
-fn read(source: &mut dyn Read, buffer: &mut [u8]) -> io::Result<usize> {
+pub(super) fn read(source: &mut dyn Read, buffer: &mut [u8]) -> io::Result<usize> {
     match source.read(buffer) {
         Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
         Err(error)

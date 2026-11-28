@@ -211,26 +211,7 @@ fn track(
     let mut sensors = ObservationService::new(IMU_FRESH, Some(FIX_FRESH));
     let ([primary_output, secondary_output], gnss_output, [mut dashboard, links]) =
         fixed_readers(IMU_FRESH, FIX_FRESH);
-    let telemetry = Telemetry::new(links, capture.clone(), interval);
     *quiescent = false;
-    let mut communications =
-        (options.ble || options.cellular.is_some() || options.tile_relay.is_some())
-            .then(|| {
-                Communications::start(
-                    options.ble,
-                    options.cellular,
-                    options.tile_relay,
-                    telemetry.clone(),
-                    notify_links.clone(),
-                )
-            })
-            .and_then(|result| match result {
-                Ok(links) => Some(links),
-                Err(error) => {
-                    log::warn!("motion-tracker communications unavailable: {error}");
-                    None
-                }
-            });
     let mut view = View::default();
     let mut required = Ok(());
     for result in [
@@ -265,6 +246,25 @@ fn track(
             report_fault(fault);
         }
     }
+    let telemetry = Telemetry::new(links, sensors.take_gnss_aiding(), capture.clone(), interval);
+    let mut communications =
+        (options.ble || options.cellular.is_some() || options.tile_relay.is_some())
+            .then(|| {
+                Communications::start(
+                    options.ble,
+                    options.cellular,
+                    options.tile_relay,
+                    telemetry.clone(),
+                    notify_links.clone(),
+                )
+            })
+            .and_then(|result| match result {
+                Ok(links) => Some(links),
+                Err(error) => {
+                    log::warn!("motion-tracker communications unavailable: {error}");
+                    None
+                }
+            });
     let mut missed = false;
     let mut touch = screen
         .is_some()
@@ -428,7 +428,7 @@ fn track(
                             None => match Communications::start(
                                 true,
                                 None,
-                                None,
+                                options.tile_relay,
                                 telemetry.clone(),
                                 notify_links.clone(),
                             ) {

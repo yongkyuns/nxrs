@@ -86,9 +86,12 @@ stationary operation through the allowed age. Provider confidence radii need a
 documented conversion to the position contract. The existing 2D `GnssFix` is
 insufficient to supply ellipsoid altitude; do not silently substitute zero.
 
-The caller supplies validated estimates. This phase does not acquire network
-time, infer a position, persist hints, or add another clock service. Source
-selection, provenance, and independence belong to the later aiding coordinator.
+The caller supplies validated estimates. The HAL does not acquire network
+time, infer a position, persist hints, or add another clock service. Navigation's
+`aiding::TimeSample` converts a causally fresh external UTC sample and local
+request/response timing into a `TimeAid`. Motion Tracker uses this helper with
+its [pinned relay source](../../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay).
+Source selection, provenance, and independence remain caller responsibilities.
 In particular, delivery of a hint is not a new independent time or position
 observation, and `Event::AidingReady` does not refresh navigation measurements.
 

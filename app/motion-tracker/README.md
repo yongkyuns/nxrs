@@ -111,6 +111,73 @@ When the phone is paired and connected, the tracker tries it first. It
 uses the configured IP relay if the phone is absent, reports a fetch error,
 or runs past the 25-second tile deadline.
 
+### GNSS time aiding through the relay
+
+The configured pinned relay can also provide an external UTC hint before the
+receiver has a fix. Motion Tracker checks the receiver's time-aiding capability
+and uses the same communications task and one temporary dial slot for time and
+map requests. A time request does not need a map key or an open viewport.
+
+Enable time replies only when the relay deployment can supply an absolute host
+clock error bound. For example, if that bound is 100 ms:
+
+```sh
+python3 tools/tracker-map/relay.py --bind RELAY_IPV4 --cert cert.pem --key key.pem --utc-error-ms 100
+```
+
+The relay samples its UTC clock after receiving the query and adds 1 ms for
+timestamp quantization. `--utc-error-ms` is an operator assertion; the relay does
+not establish clock synchronization or infer accuracy from `time.time_ns()`.
+Omitting the option returns an explicit unavailable result. Map replies continue
+to work. The device uses the existing `--map-relay` and `--map-pin` settings.
+
+Each fresh authenticated connection carries one query and one response. The
+device timestamps the query write and complete reply on its own monotonic clock.
+Navigation's `aiding::TimeSample` converts that causal exchange into `TimeAid`,
+adding the full exchange delay, local timestamp error and drift allowance to the
+source error. It makes no assumption about symmetric network delays. A Busy
+admission retry preserves the original receipt timestamp and uncertainty.
+
+The current coarse-initialization policy allows a 12-second exchange, at most
+12 seconds of advertised source error, and a 12-second hint lifetime. It assumes
+at most 1 ms of elapsed-timestamp error and 1,000 ppm of additional local clock
+error per measured interval. These are conservative policy bounds, not measured
+physical clock accuracy. Failed or unavailable acquisition retries at the existing
+30-second relay backoff. Further time requests stop when the receiver reports
+UTC or completes the first seed. An obsolete network query releases the shared
+relay slot; already-admitted receiver work still has its completion reconciled.
+This startup gate does not treat receiver UTC as independent clock evidence.
+The retained HAL result remains distinguishable from a successful source query.
+
+The receiver owns delivery and its result. The M9 reports a complete write as
+`Unconfirmed`, which does not prove receiver use or a faster fix. Aiding does not
+set device UTC, change the telemetry clock anchor, or refresh observation health.
+Source failure leaves autonomous acquisition running. System-clock discipline
+continues under [device-time synchronization #490](https://github.com/yongkyuns/nxrs/issues/490).
+
+This first source follows the existing direct-relay eligibility rule: an
+unmetered IP route in a build without cellular. The stock CoreS3 profile still
+leaves Wi-Fi disabled. A phone source needs explicit framing and a supported
+clock-quality contract; it cannot infer accuracy from the phone's wall clock.
+Position and satellite assistance remain tracked in [#491](https://github.com/yongkyuns/nxrs/issues/491).
+
+#### Time protocol
+
+Write the 13-byte query `NXT1` followed by nine zero bytes. The query has a distinct
+magic and the same length as a map request. The relay validates it before sampling
+UTC; it performs no map fetch for this operation. Read one 17-byte response:
+
+| Bytes | Meaning |
+| --- | --- |
+| 0–3 | `NXT1` |
+| 4 | Status: zero is available, one is unavailable |
+| 5–12 | Signed big-endian Unix UTC milliseconds |
+| 13–16 | Unsigned big-endian absolute error in milliseconds, including timestamp quantization |
+
+An unavailable response contains zero UTC and error fields. A fresh connection
+provides request correspondence, so this protocol needs no request counter.
+Unsupported framing, incomplete replies and timeouts produce no hint.
+
 ### Tile protocol
 
 The tile ID is the OpenStreetMap zoom and XYZ coordinates. Zoom is 15

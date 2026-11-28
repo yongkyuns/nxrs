@@ -1,24 +1,26 @@
 //! One task steps both TLS sessions under the SDK's single identity lease.
+mod aiding;
 mod export;
 mod publication;
 mod radio;
-mod tiles;
+mod remote;
 mod uplink;
 mod wire;
 
 pub(super) use export::Capture;
-pub(super) use tiles::{Key, Tile, Zoom, DIRECT_RELAY_AVAILABLE, SIDE};
+pub(super) use remote::{Key, Tile, Zoom, DIRECT_RELAY_AVAILABLE, SIDE};
 pub(super) use uplink::{Collector, Config as CellularConfig, Endpoint};
 pub(super) use wire::write_usb;
 
 use crate::tracker::Snapshot;
+use aiding::TimeSeed;
 use navigation::observations::FixedReader;
+use remote::{Reply, Response};
 use std::cell::OnceCell;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tiles::Response;
 
 const ACTIVE_POLL: Duration = Duration::from_millis(15);
 
@@ -62,16 +64,30 @@ struct Shared {
 
 #[derive(Clone)]
 pub(super) struct Telemetry {
-    // Keep the reader available if spawning the communications worker fails.
-    readings: Arc<Mutex<FixedReader<2>>>,
+    // Keep both inputs if spawning fails or communications restarts. The seed
+    // belongs to the GNSS session, which outlives an individual transport.
+    inputs: Arc<Mutex<Inputs>>,
     capture: Arc<Capture>,
     interval: Duration,
 }
 
+struct Inputs {
+    readings: FixedReader<2>,
+    time: Option<TimeSeed>,
+}
+
 impl Telemetry {
-    pub fn new(readings: FixedReader<2>, capture: Arc<Capture>, interval: Duration) -> Self {
+    pub fn new(
+        readings: FixedReader<2>,
+        aiding: Option<gnss::AidingHandle>,
+        capture: Arc<Capture>,
+        interval: Duration,
+    ) -> Self {
         Self {
-            readings: Arc::new(Mutex::new(readings)),
+            inputs: Arc::new(Mutex::new(Inputs {
+                readings,
+                time: aiding.and_then(|client| TimeSeed::new(client, Instant::now())),
+            })),
             capture,
             interval,
         }
@@ -211,14 +227,14 @@ fn run(
             None
         }
     });
-    let mut readings = telemetry.readings.lock().unwrap();
+    let mut inputs = telemetry.inputs.lock().unwrap();
     serve(
         shared,
         pair,
         modem.as_ref().map(|modem| (modem, collector)),
         tile_relay,
         &telemetry,
-        &mut readings,
+        &mut inputs,
         notify,
     );
     // Both transports and their shared TLS identity have left scope.
@@ -231,12 +247,13 @@ fn serve(
     modem: Option<(&uplink::Modem, Option<uplink::Collector>)>,
     tile_relay: Option<Endpoint>,
     telemetry: &Telemetry,
-    readings: &mut FixedReader<2>,
+    inputs: &mut Inputs,
     notify: &mut impl FnMut(),
 ) {
     let identity = OnceCell::new();
     let mut radio: Option<radio::Output<'_, _>> = None;
-    let mut tiles = tiles::Tiles::new(tile_relay, Instant::now());
+    let Inputs { readings, time } = inputs;
+    let mut requests = remote::Requests::new(tile_relay, Instant::now());
     let mut next_radio = Instant::now();
     let mut upload = None;
     let mut retry = uplink::Retry::new();
@@ -305,17 +322,17 @@ fn serve(
             next_report = now + telemetry.interval;
             telemetry.snapshot(readings, now)
         });
-        tiles.select(tile, now);
+        requests.select(tile, now);
         let mut phone_tile = None;
         let view = match radio.as_mut() {
             Some(output) => {
                 let samples_ready = telemetry.capture.take_ready();
                 if output.take_ready() || samples_ready || now >= next_radio {
-                    phone_tile = output.service(now, tiles.phone_request());
+                    phone_tile = output.service(now, requests.phone_request());
                     next_radio = output.next_service(now + ACTIVE_POLL);
                 }
                 if let Some(snapshot) = &sample {
-                    output.offer(snapshot, now, tiles.phone_request());
+                    output.offer(snapshot, now, requests.phone_request());
                 }
                 if output.live() {
                     View {
@@ -379,18 +396,40 @@ fn serve(
                 retry_pending = false;
             }
         }
-        if let Some(Response::Tile(tile)) = tiles.service(
+        if let Some(seed) = time.as_mut() {
+            // A latched receiver UTC observation ends startup assistance. It
+            // is only an admission gate here, never an external time source.
+            seed.service(Instant::now(), telemetry.capture.clock().is_some());
+        }
+        match requests.service(
             || tls_identity(&identity),
             view.link == LinkStatus::Connected,
             phone_tile,
-            now,
+            time.as_ref().and_then(TimeSeed::query_at),
+            Instant::now(),
         ) {
-            let mut inbox = shared.lock().unwrap();
-            if inbox.tile_request == Some(tile.key) {
-                inbox.tile = Some(tile);
-                drop(inbox);
-                notify();
+            Some(Reply::Tile(Response::Tile(tile))) => {
+                let mut inbox = shared.lock().unwrap();
+                if inbox.tile_request == Some(tile.key) {
+                    inbox.tile = Some(tile);
+                    drop(inbox);
+                    notify();
+                }
             }
+            Some(Reply::Time(sample)) => {
+                if let Some(seed) = time.as_mut() {
+                    match sample {
+                        Some(sample) => seed.offer(
+                            sample.sample,
+                            sample.started_us,
+                            sample.received_us,
+                            Instant::now(),
+                        ),
+                        None => seed.unavailable(Instant::now()),
+                    }
+                }
+            }
+            _ => {}
         }
         let mut wake = reporting.then_some(next_report);
         let active_radio = radio.as_ref().is_some_and(radio::Output::active);
@@ -404,10 +443,17 @@ fn serve(
         if retry_pending {
             wake = Some(wake.map_or(retry.next, |deadline| deadline.min(retry.next)));
         }
-        if let Some(deadline) = tiles.next_service(
+        if let Some(deadline) = requests.next_service(
             Instant::now() + ACTIVE_POLL,
             view.link == LinkStatus::Connected,
+            time.as_ref().and_then(TimeSeed::query_at),
         ) {
+            wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
+        }
+        if let Some(deadline) = time
+            .as_ref()
+            .and_then(|seed| seed.next_service(Instant::now() + ACTIVE_POLL))
+        {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
         match wake {

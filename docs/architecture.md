@@ -155,6 +155,13 @@ link changes. Communications owns collector TCP/TLS recovery and the product's
 cellular summary budget. Full-rate export stays on BLE. Map tiles use BLE or an
 unmetered IP relay on a build without cellular. Navigation
 publishes measurements and terminal faults to shared observation readers.
+The same relay owner can acquire one bounded UTC hint for an active GNSS session
+before a fix. Navigation converts a causally fresh peer sample and local exchange
+timing into the portable GNSS aiding input; the existing GNSS worker owns delivery.
+The source must supply an explicit clock error bound. Aiding does not set system
+time or feed the receiver's telemetry clock back as independent evidence. The
+[Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
+defines the wire format, policy bounds and current connectivity scope.
 Motion Tracker's single entry point requires a primary IMU and GNSS. The
 selected profile supplies processing capabilities and any optional display,
 touch or secondary IMU. The camera qualification's
