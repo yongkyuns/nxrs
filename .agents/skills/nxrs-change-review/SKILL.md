@@ -61,6 +61,11 @@ Load only the relevant sources: [HAL architecture](../../../docs/hal-platform-ar
 - Preserve typed portable app/service APIs and direct `std` for ordinary OS work.
   Keep OS selection private to the owning provider, reusable chip protocols in
   drivers, Rust lifecycle/state policy in Rust, and native code as thin ABI glue.
+- Apply the [simplicity and footprint rules](../../../docs/architecture.md#service-boundaries-and-footprint).
+  Check whether added abstractions, state, workers or dependencies solve a current
+  requirement that a smaller design cannot meet. Preserve required reliability
+  when recommending reductions. Require matched representative release evidence
+  for production footprint claims and an explanation of material growth.
 - Check one physical instance per endpoint, aliases sharing that instance, exclusive
   sessions, resource ownership, unsafe invariants, callback lifetime, and quiescent
   teardown. No resource may be freed while a worker or callback can still use it.

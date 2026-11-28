@@ -9,7 +9,9 @@ Read the [architecture rules](../../../docs/architecture.md#service-boundaries-a
 and trace the existing owners, lifecycle and real product callers. Use
 `cargo tree` with the affected app's feature set to identify newly reachable
 packages. Look at shared behavior and resource ownership before deciding
-whether another type, crate or worker is needed.
+whether another type, crate or worker is needed. Start with the simplest design
+that meets the contract; justify added machinery with a present requirement,
+concrete failure mode or measured constraint.
 
 - Keep one owner for each lifecycle and policy. Reuse identical operations
   through the owning crate. Keep distinct protocols and scheduling policies
@@ -27,7 +29,10 @@ whether another type, crate or worker is needed.
   lifecycle, failure behavior and memory cost.
 - Run `python3 tools/check-architecture.py` and relevant failure controls. For
   embedded paths with changed code or resource costs, compare the same
-  `cargo nxrs build` profile and toolchain. Report linked flash, unpadded
-  image and static RAM separately from runtime heap and stack. Reuse the
+  `cargo nxrs build` profile and toolchain with matched intended release settings.
+  Use a representative product consumer or a clearly scoped minimal consumer;
+  distinguish qualification instrumentation from production cost. Attribute
+  material growth with maps and symbols before accepting it. Report linked flash,
+  unpadded image and static RAM separately from runtime heap and stack. Reuse the
   existing tracker footprint check or extend the nearest existing target
   build when a different product needs coverage.

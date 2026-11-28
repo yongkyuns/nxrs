@@ -43,6 +43,9 @@ and teardown sequence, with enough types or pseudocode to expose the differences
 | Evidence | Which independent checks can distinguish correct behavior? |
 
 Choose based on these consequences and present the decisive tradeoff plainly.
+Apply the [simplicity and footprint rules](../../../docs/architecture.md#service-boundaries-and-footprint):
+select the simplest sufficient design and identify the present need for any added
+machinery. Preserve required behavior and reliability while removing avoidable cost.
 A useful boundary can have one implementation when ownership or ABI separation
 justifies it. Multiple implementations alone do not justify a generic framework.
 Do not introduce an executor, registry, universal driver layer, or dynamic dispatch

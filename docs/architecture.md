@@ -133,6 +133,14 @@ connections.
 
 ### Service boundaries and footprint
 
+Prefer the simplest design that meets the intended behavior, resource limits and
+reliability requirements. Apply this principle to all production layers. Reuse,
+simplify or remove existing code before adding an abstraction, state, worker,
+queue or dependency. Added machinery needs a current requirement, concrete
+failure mode or measured constraint; explain why the simpler design cannot meet
+it. Future flexibility alone is insufficient. Keep validation, recovery and
+lifecycle guarantees required by the contract when simplifying an implementation.
+
 Start with the owner and its callers. Keep adjacent behavior in modules within
 that owner. Extract a crate when the contract has an independent lifecycle,
 protocol, or set of consumers. Device readiness, buffering and stop belong
@@ -177,10 +185,22 @@ problems are prohibited. Set priorities only as part of an explicit scheduling
 policy and qualify it under load on the target.
 
 New workers, queues, retained frames, stack reservations and allocations need
-a concrete execution or ownership reason and a bounded budget. Compare
-linked sections and the unpadded image on the same target, profile and
-toolchain. Account for runtime heap, task stacks, and queued payloads
-separately. The [ESP32-S3 QEMU workflow](../.github/workflows/nuttx-qemu.yml)
+a concrete execution or ownership reason and a bounded budget. Measure the
+representative consumer in its intended release configuration against a matched
+baseline: the same target, profile, toolchain, optimization and diagnostic
+settings, with only the change under evaluation varied. If no product consumes
+the capability yet, use a minimal consumer that exercises its required API and
+state that limit. Keep behavioral qualification fixtures and their instrumentation
+cost separate from production footprint claims.
+
+Report linked sections, unpadded image and static RAM separately from runtime
+heap, task stacks and queued payloads. Investigate material or unexplained growth
+using linker maps and symbols, including inlined code and newly linked runtime
+support. Attribute the cost, simplify avoidable overhead and justify what remains
+against the required behavior before accepting it. Source line count alone does
+not establish firmware cost or design quality.
+
+The [ESP32-S3 QEMU workflow](../.github/workflows/nuttx-qemu.yml)
 checks linked flash, the unpadded image and static RAM on its existing tracker
 builds. See [memory and image size](rust-std-footprint.md) for the accounting
 and the difference between linked and measured runtime memory.
