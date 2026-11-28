@@ -120,7 +120,6 @@ impl<C: Client> TimeSeed<C> {
             | Err(SubmitError::Unsupported | SubmitError::Stopped | SubmitError::Io) => State::Done,
             _ => State::Source(now + RETRY),
         };
-        log::info!("motion-tracker GNSS time aiding: {result:?}");
     }
 }
 
