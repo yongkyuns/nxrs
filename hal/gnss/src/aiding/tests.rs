@@ -15,11 +15,13 @@ impl Wake for Signal {
         }
     }
 }
-struct Source {
+struct Source<'a> {
     steps: std::collections::VecDeque<Progress>,
     started: usize,
+    hold_on_completion: Option<&'a Mutex<Slot>>,
+    held: Option<std::sync::MutexGuard<'a, Slot>>,
 }
-impl Receiver for Source {
+impl Receiver for Source<'_> {
     fn configure(&mut self, _: Instant) -> Result<(), Error> {
         Ok(())
     }
@@ -35,7 +37,14 @@ impl Receiver for Source {
         Ok(())
     }
     fn advance_aiding(&mut self, _: Instant, _: u64) -> Result<Progress, Error> {
-        Ok(self.steps.pop_front().expect("one bounded protocol step"))
+        let progress = self.steps.pop_front().expect("one bounded protocol step");
+        if matches!(progress, Progress::Complete(_)) {
+            self.held = self.hold_on_completion.map(|slot| {
+                slot.try_lock()
+                    .expect("protocol runs outside the slot lock")
+            });
+        }
+        Ok(progress)
     }
 }
 fn hint() -> Aid {
@@ -47,13 +56,15 @@ fn hint() -> Aid {
         drift_ppm: 20,
     })
 }
-fn source(steps: impl IntoIterator<Item = Progress>) -> Source {
+fn source<'a>(steps: impl IntoIterator<Item = Progress>) -> Source<'a> {
     Source {
         steps: steps.into_iter().collect(),
         started: 0,
+        hold_on_completion: None,
+        held: None,
     }
 }
-fn advance(owner: &mut Owner, source: &mut Source) -> bool {
+fn advance(owner: &mut Owner, source: &mut Source<'_>) -> bool {
     owner
         .advance(source, Instant::now(), acquisition::monotonic_us())
         .unwrap()
@@ -71,31 +82,41 @@ fn one_request_retains_rejection_until_consumed_even_after_retirement() {
     let outcome = Ok(Outcome::Rejected(Rejection::NotReady));
     let mut receiver = source([
         Progress::Writing,
+        Progress::Writing,
         Progress::AwaitingAck,
         Progress::Complete(outcome),
     ]);
-    let id = handle.try_submit(hint()).unwrap();
+    handle.try_submit(hint()).unwrap();
     assert_eq!(handle.try_submit(hint()), Err(SubmitError::Busy));
-    assert!(!advance(&mut owner, &mut receiver));
-    assert!(owner.writable());
-    assert!(!advance(&mut owner, &mut receiver));
-    assert!(!owner.writable());
-    assert!(advance(&mut owner, &mut receiver));
+    let now = Instant::now();
+    for (step, writable) in [true, true, false].into_iter().enumerate() {
+        assert!(!owner
+            .advance(
+                &mut receiver,
+                now + Duration::from_millis(step as u64 * 10),
+                acquisition::monotonic_us(),
+            )
+            .unwrap());
+        assert_eq!(owner.writable(), writable);
+        assert_eq!(owner.deadline(), Some(now + TRANSACTION_BUDGET));
+    }
+    assert!(owner
+        .advance(
+            &mut receiver,
+            now + Duration::from_millis(30),
+            acquisition::monotonic_us(),
+        )
+        .unwrap());
+    assert_eq!(owner.deadline(), None);
     assert_eq!(handle.try_submit(hint()), Err(SubmitError::Busy));
     owner.close(Ok(Outcome::Cancelled));
-    assert_eq!(
-        handle.try_completion(),
-        Some(Completion {
-            id,
-            result: outcome
-        })
-    );
+    assert_eq!(handle.try_completion(), Some(outcome));
     assert_eq!(handle.try_completion(), None);
     assert_eq!(handle.try_submit(hint()), Err(SubmitError::Stopped));
 }
 
 #[test]
-fn failed_wake_rolls_back_admission_and_does_not_consume_an_id() {
+fn failed_wake_rolls_back_admission_and_leaves_the_client_reusable() {
     let signal = Arc::new(Signal(AtomicBool::new(true)));
     let (mut handle, mut owner) = channel(
         Capabilities {
@@ -106,15 +127,13 @@ fn failed_wake_rolls_back_admission_and_does_not_consume_an_id() {
     );
     let mut receiver = source([]);
     assert_eq!(handle.try_submit(hint()), Err(SubmitError::Io));
+    assert_eq!(handle.try_completion(), None);
     assert!(!advance(&mut owner, &mut receiver));
     assert_eq!(receiver.started, 0);
     signal.0.store(false, Ordering::Release);
-    assert_eq!(handle.try_submit(hint()), Ok(RequestId(1)));
+    assert_eq!(handle.try_submit(hint()), Ok(()));
     drop(owner);
-    assert_eq!(
-        handle.try_completion().unwrap().result,
-        Ok(Outcome::Cancelled)
-    );
+    assert_eq!(handle.try_completion().unwrap(), Ok(Outcome::Cancelled));
 }
 
 #[test]
@@ -138,10 +157,60 @@ fn submission_and_owner_contention_are_bounded_and_rearm_progress() {
     assert_eq!(receiver.started, 0);
     drop(guard);
     assert!(advance(&mut owner, &mut receiver));
-    assert_eq!(
-        handle.try_completion().unwrap().result,
-        Ok(Outcome::Accepted)
-    );
+    assert_eq!(handle.try_completion().unwrap(), Ok(Outcome::Accepted));
+}
+
+#[test]
+fn completed_result_survives_publication_contention_repeated_advance_and_close() {
+    for publish_before_close in [false, true] {
+        let (mut handle, mut owner) = channel(
+            Capabilities {
+                time: true,
+                position: false,
+            },
+            Arc::new(Signal(AtomicBool::new(false))),
+        );
+        let shared = handle.shared.clone();
+        let outcome = Ok(Outcome::Accepted);
+        let mut receiver = source([Progress::Complete(outcome)]);
+        receiver.hold_on_completion = Some(&shared.slot);
+        handle.try_submit(hint()).unwrap();
+        let now = Instant::now();
+        for step in 0..3 {
+            let now = now + Duration::from_millis(step * 10);
+            assert!(!owner
+                .advance(&mut receiver, now, acquisition::monotonic_us())
+                .unwrap());
+            assert!(!owner.writable());
+            assert_eq!(owner.deadline(), Some(now + SLOT_RETRY));
+            assert_eq!(handle.try_completion(), None);
+        }
+        assert_eq!(receiver.started, 1);
+        drop(receiver.held.take());
+        if publish_before_close {
+            assert!(owner
+                .advance(
+                    &mut receiver,
+                    now + Duration::from_millis(30),
+                    acquisition::monotonic_us(),
+                )
+                .unwrap());
+            assert_eq!(owner.deadline(), None);
+        }
+        assert_eq!(owner.close(Err(SubmitError::Io)), !publish_before_close);
+        assert!(!owner.close(Ok(Outcome::Cancelled)));
+        assert!(!owner
+            .advance(
+                &mut receiver,
+                now + Duration::from_millis(40),
+                acquisition::monotonic_us(),
+            )
+            .unwrap());
+        assert_eq!(owner.deadline(), None);
+        assert_eq!(handle.try_completion(), Some(outcome));
+        assert_eq!(handle.try_completion(), None);
+        assert_eq!(handle.try_submit(hint()), Err(SubmitError::Stopped));
+    }
 }
 
 #[test]
@@ -164,18 +233,12 @@ fn queued_expiry_is_nonfatal_and_stop_rejects_new_requests_immediately() {
             time.observed_at_us + 60_000_001
         )
         .unwrap());
-    assert_eq!(
-        handle.try_completion().unwrap().result,
-        Err(SubmitError::Expired)
-    );
+    assert_eq!(handle.try_completion().unwrap(), Err(SubmitError::Expired));
     assert_eq!(receiver.started, 0);
     handle.try_submit(hint()).unwrap();
     owner.stop_handle().request();
     owner.close(Ok(Outcome::Cancelled));
-    assert_eq!(
-        handle.try_completion().unwrap().result,
-        Ok(Outcome::Cancelled)
-    );
+    assert_eq!(handle.try_completion().unwrap(), Ok(Outcome::Cancelled));
     assert_eq!(handle.try_submit(hint()), Err(SubmitError::Stopped));
 }
 
@@ -209,20 +272,14 @@ fn retired_client_and_stop_retain_results_without_retaining_wake_resources() {
         signal,
     );
     let stop = owner.stop_handle();
-    let id = handle.try_submit(hint()).unwrap();
+    handle.try_submit(hint()).unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     let mut receiver = source([Progress::Complete(Ok(Outcome::Accepted))]);
     assert!(advance(&mut owner, &mut receiver));
     drop(owner);
     assert!(lifetime.upgrade().is_none());
     stop.request();
-    assert_eq!(
-        handle.try_completion(),
-        Some(Completion {
-            id,
-            result: Ok(Outcome::Accepted)
-        })
-    );
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::Accepted)));
     assert_eq!(handle.try_submit(hint()), Err(SubmitError::Stopped));
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }

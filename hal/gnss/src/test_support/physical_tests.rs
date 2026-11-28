@@ -250,13 +250,10 @@ fn aiding_result_survives_full_sink_while_fixes_continue_and_reopen_is_isolated(
             position: false
         }
     );
-    let id = handle.try_submit(time_hint()).unwrap();
+    handle.try_submit(time_hint()).unwrap();
     received.recv_timeout(Duration::from_secs(1)).unwrap();
     let completion = handle.try_completion().unwrap();
-    assert_eq!(
-        (completion.id, completion.result),
-        (id, Ok(Outcome::Accepted))
-    );
+    assert_eq!(completion, Ok(Outcome::Accepted));
     let before = fixes.load(Ordering::Relaxed);
     let deadline = Instant::now() + Duration::from_secs(1);
     while fixes.load(Ordering::Relaxed) == before {
@@ -284,16 +281,10 @@ fn stop_cancels_an_admitted_hint_without_terminating_the_receiver_as_failed() {
         })
         .unwrap();
     let mut handle = session.aiding().unwrap();
-    let id = handle.try_submit(time_hint()).unwrap();
+    handle.try_submit(time_hint()).unwrap();
     session.request_stop().unwrap();
     session.join().unwrap();
-    assert_eq!(
-        handle.try_completion(),
-        Some(crate::aiding::Completion {
-            id,
-            result: Ok(Outcome::Cancelled)
-        })
-    );
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::Cancelled)));
     HOLD_AID.store(false, Ordering::Release);
     device.open(|_| Ok(())).unwrap().join().unwrap();
 }

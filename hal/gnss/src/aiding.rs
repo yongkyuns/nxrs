@@ -19,25 +19,13 @@ pub use peripheral::gnss::aiding::{
     Aid, Capabilities, Outcome, PositionAid, Rejection, SubmitError, TimeAid,
 };
 
-/// Identity within one aiding handle. A replacement session has a new handle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RequestId(u64);
-
-/// Reading this retained result releases the handle's one outstanding request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Completion {
-    pub id: RequestId,
-    pub result: Result<Outcome, SubmitError>,
-}
-
 /// A session's exclusive aiding client, obtained once through `Session::aiding`.
 ///
 /// Admission never waits for a busy slot. Requests allocate no memory. The
 /// receiver continues acquiring fixes while its existing owner applies the aid.
 pub struct AidingHandle {
     shared: Arc<Shared>,
-    pending: Option<RequestId>,
-    next: Option<u64>,
+    pending: bool,
 }
 
 struct Shared {
@@ -47,26 +35,21 @@ struct Shared {
     accepting: AtomicBool,
 }
 
-struct Slot {
-    request: Option<Ticket>,
-    active: Option<RequestId>,
-    completion: Option<Completion>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Ticket {
-    pub id: RequestId,
-    pub aid: Aid,
+enum Slot {
+    Empty,
+    Queued(Aid),
+    Active,
+    Complete(Result<Outcome, SubmitError>),
 }
 
 pub(crate) struct Owner {
     shared: Arc<Shared>,
     // A retired client retains its result, never the owner's wake descriptors.
     _wake: Arc<dyn Wake>,
-    deadline: Option<Instant>,
-    retry: Option<Instant>,
-    writable: bool,
-    completion: Option<Result<Outcome, SubmitError>>,
+    progress: Progress,
+    // The transaction deadline while active, or a mailbox retry while idle or
+    // complete. Protocol progress and mailbox contention never wait together.
+    next_wake: Option<Instant>,
 }
 
 pub(crate) struct Stop(Arc<Shared>);
@@ -80,26 +63,19 @@ pub(crate) fn channel(capabilities: Capabilities, wake: Arc<dyn Wake>) -> (Aidin
     let shared = Arc::new(Shared {
         capabilities,
         wake: Arc::downgrade(&wake),
-        slot: Mutex::new(Slot {
-            request: None,
-            active: None,
-            completion: None,
-        }),
+        slot: Mutex::new(Slot::Empty),
         accepting: AtomicBool::new(true),
     });
     (
         AidingHandle {
             shared: shared.clone(),
-            pending: None,
-            next: Some(1),
+            pending: false,
         },
         Owner {
             shared,
             _wake: wake,
-            deadline: None,
-            retry: None,
-            writable: false,
-            completion: None,
+            progress: Progress::Idle,
+            next_wake: None,
         },
     )
 }
@@ -112,8 +88,8 @@ impl AidingHandle {
     /// Submit a hint stamped with `gnss::monotonic_us()` in this boot lifetime.
     /// Consume the preceding completion before submitting another hint.
     /// A rejection from this method means that no request was admitted.
-    pub fn try_submit(&mut self, aid: Aid) -> Result<RequestId, SubmitError> {
-        if self.pending.is_some() {
+    pub fn try_submit(&mut self, aid: Aid) -> Result<(), SubmitError> {
+        if self.pending {
             return Err(SubmitError::Busy);
         }
         if !self.shared.accepting.load(Ordering::Acquire) {
@@ -127,7 +103,6 @@ impl AidingHandle {
             return Err(SubmitError::Unsupported);
         }
         aid.validate(acquisition::monotonic_us())?;
-        let id = RequestId(self.next.ok_or(SubmitError::Stopped)?);
         let mut slot = self.shared.slot.try_lock().map_err(|error| match error {
             TryLockError::WouldBlock => SubmitError::Busy,
             TryLockError::Poisoned(_) => SubmitError::Io,
@@ -136,31 +111,35 @@ impl AidingHandle {
             return Err(SubmitError::Stopped);
         }
         let wake = self.shared.wake.upgrade().ok_or(SubmitError::Stopped)?;
-        debug_assert!(slot.request.is_none() && slot.active.is_none() && slot.completion.is_none());
-        slot.request = Some(Ticket { id, aid });
+        debug_assert!(matches!(*slot, Slot::Empty));
+        *slot = Slot::Queued(aid);
         // The pipe is nonblocking. Keep admission and its wake atomic with
         // respect to the owner, so a failed wake can roll back the request.
         if wake.wake().is_err() {
-            slot.request = None;
+            *slot = Slot::Empty;
             return Err(SubmitError::Io);
         }
-        self.pending = Some(id);
-        self.next = id.0.checked_add(1);
-        Ok(id)
+        self.pending = true;
+        Ok(())
     }
 
     /// Reconcile after `Event::AidingReady`, other wakes, and before waiting.
     /// A notification may be coalesced or rejected; this result remains retained.
-    pub fn try_completion(&mut self) -> Option<Completion> {
-        let id = self.pending?;
+    /// Reading it releases this handle's one outstanding request.
+    pub fn try_completion(&mut self) -> Option<Result<Outcome, SubmitError>> {
+        if !self.pending {
+            return None;
+        }
         let mut slot = match self.shared.slot.try_lock() {
             Ok(slot) => slot,
             Err(TryLockError::WouldBlock) => return None,
             Err(TryLockError::Poisoned(error)) => error.into_inner(),
         };
-        let completion = slot.completion.take()?;
-        debug_assert_eq!(completion.id, id);
-        self.pending = None;
+        let Slot::Complete(completion) = *slot else {
+            return None;
+        };
+        *slot = Slot::Empty;
+        self.pending = false;
         Some(completion)
     }
 }
@@ -170,14 +149,11 @@ impl Owner {
         Stop(self.shared.clone())
     }
     pub(crate) fn writable(&self) -> bool {
-        self.writable
+        matches!(self.progress, Progress::Writing)
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {
-        match (self.deadline, self.retry) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        self.next_wake
     }
 
     /// One bounded protocol step. All serial I/O and delivery occur outside
@@ -188,57 +164,57 @@ impl Owner {
         now: Instant,
         now_us: u64,
     ) -> Result<bool, Error> {
-        self.retry = None;
-        if self.deadline.is_none() && self.completion.is_none() {
-            let ticket = match self.shared.slot.try_lock() {
-                Ok(mut slot) => {
-                    let ticket = slot.request.take();
-                    slot.active = ticket.map(|ticket| ticket.id);
-                    ticket
-                }
+        if matches!(self.progress, Progress::Idle) {
+            self.next_wake = None;
+            let aid = match self.shared.slot.try_lock() {
+                Ok(mut slot) => match *slot {
+                    Slot::Queued(aid) => {
+                        *slot = Slot::Active;
+                        Some(aid)
+                    }
+                    _ => None,
+                },
                 Err(TryLockError::WouldBlock) => {
-                    self.retry = Some(now + SLOT_RETRY);
+                    self.next_wake = Some(now + SLOT_RETRY);
                     return Ok(false);
                 }
                 Err(TryLockError::Poisoned(_)) => return Err(Error::Io),
             };
-            if let Some(ticket) = ticket {
+            if let Some(aid) = aid {
                 let deadline = now + TRANSACTION_BUDGET;
-                match source.begin_aiding(ticket.aid, now_us, deadline) {
-                    Ok(()) => self.deadline = Some(deadline),
-                    Err(error) => self.completion = Some(Err(error)),
-                }
+                self.progress = match source.begin_aiding(aid, now_us, deadline) {
+                    Ok(()) => {
+                        self.next_wake = Some(deadline);
+                        Progress::Writing
+                    }
+                    Err(error) => Progress::Complete(Err(error)),
+                };
             }
         }
-        if self.deadline.is_some() {
-            match source.advance_aiding(now, now_us) {
-                Ok(Progress::Writing) => self.writable = true,
-                Ok(Progress::AwaitingAck) => self.writable = false,
-                Ok(Progress::Complete(result)) => {
-                    self.deadline = None;
-                    self.writable = false;
-                    self.completion = Some(result);
-                }
+        if matches!(self.progress, Progress::Writing | Progress::AwaitingAck) {
+            self.progress = match source.advance_aiding(now, now_us) {
                 Ok(Progress::Idle) => return Err(Error::InvalidData),
+                Ok(progress) => progress,
                 Err(error) => {
-                    self.completion = Some(Err(SubmitError::Io));
+                    self.progress = Progress::Complete(Err(SubmitError::Io));
+                    self.next_wake = None;
                     return Err(error);
                 }
-            }
+            };
         }
-        let Some(result) = self.completion else {
+        let Progress::Complete(result) = self.progress else {
             return Ok(false);
         };
+        self.next_wake = None;
         match self.shared.slot.try_lock() {
             Ok(mut slot) => {
-                if let Some(id) = slot.active.take() {
-                    slot.completion = Some(Completion { id, result });
-                }
-                self.completion = None;
+                debug_assert!(matches!(*slot, Slot::Active));
+                *slot = Slot::Complete(result);
+                self.progress = Progress::Idle;
                 Ok(true)
             }
             Err(TryLockError::WouldBlock) => {
-                self.retry = Some(now + SLOT_RETRY);
+                self.next_wake = Some(now + SLOT_RETRY);
                 Ok(false)
             }
             Err(TryLockError::Poisoned(_)) => Err(Error::Io),
@@ -249,20 +225,22 @@ impl Owner {
     /// result, and retire any operation which the receiver did not finish.
     pub(crate) fn close(&mut self, result: Result<Outcome, SubmitError>) -> bool {
         self.shared.accepting.store(false, Ordering::Release);
-        let result = self.completion.take().unwrap_or(result);
+        let result = match self.progress {
+            Progress::Complete(result) => result,
+            _ => result,
+        };
+        self.progress = Progress::Idle;
+        self.next_wake = None;
         let mut slot = self
             .shared
             .slot
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let id = slot
-            .active
-            .take()
-            .or_else(|| slot.request.take().map(|ticket| ticket.id));
-        if let Some(id) = id {
-            slot.completion = Some(Completion { id, result });
+        let pending = matches!(*slot, Slot::Queued(_) | Slot::Active);
+        if pending {
+            *slot = Slot::Complete(result);
         }
-        id.is_some()
+        pending
     }
 }
 

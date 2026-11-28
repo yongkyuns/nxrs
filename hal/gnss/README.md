@@ -93,12 +93,12 @@ In particular, delivery of a hint is not a new independent time or position
 observation, and `Event::AidingReady` does not refresh navigation measurements.
 
 ```rust,ignore
-use gnss::aiding::{Aid, AidingHandle, RequestId, SubmitError, TimeAid};
+use gnss::aiding::{Aid, AidingHandle, SubmitError, TimeAid};
 
 fn seed_time(
     aiding: &mut AidingHandle,
     sample: TimeAid, // Supplied by a validated source with an honest error bound.
-) -> Result<RequestId, SubmitError> {
+) -> Result<(), SubmitError> {
     aiding.try_submit(Aid::Time(sample))
 }
 
@@ -106,8 +106,8 @@ fn seed_time(
 // including when seed_time returns Busy or rejects an input. Reconcile it on
 // AidingReady, other wakes, and a bounded caller deadline. Reading a completion
 // frees the slot for the next hint.
-if let Some(completion) = aiding.try_completion() {
-    // Match completion.id and handle completion.result in the aiding owner.
+if let Some(result) = aiding.try_completion() {
+    // Handle the result for this handle's one pending request.
 }
 ```
 
@@ -117,6 +117,11 @@ expired, or unsupported inputs are rejected explicitly. A stop closes admission
 and retires unfinished work; a handle from an old session cannot submit into a
 replacement session. Dropping the handle alone does not cancel an admitted
 request. Session stop/join remains the lifecycle boundary.
+
+There is no request ID: the handle's one pending operation identifies its result.
+The caller keeps any source/request context alongside that handle. Session
+replacement creates separate ownership and completion state, so a late result
+from an old handle cannot complete a request on the new one.
 
 `AidingReady` is a best-effort notification through the existing bounded sink;
 the completion itself is retained outside that queue. A coordinator must include
@@ -148,6 +153,9 @@ There is no additional worker, timer thread, or allocation per request. The
 session uses its existing cancellation pipe for commands and adds one bounded
 mailbox with a retained result. Write readiness is requested only while a frame
 needs transmission; the normal wait also observes the transaction deadline.
+The mailbox holds one state: empty, queued, active, or complete. The owner uses
+the receiver's existing progress state and one wake deadline; a slot retry is
+needed only when claiming a queued request or publishing a completed result.
 The shared wake and mailbox allocate bounded state at session setup even if
 the caller does not use aiding. These heap objects are separate from linked
 flash/static-RAM size. Old handles retain completion memory, not pipe descriptors,
