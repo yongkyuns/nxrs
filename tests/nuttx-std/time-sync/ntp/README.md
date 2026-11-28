@@ -24,6 +24,8 @@ Use the prepared toolchain described by the existing
 [clock fixture](../../clock-control/README.md#reproduce). From the repository root:
 
 ```sh
+export CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_PROFILE_TEST_DEBUG=0
 export MAKEFLAGS="EXTRALINKCMDS=--wrap=systick_initialize"
 cargo nxrs build \
   --manifest-path tests/nuttx-std/time-sync/ntp/Cargo.toml \
@@ -89,3 +91,50 @@ The behavioral image prints the target's `size_of::<Query>()` separately from
 the static RAM comparison. Each live exchange retains that value and an owned
 native socket; `poll` also uses a temporary 49-byte receive array. Native socket
 and network buffers are additional resource costs shared with ordinary UDP.
+
+## Results
+
+The [retained comparison](footprint/results.json) is bound to published source
+commit `db754e59a5aa68b446eeb4fa90d7cedd5eee4f84`, the actual compiler and SDK,
+and each image's normal build receipt. The two footprint variants differ only
+in the `ntp` feature; effective native configuration, native compilation context,
+SDK, patches, source bytes and release settings match.
+
+| Measurement | Direct UDP | NTP sampler | Change |
+| --- | ---: | ---: | ---: |
+| Linked flash | 140,012 B | 142,976 B | +2,964 B |
+| Unpadded image | 140,012 B | 142,976 B | +2,964 B |
+| Static data + BSS | 21,880 B | 21,876 B | −4 B |
+
+The four-byte BSS difference is entirely linker padding: BSS input objects are
+unchanged and fill falls from 33 to 29 bytes. It is not a runtime storage saving.
+The actual target reports **144 bytes per live `Query`**, plus its temporary
+49-byte receive array and the native socket/buffers. Peak heap and stack use were
+not measured.
+
+Independent symbol/map comparison accounts for the complete flash increment:
+
+| Linked change | Bytes |
+| --- | ---: |
+| Inlined NTP setup/polling in the consumer | +2,108 |
+| Named NTP helpers | +560 |
+| Shared checked time scaling | +268 |
+| Standard-library time support | +350 |
+| Compiler-outlined code | +52 |
+| Integer helper replacement | −376 |
+| Linker fill | +2 |
+| **Total** | **+2,964** |
+
+The sampler reuses the existing bounded scaling arithmetic and adds no 128-bit
+arithmetic helpers. These numbers include inlined caller code and newly reachable
+support, so the named NTP symbols alone would understate the cost.
+
+All three images passed the normal 134-observation ABI gate and all 43 socket
+ABI checks, including the `MSG_PEEK` constant used by the queued-packet witness.
+The normal gate separately records the preexisting unsupported raw `SIG_IGN`
+mapping.
+The behavioral image passed two fresh kernels; both small consumers passed one
+fresh-kernel exit-status check. The retained console logs show bootstrap into
+2190, packet admission, fixed silence/noise deadlines, and epoch rejection plus
+fresh synchronization after resume. Image/config hashes bind every capture to
+its compiled evidence.

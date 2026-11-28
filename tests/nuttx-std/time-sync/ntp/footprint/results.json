@@ -1,0 +1,510 @@
+{
+  "schema": 1,
+  "scope": "NTP query increment over a matched direct std UDP client; both construct the same controller to obtain an Epoch. Excludes enabling native networking, product integration, and behavioral instrumentation.",
+  "source_commit": "db754e59a5aa68b446eeb4fa90d7cedd5eee4f84",
+  "sources_sha256": {
+    "Cargo.lock": "cea22f33b813754c846a4f74047c798aed9b0319a68ceadb144ca03152e2d16a",
+    "Cargo.toml": "f9016305edf918034cb5cc281a04068b2851072085e9a50e741ddfc2de71bdd8",
+    "hal/time/Cargo.toml": "1c8f3fe6e785460efa7caaab899d31278a59841a5792ba7dbdc0765bb89aa0b9",
+    "hal/time/src/lib.rs": "0af5bb586d9c59f266a91d15697d147d555f7cccef933b47216ef6858d4520ba",
+    "hal/time/src/platform/mod.rs": "79db9dce36aa8dcdaf1c33a8879ec9047d384d19b221bb8ece4d0867a86d53d2",
+    "hal/time/src/platform/nuttx/ffi/mod.rs": "a1976230150685daa22c9c8eb97bdb8996c59f77ce0b8fe9b3b1332210daa5d5",
+    "hal/time/src/platform/nuttx/ffi/time.c": "65a83217584482d41b248ef4ab6f59b5746c64e823f42450366ed62e56447807",
+    "hal/time/src/platform/nuttx/mod.rs": "7eb562cadb858d87f37c9ec5d6d0c497a2bce0eaf0f125a3ec308f00ae34d247",
+    "hal/time/src/platform/unbound.rs": "ec082c1d7a2915c517378e937fb7ceb890bebed2322ad642ced3411703758544",
+    "hal/time/tests/nuttx_contract.rs": "5d35d0d0276ff31548960817ea3c7fc6ffcb7646dffd3bf40c12c0b296c16f48",
+    "service/time-sync/Cargo.toml": "80179ae9523e4f218b5c3fac7b0020be1d9fa94a09e37604a76cb8d26a03eae2",
+    "service/time-sync/src/lib.rs": "5f38cac743275791ea082d479afbc55c89feae484415b4a4facd127f95dff57e",
+    "service/time-sync/src/ntp/tests.rs": "523f1a3aa3fec2d6e700f3dc90bcd8821f888cc1bfcedf627f8758712bf903ef",
+    "service/time-sync/src/ntp.rs": "9f75ec79055a8984eeeb609d736b01e4e9045c0161407fb591f70aaf672fae68",
+    "service/time-sync/src/tests.rs": "b64c805b9c66b69ee77e0a3e9b8966fdc6556cc8f7d9eba7188baa64350a3531",
+    "service/time-sync/tests/ntp.rs": "29e8f9eb9d8782b23f1f54919d2c7b4b2fff015fd703c31c48befc29dfe24295",
+    "target/ntp-time/capture.py": "23b31dffbfb03a78ef36128e7e70e6150779fbb23ac7d906d84922e5c791480e",
+    "tests/nuttx-std/clock-control/qemu_systick_clock.c": "3e6e49b7d4e47da9713e902218a623f54ef406ea3d8aec279b935a05d4d067b2",
+    "tests/nuttx-std/run.py": "1bcb982dcba2b747661c20d278a8d2f96e6bb240fa16f8899d4f30e16655c8eb",
+    "tests/nuttx-std/time-sync/ntp/Cargo.lock": "0d5e63000ae7578eda04c6a4099e78d02a58cbe5d04a69d8e7460031691d76d2",
+    "tests/nuttx-std/time-sync/ntp/Cargo.toml": "aecdfb4faf753350c04fbb39bf3e44eef108fac2ecc523f50f057ae93d0446e8",
+    "tests/nuttx-std/time-sync/ntp/footprint/Cargo.lock": "bd3ab713783adc253bc872cd9cf3947e26d2e56a7f9861c204ce55584844b682",
+    "tests/nuttx-std/time-sync/ntp/footprint/Cargo.toml": "c77970373276f0214ff34b284ac1847e9c52baaaa2e33800602f861da77aefc3",
+    "tests/nuttx-std/time-sync/ntp/footprint/src/main.rs": "330a216615b61806fc1f1cd2ff81ac9ca196db61ae28b771c7ae116b0579f201",
+    "tests/nuttx-std/time-sync/ntp/run.py": "d0b6f93dc2c9b4c8a3daa90623994ef24163c24af426ebcadcc9a01311b5b539",
+    "tests/nuttx-std/time-sync/ntp/src/main.rs": "1061354c3d8b80f6f4541d717482f0bd908c491077e61ee839f96cfbf6bc2cd3",
+    "tests/nuttx-std/udp/check-abi.py": "9f01f002ce301c0de44f8de2ead60eeafac238d2d0800979e3c910d8302739e2",
+    "tests/profiles/mps2-an521-mock.toml": "d4a6150940726256d8c3e55b27e6a3f1d9d47dc059a6070a226e48992a933482",
+    "tests/profiles/mps2-an521-ntp.toml": "373b7f85fd94396fae8f011265074c26d291755a018576865cd3cfe36c2b837b",
+    "tests/profiles/mps2-an521-time-size.toml": "14fc84d49a547ab77ba2570d648cbe8ef80838b528efa49e6f9c9d644e0b6c7b",
+    "upstream/build-patches.json": "e4805c75207f5efa25e977b1b71cc8562323d7c2c2de9040d56b27cf8a2f7402",
+    "upstream/nuttx/patches/0150-clock-timekeeping-adjustment.patch": "6e3f98c8ae6cca898c0692533c099b8b460e41c87c9cab04b47f546d416fec52"
+  },
+  "target": "thumbv8m.main-nuttx-eabi",
+  "profile": "mps2-an521-ntp",
+  "configuration": {
+    "DEBUG_FULLOPT": "CONFIG_DEBUG_FULLOPT=y",
+    "DEBUG_NOOPT": "CONFIG_DEBUG_NOOPT is not enabled",
+    "DEBUG_SYMBOLS": "CONFIG_DEBUG_SYMBOLS is not enabled",
+    "DEBUG_FEATURES": "CONFIG_DEBUG_FEATURES is not enabled",
+    "CLOCK_TIMEKEEPING": "CONFIG_CLOCK_TIMEKEEPING=y",
+    "CLOCK_ADJTIME": "CONFIG_CLOCK_ADJTIME=y",
+    "USEC_PER_TICK": "CONFIG_USEC_PER_TICK=100",
+    "RTC": "CONFIG_RTC is not enabled",
+    "NET": "CONFIG_NET=y",
+    "NET_IPv4": "CONFIG_NET_IPv4=y",
+    "NET_IPv6": "CONFIG_NET_IPv6 is not enabled",
+    "NET_UDP": "CONFIG_NET_UDP=y",
+    "NET_UDP_WRITE_BUFFERS": "CONFIG_NET_UDP_WRITE_BUFFERS=y",
+    "NET_LOOPBACK": "CONFIG_NET_LOOPBACK=y",
+    "NET_SOCKOPTS": "CONFIG_NET_SOCKOPTS=y",
+    "NET_READAHEAD": "CONFIG_NET_READAHEAD=y",
+    "NETDEV_LATEINIT": "CONFIG_NETDEV_LATEINIT=y",
+    "NET_ETHERNET": "CONFIG_NET_ETHERNET is not enabled",
+    "NET_ARP_SEND": "CONFIG_NET_ARP_SEND is not enabled",
+    "NET_ICMPv6": "CONFIG_NET_ICMPv6 is not enabled",
+    "NET_UDP_NOTIFIER": "CONFIG_NET_UDP_NOTIFIER is not enabled",
+    "NET_BROADCAST": "CONFIG_NET_BROADCAST=y",
+    "SCHED_HPWORK": "CONFIG_SCHED_HPWORK=y",
+    "SCHED_LPWORK": "CONFIG_SCHED_LPWORK is not enabled"
+  },
+  "native_context": {
+    "ar": [
+      "/workspace/scratch/47a087f14644/tools-followup/debian-prefix/usr/bin/arm-none-eabi-ar",
+      "rcs"
+    ],
+    "cc": [
+      "/workspace/scratch/47a087f14644/tools-followup/debian-prefix/usr/bin/arm-none-eabi-gcc"
+    ],
+    "cflags": [
+      "-Wstrict-prototypes",
+      "-Wno-attributes",
+      "-Wno-unknown-pragmas",
+      "-Wno-psabi",
+      "-Os",
+      "-fno-strict-aliasing",
+      "-fomit-frame-pointer",
+      "--param=min-pagesize=0",
+      "-fno-common",
+      "-Wall",
+      "-Wshadow",
+      "-Wundef",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-mlittle-endian",
+      "-march=armv8-m.main",
+      "-mtune=cortex-m33",
+      "-mfloat-abi=soft",
+      "-mthumb",
+      "-Wa,-mthumb",
+      "-Wa,-mimplicit-it=always",
+      "-isystem",
+      "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware/nuttx/include",
+      "-D__NuttX__",
+      "-I",
+      "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware/apps/include",
+      "-I",
+      "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware/nuttx",
+      "-I",
+      "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware/nuttx"
+    ],
+    "config_sha256": "d298d4d0c41bbc59a490c94e2d8ccb1d6aa4e3296f71842dcfa98ff1e0a0f9cc",
+    "directory": "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware/apps/examples/nxrs_std_app",
+    "effective_config_sha256": "cc7e9a88abddb6369a4ee8d1f6a2c09371537891e1f6584dcd107659e9d4735c",
+    "headers_sha256": "e2f405b38d9fb3b0e7e38a138b8d04b4255772d65fc5e07db78d3c8a8b62e506",
+    "include": "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware/nuttx/include",
+    "schema": 1,
+    "target": "thumbv8m.main-nuttx-eabi"
+  },
+  "matching_native_inputs": {
+    "differing_keys": [
+      "features"
+    ],
+    "features": {
+      "udp": [],
+      "ntp": [
+        "ntp"
+      ]
+    },
+    "common_inputs_sha256": "b7423e1e31c40ff9cdb9a01826c3152476963d103198d02fb8635ff615e93c40",
+    "native_compiler_sha256": "9b369e040fa0889790fc1aaf673ed3099436f360cd022265f8e7c97d61ed00ec",
+    "source_rustc_sha256": "c307601208d9165da79c00eb9373e5801f19ea47b2bbaba546cea8f8da7c66b1",
+    "build_frontend_sha256": "7486e6b9c73f6a22eeaf906b9270334f9fe8058240d5dcaf1bc7512677bc3dc1",
+    "nuttx_revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "apps_revision": "3c772ea35b9245972e18999828f7b533e6fc57cc",
+    "build_inputs_count": 273,
+    "build_inputs_sha256": "702cb905202da4fe35111910fd8cb401304c785f62d60c8f3cfee7fc7f70a01c",
+    "sdk_inputs_count": 4416,
+    "sdk_inputs_sha256": "ce04d9639ee9795fef87e9a19357e4f2e2e40960de74759ce521ae4729d769de"
+  },
+  "optimization": {
+    "rust_opt_level": "z",
+    "rust_lto": "fat",
+    "rust_codegen_units": 1,
+    "rust_debug": 0,
+    "panic": "immediate-abort",
+    "frontend_size_optimized": true
+  },
+  "limits": {
+    "runtime_heap_measured": false,
+    "peak_stack_measured": false,
+    "physical_network_qualified": false,
+    "physical_rtc_qualified": false,
+    "source_accuracy_qualified": false,
+    "product_activation": false
+  },
+  "builds": {
+    "contract": {
+      "command": [
+        "cargo",
+        "nxrs",
+        "build",
+        "--manifest-path",
+        "/workspace/scratch/706f9e3bc115/nxrs/tests/nuttx-std/time-sync/ntp/Cargo.toml",
+        "--profile",
+        "mps2-an521-ntp",
+        "--size-optimized",
+        "--out",
+        "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware",
+        "--target-c-source",
+        "/workspace/scratch/706f9e3bc115/nxrs/tests/nuttx-std/clock-control/qemu_systick_clock.c"
+      ],
+      "build_record_sha256": "7a3c59a996434c4cff1e4dfd2a3ef027a8c79c627e4b037086aaa12874378148",
+      "archive_sha256": "91178c9acb55db0ca629d8a6c105a1ca7bdec955cfb12e9e5e1363948521e9b3",
+      "local_artifact_directory": "/dev/shm/nxrs-ntp-time-qualified/contract/frozen",
+      "normal_receipt_sha256": "3c1a9183b82d42c2ef669e9b0851283d53e3037ba84b891f83c293cc7aa33d39",
+      "image_sha256": "3c738ef20f73f647e7f5b89965985948c18e0da45c600a0d2d7bc2ab19a85158",
+      "config_sha256": "cc7e9a88abddb6369a4ee8d1f6a2c09371537891e1f6584dcd107659e9d4735c",
+      "artifact_profile": {
+        "opt_level": "z",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "cargo_messages_sha256": "ed9d80d71419f014176dd915011a0049d0d6e6a0e43d19416bab77bec3701629",
+      "rust_link_sha256": "59399d020b26d21c9f60947d79ac7d1d8b5c54c5d7bf6a9998f0565964c5cb7d",
+      "std_source_sha256": "3681f237bc549e079e0454adef98276262c50f872db9e2df82f8339454a56497",
+      "socket_abi_sha256": "8ab00bafa8fd2f0fa88c731023d621a6ea7a030a7c66c114c05bf6e194d94519",
+      "sizes": {
+        "linked_flash_bytes": 155004,
+        "unpadded_image_bytes": 155004,
+        "static_ram_bytes": 21872,
+        "sections": {
+          ".text": 153236,
+          ".ARM.exidx": 8,
+          ".data": 1760,
+          ".bss": 20112,
+          ".comment": 91,
+          ".ARM.attributes": 52,
+          ".debug_abbrev": 120,
+          ".debug_info": 358,
+          ".debug_line": 849,
+          ".debug_aranges": 96,
+          ".debug_frame": 332,
+          ".debug_line_str": 150,
+          ".debug_str": 408
+        }
+      },
+      "abi_check_count": 134,
+      "socket_abi_check_count": 43,
+      "captures": [
+        {
+          "mode": "contract",
+          "success": true,
+          "command": [
+            "qemu-system-arm",
+            "-M",
+            "mps2-an521",
+            "-display",
+            "none",
+            "-serial",
+            "stdio",
+            "-monitor",
+            "none",
+            "-nic",
+            "none",
+            "-no-reboot",
+            "-kernel",
+            "/dev/shm/nxrs-ntp-time-qualified/contract/frozen/nuttx/nuttx",
+            "-gdb",
+            "tcp:127.0.0.1:52139",
+            "-icount",
+            "shift=3,sleep=off"
+          ],
+          "image_sha256": "3c738ef20f73f647e7f5b89965985948c18e0da45c600a0d2d7bc2ab19a85158",
+          "uname": "uname -a\r\nNuttX  13.1.1 4268617f28ad-nxrs Nov 29 2026 05:57:23 arm mps2-an521\r\nnsh> \u001b[K"
+        },
+        {
+          "mode": "contract",
+          "success": true,
+          "command": [
+            "qemu-system-arm",
+            "-M",
+            "mps2-an521",
+            "-display",
+            "none",
+            "-serial",
+            "stdio",
+            "-monitor",
+            "none",
+            "-nic",
+            "none",
+            "-no-reboot",
+            "-kernel",
+            "/dev/shm/nxrs-ntp-time-qualified/contract/frozen/nuttx/nuttx",
+            "-gdb",
+            "tcp:127.0.0.1:51031",
+            "-icount",
+            "shift=3,sleep=off"
+          ],
+          "image_sha256": "3c738ef20f73f647e7f5b89965985948c18e0da45c600a0d2d7bc2ab19a85158",
+          "uname": "uname -a\r\nNuttX  13.1.1 4268617f28ad-nxrs Nov 29 2026 05:57:23 arm mps2-an521\r\nnsh> \u001b[K"
+        }
+      ],
+      "runner_results_sha256": "8d1141156e3c6e3fbee5ecaf94d3f36e2b887a51a9c443774a7b67b75d206ca0",
+      "map_sha256": "9356d05c6353bf11910d178a0463f11d0ab0127e09f938db2091a00f29039a15",
+      "symbols_sha256": "4f88aa26fda0c13f0bd7739e28a03cdd5d620476947951695e5ad3c57b841a79",
+      "rust_symbols_sha256": "6c3418ad6221014bb2b667a20404e5c8667ebab82dc1ad07aacdbfb9a25041d4"
+    },
+    "udp": {
+      "command": [
+        "cargo",
+        "nxrs",
+        "build",
+        "--manifest-path",
+        "/workspace/scratch/706f9e3bc115/nxrs/tests/nuttx-std/time-sync/ntp/footprint/Cargo.toml",
+        "--profile",
+        "mps2-an521-ntp",
+        "--size-optimized",
+        "--out",
+        "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware",
+        "--target-c-source",
+        "/workspace/scratch/706f9e3bc115/nxrs/tests/nuttx-std/clock-control/qemu_systick_clock.c"
+      ],
+      "build_record_sha256": "33ac7a3ce8ec3717f56527187a13649cc5ed7463dc80aee65b03be661f472ed3",
+      "archive_sha256": "9c2c698eabbf6d5b53e0208d15dff0175f919f58224ea5215b681055b5dcce76",
+      "local_artifact_directory": "/dev/shm/nxrs-ntp-time-qualified/udp/frozen",
+      "normal_receipt_sha256": "af43861c0e8384fd26b98283bef7d23560ab5e9a19d0a0a085c5a3afdc016b1e",
+      "image_sha256": "e8d2d0d9f974a35b8002d04f4d17d36c60bc17fcb3ac18842df02e2c9bdac8d6",
+      "config_sha256": "cc7e9a88abddb6369a4ee8d1f6a2c09371537891e1f6584dcd107659e9d4735c",
+      "artifact_profile": {
+        "opt_level": "z",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "cargo_messages_sha256": "a4a12ac5a292039f2ba88757b90d5043f3212db1a35f995979ada20e2327f0cd",
+      "rust_link_sha256": "6b413eaed5d3e03862a883636826e91b640418e02d87b81e24cc23ce07cf7db8",
+      "std_source_sha256": "3681f237bc549e079e0454adef98276262c50f872db9e2df82f8339454a56497",
+      "socket_abi_sha256": "e1ff0b1c9dcd2c3a644181f0b69792ef896323f8978f43cecedc7e697cc6d65c",
+      "sizes": {
+        "linked_flash_bytes": 140012,
+        "unpadded_image_bytes": 140012,
+        "static_ram_bytes": 21880,
+        "sections": {
+          ".text": 138240,
+          ".ARM.exidx": 8,
+          ".data": 1764,
+          ".bss": 20116,
+          ".comment": 91,
+          ".ARM.attributes": 52,
+          ".debug_abbrev": 560,
+          ".debug_info": 2272,
+          ".debug_line": 2548,
+          ".debug_aranges": 224,
+          ".debug_frame": 500,
+          ".debug_line_str": 170,
+          ".debug_str": 2034,
+          ".debug_loclists": 2622,
+          ".debug_rnglists": 142
+        }
+      },
+      "abi_check_count": 134,
+      "socket_abi_check_count": 43,
+      "captures": [
+        {
+          "mode": "footprint",
+          "success": true,
+          "command": [
+            "qemu-system-arm",
+            "-M",
+            "mps2-an521",
+            "-display",
+            "none",
+            "-serial",
+            "stdio",
+            "-monitor",
+            "none",
+            "-nic",
+            "none",
+            "-no-reboot",
+            "-kernel",
+            "/dev/shm/nxrs-ntp-time-qualified/udp/frozen/nuttx/nuttx",
+            "-gdb",
+            "tcp:127.0.0.1:50651",
+            "-icount",
+            "shift=3,sleep=off"
+          ],
+          "image_sha256": "e8d2d0d9f974a35b8002d04f4d17d36c60bc17fcb3ac18842df02e2c9bdac8d6",
+          "uname": "uname -a\r\nNuttX  13.1.1 4268617f28ad-nxrs Nov 29 2026 05:59:35 arm mps2-an521\r\nnsh> \u001b[K"
+        }
+      ],
+      "runner_results_sha256": "67c07ec06b1ac7c08a4fa9586798f2a5cbcc882bb69b4503c240b341eb91c5da",
+      "map_sha256": "8fb444283be137e9e8da99bba6df5b917faf1972c23700ae0eea92e8798d9630",
+      "symbols_sha256": "bef337c94624ef4e67cce1528d0ae24d935022ce75a93b3f1d35aa1cc8defe02",
+      "rust_symbols_sha256": "e2b88a32369b2bef2f932703279a49f78753c8aac9549895dff4ea0a53b4652e"
+    },
+    "ntp": {
+      "command": [
+        "cargo",
+        "nxrs",
+        "build",
+        "--manifest-path",
+        "/workspace/scratch/706f9e3bc115/nxrs/tests/nuttx-std/time-sync/ntp/footprint/Cargo.toml",
+        "--profile",
+        "mps2-an521-ntp",
+        "--size-optimized",
+        "--out",
+        "/workspace/scratch/706f9e3bc115/nxrs/target/ntp-time/firmware",
+        "--target-c-source",
+        "/workspace/scratch/706f9e3bc115/nxrs/tests/nuttx-std/clock-control/qemu_systick_clock.c",
+        "--features",
+        "ntp"
+      ],
+      "build_record_sha256": "1b5ed5c5266b9fdfd7bd95867410d177a4fac9b6b51ab54be592a7583c03ec2c",
+      "archive_sha256": "70f27bacfc5ef2032a940e50cae4ad8ebf77e0394cc59496debdcf18f27753c4",
+      "local_artifact_directory": "/dev/shm/nxrs-ntp-time-qualified/ntp/frozen",
+      "normal_receipt_sha256": "3de5c22e2a5f77f94a22e0ff62f3c8a46b8e84529888e2aef024b13f8a7006ba",
+      "image_sha256": "c05105f2ede56b214ee84ad930f67653910f24af6fefe44dd13b7139c76b4726",
+      "config_sha256": "cc7e9a88abddb6369a4ee8d1f6a2c09371537891e1f6584dcd107659e9d4735c",
+      "artifact_profile": {
+        "opt_level": "z",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "cargo_messages_sha256": "e7c1d49b6e4ecce47889961b6915de0fed165ea02482bf39115efb81b760839e",
+      "rust_link_sha256": "64e37c222ed6d912ef65f986d530ec12510a32269508e35a8aeeffa9e7951868",
+      "std_source_sha256": "3681f237bc549e079e0454adef98276262c50f872db9e2df82f8339454a56497",
+      "socket_abi_sha256": "331c76903cc89bd554a49a4c2402f3835eb6efaa062b8f655f1bfd14892fea91",
+      "sizes": {
+        "linked_flash_bytes": 142976,
+        "unpadded_image_bytes": 142976,
+        "static_ram_bytes": 21876,
+        "sections": {
+          ".text": 141204,
+          ".ARM.exidx": 8,
+          ".data": 1764,
+          ".bss": 20112,
+          ".comment": 91,
+          ".ARM.attributes": 52,
+          ".debug_abbrev": 178,
+          ".debug_info": 455,
+          ".debug_line": 1031,
+          ".debug_aranges": 160,
+          ".debug_frame": 400,
+          ".debug_line_str": 170,
+          ".debug_str": 528
+        }
+      },
+      "abi_check_count": 134,
+      "socket_abi_check_count": 43,
+      "captures": [
+        {
+          "mode": "footprint",
+          "success": true,
+          "command": [
+            "qemu-system-arm",
+            "-M",
+            "mps2-an521",
+            "-display",
+            "none",
+            "-serial",
+            "stdio",
+            "-monitor",
+            "none",
+            "-nic",
+            "none",
+            "-no-reboot",
+            "-kernel",
+            "/dev/shm/nxrs-ntp-time-qualified/ntp/frozen/nuttx/nuttx",
+            "-gdb",
+            "tcp:127.0.0.1:35613",
+            "-icount",
+            "shift=3,sleep=off"
+          ],
+          "image_sha256": "c05105f2ede56b214ee84ad930f67653910f24af6fefe44dd13b7139c76b4726",
+          "uname": "uname -a\r\nNuttX  13.1.1 4268617f28ad-nxrs Nov 29 2026 06:02:00 arm mps2-an521\r\nnsh> \u001b[K"
+        }
+      ],
+      "runner_results_sha256": "1485327fd3634f25c909224a705799a57a722d8ad3395f2feb550143c7afc289",
+      "map_sha256": "bdcdfe001f44a0ef3f33d80a49e2b8afe0304f2369d7f76fdf867a778aa762c2",
+      "symbols_sha256": "6cd061f1ce718d5aa53b45abd8d1fd9b534e7a2d66a8be98530a15331990f039",
+      "rust_symbols_sha256": "5ab12c07273a286d4273c2081a914110da51f72768d43e6b068841cf4768723c"
+    }
+  },
+  "delta_over_udp": {
+    "linked_flash_bytes": 2964,
+    "unpadded_image_bytes": 2964,
+    "static_ram_bytes": -4
+  },
+  "qemu": {
+    "clock_options": [
+      "-icount",
+      "shift=3,sleep=off"
+    ],
+    "systick_correction": true,
+    "version": "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers",
+    "sha256": "0dfd6c04c472cf2e6478092caf090a963a6e9ae354ffe39cfc309966430c093e"
+  },
+  "runtime_storage": {
+    "query_bytes": 144,
+    "temporary_receive_bytes": 49,
+    "native_socket_and_buffer_storage_measured": false
+  },
+  "host_debug_environment": {
+    "CARGO_PROFILE_DEV_DEBUG": "0",
+    "CARGO_PROFILE_TEST_DEBUG": "0"
+  },
+  "preflight_sha256": "6e896ffae644004490c14e1902251bf5063be0ffe6734d69b2649fc6ac936e1b",
+  "symbol_attribution": {
+    "method": "Independent named-symbol and linker-map comparison; includes inlining and replacement runtime support.",
+    "flash_delta_bytes": {
+      "inlined_caller_ntp_path": 2108,
+      "named_ntp_helpers": 560,
+      "shared_checked_scaling": 268,
+      "std_time_support": 350,
+      "compiler_outlined_code": 52,
+      "integer_helper_replacement": -376,
+      "linker_fill": 2
+    },
+    "rust_app_text_bytes": {
+      "udp": 6996,
+      "ntp": 10850
+    },
+    "removed_gcc_sections_bytes": {
+      "_udivmoddi4": 844,
+      "_aeabi_uldivmod": 48
+    },
+    "text_fill_bytes": {
+      "udp": 239,
+      "ntp": 241
+    },
+    "new_128_bit_arithmetic_helpers": false
+  },
+  "static_ram_layout": {
+    "bss_input_objects_unchanged": true,
+    "bss_fill_bytes": {
+      "udp": 33,
+      "ntp": 29
+    },
+    "pre_bss_alignment_gap_bytes": {
+      "udp": 12,
+      "ntp": 12
+    },
+    "allocated_sram_span_bytes": {
+      "udp": 21892,
+      "ntp": 21888
+    },
+    "interpretation": "The -4 byte data+BSS difference is entirely BSS fill; it is not a runtime storage saving."
+  }
+}
