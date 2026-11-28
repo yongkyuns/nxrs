@@ -297,6 +297,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
                 age,
                 self.policy.drift_ppm,
                 1_000_000 - self.policy.drift_ppm,
+                true,
             )?)
             .ok_or(Error::OutOfRange)?;
         Ok(Reference {
@@ -408,7 +409,12 @@ impl<C: Control, const N: usize> Controller<C, N> {
             Err(error) => return Err(error),
         };
         let (negative, distance) = difference(reference.utc, reading.utc);
-        let offset_us = i64::try_from(distance.as_micros()).map_err(|_| Error::OutOfRange)?;
+        let offset_us = distance
+            .as_secs()
+            .checked_mul(1_000_000)
+            .and_then(|value| value.checked_add(u64::from(distance.subsec_micros())))
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(Error::OutOfRange)?;
         let offset_us = if negative { -offset_us } else { offset_us };
         let uncertainty = reference
             .uncertainty
@@ -459,17 +465,23 @@ impl<C: Control, const N: usize> Controller<C, N> {
                 }
             }
         } else if self.rate.is_none()
-            || distance > scale(self.policy.max_slew_time, self.rate.unwrap_or(0), 1_000_000)?
+            || distance
+                > scale(
+                    self.policy.max_slew_time,
+                    self.rate.unwrap_or(0),
+                    1_000_000,
+                    true,
+                )?
         {
             self.cancel(pending)?;
             self.status.pending_us = self.rate.map(|_| 0);
             self.status.state = State::StepRequired;
             return Err(Error::StepRequired { offset_us });
         } else {
-            let disagreement = i128::from(offset_us) - i128::from(pending);
+            let disagreement = Duration::from_micros(offset_us.abs_diff(pending));
             // The measured offset already includes applied slew. Never add or
             // subtract the old pending correction to form a replacement.
-            if pending == 0 || disagreement.unsigned_abs() > uncertainty.as_micros() {
+            if pending == 0 || disagreement > uncertainty {
                 self.control
                     .replace_adjustment(offset_us)
                     .map_err(Error::Backend)?;
@@ -479,7 +491,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
             }
             let remaining =
                 Duration::from_micros(self.status.pending_us.unwrap_or(0).unsigned_abs());
-            let wait = scale(remaining, 1_000_000, self.rate.unwrap_or(1))?
+            let wait = scale(remaining, 1_000_000, self.rate.unwrap_or(1), true)?
                 .min(self.policy.refresh_interval);
             self.status.check_at = Some(reading.at.checked_add(wait).ok_or(Error::OutOfRange)?);
         }
@@ -497,12 +509,11 @@ impl<C: Control, const N: usize> Controller<C, N> {
             self.policy.refresh_interval
         } else {
             // Round down: ask for a sample before drift consumes the budget.
-            nanos(
-                margin
-                    .as_nanos()
-                    .checked_mul(u128::from(1_000_000 - self.policy.drift_ppm))
-                    .ok_or(Error::OutOfRange)?
-                    / u128::from(self.policy.drift_ppm),
+            scale(
+                margin,
+                1_000_000 - self.policy.drift_ppm,
+                self.policy.drift_ppm,
+                false,
             )?
             .min(self.policy.refresh_interval)
         };
@@ -583,17 +594,27 @@ fn difference(left: SystemTime, right: SystemTime) -> (bool, Duration) {
     }
 }
 
-fn nanos(value: u128) -> Result<Duration, Error> {
-    let seconds = u64::try_from(value / 1_000_000_000).map_err(|_| Error::OutOfRange)?;
-    Ok(Duration::new(seconds, (value % 1_000_000_000) as u32))
-}
-
-fn scale(value: Duration, numerator: u32, denominator: u32) -> Result<Duration, Error> {
-    let product = value
-        .as_nanos()
-        .checked_mul(u128::from(numerator))
+fn scale(
+    value: Duration,
+    numerator: u32,
+    denominator: u32,
+    round_up: bool,
+) -> Result<Duration, Error> {
+    let numerator = u64::from(numerator);
+    let denominator = u64::from(denominator);
+    // Divide whole seconds first so the full Duration range needs no u128
+    // arithmetic. The remaining products fit u64 for u32 ratio components.
+    let remainder = (value.as_secs() % denominator) * numerator;
+    let seconds = (value.as_secs() / denominator)
+        .checked_mul(numerator)
+        .and_then(|value| value.checked_add(remainder / denominator))
         .ok_or(Error::OutOfRange)?;
-    nanos(product.div_ceil(u128::from(denominator)))
+    let fraction =
+        (remainder % denominator) * 1_000_000_000 + u64::from(value.subsec_nanos()) * numerator;
+    let nanos = fraction / denominator + u64::from(round_up && fraction % denominator != 0);
+    Duration::from_secs(seconds)
+        .checked_add(Duration::from_nanos(nanos))
+        .ok_or(Error::OutOfRange)
 }
 
 #[cfg(test)]

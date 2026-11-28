@@ -1,0 +1,18 @@
+/workspace/scratch/706f9e3bc115/nxrs/target/time-sync-next/footprint/firmware/nuttx/nuttx  :
+section             size        addr
+.text             122776   268435456
+.ARM.exidx             8   268558232
+.data               1304   939524096
+.bss                9304   939525408
+.comment              91           0
+.ARM.attributes       52           0
+.debug_abbrev        120           0
+.debug_info          358           0
+.debug_line          849           0
+.debug_aranges        96           0
+.debug_frame         332           0
+.debug_line_str      150           0
+.debug_str           408           0
+Total             135848
+
+

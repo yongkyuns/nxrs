@@ -1,0 +1,21 @@
+# Optimized software-clock consumer; no physical RTC or product-size claim.
+extends = "mps2-an521-mock"
+
+[hal]
+time = "nuttx"
+
+[kconfig]
+enable = ["DEBUG_FULLOPT", "DEBUG_LINK_MAP", "CLOCK_TIMEKEEPING", "CLOCK_ADJTIME"]
+disable = [
+  "ARCH_FPU", "SMP", "NET", "DISABLE_PTHREAD", "DEBUG_SCHED", "DEBUG_SCHED_ERROR",
+  "DEBUG_NOOPT", "DEBUG_SYMBOLS", "DEBUG_FEATURES", "DEBUG_ASSERTIONS",
+  "SCHED_BACKTRACE", "UNWINDER_ARM", "STACK_COLORATION", "RTC", "RTC_HIRES",
+]
+set = ["USEC_PER_TICK=100"]
+require = [
+  "CONFIG_ARCH_BOARD_MPS2_AN521=y", "CONFIG_DEBUG_FULLOPT=y",
+  "# CONFIG_DEBUG_NOOPT is not set", "# CONFIG_DEBUG_SYMBOLS is not set",
+  "CONFIG_CLOCK_TIMEKEEPING=y", "CONFIG_CLOCK_ADJTIME=y", "CONFIG_USEC_PER_TICK=100",
+  "# CONFIG_RTC is not set",
+]
+forbid-regex = "^CONFIG_(DEBUG_NOOPT|DEBUG_SYMBOLS|DEBUG_SCHED|DEBUG_SCHED_ERROR|RTC|RTC_HIRES)=y$"

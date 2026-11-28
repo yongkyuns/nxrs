@@ -1,0 +1,2 @@
+# Retain the exact QEMU console bytes identified by results.json.
+*-console.log -text -whitespace

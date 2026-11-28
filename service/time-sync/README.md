@@ -172,6 +172,12 @@ uses the production APIs, controlled MPS2-AN521/QEMU timing and a same-profile
 image comparison. Its synthetic observations test discipline; they do not
 qualify an external UTC source.
 
+The retained dense-read captures predate the duration-arithmetic simplification;
+replay them at their documented source revision. The separate
+[release footprint consumer](../../tests/nuttx-std/time-sync/footprint/README.md)
+compares the original and simplified implementations with matched release
+settings and checks seed, slew readback, and suspend/resume on the target model.
+
 No product selects this service yet. Time-only GNSS reporting and epoch
 correlation, bounded NTP sampling, physical RTC retention and application
 sleep integration remain tracked in

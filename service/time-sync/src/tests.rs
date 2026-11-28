@@ -466,12 +466,16 @@ fn three_sources_must_share_a_common_possible_utc() {
 fn expired_source_overflow_cannot_poison_a_fresh_fallback() {
     let mut c = controller(InitialTime::Preserve);
     let at = c.minimum_at;
-    let far_utc = UNIX_EPOCH
-        .checked_add(Duration::from_secs(i64::MAX as u64 - 10))
-        .unwrap();
+    // This witness requires a SystemTime near the signed-seconds limit.
+    // Other targets may have a narrower or wider representable range.
+    let Some(far_utc) = UNIX_EPOCH.checked_add(Duration::from_secs(i64::MAX as u64 - 10)) else {
+        return;
+    };
+    if far_utc.checked_add(Duration::from_secs(61)).is_some() {
+        return;
+    }
     c.admit(observation(&c, 0, at, far_utc), at).unwrap();
     let later = at + Duration::from_secs(61);
-    assert!(far_utc.checked_add(Duration::from_secs(61)).is_none());
     let fresh = observation(&c, 1, later, utc());
     let status = feed(&mut c, fresh, reading(later, utc())).unwrap();
     assert_eq!(status.source, Some(1));
@@ -639,10 +643,12 @@ fn invalid_policy_arithmetic_and_excessive_read_brackets_fail_conservatively() {
         ),
         Err(Error::InvalidPolicy)
     ));
-    assert_eq!(nanos(u128::MAX), Err(Error::OutOfRange));
-    assert_eq!(scale(Duration::MAX, 1_000_000, 1), Err(Error::OutOfRange));
     assert_eq!(
-        scale(Duration::from_nanos(1), 1, 1_000_000),
+        scale(Duration::MAX, 1_000_000, 1, true),
+        Err(Error::OutOfRange)
+    );
+    assert_eq!(
+        scale(Duration::from_nanos(1), 1, 1_000_000, true),
         Ok(Duration::from_nanos(1))
     );
     let mut c = controller(InitialTime::Preserve);
@@ -681,4 +687,104 @@ fn invalid_constructor_horizon_cannot_cancel_an_existing_adjustment() {
     ));
     assert!(control.calls.is_empty());
     assert_eq!(control.pending, 8_000);
+}
+
+#[test]
+fn duration_ratios_match_exact_arithmetic_at_fraction_and_overflow_boundaries() {
+    // Keep the wide arithmetic in this independent host oracle, not firmware.
+    for (numerator, denominator) in [
+        (0, 1),
+        (1, 1),
+        (1, 1_000_000),
+        (1_000_000, 1),
+        (10, 999_990),
+        (999_990, 10),
+        (500, 1_000_000),
+        (1_000_000, 500),
+        (999_999, 1_000_000),
+        (1_000_000, 999_999),
+        (1_000_000, 1_000_000),
+        (u32::MAX, 1),
+        (1, u32::MAX),
+        (u32::MAX, u32::MAX),
+    ] {
+        for seconds in [
+            0,
+            1,
+            u64::from(denominator) - 1,
+            u64::from(denominator),
+            u64::from(denominator) + 1,
+            u64::MAX / u64::from(numerator.max(1)),
+            u64::MAX - 1,
+            u64::MAX,
+        ] {
+            for subsec in [0, 1, 499_999_999, 999_999_998, 999_999_999] {
+                let value = Duration::new(seconds, subsec);
+                let product = value.as_nanos() * u128::from(numerator);
+                for round_up in [false, true] {
+                    let nanos = if round_up {
+                        product.div_ceil(u128::from(denominator))
+                    } else {
+                        product / u128::from(denominator)
+                    };
+                    let expected = if nanos <= Duration::MAX.as_nanos() {
+                        Ok(Duration::new(
+                            (nanos / 1_000_000_000) as u64,
+                            (nanos % 1_000_000_000) as u32,
+                        ))
+                    } else {
+                        Err(Error::OutOfRange)
+                    };
+                    assert_eq!(
+                        scale(value, numerator, denominator, round_up),
+                        expected,
+                        "{value:?} * {numerator}/{denominator}, round_up={round_up}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_offset_preserves_microsecond_truncation_and_rejects_overflow() {
+    for negative in [false, true] {
+        for distance in [
+            Duration::from_nanos(999),
+            Duration::from_nanos(1_999),
+            Duration::from_micros(i64::MAX as u64),
+            Duration::from_micros(i64::MAX as u64) + Duration::from_nanos(999),
+            Duration::from_micros(i64::MAX as u64 + 1),
+        ] {
+            let mut c = controller(InitialTime::Preserve);
+            c.policy.accuracy = Duration::MAX;
+            c.policy.drift_ppm = 0;
+            let at = c.minimum_at;
+            let target = if negative {
+                utc().checked_sub(distance)
+            } else {
+                utc().checked_add(distance)
+            };
+            // SystemTime's range is target-specific; the Duration oracle above
+            // exercises arithmetic limits even when this UTC cannot be formed.
+            let Some(target) = target else { continue };
+            let sample = observation(&c, 0, at, target);
+            let result = feed(&mut c, sample, reading(at, utc()));
+            if distance.as_micros() > i64::MAX as u128 {
+                assert_eq!(result.unwrap_err(), Error::OutOfRange);
+                assert_eq!(c.last_status().state, State::Fault);
+            } else {
+                let micros = distance.as_micros() as i64;
+                assert_eq!(
+                    result.unwrap().offset_us,
+                    Some(if negative { -micros } else { micros })
+                );
+            }
+            assert!(!c
+                .control
+                .calls
+                .iter()
+                .any(|call| matches!(call, Call::Set(_) | Call::Replace(_))));
+        }
+    }
 }
