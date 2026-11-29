@@ -2,9 +2,11 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import shutil
 import socket
 import ssl
 import struct
+import subprocess
 import tempfile
 import time
 from types import SimpleNamespace
@@ -13,7 +15,7 @@ from unittest.mock import patch
 
 from sensors import NeoM9n, time_initialization, ubx
 from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, Scenario, TimeReceive, TimeSource, check_seed, check_unseeded, tracker_command, write_tcp_trace
-from upload import MAC, ROUTER_MAC, TcpStamp, collector
+from upload import MAC, ROUTER_MAC, TcpStamp, collector, forward_command
 from run import frame
 
 
@@ -96,6 +98,49 @@ class ReceiverAidingTests(unittest.TestCase):
 
 
 class TimeFixtureTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('nc'), 'OpenBSD nc is required for the guest-forwarding EOF witness')
+    def test_guest_forwarder_propagates_eof_and_keeps_the_reply_direction_open(self):
+        request, response = b'guest request', b'server reply after input EOF'
+        for propagate in (False, True):
+            with self.subTest(propagate_eof=propagate), socket.socket() as server:
+                server.bind(('127.0.0.1', 0))
+                server.listen()
+                server.settimeout(3)
+                command = forward_command(server.getsockname()[1])
+                if not propagate:
+                    command = [part for part in command if part != '-N']
+                with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE) as relay:
+                    try:
+                        peer, _ = server.accept()
+                        with peer:
+                            peer.settimeout(3)
+                            relay.stdin.write(request)
+                            relay.stdin.flush()
+                            received = b''
+                            while len(received) < len(request):
+                                chunk = peer.recv(len(request) - len(received))
+                                self.assertTrue(chunk, 'forwarder closed before delivering the request')
+                                received += chunk
+                            self.assertEqual(received, request)
+                            relay.stdin.close()
+                            if propagate:
+                                self.assertEqual(peer.recv(1), b'', 'guest EOF did not reach the server')
+                            else:
+                                # The old command leaves the server waiting for input.
+                                peer.settimeout(0.1)
+                                with self.assertRaises(TimeoutError):
+                                    peer.recv(1)
+                            self.assertIsNone(relay.poll())
+                            peer.sendall(response)
+                            peer.shutdown(socket.SHUT_WR)
+                        relay.wait(timeout=3)
+                        self.assertEqual(relay.returncode, 0, relay.stderr.read())
+                        self.assertEqual(relay.stdout.read(), response)
+                    finally:
+                        if relay.poll() is None:
+                            relay.kill()
+
     def test_tcp_header_trace_retains_both_flows_in_one_burst_and_stays_bounded(self):
         # Two independently checksummed IPv4/TCP SYN flows and their SYN-ACKs.
         syn = [bytes.fromhex(packet) for packet in (

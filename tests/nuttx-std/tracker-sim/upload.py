@@ -106,15 +106,19 @@ def collector(directory, *, close_first=True, idle_timeout=3, handler=None):
             task.join()
 
 
+def forward_command(port):
+    # Propagate guest EOF to the server while still forwarding its final reply.
+    return [shutil.which('nc') or 'nc', '-N', '127.0.0.1', str(port)]
+
+
 @contextmanager
 def network(directory, qemu, port):
     """Use a restricted QEMU user network solely as the peer TCP stack."""
     path = directory / 'ethernet'
     log_path = directory / 'network.log'
-    nc = shlex.quote(shutil.which('nc') or 'nc')
     # Older libslirp reserves the default DNS address (.3) against guest forwarding.
     network = ('user,id=host,net=192.0.2.0/24,host=192.0.2.1,dns=192.0.2.53,ipv6=off,restrict=on,'
-               f'guestfwd=tcp:{COLLECTOR}:{port}-cmd:{nc} 127.0.0.1 {port}')
+               f'guestfwd=tcp:{COLLECTOR}:{port}-cmd:{shlex.join(forward_command(port))}')
     with listener(path) as ethernet, log_path.open('wb') as log:
         process = subprocess.Popen([
             qemu, '-machine', 'none', '-nodefaults', '-display', 'none', '-monitor', 'none',
