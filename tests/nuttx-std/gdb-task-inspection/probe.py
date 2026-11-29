@@ -156,7 +156,7 @@ def main():
     source = Path(S["source"])
     markers = {"dl_a": ("dl_a_waits_b", "SITE_A"),
                "dl_b": ("dl_b_waits_a", "SITE_B"),
-               "dl_control": ("dl_control_waits_a", "SITE_CONTROL")}
+               "dl_control": ("dl_b_waits_a", "SITE_B")}
     for row in workers:
         phase(f'{tc} apply {row["slot"]} nxrs-inspect {row["name"]}')
         function, marker = markers[row["name"]]

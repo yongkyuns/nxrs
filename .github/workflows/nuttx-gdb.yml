@@ -106,7 +106,7 @@ jobs:
           set -euo pipefail
           if test "${{ matrix.arch }}" = esp; then
             source target/qemu-tools/environment.sh
-            gdb=$(command -v xtensa-esp-elf-gdb-3.12)
+            gdb=$(command -v xtensa-esp32s3-elf-gdb)
             qemu=$(command -v qemu-system-xtensa)
           else
             gdb=$(command -v gdb-multiarch)

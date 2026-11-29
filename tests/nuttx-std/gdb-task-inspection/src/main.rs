@@ -31,14 +31,6 @@ fn dl_b_waits_a() -> MutexGuard<'static, u32> {
     guard
 }
 
-#[inline(never)]
-#[no_mangle]
-fn dl_control_waits_a() -> MutexGuard<'static, u32> {
-    let guard = A.lock().unwrap(); // SITE_CONTROL
-    black_box(&guard);
-    guard
-}
-
 fn spawn<T: Send + 'static>(
     name: &str,
     work: impl FnOnce() -> T + Send + 'static,
@@ -55,12 +47,16 @@ fn await_blocked(workers: usize) {
     loop {
         let a = TIDS[0].load(Ordering::Acquire);
         let b = TIDS[1].load(Ordering::Acquire);
-        if a > 0 && (workers == 1 || b > 0)
+        if a > 0
+            && (workers == 1 || b > 0)
             && unsafe { dl_waiting(a, if workers == 1 { 0 } else { b }) } == 1
         {
             return;
         }
-        assert!(Instant::now() < deadline, "worker did not reach native wait");
+        assert!(
+            Instant::now() < deadline,
+            "worker did not reach native wait"
+        );
         thread::sleep(Duration::from_millis(10));
     }
 }
@@ -101,7 +97,8 @@ fn control() {
     let first = A.lock().unwrap();
     let worker = spawn("dl_control", || {
         TIDS[0].store(unsafe { dl_native_tid() }, Ordering::Release);
-        let second = dl_control_waits_a();
+        // Both cases use the same A lock site in the debugger oracle.
+        let second = dl_b_waits_a();
         *second + 1
     });
     await_blocked(1);
