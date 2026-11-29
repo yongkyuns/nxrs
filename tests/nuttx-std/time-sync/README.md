@@ -1,5 +1,9 @@
 # Production time API qualification
 
+The [CoreS3 qualification](cores3/README.md) reuses this public Rust contract
+with ESP32-S3 SYSTIMER, a separate TIMG reference and concurrent sleep checks.
+The instructions and historical results below describe the MPS2 profile.
+
 This fixture exercises `hal/time` and the synchronous `service/time-sync`
 controller through their public Rust APIs. Ordinary wall-clock and monotonic
 reads use `SystemTime` and `Instant`; no fixture C wrapper sets or adjusts time.

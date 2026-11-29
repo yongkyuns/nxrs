@@ -14,6 +14,8 @@ fn main() {
 mod controller_contract;
 #[cfg(all(target_os = "nuttx", feature = "controller"))]
 mod hal_contract;
+#[cfg(all(target_os = "nuttx", target_arch = "xtensa", feature = "controller"))]
+mod wait_contract;
 
 #[cfg(target_os = "nuttx")]
 mod target {
@@ -26,7 +28,19 @@ mod target {
     }
 
     pub const SECOND: u64 = 1_000_000_000;
-    pub const TICK_NS: u64 = 100_000;
+    // These are two explicit qualification profiles, not a runtime capability
+    // inference. CoreS3 retains a 1 ms scheduler tick; its SYSTIMER and the
+    // independent TIMG reference both resolve finer than this 1 us read bound.
+    pub const CLOCK_RESOLUTION_NS: u64 = if cfg!(target_arch = "xtensa") {
+        1_000
+    } else {
+        100_000
+    };
+    pub const SCHEDULER_TICK_NS: u64 = if cfg!(target_arch = "xtensa") {
+        1_000_000
+    } else {
+        100_000
+    };
     pub const SEED: u64 = 1_800_000_000;
 
     pub fn reference() -> u64 {
@@ -70,6 +84,16 @@ mod target {
     pub fn observe(name: &str, duration: Duration, request_us: i64) {
         let origin = Instant::now();
         let first = read(origin);
+        observe_from(name, duration, request_us, origin, first);
+    }
+
+    pub fn observe_from(
+        name: &str,
+        duration: Duration,
+        request_us: i64,
+        origin: Instant,
+        first: Read,
+    ) {
         let mut last = first;
         let mut reads = 0_u64;
         let mut max_span = first.span;
@@ -79,8 +103,10 @@ mod target {
             assert!(next.reference >= last.reference);
             assert!(next.mono >= last.mono, "monotonic clock reversed");
             assert!(next.wall >= last.wall, "wall clock reversed during slew");
-            let bound =
-                2 * TICK_NS + last.span + next.span + (next.reference - last.reference) / 2_000;
+            let bound = 2 * CLOCK_RESOLUTION_NS
+                + last.span
+                + next.span
+                + (next.reference - last.reference) / 2_000;
             let correction = (next.wall - last.wall) - (next.mono - last.mono) as i64;
             assert!(correction.unsigned_abs() <= bound, "wall correction jumped");
             reads += 1;
@@ -94,7 +120,7 @@ mod target {
         let reference_ns = last.reference - first.reference;
         let monotonic_ns = last.mono - first.mono;
         let wall_ns = last.wall - first.wall;
-        let uncertainty_ns = 2 * TICK_NS + first.span + last.span;
+        let uncertainty_ns = 2 * CLOCK_RESOLUTION_NS + first.span + last.span;
         let expected = request_us.signum()
             * (request_us.unsigned_abs() * 1_000).min(reference_ns / 2_000) as i64;
         assert!((monotonic_ns as i64 - reference_ns as i64).unsigned_abs() <= uncertainty_ns);
@@ -113,15 +139,21 @@ mod target {
         } else {
             "baseline"
         };
+        #[cfg(not(target_arch = "xtensa"))]
         println!("TIME_SYNC {{\"kind\":\"begin\",\"schema\":1,\"variant\":\"{variant}\",\"tick_us\":100}}");
+        #[cfg(target_arch = "xtensa")]
+        println!("TIME_SYNC {{\"kind\":\"begin\",\"schema\":2,\"variant\":\"{variant}\",\"tick_us\":1000,\"clock_resolution_ns\":1000,\"reference\":\"timg1-xtal20mhz\"}}");
         observe("baseline", Duration::from_millis(250), 0);
         #[cfg(feature = "controller")]
         {
             crate::hal_contract::run();
             crate::controller_contract::run();
+            #[cfg(target_arch = "xtensa")]
+            crate::wait_contract::run();
         }
         let elapsed = reference();
         unsafe { timing_clock_stop() };
-        println!("TIME_SYNC {{\"kind\":\"complete\",\"schema\":1,\"variant\":\"{variant}\",\"reference_elapsed_ns\":{elapsed}}}");
+        let schema = if cfg!(target_arch = "xtensa") { 2 } else { 1 };
+        println!("TIME_SYNC {{\"kind\":\"complete\",\"schema\":{schema},\"variant\":\"{variant}\",\"reference_elapsed_ns\":{elapsed}}}");
     }
 }

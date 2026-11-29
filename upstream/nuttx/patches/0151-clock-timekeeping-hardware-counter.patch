@@ -1,0 +1,228 @@
+Subject: [PATCH] clock: retain hardware elapsed-time resolution in timekeeping
+
+Requirement: software wall-clock control on ESP32-S3 must retain the existing
+high-resolution SYSTIMER reads while keeping the periodic scheduler tick.
+
+Admit CLOCK_TIMEKEEPING for ARCH_HAVE_HW_SYSTIME and consume the existing
+up_timer_gettime timespec as checked uint64 nanoseconds. Reject malformed,
+overflowing or failed source samples, and samples before the committed epoch,
+before changing clock state. Read-only projections record no extra watermark.
+Keep the legacy tick/mask path and its rollover arithmetic. Do not add timer
+hooks or change the scheduler tick. The hardware elapsed-time provider still
+owns counter rollover extension and sleep continuity; this patch adds neither.
+
+Upstream status: local integration for the pinned NuttX 13.1.1 revision
+4268617f28ad0ed7e900a081ea1b33c9347458b3; not submitted upstream.
+Removal condition: select an upstream revision with equivalent behavior and
+pass the retained native and ESP32-S3 target regressions without this patch.
+
+The native regression compiles actual registered sources with deterministic
+hardware/tick timer stubs and UBSan, including 1 us reads with a 1 ms scheduler
+tick. Target execution and physical clock/sleep behavior require separate
+qualification. Patch 0150 remains unchanged.
+
+--- a/sched/Kconfig
++++ b/sched/Kconfig
+@@ -227,7 +227,7 @@
+ config CLOCK_TIMEKEEPING
+ 	bool "Support timekeeping algorithms"
+ 	default n
+-	depends on ARCH_HAVE_TIMEKEEPING
++	depends on ARCH_HAVE_TIMEKEEPING || ARCH_HAVE_HW_SYSTIME
+ 	---help---
+ 		CLOCK_TIMEKEEPING enables experimental time management algorithms.
+ 
+--- a/sched/clock/clock_timekeeping.c
++++ b/sched/clock/clock_timekeeping.c
+@@ -52,8 +52,10 @@
+  ****************************************************************************/
+ 
+ static struct timespec g_clock_wall_time;
+-static clock_t         g_clock_last_counter;
++static uint64_t        g_clock_last_counter;
++#ifndef CONFIG_ARCH_HAVE_HW_SYSTIME
+ static clock_t         g_clock_mask;
++#endif
+ static int64_t         g_clock_adjust;
+ static uint32_t        g_clock_adjust_fraction;
+ static spinlock_t      g_clock_lock = SP_UNLOCKED;
+@@ -61,6 +63,65 @@
+ /****************************************************************************
+  * Private Functions
+  ****************************************************************************/
++
++/****************************************************************************
++ * Name: clock_read_counter
++ *
++ * Description:
++ *   Read the elapsed counter while holding g_clock_lock.  Hardware system
++ *   time is already a high-resolution elapsed timespec; do not quantize it
++ *   to scheduler ticks.  Its provider owns a nonnegative, monotonic source
++ *   and any hardware rollover extension.  Reject samples before the last
++ *   committed epoch; read-only projections do not record a watermark for
++ *   detecting every intermediate source regression.  The legacy tick source
++ *   retains its separate mask and unit conversion in clock_project_time.
++ ****************************************************************************/
++
++static int clock_read_counter(FAR uint64_t *counter)
++{
++#ifdef CONFIG_ARCH_HAVE_HW_SYSTIME
++  struct timespec ts;
++  uint64_t value;
++  int ret;
++
++  ret = up_timer_gettime(&ts);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  if (ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= NSEC_PER_SEC)
++    {
++      return -EINVAL;
++    }
++
++  if ((uint64_t)ts.tv_sec >
++      (UINT64_MAX - (uint64_t)ts.tv_nsec) / NSEC_PER_SEC)
++    {
++      return -EOVERFLOW;
++    }
++
++  value = (uint64_t)ts.tv_sec * NSEC_PER_SEC + (uint64_t)ts.tv_nsec;
++  if (value < g_clock_last_counter)
++    {
++      return -EOVERFLOW;
++    }
++
++  *counter = value;
++  return ret;
++#else
++  clock_t ticks;
++  int ret;
++
++  ret = up_timer_gettick(&ticks);
++  if (ret >= 0)
++    {
++      *counter = (uint64_t)ticks;
++    }
++
++  return ret;
++#endif
++}
+ 
+ /****************************************************************************
+  * Name: clock_project_time
+@@ -76,11 +137,13 @@
+  *   the rate.  No adjustment depends on a wall-clock second boundary.
+  ****************************************************************************/
+ 
+-static int clock_project_time(clock_t counter, FAR struct timespec *ts,
++static int clock_project_time(uint64_t counter, FAR struct timespec *ts,
+                               FAR int64_t *remaining,
+                               FAR uint32_t *fraction)
+ {
++#ifndef CONFIG_ARCH_HAVE_HW_SYSTIME
+   uint64_t offset;
++#endif
+   uint64_t elapsed;
+   uint32_t remainder;
+   int64_t adjust;
+@@ -89,14 +152,17 @@
+   int64_t nsec;
+   int64_t sec;
+ 
+-  offset = ((uint64_t)counter - (uint64_t)g_clock_last_counter) &
+-           (uint64_t)g_clock_mask;
++#ifdef CONFIG_ARCH_HAVE_HW_SYSTIME
++  elapsed = counter - g_clock_last_counter;
++#else
++  offset = (counter - g_clock_last_counter) & (uint64_t)g_clock_mask;
+   if (offset > UINT64_MAX / NSEC_PER_TICK)
+     {
+       return -EOVERFLOW;
+     }
+ 
+   elapsed = offset * NSEC_PER_TICK;
++#endif
+   adjust = g_clock_adjust;
+   remainder = 0;
+   if (adjust != 0)
+@@ -156,10 +222,10 @@
+ 
+ static int clock_accumulate_time(void)
+ {
+-  clock_t counter;
++  uint64_t counter;
+   int ret;
+ 
+-  ret = up_timer_gettick(&counter);
++  ret = clock_read_counter(&counter);
+   if (ret < 0)
+     {
+       return ret;
+@@ -227,14 +293,14 @@
+ static int clock_get_current_time(FAR struct timespec *ts)
+ {
+   irqstate_t flags;
+-  clock_t counter;
++  uint64_t counter;
+   int64_t remaining;
+   uint32_t fraction;
+   int ret;
+ 
+   flags = spin_lock_irqsave(&g_clock_lock);
+ 
+-  ret = up_timer_gettick(&counter);
++  ret = clock_read_counter(&counter);
+   if (ret >= 0)
+     {
+       ret = clock_project_time(counter, ts, &remaining, &fraction);
+@@ -264,12 +330,12 @@
+ int clock_timekeeping_set_wall_time(FAR const struct timespec *ts)
+ {
+   irqstate_t flags;
+-  clock_t counter;
++  uint64_t counter;
+   int ret;
+ 
+   flags = spin_lock_irqsave(&g_clock_lock);
+ 
+-  ret = up_timer_gettick(&counter);
++  ret = clock_read_counter(&counter);
+   if (ret < 0)
+     {
+       goto errout_in_critical_section;
+@@ -413,9 +479,20 @@
+ void clock_inittimekeeping(FAR const struct timespec *tp)
+ {
+   irqstate_t flags;
++#ifdef CONFIG_ARCH_HAVE_HW_SYSTIME
++  uint64_t counter;
++#endif
+ 
+   flags = spin_lock_irqsave(&g_clock_lock);
++#ifdef CONFIG_ARCH_HAVE_HW_SYSTIME
++  if (clock_read_counter(&counter) < 0)
++    {
++      spin_unlock_irqrestore(&g_clock_lock, flags);
++      return;
++    }
++#else
+   up_timer_getmask(&g_clock_mask);
++#endif
+ 
+   if (tp)
+     {
+@@ -429,7 +506,11 @@
+   clock_notifier_call_chain(CLOCK_REALTIME, &g_clock_wall_time);
+   g_clock_adjust = 0;
+   g_clock_adjust_fraction = 0;
+-  up_timer_gettick(&g_clock_last_counter);
++#ifdef CONFIG_ARCH_HAVE_HW_SYSTIME
++  g_clock_last_counter = counter;
++#else
++  clock_read_counter(&g_clock_last_counter);
++#endif
+   spin_unlock_irqrestore(&g_clock_lock, flags);
+ }
+ 

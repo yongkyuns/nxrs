@@ -47,8 +47,11 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock, irqstate_t flags)
   assert(*lock == 1);
   *lock = 0;
 }
+#ifndef WITNESS_NO_TICK_HOOKS
 int up_timer_gettick(clock_t *counter);
 void up_timer_getmask(clock_t *mask);
+#endif
+int up_timer_gettime(struct timespec *time);
 int clock_basetime(struct timespec *time);
 void clock_notifier_call_chain(int clockid, const struct timespec *time);
 void clock_systime_timespec(struct timespec *time);

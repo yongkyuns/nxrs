@@ -200,6 +200,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker"] = dict.fromkeys(
                     ("battery", "cellular", "display", "gnss", "imu", "settings", "touch"), "nuttx",
                 )
+                expected["esp32s3-time-sync"] = {**expected["esp32s3-qemu-tracker"], "time": "nuttx"}
                 expected["esp32s3-qemu-tracker-upload"] = {
                     **expected["esp32s3-qemu-tracker"], "tls": "nuttx",
                 }

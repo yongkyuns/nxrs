@@ -18,6 +18,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = "0150-clock-timekeeping-adjustment.patch"
+HARDWARE_PATCH = "0151-clock-timekeeping-hardware-counter.patch"
 SOURCES = tuple("sched/clock/" + name for name in (
     "clock_timekeeping.c", "clock_gettime.c", "clock_settime.c",
 ))
@@ -60,11 +61,15 @@ def pending_timeval(nanoseconds):
 
 
 class Witness:
-    def __init__(self, path, tick_us):
+    def __init__(self, path, tick_us, hardware=False):
         check(C.sizeof(C.c_long) == 8, "witness requires the recorded LP64 host ABI")
         self.lib = C.CDLL(str(path), use_errno=True)
         self.tick_ns = tick_us * 1000
+        self.hardware = hardware
+        self.quantum_ns = 1000 if hardware else self.tick_ns
         self.lib.clock_probe_test_timer.argtypes = [C.c_uint64, C.c_uint64, C.c_int]
+        if hardware:
+            self.lib.clock_probe_test_time.argtypes = [C.c_int64, C.c_long, C.c_int]
         if hasattr(self.lib, "clock_probe_test_adjtime"):
             self.lib.clock_probe_test_adjtime.argtypes = [C.POINTER(Timeval), C.POINTER(Timeval)]
             self.lib.clock_probe_test_adjtime.restype = C.c_int
@@ -85,6 +90,10 @@ class Witness:
         self.lib.clock_probe_test_timer(self.counter & self.mask, self.mask, error)
 
     def reset(self, base=BASE, counter=0, mask=MASK):
+        if self.hardware:
+            # Each library has one boot lifetime; setting wall time does not
+            # restart its elapsed-time source between scenarios.
+            counter = max(counter, getattr(self, "counter", 0))
         self.counter, self.mask = counter, mask
         self.timer()
         value = Timespec(*divmod(base, NS))
@@ -92,8 +101,11 @@ class Witness:
         check(self.lib.clock_timekeeping_set_wall_time(C.byref(value)) == 0, "reset failed")
 
     def advance(self, nanoseconds):
-        check(nanoseconds % self.tick_ns == 0, "test interval is not a whole raw tick")
-        self.timer(self.counter + nanoseconds // self.tick_ns)
+        if self.hardware:
+            self.timer(self.counter + nanoseconds)
+        else:
+            check(nanoseconds % self.tick_ns == 0, "test interval is not a whole raw tick")
+            self.timer(self.counter + nanoseconds // self.tick_ns)
 
     def read_result(self):
         value = Timespec(*SENTINEL)
@@ -162,8 +174,8 @@ def read_update_interleave(h):
     h.reset(BASE + 999_950_000)
     h.adjust(-2000)
     previous = h.read()
-    for index in range(1, 250_000_000 // h.tick_ns + 1):
-        h.advance(h.tick_ns)
+    for index in range(1, 250_000_000 // h.quantum_ns + 1):
+        h.advance(h.quantum_ns)
         before = h.read()
         check(before >= previous, f"read went backward at raw tick {index}")
         h.update()
@@ -175,14 +187,14 @@ def read_update_interleave(h):
 def fractional_budget(h, sign):
     h.reset()
     h.adjust(sign * 2)
-    for index in range(1, 4_000_000 // h.tick_ns + 1):
-        h.advance(h.tick_ns)
-        expected = BASE + index * h.tick_ns + sign * min(index * h.tick_ns // 2000, 2000)
+    for index in range(1, 4_000_000 // h.quantum_ns + 1):
+        h.advance(h.quantum_ns)
+        expected = BASE + index * h.quantum_ns + sign * min(index * h.quantum_ns // 2000, 2000)
         check(h.read() == expected, f"fractional projection at tick {index}")
         h.update()
         check(h.read() == expected, f"fractional commit at tick {index}")
         if index % 37 == 0:
-            h.pending(sign * (2000 - min(index * h.tick_ns // 2000, 2000)))
+            h.pending(sign * (2000 - min(index * h.quantum_ns // 2000, 2000)))
     h.pending(0)
 
 
@@ -304,11 +316,11 @@ def setter_cancels(h):
 def fractional_query_and_replacement(h):
     h.reset()
     h.adjust(-1)
-    h.advance(h.tick_ns)
-    remaining = -(1000 - min(h.tick_ns // 2000, 1000))
+    h.advance(h.quantum_ns)
+    remaining = -(1000 - min(h.quantum_ns // 2000, 1000))
     h.pending(remaining)
-    check(h.read() == BASE + h.tick_ns - min(h.tick_ns // 2000, 1000), "query changed projection")
-    if h.tick_ns == 1000:
+    check(h.read() == BASE + h.quantum_ns - min(h.quantum_ns // 2000, 1000), "query changed projection")
+    if h.quantum_ns == 1000:
         h.adjust(1)
         before = h.read()
         h.advance(1000)
@@ -393,6 +405,112 @@ def monotonic_untouched(h):
     check((value.seconds, value.nanoseconds) == before == (1, 0), "wall controls changed monotonic time")
 
 
+def hardware_subtick_progress(h):
+    check(h.tick_ns == 1_000_000, "hardware witness must retain the 1 ms scheduler tick")
+    for sign in (0, 1, -1):
+        h.reset()
+        if sign:
+            h.adjust(sign * 2)
+        previous = BASE
+        for index in range(1, 4001):
+            h.advance(1000)
+            elapsed = index * 1000
+            expected = BASE + elapsed + sign * min(elapsed // 2000, 2000)
+            observed = h.read()
+            check(observed == expected, f"1 us progress with 1 ms scheduler tick: sign={sign}, index={index}")
+            check(observed >= previous, "sub-tick observation reversed")
+            if index % 1000 == 0:
+                h.update()
+                check(h.read() == observed, "scheduler commit changed sub-tick projection")
+            previous = observed
+        if sign:
+            h.pending(0)
+
+
+def hardware_initialization(h):
+    # Do not use reset(): its following setter would hide initialization errors.
+    h.counter, h.mask = 7 * NS + 123_000, MASK
+    h.timer()
+    base = BASE + NS - 500
+    value = Timespec(*divmod(base, NS))
+    h.lib.clock_inittimekeeping(C.byref(value))
+    check(h.read() == base, "explicit initialization did not capture the hardware epoch")
+    h.advance(1000)
+    check(h.read() == base + 1000, "explicit initialization lost sub-tick elapsed time")
+
+    h.adjust(-2)
+    h.advance(1000)
+    h.update()  # Leave both a pending adjustment and fractional slew credit.
+    h.pending(-2000)
+    h.advance(2 * NS + 17_000)
+    h.lib.clock_inittimekeeping(None)  # The mechanical basetime stub returns zero.
+    check(h.read() == 0, "NULL initialization did not capture a fresh basetime epoch")
+    h.pending(0)
+    h.advance(1000)
+    check(h.read() == 1000, "NULL initialization retained prior elapsed time or adjustment")
+    h.update()
+    check(h.read() == 1000, "NULL initialization projection and commit disagree")
+
+
+def hardware_source_failures(h):
+    failures = [
+        (-1, 0, 0, errno.EINVAL),
+        (0, -1, 0, errno.EINVAL),
+        (0, NS, 0, errno.EINVAL),
+        (MASK // NS + 1, 0, 0, errno.EOVERFLOW),
+        (MASK // NS, MASK % NS + 1, 0, errno.EOVERFLOW),
+        (None, None, errno.EIO, errno.EIO),
+        (None, None, 0, errno.EOVERFLOW),
+    ]
+    for seconds, nanoseconds, source_error, expected_errno in failures:
+        h.reset(counter=2 * NS)
+        h.adjust(2000)
+        h.advance(NS)
+        h.update()
+        expected_wall = BASE + NS + 500_000
+        check(h.read() == expected_wall, "invalid failure-test initial epoch")
+        if seconds is None:
+            seconds, nanoseconds = divmod(h.counter - 1, NS)
+        h.lib.clock_probe_test_time(seconds, nanoseconds, source_error)
+        check(h.read_result() == (-expected_errno, SENTINEL), "invalid source changed read output")
+        for request in (None, (0, -2000), (0, 0)):
+            check(h.call(request) == (-1, expected_errno, SENTINEL),
+                  "invalid source changed query/replacement/cancellation output")
+        target = Timespec(100, 123)
+        check(h.lib.clock_timekeeping_set_wall_time(C.byref(target)) == -expected_errno,
+              "invalid source accepted an internal wall-time set")
+        writes = h.lib.clock_probe_test_rtc_writes()
+        C.set_errno(0)
+        check(h.lib.clock_probe_test_settime(0, C.byref(target)) == -1
+              and C.get_errno() == expected_errno,
+              "invalid source accepted a public wall-time set")
+        check(h.lib.clock_probe_test_rtc_writes() == writes, "failed source still wrote the RTC")
+        h.update()
+        h.lib.clock_inittimekeeping(C.byref(target))
+        h.timer()
+        check(h.read() == expected_wall, "invalid source changed the committed epoch")
+        h.pending(1_500_000)
+
+
+def hardware_counter_boundaries(h):
+    h.reset(counter=2**63 + 123_000)
+    h.advance(1000)
+    check(h.read() == BASE + 1000, "hardware counter was narrowed to signed int64")
+    h.reset(counter=MASK - 10_000)
+    h.adjust(-1)
+    h.advance(10_000)
+    expected = BASE + 10_000 - 5
+    check(h.read() == expected, "largest uint64 nanosecond value was not admitted")
+    h.update()
+    h.pending(-995)
+    seconds, nanoseconds = divmod(MASK + 1, NS)
+    h.lib.clock_probe_test_time(seconds, nanoseconds, 0)
+    check(h.read_result() == (-errno.EOVERFLOW, SENTINEL), "uint64 nanosecond overflow was accepted")
+    h.timer()
+    check(h.read() == expected, "conversion overflow changed the elapsed epoch")
+    h.pending(-995)
+
+
 CASES = {
     "baseline_steps": baseline_steps,
     "positive_rate_and_phase": lambda h: rate_and_phase(h, 1),
@@ -417,12 +535,16 @@ CASES = {
     "public_set_failure_rtc": public_set_failure_rtc,
     "public_set_success": public_set_success,
     "monotonic_untouched": monotonic_untouched,
+    "hardware_subtick_progress": hardware_subtick_progress,
+    "hardware_initialization": hardware_initialization,
+    "hardware_source_failures": hardware_source_failures,
+    "hardware_counter_boundaries": hardware_counter_boundaries,
 }
 
 
 
-def native_case(library, tick_us, name):
-    witness = Witness(library, tick_us)
+def native_case(library, tick_us, name, hardware=False):
+    witness = Witness(library, tick_us, hardware)
     try:
         if name == "disabled_adjustment":
             check(not hasattr(witness.lib, "clock_probe_test_adjtime"),
@@ -460,8 +582,8 @@ class ClockTimekeepingTests(unittest.TestCase):
             path.write_text("/* Dependencies supplied by clock_timekeeping.h. */\n")
 
         series = runpy.run_path(str(ROOT / "tools/apply-nuttx-patches.py"))["SERIES"]["nuttx"]
-        if series.count(PATCH) != 1:
-            raise AssertionError("tested clock patch must occur once in the firmware series")
+        if series.count(PATCH) != 1 or series.count(HARDWARE_PATCH) != 1:
+            raise AssertionError("tested clock patches must occur once in the firmware series")
         env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(root.parent)}
 
         def apply(name):
@@ -472,23 +594,29 @@ class ClockTimekeepingTests(unittest.TestCase):
             )
 
         boundary = series.index(PATCH)
-        for name in series[:boundary]:
-            apply(name)
+        hardware_boundary = series.index(HARDWARE_PATCH)
+        if hardware_boundary <= boundary:
+            raise AssertionError("hardware timekeeping must follow the software adjustment repair")
         cls.libraries = {}
-        for label in ("original", "patched"):
-            if label == "patched":
-                for name in series[boundary:]:
-                    apply(name)
+        cls.hardware_libraries = {}
+        cursor = 0
+        for label, end in (("original", boundary), ("software", hardware_boundary),
+                           ("patched", len(series))):
+            for name in series[cursor:end]:
+                apply(name)
+            cursor = end
             snapshot = root / label
             for relative in SOURCES:
                 path = snapshot / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source / relative, path)
-            variants = [(tick, True) for tick in (1000, 100, 1)]
+            variants = [(tick, True, False) for tick in (1000, 100, 1)] if label != "software" else []
             if label == "patched":
-                variants.append((1000, False))
-            for tick, adjustment in variants:
-                library = root / f"{label}-{tick}-{adjustment}.so"
+                variants += [(1000, False, False), (1000, False, True)]
+            if label != "original":
+                variants.append((1000, True, True))
+            for tick, adjustment, hardware in variants:
+                library = root / f"{label}-{tick}-{adjustment}-{hardware}.so"
                 command = [
                     os.environ.get("CC", "cc"), "-std=c11", "-O2", "-g", "-shared", "-fPIC",
                     "-Wall", "-Wextra", "-Werror", "-fsanitize=undefined",
@@ -500,6 +628,11 @@ class ClockTimekeepingTests(unittest.TestCase):
                 ]
                 if adjustment:
                     command.append("-DCONFIG_CLOCK_ADJTIME=1")
+                if hardware:
+                    command.append("-DCONFIG_ARCH_HAVE_HW_SYSTIME=1")
+                    if label == "patched":
+                        # Prove this route needs neither tick nor mask hooks.
+                        command.append("-DWITNESS_NO_TICK_HOOKS=1")
                 if label == "original":
                     # The old source passes unsigned pointers to clock_t APIs.
                     # Keep those warnings enabled while testing its behavior.
@@ -507,7 +640,10 @@ class ClockTimekeepingTests(unittest.TestCase):
                 built = subprocess.run(command, capture_output=True, text=True)
                 if built.returncode:
                     raise AssertionError(built.stdout + built.stderr)
-                cls.libraries[label, tick, adjustment] = library
+                if hardware:
+                    cls.hardware_libraries[label, adjustment] = library
+                else:
+                    cls.libraries[label, tick, adjustment] = library
 
     def invoke(self, label, tick, name, adjustment=True):
         return subprocess.run(
@@ -515,6 +651,21 @@ class ClockTimekeepingTests(unittest.TestCase):
              str(self.libraries[label, tick, adjustment]), str(tick), name],
             capture_output=True, text=True, timeout=15,
         )
+
+    def invoke_hardware(self, name, label="patched", adjustment=True):
+        return subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), "--native-case",
+             str(self.hardware_libraries[label, adjustment]), "1000", name, "hardware"],
+            capture_output=True, text=True, timeout=15,
+        )
+
+    def hardware_cases(self, names, adjustment=True):
+        for name in names:
+            with self.subTest(case=name, hardware=True, adjustment=adjustment):
+                result = self.invoke_hardware(name, adjustment=adjustment)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(result.stdout.strip(), f"clock contract passed: {name}")
 
     def cases(self, names, original_passes=False):
         for name in names:
@@ -582,8 +733,45 @@ class ClockTimekeepingTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(result.stderr, "")
 
+    def test_hardware_reads_preserve_one_microsecond_progress_with_a_millisecond_tick(self):
+        # This control compiles the actual post-0150 source with both timer
+        # interfaces available. It still reads whole ticks and must fail.
+        old = self.invoke_hardware("hardware_subtick_progress", label="software")
+        self.assertEqual(old.returncode, 1, old.stdout + old.stderr)
+        self.assertIn("clock contract failed: hardware_subtick_progress:", old.stderr)
+        self.hardware_cases(("hardware_subtick_progress", "baseline_steps",
+                             "public_set_success", "monotonic_untouched"))
+
+    def test_hardware_slew_queries_replacement_and_cancellation_share_one_projection(self):
+        self.hardware_cases(("positive_rate_and_phase", "negative_rate_and_phase",
+                             "positive_fractional_budget", "negative_fractional_budget",
+                             "read_update_interleave", "query_and_normalization",
+                             "fractional_query_and_replacement", "aliased_replacement",
+                             "replacement_materializes", "cancellation_materializes",
+                             "setter_cancels"))
+
+    def test_hardware_initialization_captures_explicit_and_null_basetime_epochs(self):
+        self.hardware_cases(("hardware_initialization",))
+
+    def test_hardware_invalid_samples_or_samples_before_committed_epoch_preserve_state(self):
+        # Read-only projections do not record a separate source watermark.
+        # The source owns monotonicity between samples after this epoch.
+        self.hardware_cases(("hardware_source_failures", "timer_failure_atomicity",
+                             "public_get_failure", "public_set_failure",
+                             "public_set_failure_rtc"))
+
+    def test_hardware_counter_and_adjustment_arithmetic_boundaries(self):
+        self.hardware_cases(("hardware_counter_boundaries", "input_bounds",
+                             "argument_overflow", "epoch_overflow"))
+
+    def test_hardware_timekeeping_also_works_without_adjustment_or_tick_hooks(self):
+        self.hardware_cases(("disabled_adjustment", "baseline_steps", "public_get_failure",
+                             "public_set_failure", "public_set_failure_rtc", "public_set_success"),
+                            adjustment=False)
+
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "--native-case":
-        raise SystemExit(native_case(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]))
+    if len(sys.argv) in (5, 6) and sys.argv[1] == "--native-case":
+        raise SystemExit(native_case(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4],
+                                     hardware=len(sys.argv) == 6 and sys.argv[5] == "hardware"))
     unittest.main()

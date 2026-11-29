@@ -1,4 +1,8 @@
-use crate::target::{observe, read, reference, SEED, TICK_NS};
+#[cfg(not(target_arch = "xtensa"))]
+use crate::target::observe;
+#[cfg(target_arch = "xtensa")]
+use crate::target::observe_from;
+use crate::target::{read, reference, CLOCK_RESOLUTION_NS, SEED};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use time_sync::{
@@ -58,7 +62,7 @@ pub fn run() {
         refresh_interval: Duration::from_secs(6),
         max_holdover: Duration::from_secs(12),
         max_slew_time: Duration::from_secs(10),
-        clock_resolution: Duration::from_micros(100),
+        clock_resolution: Duration::from_nanos(CLOCK_RESOLUTION_NS),
         drift_ppm: 10,
     };
     let mut controller = Controller::new(
@@ -103,11 +107,28 @@ pub fn run() {
         controller
             .observe(observation(controller.epoch(), offset))
             .unwrap();
+        #[cfg(target_arch = "xtensa")]
+        let origin = Instant::now();
+        #[cfg(target_arch = "xtensa")]
+        let query_before = reference();
         let status = controller.poll().unwrap();
+        #[cfg(target_arch = "xtensa")]
+        let first = {
+            let mut first = read(origin);
+            // The reported residual was sampled during poll(), before this
+            // paired read. Expand its uncertainty interval to include that
+            // measured age. Keep the reference midpoint at the paired read;
+            // the full interval conservatively bounds the earlier slew.
+            first.span = reference() - query_before;
+            first
+        };
         assert!(matches!(status.state, State::Adjusting));
         let request = status.pending_us.unwrap();
         assert!(request.signum() == offset.signum() && (1_800..=2_200).contains(&request.abs()));
         report(name, status);
+        #[cfg(target_arch = "xtensa")]
+        observe_from(name, Duration::from_millis(4_500), request, origin, first);
+        #[cfg(not(target_arch = "xtensa"))]
         observe(name, Duration::from_millis(4_500), request);
         let settled = controller.poll().unwrap();
         assert!(matches!(settled.state, State::Synchronized));
@@ -130,7 +151,7 @@ pub fn run() {
     assert!(matches!(controller.observe(old), Err(Error::Reordered)));
     let last = read(origin);
     let correction = (last.wall - first.wall) - (last.mono - first.mono) as i64;
-    assert!(correction.unsigned_abs() <= 2 * TICK_NS + first.span + last.span);
+    assert!(correction.unsigned_abs() <= 2 * CLOCK_RESOLUTION_NS + first.span + last.span);
     println!("TIME_SYNC {{\"kind\":\"rejected\",\"name\":\"reordered\",\"unchanged\":true}}");
 
     thread::sleep(Duration::from_secs(2));

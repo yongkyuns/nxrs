@@ -84,7 +84,7 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 BLE entropy source | 0130 | Admit an active BLE controller through the existing guarded RF entropy path; CoreS3 board wiring is maintained outside the patch |
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
-| Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |
+| Software clock adjustment | 0150–0151 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation; admit the existing hardware elapsed-time interface without scheduler-tick quantization |
 
 Patch 0090 bounds each RP2350 TRNG block's polling and health-rejection retries,
 including startup. Failure disables the source, clears partial output and keeps
@@ -126,9 +126,24 @@ get/set paths propagate software failures. A failed software set returns before
 an RTC update. `CLOCK_ADJTIME` admits this backend but remains disabled by default;
 profiles are unchanged.
 
+Patch `0151` admits `ARCH_HAVE_HW_SYSTIME` through `CLOCK_TIMEKEEPING` and
+uses the existing `up_timer_gettime` elapsed timespec. Checked conversion to
+unsigned 64-bit nanoseconds preserves hardware read resolution while keeping
+the configured scheduler tick. The legacy tick/mask backend retains its units
+and masked rollover. The hardware path requires neither new architecture hooks
+nor a second timer owner. Invalid timespec fields, conversion overflow, native
+errors and samples before the last committed epoch leave the epoch and pending
+adjustment unchanged. Reads remain projections: they do not retain a separate
+watermark that could detect every intermediate source regression. The elapsed
+source still owns monotonicity, hardware rollover extension and sleep continuity.
+
 The [native regressions](../tests/host/test_clock_timekeeping.py) compile the
-actual pinned clock sources before and after the patch with deterministic timer
-and RTC dependencies. The [public adjustment fixture](../tests/nuttx-std/time-adjustment/README.md)
+actual pinned clock sources before and after the patches with deterministic timer
+and RTC dependencies. They retain the original tick-based regressions and compare
+the post-`0150` source with the hardware path at 1 us observation intervals and
+a 1 ms scheduler tick. Patched hardware variants omit the tick/mask hooks and
+also compile with adjustment disabled. These host checks establish arithmetic
+and state behavior, not target timing. The [public adjustment fixture](../tests/nuttx-std/time-adjustment/README.md)
 checks Rust time reads and concurrent sleeps on a controlled MPS2-AN521 QEMU
 image. Its emulated reference does not qualify physical oscillator accuracy,
 RTC retention, suspend accounting, or other timer/adjustment backends.

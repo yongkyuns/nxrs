@@ -1,4 +1,4 @@
-use crate::target::{observe, reference, wall_ns, SECOND, SEED};
+use crate::target::{observe, reference, wall_ns, CLOCK_RESOLUTION_NS, SECOND, SEED};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use time::{Control, Error};
 
@@ -13,7 +13,10 @@ pub fn run() {
     clock.set(UNIX_EPOCH - Duration::from_millis(250)).unwrap();
     let wall = wall_ns(SystemTime::now());
     let after = reference();
-    assert!(wall >= -250_000_000 && wall <= -250_000_000 + (after - before) as i64 + 200_000);
+    assert!(
+        wall >= -250_000_000
+            && wall <= -250_000_000 + (after - before + 2 * CLOCK_RESOLUTION_NS) as i64
+    );
     assert!(Instant::now().checked_duration_since(mono).is_some());
     clock.set(UNIX_EPOCH + Duration::from_secs(SEED)).unwrap();
     println!("TIME_SYNC {{\"kind\":\"hal_admission\",\"slew_rate_ppm\":500,\"exclusive\":true,\"pre_epoch\":true}}");
@@ -26,7 +29,7 @@ pub fn run() {
         let pending = clock.pending_adjustment().unwrap();
         let after = reference();
         let elapsed = before - requested;
-        let uncertainty = 2 + (after - before + 200_000) / 2_000_000;
+        let uncertainty = 2 + (after - before + 2 * CLOCK_RESOLUTION_NS) / 2_000_000;
         let expected = request.signum() * (request.abs() - (elapsed / 2_000_000) as i64).max(0);
         assert_eq!(pending.signum(), request.signum());
         assert!((pending - expected).unsigned_abs() <= uncertainty);
