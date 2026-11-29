@@ -126,6 +126,7 @@
       "0146-xtensa-compiler-wchar-limits.patch",
       "0148-trace-heap-allocation-requests.patch",
       "0149-armv8m-systick-coherent-status.patch",
+      "0150-clock-timekeeping-adjustment.patch",
       "0151-pynuttx-task-context-and-mutex-owners.patch",
       "0152-armv8m-guard-startup-stack-handover.patch"
     ]

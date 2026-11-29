@@ -290,6 +290,16 @@ jobs:
           python3 -m venv target/std-apps-arm-venv
           target/std-apps-arm-venv/bin/pip install kconfiglib==14.1.0
           echo "$GITHUB_WORKSPACE/target/std-apps-arm-venv/bin" >> "$GITHUB_PATH"
+      - name: Verify NuttX software clock adjustment
+        if: matrix.app == 'std-demo'
+        env:
+          NUTTX_STD_COMPAT_FIXES: '1'
+        run: |
+          python3 -m unittest discover -s tests/host -p test_clock_timekeeping.py -v
+          python3 -m unittest discover -s tests/nuttx-std/time-adjustment -p test_oracle.py -v
+          clock_output=target/time-adjustment/std-demo
+          python3 tests/nuttx-std/time-adjustment/workflow.py build --out "$clock_output"
+          python3 tests/nuttx-std/time-adjustment/workflow.py run --build "$clock_output" --repeat 1
       - name: Build real Pico 2 and Cortex-M33 QEMU firmware
         shell: bash
         env:
@@ -521,4 +531,7 @@ jobs:
             target/firmware/${{ matrix.app }}/*/heap-replay/
             target/firmware/${{ matrix.app }}/*/heap-requests/
             target/firmware/${{ matrix.app }}/*/timed-capture/
+            target/time-adjustment/${{ matrix.app }}/*.json
+            target/time-adjustment/${{ matrix.app }}/build.log
+            target/time-adjustment/${{ matrix.app }}/captures/
           if-no-files-found: warn
