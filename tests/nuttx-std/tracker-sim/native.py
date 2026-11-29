@@ -217,7 +217,12 @@ class ReplayGuest(Guest):
                 if next_fix is None and len(self.imu_totals) == 2 and now >= end + 0.2:
                     break
                 if now >= end + 5:
-                    raise TimeoutError('the simulated IMUs did not drain the recording')
+                    raise TimeoutError(
+                        f'the simulated IMUs did not drain the recording: '
+                        f'completed={self.imu_totals}, gnss_sent={sent}, '
+                        f'expected={self.recording.counts}; '
+                        f'console tail={bytes(self.console[-4096:])!r}'
+                    )
                 wake = next_deadline if next_fix is not None else end + (5 if now >= end + 0.2 else 0.2)
                 self.pump(max(0, wake - now))
                 if len(self.console) > 8192:

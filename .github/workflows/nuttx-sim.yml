@@ -106,6 +106,7 @@ jobs:
       - name: Exercise tracker failure recovery and recorded sensor replay
         env:
           NXRS_TRACKER_REPLAY_IMAGE: target/nuttx-sim-tracker/nuttx/nuttx
+          NXRS_TRACKER_REPLAY_LOG: target/nuttx-sim-tracker/replay-console.log
         run: |
           python tests/nuttx-std/tracker-sim/native.py "$NXRS_TRACKER_REPLAY_IMAGE"
           python tests/nuttx-std/tracker-sim/test_replay.py
@@ -118,3 +119,4 @@ jobs:
             target/nuttx-sim-tracker/abi-report.json
             target/nuttx-sim-tracker/provenance.txt
             target/nuttx-sim-tracker/console.log
+            target/nuttx-sim-tracker/replay-console.log
