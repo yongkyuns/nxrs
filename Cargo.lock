@@ -2270,6 +2270,7 @@ dependencies = [
  "nxrs-boot",
  "nxrs-cellular",
  "nxrs-composition",
+ "nxrs-console",
  "nxrs-display",
  "nxrs-execution",
  "nxrs-gnss",

@@ -1,0 +1,219 @@
+--- a/drivers/serial/Kconfig
++++ b/drivers/serial/Kconfig
+@@ -49,6 +49,16 @@
+ config SERIAL_CONSOLE
+ 	bool
+ 	default n
++
++config SERIAL_CONSOLE_TXBUFSIZE
++	int "Serial console record TX buffer size"
++	depends on SERIAL_CONSOLE
++	default 0
++	range 0 8192
++	---help---
++		Set a dedicated transmit ring size for /dev/console.
++		Nonblocking scalar writes to this ring are admitted as a unit.
++		Set zero to use the low-level driver's transmit ring.
+ 
+ config SERIAL_GDBSTUB
+ 	bool "GDBSTUB Serial support"
+--- a/drivers/serial/serial.c
++++ b/drivers/serial/serial.c
+@@ -165,6 +165,12 @@
+ /****************************************************************************
+  * Private Data
+  ****************************************************************************/
++
++#if defined(CONFIG_SERIAL_CONSOLE_TXBUFSIZE) && \
++    CONFIG_SERIAL_CONSOLE_TXBUFSIZE > 0
++#  define SERIAL_CONSOLE_RECORDS
++static char g_console_xmit[CONFIG_SERIAL_CONSOLE_TXBUFSIZE];
++#endif
+ 
+ static const struct file_operations g_serialops =
+ {
+@@ -1545,6 +1551,56 @@
+   return recvd;
+ }
+ 
++#ifdef SERIAL_CONSOLE_RECORDS
++/****************************************************************************
++ * Name: uart_console_room
++ *
++ * Description:
++ *   Check whether a scalar nonblocking console write will fit in the ring.
++ *   Account for the existing termios output processing.
++ *
++ ****************************************************************************/
++
++static int uart_console_room(FAR uart_dev_t *dev, FAR const char *bytes,
++                             size_t len, tcflag_t oflag)
++{
++  size_t needed = len;
++  size_t available;
++
++  if (len >= dev->xmit.size)
++    {
++      return -EMSGSIZE;
++    }
++
++  if ((oflag & OPOST) != 0 && (oflag & (ONLCR | ONLRET)) != 0)
++    {
++      for (size_t i = 0; i < len; i++)
++        {
++          if (bytes[i] == '\n' || (bytes[i] == '\r' && (oflag & OCRNL) != 0))
++            {
++              needed++;
++            }
++        }
++    }
++
++  if (needed >= dev->xmit.size)
++    {
++      return -EMSGSIZE;
++    }
++
++  if (dev->xmit.head < dev->xmit.tail)
++    {
++      available = dev->xmit.tail - dev->xmit.head - 1;
++    }
++  else
++    {
++      available = dev->xmit.size - (dev->xmit.head - dev->xmit.tail) - 1;
++    }
++
++  return available < needed ? -EAGAIN : OK;
++}
++#endif
++
+ /****************************************************************************
+  * Name: uart_writev
+  ****************************************************************************/
+@@ -1562,6 +1618,11 @@
+   ssize_t           nwritten;
+   ssize_t           buflen;
+   bool              oktoblock;
++  tcflag_t          oflag;
++#ifdef SERIAL_CONSOLE_RECORDS
++  irqstate_t        record_flags = 0;
++  bool              record;
++#endif
+   int               ret;
+   char              ch;
+ 
+@@ -1594,9 +1655,13 @@
+ 
+   buflen = nwritten = uio->uio_resid;
+ 
+-  /* Only one user can access dev->xmit.head at a time */
+-
+-  ret = nxmutex_lock(&dev->xmit.lock);
++  /* A nonblocking console writer can encounter a writer waiting for space
++   * with xmit.lock held.
++   */
++
++  oktoblock = ((filep->f_oflags & O_NONBLOCK) == 0);
++  ret = !oktoblock && dev->isconsole ? nxmutex_trylock(&dev->xmit.lock) :
++                                      nxmutex_lock(&dev->xmit.lock);
+   if (ret < 0)
+     {
+       /* A signal received while waiting for access to the xmit.head will
+@@ -1621,11 +1686,33 @@
+     }
+ #endif
+ 
+-  /* Can the following loop block, waiting for space in the TX
+-   * buffer?
+-   */
+-
+-  oktoblock = ((filep->f_oflags & O_NONBLOCK) == 0);
++#ifdef SERIAL_CONSOLE_RECORDS
++  record = !oktoblock && dev->xmit.buffer == g_console_xmit &&
++           uio->uio_iovcnt == 1 && buflen > 0;
++  if (record)
++    {
++      /* Serialize admission and ring updates against IRQ writers and echo. */
++
++      record_flags = enter_critical_section();
++    }
++#endif
++
++  oflag = dev->tc_oflag;
++#ifdef SERIAL_CONSOLE_RECORDS
++  if (record)
++    {
++      FAR const char *bytes = (FAR const char *)uio->uio_iov->iov_base +
++                             uio->uio_offset_in_iov;
++
++      ret = uart_console_room(dev, bytes, buflen, oflag);
++      if (ret < 0)
++        {
++          leave_critical_section(record_flags);
++          nxmutex_unlock(&dev->xmit.lock);
++          return ret;
++        }
++    }
++#endif
+ 
+   /* Loop while we still have data to copy to the transmit buffer.
+    * we add data to the head of the buffer; uart_xmitchars takes the
+@@ -1658,7 +1745,7 @@
+        */
+ 
+ #ifdef CONFIG_SERIAL_TXBULK
+-      if ((dev->tc_oflag & OPOST) == 0 && (dev->tc_lflag & ECHO) == 0 &&
++      if ((oflag & OPOST) == 0 && (dev->tc_lflag & ECHO) == 0 &&
+           !dev->isconsole)
+         {
+           ncopy = uart_putxmitbuf(dev, segbuf + nseg, seglen - nseg);
+@@ -1676,18 +1763,18 @@
+ 
+       /* Do output post-processing */
+ 
+-      if ((dev->tc_oflag & OPOST) != 0)
++      if ((oflag & OPOST) != 0)
+         {
+           /* Mapping CR to NL? */
+ 
+-          if ((ch == '\r') && (dev->tc_oflag & OCRNL) != 0)
++          if ((ch == '\r') && (oflag & OCRNL) != 0)
+             {
+               ch = '\n';
+             }
+ 
+           /* Are we interested in newline processing? */
+ 
+-          if ((ch == '\n') && (dev->tc_oflag & (ONLCR | ONLRET)) != 0)
++          if ((ch == '\n') && (oflag & (ONLCR | ONLRET)) != 0)
+             {
+               ret = uart_putxmitchar(dev, '\r', oktoblock);
+             }
+@@ -1753,6 +1840,13 @@
+ 
+   uio_advance(uio, nseg);
+ 
++#ifdef SERIAL_CONSOLE_RECORDS
++  if (record)
++    {
++      leave_critical_section(record_flags);
++    }
++#endif
++
+   if (dev->xmit.head != dev->xmit.tail)
+     {
+ #ifdef CONFIG_SERIAL_TXDMA
+@@ -2319,6 +2413,14 @@
+ 
+   if (dev->isconsole)
+     {
++#ifdef SERIAL_CONSOLE_RECORDS
++      if (strcmp(path, "/dev/console") == 0)
++        {
++          dev->xmit.buffer = g_console_xmit;
++          dev->xmit.size = sizeof(g_console_xmit);
++        }
++#endif
++
+       /* Enable signals and echo by default */
+ 
+       dev->tc_lflag |= ISIG | ECHO | ICANON;

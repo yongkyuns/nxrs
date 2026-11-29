@@ -22,6 +22,7 @@ nxrs-log-router = { path = "../../service/logging" }
 nxrs-composition = { path = "../../platform", features = ["imu", "gnss", "battery"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }
+nxrs-console = { path = "../../hal/console" }
 nxrs-touch = { path = "../../hal/touch" }
 nxrs-gnss = { path = "../../hal/gnss" }
 nxrs-imu = { path = "../../hal/imu" }

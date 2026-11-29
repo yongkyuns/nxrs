@@ -4,7 +4,10 @@ target = "xtensa-esp32s3-nuttx"
 crossdev = "xtensa-esp32s3-elf-"
 machine = "Tensilica Xtensa Processor"
 image = "nuttx.merged.bin"
-hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx" }
+hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx", console = "nuttx" }
+
+[console]
+device = "/dev/console"
 
 [composition]
 version = 1
@@ -64,7 +67,7 @@ enable = ["ESP32S3_QEMU_IMAGE", "PIPES", "SCHED_LPWORK", "SPI", "SPI_DRIVER",
   "FT5X06_SINGLEPOINT", "MTD", "RAMMTD", "RAMMTD_FLASHSIM", "MTD_CONFIG_NVS",
   "MTD_CONFIG_NAMED"]
 disable = ["SMP", "ESP32S3_SPIRAM", "ESPRESSIF_WIFI", "ESPRESSIF_BLE", "SPI_HWFEATURES", "MTD_CONFIG_NONE"]
-set = ["USEC_PER_TICK=1000", "PTHREAD_STACK_DEFAULT=16384", "MTD_CONFIG_NAME_LEN=32",
+set = ["SERIAL_CONSOLE_TXBUFSIZE=1024", "USEC_PER_TICK=1000", "PTHREAD_STACK_DEFAULT=16384", "MTD_CONFIG_NAME_LEN=32",
   "RAMMTD_ERASESIZE=4096", "RAMMTD_BLOCKSIZE=256"]
-require = ["CONFIG_ESP32S3_QEMU_IMAGE=y", "CONFIG_PIPES=y"]
+require = ["CONFIG_SERIAL_CONSOLE_TXBUFSIZE=1024", "CONFIG_ESP32S3_QEMU_IMAGE=y", "CONFIG_PIPES=y"]
 forbid-regex = "^CONFIG_(SMP|ESP32S3_SPIRAM|ESPRESSIF_WIFI|ESPRESSIF_BLE|SCHED_TICKLESS)=y$"

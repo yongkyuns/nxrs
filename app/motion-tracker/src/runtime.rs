@@ -1,4 +1,4 @@
-use crate::{communications, error::Error, screen, tracker, ReportOptions};
+use crate::{communications, error::Error, screen, tracker, usb, ReportOptions};
 use battery::Device as _;
 use communications::{CellularConfig, Collector, Communications, Pairing, Telemetry};
 use maps::Zoom;
@@ -183,6 +183,18 @@ fn track(
             None
         }
     };
+    let mut serial = if options.reports.usb_stream {
+        // The dashboard and watchdog always require nonblocking output.
+        match usb::Reports::open(screen.is_none() && timer.is_none()) {
+            Ok(output) => Some(output),
+            Err(error) => {
+                log::warn!("motion-tracker USB stream unavailable: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let (events, inbox) = bounded(32);
     let notify_links = {
         let events = events.clone();
@@ -301,9 +313,9 @@ fn track(
             }
         });
 
-    let mut serial = options.reports.usb_stream.then(io::stdout);
     let mut reported_drops = [0; 3];
-    let mut rendered = 0_u32;
+    let mut reports = 0_u32;
+    let mut console_timed_out = false;
     let mut next = Instant::now();
     let mut redraw = true;
     let mut links_changed = false;
@@ -323,7 +335,8 @@ fn track(
         }
         loop {
             let now = Instant::now();
-            let report_due = now >= next;
+            let finishing = options.reports.frames == Some(reports);
+            let report_due = !finishing && now >= next;
             let plot_due = screen
                 .as_ref()
                 .is_some_and(|screen| now >= screen.deadline());
@@ -368,36 +381,13 @@ fn track(
                 }
             }
             if report_due {
-                let mut snapshot = Snapshot::from(sensors.snapshot(now));
-                snapshot.clock = capture_view.clock();
                 if let Some(output) = &mut serial {
-                    if let Err(error) = telemetry::write_usb(&mut output.lock(), &snapshot) {
-                        log::warn!("motion-tracker USB stream disabled: {error}");
-                        serial = None;
-                    }
+                    let mut snapshot = Snapshot::from(sensors.snapshot(now));
+                    snapshot.clock = capture_view.clock();
+                    output.offer(snapshot, now);
                 }
                 if options.reports.frames.is_some() {
-                    rendered += 1;
-                    if options.reports.frames == Some(rendered) {
-                        let _ = writeln!(
-                        io::stderr().lock(),
-                        "motion-tracker: {rendered} frames, interval={} ms, IMU 1 {}, IMU 2 {}, GNSS {}",
-                        interval.as_millis(),
-                        tracker::reading_status(&snapshot.imu[0]),
-                        if secondary_present { tracker::reading_status(&snapshot.imu[1]) } else { "unavailable" },
-                        tracker::reading_status(&snapshot.gnss),
-                    );
-                        // Preserve a failing status for bring-up scripts.
-                        use tracker::Reading::{Fault, Live};
-                        break if !matches!(snapshot.imu[0], Live(_))
-                            || (secondary_present && !matches!(snapshot.imu[1], Live(_)))
-                            || matches!(snapshot.gnss, Fault)
-                        {
-                            Err(Error::SensorsUnavailable)
-                        } else {
-                            Ok(())
-                        };
-                    }
+                    reports += 1;
                 }
                 next = now + interval;
             }
@@ -420,9 +410,46 @@ fn track(
                     break Err(error);
                 }
             }
+            if let Some(output) = &mut serial {
+                if let Err(error) = output.service(Instant::now()) {
+                    // A stalled console may also back up stderr.
+                    console_timed_out = error.kind() == io::ErrorKind::TimedOut;
+                    serial = None;
+                }
+            }
+            let usb_deadline = serial.as_ref().and_then(usb::Reports::deadline);
+            let finishing = options.reports.frames == Some(reports);
+            if finishing && usb_deadline.is_none() {
+                let snapshot = Snapshot::from(sensors.snapshot(now));
+                if !console_timed_out {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "motion-tracker: {reports} frames, interval={} ms, IMU 1 {}, IMU 2 {}, GNSS {}",
+                        interval.as_millis(),
+                        tracker::reading_status(&snapshot.imu[0]),
+                        if secondary_present { tracker::reading_status(&snapshot.imu[1]) } else { "unavailable" },
+                        tracker::reading_status(&snapshot.gnss),
+                    );
+                }
+                // Preserve a failing status for bring-up scripts.
+                use tracker::Reading::{Fault, Live};
+                break if !matches!(snapshot.imu[0], Live(_))
+                    || (secondary_present && !matches!(snapshot.imu[1], Live(_)))
+                    || matches!(snapshot.gnss, Fault)
+                {
+                    Err(Error::SensorsUnavailable)
+                } else {
+                    Ok(())
+                };
+            }
+            let wake = match usb_deadline {
+                Some(deadline) if finishing => deadline,
+                Some(deadline) => next.min(deadline),
+                None => next,
+            };
             let wake = screen
                 .as_ref()
-                .map_or(next, |screen| next.min(screen.deadline()));
+                .map_or(wake, |screen| wake.min(screen.deadline()));
             match inbox.wait(Some(wake.saturating_duration_since(Instant::now()))) {
                 Ok(Event::LinksUpdated) => {
                     links_changed = true;

@@ -8,6 +8,7 @@ mod preferences;
 mod runtime;
 mod screen;
 mod tracker;
+mod usb;
 
 use preferences::Interval;
 use std::io::{self, Write};

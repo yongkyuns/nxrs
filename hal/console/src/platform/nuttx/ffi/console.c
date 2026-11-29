@@ -3,7 +3,22 @@
 #include <errno.h>
 #include <stdint.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <termios.h>
+
+int console_nonblocking(int descriptor)
+{
+#if !defined(CONFIG_SERIAL_CONSOLE_TXBUFSIZE) || \
+    CONFIG_SERIAL_CONSOLE_TXBUFSIZE < 2
+  /* The ring reserves one byte; it must admit a nonempty record. */
+  (void)descriptor;
+  errno = EINVAL;
+  return -1;
+#else
+  int enabled = 1;
+  return ioctl(descriptor, FIONBIO, (unsigned long)(uintptr_t)&enabled);
+#endif
+}
 
 int console_ready(int descriptor)
 {

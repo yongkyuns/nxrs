@@ -12,6 +12,24 @@ pub fn open() -> io::Result<Console> {
     Console::open()
 }
 
+/// Open a separate, nonblocking writer to the configured console device.
+///
+/// The NuttX console record ring admits each scalar write as a unit. Profiles
+/// using this writer size the ring for their largest record and line ending.
+/// A configured endpoint without that contract is `InvalidInput`, not the
+/// unbound provider's `Unsupported` result.
+pub fn try_output() -> io::Result<impl Write> {
+    if env!("CONSOLE_DEVICE") != "/dev/console" {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // A duplicated descriptor shares file status flags with the shell.
+    let file = OpenOptions::new()
+        .write(true)
+        .open(env!("CONSOLE_DEVICE"))?;
+    ffi::nonblocking(file.as_raw_fd())?;
+    Ok(file)
+}
+
 use crate::ownership::{Lease, Owner, Restore};
 static TAKEN: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 struct Mode {

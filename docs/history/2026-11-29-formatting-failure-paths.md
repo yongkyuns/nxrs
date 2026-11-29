@@ -251,10 +251,78 @@ prepared SDK. See the [backtrace qualification guide](../../tests/nuttx-std/back
 for the executable source and linked-image controls. Keep baseline and candidate
 receipts and compare the realized settings before reporting a delta.
 
+## Integration and console-admission follow-up
+
+The size comparison above belongs to the original hardening commit
+`5cca6886c5e65cd1e8ffddc3be5b37fdbae9541e` on baseline `837934d`. The subsequent
+integration uses main `29b7abadd79ba0195c123c513cf6151856bb96ec`, including
+the periodic-clock qualification and nonblocking USB telemetry changes from
+PRs #520 and #522. Preserve the original result; a single integrated build
+does not establish a new before/after size delta.
+
+Windows CI exposed two fixture assumptions. The pinned Rust backtrace source
+was converted to CRLF during checkout, while its upstream patch retained LF.
+A fixture-specific `-text` attribute now preserves the original bytes. Strict
+source hashes and patch application remain required. Main also supplies the
+clock fixture correction: use instants representable by Windows `SystemTime`
+while retaining sub-microsecond and pre-epoch normalization checks. The two
+Cargo test commands now run in separate CI steps so a later successful command
+cannot mask an earlier failure under PowerShell.
+
+The USB integration keeps the typed errors, cleanup precedence and watchdog
+rules from this hardening change. Its configured console ring provides
+nonblocking, whole-record admission for scalar writes. The console factory now
+rejects a configured endpoint other than `/dev/console`; its existing native
+adapter rejects a missing ring or a ring smaller than two bytes before setting
+nonblocking mode. One ring byte is reserved, so two is the minimum for any
+nonempty record. Each larger record must still fit after native line-ending
+conversion, or the driver rejects it without admitting a partial record.
+
+These configured-target failures use `InvalidInput`, preserving the distinct
+unbound-provider `Unsupported` result used by the headless host fixture. The
+other native errors and the caller's existing fallback policy are unchanged;
+an actual ioctl `ENOTSUP` is still propagated as such. The
+guard adds no descriptor, buffer, worker, queue, public API or native symbol.
+CoreS3 already selects the 1,024-byte ring introduced by #522. Its size is not
+an additional allocation introduced by this guard.
+
+The focused controls compile and execute the actual console adapter and Rust
+factory. They cover a missing, zero- and one-byte ring, valid two- and
+1,024-byte rings, native error preservation, rejection of an existing
+non-console device, and the distinct unbound result:
+
+```sh
+python -m unittest discover -s tests/host -p test_console_output.py -v
+```
+
+The [integration record](../../tests/nuttx-std/backtrace/hardening-integration-results.json)
+keeps this follow-up's source identities, checks and target-build scope separate
+from the original matched pair. The normal full-product build passed all 135
+ABI witnesses and the linked windowed-stack guard. All 1,118 recorded product
+and build-tool inputs remained unchanged during the build.
+
+| Integrated product metric | Bytes |
+| --- | ---: |
+| Loaded firmware sections | 902,324 |
+| Static resident RAM, including IRAM | 161,164 |
+| Packaged `nuttx.bin` | 1,007,568 |
+| Tracker entry frame | 4,896 |
+| Communications entry frame | 7,040 |
+| Raw-backtrace formatter entry frame | 128 |
+
+These are current totals for the integrated candidate. Its native inputs and
+SDK prefix differ from the historical matched pair; the table does not isolate
+the console guard's cost. Entry frames remain distinct from actual stack peaks.
+Console admission does not qualify native
+critical-section duration, physical output latency, ordinary `log` callbacks,
+the direct stderr summary/error paths, or panic/OOM delivery. Ordinary logging
+still uses its existing stderr sink; it has not been redirected to this writer.
+
 ## Remaining production qualification
 
-This patch qualifies the covered fault construction and propagation operations;
-it does not establish a heap-free or bounded-latency firmware as a whole.
+The covered checks qualify fault construction, propagation and configured
+console admission. They do not establish a heap-free or bounded-latency firmware
+as a whole.
 
 | Remaining dependency | Required evidence or decision |
 | --- | --- |

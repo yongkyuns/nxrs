@@ -145,14 +145,15 @@ class FirmwareFrontendTests(unittest.TestCase):
                 features = data.get("hal")
                 self.assertIsInstance(features, dict)
                 # Hardware qualification does not implicitly select sensor mocks.
-                expected = {"m5stack-cores3-gnss": {"gnss": "nuttx", "imu": "nuttx"},
+                cores3 = {"gnss": "nuttx", "imu": "nuttx"}
+                expected = {"m5stack-cores3-gnss": cores3,
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
-                                ("imu", "gnss", "display", "touch", "settings",
+                                ("imu", "gnss", "console", "display", "touch", "settings",
                                  "ble", "tls", "battery", "execution", "boot", "watchdog"), "nuttx",
                             ),
-                            "cores3-imu-qualification": {"gnss": "nuttx", "imu": "nuttx"},
-                            "cores3-protected-qualification": {"gnss": "nuttx", "imu": "nuttx"},
+                            "cores3-imu-qualification": cores3,
+                            "cores3-protected-qualification": cores3,
                             "esp32s3-devkit-imu-qemu": {"imu": "nuttx", "gnss": "none"},
                             "esp32s3-devkit-imu-qualification": {"imu": "nuttx"},
                             "esp32s3-devkit-imu-protected-qualification": {"imu": "nuttx"},
@@ -197,9 +198,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["m5stack-cores3-stamp-catm"] = {
                     **expected["m5stack-cores3-dual-imu"], "cellular": "nuttx",
                 }
-                expected["esp32s3-qemu-tracker"] = dict.fromkeys(
-                    ("battery", "cellular", "display", "gnss", "imu", "settings", "touch"), "nuttx",
+                tracker = dict.fromkeys(
+                    ("battery", "console", "display", "gnss", "imu", "settings", "touch"), "nuttx",
                 )
+                expected["esp32s3-qemu-tracker"] = {**tracker, "cellular": "nuttx"}
                 expected["esp32s3-qemu-tracker-upload"] = {
                     **expected["esp32s3-qemu-tracker"], "tls": "nuttx",
                 }
@@ -209,7 +211,6 @@ class FirmwareFrontendTests(unittest.TestCase):
                 }
                 expected["cores3-tracker-diagnostics"] = expected["m5stack-cores3-stamp-catm"]
                 expected["esp32s3-qemu-tracker-diagnostics"] = expected["esp32s3-qemu-tracker-coexist"]
-                tracker = dict.fromkeys(("battery", "display", "gnss", "imu", "settings", "touch"), "nuttx")
                 expected["esp32s3-qemu-tracker-devices"] = tracker
                 expected["esp32s3-qemu-tracker-dashboard"] = {**tracker, "ble": "nuttx", "tls": "nuttx"}
                 expected["esp32s3-esp-emu-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
@@ -217,7 +218,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
-                for name in ("mps2-an521-time-sync", "mps2-an521-time-size"):
+                for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
                     expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
