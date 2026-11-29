@@ -180,6 +180,89 @@ fn receiver_with(payload: &[u8]) -> Receiver<Driver<Stream>> {
     Receiver::new(Driver::new(stream))
 }
 
+fn time_pvt(epoch: u32) -> [u8; 92] {
+    let mut payload = pvt(epoch);
+    payload[4..6].copy_from_slice(&2024_u16.to_le_bytes());
+    payload[6..12].copy_from_slice(&[1, 7, 0, 0, 1, 7]);
+    payload[12..16].copy_from_slice(&77_u32.to_le_bytes());
+    payload[16..20].copy_from_slice(&(-250_000_000_i32).to_le_bytes());
+    payload
+}
+
+fn take_events(receiver: &mut Receiver<Driver<Stream>>) -> Vec<Result<Event, DeviceError>> {
+    let mut events = Vec::new();
+    while !receiver.source.io().input.is_empty() {
+        receiver.read_events(123, |event| events.push(event)).unwrap();
+    }
+    events
+}
+
+#[test]
+fn time_before_a_position_fix_deduplicates_without_consuming_the_fix_epoch() {
+    let mut payload = time_pvt(1_000);
+    payload[20] = 0;
+    // Invalid position fields are irrelevant to valid UTC.
+    payload[24..28].copy_from_slice(&i32::MAX.to_le_bytes());
+    payload[28..32].copy_from_slice(&i32::MAX.to_le_bytes());
+    let mut receiver = receiver_with(&payload);
+    let time = TimeReport {
+        unix_seconds: 1_704_585_600,
+        nanoseconds: 750_000_000,
+        time_accuracy_ns: 77,
+    };
+    let events = take_events(&mut receiver);
+    assert_eq!(events.first(), Some(&Ok(Event::Time(time))));
+    assert!(!events.iter().any(|event| matches!(event, Ok(Event::Fix(_)))));
+
+    // A repeated receiver epoch does not refresh time, but its first usable
+    // position still gets the first fix sequence and the unchanged UTC field.
+    receiver
+        .source
+        .io_mut()
+        .input
+        .extend(frame(1, 7, &time_pvt(1_000)));
+    let events = take_events(&mut receiver);
+    assert!(matches!(&events[..], [Ok(Event::Fix(fix))]
+        if fix.sequence == 1 && fix.receiver_utc_ms == Some(1_704_585_600_750)));
+    receiver
+        .source
+        .io_mut()
+        .input
+        .extend(frame(1, 7, &time_pvt(1_000)));
+    assert!(take_events(&mut receiver).is_empty());
+
+    let mut next = time_pvt(2_000);
+    next[10] = 2;
+    receiver.source.io_mut().input.extend(frame(1, 7, &next));
+    let events = take_events(&mut receiver);
+    assert_eq!(
+        events[0],
+        Ok(Event::Time(TimeReport {
+            unix_seconds: time.unix_seconds + 1,
+            ..time
+        }))
+    );
+    assert!(matches!(&events[1..], [Ok(Event::Fix(fix))] if fix.sequence == 2));
+}
+
+#[test]
+fn a_fix_without_time_does_not_suppress_later_time_for_the_same_epoch() {
+    let mut receiver = receiver_with(&pvt(1_000));
+    assert!(matches!(
+        &take_events(&mut receiver)[..],
+        [Ok(Event::Fix(_))]
+    ));
+    receiver
+        .source
+        .io_mut()
+        .input
+        .extend(frame(1, 7, &time_pvt(1_000)));
+    assert!(matches!(
+        &take_events(&mut receiver)[..],
+        [Ok(Event::Time(_))]
+    ));
+}
+
 #[test]
 fn fixes_include_quality_and_only_recent_satellite_reports() {
     let mut stream = Stream::default();

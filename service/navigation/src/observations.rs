@@ -140,7 +140,9 @@ impl<const IMUS: usize> Observations<IMUS> {
                     source.stale();
                 }
             }
-            Input::Gnss(gnss::Event::Satellites(_) | gnss::Event::InvalidFrame) => {}
+            Input::Gnss(
+                gnss::Event::Time(_) | gnss::Event::Satellites(_) | gnss::Event::InvalidFrame,
+            ) => {}
             Input::Imu(index, imu::Event::Failed(error)) => {
                 return self
                     .imu_failed(index)
@@ -185,6 +187,15 @@ impl Observation {
         Self {
             input: Input::Gnss(event),
             received,
+        }
+    }
+
+    /// Receiver UTC and its callback receipt time. UTC refers to the solution
+    /// epoch. The receipt time alone cannot establish clock synchronization.
+    pub fn gnss_time(&self) -> Option<(gnss::TimeReport, Instant)> {
+        match self.input {
+            Input::Gnss(gnss::Event::Time(report)) => Some((report, self.received)),
+            _ => None,
         }
     }
 
@@ -322,7 +333,7 @@ impl<const IMUS: usize, const READERS: usize> GnssPublisher<IMUS, READERS> {
             gnss::Event::Failed(error) if self.faults.gnss_failed() => {
                 Err(SensorFault::Gnss(error))
             }
-            gnss::Event::Failed(_) | gnss::Event::InvalidFrame => Ok(None),
+            gnss::Event::Time(_) | gnss::Event::Failed(_) | gnss::Event::InvalidFrame => Ok(None),
         }
     }
 }
@@ -886,6 +897,25 @@ mod tests {
     }
 
     #[test]
+    fn time_report_preserves_the_callback_receipt() {
+        let report = gnss::TimeReport {
+            unix_seconds: 1_704_585_600,
+            nanoseconds: 750_000_000,
+            time_accuracy_ns: 77,
+        };
+        let (sender, inbox) = messaging::bounded(1);
+        let mut deliver = sink(sender, Input::Gnss, Some);
+        let before = Instant::now();
+        deliver(gnss::Event::Time(report)).unwrap();
+        let after = Instant::now();
+        let observation = inbox.try_recv().unwrap();
+        let (time, receipt) = observation.gnss_time().unwrap();
+        assert_eq!(time, report);
+        assert!((before..=after).contains(&receipt));
+        assert!(observation.measurement().is_none());
+    }
+
+    #[test]
     fn published_satellites_remain_live_across_a_slow_receiver_interval() {
         let (publishers, [owner, mut readings]) =
             publication::<0, 2>(Duration::ZERO, Some(Duration::from_secs(3)));
@@ -1004,13 +1034,21 @@ mod tests {
             quality: None,
         };
         let recovered = gnss::GnssFix { sequence: 2, ..fix };
+        let time = gnss::Event::Time(gnss::TimeReport {
+            unix_seconds: 1_704_585_600,
+            nanoseconds: 0,
+            time_accuracy_ns: 77,
+        });
         for (event, expected) in [
+            (time, Reading::Waiting),
             (gnss::Event::NoFix, Reading::Stale),
             (gnss::Event::Fix(fix), Reading::Live(fix)),
             (gnss::Event::NoFix, Reading::Stale),
+            (time, Reading::Stale),
             (gnss::Event::Fix(recovered), Reading::Live(recovered)),
             (gnss::Event::Failed(gnss::DeviceError::Io), Reading::Fault),
             (gnss::Event::NoFix, Reading::Fault),
+            (time, Reading::Fault),
         ] {
             let observation = Observation {
                 input: Input::Gnss(event),

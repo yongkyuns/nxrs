@@ -115,7 +115,10 @@ impl GnssService {
     ) -> io::Result<GnssHandle> {
         let (control, inbox) = bounded(INBOX_CAPACITY);
         // This endpoint only admits messages; acquisition invokes it in task context.
-        let sink = crate::inbox_sink(control.clone(), |event| Some(Event::Device(event)));
+        let sink = crate::inbox_sink(control.clone(), |event| match event {
+            gnss::Event::Time(_) => None,
+            event => Some(Event::Device(event)),
+        });
         let device = device.open(sink).map_err(hal_error)?;
         Self::start_device(self, device, control, inbox, wake)
     }
@@ -300,7 +303,9 @@ fn run<D: Session>(
                     Submit::Disconnected => break,
                 }
             }
-            Event::Device(gnss::Event::Satellites(_) | gnss::Event::NoFix) => {}
+            Event::Device(
+                gnss::Event::Time(_) | gnss::Event::Satellites(_) | gnss::Event::NoFix,
+            ) => {}
             Event::Device(gnss::Event::InvalidFrame) => {
                 stats.errors = stats.errors.saturating_add(1);
             }
