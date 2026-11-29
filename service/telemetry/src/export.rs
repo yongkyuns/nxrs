@@ -747,17 +747,15 @@ pub(crate) mod tests {
         assert_eq!(decode(&bytes[..batch.len], [None; 2])[0].source, 2);
         assert_eq!(capture.finish(), 2);
         assert!(capture.retirement_pending());
-        assert!(!capture.enable().unwrap());
+        let pending = capture.enable();
         resume.send(()).unwrap();
         worker.join().unwrap();
+        assert_eq!(pending.unwrap_err().kind(), io::ErrorKind::NotConnected);
         assert!(!capture.retire());
-        assert!(capture.enable().unwrap());
-        gnss.record(fix(2));
-        let batch = capture
-            .take(&mut bytes, true, Version::Fixed)
-            .unwrap()
-            .unwrap();
-        assert_eq!(decode(&bytes[..batch.len], [None; 2])[0].sequence, 2);
+        assert_eq!(
+            capture.enable().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
     }
 
     #[test]
