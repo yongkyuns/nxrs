@@ -1,6 +1,0 @@
-[env]
-NUTTX_INCLUDE_DIR = { value = "external/nuttx/include", relative = true }
-
-[alias]
-nxrs = "run --quiet --locked -p nxrs-build --"
-firmware = "run --quiet --locked -p nxrs-build --"

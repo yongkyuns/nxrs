@@ -1,3 +1,0 @@
-ifneq ($(CONFIG_EXAMPLES_HEAP_REQUESTS),)
-CONFIGURED_APPS += $(APPDIR)/examples/heap_requests
-endif

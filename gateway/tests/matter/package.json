@@ -1,7 +1,0 @@
-{
-  "dependencies": {
-    "matter-server": "1.6.0"
-  },
-  "name": "nxrs-matter-reference",
-  "private": true
-}

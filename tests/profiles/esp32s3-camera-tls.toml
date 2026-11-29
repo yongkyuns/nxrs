@@ -1,4 +1,0 @@
-# Camera/Wi-Fi TLS qualification without a detector. Entropy is admitted only
-# while the guarded RF source is available; enrollment uses a trusted USB host.
-extends = "esp32s3-camera-stream-video"
-hal = { tls = "nuttx" }

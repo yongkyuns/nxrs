@@ -1,5 +1,0 @@
-[package]
-name = "nxrs-std-udp"
-version.workspace = true
-edition.workspace = true
-publish = false

@@ -1,3 +1,0 @@
-# Compare periodic and wired wakes on the same DevKit BMI270 and raw bus.
-[devices.imu.wake]
-kind = "periodic"

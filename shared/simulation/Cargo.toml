@@ -1,6 +1,0 @@
-[package]
-name = "nxrs-simulation"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
