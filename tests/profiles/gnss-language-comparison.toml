@@ -1,3 +1,9 @@
 # Publish as tests/profiles/gnss-language-comparison.toml.
 extends = "esp32s3-qemu-mock"
 overlays = ["../gnss-language-comparison/tmpfs.conf"]
+
+# The frontend otherwise overrides Cargo's LTO/debug/panic release choices.
+[build]
+size-optimized = true
+trace-only-backtrace = true
+panic-immediate-abort = false

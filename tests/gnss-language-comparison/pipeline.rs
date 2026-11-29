@@ -103,7 +103,10 @@ impl Write for Uart {
 }
 
 fn retry(error: &io::Error) -> bool {
-    matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted)
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
 }
 
 fn progress(result: io::Result<usize>, remaining: usize) -> Result<usize> {
@@ -123,7 +126,9 @@ impl Payload {
             return Err(Failure::NoMemory);
         }
         let mut bytes = Vec::new();
-        bytes.try_reserve_exact(length).map_err(|_| Failure::NoMemory)?;
+        bytes
+            .try_reserve_exact(length)
+            .map_err(|_| Failure::NoMemory)?;
         bytes.resize(length, 0);
         unsafe {
             bench_payload_acquired(length);
@@ -189,11 +194,16 @@ impl Time {
         if age > 12_000_000 {
             return Err(Failure::Expired);
         }
-        let utc = self.utc_ms.checked_add((age / 1_000) as i64).ok_or(Failure::Invalid)?;
+        let utc = self
+            .utc_ms
+            .checked_add((age / 1_000) as i64)
+            .ok_or(Failure::Invalid)?;
         if !(FIRST..END).contains(&utc) {
             return Err(Failure::Invalid);
         }
-        let error = self.error_ns.checked_add(age)
+        let error = self
+            .error_ns
+            .checked_add(age)
             .and_then(|v| v.checked_add((age % 1_000) * 1_000))
             .ok_or(Failure::Invalid)?;
         Ok((utc, error))
@@ -203,8 +213,12 @@ impl Time {
         let latest = now.checked_add(transport).ok_or(Failure::Invalid)?;
         let (utc, error) = self.at(now)?;
         let (last, last_error) = self.at(latest)?;
-        let first = utc.checked_sub(date_error(error)?).ok_or(Failure::Invalid)?;
-        let end = last.checked_add(date_error(last_error)?).ok_or(Failure::Invalid)?;
+        let first = utc
+            .checked_sub(date_error(error)?)
+            .ok_or(Failure::Invalid)?;
+        let end = last
+            .checked_add(date_error(last_error)?)
+            .ok_or(Failure::Invalid)?;
         if first.div_euclid(86_400_000) != end.div_euclid(86_400_000) {
             return Err(Failure::Invalid);
         }
@@ -215,7 +229,8 @@ impl Time {
         let (utc, _) = self.at(now)?;
         let latest = now.checked_add(transport).ok_or(Failure::Invalid)?;
         let (_, error) = self.at(latest)?;
-        let accuracy = transport.checked_mul(1_000)
+        let accuracy = transport
+            .checked_mul(1_000)
             .and_then(|v| v.checked_add(error))
             .and_then(|v| v.checked_add(1_000_000))
             .ok_or(Failure::Invalid)?;
@@ -308,7 +323,11 @@ fn record(data: &[u8], offset: usize, product: u32) -> Result<(usize, Kind)> {
             if payload[3] != 0 {
                 return Err(Failure::Unsupported);
             }
-            let day = Date { year: 2000 + u16::from(payload[4]), month: payload[5], day: payload[6] };
+            let day = Date {
+                year: 2000 + u16::from(payload[4]),
+                month: payload[5],
+                day: payload[6],
+            };
             if !valid_date(day) {
                 return Err(Failure::Invalid);
             }
@@ -349,7 +368,11 @@ fn validate(data: &[u8], product: u32, selected: Option<Date>) -> Result<()> {
         offset = end;
     }
     if orbital == 0 {
-        return Err(if product == 0 { Failure::Invalid } else { Failure::Expired });
+        return Err(if product == 0 {
+            Failure::Invalid
+        } else {
+            Failure::Expired
+        });
     }
     Ok(())
 }
@@ -359,11 +382,14 @@ fn next_record(data: &[u8], mut offset: usize, selected: Option<Date>) -> Option
     while offset < data.len() {
         let end = offset + u16::from_le_bytes([data[offset + 4], data[offset + 5]]) as usize + 8;
         let id = data[offset + 3];
-        if id != 0x40 && (id != 0x20 || Some(Date {
-            year: 2000 + u16::from(data[offset + 10]),
-            month: data[offset + 11],
-            day: data[offset + 12],
-        }) == selected) {
+        if id != 0x40
+            && (id != 0x20
+                || Some(Date {
+                    year: 2000 + u16::from(data[offset + 10]),
+                    month: data[offset + 11],
+                    day: data[offset + 12],
+                }) == selected)
+        {
             return Some((offset, end));
         }
         offset = end;
@@ -383,7 +409,11 @@ fn crc32(header: &[u8], data: &[u8]) -> u32 {
 }
 
 fn file_read(error: io::Error) -> Failure {
-    if error.kind() == io::ErrorKind::UnexpectedEof { Failure::Invalid } else { Failure::Io }
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        Failure::Invalid
+    } else {
+        Failure::Io
+    }
 }
 
 fn load_cache(case: &BenchCase, path: &Path) -> Result<Payload> {
@@ -408,7 +438,8 @@ fn load_cache(case: &BenchCase, path: &Path) -> Result<Payload> {
         Ok(()) => return Err(Failure::Invalid),
     }
     if crc32(&header[..14], &payload.bytes)
-        != u32::from_be_bytes(header[14..18].try_into().unwrap()) {
+        != u32::from_be_bytes(header[14..18].try_into().unwrap())
+    {
         return Err(Failure::Invalid);
     }
     Ok(payload)
@@ -430,7 +461,11 @@ fn save_cache(case: &BenchCase, payload: &Payload, path: &Path, temporary: &Path
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err(Failure::Io),
     }
-    let mut file = OpenOptions::new().write(true).create_new(true).open(temporary).map_err(|_| Failure::Io)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temporary)
+        .map_err(|_| Failure::Io)?;
     let result = (|| {
         file.write_all(&header).map_err(|_| Failure::Io)?;
         file.write_all(&payload.bytes).map_err(|_| Failure::Io)?;
@@ -562,7 +597,10 @@ impl State {
             }
             let payload = self.payload.as_mut().ok_or(Failure::Invalid)?;
             let end = payload.bytes.len().min(body_read + 1024);
-            body_read += progress(source.read(&mut payload.bytes[body_read..end]), end - body_read)?;
+            body_read += progress(
+                source.read(&mut payload.bytes[body_read..end]),
+                end - body_read,
+            )?;
             if body_read == payload.bytes.len() {
                 report.received_us = now;
                 self.time.observed_us = now;
@@ -586,8 +624,7 @@ impl State {
         let mut uart = Uart;
         loop {
             let now = unsafe { bench_step() };
-            if case.cancel_after_tx != u32::MAX
-                && self.transmitted >= case.cancel_after_tx as usize
+            if case.cancel_after_tx != u32::MAX && self.transmitted >= case.cancel_after_tx as usize
             {
                 return Err(Failure::Cancelled);
             }
@@ -621,7 +658,8 @@ impl State {
             let bytes = if initial {
                 &self.initial[..]
             } else {
-                &self.payload.as_ref().ok_or(Failure::Invalid)?.bytes[self.frame_start..self.frame_end]
+                &self.payload.as_ref().ok_or(Failure::Invalid)?.bytes
+                    [self.frame_start..self.frame_end]
             };
             let count = progress(uart.write(&bytes[self.written..]), length - self.written)?;
             if count != 0 {
@@ -631,7 +669,8 @@ impl State {
                 }
                 self.written += count;
                 self.transmitted += count;
-                self.queued_until = self.queued_until
+                self.queued_until = self
+                    .queued_until
                     .max(now)
                     .checked_add(wire_us(count))
                     .ok_or(Failure::Invalid)?;
@@ -644,8 +683,12 @@ impl State {
                 self.frame_start = start;
                 self.frame_end = end;
                 self.written = 0;
-                self.ready_at = self.queued_until.checked_add(20_000).ok_or(Failure::Invalid)?;
-                self.frame_deadline = self.ready_at
+                self.ready_at = self
+                    .queued_until
+                    .checked_add(20_000)
+                    .ok_or(Failure::Invalid)?;
+                self.frame_deadline = self
+                    .ready_at
                     .checked_add(1_000_000)
                     .ok_or(Failure::Invalid)?
                     .min(self.transaction_deadline);
@@ -722,26 +765,38 @@ fn wire_us(bytes: usize) -> u64 {
 
 // The benchmark caller owns NUL-terminated paths for the entire aiding_run call.
 unsafe fn case_path<'a>(pointer: *const c_char) -> Result<&'a Path> {
-    if pointer.is_null() { return Err(Failure::Invalid); }
+    if pointer.is_null() {
+        return Err(Failure::Invalid);
+    }
     let value = unsafe { CStr::from_ptr(pointer) }.to_bytes();
     Ok(Path::new(OsStr::from_bytes(value)))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aiding_run(case: *const BenchCase, report: *mut BenchReport) -> i32 {
-    if case.is_null() || report.is_null() { return -1; }
+    if case.is_null() || report.is_null() {
+        return -1;
+    }
     let case = unsafe { &*case };
     let report = unsafe { &mut *report };
     *report = BenchReport {
-        result: 0, quarantined: 0, cache_saved: 0,
+        result: 0,
+        quarantined: 0,
+        cache_saved: 0,
         state_bytes: std::mem::size_of::<State>() as u32,
-        request_started_us: 0, received_us: 0, initial_at_us: 0, initial_transport_us: 0,
+        request_started_us: 0,
+        received_us: 0,
+        initial_at_us: 0,
+        initial_transport_us: 0,
     };
     {
         let mut state = State::new();
         if let Err(error) = state.run(case, report) {
             report.result = error as u32;
-            report.quarantined = u32::from(matches!(error, Failure::Io | Failure::Cancelled | Failure::Timeout) && state.partial());
+            report.quarantined = u32::from(
+                matches!(error, Failure::Io | Failure::Cancelled | Failure::Timeout)
+                    && state.partial(),
+            );
         }
     }
     unsafe { bench_observe() };

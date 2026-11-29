@@ -279,6 +279,9 @@ def target(out):
         target_version = subprocess.check_output(
             [work / "toolchain/bin/rustc", "--version", "--verbose"], text=True)
         provenance = (work / "provenance.txt").read_text()
+        for expected in ("size_optimized=1", "trace_only_backtrace=1", "panic_immediate_abort=0"):
+            if expected not in provenance.splitlines():
+                raise ValueError("frontend did not retain the frozen release policy: " + expected)
         if target_version.strip() not in provenance:
             raise ValueError("selected target compiler disagrees with frontend provenance")
         if "target_rustc" in toolchains and toolchains["target_rustc"] != target_version:
