@@ -4,4 +4,4 @@
 #[cfg(any(platform = "nuttx", test))]
 mod ownership;
 mod platform;
-pub use platform::{open, try_stdout};
+pub use platform::{open, try_output};

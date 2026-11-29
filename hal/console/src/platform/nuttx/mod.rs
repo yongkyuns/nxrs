@@ -2,7 +2,7 @@
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
-    os::fd::{AsFd, AsRawFd},
+    os::fd::AsRawFd,
 };
 
 #[allow(unsafe_code)]
@@ -12,11 +12,12 @@ pub fn open() -> io::Result<Console> {
     Console::open()
 }
 
-/// Open a nonblocking writer to the command's console output.
-pub fn try_stdout() -> io::Result<impl Write> {
-    // NuttX duplicates the file flags into a separate struct file. Keep the
-    // shell's stdout and other users of the tty in their original mode.
-    let file = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+/// Open a separate, nonblocking writer to the configured console device.
+pub fn try_output() -> io::Result<impl Write> {
+    // A duplicated descriptor shares file status flags with the shell.
+    let file = OpenOptions::new()
+        .write(true)
+        .open(env!("CONSOLE_DEVICE"))?;
     ffi::nonblocking(file.as_raw_fd())?;
     Ok(file)
 }

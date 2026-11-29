@@ -16,7 +16,7 @@ pub(super) struct Reports {
 
 impl Reports {
     pub(super) fn open(allow_blocking: bool) -> io::Result<Self> {
-        let output: Box<dyn Write> = match console::try_stdout() {
+        let output: Box<dyn Write> = match console::try_output() {
             Ok(output) => Box::new(output),
             // Preserve headless diagnostic output on the native mock profile.
             Err(error) if error.kind() == io::ErrorKind::Unsupported && allow_blocking => {

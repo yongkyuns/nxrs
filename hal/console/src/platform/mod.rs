@@ -9,4 +9,4 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use selected::{open, try_stdout};
+pub use selected::{open, try_output};

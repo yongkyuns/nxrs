@@ -17,6 +17,6 @@ pub fn open() -> io::Result<impl Read + Write> {
     Err::<Unavailable, _>(io::ErrorKind::Unsupported.into())
 }
 
-pub fn try_stdout() -> io::Result<impl Write> {
+pub fn try_output() -> io::Result<impl Write> {
     Err::<Unavailable, _>(io::ErrorKind::Unsupported.into())
 }
