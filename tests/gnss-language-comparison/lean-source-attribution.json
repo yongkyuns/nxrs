@@ -1,0 +1,3084 @@
+{
+  "cases": {
+    "c-base": {
+      "inputs_sha256": {
+        "firmware.elf": "42af54b7793caa9560b92e74078d693cdbb12517c31e10ebfdb0a1522357a211",
+        "firmware.map": "b97e39aeb97a65f1a5ee11c30c6876bfa222f6867ff3eda4645d048c114fabf9",
+        "symbols-demangled.txt": "ff1cac785b0fe4092bf39fe844a7f2a3b39a0d6357bea50f8ce530d02dc74dea"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10488,
+        ".flash.text": 116162,
+        ".flash.rodata": 50524,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 109653,
+        "flash_text_outside_function_ranges": 117,
+        "flash_text_literals": 4896,
+        "flash_text_padding": 1496,
+        "flash_rodata": 50524,
+        "other_allocated_progbits": 44740,
+        "allocated_flash_payload": 211426
+      },
+      "deduplicated_function_ranges": 1448,
+      "all_function_body_bytes": 139570
+    },
+    "rust-lean-base": {
+      "inputs_sha256": {
+        "firmware.elf": "7b3d6d394b9fb75af71e7c4ac7dacb9f6f1fa344d0ffe07f53e3790020d9f691",
+        "firmware.map": "d695a4509e71d2ed08fdaf1f29bee7975086e6bf6a5e9ec854ca6ae07d64d244",
+        "symbols-demangled.txt": "60690bd9464b9016feddac06ec7d648aad762e20165d13101baddb5d211a177f"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10568,
+        ".flash.text": 124378,
+        ".flash.rodata": 51564,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 117366,
+        "flash_text_outside_function_ranges": 117,
+        "flash_text_literals": 5304,
+        "flash_text_padding": 1591,
+        "flash_rodata": 51564,
+        "other_allocated_progbits": 44820,
+        "allocated_flash_payload": 220762
+      },
+      "deduplicated_function_ranges": 1517,
+      "all_function_body_bytes": 147283
+    },
+    "rust-lean-full": {
+      "inputs_sha256": {
+        "firmware.elf": "56dba0914b98188c66cb28ce8a0cf27cbc73fb5ae14d20cbaba08d1edc44593c",
+        "firmware.map": "96f9c203cbe8ccd3d0420235e5d1a26ab2d986d65537da6f23ce6d58dddc1276",
+        "symbols-demangled.txt": "d904f4bd74671ba8ade2cdbf1e8c18fb344663defd75d4803ded6eac29c38d36"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10568,
+        ".flash.text": 137510,
+        ".flash.rodata": 55228,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 129790,
+        "flash_text_outside_function_ranges": 117,
+        "flash_text_literals": 5936,
+        "flash_text_padding": 1667,
+        "flash_rodata": 55228,
+        "other_allocated_progbits": 44820,
+        "allocated_flash_payload": 237558
+      },
+      "deduplicated_function_ranges": 1569,
+      "all_function_body_bytes": 159707
+    },
+    "rust-lean-nativefs": {
+      "inputs_sha256": {
+        "firmware.elf": "ccc178ea3bbd446261f770e4b214c119a7b3d73b50432ac375a0b5f0613f59af",
+        "firmware.map": "3f9690e3464d4aaf3b148d949695a2ba2474972428b63013a4a0825ecea78270",
+        "symbols-demangled.txt": "cc6fc43b110a24d8e40b73e887b94896bda18c88fc1fcaccd9f6a78a385f8ccf"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10568,
+        ".flash.text": 132274,
+        ".flash.rodata": 51628,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 124897,
+        "flash_text_outside_function_ranges": 117,
+        "flash_text_literals": 5632,
+        "flash_text_padding": 1628,
+        "flash_rodata": 51628,
+        "other_allocated_progbits": 44820,
+        "allocated_flash_payload": 228722
+      },
+      "deduplicated_function_ranges": 1543,
+      "all_function_body_bytes": 154814
+    },
+    "rust-base": {
+      "inputs_sha256": {
+        "firmware.elf": "c38aae5c1fea11a58a58f013770767486dc2827dee23afd4a30624238112049f",
+        "firmware.map": "b0d3011bcc386fc70d1ac17e9ac7e20b277467e024f7427ae73ad6976d16d0a8",
+        "symbols-demangled.txt": "28d4f9ec0feeeecd6d6a6d807b1d6360644e9f9f45cb8b40f7de8f816ba57e7b"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10584,
+        ".flash.text": 147938,
+        ".flash.rodata": 63628,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 139169,
+        "flash_text_outside_function_ranges": 174,
+        "flash_text_literals": 6752,
+        "flash_text_padding": 1843,
+        "flash_rodata": 63628,
+        "other_allocated_progbits": 44836,
+        "allocated_flash_payload": 256402
+      },
+      "deduplicated_function_ranges": 1722,
+      "all_function_body_bytes": 169086
+    },
+    "rust-full": {
+      "inputs_sha256": {
+        "firmware.elf": "39287e4412c2164c3c1cb01a51d1e3e66c6a3436cf411689233b5623e51f361c",
+        "firmware.map": "5e4afd9c746a0312f269228bbad0380a7e6d85b0d166cda4573ef5c3e0e1836b",
+        "symbols-demangled.txt": "0775f11972d607d10b3b131265aa9449cef8000bfc008e761ca655fe71e7f14e"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10584,
+        ".flash.text": 158598,
+        ".flash.rodata": 64444,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 149296,
+        "flash_text_outside_function_ranges": 174,
+        "flash_text_literals": 7224,
+        "flash_text_padding": 1904,
+        "flash_rodata": 64444,
+        "other_allocated_progbits": 44836,
+        "allocated_flash_payload": 267878
+      },
+      "deduplicated_function_ranges": 1763,
+      "all_function_body_bytes": 179213
+    },
+    "rust-full-nativefs": {
+      "inputs_sha256": {
+        "firmware.elf": "c267206f46b1804e010de4a56318f687780824401edd6fecddcf381f060cb0f1",
+        "firmware.map": "7b036f291d033bacdde9fff333acde4e0499cfbeba17bace1b9b01e4fe4213b1",
+        "symbols-demangled.txt": "72377af9d2e731ebc7056a4e0b99f9473b77c5c7d8db244cfb1387ede38146e9"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10584,
+        ".flash.text": 155874,
+        ".flash.rodata": 63836,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 146729,
+        "flash_text_outside_function_ranges": 174,
+        "flash_text_literals": 7096,
+        "flash_text_padding": 1875,
+        "flash_rodata": 63836,
+        "other_allocated_progbits": 44836,
+        "allocated_flash_payload": 264546
+      },
+      "deduplicated_function_ranges": 1746,
+      "all_function_body_bytes": 176646
+    }
+  },
+  "comparisons": {
+    "lean_floor": {
+      "before": "c-base",
+      "after": "rust-lean-base",
+      "ledger": {
+        "allocated_flash_payload": 9336,
+        "flash_rodata": 1040,
+        "flash_text_function_bodies": 7713,
+        "flash_text_literals": 408,
+        "flash_text_outside_function_ranges": 0,
+        "flash_text_padding": 95,
+        "other_allocated_progbits": 80
+      },
+      "named_delta": 7713,
+      "rows": [
+        {
+          "name": "<std::sys::sync::once::queue::Once>::call",
+          "before": 0,
+          "after": 600,
+          "delta": 600,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "<core::ffi::c_str::Display as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 567,
+          "delta": 567,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once::<std::rt::cleanup::{closure#0}>::{closure#0}",
+          "before": 0,
+          "after": 484,
+          "delta": 484,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "mm_memalign",
+          "before": 0,
+          "after": 426,
+          "delta": 426,
+          "group": "other_native"
+        },
+        {
+          "name": "nxsig_action",
+          "before": 0,
+          "after": 394,
+          "delta": 394,
+          "group": "other_native"
+        },
+        {
+          "name": "file_vfcntl",
+          "before": 0,
+          "after": 386,
+          "delta": 386,
+          "group": "other_native"
+        },
+        {
+          "name": "<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next",
+          "before": 0,
+          "after": 358,
+          "delta": 358,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "<std::thread::thread::Thread>::new",
+          "before": 0,
+          "after": 333,
+          "delta": 333,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "std::thread::current::id::get_or_init::{closure#0}",
+          "before": 0,
+          "after": 252,
+          "delta": 252,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "aidingbench_main",
+          "before": 16,
+          "after": 230,
+          "delta": 214,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "std::sys::io::error::unix::decode_error_kind",
+          "before": 0,
+          "after": 202,
+          "delta": 202,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "fcntl",
+          "before": 0,
+          "after": 170,
+          "delta": 170,
+          "group": "other_native"
+        },
+        {
+          "name": "signal",
+          "before": 0,
+          "after": 142,
+          "delta": 142,
+          "group": "other_native"
+        },
+        {
+          "name": "<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::mutex::Mutex>>::initialize::<<std::sys::sync::mutex::pthread::Mutex>::get::{closure#0}>",
+          "before": 0,
+          "after": 141,
+          "delta": 141,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "<std::sys::thread_local::key::racy::LazyKey>::lazy_init",
+          "before": 0,
+          "after": 132,
+          "delta": 132,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "std::thread::current::init_current",
+          "before": 0,
+          "after": 132,
+          "delta": 132,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "std::sys::thread_local::guard::key::enable::run",
+          "before": 0,
+          "after": 119,
+          "delta": 119,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::finish_grow",
+          "before": 0,
+          "after": 111,
+          "delta": 111,
+          "group": "rust_allocation"
+        },
+        {
+          "name": "pthread_mutex_destroy",
+          "before": 0,
+          "after": 104,
+          "delta": 104,
+          "group": "other_native"
+        },
+        {
+          "name": "pthread_mutex_trylock",
+          "before": 0,
+          "after": 104,
+          "delta": 104,
+          "group": "other_native"
+        },
+        {
+          "name": "std::sys::io::error::unix::format_error",
+          "before": 0,
+          "after": 104,
+          "delta": 104,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "pthread_mutex_init",
+          "before": 0,
+          "after": 99,
+          "delta": 99,
+          "group": "other_native"
+        },
+        {
+          "name": "<alloc::sync::Arc<std::thread::thread::Inner, std::alloc::System>>::drop_slow",
+          "before": 0,
+          "after": 97,
+          "delta": 97,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "pthread_key_create",
+          "before": 0,
+          "after": 92,
+          "delta": 92,
+          "group": "other_native"
+        },
+        {
+          "name": "pthread_mutex_give",
+          "before": 0,
+          "after": 87,
+          "delta": 87,
+          "group": "other_native"
+        },
+        {
+          "name": "nxsig_tgkill",
+          "before": 0,
+          "after": 84,
+          "delta": 84,
+          "group": "other_native"
+        },
+        {
+          "name": "__rustc::__rust_realloc",
+          "before": 0,
+          "after": 81,
+          "delta": 81,
+          "group": "rust_allocation"
+        },
+        {
+          "name": "<std::sys::thread_local::os::Storage<u8, 4>>::try_initialize::<std::sync::reentrant_lock::tls_addr::X::__rust_std_internal_init_fn>",
+          "before": 0,
+          "after": 80,
+          "delta": 80,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "pthread_mutex_trytake",
+          "before": 0,
+          "after": 77,
+          "delta": 77,
+          "group": "other_native"
+        },
+        {
+          "name": "tls_global_key_delete",
+          "before": 0,
+          "after": 75,
+          "delta": 75,
+          "group": "other_native"
+        },
+        {
+          "name": "<core::bstr::ByteStr as core::fmt::Display>::fmt::emit",
+          "before": 0,
+          "after": 73,
+          "delta": 73,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once::<std::rt::init::{closure#0}>::{closure#0}",
+          "before": 0,
+          "after": 68,
+          "delta": 68,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "<<std::sync::once::Once>::call_once<std::rt::init::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&std::sync::once::OnceState,)>>::call_once::{shim:vtable#0}",
+          "before": 0,
+          "after": 68,
+          "delta": 68,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "std::sync::reentrant_lock::tls_addr",
+          "before": 0,
+          "after": 65,
+          "delta": 65,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "pthread_mutex_unlock",
+          "before": 0,
+          "after": 65,
+          "delta": 65,
+          "group": "other_native"
+        },
+        {
+          "name": "dup",
+          "before": 0,
+          "after": 62,
+          "delta": 62,
+          "group": "other_native"
+        },
+        {
+          "name": "std::sys::thread_local::os::destroy_value::<u8, 4>",
+          "before": 0,
+          "after": 59,
+          "delta": 59,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "sem_init",
+          "before": 0,
+          "after": 52,
+          "delta": 52,
+          "group": "other_native"
+        },
+        {
+          "name": "sigaction",
+          "before": 0,
+          "after": 51,
+          "delta": 51,
+          "group": "other_native"
+        },
+        {
+          "name": "<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::cleanup::{closure#0}>::{closure#0}, !>",
+          "before": 0,
+          "after": 49,
+          "delta": 49,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "pthread_key_delete",
+          "before": 0,
+          "after": 48,
+          "delta": 48,
+          "group": "other_native"
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::cleanup::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}",
+          "before": 0,
+          "after": 46,
+          "delta": 46,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "<<std::sync::once::Once>::call_once_force<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::cleanup::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&std::sync::once::OnceState,)>>::call_once::{shim:vtable#0}",
+          "before": 0,
+          "after": 46,
+          "delta": 46,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "<alloc::raw_vec::RawVec<u8>>::grow_one",
+          "before": 0,
+          "after": 46,
+          "delta": 46,
+          "group": "rust_allocation"
+        },
+        {
+          "name": "std::sys::thread_local::guard::key::enable",
+          "before": 0,
+          "after": 45,
+          "delta": 45,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "sem_destroy",
+          "before": 0,
+          "after": 44,
+          "delta": 44,
+          "group": "other_native"
+        },
+        {
+          "name": "tgkill",
+          "before": 0,
+          "after": 42,
+          "delta": 42,
+          "group": "other_native"
+        },
+        {
+          "name": "memalign",
+          "before": 0,
+          "after": 42,
+          "delta": 42,
+          "group": "other_native"
+        },
+        {
+          "name": "sem_setprotocol",
+          "before": 0,
+          "after": 42,
+          "delta": 42,
+          "group": "other_native"
+        },
+        {
+          "name": "<std::sys::thread_local::os::LocalPointer>::set",
+          "before": 0,
+          "after": 41,
+          "delta": 41,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "pthread_setspecific",
+          "before": 0,
+          "after": 38,
+          "delta": 38,
+          "group": "other_native"
+        },
+        {
+          "name": "strerror_r",
+          "before": 0,
+          "after": 36,
+          "delta": 36,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "pthread_getspecific",
+          "before": 0,
+          "after": 36,
+          "delta": 36,
+          "group": "other_native"
+        },
+        {
+          "name": "<std::sys::thread_local::os::LocalPointer>::get",
+          "before": 0,
+          "after": 32,
+          "delta": 32,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "pthread_mutexattr_init",
+          "before": 0,
+          "after": 30,
+          "delta": 30,
+          "group": "other_native"
+        },
+        {
+          "name": "file_dup",
+          "before": 0,
+          "after": 26,
+          "delta": 26,
+          "group": "other_native"
+        },
+        {
+          "name": "pthread_kill",
+          "before": 0,
+          "after": 24,
+          "delta": 24,
+          "group": "other_native"
+        },
+        {
+          "name": "pthread_mutexattr_settype",
+          "before": 0,
+          "after": 24,
+          "delta": 24,
+          "group": "other_native"
+        },
+        {
+          "name": "pthread_mutexattr_destroy",
+          "before": 0,
+          "after": 24,
+          "delta": 24,
+          "group": "other_native"
+        },
+        {
+          "name": "posix_memalign",
+          "before": 0,
+          "after": 23,
+          "delta": 23,
+          "group": "other_native"
+        },
+        {
+          "name": "aiding_rust::main",
+          "before": 0,
+          "after": 19,
+          "delta": 19,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "<<std::sync::once::Once>::call_once<std::rt::cleanup::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&std::sync::once::OnceState,)>>::call_once::{shim:vtable#0}",
+          "before": 0,
+          "after": 18,
+          "delta": 18,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "std::sys::io::error::unix::is_interrupted",
+          "before": 0,
+          "after": 16,
+          "delta": 16,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "std::rt::lang_start::<std::process::ExitCode>::{closure#0}",
+          "before": 0,
+          "after": 16,
+          "delta": 16,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "std::sys::thread_local::key::unix::fail",
+          "before": 0,
+          "after": 9,
+          "delta": 9,
+          "group": "rust_thread_tls_synchronization"
+        },
+        {
+          "name": "std::process::abort",
+          "before": 0,
+          "after": 9,
+          "delta": 9,
+          "group": "other_rust"
+        },
+        {
+          "name": "std::sys::pal::unix::abort_internal",
+          "before": 0,
+          "after": 9,
+          "delta": 9,
+          "group": "other_rust"
+        },
+        {
+          "name": "<<core::io::error::OsFunctions>::DEFAULT::{closure#1} as core::ops::function::FnOnce<(i32,)>>::call_once",
+          "before": 0,
+          "after": 7,
+          "delta": 7,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "<<core::io::error::OsFunctions>::DEFAULT::{closure#0} as core::ops::function::FnOnce<(i32, &mut core::fmt::Formatter)>>::call_once",
+          "before": 0,
+          "after": 7,
+          "delta": 7,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "<<core::io::error::OsFunctions>::DEFAULT::{closure#2} as core::ops::function::FnOnce<(i32,)>>::call_once",
+          "before": 0,
+          "after": 7,
+          "delta": 7,
+          "group": "io_error_display_and_unicode"
+        },
+        {
+          "name": "aiding_layout",
+          "before": 30,
+          "after": 33,
+          "delta": 3,
+          "group": "runtime_entry_init_cleanup"
+        },
+        {
+          "name": "aiding_run",
+          "before": 24,
+          "after": 23,
+          "delta": -1,
+          "group": "runtime_entry_init_cleanup"
+        }
+      ],
+      "name_groups": {
+        "rust_thread_tls_synchronization": 2278,
+        "io_error_display_and_unicode": 1377,
+        "runtime_entry_init_cleanup": 889,
+        "other_native": 2913,
+        "rust_allocation": 238,
+        "other_rust": 18
+      }
+    },
+    "lean_increment": {
+      "before": "rust-lean-base",
+      "after": "rust-lean-full",
+      "ledger": {
+        "allocated_flash_payload": 16796,
+        "flash_rodata": 3664,
+        "flash_text_function_bodies": 12424,
+        "flash_text_literals": 632,
+        "flash_text_outside_function_ranges": 0,
+        "flash_text_padding": 76,
+        "other_allocated_progbits": 0
+      },
+      "named_delta": 12424,
+      "rows": [
+        {
+          "name": "aiding_run",
+          "before": 23,
+          "after": 3070,
+          "delta": 3047
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 1311,
+          "delta": 1311
+        },
+        {
+          "name": "<aiding_rust::pipeline::State>::inject",
+          "before": 0,
+          "after": 1306,
+          "delta": 1306
+        },
+        {
+          "name": "aiding_rust::pipeline::validate",
+          "before": 0,
+          "after": 660,
+          "delta": 660
+        },
+        {
+          "name": "<core::result::Result<&std::path::Path, aiding_rust::pipeline::Failure>>::and_then::<(), <aiding_rust::pipeline::State>::run::{closure#0}>",
+          "before": 0,
+          "after": 571,
+          "delta": 571
+        },
+        {
+          "name": "<aiding_rust::pipeline::Time>::day",
+          "before": 0,
+          "after": 513,
+          "delta": 513
+        },
+        {
+          "name": "<aiding_rust::pipeline::Time>::initial",
+          "before": 0,
+          "after": 507,
+          "delta": 507
+        },
+        {
+          "name": "<std::sys::fs::unix::File>::open::{closure#0}",
+          "before": 0,
+          "after": 454,
+          "delta": 454
+        },
+        {
+          "name": "<aiding_rust::pipeline::Time>::at",
+          "before": 0,
+          "after": 318,
+          "delta": 318
+        },
+        {
+          "name": "aiding_rust::pipeline::date",
+          "before": 0,
+          "after": 267,
+          "delta": 267
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 261,
+          "delta": 261
+        },
+        {
+          "name": "std::sys::fs::rename",
+          "before": 0,
+          "after": 243,
+          "delta": 243
+        },
+        {
+          "name": "<std::fs::File as core::io::write::Write>::write_all",
+          "before": 0,
+          "after": 164,
+          "delta": 164
+        },
+        {
+          "name": "<aiding_rust::pipeline::Payload>::new",
+          "before": 0,
+          "after": 155,
+          "delta": 155
+        },
+        {
+          "name": "core::unicode::unicode_data::grapheme_extend::lookup_slow",
+          "before": 0,
+          "after": 153,
+          "delta": 153
+        },
+        {
+          "name": "core::unicode::unicode_data::cn_planes_0_3::lookup_slow",
+          "before": 0,
+          "after": 153,
+          "delta": 153
+        },
+        {
+          "name": "core::unicode::unicode_data::cf::lookup_slow",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}",
+          "before": 0,
+          "after": 144,
+          "delta": 144
+        },
+        {
+          "name": "core::slice::memchr::memchr_aligned",
+          "before": 0,
+          "after": 128,
+          "delta": 128
+        },
+        {
+          "name": "<std::fs::OpenOptions>::_open",
+          "before": 0,
+          "after": 127,
+          "delta": 127
+        },
+        {
+          "name": "<std::fs::File as alloc::io::read::Read>::read_exact",
+          "before": 0,
+          "after": 126,
+          "delta": 126
+        },
+        {
+          "name": "<char>::is_assigned",
+          "before": 0,
+          "after": 105,
+          "delta": 105
+        },
+        {
+          "name": "<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl",
+          "before": 0,
+          "after": 103,
+          "delta": 103
+        },
+        {
+          "name": "std::sys::fs::remove_file",
+          "before": 0,
+          "after": 98,
+          "delta": 98
+        },
+        {
+          "name": "<core::result::Result<(), core::io::error::Error>>::map_err::<aiding_rust::pipeline::Failure, aiding_rust::pipeline::file_read>",
+          "before": 0,
+          "after": 97,
+          "delta": 97
+        },
+        {
+          "name": "<core::fmt::Formatter>::padding",
+          "before": 0,
+          "after": 96,
+          "delta": 96
+        },
+        {
+          "name": "<alloc::ffi::c_str::CString>::_from_vec_unchecked",
+          "before": 0,
+          "after": 92,
+          "delta": 92
+        },
+        {
+          "name": "<core::io::error::Error>::new::<&str>",
+          "before": 0,
+          "after": 92,
+          "delta": 92
+        },
+        {
+          "name": "aiding_rust::pipeline::progress",
+          "before": 0,
+          "after": 87,
+          "delta": 87
+        },
+        {
+          "name": "aiding_rust::pipeline::crc32",
+          "before": 0,
+          "after": 85,
+          "delta": 85
+        },
+        {
+          "name": "aiding_rust::pipeline::retry",
+          "before": 0,
+          "after": 85,
+          "delta": 85
+        },
+        {
+          "name": "<core::ffi::c_str::CStr>::from_bytes_with_nul",
+          "before": 0,
+          "after": 78,
+          "delta": 78
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<std::sys::fs::unix::File>",
+          "before": 0,
+          "after": 75,
+          "delta": 75
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<()>",
+          "before": 0,
+          "after": 74,
+          "delta": 74
+        },
+        {
+          "name": "<std::fs::File>::sync_all",
+          "before": 0,
+          "after": 71,
+          "delta": 71
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::grow_amortized",
+          "before": 0,
+          "after": 69,
+          "delta": 69
+        },
+        {
+          "name": "<std::sys::fd::unix::FileDesc>::write",
+          "before": 0,
+          "after": 60,
+          "delta": 60
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::grow_exact",
+          "before": 0,
+          "after": 58,
+          "delta": 58
+        },
+        {
+          "name": "fsync",
+          "before": 0,
+          "after": 58,
+          "delta": 58
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}::{closure#0}",
+          "before": 0,
+          "after": 56,
+          "delta": 56
+        },
+        {
+          "name": "std::sys::fs::unix::unlink",
+          "before": 0,
+          "after": 54,
+          "delta": 54
+        },
+        {
+          "name": "<alloc::raw_vec::RawVec<u8> as core::ops::drop::Drop>::drop",
+          "before": 0,
+          "after": 43,
+          "delta": 43
+        },
+        {
+          "name": "__rustc::__rust_alloc",
+          "before": 0,
+          "after": 42,
+          "delta": 42
+        },
+        {
+          "name": "core::ptr::drop_glue::<core::result::Result<alloc::ffi::c_str::CString, alloc::ffi::c_str::NulError>>",
+          "before": 0,
+          "after": 38,
+          "delta": 38
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once::<std::rt::cleanup::{closure#0}>::{closure#0}",
+          "before": 484,
+          "after": 517,
+          "delta": 33
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id",
+          "before": 0,
+          "after": 24,
+          "delta": 24
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "<std::sys::fs::unix::unlink as core::ops::function::Fn<(&core::ffi::c_str::CStr,)>>::call",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "core::ptr::drop_glue::<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError>",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description",
+          "before": 0,
+          "after": 10,
+          "delta": 10
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide",
+          "before": 0,
+          "after": 5,
+          "delta": 5
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::finish_grow",
+          "before": 111,
+          "after": 115,
+          "delta": 4
+        },
+        {
+          "name": "<alloc::raw_vec::RawVec<u8>>::grow_one",
+          "before": 46,
+          "after": 22,
+          "delta": -24
+        },
+        {
+          "name": "<core::ffi::c_str::Display as core::fmt::Display>::fmt",
+          "before": 567,
+          "after": 398,
+          "delta": -169
+        },
+        {
+          "name": "<std::thread::thread::Thread>::new",
+          "before": 333,
+          "after": 159,
+          "delta": -174
+        }
+      ]
+    },
+    "lean_fs_saved": {
+      "before": "rust-lean-nativefs",
+      "after": "rust-lean-full",
+      "ledger": {
+        "allocated_flash_payload": 8836,
+        "flash_rodata": 3600,
+        "flash_text_function_bodies": 4893,
+        "flash_text_literals": 304,
+        "flash_text_outside_function_ranges": 0,
+        "flash_text_padding": 39,
+        "other_allocated_progbits": 0
+      },
+      "named_delta": 4893,
+      "rows": [
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 1311,
+          "delta": 1311
+        },
+        {
+          "name": "<core::result::Result<&std::path::Path, aiding_rust::pipeline::Failure>>::and_then::<(), <aiding_rust::pipeline::State>::run::{closure#0}>",
+          "before": 0,
+          "after": 571,
+          "delta": 571
+        },
+        {
+          "name": "<std::sys::fs::unix::File>::open::{closure#0}",
+          "before": 0,
+          "after": 454,
+          "delta": 454
+        },
+        {
+          "name": "aiding_run",
+          "before": 2701,
+          "after": 3070,
+          "delta": 369
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 261,
+          "delta": 261
+        },
+        {
+          "name": "std::sys::fs::rename",
+          "before": 0,
+          "after": 243,
+          "delta": 243
+        },
+        {
+          "name": "<std::fs::File as core::io::write::Write>::write_all",
+          "before": 0,
+          "after": 164,
+          "delta": 164
+        },
+        {
+          "name": "core::unicode::unicode_data::grapheme_extend::lookup_slow",
+          "before": 0,
+          "after": 153,
+          "delta": 153
+        },
+        {
+          "name": "core::unicode::unicode_data::cn_planes_0_3::lookup_slow",
+          "before": 0,
+          "after": 153,
+          "delta": 153
+        },
+        {
+          "name": "core::unicode::unicode_data::cf::lookup_slow",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}",
+          "before": 0,
+          "after": 144,
+          "delta": 144
+        },
+        {
+          "name": "core::slice::memchr::memchr_aligned",
+          "before": 0,
+          "after": 128,
+          "delta": 128
+        },
+        {
+          "name": "<std::fs::OpenOptions>::_open",
+          "before": 0,
+          "after": 127,
+          "delta": 127
+        },
+        {
+          "name": "<std::fs::File as alloc::io::read::Read>::read_exact",
+          "before": 0,
+          "after": 126,
+          "delta": 126
+        },
+        {
+          "name": "<char>::is_assigned",
+          "before": 0,
+          "after": 105,
+          "delta": 105
+        },
+        {
+          "name": "<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl",
+          "before": 0,
+          "after": 103,
+          "delta": 103
+        },
+        {
+          "name": "std::sys::fs::remove_file",
+          "before": 0,
+          "after": 98,
+          "delta": 98
+        },
+        {
+          "name": "<core::result::Result<(), core::io::error::Error>>::map_err::<aiding_rust::pipeline::Failure, aiding_rust::pipeline::file_read>",
+          "before": 0,
+          "after": 97,
+          "delta": 97
+        },
+        {
+          "name": "<core::fmt::Formatter>::padding",
+          "before": 0,
+          "after": 96,
+          "delta": 96
+        },
+        {
+          "name": "<alloc::ffi::c_str::CString>::_from_vec_unchecked",
+          "before": 0,
+          "after": 92,
+          "delta": 92
+        },
+        {
+          "name": "<core::io::error::Error>::new::<&str>",
+          "before": 0,
+          "after": 92,
+          "delta": 92
+        },
+        {
+          "name": "<core::ffi::c_str::CStr>::from_bytes_with_nul",
+          "before": 0,
+          "after": 78,
+          "delta": 78
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<std::sys::fs::unix::File>",
+          "before": 0,
+          "after": 75,
+          "delta": 75
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<()>",
+          "before": 0,
+          "after": 74,
+          "delta": 74
+        },
+        {
+          "name": "<std::fs::File>::sync_all",
+          "before": 0,
+          "after": 71,
+          "delta": 71
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once::<std::rt::cleanup::{closure#0}>::{closure#0}",
+          "before": 456,
+          "after": 517,
+          "delta": 61
+        },
+        {
+          "name": "<std::sys::fd::unix::FileDesc>::write",
+          "before": 0,
+          "after": 60,
+          "delta": 60
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}::{closure#0}",
+          "before": 0,
+          "after": 56,
+          "delta": 56
+        },
+        {
+          "name": "std::sys::fs::unix::unlink",
+          "before": 0,
+          "after": 54,
+          "delta": 54
+        },
+        {
+          "name": "__rustc::__rust_alloc",
+          "before": 0,
+          "after": 42,
+          "delta": 42
+        },
+        {
+          "name": "core::ptr::drop_glue::<core::result::Result<alloc::ffi::c_str::CString, alloc::ffi::c_str::NulError>>",
+          "before": 0,
+          "after": 38,
+          "delta": 38
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id",
+          "before": 0,
+          "after": 24,
+          "delta": 24
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "<std::sys::fs::unix::unlink as core::ops::function::Fn<(&core::ffi::c_str::CStr,)>>::call",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "core::ptr::drop_glue::<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError>",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description",
+          "before": 0,
+          "after": 10,
+          "delta": 10
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide",
+          "before": 0,
+          "after": 5,
+          "delta": 5
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::finish_grow",
+          "before": 111,
+          "after": 115,
+          "delta": 4
+        },
+        {
+          "name": "bench_file_close",
+          "before": 12,
+          "after": 0,
+          "delta": -12
+        },
+        {
+          "name": "bench_file_sync",
+          "before": 12,
+          "after": 0,
+          "delta": -12
+        },
+        {
+          "name": "bench_file_unlink",
+          "before": 12,
+          "after": 0,
+          "delta": -12
+        },
+        {
+          "name": "bench_file_write",
+          "before": 16,
+          "after": 0,
+          "delta": -16
+        },
+        {
+          "name": "bench_file_read",
+          "before": 16,
+          "after": 0,
+          "delta": -16
+        },
+        {
+          "name": "bench_file_rename",
+          "before": 17,
+          "after": 0,
+          "delta": -17
+        },
+        {
+          "name": "bench_file_error",
+          "before": 27,
+          "after": 0,
+          "delta": -27
+        },
+        {
+          "name": "bench_file_open",
+          "before": 36,
+          "after": 0,
+          "delta": -36
+        },
+        {
+          "name": "<aiding_rust::pipeline::NativeFile>::open",
+          "before": 47,
+          "after": 0,
+          "delta": -47
+        },
+        {
+          "name": "<aiding_rust::pipeline::NativeFile>::write_all",
+          "before": 60,
+          "after": 0,
+          "delta": -60
+        },
+        {
+          "name": "<aiding_rust::pipeline::NativeFile>::read_exact",
+          "before": 69,
+          "after": 0,
+          "delta": -69
+        },
+        {
+          "name": "<std::thread::thread::Thread>::new",
+          "before": 314,
+          "after": 159,
+          "delta": -155
+        },
+        {
+          "name": "<core::ffi::c_str::Display as core::fmt::Display>::fmt",
+          "before": 567,
+          "after": 398,
+          "delta": -169
+        },
+        {
+          "name": "<core::result::Result<&core::ffi::c_str::CStr, aiding_rust::pipeline::Failure>>::and_then::<(), <aiding_rust::pipeline::State>::run::{closure#0}>",
+          "before": 389,
+          "after": 0,
+          "delta": -389
+        }
+      ]
+    },
+    "diagnostic_fs_saved": {
+      "before": "rust-full-nativefs",
+      "after": "rust-full",
+      "ledger": {
+        "allocated_flash_payload": 3332,
+        "flash_rodata": 608,
+        "flash_text_function_bodies": 2567,
+        "flash_text_literals": 128,
+        "flash_text_outside_function_ranges": 0,
+        "flash_text_padding": 29,
+        "other_allocated_progbits": 0
+      },
+      "named_delta": 2567,
+      "rows": [
+        {
+          "name": "<str as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 575,
+          "delta": 575
+        },
+        {
+          "name": "<core::result::Result<&std::path::Path, aiding_rust::pipeline::Failure>>::and_then::<(), <aiding_rust::pipeline::State>::run::{closure#0}>",
+          "before": 0,
+          "after": 571,
+          "delta": 571
+        },
+        {
+          "name": "<std::sys::fs::unix::File>::open::{closure#0}",
+          "before": 0,
+          "after": 454,
+          "delta": 454
+        },
+        {
+          "name": "aiding_run",
+          "before": 2712,
+          "after": 3081,
+          "delta": 369
+        },
+        {
+          "name": "std::sys::fs::rename",
+          "before": 0,
+          "after": 243,
+          "delta": 243
+        },
+        {
+          "name": "<std::fs::File as core::io::write::Write>::write_all",
+          "before": 0,
+          "after": 175,
+          "delta": 175
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}",
+          "before": 0,
+          "after": 144,
+          "delta": 144
+        },
+        {
+          "name": "<std::fs::File as alloc::io::read::Read>::read_exact",
+          "before": 0,
+          "after": 137,
+          "delta": 137
+        },
+        {
+          "name": "<std::fs::OpenOptions>::_open",
+          "before": 0,
+          "after": 127,
+          "delta": 127
+        },
+        {
+          "name": "<core::io::error::Error>::new::<&str>",
+          "before": 0,
+          "after": 120,
+          "delta": 120
+        },
+        {
+          "name": "<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl",
+          "before": 0,
+          "after": 118,
+          "delta": 118
+        },
+        {
+          "name": "<alloc::ffi::c_str::CString>::_from_vec_unchecked",
+          "before": 0,
+          "after": 100,
+          "delta": 100
+        },
+        {
+          "name": "std::sys::fs::remove_file",
+          "before": 0,
+          "after": 98,
+          "delta": 98
+        },
+        {
+          "name": "<core::result::Result<(), core::io::error::Error>>::map_err::<aiding_rust::pipeline::Failure, aiding_rust::pipeline::file_read>",
+          "before": 0,
+          "after": 97,
+          "delta": 97
+        },
+        {
+          "name": "<core::ffi::c_str::CStr>::from_bytes_with_nul",
+          "before": 0,
+          "after": 80,
+          "delta": 80
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<std::sys::fs::unix::File>",
+          "before": 0,
+          "after": 75,
+          "delta": 75
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<()>",
+          "before": 0,
+          "after": 74,
+          "delta": 74
+        },
+        {
+          "name": "<std::fs::File>::sync_all",
+          "before": 0,
+          "after": 71,
+          "delta": 71
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}::{closure#0}",
+          "before": 0,
+          "after": 56,
+          "delta": 56
+        },
+        {
+          "name": "std::sys::fs::unix::unlink",
+          "before": 0,
+          "after": 54,
+          "delta": 54
+        },
+        {
+          "name": "core::ptr::drop_glue::<core::result::Result<alloc::ffi::c_str::CString, alloc::ffi::c_str::NulError>>",
+          "before": 0,
+          "after": 38,
+          "delta": 38
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id",
+          "before": 0,
+          "after": 24,
+          "delta": 24
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 21,
+          "delta": 21
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "<std::sys::fs::unix::unlink as core::ops::function::Fn<(&core::ffi::c_str::CStr,)>>::call",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description",
+          "before": 0,
+          "after": 10,
+          "delta": 10
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide",
+          "before": 0,
+          "after": 5,
+          "delta": 5
+        },
+        {
+          "name": "bench_file_close",
+          "before": 12,
+          "after": 0,
+          "delta": -12
+        },
+        {
+          "name": "bench_file_sync",
+          "before": 12,
+          "after": 0,
+          "delta": -12
+        },
+        {
+          "name": "bench_file_unlink",
+          "before": 12,
+          "after": 0,
+          "delta": -12
+        },
+        {
+          "name": "bench_file_write",
+          "before": 16,
+          "after": 0,
+          "delta": -16
+        },
+        {
+          "name": "bench_file_read",
+          "before": 16,
+          "after": 0,
+          "delta": -16
+        },
+        {
+          "name": "bench_file_rename",
+          "before": 17,
+          "after": 0,
+          "delta": -17
+        },
+        {
+          "name": "bench_file_error",
+          "before": 27,
+          "after": 0,
+          "delta": -27
+        },
+        {
+          "name": "bench_file_open",
+          "before": 36,
+          "after": 0,
+          "delta": -36
+        },
+        {
+          "name": "<aiding_rust::pipeline::NativeFile>::open",
+          "before": 47,
+          "after": 0,
+          "delta": -47
+        },
+        {
+          "name": "<aiding_rust::pipeline::NativeFile>::write_all",
+          "before": 60,
+          "after": 0,
+          "delta": -60
+        },
+        {
+          "name": "<aiding_rust::pipeline::NativeFile>::read_exact",
+          "before": 69,
+          "after": 0,
+          "delta": -69
+        },
+        {
+          "name": "<std::thread::thread::Thread>::new",
+          "before": 325,
+          "after": 240,
+          "delta": -85
+        },
+        {
+          "name": "<core::result::Result<&core::ffi::c_str::CStr, aiding_rust::pipeline::Failure>>::and_then::<(), <aiding_rust::pipeline::State>::run::{closure#0}>",
+          "before": 389,
+          "after": 0,
+          "delta": -389
+        },
+        {
+          "name": "<&str as core::fmt::Debug>::fmt",
+          "before": 583,
+          "after": 21,
+          "delta": -562
+        }
+      ]
+    },
+    "native_policy": {
+      "before": "rust-lean-nativefs",
+      "after": "rust-full-nativefs",
+      "ledger": {
+        "allocated_flash_payload": 35824,
+        "flash_rodata": 12208,
+        "flash_text_function_bodies": 21832,
+        "flash_text_literals": 1464,
+        "flash_text_outside_function_ranges": 57,
+        "flash_text_padding": 247,
+        "other_allocated_progbits": 16
+      },
+      "named_delta": 21832,
+      "rows": [
+        {
+          "name": "std::sys::backtrace::output_filename",
+          "before": 0,
+          "after": 1255,
+          "delta": 1255
+        },
+        {
+          "name": "std::panicking::panic_with_hook",
+          "before": 0,
+          "after": 888,
+          "delta": 888
+        },
+        {
+          "name": "core::str::slice_error_fail_rt",
+          "before": 0,
+          "after": 686,
+          "delta": 686
+        },
+        {
+          "name": "<char>::escape_debug_ext",
+          "before": 0,
+          "after": 683,
+          "delta": 683
+        },
+        {
+          "name": "<&str as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 583,
+          "delta": 583
+        },
+        {
+          "name": "std::thread::current::with_current_name::<std::panicking::default_hook::{closure#0}::{closure#0}, ()>::{closure#0}",
+          "before": 0,
+          "after": 569,
+          "delta": 569
+        },
+        {
+          "name": "std::panic::get_backtrace_style",
+          "before": 0,
+          "after": 550,
+          "delta": 550
+        },
+        {
+          "name": "<core::io::error::Error as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 472,
+          "delta": 472
+        },
+        {
+          "name": "<core::bstr::ByteStr as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 431,
+          "delta": 431
+        },
+        {
+          "name": "<alloc::string::String as core::fmt::Write>::write_char",
+          "before": 0,
+          "after": 423,
+          "delta": 423
+        },
+        {
+          "name": "core::fmt::write",
+          "before": 0,
+          "after": 413,
+          "delta": 413
+        },
+        {
+          "name": "uw_frame_state_for",
+          "before": 0,
+          "after": 409,
+          "delta": 409
+        },
+        {
+          "name": "<<std::sys::backtrace::BacktraceLock>::print::DisplayBacktrace as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 396,
+          "delta": 396
+        },
+        {
+          "name": "<core::fmt::Formatter>::pad_integral",
+          "before": 0,
+          "after": 395,
+          "delta": 395
+        },
+        {
+          "name": "<std::sys::sync::rwlock::queue::RwLock>::read",
+          "before": 0,
+          "after": 394,
+          "delta": 394
+        },
+        {
+          "name": "<std::sys::stdio::unix::Stderr as core::io::write::Write>::write_all_vectored",
+          "before": 0,
+          "after": 374,
+          "delta": 374
+        },
+        {
+          "name": "std::alloc::default_alloc_error_hook",
+          "before": 0,
+          "after": 314,
+          "delta": 314
+        },
+        {
+          "name": "<std::path::Components as core::iter::traits::iterator::Iterator>::next",
+          "before": 0,
+          "after": 297,
+          "delta": 297
+        },
+        {
+          "name": "<alloc::ffi::c_str::NulError as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 278,
+          "delta": 278
+        },
+        {
+          "name": "<core::fmt::Formatter>::pad",
+          "before": 0,
+          "after": 267,
+          "delta": 267
+        },
+        {
+          "name": "<core::fmt::builders::DebugStruct>::field",
+          "before": 0,
+          "after": 262,
+          "delta": 262
+        },
+        {
+          "name": "read_encoded_value",
+          "before": 0,
+          "after": 252,
+          "delta": 252
+        },
+        {
+          "name": "<&alloc::vec::Vec<u8> as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 238,
+          "delta": 238
+        },
+        {
+          "name": "<core::fmt::builders::PadAdapter as core::fmt::Write>::write_str",
+          "before": 0,
+          "after": 237,
+          "delta": 237
+        },
+        {
+          "name": "_Unwind_RaiseException",
+          "before": 0,
+          "after": 222,
+          "delta": 222
+        },
+        {
+          "name": "nxsem_clockwait",
+          "before": 0,
+          "after": 206,
+          "delta": 206
+        },
+        {
+          "name": "read_encoded_value_with_base",
+          "before": 0,
+          "after": 204,
+          "delta": 204
+        },
+        {
+          "name": "_Unwind_Find_FDE",
+          "before": 0,
+          "after": 198,
+          "delta": 198
+        },
+        {
+          "name": "<std::sys::sync::rwlock::queue::RwLock>::unlock_queue",
+          "before": 0,
+          "after": 183,
+          "delta": 183
+        },
+        {
+          "name": "<std::sys::stdio::unix::Stderr as core::io::write::Write>::write_all",
+          "before": 0,
+          "after": 177,
+          "delta": 177
+        },
+        {
+          "name": "<char as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 176,
+          "delta": 176
+        },
+        {
+          "name": "<&u8 as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 173,
+          "delta": 173
+        },
+        {
+          "name": "classify_object_over_fdes$constprop$0",
+          "before": 0,
+          "after": 167,
+          "delta": 167
+        },
+        {
+          "name": "linear_search_fdes",
+          "before": 0,
+          "after": 163,
+          "delta": 163
+        },
+        {
+          "name": "<core::fmt::builders::DebugTuple>::field",
+          "before": 0,
+          "after": 162,
+          "delta": 162
+        },
+        {
+          "name": "core::unicode::unicode_data::grapheme_extend::lookup_slow",
+          "before": 0,
+          "after": 153,
+          "delta": 153
+        },
+        {
+          "name": "core::unicode::unicode_data::cn_planes_0_3::lookup_slow",
+          "before": 0,
+          "after": 153,
+          "delta": 153
+        },
+        {
+          "name": "core::unicode::unicode_data::cf::lookup_slow",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "search_object",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "core::slice::memchr::memchr_aligned",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow",
+          "before": 0,
+          "after": 152,
+          "delta": 152
+        },
+        {
+          "name": "<core::io::write::default_write_fmt::Adapter<std::sys::stdio::unix::Stderr> as core::fmt::Write>::write_char",
+          "before": 0,
+          "after": 151,
+          "delta": 151
+        },
+        {
+          "name": "<core::io::write::default_write_fmt::Adapter<core::io::cursor::Cursor<&mut [u8]>> as core::fmt::Write>::write_char",
+          "before": 0,
+          "after": 151,
+          "delta": 151
+        },
+        {
+          "name": "<core::ops::range::Range<usize> as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 150,
+          "delta": 150
+        },
+        {
+          "name": "_Unwind_Resume",
+          "before": 0,
+          "after": 148,
+          "delta": 148
+        },
+        {
+          "name": "_Unwind_Resume_or_Rethrow",
+          "before": 0,
+          "after": 148,
+          "delta": 148
+        },
+        {
+          "name": "get_cie_encoding",
+          "before": 0,
+          "after": 148,
+          "delta": 148
+        },
+        {
+          "name": "uw_update_context_1",
+          "before": 0,
+          "after": 148,
+          "delta": 148
+        },
+        {
+          "name": "<std::sys::thread_local::os::Storage<core::cell::Cell<(usize, bool)>, 4>>::try_initialize::<std::panicking::panic_count::LOCAL_PANIC_COUNT::__rust_std_internal_init_fn>",
+          "before": 0,
+          "after": 143,
+          "delta": 143
+        },
+        {
+          "name": "_Unwind_ForcedUnwind",
+          "before": 0,
+          "after": 142,
+          "delta": 142
+        },
+        {
+          "name": "<core::io::write::default_write_fmt::Adapter<core::io::cursor::Cursor<&mut [u8]>> as core::fmt::Write>::write_str",
+          "before": 0,
+          "after": 135,
+          "delta": 135
+        },
+        {
+          "name": "std::panicking::payload_as_str",
+          "before": 0,
+          "after": 133,
+          "delta": 133
+        },
+        {
+          "name": "<u64 as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 131,
+          "delta": 131
+        },
+        {
+          "name": "<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::mutex::Mutex>>::initialize::<<std::sys::sync::mutex::pthread::Mutex>::get::{closure#0}>",
+          "before": 141,
+          "after": 270,
+          "delta": 129
+        },
+        {
+          "name": "std::thread::current::current_or_unnamed",
+          "before": 0,
+          "after": 125,
+          "delta": 125
+        },
+        {
+          "name": "<core::io::error::Error as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 124,
+          "delta": 124
+        },
+        {
+          "name": "<std::sys::backtrace::_print_fmt::{closure#1} as core::ops::function::FnOnce<(&std::backtrace_rs::backtrace::Frame,)>>::call_once::{shim:vtable#0}",
+          "before": 0,
+          "after": 115,
+          "delta": 115
+        },
+        {
+          "name": "std::sys::backtrace::_print_fmt::{closure#1}",
+          "before": 0,
+          "after": 115,
+          "delta": 115
+        },
+        {
+          "name": "core::slice::index::slice_index_fail::do_panic::runtime",
+          "before": 0,
+          "after": 114,
+          "delta": 114
+        },
+        {
+          "name": "<std::sys::sync::rwlock::queue::Node>::complete",
+          "before": 0,
+          "after": 113,
+          "delta": 113
+        },
+        {
+          "name": "<core::fmt::Formatter>::padding",
+          "before": 0,
+          "after": 110,
+          "delta": 110
+        },
+        {
+          "name": "read_sleb128",
+          "before": 0,
+          "after": 108,
+          "delta": 108
+        },
+        {
+          "name": "__deregister_frame_info_bases",
+          "before": 0,
+          "after": 107,
+          "delta": 107
+        },
+        {
+          "name": "_Unwind_ForcedUnwind_Phase2",
+          "before": 0,
+          "after": 107,
+          "delta": 107
+        },
+        {
+          "name": "_Unwind_RaiseException_Phase2",
+          "before": 0,
+          "after": 106,
+          "delta": 106
+        },
+        {
+          "name": "<char>::is_assigned",
+          "before": 0,
+          "after": 105,
+          "delta": 105
+        },
+        {
+          "name": "pthread_mutex_take",
+          "before": 0,
+          "after": 100,
+          "delta": 100
+        },
+        {
+          "name": "<std::path::Components>::parse_next_component",
+          "before": 0,
+          "after": 99,
+          "delta": 99
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once::<std::rt::cleanup::{closure#0}>::{closure#0}",
+          "before": 456,
+          "after": 555,
+          "delta": 99
+        },
+        {
+          "name": "<core::fmt::builders::DebugTuple>::finish",
+          "before": 0,
+          "after": 98,
+          "delta": 98
+        },
+        {
+          "name": "<char as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 94,
+          "delta": 94
+        },
+        {
+          "name": "core::fmt::num::imp::display_u32_small",
+          "before": 0,
+          "after": 92,
+          "delta": 92
+        },
+        {
+          "name": "<std::thread::thread::Thread>::park",
+          "before": 0,
+          "after": 92,
+          "delta": 92
+        },
+        {
+          "name": "core::io::write::default_write_fmt::<std::sys::stdio::unix::Stderr>",
+          "before": 0,
+          "after": 87,
+          "delta": 87
+        },
+        {
+          "name": "<aiding_rust::pipeline::State>::inject",
+          "before": 1306,
+          "after": 1393,
+          "delta": 87
+        },
+        {
+          "name": "<std::sys::sync::rwlock::queue::RwLock>::unlock_contended",
+          "before": 0,
+          "after": 83,
+          "delta": 83
+        },
+        {
+          "name": "<std::sys::thread_local::key::racy::LazyKey>::lazy_init",
+          "before": 132,
+          "after": 213,
+          "delta": 81
+        },
+        {
+          "name": "_Unwind_Backtrace",
+          "before": 0,
+          "after": 80,
+          "delta": 80
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::shrink_unchecked",
+          "before": 0,
+          "after": 80,
+          "delta": 80
+        },
+        {
+          "name": "<std::sys::sync::rwlock::queue::RwLock>::read_unlock_contended",
+          "before": 0,
+          "after": 78,
+          "delta": 78
+        },
+        {
+          "name": "uw_init_context_1",
+          "before": 0,
+          "after": 77,
+          "delta": 77
+        },
+        {
+          "name": "std::panicking::panic_handler::{closure#0}",
+          "before": 0,
+          "after": 74,
+          "delta": 74
+        },
+        {
+          "name": "read_uleb128",
+          "before": 0,
+          "after": 74,
+          "delta": 74
+        },
+        {
+          "name": "<*mut core::ffi::c_void as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 73,
+          "delta": 73
+        },
+        {
+          "name": "<std::panicking::panic_handler::FormatStringPayload as alloc::panicking::PanicPayload>::take_box",
+          "before": 0,
+          "after": 73,
+          "delta": 73
+        },
+        {
+          "name": "<core::fmt::builders::DebugStruct>::finish",
+          "before": 0,
+          "after": 72,
+          "delta": 72
+        },
+        {
+          "name": "<&i32 as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 71,
+          "delta": 71
+        },
+        {
+          "name": "<i32 as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 69,
+          "delta": 69
+        },
+        {
+          "name": "<usize as core::fmt::LowerHex>::fmt",
+          "before": 0,
+          "after": 67,
+          "delta": 67
+        },
+        {
+          "name": "<usize as core::fmt::UpperHex>::fmt",
+          "before": 0,
+          "after": 67,
+          "delta": 67
+        },
+        {
+          "name": "<std::sys::backtrace::_print_fmt::{closure#0} as core::ops::function::FnOnce<(&mut core::fmt::Formatter, std::backtrace_rs::types::BytesOrWideString)>>::call_once::{shim:vtable#0}",
+          "before": 0,
+          "after": 66,
+          "delta": 66
+        },
+        {
+          "name": "<std::sys::sync::thread_parking::nuttx::Parker>::unpark",
+          "before": 0,
+          "after": 65,
+          "delta": 65
+        },
+        {
+          "name": "__xtensa_nonlocal_goto",
+          "before": 0,
+          "after": 64,
+          "delta": 64
+        },
+        {
+          "name": "<core::fmt::builders::PadAdapter as core::fmt::Write>::write_char",
+          "before": 0,
+          "after": 62,
+          "delta": 62
+        },
+        {
+          "name": "<&usize as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 62,
+          "delta": 62
+        },
+        {
+          "name": "core::panicking::assert_failed_inner",
+          "before": 0,
+          "after": 61,
+          "delta": 61
+        },
+        {
+          "name": "<std::sys::fd::unix::FileDesc>::write",
+          "before": 0,
+          "after": 60,
+          "delta": 60
+        },
+        {
+          "name": "<std::panicking::panic_handler::FormatStringPayload>::fill",
+          "before": 0,
+          "after": 60,
+          "delta": 60
+        },
+        {
+          "name": "std::sys::thread_local::os::destroy_value::<core::cell::Cell<(usize, bool)>, 4>",
+          "before": 0,
+          "after": 59,
+          "delta": 59
+        },
+        {
+          "name": "__register_frame_info_bases",
+          "before": 0,
+          "after": 58,
+          "delta": 58
+        },
+        {
+          "name": "<&core::panic::location::Location as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 58,
+          "delta": 58
+        },
+        {
+          "name": "<core::io::write::default_write_fmt::Adapter<std::sys::stdio::unix::Stderr> as core::fmt::Write>::write_str",
+          "before": 0,
+          "after": 57,
+          "delta": 57
+        },
+        {
+          "name": "<alloc::vec::Vec<u8> as alloc::vec::spec_extend::SpecExtend<&u8, core::slice::iter::Iter<u8>>>::spec_extend",
+          "before": 0,
+          "after": 56,
+          "delta": 56
+        },
+        {
+          "name": "core::ptr::drop_glue::<core::result::Result<&std::thread::thread::Thread, (&std::thread::thread::Thread, std::thread::thread::Thread)>>",
+          "before": 0,
+          "after": 55,
+          "delta": 55
+        },
+        {
+          "name": "base_from_object",
+          "before": 0,
+          "after": 54,
+          "delta": 54
+        },
+        {
+          "name": "size_of_encoded_value",
+          "before": 0,
+          "after": 50,
+          "delta": 50
+        },
+        {
+          "name": "__register_frame_info_table_bases",
+          "before": 0,
+          "after": 50,
+          "delta": 50
+        },
+        {
+          "name": "<std::sys::pal::unix::sync::mutex::Mutex>::lock::fail",
+          "before": 0,
+          "after": 50,
+          "delta": 50
+        },
+        {
+          "name": "core::slice::index::slice_index_fail",
+          "before": 0,
+          "after": 48,
+          "delta": 48
+        },
+        {
+          "name": "<std::sys::stdio::unix::Stderr as core::io::write::Write>::write_vectored",
+          "before": 0,
+          "after": 47,
+          "delta": 47
+        },
+        {
+          "name": "<std::panicking::panic_handler::FormatStringPayload as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 46,
+          "delta": 46
+        },
+        {
+          "name": "<core::cell::once::OnceCell<std::thread::thread::Thread>>::try_init::<<core::cell::once::OnceCell<std::thread::thread::Thread>>::get_or_init<std::thread::current::current_or_unnamed>::{closure#0}, !>",
+          "before": 0,
+          "after": 45,
+          "delta": 45
+        },
+        {
+          "name": "core::result::unwrap_failed",
+          "before": 0,
+          "after": 45,
+          "delta": 45
+        },
+        {
+          "name": "<core::fmt::Formatter>::pad_integral::write_prefix",
+          "before": 0,
+          "after": 44,
+          "delta": 44
+        },
+        {
+          "name": "std::thread::current::init_current",
+          "before": 132,
+          "after": 175,
+          "delta": 43
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::deallocate",
+          "before": 0,
+          "after": 43,
+          "delta": 43
+        },
+        {
+          "name": "<std::sync::poison::mutex::Mutex<()>>::lock",
+          "before": 0,
+          "after": 43,
+          "delta": 43
+        },
+        {
+          "name": "__rustc::__rust_alloc",
+          "before": 0,
+          "after": 42,
+          "delta": 42
+        },
+        {
+          "name": "<std::thread::local::AccessError as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 40,
+          "delta": 40
+        },
+        {
+          "name": "<std::panicking::panic_handler::StaticStrPayload as alloc::panicking::PanicPayload>::take_box",
+          "before": 0,
+          "after": 39,
+          "delta": 39
+        },
+        {
+          "name": "core::panicking::panic_bounds_check",
+          "before": 0,
+          "after": 38,
+          "delta": 38
+        },
+        {
+          "name": "<core::slice::index::RangeError>::report",
+          "before": 0,
+          "after": 38,
+          "delta": 38
+        },
+        {
+          "name": "<core::fmt::builders::FromFn<<core::io::error::repr::Repr as core::fmt::Debug>::fmt::{closure#0}> as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 37,
+          "delta": 37
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once::<std::rt::init::{closure#0}>::{closure#0}",
+          "before": 68,
+          "after": 105,
+          "delta": 37
+        },
+        {
+          "name": "<<std::sync::once::Once>::call_once<std::rt::init::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&std::sync::once::OnceState,)>>::call_once::{shim:vtable#0}",
+          "before": 68,
+          "after": 105,
+          "delta": 37
+        },
+        {
+          "name": "uw_update_context",
+          "before": 0,
+          "after": 36,
+          "delta": 36
+        },
+        {
+          "name": "<core::io::error::ErrorKind as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 35,
+          "delta": 35
+        },
+        {
+          "name": "aidingbench_main",
+          "before": 230,
+          "after": 264,
+          "delta": 34
+        },
+        {
+          "name": "std::sys::backtrace::_print_fmt::{closure#0}",
+          "before": 0,
+          "after": 34,
+          "delta": 34
+        },
+        {
+          "name": "<alloc::sync::Arc<std::thread::thread::Inner, std::alloc::System>>::drop_slow",
+          "before": 97,
+          "after": 129,
+          "delta": 32
+        },
+        {
+          "name": "__xtensa_libgcc_window_spill",
+          "before": 0,
+          "after": 30,
+          "delta": 30
+        },
+        {
+          "name": "core::panicking::assert_failed::<usize, usize>",
+          "before": 0,
+          "after": 29,
+          "delta": 29
+        },
+        {
+          "name": "std::backtrace_rs::backtrace::libunwind::trace::trace_fn",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "core::panicking::panic_fmt",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "<i32 as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "core::cell::panic_already_borrowed::do_panic::runtime",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "std::thread::local::panic_access_error",
+          "before": 0,
+          "after": 28,
+          "delta": 28
+        },
+        {
+          "name": "std::sys::thread_local::key::unix::fail",
+          "before": 9,
+          "after": 36,
+          "delta": 27
+        },
+        {
+          "name": "pthread_mutex_timedlock",
+          "before": 0,
+          "after": 27,
+          "delta": 27
+        },
+        {
+          "name": "nxmutex_clocklock",
+          "before": 0,
+          "after": 27,
+          "delta": 27
+        },
+        {
+          "name": "<std::sys::thread_local::os::Storage<u8, 4>>::try_initialize::<std::sync::reentrant_lock::tls_addr::X::__rust_std_internal_init_fn>",
+          "before": 80,
+          "after": 107,
+          "delta": 27
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>",
+          "before": 0,
+          "after": 26,
+          "delta": 26
+        },
+        {
+          "name": "core::panicking::assert_failed::<i32, i32>",
+          "before": 0,
+          "after": 26,
+          "delta": 26
+        },
+        {
+          "name": "<alloc::string::String as core::any::Any>::type_id",
+          "before": 0,
+          "after": 24,
+          "delta": 24
+        },
+        {
+          "name": "<&str as core::any::Any>::type_id",
+          "before": 0,
+          "after": 24,
+          "delta": 24
+        },
+        {
+          "name": "<core::fmt::builders::FromFn<<core::io::error::repr::Repr as core::fmt::Debug>::fmt::{closure#0}::{closure#0}> as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 23,
+          "delta": 23
+        },
+        {
+          "name": "<alloc::string::String as core::fmt::Write>::write_fmt",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "alloc::raw_vec::handle_error",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "__register_frame",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "<core::io::write::default_write_fmt::Adapter<core::io::cursor::Cursor<&mut [u8]>> as core::fmt::Write>::write_fmt",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "__rustc::rust_begin_unwind",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "<core::fmt::builders::PadAdapter as core::fmt::Write>::write_fmt",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "<core::io::write::default_write_fmt::Adapter<std::sys::stdio::unix::Stderr> as core::fmt::Write>::write_fmt",
+          "before": 0,
+          "after": 22,
+          "delta": 22
+        },
+        {
+          "name": "core::panicking::panic",
+          "before": 0,
+          "after": 21,
+          "delta": 21
+        },
+        {
+          "name": "_Unwind_GetGR",
+          "before": 0,
+          "after": 21,
+          "delta": 21
+        },
+        {
+          "name": "_Unwind_SetGR",
+          "before": 0,
+          "after": 21,
+          "delta": 21
+        },
+        {
+          "name": "<std::panicking::panic_handler::StaticStrPayload as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 20,
+          "delta": 20
+        },
+        {
+          "name": "__deregister_frame",
+          "before": 0,
+          "after": 20,
+          "delta": 20
+        },
+        {
+          "name": "<core::cell::BorrowMutError as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 20,
+          "delta": 20
+        },
+        {
+          "name": "<std::sys::stdio::unix::Stderr as core::io::write::Write>::write_fmt",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "<std::sys::stdio::unix::Stderr as core::io::write::Write>::write",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "std::alloc::rust_oom::{closure#0}",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "<alloc::string::String as core::fmt::Write>::write_str",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "core::str::slice_error_fail",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "<&str as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "<u32 as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 19,
+          "delta": 19
+        },
+        {
+          "name": "core::ptr::drop_glue::<std::sys::backtrace::_print_fmt::{closure#0}>",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "_Unwind_FindEnclosingFunction",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "__register_frame_table",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "core::ptr::drop_glue::<core::io::write::default_write_fmt::Adapter<core::io::cursor::Cursor<&mut [u8]>>>",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "core::ptr::drop_glue::<std::panicking::panic_handler::FormatStringPayload>",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "<&dyn core::fmt::Debug as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "core::ptr::drop_glue::<core::io::error::Error>",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "<std::thread::id::ThreadId>::new::exhausted",
+          "before": 0,
+          "after": 18,
+          "delta": 18
+        },
+        {
+          "name": "pthread_mutex_lock",
+          "before": 0,
+          "after": 17,
+          "delta": 17
+        },
+        {
+          "name": "alloc::raw_vec::capacity_overflow",
+          "before": 0,
+          "after": 17,
+          "delta": 17
+        },
+        {
+          "name": "__register_frame_info",
+          "before": 0,
+          "after": 16,
+          "delta": 16
+        },
+        {
+          "name": "core::option::unwrap_failed",
+          "before": 0,
+          "after": 16,
+          "delta": 16
+        },
+        {
+          "name": "_Unwind_DeleteException",
+          "before": 0,
+          "after": 16,
+          "delta": 16
+        },
+        {
+          "name": "<std::panicking::panic_handler::FormatStringPayload as alloc::panicking::PanicPayload>::get",
+          "before": 0,
+          "after": 16,
+          "delta": 16
+        },
+        {
+          "name": "__register_frame_info_table",
+          "before": 0,
+          "after": 16,
+          "delta": 16
+        },
+        {
+          "name": "core::ptr::drop_glue::<alloc::string::String>",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "core::ptr::drop_glue::<alloc::ffi::c_str::NulError>",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "core::ptr::drop_glue::<std::sys::backtrace::BacktraceLock>",
+          "before": 0,
+          "after": 15,
+          "delta": 15
+        },
+        {
+          "name": "_Unwind_GetIPInfo",
+          "before": 0,
+          "after": 14,
+          "delta": 14
+        },
+        {
+          "name": "std::alloc::rust_oom",
+          "before": 0,
+          "after": 13,
+          "delta": 13
+        },
+        {
+          "name": "__rustc::__rust_alloc_error_handler",
+          "before": 0,
+          "after": 13,
+          "delta": 13
+        },
+        {
+          "name": "alloc::alloc::handle_alloc_error::rt_error",
+          "before": 0,
+          "after": 13,
+          "delta": 13
+        },
+        {
+          "name": "alloc::alloc::handle_alloc_error",
+          "before": 0,
+          "after": 13,
+          "delta": 13
+        },
+        {
+          "name": "std::sys::backtrace::__rust_end_short_backtrace::<std::alloc::rust_oom::{closure#0}, !>",
+          "before": 0,
+          "after": 13,
+          "delta": 13
+        },
+        {
+          "name": "__deregister_frame_info",
+          "before": 0,
+          "after": 12,
+          "delta": 12
+        },
+        {
+          "name": "<std::panicking::panic_handler::StaticStrPayload as alloc::panicking::PanicPayload>::as_str",
+          "before": 0,
+          "after": 11,
+          "delta": 11
+        },
+        {
+          "name": "<std::sys::stdio::unix::Stderr as core::io::write::Write>::flush",
+          "before": 0,
+          "after": 11,
+          "delta": 11
+        },
+        {
+          "name": "std::sys::backtrace::__rust_end_short_backtrace::<std::panicking::panic_handler::{closure#0}, !>",
+          "before": 0,
+          "after": 11,
+          "delta": 11
+        },
+        {
+          "name": "aiding_run",
+          "before": 2701,
+          "after": 2712,
+          "delta": 11
+        },
+        {
+          "name": "<std::thread::thread::Thread>::new",
+          "before": 314,
+          "after": 325,
+          "delta": 11
+        },
+        {
+          "name": "std::sys::backtrace::__rust_begin_short_backtrace::<fn() -> std::process::ExitCode, std::process::ExitCode>",
+          "before": 0,
+          "after": 10,
+          "delta": 10
+        },
+        {
+          "name": "__rustc::__rust_abort",
+          "before": 0,
+          "after": 9,
+          "delta": 9
+        },
+        {
+          "name": "__rustc::rust_panic",
+          "before": 0,
+          "after": 9,
+          "delta": 9
+        },
+        {
+          "name": "__rustc::__rust_start_panic",
+          "before": 0,
+          "after": 9,
+          "delta": 9
+        },
+        {
+          "name": "core::cell::panic_already_borrowed",
+          "before": 0,
+          "after": 9,
+          "delta": 9
+        },
+        {
+          "name": "<std::panicking::panic_handler::StaticStrPayload as alloc::panicking::PanicPayload>::get",
+          "before": 0,
+          "after": 8,
+          "delta": 8
+        },
+        {
+          "name": "__xtensa_sync_caches",
+          "before": 0,
+          "after": 8,
+          "delta": 8
+        },
+        {
+          "name": "<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::cleanup::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}",
+          "before": 46,
+          "after": 53,
+          "delta": 7
+        },
+        {
+          "name": "<<std::sync::once::Once>::call_once_force<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::cleanup::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0} as core::ops::function::FnOnce<(&std::sync::once::OnceState,)>>::call_once::{shim:vtable#0}",
+          "before": 46,
+          "after": 53,
+          "delta": 7
+        },
+        {
+          "name": "std::sys::io::error::unix::format_error",
+          "before": 104,
+          "after": 111,
+          "delta": 7
+        },
+        {
+          "name": "_Unwind_GetCFA",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "_Unwind_GetLanguageSpecificData",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "_Unwind_SetIP",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "_Unwind_GetTextRelBase",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "<std::panicking::begin_panic::Payload<&str> as alloc::panicking::PanicPayload>::as_str",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "<std::sys::stdio::unix::Stderr as core::io::write::Write>::is_write_vectored",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "_Unwind_GetDataRelBase",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "_Unwind_GetRegionStart",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "_Unwind_GetIP",
+          "before": 0,
+          "after": 7,
+          "delta": 7
+        },
+        {
+          "name": "std::sys::thread_local::guard::key::enable::run",
+          "before": 119,
+          "after": 124,
+          "delta": 5
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::grow_amortized",
+          "before": 69,
+          "after": 74,
+          "delta": 5
+        },
+        {
+          "name": "std::sync::reentrant_lock::tls_addr",
+          "before": 65,
+          "after": 69,
+          "delta": 4
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::finish_grow",
+          "before": 111,
+          "after": 115,
+          "delta": 4
+        },
+        {
+          "name": "std::thread::current::id::get_or_init::{closure#0}",
+          "before": 252,
+          "after": 256,
+          "delta": 4
+        },
+        {
+          "name": "<alloc::raw_vec::RawVec<u8>>::grow_one",
+          "before": 22,
+          "after": 26,
+          "delta": 4
+        },
+        {
+          "name": "<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::cleanup::{closure#0}>::{closure#0}, !>",
+          "before": 49,
+          "after": 52,
+          "delta": 3
+        },
+        {
+          "name": "std::rt::lang_start::<std::process::ExitCode>::{closure#0}",
+          "before": 16,
+          "after": 19,
+          "delta": 3
+        },
+        {
+          "name": "<aiding_rust::pipeline::Payload>::new",
+          "before": 155,
+          "after": 150,
+          "delta": -5
+        },
+        {
+          "name": "<alloc::raw_vec::RawVec<u8> as core::ops::drop::Drop>::drop",
+          "before": 43,
+          "after": 0,
+          "delta": -43
+        },
+        {
+          "name": "<std::sys::sync::once::queue::Once>::call",
+          "before": 600,
+          "after": 445,
+          "delta": -155
+        },
+        {
+          "name": "<core::ffi::c_str::Display as core::fmt::Display>::fmt",
+          "before": 567,
+          "after": 21,
+          "delta": -546
+        }
+      ]
+    }
+  }
+}

@@ -8,6 +8,8 @@ See [RESULTS.md](RESULTS.md) for the recorded qualified measurement, its exact
 source revision, complete evidence artifact and reproducible byte attribution.
 The follow-up [COST-CONTROLS.md](COST-CONTROLS.md) separates source changes that
 retain std, narrower native filesystem APIs, and the existing lean panic policy.
+Its completed measurements and implications for NXRS are in
+[COST-RESULTS.md](COST-RESULTS.md).
 
 | Control | Language | Included behavior |
 | --- | --- | --- |
