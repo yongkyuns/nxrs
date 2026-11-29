@@ -85,6 +85,35 @@ and retired investigation tools are not silently renumbered.
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
 | Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |
+| Host task debugging | 0151 | Read current native mutex owners, map ARM/Xtensa saved contexts correctly, and restore live debugger registers and selected frame after task inspection, including command errors |
+| ARMv8-M startup stacks | 0152 | Preserve the interrupt mask, install the separate interrupt stack before selecting the thread stack, and retain the existing PSP and its limit on an already-PSP entry |
+
+Patch `0151` changes only the Python `pynuttx` host helpers. Use the helpers from
+the private patched NuttX build copy with its exact unstripped firmware ELF;
+sourcing the unmodified submodule does not apply this patch. `info nxthreads`
+and `deadlock` read the current native mutex-holder encoding. The helper's
+`thread apply` / `nxthread apply` commands preserve the live register bank and
+selected frame when a subcommand fails, use the running task's live context,
+and map saved Xtensa logical registers independently of remote-packet order.
+`ps` additionally needs native macro debug data (`-g3`); without it the command
+reports that prerequisite and points to `info nxthreads` instead of assuming
+configuration values.
+
+The focused host regression is
+`python3 -m unittest discover -s tests/host -p test_pynuttx_threads.py`.
+It applies the patch to a private copy, demonstrates
+the old owner/cleanup failures, and checks the corrected behavior with literal
+task/context inputs. Real GDB/QEMU qualification also checks optimized Rust
+mutex wait sites, the native ownership cycle and healthy release/join control,
+all-task inspection, and physical-register/selected-frame restoration after
+injected command failures. These checks concern stopped flat single-core
+targets; they do not qualify physical hardware, SMP inspection, arbitrary
+deadlocks, or every debugger/ABI combination.
+
+The Cortex-M33 and ESP32-S3 QEMU controls also pass on the pinned NuttX 13.1.1
+source.
+Retire this patch when the selected compatible upstream revision contains the
+repair and the focused host and QEMU controls pass without the backport.
 
 Patch 0090 bounds each RP2350 TRNG block's polling and health-rejection retries,
 including startup. Failure disables the source, clears partial output and keeps
@@ -153,6 +182,43 @@ entropy, touchscreen and GPIO changes. The extracted C, headers, Kconfig and
 Make files preserve the previously prepared board bytes. Only the defconfig's
 board selection and path change for the supported interface. This is an ownership
 change, not new physical-device qualification.
+
+### ARMv8-M startup stack transition
+
+Patch 0152 corrects `arm_initialize_stack()` when a separate interrupt stack
+is configured. The scheduler clock is already initialized on the primary
+startup path. The original helper selects PSP before moving MSP to the
+interrupt stack; an exception in that interval can put the hardware exception
+frame and the handler's C frames in overlapping memory. This caused an
+intermittent pre-shell hard fault in ordinary MPS2-AN521 firmware, independently
+of the diagnostics allocator notes.
+
+The corrected helper saves and restores the caller's exact PRIMASK around the
+transition. It prepares PSP only when the caller still uses MSP, clears the
+old MSP limit, installs the interrupt MSP and its limit, then selects PSP and
+executes an immediate ISB. BASEPRI and unrelated CONTROL bits are unchanged.
+Installing the interrupt stack first also avoids the original overlapping
+stack interval for exceptions that PRIMASK cannot mask. The inline assembly
+declares its scratch registers as early-clobber outputs and declares its
+condition-code effects. It adds no worker, allocation, or retained runtime
+state.
+
+The [ARM std workflow](../.github/workflows/std-apps-self-hosted.yml) checks
+the actual MPS2-AN521 firmware disassembly with
+[`check-armv8m-stack-handover.py`](../tools/check-armv8m-stack-handover.py).
+It also recompiles the prepared startup source at `-O0` and `-Os`, with
+hardware stack limits enabled and disabled, using the native build's compile
+command and unchanged source/configuration. These passive checks require the
+guarded instruction order, matching saved/restored mask registers, the
+already-PSP branch, and the stack-limit sequence. The existing ordinary boot,
+relaunch, and heap-cycle workload remains the runtime check.
+
+The ordinary Pico 2 build keeps its existing configuration without a separate
+interrupt stack, so it compiles out this helper. Compiler-output checks and
+ordinary boot do not establish every interrupt
+interleaving, returning-NMI behavior, SMP startup, or physical-board behavior.
+The separate diagnostics timing/replay fixture builders use pristine pinned
+NuttX trees and do not apply this registered production patch series.
 
 ### Pico integration and limits
 

@@ -10,6 +10,8 @@
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
+/* NuttX uses a signed 64-bit tick counter; the host clock_t is unrelated. */
+#define clock_t int64_t
 /* Rename only after the host type declarations: their attributes are not
  * the NuttX public contract and must not affect compiled wrapper checks.
  */
