@@ -14,5 +14,9 @@ platforms = ["nuttx"]
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }
 
+[features]
+defmt = ["dep:defmt"]
+
 [dependencies]
+defmt = { version = "=1.2.0", optional = true }
 cfg-if = "=1.0.5"

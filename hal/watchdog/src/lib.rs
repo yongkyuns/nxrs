@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum DeviceError {
     Unsupported,
     Busy,

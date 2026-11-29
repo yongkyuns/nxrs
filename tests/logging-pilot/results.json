@@ -1,0 +1,241 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-29",
+  "status": "Implementation and matched full-product builds complete; target TLS/PPP runtime blocked before boot by execution policy.",
+  "repository": "https://github.com/yongkyuns/nxrs",
+  "branch": "codex/motion-tracker-compact-logs",
+  "measured_base": "f29e535794dc5f33520c63208b56f2c2e064a133",
+  "scope": "Full Motion Tracker product A/B on identical m5stack-cores3-stamp-catm native configuration; not a synthetic logging fixture.",
+  "source_identity": {
+    "candidate_inventory_sha256": "72e5948761db5779453513b5dcbc52bee24e84f371b1d084bfd6a8066fd3cce4",
+    "candidate_inventory": "compact-final/source-sha256.json in evidence archive",
+    "runtime_sources_match_frozen_build": true,
+    "only_documentation_changed_during_final_build": [
+      "docs/architecture.md",
+      "service/logging/README.md",
+      "tests/logging-pilot/README.md"
+    ],
+    "publication_state": "Uncommitted implementation during measurement; per-file hashes identify tested source."
+  },
+  "configuration": {
+    "profile": "m5stack-cores3-stamp-catm",
+    "target": "xtensa-esp32s3-nuttx",
+    "motion_tracker_opt_level": 2,
+    "workspace_opt_level": "z",
+    "lto": "fat",
+    "size_optimized": true,
+    "trace_only_backtrace": true,
+    "panic_immediate_abort": false,
+    "DEFMT_LOG": "info",
+    "text_level": "Info",
+    "native_config_sha256": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7",
+    "native_config_byte_identical": true,
+    "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+    "std_patch_receipt_byte_identical": true,
+    "diagnostics_removed_for_measurement": false
+  },
+  "toolchain": {
+    "host_rustc": "1.100.0 (0ef1bc386 2026-11-09)",
+    "target_rustc": "1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)",
+    "target_rustc_commit": "860c29730837cf4d09ed05567438603730388d2a",
+    "target_llvm": "23.1.2",
+    "target_gcc": "16.2.0 (crosstool-NG esp-16.2.0_20261109)",
+    "esptool": "4.8.1",
+    "nuttx": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "nuttx_apps": "3c772ea35b9245972e18999828f7b533e6fc57cc",
+    "esp_hal_3rdparty": "b90b1837cb5ad24747deb4c895246037cc206ce5"
+  },
+  "product": {
+    "default_text": {
+      "loaded_flash_bytes": 893964,
+      "static_resident_ram_bytes": 160140,
+      "image_bytes": 1006600,
+      "elf_sha256": "62b11f87cb0dabf05f871032240ba4dd8e8c9d51ee23e67f30ce419611496d79",
+      "image_sha256": "5522d0fc13dc3036105a3f19f9e7b9a3f9ed239d2f52441ca22be18ece84eae3"
+    },
+    "compact": {
+      "loaded_flash_bytes": 894231,
+      "static_resident_ram_bytes": 161468,
+      "image_bytes": 1005520,
+      "elf_sha256": "1bdf860d4f24c6a9cfaa7c8407aea609062814070e06f87a0e5d333bb8abfb27",
+      "image_sha256": "9ccbe23387dc27d79d580ce6cee14463a630ea89630b3e09b7beff6c95d93189",
+      "dictionary_sha256": "f659af3c24ef87307841c6efbe5b6a897c8c884ad7d04ef1a45be85e638829e1"
+    },
+    "delta_compact_minus_text": {
+      "loaded_flash_bytes": 267,
+      "static_resident_ram_bytes": 1328,
+      "image_bytes": -1080
+    },
+    "interpretation": "Loaded flash is nearly neutral; smaller padded image length is not a loaded-code saving.",
+    "retained_float_formatters": {
+      "count": 44,
+      "symbol_bytes": 13346,
+      "identical_names_and_sizes": true,
+      "attribution": "Shared nonlogging JSON/display use; not a removable logging-only cost."
+    }
+  },
+  "bounds": {
+    "retention_bytes_including_record_lengths": 1024,
+    "maximum_encoded_record_bytes": 256,
+    "batch_encoded_bytes": 256,
+    "batch_records": 16,
+    "wire_frame_bytes": 768,
+    "record_loss_policy": "Drop newest whole record on full or oversize; saturating u64 cumulative producer count.",
+    "transport_policy": "Existing communications owner; at most one log admission attempt per summary interval, due summary first, one in-flight publication through write and flush.",
+    "new_workers": 0
+  },
+  "memory": {
+    "static_logger_state_bytes": 1320,
+    "static_tls_key_bytes": 8,
+    "batch_object_bytes": 304,
+    "target_reports_bytes": {
+      "text": 560,
+      "compact": 1240,
+      "delta": 680
+    },
+    "communications_entry_reservation_bytes": {
+      "text": 7040,
+      "compact": 10192,
+      "delta": 3152
+    },
+    "communications_task_stack_reservation_bytes": 23552,
+    "extra_task_stack_reserved_bytes": 0,
+    "runtime_initialization_requested_heap_bytes": {
+      "mutex_once": 48,
+      "per_initialized_logging_task": 12
+    },
+    "allocation_scope": "Pinned target source/type-layout accounting; excludes allocator rounding/headers. OS TLS System.alloc bypasses the Rust global allocator probe.",
+    "stack_scope": "Compiled entry reservation and object layout are not full call-chain stack high-water; object sizes are not additive to static RAM.",
+    "physical_stack_watermark_measured": false
+  },
+  "validation": {
+    "normal_frontend_abi_checks": {
+      "baseline": 135,
+      "compact": 135,
+      "errors": 0,
+      "scope": "Existing listed layouts/constants; not blanket native API qualification."
+    },
+    "image_payload_exactly_preserved": {
+      "baseline_bytes": 893964,
+      "compact_bytes": 894231,
+      "includes_flash_records_after_rom_checksum": true
+    },
+    "final_defmt_metadata": {
+      "nonallocated": true,
+      "outside_load_segments": true,
+      "all_event_ids_nonzero": true,
+      "event_count": 28,
+      "application_event_templates": 23,
+      "event_literals_in_load_segments": []
+    },
+    "xtensa_windowed_stack_guard": {
+      "baseline": "passed",
+      "compact": "passed"
+    },
+    "logging_host": {
+      "default_unit_tests": 2,
+      "compact_unit_tests": 7,
+      "isolated_backend_witness": "passed",
+      "concurrent_attempts": 512,
+      "concurrent_decoded": 130,
+      "concurrent_counted_drops": 382,
+      "scheduling_dependent_split": true,
+      "typed_steady_state_rust_allocation_calls": 0,
+      "tested_opaque_error_steady_state_rust_allocation_calls": 0,
+      "evidence": "logging-host/host-results.json"
+    },
+    "telemetry_host": {
+      "default": {
+        "unit": 23,
+        "collector": 3,
+        "public_contract": 2
+      },
+      "compact": {
+        "unit": 26,
+        "collector": 3,
+        "compact_collector": 1,
+        "public_contract": 2
+      },
+      "passed": true,
+      "raw_log_preserved": false,
+      "evidence": "app-host/telemetry-observed-results.json; successful results retained from observed tool output"
+    },
+    "app_host": {
+      "default_library_tests": 20,
+      "compact_library_tests": 20,
+      "passed": true,
+      "evidence": "app-host/results.json and raw logs"
+    },
+    "architecture": {
+      "production_packages": 95,
+      "unit_tests": 41,
+      "passed": true,
+      "evidence": "architecture/results.json and raw logs"
+    },
+    "decoder_unit_tests": {
+      "passed": 4,
+      "regression": "Reject trailing decoded bytes through upstream canonical rzCOBS re-encoding while accepting legitimate padding."
+    },
+    "host_envelope": {
+      "passed": true,
+      "commands": 40,
+      "verified_dictionaries": 2,
+      "records_per_dictionary": 7,
+      "wrong_valid_elf_rejected": true,
+      "wrong_valid_capture_rejected": true,
+      "provisional_and_missing_identities_rejected": true,
+      "malformed_truncated_bounds_and_trailing_payload_rejected": true,
+      "rejected_batches_emit_no_partial_records": true,
+      "loss_only_accepted": true,
+      "evidence": "host-envelope/results.json, ELFs, captures and per-command output",
+      "rejection_controls": 21,
+      "encoded_bytes_per_seven_record_capture": 96
+    },
+    "target_telemetry": {
+      "profile": "esp32s3-qemu-tracker-upload",
+      "normal_two_pass_build": "passed",
+      "abi_checks": 135,
+      "image_payload_verification": "passed",
+      "dictionary_verification": "passed",
+      "xtensa_windowed_stack_guard": "passed",
+      "elf_sha256": "02af467c9a33444f31a737ef1649a878fc693ac32fa90becace182aaf25f99a0",
+      "dictionary_sha256": "bcb08b39b7f0be042110de66498e04353d8699c835d631603b8545a063679e41",
+      "runtime": "not run: blocked before QEMU launch",
+      "block": "Managed execution sandbox rejected AF_UNIX listener creation with EPERM; automatic approval rejected escalation because sandbox_approval is false.",
+      "evidence": "upload/runtime-blocked.json and upload/runtime.log",
+      "remaining_gate": "Run the supplied upload.py TLS/PPP collector witness in an environment permitting its local sockets, then retain successful capture and exact-ELF decoded output.",
+      "image_sha256": "1ed1035c43a01013772af149b20fd0059cebdcd9c2a246f4e53ee50e456ac77d",
+      "merged_image_sha256": "6de23fce69c19c776216cf72267e763aebe0f4c04bf9f82456b22ea223d1d4fd",
+      "configuration_sha256": "afc5f06a2717b3e9d05f787e8b3199018f91acd3c041f78fcfd50a1a05c2ca09",
+      "loaded_flash_bytes": 726931,
+      "static_resident_ram_bytes": 101652,
+      "image_bytes": 751244,
+      "merged_image_bytes": 4194304,
+      "allocated_payload_bytes_preserved": 726931,
+      "scope": "Separate QEMU upload profile; these image sizes are not the matched CoreS3 A/B measurement.",
+      "final_fixture_static_review": {
+        "nonempty_records_required_per_connection": true,
+        "usb_progress_window": "Host terminate request through later TLS summary; PPP acknowledgment and redial checked separately.",
+        "runtime_assertions_executed": false
+      }
+    }
+  },
+  "limits": [
+    "No actual target telemetry runtime was exercised in this session: the QEMU fixture was blocked before launch by local-socket permissions and escalation was rejected.",
+    "Native C syslog text is a separate channel; this pilot routes migrated Rust diagnostics.",
+    "Task-context logger only: no interrupt, signal or allocator callbacks; custom formatters must not block, recurse, panic or perform I/O.",
+    "Opaque display/debug adapters retain target formatting; the full product retains nonlogging numeric formatting.",
+    "The dictionary digest identifies decoding compatibility, not a unique complete firmware or boot/session. Retain the full ELF and image hashes.",
+    "Local write/flush completion is not collector acknowledgment; failed flush may leave delivery uncertain.",
+    "Producer loss persists since boot; transport loss persists for the Reports owner lifetime.",
+    "No physical CoreS3/probe-rs/RTT, radio airtime, worst-case scheduling latency, native heap peak or stack watermark qualification."
+  ],
+  "evidence_directory": "nxrs-motion-tracker-compact-logging-evidence; raw archive accompanies draft PR",
+  "integration_scope": {
+    "latest_main_checked": "d8d81574ef25584b7a0ca385744e0f7dabdab49d",
+    "new_base_change": "NuttX software clock adjustment (#498)",
+    "overlapping_changed_files": false,
+    "measured_current_main_integration": false,
+    "note": "Measurements and execution qualify the pinned base plus this pilot; current-main native input integration requires renewed target qualification before adoption."
+  }
+}

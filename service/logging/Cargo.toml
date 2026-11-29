@@ -6,5 +6,18 @@ edition.workspace = true
 [lib]
 name = "logging"
 
+[features]
+compact = ["dep:defmt"]
+
 [dependencies]
 log = { version = "0.4", features = ["std"] }
+defmt = { version = "=1.2.0", optional = true, features = ["encoding-rzcobs"] }
+
+[dev-dependencies]
+defmt-decoder = "=1.2.0"
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "compact"
+harness = false
+required-features = ["compact"]

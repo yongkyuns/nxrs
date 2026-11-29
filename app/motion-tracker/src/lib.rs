@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod communications;
+mod diagnostics;
 mod health;
 mod preferences;
 mod runtime;
@@ -59,7 +60,7 @@ fn preferences(requested: Option<Interval>) -> io::Result<Interval> {
         Ok(interval) => Ok(interval),
         Err(settings::Error::Unsupported) => Ok(requested.unwrap_or(Interval::DEFAULT)),
         Err(error) if requested.is_none() => {
-            log::warn!("motion-tracker settings: {error:?}, using defaults");
+            logging::warn!("motion-tracker settings: {:?}, using defaults", error);
             Ok(Interval::DEFAULT)
         }
         Err(error) => Err(io::Error::other(format!(
@@ -69,10 +70,7 @@ fn preferences(requested: Option<Interval>) -> io::Result<Interval> {
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> std::process::ExitCode {
-    // A host may already have installed a logger. Standalone commands use stderr.
-    let _ = logging::install(log::LevelFilter::Info, |_, line| {
-        let _ = io::stderr().lock().write_all(line.as_bytes());
-    });
+    diagnostics::install();
     match runtime::run(args) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {

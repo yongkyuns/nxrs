@@ -9,7 +9,7 @@ pub(super) fn run(
     work: impl FnOnce(Option<&mut dyn RuntimeWatchdog>, &mut bool) -> io::Result<()>,
 ) -> io::Result<()> {
     if let Ok(cause) = boot::reset_cause() {
-        log::info!("motion-tracker reset cause: {cause:?}");
+        logging::info!("motion-tracker reset cause: {:?}", cause);
     }
     let mut timer = match watchdog::arm(TIMEOUT) {
         Ok(timer) => Some(timer),
@@ -24,12 +24,12 @@ pub(super) fn run(
         &mut quiescent,
     );
     if !quiescent {
-        log::error!("motion-tracker workers did not stop; watchdog remains armed");
+        logging::error!("motion-tracker workers did not stop; watchdog remains armed");
         return result.and(Err(io::Error::other("tracker shutdown incomplete")));
     }
     if let Some(timer) = &mut timer {
         if let Err(error) = timer.disarm() {
-            log::error!("motion-tracker disarm watchdog: {error:?}");
+            logging::error!("motion-tracker disarm watchdog: {:?}", error);
             return result.and(Err(io::Error::other("disarm tracker watchdog")));
         }
     }

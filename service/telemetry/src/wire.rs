@@ -5,6 +5,9 @@ use std::fmt::{self, Write};
 use std::io;
 use text::Text;
 
+#[cfg(feature = "logs")]
+pub mod logs;
+
 fn utc_json(out: &mut dyn Write, utc_ms: Option<i64>) -> fmt::Result {
     match utc_ms {
         Some(utc_ms) => write!(out, ",\"utc_ms\":{utc_ms}"),

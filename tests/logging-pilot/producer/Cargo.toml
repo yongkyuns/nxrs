@@ -1,0 +1,13 @@
+[package]
+name = "nxrs-logging-pilot-producer"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[features]
+wrong-dictionary = []
+
+[dependencies]
+defmt = "=1.2.0"
+nxrs-log-router = { path = "../../../service/logging", features = ["compact"] }
+nxrs-telemetry-service = { path = "../../../service/telemetry", features = ["logs"] }

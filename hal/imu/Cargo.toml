@@ -13,9 +13,11 @@ diagnostic-features = ["probe"]
 platforms = ["mock", "nuttx", "simulation"]
 
 [features]
+defmt = ["dep:defmt"]
 probe = ["nxrs-acquisition/probe"]
 
 [dependencies]
+defmt = { version = "=1.2.0", optional = true }
 cfg-if = "=1.0.5"
 nxrs-peripheral = { path = "../../driver/peripheral" }
 nxrs-messaging = { path = "../../shared/messaging", default-features = false }

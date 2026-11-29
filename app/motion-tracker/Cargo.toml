@@ -16,6 +16,22 @@ stack-size = 16384
 name = "motion-tracker"
 path = "src/main.rs"
 
+[features]
+# Pilot wire format. The build helper retains the exact decoder dictionary.
+compact-logs = [
+    "nxrs-log-router/compact",
+    "nxrs-telemetry-service/logs",
+    "nxrs-boot/defmt",
+    "nxrs-watchdog/defmt",
+    "nxrs-settings/defmt",
+    "nxrs-display/defmt",
+    "nxrs-touch/defmt",
+    "nxrs-cellular/defmt",
+    "nxrs-imu/defmt",
+    "nxrs-gnss/defmt",
+    "nxrs-execution/defmt",
+]
+
 [dependencies]
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }

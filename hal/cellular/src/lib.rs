@@ -10,6 +10,7 @@ pub use platform::{connect, connect_managed, LINK_AVAILABLE};
 mod test_support;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Error {
     Unsupported,
     InvalidApn,
@@ -39,6 +40,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Status {
     Connecting,
     Online {
