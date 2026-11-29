@@ -14,6 +14,11 @@ import subprocess
 
 
 EXPECTED_LIBC = {
+    'thumbv8m.main-nuttx-eabi': (
+        '0.2.191',
+        '65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a',
+        'arm-none-eabi-',
+    ),
     'riscv32imac-unknown-nuttx-elf': (
         '0.2.191',
         '65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a',
@@ -46,7 +51,7 @@ def fields():
         for member in members:
             rows.append((f'{name}.{member}', f'offsetof(struct {name}, {member})',
                          f'offset_of!(libc::{name}, {member})', 'exact'))
-    for name in ('AF_INET', 'SOCK_DGRAM', 'SOL_SOCKET', 'SO_RCVTIMEO', 'SO_ERROR',
+    for name in ('AF_INET', 'SOCK_DGRAM', 'SOL_SOCKET', 'SO_RCVTIMEO', 'SO_ERROR', 'MSG_PEEK',
                  'FIONBIO', 'FIOCLEX', 'F_DUPFD_CLOEXEC', 'EAGAIN', 'EWOULDBLOCK',
                  'EINTR', 'ETIMEDOUT', 'EINVAL', 'EADDRINUSE'):
         rows.append((name, name, f'libc::{name}', 'exact'))
@@ -89,7 +94,7 @@ def self_test():
     for key, value in [('sockaddr_storage.size', 64), ('sockaddr_storage.align', 4),
                        ('sockaddr_storage.align', 12), ('sockaddr_in.sin_addr', 5),
                        ('socklen_t.size', 8), ('FIONBIO', 0), ('SO_RCVTIMEO', 0),
-                       ('EWOULDBLOCK', 999), ('timeval.tv_usec', 0)]:
+                       ('EWOULDBLOCK', 999), ('timeval.tv_usec', 0), ('MSG_PEEK', 0)]:
         assert not compare(c, dict(r, **{key: value}))['socket_abi_compatible']
     try:
         compare({}, r)
@@ -97,7 +102,7 @@ def self_test():
         pass
     else:
         raise AssertionError('accepted missing socket evidence')
-    print('PASS: ten socket ABI rejection controls; safe overprovisioning accepted')
+    print('PASS: eleven socket ABI rejection controls; safe overprovisioning accepted')
     for location in ('fixture-output/toolchain', 'fixture-shared-sdk/toolchain'):
         sdk = Path(location).resolve()
         source = str(sdk / 'lib/rustlib/src/rust/library/std/src/lib.rs')

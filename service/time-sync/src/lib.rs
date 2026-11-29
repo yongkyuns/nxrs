@@ -7,6 +7,8 @@
 use std::time::{Duration, Instant, SystemTime};
 use time::Control;
 
+pub mod ntp;
+
 const QUANTUM: Duration = Duration::from_micros(1);
 
 #[derive(Clone, Copy, Debug)]

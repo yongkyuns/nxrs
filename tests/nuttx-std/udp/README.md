@@ -49,3 +49,32 @@ socket options, radio hardware, browser networking, wall-clock deadlines and
 full camera-app deployment are outside this first RV32 UDP profile. The
 qualification records the exact NuttX and private-libc repairs and refuses
 unreviewed source/version drift; neither repair is hidden in application code.
+
+## Bounded client prerequisite
+
+The [NTP source fixture](../time-sync/ntp/README.md) reuses this socket ABI gate
+for ARM MPS2 and exercises connected-peer filtering and oversized receive
+rejection through real std sockets. It uses the normal `cargo nxrs build` path
+and an explicit time/network qualification profile.
+
+At the pinned NuttX revision, `net/udp/udp_sendto_unbuffered.c` waits in
+`conn_dev_sem_timedwait` without checking `O_NONBLOCK`. A caller-driven client
+cannot infer bounded send behavior from a successful `set_nonblocking(true)`.
+The NTP profile requires `CONFIG_NET_UDP_WRITE_BUFFERS=y`, whose send path checks
+nonblocking buffer availability and can return `EAGAIN`. This shared transport
+configuration is identical in its raw-UDP and NTP footprint variants. Loopback
+does not qualify address resolution or scheduling on a physical network device;
+those remain requirements for a product using bounded std UDP acquisition.
+
+The buffered path still performs enabled ARP/IPv6 neighbor resolution before its
+nonblocking check. Socket close can also wait in `udp_txdrain` when
+`CONFIG_NET_UDP_NOTIFIER` is enabled. The isolated loopback profile explicitly
+disables these paths; its fixed Rust deadline cannot interrupt a kernel wait.
+Do not generalize the qualification to other network profiles without checking
+send, receive and close behavior, including pending output on cancellation.
+
+Pinned `udp_ipv4_active` also permits a broadcast destination to bypass the
+connected remote-IP check when the source port matches. The NTP sampler therefore
+validates the address returned by `recv_from` explicitly; its peer check does not
+depend on disabling broadcast. IPv6, including scope-ID delivery, remains outside
+the ARM loopback witness.

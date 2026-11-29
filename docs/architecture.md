@@ -234,10 +234,22 @@ between receiver UTC and local `Instant` before admitting it to the controller.
 In particular, time supplied to a receiver as aiding cannot be counted again
 as fresh independent evidence. See [GNSS receiver time](../hal/gnss/README.md#receiver-time).
 
+The service's `ntp::Query` owns one bounded exchange over a caller-supplied
+`std::net::UdpSocket`. It uses a supplied era pivot to bootstrap unknown wall
+time, retains the starting controller epoch, and returns a UTC observation with
+conservative round-trip uncertainty. Each nonblocking poll handles at most one
+datagram. The existing owner supplies the network polling cadence, timeout,
+server trust, rate-limit response and retry policy; dropping the query cancels
+it on disconnect or sleep. Its deadline is an expiry, not socket readiness.
+This adds no HAL, worker, queue or dependency. Plain NTP peer/nonce validation is
+not authentication, and the source explicitly refuses unsupported leap handling.
+See the [NTP contract](../service/time-sync/README.md#acquire-a-bounded-ntp-sample)
+and its [qualification](../tests/nuttx-std/time-sync/ntp/README.md).
+
 [`hal/time`](../hal/time/README.md) supplies mutation controls;
 `hal/rtc` retains direct hardware-clock access. RTC writes that also change OS
 time must share the synchronization owner's lifecycle. Product activation,
-GNSS timestamp correlation, NTP acquisition and physical sleep qualification
+GNSS timestamp correlation and physical sleep qualification
 remain follow-up work; the standalone
 [qualification fixture](../tests/nuttx-std/time-sync/README.md) defines the
 current evidence scope.
