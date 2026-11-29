@@ -2234,6 +2234,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-map-service"
+version = "0.1.0"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "nxrs-memory-explorer"
 version = "0.1.0"
 dependencies = [
@@ -2247,6 +2254,10 @@ dependencies = [
 [[package]]
 name = "nxrs-messaging"
 version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
+ "triple_buffer",
+]
 
 [[package]]
 name = "nxrs-motion-tracker"
@@ -2263,11 +2274,15 @@ dependencies = [
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-log-router",
+ "nxrs-map-service",
  "nxrs-messaging",
  "nxrs-navigation-services",
  "nxrs-settings",
+ "nxrs-telemetry-service",
+ "nxrs-text",
  "nxrs-tls",
  "nxrs-touch",
+ "nxrs-ui-service",
  "nxrs-watchdog",
  "qrcodegen",
 ]
@@ -2291,7 +2306,6 @@ dependencies = [
  "nxrs-imu",
  "nxrs-messaging",
  "nxrs-simulation",
- "triple_buffer",
 ]
 
 [[package]]
@@ -2538,6 +2552,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-telemetry-service"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "nxrs-ble",
+ "nxrs-gnss",
+ "nxrs-imu",
+ "nxrs-map-service",
+ "nxrs-messaging",
+ "nxrs-navigation-services",
+ "nxrs-text",
+ "nxrs-tls",
+]
+
+[[package]]
+name = "nxrs-text"
+version = "0.1.0"
+
+[[package]]
 name = "nxrs-tls"
 version = "0.1.0"
 dependencies = [
@@ -2586,6 +2619,14 @@ version = "0.1.0"
 dependencies = [
  "kinavis-ubx",
  "nxrs-peripheral",
+]
+
+[[package]]
+name = "nxrs-ui-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-display",
+ "nxrs-touch",
 ]
 
 [[package]]
