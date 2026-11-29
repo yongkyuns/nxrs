@@ -130,6 +130,25 @@ mod descriptor_tests {
             ("product", "start_product", 80, 16384)
         );
     }
+
+    #[test]
+    fn diagnostic_metadata_admits_only_probe_declarations() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let manifest = temporary.0.join("Cargo.toml");
+        let prefix = "[package]\nname=\"external-entry\"\nversion=\"0.0.0\"\n[features]\nprobe=[]\n[package.metadata.nxrs]\n";
+        for (fields, admitted) in [
+            ("diagnostic-features=[\"probe\"]", true),
+            ("diagnostic-features=[]", true),
+            ("diagnostic-features=\"probe\"", false),
+            ("diagnostic-features=[true]", false),
+            ("diagnostic-features=[\"trace\"]", false),
+            ("diagnostic-features=[\"probe\",\"trace\"]", false),
+            ("diagnostic_features=[\"probe\"]", false),
+        ] {
+            fs::write(&manifest, format!("{prefix}{fields}\n")).unwrap();
+            assert_eq!(App::load(&manifest, None).is_ok(), admitted, "{fields}");
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]

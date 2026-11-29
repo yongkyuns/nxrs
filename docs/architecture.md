@@ -175,6 +175,13 @@ from platform packages to services, including optional and target-specific
 edges. Service diagnostics use the existing `probe` feature when the normal
 product path has no diagnostic consumer.
 
+Applications choose any compile-time logging ceiling; shared libraries must not
+set a global level through Cargo features. A runtime filter bounds output, not
+linked formatting code. Keep operational faults and useful state transitions,
+omit routine success dumps, and place measurement-only collection and output
+behind the owning package's `probe` feature. Review newly reachable formatters
+and constants when adding formatted logs to firmware.
+
 Use the fewest threads needed to meet blocking, timing and isolation requirements.
 Reuse existing execution owners when they can meet those requirements. A worker
 needs an independent progress requirement, such as a blocking device or network
