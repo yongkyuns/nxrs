@@ -1,0 +1,181 @@
+import hashlib
+import io
+from pathlib import Path
+import socket
+import ssl
+import struct
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from sensors import NeoM9n, time_initialization, ubx
+from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, TimeReceive, TimeSource, check_seed
+from upload import collector
+
+
+class Wire:
+    def __init__(self):
+        self.sent = []
+
+    def sendall(self, packet):
+        self.sent.append(packet)
+
+
+def initialization():
+    # Independent calendar/fraction fixture: 2024-02-29 23:59:58.123 UTC,
+    # 2.345 seconds of accuracy. The wire fields follow UBX-21022436 R02.
+    return bytes.fromhex('10000080e807021d173b3a00c0d454070200000040489014')
+
+
+class ReceiverAidingTests(unittest.TestCase):
+    def test_fragmented_time_record_and_configuration_share_one_parser(self):
+        wire = Wire()
+        receiver = NeoM9n(wire)
+        packet = ubx(0x13, 0x40, initialization())
+        for byte in packet[:-1]:
+            receiver.receive(bytes([byte]))
+            self.assertEqual(receiver.time_aids, [])
+        receiver.receive(packet[-1:] + ubx(6, 0x8b, bytes(4) + receiver.KEY))
+        self.assertEqual(len(receiver.time_aids), 1)
+        self.assertEqual(receiver.time_aids[0]['unix_ns'], 1_709_251_198_123_000_000)
+        self.assertEqual(receiver.time_aids[0]['accuracy_ns'], 2_345_000_000)
+        self.assertGreater(receiver.time_aids[0]['received_ns'], 0)
+        # Only the existing configuration query receives a response; no MGA ACK.
+        self.assertEqual(wire.sent, [ubx(6, 0x8b, b'\1\0\0\0' + receiver.KEY + b'\7')])
+
+    def test_corrupt_or_wrong_type_frames_cannot_be_recorded(self):
+        for packet in (
+            ubx(0x13, 0x40, initialization())[:-1] + b'\0',
+            ubx(0x13, 0x41, initialization()),
+            ubx(0x13, 0x40, initialization()[:-1]),
+            ubx(1, 7, bytes(92)),
+        ):
+            receiver = NeoM9n(Wire())
+            with self.assertRaises(AssertionError):
+                receiver.receive(packet)
+            self.assertEqual(receiver.time_aids, [])
+
+    def test_calendar_reference_reserved_and_fraction_fields_are_validated(self):
+        for offset, value in ((0, 0x11), (1, 1), (2, 1), (3, 0), (6, 13),
+                              (7, 30), (8, 24), (9, 60), (10, 60), (11, 1), (18, 1)):
+            with self.subTest(offset=offset):
+                payload = bytearray(initialization())
+                payload[offset] = value
+                with self.assertRaises((AssertionError, ValueError)):
+                    time_initialization(payload)
+        for offset in (12, 20):
+            payload = bytearray(initialization())
+            struct.pack_into('<I', payload, offset, 1_000_000_000)
+            with self.assertRaisesRegex(AssertionError, 'fraction'):
+                time_initialization(payload)
+
+    def test_no_fix_and_missing_utc_are_independent_of_report_delivery(self):
+        packet = NeoM9n.fix_packet(123_000, replay=True, utc=None, valid_fix=False)
+        payload = packet[6:-2]
+        self.assertEqual(packet[:4], b'\xb5\x62\1\7')
+        self.assertEqual(struct.unpack_from('<I', payload)[0], 123_000)
+        self.assertEqual(payload[4:12], bytes(8))
+        self.assertEqual(payload[20:22], bytes(2))
+        normal = NeoM9n.fix_packet(123_500)[6:-2]
+        self.assertEqual(normal[20:22], b'\3\1')
+        self.assertEqual(normal[11], 7)
+
+    def test_expected_source_interval_detects_wrong_epoch_or_understated_error(self):
+        query = {'unix_ms': SOURCE_UTC_MS, 'sampled_ns': 100_000_000}
+        aid = {'unix_ns': SOURCE_UTC_MS * 1_000_000, 'received_ns': 1_100_000_000,
+               'accuracy_ns': 1_500_000_000}
+        check_seed(aid, query)
+        for changed in ({'unix_ns': 0}, {'accuracy_ns': 1_000_000},
+                        {'unix_ns': (SOURCE_UTC_MS + 10_000) * 1_000_000}):
+            with self.assertRaises(AssertionError):
+                check_seed({**aid, **changed}, query)
+
+
+class TimeFixtureTests(unittest.TestCase):
+    def test_reply_modes_use_one_fixed_packet_and_a_controlled_clock(self):
+        for case, length, status in [('valid', 17, 0), ('unavailable', 17, 1), ('truncated', 9, 0)]:
+            with self.subTest(case=case), patch('time_aiding.time.monotonic_ns', side_effect=[10, 2_000_010, 3_000_010]):
+                source = TimeSource(case)
+                source.release.set()
+                wire = Wire()
+                source.reply(wire, io.BytesIO(REQUEST), 4)
+            packet, = wire.sent
+            self.assertEqual(len(packet), length)
+            self.assertEqual(packet[:5], b'NXT1' + bytes([status]))
+            self.assertEqual(source.queries[0]['unix_ms'], SOURCE_UTC_MS + 2)
+            if case == 'valid':
+                self.assertEqual(struct.unpack('>4sBqI', packet),
+                                 (b'NXT1', 0, SOURCE_UTC_MS + 2, SOURCE_ERROR_MS))
+            elif case == 'unavailable':
+                self.assertEqual(packet[5:], bytes(12))
+
+    def test_wrong_or_short_request_never_samples_or_replies(self):
+        for request in (REQUEST[:-1], REQUEST[:-1] + b'\1', b'NXM5' + bytes(9)):
+            source = TimeSource('valid')
+            source.release.set()
+            wire = Wire()
+            with self.assertRaisesRegex(AssertionError, 'invalid NXT1 request'):
+                source.reply(wire, io.BytesIO(request), 1)
+            self.assertEqual(source.queries, [])
+            self.assertEqual(wire.sent, [])
+
+    def test_real_tls_demultiplexes_collector_while_time_reply_is_held(self):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+        source = TimeSource('valid')
+        with tempfile.TemporaryDirectory() as folder, collector(
+            Path(folder), close_first=False, idle_timeout=3, handler=TimeReceive
+        ) as (server, pin):
+            server.time_source = source
+            try:
+                with context.wrap_socket(socket.create_connection(server.server_address), server_hostname='fixture') as relay:
+                    self.assertEqual(hashlib.sha256(relay.getpeercert(binary_form=True)).hexdigest(), pin)
+                    relay.sendall(REQUEST[:1])
+                    relay.sendall(REQUEST[1:])
+                    deadline = time.monotonic() + 3
+                    while not source.queries:
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.001)
+                    with context.wrap_socket(socket.create_connection(server.server_address), server_hostname='fixture') as upload:
+                        upload.sendall(b'{"v":1,"kind":"summary","imu":["live","live"],'
+                                       b'"imu1_received_ms":1000,"gnss":{"state":"stale"}}\n')
+                        events = []
+                        while not any(event == 'frame' for _, event, _ in events):
+                            events.append(server.events.get(timeout=3))
+                        self.assertEqual(sum(event == 'secure' for _, event, _ in events), 2)
+                        self.assertIsNone(source.queries[0]['sent_ns'])
+                        source.release.set()
+                        with relay.makefile('rb') as reply:
+                            packet = reply.read(17)
+                        self.assertEqual(struct.unpack('>4sBqI', packet),
+                                         (b'NXT1', 0, source.queries[0]['unix_ms'], SOURCE_ERROR_MS))
+            finally:
+                source.release.set()
+
+    def test_tls_clean_eof_and_invalid_query_are_reported_without_a_seed(self):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+        source = TimeSource('valid')
+        with tempfile.TemporaryDirectory() as folder, collector(
+            Path(folder), close_first=False, idle_timeout=3, handler=TimeReceive
+        ) as (server, _):
+            server.time_source = source
+            for request, expected in ((b'', 'finished'), (b'Nbad' + bytes(9), 'invalid')):
+                with context.wrap_socket(socket.create_connection(server.server_address), server_hostname='fixture') as relay:
+                    if request:
+                        relay.sendall(request)
+                events = []
+                while not any(event == expected for _, event, _ in events):
+                    events.append(server.events.get(timeout=3))
+                if not request:
+                    self.assertFalse(any(event == 'invalid' for _, event, _ in events))
+                self.assertEqual(source.queries, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

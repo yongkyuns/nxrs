@@ -1,4 +1,4 @@
-//! One task steps both TLS sessions under the SDK's single identity lease.
+//! One task steps the communications sessions under a single TLS identity lease.
 mod aiding;
 mod export;
 mod probe;
@@ -9,7 +9,7 @@ mod uplink;
 mod wire;
 
 pub(super) use export::Capture;
-pub(super) use remote::{Key, Tile, Zoom, DIRECT_RELAY_AVAILABLE, SIDE};
+pub(super) use remote::{Key, Relays, Tile, Zoom, DIRECT_RELAY_AVAILABLE, SIDE};
 pub(super) use uplink::{Collector, Config as CellularConfig, Endpoint};
 pub(super) use wire::write_usb;
 
@@ -110,7 +110,7 @@ impl Communications {
     pub fn start(
         pair: bool,
         cellular: Option<CellularConfig>,
-        tile_relay: Option<Endpoint>,
+        relays: Relays,
         telemetry: Telemetry,
         mut notify: impl FnMut() + Send + 'static,
     ) -> io::Result<Self> {
@@ -120,14 +120,7 @@ impl Communications {
             .name("tracker-links".into())
             .stack_size(23 * 1024)
             .spawn(move || {
-                let result = run(
-                    &incoming,
-                    pair,
-                    cellular,
-                    tile_relay,
-                    telemetry,
-                    &mut notify,
-                );
+                let result = run(&incoming, pair, cellular, relays, telemetry, &mut notify);
                 if let Err(error) = &result {
                     incoming.lock().unwrap().view = unavailable();
                     notify();
@@ -205,7 +198,7 @@ fn run(
     shared: &Mutex<Shared>,
     pair: bool,
     cellular: Option<CellularConfig>,
-    tile_relay: Option<Endpoint>,
+    relays: Relays,
     telemetry: Telemetry,
     notify: &mut impl FnMut(),
 ) -> io::Result<()> {
@@ -220,6 +213,7 @@ fn run(
         }
     }
     telemetry.capture.register_owner();
+    let metered = cellular.is_some();
     let collector = cellular.as_ref().and_then(|config| config.collector);
     let mut modem = cellular.and_then(|config| match uplink::Modem::start(config) {
         Ok(modem) => Some(modem),
@@ -228,17 +222,23 @@ fn run(
             None
         }
     });
+    // A failed requested modem is not permission to use an ambient IP route.
+    let relays = if metered && modem.is_none() {
+        Relays::default()
+    } else {
+        relays
+    };
     let mut inputs = telemetry.inputs.lock().unwrap();
     serve(
         shared,
         pair,
         modem.as_ref().map(|modem| (modem, collector)),
-        tile_relay,
+        relays,
         &telemetry,
         &mut inputs,
         notify,
     );
-    // Both transports and their shared TLS identity have left scope.
+    // The transports and their shared TLS identity have left scope.
     modem.as_mut().map_or(Ok(()), uplink::Modem::stop)
 }
 
@@ -246,7 +246,7 @@ fn serve(
     shared: &Mutex<Shared>,
     pair: bool,
     modem: Option<(&uplink::Modem, Option<uplink::Collector>)>,
-    tile_relay: Option<Endpoint>,
+    relays: Relays,
     telemetry: &Telemetry,
     inputs: &mut Inputs,
     notify: &mut impl FnMut(),
@@ -254,7 +254,10 @@ fn serve(
     let identity = OnceCell::new();
     let mut radio: Option<radio::Output<'_, _>> = None;
     let Inputs { readings, time } = inputs;
-    let mut requests = remote::Requests::new(tile_relay, Instant::now());
+    if let Some(seed) = time.as_mut() {
+        seed.source_restarted(Instant::now());
+    }
+    let mut requests = remote::Requests::new(relays, Instant::now());
     let mut next_radio = Instant::now();
     let mut upload = None;
     let mut retry = uplink::Retry::new();
@@ -287,11 +290,28 @@ fn serve(
             (inbox.pairing.take().or(command.take()), tile)
         };
         let now = Instant::now();
-        if let Some((modem, _)) = modem {
-            let status = modem.status();
-            if cellular_status != Some(status) {
+        let incoming = modem.map(|(modem, _)| modem.receive());
+        let link_changed = incoming.as_ref().is_some_and(|(_, generation, _)| {
+            let changed = *generation != link_generation;
+            link_generation = *generation;
+            changed
+        });
+        let time_route_online = match incoming.as_ref() {
+            Some((status, _, _)) => {
+                let online = matches!(status, cellular::Status::Online { .. });
+                if (link_changed || !online) && requests.retire_time() {
+                    if let Some(seed) = time.as_mut() {
+                        seed.unavailable(now);
+                    }
+                }
+                online
+            }
+            None => DIRECT_RELAY_AVAILABLE,
+        };
+        if let Some((status, _, _)) = incoming.as_ref() {
+            if cellular_status != Some(*status) {
                 log::info!("motion-tracker cellular {status:?}");
-                cellular_status = Some(status);
+                cellular_status = Some(*status);
             }
         }
         if radio.as_ref().is_some_and(|output| output.expired(now)) {
@@ -360,9 +380,8 @@ fn serve(
             notify();
         }
         if let Some((collector, modem, reports)) = &mut cellular {
-            let (generation, socket) = modem.receive();
-            if generation != link_generation {
-                link_generation = generation;
+            let (_, generation, socket) = incoming.unwrap();
+            if link_changed {
                 upload = None;
                 reports.reset_stream();
                 retry = uplink::Retry::new();
@@ -406,9 +425,16 @@ fn serve(
             || tls_identity(&identity),
             view.link == LinkStatus::Connected,
             phone_tile,
-            time.as_ref().and_then(TimeSeed::query_at),
+            time.as_ref()
+                .and_then(TimeSeed::query_at)
+                .filter(|_| time_route_online),
             Instant::now(),
         ) {
+            Some(Reply::TimeStarted) => {
+                if let Some(seed) = time.as_mut() {
+                    seed.source_started(modem.is_some());
+                }
+            }
             Some(Reply::Tile(Response::Tile(tile))) => {
                 let mut inbox = shared.lock().unwrap();
                 if inbox.tile_request == Some(tile.key) {
@@ -447,7 +473,9 @@ fn serve(
         if let Some(deadline) = requests.next_service(
             Instant::now() + ACTIVE_POLL,
             view.link == LinkStatus::Connected,
-            time.as_ref().and_then(TimeSeed::query_at),
+            time.as_ref()
+                .and_then(TimeSeed::query_at)
+                .filter(|_| time_route_online),
         ) {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }

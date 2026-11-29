@@ -35,8 +35,8 @@ SENSOR_STATES = {'live', 'waiting', 'stale', 'fault'}
 class Collector(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
-    def __init__(self, context, close_first, idle_timeout):
-        super().__init__(('127.0.0.1', 0), Receive)
+    def __init__(self, context, close_first, idle_timeout, handler=None):
+        super().__init__(('127.0.0.1', 0), handler or Receive)
         self.context = context
         self.close_first = close_first
         self.idle_timeout = idle_timeout
@@ -57,32 +57,35 @@ class Receive(socketserver.BaseRequestHandler):
                 secure.settimeout(self.server.idle_timeout)
                 self.server.events.put((connection, 'secure', None))
                 with secure.makefile('rb') as stream:
-                    for raw in iter(stream.readline, b''):
-                        assert len(raw) <= CELLULAR_FRAME_BYTES and raw.endswith(b'\n'), raw
-                        sample = json.loads(raw)
-                        assert set(sample) == {'v', 'kind', 'imu', 'imu1_received_ms', 'gnss'}, sample
-                        assert sample['v'] == 1 and sample['kind'] == 'summary', sample
-                        assert len(sample['imu']) == 2 and set(sample['imu']) <= SENSOR_STATES, sample
-                        state = sample['gnss']['state']
-                        assert state in SENSOR_STATES
-                        keys = {'state', 'seq', 'received_ms', 'lat_deg', 'lon_deg', 'speed_mps', 'utc_ms'}
-                        assert set(sample['gnss']) == (keys if state == 'live' else {'state'}), sample
-                        stamp = sample['imu1_received_ms']
-                        if sample['imu'][0] == 'live':
-                            assert type(stamp) is int and stamp >= 0, sample
-                        else:
-                            assert stamp is None, sample
-                        self.server.events.put((connection, 'frame', (raw, sample)))
-                        # First collector connection closes after its first usable fix.
-                        if self.server.close_first and connection == 1 and is_live(sample):
-                            secure.shutdown(socket.SHUT_RDWR)
-                            return
+                    self.receive(secure, stream, connection)
         except (ssl.SSLError, OSError) as error:
             self.server.events.put((connection, 'closed', str(error)))
 
+    def receive(self, secure, stream, connection):
+        for raw in iter(stream.readline, b''):
+            assert len(raw) <= CELLULAR_FRAME_BYTES and raw.endswith(b'\n'), raw
+            sample = json.loads(raw)
+            assert set(sample) == {'v', 'kind', 'imu', 'imu1_received_ms', 'gnss'}, sample
+            assert sample['v'] == 1 and sample['kind'] == 'summary', sample
+            assert len(sample['imu']) == 2 and set(sample['imu']) <= SENSOR_STATES, sample
+            state = sample['gnss']['state']
+            assert state in SENSOR_STATES
+            keys = {'state', 'seq', 'received_ms', 'lat_deg', 'lon_deg', 'speed_mps', 'utc_ms'}
+            assert set(sample['gnss']) == (keys if state == 'live' else {'state'}), sample
+            stamp = sample['imu1_received_ms']
+            if sample['imu'][0] == 'live':
+                assert type(stamp) is int and stamp >= 0, sample
+            else:
+                assert stamp is None, sample
+            self.server.events.put((connection, 'frame', (raw, sample)))
+            # First collector connection closes after its first usable fix.
+            if self.server.close_first and connection == 1 and is_live(sample):
+                secure.shutdown(socket.SHUT_RDWR)
+                return
+
 
 @contextmanager
-def collector(directory, *, close_first=True, idle_timeout=3):
+def collector(directory, *, close_first=True, idle_timeout=3, handler=None):
     key = directory / 'key.pem'
     certificate = directory / 'cert.pem'
     subprocess.run([
@@ -93,7 +96,7 @@ def collector(directory, *, close_first=True, idle_timeout=3):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.load_cert_chain(certificate, key)
-    with Collector(context, close_first, idle_timeout) as server:
+    with Collector(context, close_first, idle_timeout, handler) as server:
         task = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05})
         task.start()
         try:

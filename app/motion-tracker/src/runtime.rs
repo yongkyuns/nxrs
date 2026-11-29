@@ -1,7 +1,8 @@
 use crate::{communications, screen, tracker, ReportOptions};
 use battery::Device as _;
 use communications::{
-    Capture, CellularConfig, Collector, Communications, Endpoint, Pairing, Telemetry, View, Zoom,
+    Capture, CellularConfig, Collector, Communications, Endpoint, Pairing, Relays, Telemetry, View,
+    Zoom,
 };
 use messaging::bounded;
 use navigation::observations::{fixed_readers, Observation, ObservationService, Publisher};
@@ -20,7 +21,7 @@ struct Options {
     ble: bool,
     battery: bool,
     cellular: Option<CellularConfig>,
-    tile_relay: Option<Endpoint>,
+    relays: Relays,
     zoom: Option<Zoom>,
 }
 
@@ -31,7 +32,7 @@ impl Options {
             ble: false,
             battery: false,
             cellular: None,
-            tile_relay: None,
+            relays: Relays::default(),
             zoom: None,
         };
         let mut apn = None;
@@ -40,6 +41,8 @@ impl Options {
         let mut report_interval = None;
         let mut tile_relay = None;
         let mut tile_pin = None;
+        let mut time_relay = None;
+        let mut time_pin = None;
         while let Some(arg) = args.next() {
             if options.reports.parse(&arg, &mut args)? {
                 continue;
@@ -67,6 +70,8 @@ impl Options {
                 }
                 "--map-relay" => tile_relay = Some(value(&mut args)?),
                 "--map-pin" => tile_pin = Some(value(&mut args)?),
+                "--time-relay" => time_relay = Some(value(&mut args)?),
+                "--time-pin" => time_pin = Some(value(&mut args)?),
                 "--map-zoom" => {
                     options.zoom = Some(
                         value(&mut args)?
@@ -98,7 +103,7 @@ impl Options {
                 ));
             }
         };
-        options.tile_relay = match (tile_relay, tile_pin) {
+        options.relays.map = match (tile_relay, tile_pin) {
             (None, None) => None,
             (Some(address), Some(pin))
                 if communications::DIRECT_RELAY_AVAILABLE && apn.is_none() =>
@@ -118,6 +123,26 @@ impl Options {
                 ))
             }
         };
+        options.relays.time = match (time_relay, time_pin) {
+            (None, None) => None,
+            (Some(address), Some(pin))
+                if communications::DIRECT_RELAY_AVAILABLE || apn.is_some() =>
+            {
+                Some(Endpoint::parse(&address, &pin)?)
+            }
+            (Some(_), Some(_)) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--time-relay requires --cellular-apn on a cellular profile",
+                ));
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--time-relay and --time-pin require each other",
+                ));
+            }
+        };
         options.cellular = apn.map(|apn| CellularConfig { apn, collector });
         if options.battery
             && (options.reports.interval.is_some()
@@ -125,7 +150,8 @@ impl Options {
                 || options.reports.usb_stream
                 || options.ble
                 || options.cellular.is_some()
-                || options.tile_relay.is_some()
+                || options.relays.map.is_some()
+                || options.relays.time.is_some()
                 || options.zoom.is_some())
         {
             return Err(io::Error::new(
@@ -143,7 +169,7 @@ enum Event {
     Touch { event: touch::Event, missed: bool },
 }
 
-pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
+pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--time-relay IPv4:PORT --time-pin SHA256] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> io::Result<()> {
     let options = Options::parse(args)?;
@@ -247,24 +273,27 @@ fn track(
         }
     }
     let telemetry = Telemetry::new(links, sensors.take_gnss_aiding(), capture.clone(), interval);
-    let mut communications =
-        (options.ble || options.cellular.is_some() || options.tile_relay.is_some())
-            .then(|| {
-                Communications::start(
-                    options.ble,
-                    options.cellular,
-                    options.tile_relay,
-                    telemetry.clone(),
-                    notify_links.clone(),
-                )
-            })
-            .and_then(|result| match result {
-                Ok(links) => Some(links),
-                Err(error) => {
-                    log::warn!("motion-tracker communications unavailable: {error}");
-                    None
-                }
-            });
+    let uses_cellular = options.cellular.is_some();
+    let mut communications = (options.ble
+        || uses_cellular
+        || options.relays.map.is_some()
+        || options.relays.time.is_some())
+    .then(|| {
+        Communications::start(
+            options.ble,
+            options.cellular,
+            options.relays,
+            telemetry.clone(),
+            notify_links.clone(),
+        )
+    })
+    .and_then(|result| match result {
+        Ok(links) => Some(links),
+        Err(error) => {
+            log::warn!("motion-tracker communications unavailable: {error}");
+            None
+        }
+    });
     let mut missed = false;
     let mut touch = screen
         .is_some()
@@ -428,7 +457,11 @@ fn track(
                             None => match Communications::start(
                                 true,
                                 None,
-                                options.tile_relay,
+                                if uses_cellular {
+                                    Relays::default()
+                                } else {
+                                    options.relays
+                                },
                                 telemetry.clone(),
                                 notify_links.clone(),
                             ) {
@@ -542,7 +575,25 @@ mod tests {
         }
         let options = parse(&args).unwrap();
         assert!(options.cellular.is_none());
-        assert_eq!(options.tile_relay.unwrap().pin, [0xab; 32]);
+        assert_eq!(options.relays.map.unwrap().pin, [0xab; 32]);
+    }
+
+    #[test]
+    fn time_relay_is_explicit_and_can_use_cellular_without_a_collector() {
+        let parse = |args: &[&str]| Options::parse(args.iter().map(ToString::to_string));
+        let pin = "ab".repeat(32);
+        assert!(parse(&["--time-relay", "192.0.2.3:8444"]).is_err());
+        assert!(parse(&["--time-pin", &pin]).is_err());
+        let args = ["--time-relay", "192.0.2.3:8444", "--time-pin", &pin];
+        let options = parse(&[&args[..], &["--cellular-apn", "example"]].concat()).unwrap();
+        assert_eq!(options.relays.time.unwrap().pin, [0xab; 32]);
+        assert!(options.relays.map.is_none());
+        assert!(options.cellular.unwrap().collector.is_none());
+        assert_eq!(parse(&args).is_ok(), !cellular::LINK_AVAILABLE);
+        assert!(parse(&[&args[..], &["--battery"]].concat()).is_err());
+        let modem_only = parse(&["--cellular-apn", "example"]).unwrap();
+        assert!(modem_only.relays.time.is_none());
+        assert!(modem_only.relays.map.is_none());
     }
 
     #[test]

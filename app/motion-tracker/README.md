@@ -89,7 +89,7 @@ telemetry from the tracker.
 
 For operation without a phone, run the pinned IPv4 relay on a private,
 unmetered Wi-Fi network. The tracker uses the OS default route. A
-cellular-capable profile rejects direct relay configuration because that
+cellular-capable profile rejects direct map relay configuration because that
 route could use PPP. The stock CoreS3 profile leaves Wi-Fi disabled. Use
 the paired phone for maps on the Stamp profile.
 
@@ -113,7 +113,7 @@ or runs past the 25-second tile deadline.
 
 ### GNSS time aiding through the relay
 
-The configured pinned relay can also provide an external UTC hint before the
+An explicitly configured pinned relay can provide an external UTC hint before the
 receiver has a fix. Motion Tracker checks the receiver's time-aiding capability
 and uses the same communications task and one temporary dial slot for time and
 map requests. A time request does not need a map key or an open viewport.
@@ -129,7 +129,26 @@ The relay samples its UTC clock after receiving the query and adds 1 ms for
 timestamp quantization. `--utc-error-ms` is an operator assertion; the relay does
 not establish clock synchronization or infer accuracy from `time.time_ns()`.
 Omitting the option returns an explicit unavailable result. Map replies continue
-to work. The device uses the existing `--map-relay` and `--map-pin` settings.
+to work. Configure a time endpoint independently of maps:
+
+```text
+motion_tracker --time-relay IPV4:8444 --time-pin SHA256
+```
+
+On a cellular profile, supply the APN as well. The time source waits for the
+existing modem session to report an online route; it does not start another modem
+session. A collector is optional, and its address and pin are never inferred as
+time-service configuration:
+
+```text
+motion_tracker --cellular-apn YOUR_APN --time-relay IPV4:8444 --time-pin SHA256
+```
+
+The endpoint uses the OS default route. Configuring it alongside an APN explicitly
+permits these bounded time exchanges over that connection. Without cellular,
+existing `--map-relay` and `--map-pin` settings remain the fallback time endpoint
+when no explicit time endpoint is supplied. A time-only endpoint never serves as
+a map fallback, and direct map requests remain disabled on cellular profiles.
 
 Each fresh authenticated connection carries one query and one response. The
 device timestamps the query write and complete reply on its own monotonic clock.
@@ -143,7 +162,19 @@ The current coarse-initialization policy allows a 12-second exchange, at most
 at most 1 ms of elapsed-timestamp error and 1,000 ppm of additional local clock
 error per measured interval. These are conservative policy bounds, not measured
 physical clock accuracy. Failed or unavailable acquisition retries at the existing
-30-second relay backoff. Further time requests stop when the receiver reports
+30-second relay backoff. Cellular acquisition permits at most two started TCP
+dials during the active GNSS session. A failed connection, authentication error,
+unavailable reply or link loss still spends its attempt. The final admitted
+exchange can finish and deliver a hint. Restarting communications does not refill
+the allowance; a new GNSS session starts a new allowance. Unmetered retries retain
+the existing backoff without this attempt cap.
+
+PPP loss retires the active time transfer, including a loss that recovers before
+the communications task observes the intermediate state. An unfinished dial is
+reaped after its bounded connect returns, without blocking the communications
+loop. No time request is scheduled while the route is offline. A complete fresh
+hint already awaiting receiver admission and an admitted receiver command keep
+their original lifetimes across link loss. Further time requests stop when the receiver reports
 UTC or completes the first seed. An obsolete network query releases the shared
 relay slot; already-admitted receiver work still has its completion reconciled.
 This startup gate does not treat receiver UTC as independent clock evidence.
@@ -155,9 +186,15 @@ set device UTC, change the telemetry clock anchor, or refresh observation health
 Source failure leaves autonomous acquisition running. System-clock discipline
 continues under [device-time synchronization #490](https://github.com/yongkyuns/nxrs/issues/490).
 
-This first source follows the existing direct-relay eligibility rule: an
-unmetered IP route in a build without cellular. The stock CoreS3 profile still
-leaves Wi-Fi disabled. A phone source needs explicit framing and a supported
+The source shares the existing relay request slot and temporary 8 KiB TCP-dial
+stack. Enabling it on a cellular profile makes that stack and one additional
+socket/TLS context reachable alongside BLE and the collector. It adds no permanent
+worker or per-source queue. The stack reservation does not include the TLS heap,
+kernel socket buffers or task bookkeeping. The request and reply carry 30 bytes
+in total; carrier traffic also includes TLS, TCP and PPP overhead, so this is an
+attempt limit rather than a byte quota.
+
+The stock CoreS3 profile still leaves Wi-Fi disabled. A phone source needs explicit framing and a supported
 clock-quality contract; it cannot infer accuracy from the phone's wall clock.
 Position and satellite assistance remain tracked in [#491](https://github.com/yongkyuns/nxrs/issues/491).
 
