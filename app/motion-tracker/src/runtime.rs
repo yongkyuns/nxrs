@@ -1,17 +1,16 @@
 use crate::{communications, screen, tracker, ReportOptions};
 use battery::Device as _;
-use communications::{
-    Capture, CellularConfig, Collector, Communications, Endpoint, Pairing, Telemetry, View, Zoom,
-};
+use communications::{CellularConfig, Collector, Communications, Pairing, Telemetry};
+use maps::Zoom;
 use messaging::bounded;
-use navigation::observations::{fixed_readers, Observation, ObservationService, Publisher};
+use navigation::observations::{
+    publication, Measurement, Observation, ObservationPublishers, ObservationService, SensorFault,
+};
 use screen::{Action, Screen};
 use std::io::{self, Write};
-use std::sync::{
-    mpsc::{RecvTimeoutError, TrySendError},
-    Arc,
-};
+use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
+use telemetry::{BleView, Capture, CapturePublisher, Endpoint};
 use touch::Session as _;
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
 
@@ -100,9 +99,7 @@ impl Options {
         };
         options.tile_relay = match (tile_relay, tile_pin) {
             (None, None) => None,
-            (Some(address), Some(pin))
-                if communications::DIRECT_RELAY_AVAILABLE && apn.is_none() =>
-            {
+            (Some(address), Some(pin)) if !cellular::LINK_AVAILABLE && apn.is_none() => {
                 Some(Endpoint::parse(&address, &pin)?)
             }
             (Some(_), Some(_)) => {
@@ -143,6 +140,23 @@ enum Event {
     Touch { event: touch::Event, missed: bool },
 }
 
+fn sensor_event(
+    mut capture: CapturePublisher,
+    mut record: impl FnMut(&Observation) -> Result<Option<Measurement>, SensorFault> + Send + 'static,
+) -> impl FnMut(Observation) -> Option<Event> + Send + 'static {
+    move |event| {
+        match record(&event) {
+            Ok(Some(sample)) => capture.record(sample),
+            Ok(None) => {}
+            Err(_) => {
+                capture.sensor_failed();
+                return Some(Event::SensorChanged);
+            }
+        }
+        None
+    }
+}
+
 pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> io::Result<()> {
@@ -151,24 +165,6 @@ pub(super) fn run(args: impl Iterator<Item = String>) -> io::Result<()> {
         return report_battery();
     }
     crate::health::run(|timer, quiescent| track(options, timer, quiescent))
-}
-
-fn sensor_events(
-    mut output: Publisher<2>,
-    capture: Arc<Capture>,
-) -> impl FnMut(Observation) -> Option<Event> {
-    move |event| match output.record(&event) {
-        Ok(sample) => {
-            if let Some(sample) = sample {
-                capture.record(sample);
-            }
-            None
-        }
-        Err(_) => {
-            capture.sensor_failed();
-            Some(Event::SensorChanged)
-        }
-    }
 }
 
 fn track(
@@ -204,23 +200,39 @@ fn track(
     let secondary_config = secondary.default_config();
     let secondary_present = !matches!(&secondary_config, Err(imu::DeviceError::Unsupported));
     let secondary_scale = secondary_config.and_then(|config| secondary.resolve(config));
-    let capture = Arc::new(Capture::new(
-        [primary_scale, secondary_scale]
-            .map(|applied| applied.ok().and_then(|config| config.counts_scale)),
-    ));
-    let mut sensors = ObservationService::new(IMU_FRESH, Some(FIX_FRESH));
-    let ([primary_output, secondary_output], gnss_output, [mut dashboard, links]) =
-        fixed_readers(IMU_FRESH, FIX_FRESH);
-    let telemetry = Telemetry::new(links, capture.clone(), interval);
+    // A display can start BLE later; headless builds without BLE retain only
+    // clock/fault state and do not reserve the full-rate export pool.
+    let rates = [&primary_scale, &secondary_scale]
+        .map(|applied| applied.as_ref().ok().map(|config| config.rate_millihz));
+    let (capture, [primary_capture, secondary_capture, gnss_capture]) =
+        Capture::new(communications::capture(
+            [primary_scale, secondary_scale]
+                .map(|applied| applied.ok().and_then(|config| config.counts_scale)),
+            rates,
+            options.ble || screen.is_some(),
+        ))?;
+    let capture_view = capture.view();
+    let (
+        ObservationPublishers {
+            imu: [mut primary_publisher, mut secondary_publisher],
+            gnss,
+        },
+        [display_readings, readings],
+    ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
+    let mut gnss_publisher = gnss.expect("GNSS publication configured");
+    let mut sensors = ObservationService::with_reader(display_readings);
+    let mut telemetry = Some(Telemetry {
+        readings,
+        capture,
+        interval,
+    });
     *quiescent = false;
     let mut communications =
         (options.ble || options.cellular.is_some() || options.tile_relay.is_some())
             .then(|| {
                 Communications::start(
-                    options.ble,
-                    options.cellular,
-                    options.tile_relay,
-                    telemetry.clone(),
+                    communications::config(options.ble, options.cellular, options.tile_relay),
+                    &mut telemetry,
                     notify_links.clone(),
                 )
             })
@@ -231,24 +243,25 @@ fn track(
                     None
                 }
             });
-    let mut view = View::default();
+    let mut view = BleView::default();
     let mut required = Ok(());
     for result in [
         sensors.start_imu_with(
             0,
             primary,
             events.clone(),
-            sensor_events(primary_output, capture.clone()),
+            sensor_event(primary_capture, move |event| {
+                primary_publisher.record(event)
+            }),
         ),
         sensors.start_gnss_with(
             composition::gnss::primary_gnss(),
             events.clone(),
-            sensor_events(gnss_output, capture.clone()),
+            sensor_event(gnss_capture, move |event| gnss_publisher.record(event)),
         ),
     ] {
         if let Err(fault) = result {
-            dashboard.fail(fault);
-            capture.sensor_failed();
+            capture_view.sensor_failed();
             report_fault(fault);
             required = Err(io::Error::other(format!("open required sensor: {fault:?}")));
         }
@@ -258,12 +271,18 @@ fn track(
             1,
             secondary,
             events.clone(),
-            sensor_events(secondary_output, capture.clone()),
+            sensor_event(secondary_capture, move |event| {
+                secondary_publisher.record(event)
+            }),
         ) {
-            dashboard.fail(fault);
-            capture.sensor_failed();
+            capture_view.sensor_failed();
             report_fault(fault);
         }
+    } else {
+        // No acquisition owns these endpoints. Their drop must not leave a
+        // phantom source keeping an otherwise disconnected capture alive.
+        drop(secondary_capture);
+        drop(secondary_publisher);
     }
     let mut missed = false;
     let mut touch = screen
@@ -344,8 +363,7 @@ fn track(
                     }
                 }
                 sensors.reap_finished(|fault| {
-                    dashboard.fail(fault);
-                    capture.sensor_failed();
+                    capture_view.sensor_failed();
                     report_fault(fault);
                 });
                 if touch.as_ref().is_some_and(touch::Session::is_finished) {
@@ -355,10 +373,10 @@ fn track(
                 }
             }
             if report_due {
-                let mut snapshot = Snapshot::from(dashboard.snapshot(now));
-                snapshot.clock = capture.clock();
+                let mut snapshot = Snapshot::from(sensors.snapshot(now));
+                snapshot.clock = capture_view.clock();
                 if let Some(output) = &mut serial {
-                    if let Err(error) = communications::write_usb(&mut output.lock(), &snapshot) {
+                    if let Err(error) = telemetry::write_usb(&mut output.lock(), &snapshot) {
                         log::warn!("motion-tracker USB stream disabled: {error}");
                         serial = None;
                     }
@@ -391,12 +409,12 @@ fn track(
                 next = now + interval;
             }
             if let Some(active) = screen.as_mut().filter(|_| plot_due || redraw) {
-                let snapshot = Snapshot::from(dashboard.snapshot(now));
+                let snapshot = Snapshot::from(sensors.snapshot(now));
                 if let Err(error) = active.draw(
                     view.link,
                     &snapshot,
                     now,
-                    || dashboard.satellites(now),
+                    || sensors.satellites(now),
                     |wanted| communications.as_ref().and_then(|links| links.map(wanted)),
                 ) {
                     log::warn!("motion-tracker display disabled: {error:?}");
@@ -426,10 +444,8 @@ fn track(
                         Some(Action::Pair) => match &communications {
                             Some(links) => links.pair(Pairing::Start),
                             None => match Communications::start(
-                                true,
-                                None,
-                                None,
-                                telemetry.clone(),
+                                communications::config(true, None, None),
+                                &mut telemetry,
                                 notify_links.clone(),
                             ) {
                                 Ok(links) => communications = Some(links),
@@ -465,7 +481,11 @@ fn track(
     let stop_touch = touch.as_mut().map(touch::Session::request_stop);
     sensors.join(report);
     let join_touch = touch.as_mut().map(touch::Session::join);
-    let stop_links = communications.as_mut().map(Communications::stop);
+    let stop_links = communications.as_mut().map(|links| {
+        let result = links.stop();
+        drop(links.take_telemetry());
+        result
+    });
     let touch_finished = touch.as_ref().is_none_or(touch::Session::is_finished);
     if touch_finished && join_touch.as_ref().is_some_and(Result::is_err) {
         // A failed wake may race completion; join that finished handle as well.

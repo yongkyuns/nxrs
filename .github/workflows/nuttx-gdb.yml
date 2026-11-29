@@ -10,7 +10,7 @@ on:
       - 'tests/profiles/mps2-an521-mock.toml'
       - 'tests/profiles/esp32s3-qemu-mock.toml'
       - 'upstream/nuttx/**'
-      - 'upstream/nuttx-apps/**'
+      - 'upstream/nuttx-apps/patches/**'
       - 'upstream/build-patches.json'
       - 'external/nuttx'
       - 'external/nuttx-apps'
@@ -99,7 +99,7 @@ jobs:
             --command dl_probe --stack-size 65536 --priority 100 \
             --target-c-source "$FIXTURE/native.c" --size-optimized \
             --kconfig-disable DEBUG_NOOPT --kconfig-enable DEBUG_FULLOPT \
-            --out "$BUILD" 2>&1 | tee "$BUILD/build.log"
+            --out "$BUILD/firmware" 2>&1 | tee "$BUILD/build.log"
       - name: Inspect real blocked Rust threads with GDB and verify safe resumption
         shell: bash
         run: |
@@ -116,7 +116,7 @@ jobs:
           "$qemu" --version | tee "$BUILD/qemu-version.txt"
           "$gdb" -nx -batch -ex 'python import gdb, elftools'
           python3 "$FIXTURE/qualify.py" --arch "${{ matrix.arch }}" \
-            --build "$BUILD" --output "$BUILD/evidence" --qemu "$qemu" --gdb "$gdb"
+            --build "$BUILD/firmware" --output "$BUILD/evidence" --qemu "$qemu" --gdb "$gdb"
       - name: Retain the built image, exact helpers and raw qualification evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -125,13 +125,13 @@ jobs:
           path: |
             target/gdb-qualification/*.txt
             target/gdb-qualification/*.log
-            target/gdb-qualification/*.json
-            target/gdb-qualification/resolved.config
-            target/gdb-qualification/nuttx/.config
-            target/gdb-qualification/nuttx/nuttx
-            target/gdb-qualification/nuttx/nuttx.merged.bin
-            target/gdb-qualification/nuttx/tools/pynuttx/nxgdb/thread.py
-            target/gdb-qualification/nuttx/tools/pynuttx/nxgdb/utils.py
+            target/gdb-qualification/firmware/*.json
+            target/gdb-qualification/firmware/resolved.config
+            target/gdb-qualification/firmware/nuttx/.config
+            target/gdb-qualification/firmware/nuttx/nuttx
+            target/gdb-qualification/firmware/nuttx/nuttx.merged.bin
+            target/gdb-qualification/firmware/nuttx/tools/pynuttx/nxgdb/thread.py
+            target/gdb-qualification/firmware/nuttx/tools/pynuttx/nxgdb/utils.py
             target/gdb-qualification/evidence/
             tests/nuttx-std/gdb-task-inspection/
           include-hidden-files: true
