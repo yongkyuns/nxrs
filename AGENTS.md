@@ -1,3 +1,19 @@
+# Embedded execution requirements
+
+NXRS runs on embedded devices. Reliable and predictable behavior, high
+performance, and low latency are non-negotiable. Implementation convenience
+must not weaken these requirements. Read
+[Embedded execution requirements](docs/architecture.md#embedded-execution-requirements)
+before designing or reviewing runtime changes.
+
+Qualify the affected call path through initialization, first use, normal work,
+overload, faults, recovery and teardown. Account for heap activity, stack,
+blocking and native dependencies. Keep fault construction and retention typed;
+do not add avoidable formatting or boxing allocations to failure handling.
+Ordinary logging is not a panic, OOM or ISR reporting mechanism. Record explicit
+budgets, failure behavior, evidence and remaining qualification in the owning
+document; keep host, target-build and physical measurements distinct.
+
 # Service ownership and footprint
 
 For service changes, read [Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint)

@@ -1,0 +1,273 @@
+# Formatting, allocation and failure-path hardening
+
+Recorded 29 November 2026 for
+[issue #524](https://github.com/yongkyuns/nxrs/issues/524). This is a pinned
+investigation and implementation record. The live requirement is owned by
+[Embedded execution requirements](../architecture.md#embedded-execution-requirements),
+with the detailed [memory and blocking contract](../concurrency-event-communication.md#memory-budgets-for-deadline-sensitive-work).
+
+Reliable and predictable embedded behavior, high performance, and low latency
+are non-negotiable. Implementation convenience must not weaken them. A modest
+flash cost can be acceptable within a product budget; an unqualified heap,
+stack, locking or output dependency still needs a decision and evidence.
+
+## Scope and provenance
+
+The initial investigation followed the full Motion Tracker compact-logging
+pilot in [PR #519](https://github.com/yongkyuns/nxrs/pull/519). Its immutable
+[report](https://github.com/yongkyuns/nxrs/blob/4d1bdeaafd7864ad942578d416c007dfb78a6d41/tests/logging-pilot/README.md)
+and [results](https://github.com/yongkyuns/nxrs/blob/4d1bdeaafd7864ad942578d416c007dfb78a6d41/tests/logging-pilot/results.json)
+preserve that separate experiment. The compact adapter is not part of this
+hardening change.
+
+| Input | Identity |
+| --- | --- |
+| Original pilot head | `4d1bdeaafd7864ad942578d416c007dfb78a6d41` |
+| Hardening baseline | Main `837934d86f51bde87f5fe74d02537604d2929cd8` |
+| Complete product | `motion-tracker`, `m5stack-cores3-stamp-catm` |
+| Target SDK | `esp-1.100.0.0`; Rust commit `860c29730837cf4d09ed05567438603730388d2a` |
+| NuttX | `4268617f28ad0ed7e900a081ea1b33c9347458b3` |
+| NuttX apps | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
+| ESP HAL | `b90b1837cb5ad24747deb4c895246037cc206ce5` |
+| Build policy | Workspace size optimization, Motion Tracker `opt-level = 2`, fat LTO, retained INFO logging |
+| Panic policy | `panic = "abort"`, trace-only backtraces enabled, immediate abort disabled |
+
+The CoreS3 product inherits an explicit `trace-only-backtrace = true` from
+[`m5stack-cores3-dual-imu`](../../platform/cores3/profiles/m5stack-cores3-dual-imu.toml).
+That preserves panic reporting. The generic build frontend defaults to
+immediate abort when the profile has not requested reporting. These are
+different effective configurations; this hardening preserves the product's
+existing selection. See [build policy](../build-system.md#native-qualification-settings).
+
+## Findings
+
+### F1: formatting and error ownership are separate allocation decisions
+
+`format_args!` constructs borrowed formatting arguments. Writing them to a
+fixed `core::fmt::Write` sink need not allocate output storage. `format!`
+constructs a `String`; `io::Error::other` creates a boxed custom error even for
+a string literal. Avoiding the temporary `String` alone therefore does not
+remove the allocation from `io::Error::other("failure")`.
+
+The baseline watchdog arm/feed errors used `format!` inside `io::Error::other`.
+Collector TLS errors followed the same pattern. Shutdown and disarm branches
+also boxed static messages. These allocations occurred while constructing
+faults, before any logger chose whether or how to display them.
+
+Evidence: baseline
+[`health.rs`](https://github.com/yongkyuns/nxrs/blob/837934d86f51bde87f5fe74d02537604d2929cd8/app/motion-tracker/src/health.rs),
+[`runtime.rs`](https://github.com/yongkyuns/nxrs/blob/837934d86f51bde87f5fe74d02537604d2929cd8/app/motion-tracker/src/runtime.rs),
+[`collector/tls.rs`](https://github.com/yongkyuns/nxrs/blob/837934d86f51bde87f5fe74d02537604d2929cd8/service/telemetry/src/collector/tls.rs),
+and the pinned SDK's `alloc/src/fmt.rs` and `alloc/src/io/error.rs`.
+
+### F2: bounded output does not bound formatter or sink behavior
+
+Argument evaluation and `Display`, `Debug` or `defmt::Format` implementations
+execute ordinary code. They can allocate, block, recurse or panic. A fixed
+destination bounds retained output, not all work needed to produce it. Buffer
+exhaustion needs explicit handling; unwrapping a formatting error adds a panic
+path. The baseline text logger formats into a fixed line, then uses the normal
+stderr lock and output I/O. Its ordinary write errors are ignored; that does
+not establish a bounded write duration.
+
+For the current console deployment, NuttX's retained
+[`uart_writev`/`uart_putxmitchar` path](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/serial/serial.c)
+takes a transmit mutex and can wait on a semaphore for output capacity. The
+blocking write path has no timeout. This is a native output dependency in
+addition to Rust formatting and locking, requiring stalled-sink qualification.
+
+The separate compact pilot similarly has task-context mutex/TLS dependencies.
+Pinned source and type-layout accounting identify a 48-byte global heap request
+and 12 bytes per participating task, excluding allocator headers and rounding.
+These are not target runtime measurements. The encoder's fixed storage does
+not qualify the adapter for panic, OOM or ISR use. See the linked pilot evidence
+for its exact scope; do not transfer those numbers to the current hardening build.
+
+### F3: abort-after-reporting retains panic-time dependencies
+
+In the pinned std, `FormatStringPayload::fill` can format a dynamic panic
+message into a `String`. The reporting path obtains the payload before calling
+the hook. Replacing only the hook with a nonallocating implementation does not
+remove that earlier allocation. A static string avoids that payload-formatting
+allocation, but not the reporting path's other dependencies.
+
+The default reporting path uses the panic-hook lock, backtrace lock,
+thread-local panic state and output I/O. On this target, pthread-backed mutex
+and OS TLS first use can allocate. Some TLS allocation goes through
+`System.alloc` directly and is not observed by a Rust global allocator wrapper.
+The first backtrace-style lookup also reads `RUST_BACKTRACE` through the
+environment lock and copies a present value into owned storage. Even a literal
+panic requesting a backtrace can therefore encounter allocation before rendering.
+Default panic output uses its raw stderr path; it is not routed through the
+Motion Tracker logger or necessarily the logger's public stderr lock.
+
+Evidence in the pinned SDK: `std/src/panicking.rs`,
+`std/src/sys/backtrace.rs`, `std/src/panic.rs::get_backtrace_style`,
+`std/src/sys/env/unix.rs::getenv`, the pthread mutex and OS TLS implementations,
+and `std/src/sys/stdio/unix.rs`. The native NuttX
+[`abort()` implementation](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/libs/libc/stdlib/lib_abort.c)
+calls `_exit(EXIT_FAILURE)`; this is not evidence of an MCU reset. The whole
+fatal path, watchdog response and reset behavior remain separate qualification.
+
+The current build tool's immediate mode uses `-C panic=immediate-abort`.
+`core/src/panicking.rs::panic_fmt` then calls `core::intrinsics::abort` before
+Rust reporting. This is distinct from the normal `panic=abort` runtime's
+libc abort path. The immediate instruction's actual Xtensa lowering and native
+exception outcome require a matching linked image and device observation;
+do not assume it calls `_exit` or resets the MCU.
+
+In `alloc/src/alloc.rs`, ordinary `handle_alloc_error` invokes the allocation
+error handler and std OOM reporting. Immediate-abort mode instead selects its
+literal panic and the abort intrinsic. Explicit `std::process::abort()` and
+native assertions remain distinct paths; one termination test does not qualify
+all of them.
+
+The native syslog console channel is also distinct from Rust's raw FD2 panic
+output. Its pinned
+[`syslog_dev_force`](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/syslog/syslog_device.c)
+callback returns without transmitting. The resolved product configuration has
+no syslog interrupt buffer, RAMLOG or file channel, selects no board crashdump,
+and sets `BOARD_RESET_ON_ASSERT=0`. Native emergency diagnostics cannot be
+assumed to reach telemetry or survive reset. Qualification must cover diagnostic
+loss as well as blocking; an unused early-debug helper is not evidence for the
+active product path.
+
+### F4: trace-only backtraces unnecessarily allocated a path
+
+The pinned `std/src/sys/backtrace.rs::_print_fmt` obtained the working directory
+before selecting its raw-PC rendering branch. That branch does not need file
+paths. Unix `getcwd` in `std/src/sys/paths/unix.rs` starts with a 512-byte Vec
+and can resize it. The original linked CoreS3 image retained the allocation,
+`getcwd` and growth calls in `DisplayBacktrace::fmt`.
+
+This is a reachable dependency when a backtrace is printed, not an allocation
+on every ordinary log call. Removing it also does not remove the dynamic panic
+payload, TLS, locks or native output dependencies described above.
+
+### F5: allocation-free formatting can still use substantial stack
+
+The original full-product ELF retained float formatter entry frames of
+1,184 bytes for exact decimal formatting and 1,200 bytes for exact exponential
+formatting. The pinned core formatter has a 1,024-byte temporary array on those
+paths. These are individual Xtensa frame sizes decoded from the linked entry
+instructions, not total call-chain demand or measured task high-water marks.
+
+The compact pilot did not remove those formatter functions: nonlogging users
+such as wire output and display labels can retain them. The pilot's selected
+44 float helpers occupied the same 13,346 bytes in both images. That sum is not
+a guaranteed removable logging overhead. Whole-product reachability and actual
+stack measurements are required before claiming a saving.
+
+## Focused hardening
+
+Motion Tracker now retains its watchdog and runtime faults in a small typed
+error boundary. The collector exposes `UploadError::Tls` and `UploadError::Io`
+instead of formatting a TLS failure into a boxed I/O error. Existing I/O errors
+are moved intact, retaining exposed raw OS codes and custom sources. Native
+codes already collapsed by lower HALs are not reconstructed by this change.
+
+The original primary operation failure still takes precedence over cleanup
+failures. A successful operation returns its first applicable cleanup failure.
+Quiescent shutdown attempts watchdog disarm; nonquiescent shutdown leaves it
+armed. Secondary cleanup operations retain the existing diagnostic fidelity;
+this is not a new aggregate error system. Cleanup messages avoid invoking an
+arbitrary retained I/O cause's formatter before watchdog cleanup.
+
+The watchdog arm attempt now precedes the reset-cause query and log. A real
+arm failure skips both those diagnostics and the workload; unsupported hardware
+keeps the existing optional-watchdog behavior. Logger installation and option
+parsing still happen earlier and need separate startup-failure qualification.
+
+The [std patch](../../upstream/rust-std/patches/0018-trace-only-backtrace-no-cwd.patch)
+skips the working-directory lookup only for raw-address backtraces. Symbolized
+diagnostics retain their path handling. Current SDK preparation and reuse must
+carry the checked patch and source identity; the historical legacy SDK remains
+outside this new qualification.
+
+## Verification and product cost
+
+The [machine-readable result](../../tests/nuttx-std/backtrace/hardening-results.json)
+records source and artifact identities. The raw evidence preserves both ELF
+files, images, maps, sections, selected disassembly, SDK/native receipts,
+resolved configuration, commands and logs. These results cover the combined
+typed-error, watchdog-ordering and std-backtrace changes, not an isolated change
+to logging or a measurement of every failure path.
+
+| Check | Result |
+| --- | --- |
+| First/repeated covered fault operations | 10 windows with zero calls to the Rust allocator, including allocation, reallocation, free and failed requests |
+| Known allocating control | 1 allocation observed; the zero-call assertion rejects it |
+| Motion Tracker unit tests | 21 passed, rerun after the watchdog ordering change |
+| Telemetry tests | 23 unit, 3 collector recovery and 2 public-contract tests passed |
+| SDK tests | 10 passed, including actual patch application, raw/symbolized/Miri selection, original-source failing control, stale/missing/altered receipt and source rejection |
+| Shared-SDK frontend control | Old SDK rejected with the expected stale/unverified-backtrace error before target compilation |
+| Full CoreS3 product | Both normal `cargo nxrs build` invocations passed; 135 ABI witnesses in each |
+| Linked-image checks | Exact packaged payload, Xtensa windowed-stack guard and selected backtrace disassembly checks passed |
+
+The [allocation witness](../../app/motion-tracker/tests/failure_paths.rs) reuses
+the existing allocation probe and production watchdog supervisor. It preserves
+the identity of a preexisting custom I/O source, verifies raw OS codes and TLS
+causes, exercises bounded rendering failure, and checks stream reset without
+reusing an incomplete frame or renewing a spent reporting interval. Original
+boxed errors are created and destroyed outside their propagation windows.
+No logger is installed in the watchdog witness. These limits are part of the
+result, not proof of allocation-free native I/O or end-to-end recovery.
+
+| Complete-product metric, bytes | Baseline | Hardened | Change |
+| --- | ---: | ---: | ---: |
+| Load-bearing flash sections | 894,640 | 895,176 | +536 |
+| Static resident RAM, including IRAM | 160,140 | 160,140 | 0 |
+| Packaged `nuttx.bin` | 1,006,624 | 1,006,744 | +120 |
+| `runtime::track` entry frame | 3,984 | 3,984 | 0 |
+| Communications `serve` entry frame | 7,040 | 7,040 | 0 |
+| Raw-backtrace formatter entry frame | 160 | 128 | -32 |
+
+The flash increase is 416 bytes of `.flash.text` and 120 bytes of
+`.flash.rodata`; packaging alignment explains why the image-file increase is
+smaller. No production worker, queue or dependency was added. The selected
+float formatter frames remain 1,184/1,200/1,184 bytes. Frame values describe
+individual functions, not measured peak task-stack use.
+
+Both builds use the same effective profile, native configuration, optimization,
+compiler and existing SDK patches, with exactly the reviewed backtrace source
+patch added. The SDK prefixes have equal length and occur equally often in the
+images, so retained absolute source paths do not contribute a path-length size
+delta. The raw backtrace formatter shrinks from 400 to 181 symbol bytes and no
+longer references the working-directory or Vec-capacity operations. Other
+formatting, native allocation and panic-reporting dependencies remain.
+
+Reproduce the focused host gates with the pinned host toolchain:
+
+```sh
+cargo test --locked -p nxrs-motion-tracker --test failure_paths
+cargo test --locked -p nxrs-motion-tracker --lib
+cargo test --locked -p nxrs-telemetry-service --features collector-tls
+cargo test --locked -p nxrs-build --lib sdk::tests::
+```
+
+Build each pinned source state through `cargo nxrs build --app motion-tracker
+--profile m5stack-cores3-stamp-catm --out <owned-output>`, using its matching
+prepared SDK. See the [backtrace qualification guide](../../tests/nuttx-std/backtrace/README.md)
+for the executable source and linked-image controls. Keep baseline and candidate
+receipts and compare the realized settings before reporting a delta.
+
+## Remaining production qualification
+
+This patch qualifies the covered fault construction and propagation operations;
+it does not establish a heap-free or bounded-latency firmware as a whole.
+
+| Remaining dependency | Required evidence or decision |
+| --- | --- |
+| Startup before watchdog arming | Exercise failures in logger installation and option parsing; define whether the required outcome is task exit or a bounded device reset. |
+| Lazy TLS identity setup and native TLS session work | Account for first connection, authentication failure, reconnect, native allocator use and exhaustion behavior. |
+| Existing owned I/O errors | A moved custom source may allocate when rendered or destroyed; audit the concrete source and lifetime where the operation has a deadline. |
+| Ordinary log output | Bound contention and transport behavior under overload, loss and a stalled sink; a fixed line alone is insufficient. |
+| Panic/OOM reporting | Select and qualify production failure behavior, including payload creation, first-use TLS, hook/backtrace locks, output failure and native termination. Immediate abort is an existing alternative, not proof of reset. |
+| Task stack and scheduling | Measure the complete failure/recovery call chain and high-water marks on the actual device under representative contention; linked frame sizes are only partial evidence. |
+| Physical recovery | Verify watchdog, teardown, repeated transport failure and end-to-end deadlines on the production board. |
+
+The target TLS/PPP emulator scenario was previously blocked before launch by
+this environment's local socket restriction. That is not a passing runtime
+result. Portable checks, ABI validation and a linked product image cannot
+replace this missing runtime or physical-device evidence. Issue #524 remains
+open until the required decisions and qualification are recorded.

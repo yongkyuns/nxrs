@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod communications;
+mod error;
 mod health;
 mod preferences;
 mod runtime;

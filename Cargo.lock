@@ -2264,6 +2264,7 @@ name = "nxrs-motion-tracker"
 version = "0.1.0"
 dependencies = [
  "log",
+ "nxrs-allocation-probe",
  "nxrs-battery",
  "nxrs-ble",
  "nxrs-boot",

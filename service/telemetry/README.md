@@ -68,6 +68,16 @@ service. A frame times out after three seconds.
 `collector::Upload::open` takes a caller-connected TCP socket, a certificate pin
 and a TLS identity. Address selection and dialing belong to the caller. Keep
 `Reports` across connection replacement to preserve the allowance.
+`Upload::open` and `Upload::service` return `collector::UploadError`: `Tls`
+retains the exact `tls::Error`, and `Io` owns the original stream/publication
+`io::Error`, preserving its kind, native code and custom source chain. Wrapping
+these failures does not create a string or allocate another error. Display
+keeps the `collector TLS: ...` diagnostic prefix; formatting an arbitrary
+wrapped I/O error retains that formatter's own behavior. TLS causes expose only
+the detail supplied by the HAL; this wrapper does not recover native codes that
+the HAL already discarded. All errors still require discarding the upload and
+resetting `Reports` before reconnecting under the caller's retry policy.
+
 The BLE operation instead accepts summaries through `radio::Output::offer`;
 the application decides their cadence. `offer` reports whether the snapshot
 was accepted and calls its snapshot closure only after queue admission, without

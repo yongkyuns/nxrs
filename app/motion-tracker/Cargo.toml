@@ -43,3 +43,8 @@ nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
 
 [dev-dependencies]
 nxrs-telemetry-service = { path = "../../service/telemetry", features = ["probe"] }
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "failure_paths"
+harness = false

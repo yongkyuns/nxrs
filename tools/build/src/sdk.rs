@@ -8,6 +8,12 @@ use std::{
 };
 const LIBRARY: &str = "lib/rustlib/src/rust/library";
 const CHANNEL_BRIDGE: &str = "lib/rustlib/src/rust/library/std/src/sys/sync/mpmc/nuttx/ffi/lock.c";
+const BACKTRACE: &str = "std/src/sys/backtrace.rs";
+const BACKTRACE_ORIGINAL: &str = "858a95882b39f5ded076135e54f7731a34b428e8";
+const BACKTRACE_PATCHED: &str = "444af64ad4e1d390093ca653cda58b0fc012c33b";
+const BACKTRACE_PATCH: &str = "std-trace-only-backtrace.patch";
+const BACKTRACE_DIFF: &[u8] =
+    include_bytes!("../../../upstream/rust-std/patches/0018-trace-only-backtrace-no-cwd.patch");
 fn blob(path: &Path) -> Result<String> {
     Ok(output(Command::new("git").arg("hash-object").arg(path))?
         .trim()
@@ -28,7 +34,7 @@ pub fn apply_dependency_patch(source: &Path, patch: &Path, out: &Path, name: &st
     Ok(())
 }
 struct SdkInputs {
-    files: [(&'static str, &'static str); 7],
+    files: Vec<(&'static str, &'static str)>,
     version: &'static str,
     locked_version: &'static str,
     checksum: &'static str,
@@ -79,8 +85,8 @@ fn inputs(sdk: &str) -> Result<SdkInputs> {
         ),
         _ => return Err("unsupported NuttX Rust SDK".into()),
     };
-    Ok(SdkInputs {
-        files: [
+    let mut spec = SdkInputs {
+        files: vec![
             (
                 "std/src/rt.rs",
                 if current {
@@ -125,13 +131,19 @@ fn inputs(sdk: &str) -> Result<SdkInputs> {
         },
         // The current nightly already zero-initializes the complete pollfd.
         upstream_poll: sdk == "nightly-2026-11-26",
-    })
+    };
+    // The two current SDKs share this exact source. Legacy comparison SDKs
+    // retain their frozen patch set and are not relabeled as hardened.
+    if current {
+        spec.files.push((BACKTRACE, BACKTRACE_ORIGINAL));
+    }
+    Ok(spec)
 }
 
 pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<PathBuf> {
     let spec = inputs(sdk)?;
     let (files, version, checksum) = (spec.files, spec.version, spec.checksum);
-    for (path, expected) in files {
+    for &(path, expected) in &files {
         expect(&source.join(LIBRARY).join(path), expected)?;
     }
     let created = [
@@ -180,7 +192,7 @@ pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<Path
         return Err("SDK library escaped private copy".into());
     }
     let mut records = vec![];
-    for (path, expected) in files {
+    for &(path, expected) in &files {
         let selected = library.join(path);
         if !selected
             .canonicalize()
@@ -190,6 +202,7 @@ pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<Path
             return Err("SDK source symlink escaped private copy".into());
         }
         let patches = match path {
+            BACKTRACE => vec![("0018-trace-only-backtrace-no-cwd.patch", BACKTRACE_PATCH)],
             "std/src/rt.rs" => vec![(
                 if spec.current {
                     "0013-current-nuttx-main-thread-once.patch"
@@ -400,10 +413,51 @@ pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<Path
     )?;
     Ok(destination)
 }
+/// Current SDKs must contain the reviewed raw-backtrace source, including reuse.
 /// Comparison SDKs are fixture inputs, never an alternative product backend.
 /// Their marker survives sharing/copying the toolchain independently of its receipt.
-pub fn validate_application(sysroot: &Path, receipt: &Path, manifest: &Path) -> Result<()> {
+pub fn validate_application(
+    sysroot: &Path,
+    receipt: &Path,
+    manifest: &Path,
+    sdk: &str,
+) -> Result<()> {
     let ledger = crate::read_json(receipt)?;
+    if inputs(sdk)?.current {
+        // A shared SDK bypasses preparation. Require the same reviewed source
+        // and patch evidence here so an older shared cache cannot omit the fix.
+        let path = format!("{LIBRARY}/{BACKTRACE}");
+        let expected = json!({"source_path":path,"original_blob":BACKTRACE_ORIGINAL,
+            "patched_blob":BACKTRACE_PATCHED,"patches":[BACKTRACE_PATCH]});
+        let records = ledger["files"]
+            .as_array()
+            .ok_or("missing SDK source ledger")?;
+        let selected = records
+            .iter()
+            .filter(|r| r["source_path"] == path)
+            .collect::<Vec<_>>();
+        let patch_hash = crate::hash_bytes(BACKTRACE_DIFF);
+        if ledger["sdk"] != sdk
+            || selected != [&expected]
+            || ledger["patchset_sha256"][BACKTRACE_PATCH] != patch_hash
+            || hash(
+                &receipt
+                    .parent()
+                    .ok_or("SDK receipt parent")?
+                    .join(BACKTRACE_PATCH),
+            )? != patch_hash
+        {
+            return Err(
+                "stale or unverified trace-only backtrace SDK; prepare a fresh private SDK".into(),
+            );
+        }
+        let root = sysroot.canonicalize().map_err(|e| e.to_string())?;
+        let source = root.join(path).canonicalize().map_err(|e| e.to_string())?;
+        if !source.starts_with(&root) {
+            return Err("SDK backtrace source escaped its private copy".into());
+        }
+        expect(&source, BACKTRACE_PATCHED)?;
+    }
     let marker = sysroot.join("nxrs-std-comparison.json");
     let Some(comparison) = ledger.get("comparison") else {
         if marker.symlink_metadata().is_ok() || ledger["mode"] == "fixture-comparison" {
@@ -606,8 +660,185 @@ fn local_libc_lock(text: &str, locked_version: &str, version: &str) -> Result<St
 mod tests {
     use super::*;
 
+    const BACKTRACE_SOURCE: &str =
+        include_str!("../../../tests/nuttx-std/backtrace/upstream-backtrace.rs");
+
+    #[test]
+    fn trace_only_backtrace_skips_cwd_and_preserves_symbolized_and_miri_selection() {
+        // Apply the real source patch and execute its initializer, including an
+        // original-source negative control. The seam observes filesystem access;
+        // it does not stand in for the target unwinder or whole panic path.
+        let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let source = temp.0.join(LIBRARY).join(BACKTRACE);
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, BACKTRACE_SOURCE).unwrap();
+        expect(&source, BACKTRACE_ORIGINAL).unwrap();
+        let patch = temp.0.join("input.patch");
+        fs::write(&patch, BACKTRACE_DIFF).unwrap();
+        apply_dependency_patch(&temp.0, &patch, &temp.0, BACKTRACE_PATCH).unwrap();
+        expect(&source, BACKTRACE_PATCHED).unwrap();
+        assert!(source::patch(&temp.0, &patch).is_err());
+        let patched = read(&source).unwrap();
+        let initializer = regex::Regex::new(r"(?s)let cwd = .*?;\n").unwrap();
+        let dependencies = r#"
+use std::path::PathBuf;
+mod env {
+    use std::{io, path::PathBuf, sync::atomic::{AtomicUsize, Ordering}};
+    pub static CALLS: AtomicUsize = AtomicUsize::new(0);
+    pub fn current_dir() -> io::Result<PathBuf> {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        Ok(PathBuf::from("cwd-sentinel"))
+    }
+}
+fn main() {
+    for call in 1..=2 {
+        let cwd = selected_cwd();
+        let expected_calls = if cfg!(expected_cwd) { call } else { 0 };
+        assert_eq!(env::CALLS.load(std::sync::atomic::Ordering::Relaxed), expected_calls,
+                   "unexpected working-directory query");
+        assert_eq!(cwd, if cfg!(expected_cwd) { Some(PathBuf::from("cwd-sentinel")) } else { None });
+    }
+}
+"#;
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        for (name, text, raw, miri, expected_cwd, pass) in [
+            ("raw", patched.as_str(), true, false, false, true),
+            ("symbolized", patched.as_str(), false, false, true, true),
+            ("miri", patched.as_str(), false, true, false, true),
+            ("raw-miri", patched.as_str(), true, true, false, true),
+            ("regression", BACKTRACE_SOURCE, true, false, false, false),
+        ] {
+            let input = temp.0.join(format!("{name}.rs"));
+            let binary = temp
+                .0
+                .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+            fs::write(
+                &input,
+                format!(
+                    "{dependencies}\nfn selected_cwd() -> Option<PathBuf> {{ {} cwd }}\n",
+                    initializer.find(text).unwrap().as_str()
+                ),
+            )
+            .unwrap();
+            let mut compiler = Command::new(&rustc);
+            compiler.arg(&input).args(["--edition=2021", "-Adead_code"]);
+            for (enabled, cfg) in [
+                (raw, "feature=\"backtrace-trace-only\""),
+                (miri, "miri"),
+                (expected_cwd, "expected_cwd"),
+            ] {
+                if enabled {
+                    compiler.args(["--cfg", cfg]);
+                }
+            }
+            crate::run(compiler.arg("-o").arg(&binary)).unwrap();
+            let result = Command::new(&binary).output().unwrap();
+            assert_eq!(
+                result.status.success(),
+                pass,
+                "{name}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            if !pass {
+                assert!(
+                    String::from_utf8_lossy(&result.stderr)
+                        .contains("unexpected working-directory query")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shared_current_sdk_requires_the_reviewed_backtrace_source_and_receipt() {
+        let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = temp.0.join("sdk");
+        let source = root.join(LIBRARY).join(BACKTRACE);
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, BACKTRACE_SOURCE).unwrap();
+        let patch = temp.0.join("input.patch");
+        fs::write(&patch, BACKTRACE_DIFF).unwrap();
+        apply_dependency_patch(&root, &patch, &temp.0, BACKTRACE_PATCH).unwrap();
+        let patched = read(&source).unwrap();
+        let receipt = temp.0.join("std-patch.json");
+        let manifest = temp.0.join("Cargo.toml");
+        let record = json!({"source_path":format!("{LIBRARY}/{BACKTRACE}"),
+            "original_blob":BACKTRACE_ORIGINAL,"patched_blob":BACKTRACE_PATCHED,"patches":[BACKTRACE_PATCH]});
+        for sdk in ["esp-1.100.0.0", "nightly-2026-11-26"] {
+            assert!(
+                inputs(sdk)
+                    .unwrap()
+                    .files
+                    .contains(&(BACKTRACE, BACKTRACE_ORIGINAL))
+            );
+            let ledger = json!({"sdk":sdk,"files":[record],"patchset_sha256":{BACKTRACE_PATCH:crate::hash_bytes(BACKTRACE_DIFF)}});
+            write_json(&receipt, &ledger).unwrap();
+            validate_application(&root, &receipt, &manifest, sdk).unwrap();
+            for (field, value) in [
+                ("sdk", json!(null)),
+                ("sdk", json!("esp-1.90.0.0")),
+                ("files", json!([])),
+                ("files", json!([record, record])),
+                (
+                    "files",
+                    json!([{ "source_path":format!("{LIBRARY}/{BACKTRACE}"), "original_blob":BACKTRACE_ORIGINAL,
+                    "patched_blob":BACKTRACE_ORIGINAL,"patches":[] }]),
+                ),
+                ("patchset_sha256", json!({})),
+                ("patchset_sha256", json!({BACKTRACE_PATCH:"0".repeat(64)})),
+            ] {
+                let mut changed = ledger.clone();
+                changed[field] = value;
+                write_json(&receipt, &changed).unwrap();
+                assert!(
+                    validate_application(&root, &receipt, &manifest, sdk).is_err(),
+                    "{field}"
+                );
+            }
+            write_json(&receipt, &ledger).unwrap();
+            for text in [
+                BACKTRACE_SOURCE.to_owned(),
+                format!("{patched}\n// drift\n"),
+            ] {
+                fs::write(&source, text).unwrap();
+                assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+            }
+            fs::write(&source, &patched).unwrap();
+            let copied_patch = temp.0.join(BACKTRACE_PATCH);
+            fs::write(&copied_patch, "changed patch").unwrap();
+            assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+            fs::remove_file(&copied_patch).unwrap();
+            assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+            fs::write(&copied_patch, BACKTRACE_DIFF).unwrap();
+            validate_application(&root, &receipt, &manifest, sdk).unwrap();
+            fs::remove_file(&source).unwrap();
+            assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+            #[cfg(unix)]
+            {
+                let outside = temp.0.join("outside-backtrace.rs");
+                fs::write(&outside, &patched).unwrap();
+                std::os::unix::fs::symlink(&outside, &source).unwrap();
+                assert!(validate_application(&root, &receipt, &manifest, sdk)
+                    .unwrap_err()
+                    .contains("escaped"));
+                fs::remove_file(&source).unwrap();
+            }
+            fs::write(&source, &patched).unwrap();
+        }
+        for sdk in ["esp-1.90.0.0", "nightly-2025-09-15"] {
+            assert!(
+                !inputs(sdk)
+                    .unwrap()
+                    .files
+                    .iter()
+                    .any(|(path, _)| *path == BACKTRACE)
+            );
+        }
+    }
+
     #[test]
     fn comparison_sdks_require_the_exact_qualified_manifest_and_source() {
+        // These synthetic fixtures isolate comparison admission. The real,
+        // pinned current-SDK source guard has its own controls above.
         let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
         let root = temp.0.join("sdk");
         fs::create_dir(&root).unwrap();
@@ -619,7 +850,7 @@ mod tests {
         fs::write(&source, "// selected source\n").unwrap();
         let receipt = temp.0.join("std-patch.json");
         write_json(&receipt, &json!({})).unwrap();
-        validate_application(&root, &receipt, &manifest).unwrap();
+        validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").unwrap();
         let comparison = json!({"schema":1,"candidate":"upstream-queue",
             "fixture_manifest":manifest,"fixture_manifest_sha256":hash(&manifest).unwrap(),
             "production_qualified":false,"baseline_receipt_sha256":"a".repeat(64),
@@ -635,7 +866,7 @@ mod tests {
             .unwrap();
         };
         save(comparison.clone());
-        validate_application(&root, &receipt, &manifest).unwrap();
+        validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").unwrap();
         for (field, value) in [
             ("candidate", json!("unknown")),
             ("schema", json!(2)),
@@ -651,7 +882,7 @@ mod tests {
             changed[field] = value;
             save(changed);
             assert!(
-                validate_application(&root, &receipt, &manifest).is_err(),
+                validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err(),
                 "{field}"
             );
         }
@@ -659,7 +890,7 @@ mod tests {
             let mut changed = comparison.clone();
             changed["sources"][0]["path"] = json!(path);
             save(changed);
-            assert!(validate_application(&root, &receipt, &manifest).is_err());
+            assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         }
         let mut changed = comparison.clone();
         changed["sources"]
@@ -667,36 +898,36 @@ mod tests {
             .unwrap()
             .push(comparison["sources"][0].clone());
         save(changed);
-        assert!(validate_application(&root, &receipt, &manifest).is_err());
+        assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         save(comparison.clone());
         fs::write(&source, "// drift\n").unwrap();
-        assert!(validate_application(&root, &receipt, &manifest).is_err());
+        assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         fs::write(&source, "// selected source\n").unwrap();
         fs::write(&manifest, qualified.replace("true", "false")).unwrap();
         let mut changed = comparison.clone();
         changed["fixture_manifest_sha256"] = json!(hash(&manifest).unwrap());
         save(changed);
-        assert!(validate_application(&root, &receipt, &manifest).is_err());
+        assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         fs::write(&manifest, qualified).unwrap();
         save(comparison.clone());
         write_json(&receipt, &json!({})).unwrap();
-        assert!(validate_application(&root, &receipt, &manifest).is_err());
+        assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         save(comparison.clone());
         write_json(&root.join("nxrs-std-comparison.json"), &json!({})).unwrap();
-        assert!(validate_application(&root, &receipt, &manifest).is_err());
+        assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         let mut changed = comparison.clone();
         changed["sources"][0]["after_sha256"] = serde_json::Value::Null;
         save(changed);
-        assert!(validate_application(&root, &receipt, &manifest).is_err());
+        assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         fs::remove_file(&source).unwrap();
-        validate_application(&root, &receipt, &manifest).unwrap();
+        validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").unwrap();
         #[cfg(unix)]
         {
             let outside = temp.0.join("outside.rs");
             fs::write(&outside, "// selected source\n").unwrap();
             std::os::unix::fs::symlink(&outside, &source).unwrap();
             save(comparison);
-            assert!(validate_application(&root, &receipt, &manifest).is_err());
+            assert!(validate_application(&root, &receipt, &manifest, "esp-1.90.0.0").is_err());
         }
     }
 

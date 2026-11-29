@@ -681,6 +681,23 @@ Measure setup, reconfiguration and teardown separately. Exercise the full
 supported inputs when adding a reserve. Use priority inheritance for shared
 task-context locks where supported and qualify the resulting wait times.
 
+Apply the [embedded execution requirements](architecture.md#embedded-execution-requirements)
+to failure handling too. Construct and retain concrete fault values without
+avoidable formatting or boxing allocations; preserve causes already owned by
+the failing operation. Formatting, logging and destroying an arbitrary cause
+remain separate operations whose heap, lock and timing behavior needs evidence.
+A bounded text buffer does not bound argument evaluation, a user formatter,
+lazy thread-local setup, or the output sink. Capacity errors must have explicit
+nonpanicking handling.
+
+Normal task logging is not qualified for panic, OOM or ISR use merely because
+its encoder does not allocate. Examine the pinned panic implementation and
+effective [build policy](build-system.md#native-qualification-settings):
+abort-after-reporting and immediate abort have different dependencies. For fault
+qualification, exercise first and repeated failures and cleanup independently;
+include allocator, lock and output failure where those resources are in scope.
+Keep constructor-level allocation checks distinct from end-to-end recovery,
+stack high-water and worst-case latency measurements.
 
 Use positive-capacity bounded channels with a fixed set of participants and
 selection arms. Do not create channels/selectors/threads during normal dispatch.

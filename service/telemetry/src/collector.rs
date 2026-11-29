@@ -8,7 +8,7 @@ use text::Text;
 #[cfg(feature = "collector-tls")]
 mod tls;
 #[cfg(feature = "collector-tls")]
-pub use tls::Upload;
+pub use tls::{Upload, UploadError};
 
 /// Longest admitted summary interval.
 pub const MAX_REPORT_INTERVAL: Duration = Duration::from_secs(86_400);

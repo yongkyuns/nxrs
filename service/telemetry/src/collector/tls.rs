@@ -1,15 +1,50 @@
 //! TLS adapter for a caller-connected collector socket.
 use super::Reports;
 use crate::Snapshot;
+use std::fmt;
 use std::io::{self, Read};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 const SESSION_LIFETIME: Duration = Duration::from_secs(3600);
 
-#[inline(never)]
-fn tls_error(error: tls::Error) -> io::Error {
-    io::Error::other(format!("collector TLS: {error:?}"))
+/// A TLS cause or the original stream/publication error. Wrapping an error
+/// does not allocate or discard an I/O error's native code and source chain.
+#[derive(Debug)]
+pub enum UploadError {
+    Tls(tls::Error),
+    Io(io::Error),
+}
+
+impl From<tls::Error> for UploadError {
+    fn from(error: tls::Error) -> Self {
+        Self::Tls(error)
+    }
+}
+
+impl From<io::Error> for UploadError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl fmt::Display for UploadError {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tls(error) => write!(output, "collector TLS: {error:?}"),
+            Self::Io(error) => error.fmt(output),
+        }
+    }
+}
+
+impl std::error::Error for UploadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            // The TLS HAL's cause enum does not implement std::error::Error.
+            Self::Tls(_) => None,
+        }
+    }
 }
 
 /// A pinned TLS session that borrows the caller's identity and owns its socket.
@@ -33,10 +68,10 @@ impl<'a> Upload<'a> {
         socket: TcpStream,
         pin: [u8; 32],
         product: &'static str,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, UploadError> {
         let connection = identity
             .connect_pinned(socket, pin, SESSION_LIFETIME)
-            .map_err(tls_error)?;
+            .map_err(UploadError::Tls)?;
         Ok(Self {
             connection,
             ready: false,
@@ -65,9 +100,9 @@ impl<'a> Upload<'a> {
         reports: &mut Reports,
         now: Instant,
         snapshot: impl FnOnce() -> Snapshot,
-    ) -> io::Result<bool> {
+    ) -> Result<bool, UploadError> {
         if !self.ready {
-            if !self.connection.poll().map_err(tls_error)? {
+            if !self.connection.poll().map_err(UploadError::Tls)? {
                 return Ok(false);
             }
             self.ready = true;
@@ -77,12 +112,14 @@ impl<'a> Upload<'a> {
             // Detect a closed peer even with no sample waiting. Finish any
             // pending write before invoking another TLS operation.
             match self.connection.read(&mut [0]) {
-                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-                Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+                Ok(0) => return Err(UploadError::Io(io::ErrorKind::UnexpectedEof.into())),
+                Ok(_) => return Err(UploadError::Io(io::ErrorKind::InvalidData.into())),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(error),
+                Err(error) => return Err(UploadError::Io(error)),
             }
         }
-        reports.service(&mut self.connection, now, snapshot)
+        reports
+            .service(&mut self.connection, now, snapshot)
+            .map_err(UploadError::Io)
     }
 }

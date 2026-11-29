@@ -1,4 +1,4 @@
-use crate::{communications, screen, tracker, ReportOptions};
+use crate::{communications, error::Error, screen, tracker, ReportOptions};
 use battery::Device as _;
 use communications::{CellularConfig, Collector, Communications, Pairing, Telemetry};
 use maps::Zoom;
@@ -159,10 +159,10 @@ fn sensor_event(
 
 pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
 
-pub(super) fn run(args: impl Iterator<Item = String>) -> io::Result<()> {
+pub(super) fn run(args: impl Iterator<Item = String>) -> Result<(), Error> {
     let options = Options::parse(args)?;
     if options.battery {
-        return report_battery();
+        return report_battery().map_err(Error::Io);
     }
     crate::health::run(|timer, quiescent| track(options, timer, quiescent))
 }
@@ -171,7 +171,7 @@ fn track(
     options: Options,
     mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
     quiescent: &mut bool,
-) -> io::Result<()> {
+) -> Result<(), Error> {
     let interval = crate::preferences(options.reports.interval)?.duration();
     let mut screen = match display::open()
         .and_then(|display| Screen::new(display, options.zoom.unwrap_or_default()))
@@ -258,7 +258,7 @@ fn track(
         if let Err(fault) = result {
             capture_view.sensor_failed();
             report_fault(fault);
-            required = Err(io::Error::other(format!("open required sensor: {fault:?}")));
+            required = Err(Error::SensorStart(fault));
         }
     }
     if required.is_ok() && secondary_present {
@@ -393,9 +393,7 @@ fn track(
                             || (secondary_present && !matches!(snapshot.imu[1], Live(_)))
                             || matches!(snapshot.gnss, Fault)
                         {
-                            Err(io::Error::other(
-                                "sensor acquisition failed or an IMU never reported",
-                            ))
+                            Err(Error::SensorsUnavailable)
                         } else {
                             Ok(())
                         };
@@ -460,7 +458,7 @@ fn track(
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    break Err(io::Error::other("tracker event inbox closed"));
+                    break Err(Error::InboxClosed);
                 }
             }
         }
@@ -469,9 +467,9 @@ fn track(
     // Give blocking cleanup the full watchdog budget; a stuck join gets no feeds.
     let refresh_watchdog = crate::health::progress(&mut timer);
     // Ask sensor and touch workers to stop before waiting for either join.
-    let mut sensor_failed = false;
+    let mut sensor_fault = None;
     let mut report = |fault| {
-        sensor_failed = true;
+        sensor_fault.get_or_insert(fault);
         report_fault(fault);
     };
     sensors.request_stop(&mut report);
@@ -491,27 +489,34 @@ fn track(
     // Communications::stop always joins. A failed sensor/touch wake can return
     // before its worker finishes, whereas a joined terminal error is quiescent.
     *quiescent = sensors.is_quiescent() && touch_finished;
-    for (operation, failed) in [
-        ("refresh watchdog before cleanup", refresh_watchdog.is_err()),
-        ("stop touch", failed(stop_touch)),
-        ("join touch", failed(join_touch)),
-        ("stop communications", failed(stop_links)),
+    for (operation, cleanup) in [
+        ("refresh watchdog before cleanup", refresh_watchdog),
+        (
+            "stop touch",
+            stop_touch.unwrap_or(Ok(())).map_err(Error::TouchStop),
+        ),
+        (
+            "join touch",
+            join_touch.unwrap_or(Ok(())).map_err(Error::TouchJoin),
+        ),
+        (
+            "stop communications",
+            stop_links.unwrap_or(Ok(())).map_err(Error::CommunicationsStop),
+        ),
     ] {
-        if failed {
+        if let Err(error) = cleanup {
             log::error!("motion-tracker: {operation} failed");
             if result.is_ok() {
-                return Err(io::Error::other(operation));
+                return Err(error);
             }
         }
     }
-    if sensor_failed && result.is_ok() {
-        return Err(io::Error::other("stop sensor acquisition"));
+    if let Some(fault) = sensor_fault {
+        if result.is_ok() {
+            return Err(Error::SensorStop(fault));
+        }
     }
     result
-}
-
-fn failed<T>(result: Option<Result<(), T>>) -> bool {
-    result.is_some_and(|result| result.is_err())
 }
 
 fn report_battery() -> io::Result<()> {

@@ -37,11 +37,13 @@ PATCHES = {
     "std-fd-sanitization.patch": "rust-std/0015-current-nuttx-fd-sanitization.patch",
     "std-sigign.patch": "rust-std/0016-current-nuttx-sigign.patch",
     "std-libc-override.patch": "rust-std/0017-current-nuttx-libc-override.patch",
+    "std-trace-only-backtrace.patch": "rust-std/0018-trace-only-backtrace-no-cwd.patch",
     "std-pollfd-init.patch": "rust-std/0001-native-pollfd-initialization.patch",
     "libc-sockaddr-storage.patch": "libc/0003-nuttx-sockaddr-alignment.patch",
     "libc-nuttx-poll.patch": "libc/0005-current-nuttx-pollfd-abi.patch",
     "libc-nuttx-directory.patch": "libc/0006-current-nuttx-directory-inode-abi.patch",
     "libc-nuttx-wchar.patch": "libc/0007-nuttx-xtensa-wchar.patch",
+    "libc-nuttx-pi-holder-capacity.patch": "libc/0005-nuttx-pi-holder-capacity.patch",
 }
 REVERSE = {
     "baseline": (),

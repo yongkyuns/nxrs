@@ -531,6 +531,7 @@ fn serve(
             }
             let progress = if let Some(socket) = socket {
                 tls_identity(&identity)
+                    .map_err(collector::UploadError::Io)
                     .and_then(|identity| {
                         collector::Upload::open(
                             identity,

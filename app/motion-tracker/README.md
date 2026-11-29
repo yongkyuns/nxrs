@@ -47,6 +47,54 @@ then harmless, map exchange returns `None`, and the retained BLE view reports
 `Unavailable`. Full product shutdown joins acquisition before retiring these
 endpoints.
 
+## Runtime failure handling
+
+The app retains watchdog arm, feed and disarm failures as the HAL's typed
+`DeviceError`, with the failed operation attached. Sensor and touch lifecycle
+failures also retain their typed causes. Existing I/O errors are moved intact,
+including native error codes and custom source chains. These runtime wrappers
+do not allocate strings or box another error. Diagnostic text is rendered only
+when a caller writes the error; an arbitrary wrapped I/O formatter can still
+perform its own allocation or other work.
+
+The watchdog policy is unchanged: an unsupported watchdog permits operation;
+another arm failure prevents startup. The arm attempt now precedes reset-cause
+reporting; a real arm failure skips both those diagnostics and the workload.
+Normal progress feeds the timer, and
+cleanup attempts one final feed before requesting and joining workers. The
+original work failure has priority over cleanup failures. After otherwise
+successful work, the first cleanup failure is returned with its cause. Other
+failed cleanup operations keep their existing operation-only diagnostics; the
+app does not accumulate an error list. A nonquiescent shutdown leaves the
+watchdog armed. A quiescent shutdown attempts disarm before returning, including
+when the work failed. Dropping the watchdog handle does not implicitly disarm it.
+
+The focused host witness uses the real supervision code with the existing
+watchdog traits. It exercises arm refusal, unsupported hardware, feed/disarm
+failures, primary-error precedence and nonquiescent shutdown. Separate first
+and repeated windows check zero Rust allocator calls for error construction,
+propagation and bounded rendering of the covered types, including exact TLS
+causes and retained I/O sources. An allocating positive control checks that the
+probe detects an owned message. The witness also checks that a failed collector
+frame retains its native I/O code and that replacement streams start a complete
+frame without renewing the spent report interval.
+
+```sh
+cargo test --locked -p nxrs-motion-tracker --test failure_paths
+cargo test --locked -p nxrs-telemetry-service --features collector-tls
+```
+
+This covers the stated error paths, not an allocation-free or panic-safe app.
+CLI validation, settings/battery setup, worker creation, shared TLS identity
+initialization and the TLS SDK retain their existing resource requirements.
+Logger installation and option parsing still precede runtime watchdog arming.
+Some setup failures still construct owned diagnostic errors, including a failed
+shared TLS identity initialization that may recur on retry. HALs that already
+reduce a native failure to a fieldless enum do not expose the discarded native
+code. Ordinary logging still runs on the caller and the stderr backend can
+block; the host witness installs no logger and establishes no physical latency,
+stack-watermark, native-heap or watchdog-reset timing guarantee.
+
 ## Dashboard
 
 The CoreS3 opens on the graph. Swipe down to show **IMU 1**, **IMU 2**,
