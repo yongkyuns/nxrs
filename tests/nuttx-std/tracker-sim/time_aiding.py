@@ -18,6 +18,13 @@ SOURCE_ERROR_MS = 11  # Includes the fixture's millisecond quantization.
 CASES = ('valid', 'unavailable', 'wrong-pin', 'truncated', 'delayed', 'receiver-utc', 'ppp-loss')
 
 
+def tracker_command(frames, port, collector_pin, time_pin):
+    return (
+        f'motion_tracker --frames {frames} --interval-ms 500 --stream-usb --ble '
+        f'--cellular-apn nxrs.test --collector {COLLECTOR}:{port} --collector-pin {collector_pin} '
+        f'--cellular-report-secs 1 --time-relay {COLLECTOR}:{port} --time-pin {time_pin}')
+
+
 class TimeSource:
     """A controlled UTC clock and one reply gate; it asserts no host UTC quality."""
 
@@ -141,10 +148,7 @@ class Scenario:
         offset = len(guest.buffer)
         frames = 180 if source.case == 'ppp-loss' else 60
         time_pin = ('0' if self.pin[0] != '0' else '1') + self.pin[1:] if source.case == 'wrong-pin' else self.pin
-        guest.command(
-            f'motion_tracker --frames {frames} --interval-ms 500 --stream-usb --ble '
-            f'--cellular-apn nxrs.test --collector {COLLECTOR}:{stamp.port} --collector-pin {self.pin} '
-            f'--cellular-report-secs 1 --time-relay {COLLECTOR}:{stamp.port} --time-pin {time_pin}')
+        guest.command(tracker_command(frames, stamp.port, self.pin, time_pin))
         key = await panel.pairing_key()
         connection, rx, tx = await connect(phone)
         disconnected = asyncio.Event()

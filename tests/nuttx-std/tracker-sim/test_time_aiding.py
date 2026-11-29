@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from sensors import NeoM9n, time_initialization, ubx
-from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, TimeReceive, TimeSource, check_seed
+from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, TimeReceive, TimeSource, check_seed, tracker_command
 from upload import collector
 
 
@@ -93,6 +93,15 @@ class ReceiverAidingTests(unittest.TestCase):
 
 
 class TimeFixtureTests(unittest.TestCase):
+    def test_complete_launch_fits_the_qualification_console(self):
+        config = Path(__file__).resolve().parents[2] / 'profiles/esp32s3-qemu-tracker-coexist.conf'
+        limits = dict(line.split('=', 1) for line in config.read_text().splitlines()
+                      if line.startswith('CONFIG_'))
+        command = tracker_command(180, 65535, '0' * 64, '1' * 64)
+        # NSH counts argv[0] too; the input also needs newline and NUL space.
+        self.assertLessEqual(len(command.split()), int(limits['CONFIG_NSH_MAXARGUMENTS']))
+        self.assertLessEqual(len(command.encode()) + 2, int(limits['CONFIG_LINE_MAX']))
+
     def test_reply_modes_use_one_fixed_packet_and_a_controlled_clock(self):
         for case, length, status in [('valid', 17, 0), ('unavailable', 17, 1), ('truncated', 9, 0)]:
             with self.subTest(case=case), patch('time_aiding.time.monotonic_ns', side_effect=[10, 2_000_010, 3_000_010]):
