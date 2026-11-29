@@ -27,10 +27,10 @@ pub struct Relays {
 }
 
 impl Relays {
-    fn endpoint(&self, query: Query) -> Option<Endpoint> {
+    fn endpoint(&self, query: Query) -> Option<&Endpoint> {
         match query {
-            Query::Tile(_) => self.map.filter(|_| DIRECT_RELAY_AVAILABLE),
-            Query::Time => self.time.or(self.map),
+            Query::Tile(_) => self.map.as_ref().filter(|_| DIRECT_RELAY_AVAILABLE),
+            Query::Time => self.time.as_ref().or(self.map.as_ref()),
         }
     }
 }
@@ -181,7 +181,7 @@ impl<'a> Requests<'a> {
                         .endpoint(Query::Time)
                         .filter(|_| self.dial.is_none())
                     {
-                        return match self.start_relay(endpoint, Query::Time, now) {
+                        return match self.start_relay(*endpoint, Query::Time, now) {
                             Ok(()) => Some(Reply::TimeStarted),
                             Err(_) => Some(Reply::Time(None)),
                         };
@@ -199,7 +199,7 @@ impl<'a> Requests<'a> {
                     .endpoint(Query::Tile(key))
                     .filter(|_| self.dial.is_none())
                 {
-                    if self.start_relay(endpoint, Query::Tile(key), now).is_ok() {
+                    if self.start_relay(*endpoint, Query::Tile(key), now).is_ok() {
                         self.throttle = now + REQUEST_INTERVAL;
                     } else {
                         self.next = now + RETRY;

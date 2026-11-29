@@ -3,8 +3,8 @@ name: ESP32-S3 QEMU
 on:
   push:
     branches: [main]
+  # Stacked PRs need the same target execution and footprint gates as main-bound PRs.
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

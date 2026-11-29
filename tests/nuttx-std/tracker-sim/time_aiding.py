@@ -236,6 +236,10 @@ class Scenario:
             exit_offset = len(guest.buffer)
             guest.command('echo time-aiding-exit:$?')
             await guest.wait_text(b'time-aiding-exit:0', exit_offset)
+            self.poll()
+            expected_queries = 0 if source.case == 'wrong-pin' else 2 if source.case == 'ppp-loss' else 1
+            assert len(source.queries) == expected_queries, source.queries
+            assert len(guest.gnss.time_aids) == expected_aids, guest.gnss.time_aids
             assert guest.gnss.writes == [1, 7], guest.gnss.writes
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
             if source.case == 'valid':
