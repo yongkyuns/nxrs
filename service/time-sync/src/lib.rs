@@ -4,6 +4,7 @@
 //! and the caller. See the crate README for lifecycle and trust requirements.
 #![forbid(unsafe_code)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use time::Control;
 
@@ -39,6 +40,26 @@ pub enum InitialTime {
     Unknown,
     /// Preserve an existing clock; its quality still needs to be verified.
     Preserve,
+}
+
+/// One initial wall-clock step shared by successive controller lifetimes.
+/// A caller can keep this in boot-lifetime storage when its controller can
+/// restart without resetting the system clock.
+#[derive(Default)]
+pub struct InitialSeed(AtomicBool);
+
+impl InitialSeed {
+    pub const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    fn available(&self) -> bool {
+        !self.0.load(Ordering::Relaxed)
+    }
+
+    fn claim(&self) -> bool {
+        !self.0.swap(true, Ordering::Relaxed)
+    }
 }
 
 /// Capture this before starting a source measurement. Never relabel a delayed
@@ -122,6 +143,7 @@ pub struct Controller<C, const N: usize> {
     epoch: Epoch,
     minimum_at: Instant,
     seed_allowed: bool,
+    boot_seed: Option<&'static InitialSeed>,
     suspended: bool,
     status: Status,
 }
@@ -171,9 +193,22 @@ impl<C: Control, const N: usize> Controller<C, N> {
             epoch: Epoch(0),
             minimum_at: now,
             seed_allowed: !initialized,
+            boot_seed: None,
             suspended: false,
             status: empty_status(now, initialized, State::Unknown),
         })
+    }
+
+    /// Permit an initial step only while the shared seed is unused.
+    pub fn new_with_seed(
+        control: C,
+        policy: Policy,
+        sources: [Source; N],
+        seed: &'static InitialSeed,
+    ) -> Result<Self, Error> {
+        let mut controller = Self::new(control, policy, sources, InitialTime::Unknown)?;
+        controller.boot_seed = Some(seed);
+        Ok(controller)
     }
 
     pub fn epoch(&self) -> Epoch {
@@ -435,7 +470,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
             refresh_at: self.refresh_at(reference.observation)?,
             check_at: None,
         };
-        if self.seed_allowed {
+        if self.seed_allowed && self.boot_seed.is_none_or(InitialSeed::available) {
             if uncertainty >= self.policy.accuracy {
                 // A once-accurate sample may have exhausted its bound in
                 // transit/holdover. Keep the one seed for fresh evidence.
@@ -447,10 +482,14 @@ impl<C: Control, const N: usize> Controller<C, N> {
             }
             // An ambiguous set failure must not silently grant another step.
             self.seed_allowed = false;
-            self.control.set(reference.utc).map_err(Error::Backend)?;
-            self.status.initialized = true;
-            self.changed(reading.at, State::Checking, 0);
-        } else if error_bound <= self.policy.accuracy || distance <= uncertainty {
+            if self.boot_seed.is_none_or(InitialSeed::claim) {
+                self.control.set(reference.utc).map_err(Error::Backend)?;
+                self.status.initialized = true;
+                self.changed(reading.at, State::Checking, 0);
+                return Ok(self.status);
+            }
+        }
+        if error_bound <= self.policy.accuracy || distance <= uncertainty {
             self.cancel(pending)?;
             if pending != 0 {
                 self.changed(reading.at, State::Checking, 0);
