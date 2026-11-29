@@ -82,6 +82,22 @@ jobs:
 
       - name: Build the tracker emulator with UART2 and user networking
         run: bash tools/build-tracker-qemu.sh
+      - name: Qualify ESP32-S3 periodic clock adjustment
+        run: |
+          source target/qemu-tools/environment.sh
+          export NXRS_QEMU_SOURCE_ARCHIVE="$(find target/tracker-qemu -maxdepth 1 -name 'qemu-*.tar.gz' -print -quit)"
+          python3 -m unittest discover -s tests/host -p test_qemu_systimer.py -v
+          python3 -m unittest discover -s tests/host -p test_esp32s3_timekeeping.py -v
+          fixture=tests/nuttx-std/esp32s3-time
+          python3 "$fixture/run.py" --self-test
+          out="$PWD/target/esp32s3-time-contract"
+          sdk="$out/nuttx/arch/xtensa/src/chip/esp-hal-3rdparty/components"
+          NXRS_TARGET_C_FLAGS="-I$sdk/esp_hw_support/include -I$sdk/esp_common/include -I$sdk/soc/esp32s3/include -I$sdk/soc/esp32s3/register" \
+            cargo nxrs build --manifest-path "$fixture/Cargo.toml" --profile esp32s3-time-sync \
+              --overlay "$fixture/slew.conf" --target-c-source "$fixture/reference.c" \
+              --size-optimized --out "$out"
+          python3 "$fixture/run.py" --image "$out/nuttx/nuttx" --qemu-dir target/tracker-qemu \
+            --output "$out/captures" --repeat 1
       - name: Build the production motion tracker for the modem fixture
         shell: bash
         run: |
@@ -164,6 +180,7 @@ jobs:
             target/imu-qemu/results.json
             target/imu-qemu/resolved-profile.json
             target/imu-qemu/provenance.txt
+            target/esp32s3-time-contract/captures/
             target/nuttx-qemu/tracker-report.json
             target/nuttx-qemu/harness-source.tar
             target/tracker-upload-build.log

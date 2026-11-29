@@ -167,6 +167,21 @@ upstream. Remove it after selecting an upstream implementation with equivalent
 behavior and passing these regressions without the patch. The source ledger
 records its exact preimages, postimages and patch hash.
 
+### ESP32-S3 periodic clock input
+
+Patch `0153` feeds the existing 16 MHz SYSTIMER counter to NuttX software
+timekeeping in scheduler-tick units. It applies to the periodic
+`ESP32S3_SYSTIMER_CLOCK` configuration and supports a continuous counter
+lifetime before rollover. Clock adjustment remains an explicit opt-in.
+
+QEMU patch `0003` preserves fractional SYSTIMER progress across reads by
+subtracting absolute tick positions. The unpatched emulator discarded a
+fractional tick on each read and slowed under dense sampling. The
+[ESP32-S3 clock fixture](../tests/nuttx-std/esp32s3-time/README.md) checks the
+patched clock against a separate emulated timer and documents reproduction.
+Remove these local patches when the pinned upstream replacements pass the
+same checks.
+
 ### CoreS3 board ownership
 
 CoreS3 uses NuttX's custom-board interface. Its eight native board files live in

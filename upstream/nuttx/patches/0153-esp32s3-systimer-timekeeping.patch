@@ -1,0 +1,93 @@
+Subject: [PATCH] esp32s3: provide periodic SYSTIMER timekeeping ticks
+
+Requirement: let the existing repaired CLOCK_TIMEKEEPING backend consume the
+same hardware counter as monotonic time on the periodic ESP32-S3 timer path.
+Provide scheduler-tick reads and a full clock_t mask, and advertise the native
+capability only through ESP32S3_SYSTIMER_CLOCK. Adjustment stays disabled by
+default. The existing coherent register-read sequence is shared unchanged.
+
+The supported lifetime is one continuous pre-wrap 52-bit SYSTIMER epoch (about
+8.9 years), matching the existing monotonic path. Division by an arbitrary
+scheduler tick is not modular at hardware rollover; this does not claim wrap,
+counter-reset, RTC retention or suspend restoration. No counter extension,
+lock, worker or allocation is added.
+
+Upstream status: local support for pinned NuttX 13.1.1 revision
+4268617f28ad0ed7e900a081ea1b33c9347458b3; not submitted upstream.
+Removal condition: select an upstream timer with equivalent counter semantics
+and pass the native and target qualification without this patch.
+
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -1886,9 +1886,13 @@
+ 	default n
+ 	depends on !SCHED_TICKLESS
+ 	select ARCH_HAVE_HW_SYSTIME
++	select ARCH_HAVE_TIMEKEEPING
+ 	---help---
+ 		Read elapsed time from SYSTIMER while retaining periodic timer
+ 		interrupts. Delayed interrupts do not slow down the clock.
++		Software timekeeping uses this counter within one continuous
++		pre-wrap lifetime (about 8.9 years). Counter reset, rollover and
++		suspend restoration are not supported by this timer path.
+ 
+ config ESP32S3_TICKLESS
+ 	bool "Enable Tickless OS"
+--- a/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
+@@ -92,7 +92,7 @@
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_ESP32S3_SYSTIMER_CLOCK
+-int up_timer_gettime(struct timespec *ts)
++static uint64_t systimer_getcounter(void)
+ {
+   uint32_t low;
+   uint32_t high;
+@@ -114,11 +114,46 @@
+   while (low != getreg32(SYSTIMER_UNIT0_VALUE_LO_REG));
+ 
+   count = ((uint64_t)high << 32) | low;
++  return count;
++}
++
++int up_timer_gettime(struct timespec *ts)
++{
++  uint64_t count = systimer_getcounter();
++
+   ts->tv_sec = count / ESP32S3_SYSTIMER_TICKS_PER_SEC;
+   ts->tv_nsec = (count % ESP32S3_SYSTIMER_TICKS_PER_SEC) *
+                 NSEC_PER_SEC / ESP32S3_SYSTIMER_TICKS_PER_SEC;
+   return OK;
+ }
++
++#ifdef CONFIG_CLOCK_TIMEKEEPING
++/* Software timekeeping consumes scheduler ticks, not 16 MHz hardware ticks.
++ * The conversion is valid during one continuous, pre-wrap 52-bit SYSTIMER
++ * lifetime, just like up_timer_gettime (about 8.9 years).  Dividing that
++ * hardware counter does not produce a power-of-two wrap period.  Do not
++ * infer one from its width: this path does not support rollover, counter
++ * reset or suspend restoration.
++ */
++
++_Static_assert(sizeof(clock_t) == sizeof(int64_t) && (clock_t)-1 < 0,
++               "SYSTIMER timekeeping requires signed 64-bit clock_t");
++
++int up_timer_gettick(clock_t *ticks)
++{
++  *ticks = systimer_getcounter() /
++           ((uint64_t)(ESP32S3_SYSTIMER_TICKS_PER_SEC / USEC_PER_SEC) *
++            USEC_PER_TICK);
++  return OK;
++}
++
++void up_timer_getmask(clock_t *mask)
++{
++  /* No modular wrap occurs within the supported counter lifetime. */
++
++  *mask = -1;
++}
++#endif
+ #endif
+ 
+ /****************************************************************************

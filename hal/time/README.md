@@ -54,6 +54,22 @@ adjustment, query and cancellation. Software corrections must fit signed
 configuration NuttX obtains monotonic time from an RTC that wall-clock setting
 can change. The provider therefore cannot offer its monotonic-time contract.
 
+### ESP32-S3 periodic timer
+
+Patch 0153 lets the repaired software clock consume the existing
+`ESP32S3_SYSTIMER_CLOCK` counter. With a 1 ms scheduler tick, realtime uses
+1 ms counter increments while `Instant` retains the existing finer SYSTIMER
+read path. The synchronization policy's `clock_resolution` must account for
+that realtime quantization.
+
+This path assumes one continuous SYSTIMER lifetime before its 52-bit counter
+wraps, approximately 8.9 years. Counter reset, rollover, RTC retention and
+sleep restoration are outside that contract. The patch introduces no counter
+extension state or additional lock. The
+[ESP32-S3 qualification](../../tests/nuttx-std/esp32s3-time/README.md)
+keeps emulator behavior, minimal-consumer cost and physical-board qualification
+separate. Product profiles do not enable software synchronization automatically.
+
 ## RTC and synchronization ownership
 
 `hal/rtc` retains direct hardware-clock access, including the device's indication
