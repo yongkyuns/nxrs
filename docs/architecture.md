@@ -203,6 +203,14 @@ checks linked flash, the unpadded image and static RAM on its existing tracker
 builds. See [memory and image size](rust-std-footprint.md) for the accounting
 and the difference between linked and measured runtime memory.
 
+### Time synchronization ownership
+
+The [time synchronization controller](../service/time-sync/README.md) owns UTC
+source selection, uncertainty, and clock correction. The application supplies
+trusted UTC observations paired with `Instant` and drives the controller from an
+existing execution owner. The controller holds one wall-clock control handle and
+one observation per source, with no worker or heap allocation.
+
 ### Camera inference
 
 `hal/detector` owns the portable detector API, models and platform-specific
@@ -471,8 +479,8 @@ Without a selected profile or resolved-profile receipt, portable contracts still
 compile and no mock is selected implicitly. Acquisition reports its documented
 unavailable result when no implementation is bound.
 
-Ordinary `std::time` is not a HAL capability. Services use it directly where
-qualified; sensor timestamp domains remain explicit device/data contracts.
+Use Rust std for time reads and waits. [`hal/time`](../hal/time/README.md) supplies
+system wall-clock mutation. Sensor timestamp domains remain explicit device contracts.
 
 ## Providers and drivers
 

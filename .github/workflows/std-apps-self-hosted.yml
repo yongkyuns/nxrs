@@ -300,6 +300,52 @@ jobs:
           clock_output=target/time-adjustment/std-demo
           python3 tests/nuttx-std/time-adjustment/workflow.py build --out "$clock_output"
           python3 tests/nuttx-std/time-adjustment/workflow.py run --build "$clock_output" --repeat 1
+      - name: Qualify the time HAL and synchronization controller
+        if: matrix.app == 'std-demo'
+        env:
+          NUTTX_STD_COMPAT_FIXES: '1'
+          NXRS_SHARED_CARGO_TARGET_DIR: ${{ github.workspace }}/target/time-sync-cargo
+        run: |
+          cargo +1.100.0 test --locked -p nxrs-time -p nxrs-time-sync-service
+          python3 -m unittest discover -s tests/host -p test_time_hal_native.py -v
+          python3 -m unittest discover -s tests/nuttx-std/time-sync -p 'test_*.py' -v
+          output=target/time-sync/std-demo
+          fixture=tests/nuttx-std/time-sync
+          export MAKEFLAGS=EXTRALINKCMDS=--wrap=systick_initialize
+          for variant in baseline controller; do
+            features=()
+            if test "$variant" = controller; then features=(--features controller); fi
+            cargo +1.100.0 nxrs build --manifest-path "$fixture/footprint/Cargo.toml" \
+              --profile mps2-an521-time-size --size-optimized "${features[@]}" \
+              --target-c-source tests/nuttx-std/clock-control/qemu_systick_clock.c \
+              --out "$output/$variant/firmware"
+          done
+          PYTHONPATH="$fixture" python3 - "$output" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+          import workflow
+
+          root = Path(sys.argv[1])
+          variants = [root / name for name in ("baseline", "controller")]
+          baseline, controller = [variant / "firmware" for variant in variants]
+          assert (baseline / "resolved.config").read_bytes() == (controller / "resolved.config").read_bytes()
+          assert workflow.compiler_identity(baseline) == workflow.compiler_identity(controller)
+          summary = {variant.name: workflow.footprint(variant) for variant in variants}
+          (root / "footprint.json").write_text(json.dumps(summary, indent=2) + "\n")
+          print(summary)
+
+          runner = workflow.support.load_module("time_size_runner", workflow.HERE.parent / "run.py")
+          command = runner.qemu_command
+          runner.qemu_command = lambda *args, **kwargs: command(*args, **kwargs) + workflow.ICOUNT
+
+          def verify(_text, status, _mode):
+              assert re.findall(r"^NXRS_STATUS_([0-9]+)\s*$", status.replace("\r", ""), re.M) == ["0"]
+
+          runner.run_cases(controller / "nuttx/nuttx", root / "capture",
+                           [("controller", "time_size")], verify, arm_mps2=True)
+          PY
       - name: Build real Pico 2 and Cortex-M33 QEMU firmware
         shell: bash
         env:
@@ -534,4 +580,6 @@ jobs:
             target/time-adjustment/${{ matrix.app }}/*.json
             target/time-adjustment/${{ matrix.app }}/build.log
             target/time-adjustment/${{ matrix.app }}/captures/
+            target/time-sync/${{ matrix.app }}/footprint.json
+            target/time-sync/${{ matrix.app }}/capture/
           if-no-files-found: warn

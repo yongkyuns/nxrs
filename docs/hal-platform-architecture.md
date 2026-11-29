@@ -12,7 +12,9 @@ may use their native OS or SDK. Native code does not all belong in `driver/`.
 
 | Responsibility | Owner |
 | --- | --- |
-| Ordinary files, sockets, threads, synchronization and time | Rust `std`, used directly |
+| Ordinary files, sockets, threads, synchronization, time reads and waits | Rust `std`, used directly |
+| System wall-clock mutation | [`hal/time`](../hal/time/README.md) |
+| Direct retained hardware-clock access | `hal/rtc` |
 | Reusable chip protocols and hardware-resource adapters | `driver/<device-or-resource>` |
 | Managed capability behavior and private OS/SDK adapters | Owning `hal/<capability>` |
 | Task lifetimes, cancellation and native readiness | `shared/acquisition`, an internal dependency of the acquiring HALs |
@@ -633,7 +635,7 @@ completion must preserve FIFO ordering; terminal state remains observable if
 delivery is temporarily full. Discovery is bounded/best-effort, not a claim
 that every radio report is delivered.
 
-Ordinary files, sockets, threads and time use qualified Rust std facilities.
+Ordinary files, sockets, threads, time reads and waits use qualified Rust std facilities.
 UDP uses one shared std implementation across the native and NuttX platforms;
 only the existing constructors and empty-packet contracts differ. Device-control
 adapters retain target-header bindings rather than guessed numeric constants.

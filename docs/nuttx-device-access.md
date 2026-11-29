@@ -390,10 +390,13 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
 ## RTC, watchdog and raw NOR
 
 - Use `SystemTime::now()` for OS wall time and `Instant` for elapsed time.
-  `rtc::open()` accesses the hardware clock directly when an application needs
+  [`time::open()`](../hal/time/README.md) acquires system-clock mutation controls.
+  Profiles select `time = "nuttx"`. Software slew requires the repaired
+  `CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME` configuration.
+- `rtc::open()` accesses the hardware clock directly when an application needs
   to check whether it was set or set it from a trusted source. It exchanges
   `SystemTime` values at whole-second resolution. NuttX updates its system clock
-  after a successful set.
+  after a successful set. Coordinate RTC writes with the system clock owner.
 - Use `watchdog::arm(Duration)` with a runtime watchdog binding. The owner
   explicitly feeds the timer after verifying health and calls `disarm` to stop
   it. Closing the descriptor leaves it running. Inherited bindings use
