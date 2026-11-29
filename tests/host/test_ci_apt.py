@@ -28,7 +28,8 @@ if os.environ.get('APT_TEST_FAIL') == 'source' and sys.argv[1:2] == ['test']:
     raise SystemExit(43)
 if name == 'timeout':
     first = os.environ['APT_TEST_TRACE'] + '.first'
-    if os.environ.get('APT_TEST_FAIL') == 'first_update' and sys.argv[-1] == 'update' and not os.path.exists(first):
+    phase = 'update' if sys.argv[-1] == 'update' else 'install'
+    if os.environ.get('APT_TEST_FAIL') == 'first_' + phase and not os.path.exists(first):
         open(first, 'x').close()
         raise SystemExit(124)
     os.execvp(sys.argv[3], sys.argv[3:])
@@ -121,6 +122,13 @@ if name == 'timeout':
                                          'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
         self.assertEqual(calls[5][-2:], ['--error-on=any', 'update'])
         self.assertEqual(calls[7][-5:], ['install', '-y', '--no-install-recommends', '--', 'ffmpeg'])
+
+    def test_archive_download_timeout_retries_update_and_install(self):
+        result, calls = self.run_setup('ffmpeg', fail='first_install')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        deadlines = [call for call in calls if call[0] == 'timeout']
+        self.assertEqual([call[2] for call in deadlines], ['2m', '5m', '2m', '5m'])
+        self.assertEqual(deadlines[:2], deadlines[2:])
 
     def test_missing_ubuntu_source_stops_before_apt(self):
         result, calls = self.run_setup('ffmpeg', fail='source')

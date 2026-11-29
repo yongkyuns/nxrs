@@ -22,9 +22,12 @@ apt_options=(-o Acquire::ForceIPv4=true -o Acquire::Retries=2
              -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
              -o "Dir::Etc::sourcelist=$apt_sources"
              -o "Dir::Etc::sourceparts=$apt_empty_parts")
-if ! timeout --kill-after=15s 2m sudo apt-get "${apt_options[@]}" --error-on=any update; then
-  echo 'Ubuntu archive update failed; retrying with the MIT Ubuntu mirror' >&2
+install_packages() {
+  timeout --kill-after=15s 2m sudo apt-get "${apt_options[@]}" --error-on=any update &&
+    timeout --kill-after=15s 5m sudo apt-get "${apt_options[@]}" install -y --no-install-recommends -- "$@"
+}
+if ! install_packages "$@"; then
+  echo 'Ubuntu archive setup failed; retrying with the MIT Ubuntu mirror' >&2
   sudo sed -Ei 's@(^|[[:space:]])https?://(archive|security)\.ubuntu\.com/ubuntu([[:space:]/]|$)@\1https://mirrors.mit.edu/ubuntu\3@g' "$apt_mirrors" "$apt_sources"
-  timeout --kill-after=15s 2m sudo apt-get "${apt_options[@]}" --error-on=any update
+  install_packages "$@"
 fi
-timeout --kill-after=15s 5m sudo apt-get "${apt_options[@]}" install -y --no-install-recommends -- "$@"
