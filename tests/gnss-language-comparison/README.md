@@ -4,6 +4,9 @@ This experiment measures equivalent aiding transactions in four complete
 ESP32-S3/NuttX images. It is separate from the production implementation in
 PR #523 and makes no HAL or service changes.
 
+See [RESULTS.md](RESULTS.md) for the recorded qualified measurement, its exact
+source revision, complete evidence artifact and reproducible byte attribution.
+
 | Control | Language | Included behavior |
 | --- | --- | --- |
 | `c-base` | C | Common fixture and observation runner |

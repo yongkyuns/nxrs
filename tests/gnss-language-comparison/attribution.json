@@ -1,0 +1,1567 @@
+{
+  "schema_version": 1,
+  "calculation_sha256": "d18a334aca178c9a60a81c2046088ceb973da6ad44fccef5095baee292e619c4",
+  "evidence_directory": "/workspace/scratch/a32ff9ba6d67/gnss-language-evidence/target",
+  "method": {
+    "qualification": "Read-only accounting; runtime qualification is supplied separately by the experiment report.",
+    "payload": "Sum of all nonempty SHF_ALLOC SHT_PROGBITS ELF sections, excluding NOBITS and unallocated/debug sections.",
+    "functions": "Nonempty ELF STT_FUNC symbols within executable sections; exact (address,size,section) aliases deduplicated; any other overlapping ranges rejected.",
+    "identity": "Demangled names from retained nm output; alias sets sorted/joined; aiding_rust_base/full normalized to aiding_rust; distinct ranges with the same identity summed before subtraction.",
+    "text": "GNU link-map input .text, .literal, and *fill* entries independently summed and reconciled against ELF .flash.text. Text input bytes outside ELF function ranges are retained as an explicit residual, never attributed to named functions.",
+    "limits": "Named groups are qualified attribution, not exhaustive pure language overhead. Application bodies contain inlined library helpers, safety checks, and compiler decisions. The experiment also compares toolchains and library APIs.",
+    "group_rules_in_order": {
+      "application": "aiding_run; Rust names containing pipeline; C calendar/current_day/time_at/make_initial/read_exact/write_all/crc_update/be32 (including compiler suffixes). These bodies include inlined library helpers and safety checks; this is NOT pure algorithm or language-tax attribution.",
+      "native_fsync": "The native function named fsync, used by both implementations.",
+      "abi_layout": "The function named aiding_layout.",
+      "std_filesystem": "Remaining Rust names containing std::sys::fs, std::fs::, or small_c_string.",
+      "path_cstring": "Remaining Rust names containing ffi::c_str, including cleanup specializations.",
+      "io_error": "Remaining Rust names containing StringError or io::error, including ownership and error trait methods.",
+      "vec_growth": "Remaining Rust names containing RawVec.",
+      "thread_reshaping": "Remaining Rust names containing Thread.",
+      "panic": "Remaining Rust names containing panicking.",
+      "formatting": "Remaining Rust names containing ::fmt. Error-related formatters remain in io_error by the preceding rule.",
+      "other": "All remaining changed function names. No semantic attribution is assumed."
+    }
+  },
+  "cases": {
+    "c-base": {
+      "inputs_sha256": {
+        "firmware.elf": "0fb7a7f9ec7af0194286f54f39dc9f11cc83b081b3e1cd814d6cdbefb63b1113",
+        "firmware.map": "b97e39aeb97a65f1a5ee11c30c6876bfa222f6867ff3eda4645d048c114fabf9",
+        "symbols-demangled.txt": "ff1cac785b0fe4092bf39fe844a7f2a3b39a0d6357bea50f8ce530d02dc74dea"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10488,
+        ".flash.text": 116162,
+        ".flash.rodata": 50524,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 109653,
+        "flash_text_outside_function_ranges": 117,
+        "flash_text_literals": 4896,
+        "flash_text_padding": 1496,
+        "flash_rodata": 50524,
+        "other_allocated_progbits": 44740,
+        "allocated_flash_payload": 211426
+      },
+      "deduplicated_function_ranges": 1448,
+      "all_function_body_bytes": 139570
+    },
+    "c-full": {
+      "inputs_sha256": {
+        "firmware.elf": "1196e1425ae68466ff15a9334e96ad4ca6ba71b4bef540fc3237eb35d7747e76",
+        "firmware.map": "ddc73e1e68b8f0225a1814f7ed0a76a54d0f85e2013646983b9e0f8fb1c61310",
+        "symbols-demangled.txt": "c1cd31dc5ce3123330806339d44bb3505e75a6f1af00697d6dda5f3e91793857"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10488,
+        ".flash.text": 121038,
+        ".flash.rodata": 50516,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 114402,
+        "flash_text_outside_function_ranges": 117,
+        "flash_text_literals": 5012,
+        "flash_text_padding": 1507,
+        "flash_rodata": 50516,
+        "other_allocated_progbits": 44740,
+        "allocated_flash_payload": 216294
+      },
+      "deduplicated_function_ranges": 1457,
+      "all_function_body_bytes": 144319
+    },
+    "rust-base": {
+      "inputs_sha256": {
+        "firmware.elf": "8a927c85060530b3d42c508c46fc42c50c80b878d566d34d4fa2ba7a30b39f43",
+        "firmware.map": "b0d3011bcc386fc70d1ac17e9ac7e20b277467e024f7427ae73ad6976d16d0a8",
+        "symbols-demangled.txt": "28d4f9ec0feeeecd6d6a6d807b1d6360644e9f9f45cb8b40f7de8f816ba57e7b"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10584,
+        ".flash.text": 147938,
+        ".flash.rodata": 63628,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 139169,
+        "flash_text_outside_function_ranges": 174,
+        "flash_text_literals": 6752,
+        "flash_text_padding": 1843,
+        "flash_rodata": 63628,
+        "other_allocated_progbits": 44836,
+        "allocated_flash_payload": 256402
+      },
+      "deduplicated_function_ranges": 1722,
+      "all_function_body_bytes": 169086
+    },
+    "rust-full": {
+      "inputs_sha256": {
+        "firmware.elf": "8ea8b16264d520cdf1f4e333060c1b8534e0c28ddd6f5da1be5cc2aa3f20fc1b",
+        "firmware.map": "5e4afd9c746a0312f269228bbad0380a7e6d85b0d166cda4573ef5c3e0e1836b",
+        "symbols-demangled.txt": "0775f11972d607d10b3b131265aa9449cef8000bfc008e761ca655fe71e7f14e"
+      },
+      "allocated_progbits_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 33192,
+        ".dram0.data": 10584,
+        ".flash.text": 158598,
+        ".flash.rodata": 64444,
+        ".rtc.data": 36
+      },
+      "ledger": {
+        "flash_text_function_bodies": 149296,
+        "flash_text_outside_function_ranges": 174,
+        "flash_text_literals": 7224,
+        "flash_text_padding": 1904,
+        "flash_rodata": 64444,
+        "other_allocated_progbits": 44836,
+        "allocated_flash_payload": 267878
+      },
+      "deduplicated_function_ranges": 1763,
+      "all_function_body_bytes": 179213
+    }
+  },
+  "deltas": {
+    "c": {
+      "ledger": {
+        "allocated_flash_payload": 4868,
+        "flash_rodata": -8,
+        "flash_text_function_bodies": 4749,
+        "flash_text_literals": 116,
+        "flash_text_outside_function_ranges": 0,
+        "flash_text_padding": 11,
+        "other_allocated_progbits": 0
+      },
+      "all_function_body_bytes": 4749,
+      "body_groups": {
+        "abi_layout": 3,
+        "application": 4688,
+        "native_fsync": 58
+      },
+      "named_body_deltas": [
+        {
+          "name": "aiding_run",
+          "before": 24,
+          "after": 3232,
+          "delta": 3208,
+          "group": "application",
+          "before_ranges": [
+            {
+              "address": 1107445048,
+              "size": 24,
+              "section": ".flash.text",
+              "raw": [
+                "aiding_run"
+              ],
+              "names": [
+                "aiding_run"
+              ],
+              "identity": "aiding_run"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107446712,
+              "size": 3232,
+              "section": ".flash.text",
+              "raw": [
+                "aiding_run"
+              ],
+              "names": [
+                "aiding_run"
+              ],
+              "identity": "aiding_run"
+            }
+          ]
+        },
+        {
+          "name": "make_initial$part$0",
+          "before": 0,
+          "after": 472,
+          "delta": 472,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107446240,
+              "size": 472,
+              "section": ".flash.text",
+              "raw": [
+                "make_initial$part$0"
+              ],
+              "names": [
+                "make_initial$part$0"
+              ],
+              "identity": "make_initial$part$0"
+            }
+          ]
+        },
+        {
+          "name": "current_day",
+          "before": 0,
+          "after": 368,
+          "delta": 368,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107445872,
+              "size": 368,
+              "section": ".flash.text",
+              "raw": [
+                "current_day"
+              ],
+              "names": [
+                "current_day"
+              ],
+              "identity": "current_day"
+            }
+          ]
+        },
+        {
+          "name": "time_at",
+          "before": 0,
+          "after": 226,
+          "delta": 226,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107445316,
+              "size": 226,
+              "section": ".flash.text",
+              "raw": [
+                "time_at"
+              ],
+              "names": [
+                "time_at"
+              ],
+              "identity": "time_at"
+            }
+          ]
+        },
+        {
+          "name": "calendar",
+          "before": 0,
+          "after": 217,
+          "delta": 217,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107445544,
+              "size": 217,
+              "section": ".flash.text",
+              "raw": [
+                "calendar"
+              ],
+              "names": [
+                "calendar"
+              ],
+              "identity": "calendar"
+            }
+          ]
+        },
+        {
+          "name": "fsync",
+          "before": 0,
+          "after": 58,
+          "delta": 58,
+          "group": "native_fsync",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107411552,
+              "size": 58,
+              "section": ".flash.text",
+              "raw": [
+                "fsync"
+              ],
+              "names": [
+                "fsync"
+              ],
+              "identity": "fsync"
+            }
+          ]
+        },
+        {
+          "name": "read_exact",
+          "before": 0,
+          "after": 55,
+          "delta": 55,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107445764,
+              "size": 55,
+              "section": ".flash.text",
+              "raw": [
+                "read_exact"
+              ],
+              "names": [
+                "read_exact"
+              ],
+              "identity": "read_exact"
+            }
+          ]
+        },
+        {
+          "name": "write_all",
+          "before": 0,
+          "after": 52,
+          "delta": 52,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107445820,
+              "size": 52,
+              "section": ".flash.text",
+              "raw": [
+                "write_all"
+              ],
+              "names": [
+                "write_all"
+              ],
+              "identity": "write_all"
+            }
+          ]
+        },
+        {
+          "name": "crc_update",
+          "before": 0,
+          "after": 47,
+          "delta": 47,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107445268,
+              "size": 47,
+              "section": ".flash.text",
+              "raw": [
+                "crc_update"
+              ],
+              "names": [
+                "crc_update"
+              ],
+              "identity": "crc_update"
+            }
+          ]
+        },
+        {
+          "name": "be32",
+          "before": 0,
+          "after": 43,
+          "delta": 43,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107445224,
+              "size": 43,
+              "section": ".flash.text",
+              "raw": [
+                "be32"
+              ],
+              "names": [
+                "be32"
+              ],
+              "identity": "be32"
+            }
+          ]
+        },
+        {
+          "name": "aiding_layout",
+          "before": 30,
+          "after": 33,
+          "delta": 3,
+          "group": "abi_layout",
+          "before_ranges": [
+            {
+              "address": 1107445072,
+              "size": 30,
+              "section": ".flash.text",
+              "raw": [
+                "aiding_layout"
+              ],
+              "names": [
+                "aiding_layout"
+              ],
+              "identity": "aiding_layout"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107481992,
+              "size": 33,
+              "section": ".flash.text",
+              "raw": [
+                "aiding_layout"
+              ],
+              "names": [
+                "aiding_layout"
+              ],
+              "identity": "aiding_layout"
+            }
+          ]
+        }
+      ]
+    },
+    "rust": {
+      "ledger": {
+        "allocated_flash_payload": 11476,
+        "flash_rodata": 816,
+        "flash_text_function_bodies": 10127,
+        "flash_text_literals": 472,
+        "flash_text_outside_function_ranges": 0,
+        "flash_text_padding": 61,
+        "other_allocated_progbits": 0
+      },
+      "all_function_body_bytes": 10127,
+      "body_groups": {
+        "application": 7791,
+        "formatting": 17,
+        "io_error": 256,
+        "native_fsync": 58,
+        "panic": -2,
+        "path_cstring": 336,
+        "std_filesystem": 1723,
+        "thread_reshaping": -110,
+        "vec_growth": 58
+      },
+      "named_body_deltas": [
+        {
+          "name": "aiding_run",
+          "before": 23,
+          "after": 3081,
+          "delta": 3058,
+          "group": "application",
+          "before_ranges": [
+            {
+              "address": 1107446344,
+              "size": 23,
+              "section": ".flash.text",
+              "raw": [
+                "aiding_run"
+              ],
+              "names": [
+                "aiding_run"
+              ],
+              "identity": "aiding_run"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107451976,
+              "size": 3081,
+              "section": ".flash.text",
+              "raw": [
+                "aiding_run"
+              ],
+              "names": [
+                "aiding_run"
+              ],
+              "identity": "aiding_run"
+            }
+          ]
+        },
+        {
+          "name": "<aiding_rust::pipeline::State>::inject",
+          "before": 0,
+          "after": 1393,
+          "delta": 1393,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107449044,
+              "size": 1393,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs4_NtCskHdbM3rXtzr_16aiding_rust_full8pipelineNtB5_5State6inject"
+              ],
+              "names": [
+                "<aiding_rust_full::pipeline::State>::inject"
+              ],
+              "identity": "<aiding_rust::pipeline::State>::inject"
+            }
+          ]
+        },
+        {
+          "name": "aiding_rust::pipeline::validate",
+          "before": 0,
+          "after": 660,
+          "delta": 660,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107450972,
+              "size": 660,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtCskHdbM3rXtzr_16aiding_rust_full8pipeline8validate"
+              ],
+              "names": [
+                "aiding_rust_full::pipeline::validate"
+              ],
+              "identity": "aiding_rust::pipeline::validate"
+            }
+          ]
+        },
+        {
+          "name": "<str as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 575,
+          "delta": 575,
+          "group": "formatting",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107463332,
+              "size": 575,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXsh_NtCsgnjNsaDYwY8_4core3fmteNtB5_5Debug3fmt"
+              ],
+              "names": [
+                "<str as core::fmt::Debug>::fmt"
+              ],
+              "identity": "<str as core::fmt::Debug>::fmt"
+            }
+          ]
+        },
+        {
+          "name": "<core::result::Result<&std::path::Path, aiding_rust::pipeline::Failure>>::and_then::<(), <aiding_rust::pipeline::State>::run::{closure#0}>",
+          "before": 0,
+          "after": 571,
+          "delta": 571,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107446836,
+              "size": 571,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtCsgnjNsaDYwY8_4core6resultINtB3_6ResultRNtNtCshnMI5t8WzBR_3std4path4PathNtNtCskHdbM3rXtzr_16aiding_rust_full8pipeline7FailureE8and_thenuNCNvMs4_B1h_NtB1h_5State3run0EB1j_"
+              ],
+              "names": [
+                "<core::result::Result<&std::path::Path, aiding_rust_full::pipeline::Failure>>::and_then::<(), <aiding_rust_full::pipeline::State>::run::{closure#0}>"
+              ],
+              "identity": "<core::result::Result<&std::path::Path, aiding_rust::pipeline::Failure>>::and_then::<(), <aiding_rust::pipeline::State>::run::{closure#0}>"
+            }
+          ]
+        },
+        {
+          "name": "<aiding_rust::pipeline::Time>::day",
+          "before": 0,
+          "after": 513,
+          "delta": 513,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107448020,
+              "size": 513,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs3_NtCskHdbM3rXtzr_16aiding_rust_full8pipelineNtB5_4Time3day"
+              ],
+              "names": [
+                "<aiding_rust_full::pipeline::Time>::day"
+              ],
+              "identity": "<aiding_rust::pipeline::Time>::day"
+            }
+          ]
+        },
+        {
+          "name": "<aiding_rust::pipeline::Time>::initial",
+          "before": 0,
+          "after": 507,
+          "delta": 507,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107448536,
+              "size": 507,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs3_NtCskHdbM3rXtzr_16aiding_rust_full8pipelineNtB5_4Time7initial"
+              ],
+              "names": [
+                "<aiding_rust_full::pipeline::Time>::initial"
+              ],
+              "identity": "<aiding_rust::pipeline::Time>::initial"
+            }
+          ]
+        },
+        {
+          "name": "<std::sys::fs::unix::File>::open::{closure#0}",
+          "before": 0,
+          "after": 454,
+          "delta": 454,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107475896,
+              "size": 454,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCshnMI5t8WzBR_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            }
+          ]
+        },
+        {
+          "name": "<aiding_rust::pipeline::Time>::at",
+          "before": 0,
+          "after": 318,
+          "delta": 318,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107447700,
+              "size": 318,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs3_NtCskHdbM3rXtzr_16aiding_rust_full8pipelineNtB5_4Time2at"
+              ],
+              "names": [
+                "<aiding_rust_full::pipeline::Time>::at"
+              ],
+              "identity": "<aiding_rust::pipeline::Time>::at"
+            }
+          ]
+        },
+        {
+          "name": "aiding_rust::pipeline::date",
+          "before": 0,
+          "after": 267,
+          "delta": 267,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107450440,
+              "size": 267,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtCskHdbM3rXtzr_16aiding_rust_full8pipeline4date"
+              ],
+              "names": [
+                "aiding_rust_full::pipeline::date"
+              ],
+              "identity": "aiding_rust::pipeline::date"
+            }
+          ]
+        },
+        {
+          "name": "std::sys::fs::rename",
+          "before": 0,
+          "after": 243,
+          "delta": 243,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107478760,
+              "size": 243,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtCshnMI5t8WzBR_3std3sys2fs6rename"
+              ],
+              "names": [
+                "std::sys::fs::rename"
+              ],
+              "identity": "std::sys::fs::rename"
+            }
+          ]
+        },
+        {
+          "name": "<std::fs::File as core::io::write::Write>::write_all",
+          "before": 0,
+          "after": 175,
+          "delta": 175,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107479204,
+              "size": 175,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNtCshnMI5t8WzBR_3std2fs4FileNtNtNtCsgnjNsaDYwY8_4core2io5write5Write9write_allB6_"
+              ],
+              "names": [
+                "<std::fs::File as core::io::write::Write>::write_all"
+              ],
+              "identity": "<std::fs::File as core::io::write::Write>::write_all"
+            }
+          ]
+        },
+        {
+          "name": "<aiding_rust::pipeline::Payload>::new",
+          "before": 0,
+          "after": 150,
+          "delta": 150,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107447548,
+              "size": 150,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs1_NtCskHdbM3rXtzr_16aiding_rust_full8pipelineNtB5_7Payload3new"
+              ],
+              "names": [
+                "<aiding_rust_full::pipeline::Payload>::new"
+              ],
+              "identity": "<aiding_rust::pipeline::Payload>::new"
+            }
+          ]
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}",
+          "before": 0,
+          "after": 144,
+          "delta": 144,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107479004,
+              "size": 144,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvNtNtCshnMI5t8WzBR_3std3sys2fs6rename0B7_"
+              ],
+              "names": [
+                "std::sys::fs::rename::{closure#0}"
+              ],
+              "identity": "std::sys::fs::rename::{closure#0}"
+            }
+          ]
+        },
+        {
+          "name": "<std::fs::File as alloc::io::read::Read>::read_exact",
+          "before": 0,
+          "after": 137,
+          "delta": 137,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107451836,
+              "size": 137,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNtCshnMI5t8WzBR_3std2fs4FileNtNtNtCs8tl6yC3che1_5alloc2io4read4Read10read_exactCskHdbM3rXtzr_16aiding_rust_full"
+              ],
+              "names": [
+                "<std::fs::File as alloc::io::read::Read>::read_exact"
+              ],
+              "identity": "<std::fs::File as alloc::io::read::Read>::read_exact"
+            }
+          ]
+        },
+        {
+          "name": "<std::fs::OpenOptions>::_open",
+          "before": 0,
+          "after": 127,
+          "delta": 127,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107475768,
+              "size": 127,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMsj_NtCshnMI5t8WzBR_3std2fsNtB5_11OpenOptions5__open"
+              ],
+              "names": [
+                "<std::fs::OpenOptions>::_open"
+              ],
+              "identity": "<std::fs::OpenOptions>::_open"
+            }
+          ]
+        },
+        {
+          "name": "<core::io::error::Error>::new::<&str>",
+          "before": 0,
+          "after": 120,
+          "delta": 120,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107475024,
+              "size": 120,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCs8tl6yC3che1_5alloc2io5errorNtNtNtCsgnjNsaDYwY8_4core2io5error5Error3newReECshnMI5t8WzBR_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            }
+          ]
+        },
+        {
+          "name": "<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl",
+          "before": 0,
+          "after": 118,
+          "delta": 118,
+          "group": "path_cstring",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107456308,
+              "size": 118,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs_NvMs_NtNtCs8tl6yC3che1_5alloc3ffi5c_strNtB9_7CString3newRShNtB4_11SpecNewImpl13spec_new_impl"
+              ],
+              "names": [
+                "<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl"
+              ],
+              "identity": "<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl"
+            }
+          ]
+        },
+        {
+          "name": "<alloc::ffi::c_str::CString>::_from_vec_unchecked",
+          "before": 0,
+          "after": 100,
+          "delta": 100,
+          "group": "path_cstring",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107455888,
+              "size": 100,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs_NtNtCs8tl6yC3che1_5alloc3ffi5c_strNtB4_7CString19__from_vec_unchecked"
+              ],
+              "names": [
+                "<alloc::ffi::c_str::CString>::_from_vec_unchecked"
+              ],
+              "identity": "<alloc::ffi::c_str::CString>::_from_vec_unchecked"
+            }
+          ]
+        },
+        {
+          "name": "std::sys::fs::remove_file",
+          "before": 0,
+          "after": 98,
+          "delta": 98,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107478588,
+              "size": 98,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtCshnMI5t8WzBR_3std3sys2fs11remove_file"
+              ],
+              "names": [
+                "std::sys::fs::remove_file"
+              ],
+              "identity": "std::sys::fs::remove_file"
+            }
+          ]
+        },
+        {
+          "name": "<core::result::Result<(), core::io::error::Error>>::map_err::<aiding_rust::pipeline::Failure, aiding_rust::pipeline::file_read>",
+          "before": 0,
+          "after": 97,
+          "delta": 97,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107447408,
+              "size": 97,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtCsgnjNsaDYwY8_4core6resultINtB3_6ResultuNtNtNtB5_2io5error5ErrorE7map_errNtNtCskHdbM3rXtzr_16aiding_rust_full8pipeline7FailureNvB1i_9file_readEB1k_"
+              ],
+              "names": [
+                "<core::result::Result<(), core::io::error::Error>>::map_err::<aiding_rust_full::pipeline::Failure, aiding_rust_full::pipeline::file_read>"
+              ],
+              "identity": "<core::result::Result<(), core::io::error::Error>>::map_err::<aiding_rust::pipeline::Failure, aiding_rust::pipeline::file_read>"
+            }
+          ]
+        },
+        {
+          "name": "aiding_rust::pipeline::progress",
+          "before": 0,
+          "after": 87,
+          "delta": 87,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107450884,
+              "size": 87,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtCskHdbM3rXtzr_16aiding_rust_full8pipeline8progress"
+              ],
+              "names": [
+                "aiding_rust_full::pipeline::progress"
+              ],
+              "identity": "aiding_rust::pipeline::progress"
+            }
+          ]
+        },
+        {
+          "name": "aiding_rust::pipeline::crc32",
+          "before": 0,
+          "after": 85,
+          "delta": 85,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107450708,
+              "size": 85,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtCskHdbM3rXtzr_16aiding_rust_full8pipeline5crc32"
+              ],
+              "names": [
+                "aiding_rust_full::pipeline::crc32"
+              ],
+              "identity": "aiding_rust::pipeline::crc32"
+            }
+          ]
+        },
+        {
+          "name": "aiding_rust::pipeline::retry",
+          "before": 0,
+          "after": 85,
+          "delta": 85,
+          "group": "application",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107450796,
+              "size": 85,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtCskHdbM3rXtzr_16aiding_rust_full8pipeline5retry"
+              ],
+              "names": [
+                "aiding_rust_full::pipeline::retry"
+              ],
+              "identity": "aiding_rust::pipeline::retry"
+            }
+          ]
+        },
+        {
+          "name": "<core::ffi::c_str::CStr>::from_bytes_with_nul",
+          "before": 0,
+          "after": 80,
+          "delta": 80,
+          "group": "path_cstring",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107461464,
+              "size": 80,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs3_NtNtCsgnjNsaDYwY8_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nul"
+              ],
+              "names": [
+                "<core::ffi::c_str::CStr>::from_bytes_with_nul"
+              ],
+              "identity": "<core::ffi::c_str::CStr>::from_bytes_with_nul"
+            }
+          ]
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<std::sys::fs::unix::File>",
+          "before": 0,
+          "after": 75,
+          "delta": 75,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107476352,
+              "size": 75,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNtNtNtCshnMI5t8WzBR_3std3sys7helpers14small_c_string24run_with_cstr_allocatingNtNtNtB6_2fs4unix4FileEB8_"
+              ],
+              "names": [
+                "std::sys::helpers::small_c_string::run_with_cstr_allocating::<std::sys::fs::unix::File>"
+              ],
+              "identity": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<std::sys::fs::unix::File>"
+            }
+          ]
+        },
+        {
+          "name": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<()>",
+          "before": 0,
+          "after": 74,
+          "delta": 74,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107478440,
+              "size": 74,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNtNtNtCshnMI5t8WzBR_3std3sys7helpers14small_c_string24run_with_cstr_allocatinguEB8_"
+              ],
+              "names": [
+                "std::sys::helpers::small_c_string::run_with_cstr_allocating::<()>"
+              ],
+              "identity": "std::sys::helpers::small_c_string::run_with_cstr_allocating::<()>"
+            }
+          ]
+        },
+        {
+          "name": "<std::fs::File>::sync_all",
+          "before": 0,
+          "after": 71,
+          "delta": 71,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107478516,
+              "size": 71,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs2_NtCshnMI5t8WzBR_3std2fsNtB5_4File8sync_all"
+              ],
+              "names": [
+                "<std::fs::File>::sync_all"
+              ],
+              "identity": "<std::fs::File>::sync_all"
+            }
+          ]
+        },
+        {
+          "name": "<alloc::raw_vec::RawVecInner>::grow_exact",
+          "before": 0,
+          "after": 58,
+          "delta": 58,
+          "group": "vec_growth",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107455720,
+              "size": 58,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs5_NtCs8tl6yC3che1_5alloc7raw_vecNtB5_11RawVecInner10grow_exactB7_"
+              ],
+              "names": [
+                "<alloc::raw_vec::RawVecInner>::grow_exact"
+              ],
+              "identity": "<alloc::raw_vec::RawVecInner>::grow_exact"
+            }
+          ]
+        },
+        {
+          "name": "fsync",
+          "before": 0,
+          "after": 58,
+          "delta": 58,
+          "group": "native_fsync",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107415112,
+              "size": 58,
+              "section": ".flash.text",
+              "raw": [
+                "fsync"
+              ],
+              "names": [
+                "fsync"
+              ],
+              "identity": "fsync"
+            }
+          ]
+        },
+        {
+          "name": "std::sys::fs::rename::{closure#0}::{closure#0}",
+          "before": 0,
+          "after": 56,
+          "delta": 56,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107479148,
+              "size": 56,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNCNvNtNtCshnMI5t8WzBR_3std3sys2fs6rename00B9_"
+              ],
+              "names": [
+                "std::sys::fs::rename::{closure#0}::{closure#0}"
+              ],
+              "identity": "std::sys::fs::rename::{closure#0}::{closure#0}"
+            }
+          ]
+        },
+        {
+          "name": "std::sys::fs::unix::unlink",
+          "before": 0,
+          "after": 54,
+          "delta": 54,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107478688,
+              "size": 54,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCshnMI5t8WzBR_3std3sys2fs4unix6unlink"
+              ],
+              "names": [
+                "std::sys::fs::unix::unlink"
+              ],
+              "identity": "std::sys::fs::unix::unlink"
+            }
+          ]
+        },
+        {
+          "name": "core::ptr::drop_glue::<core::result::Result<alloc::ffi::c_str::CString, alloc::ffi::c_str::NulError>>",
+          "before": 0,
+          "after": 38,
+          "delta": 38,
+          "group": "path_cstring",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107473376,
+              "size": 38,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNtCsgnjNsaDYwY8_4core3ptr9drop_glueINtNtB4_6result6ResultNtNtNtCs8tl6yC3che1_5alloc3ffi5c_str7CStringNtBZ_8NulErrorEECshnMI5t8WzBR_3std"
+              ],
+              "names": [
+                "core::ptr::drop_glue::<core::result::Result<alloc::ffi::c_str::CString, alloc::ffi::c_str::NulError>>"
+              ],
+              "identity": "core::ptr::drop_glue::<core::result::Result<alloc::ffi::c_str::CString, alloc::ffi::c_str::NulError>>"
+            }
+          ]
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>",
+          "before": 0,
+          "after": 28,
+          "delta": 28,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107455988,
+              "size": 28,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNvNtNtCs8tl6yC3che1_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCsgnjNsaDYwY8_4core5error5ErrorNtNtB1h_6marker4SyncNtB1O_4SendEL_EB8_"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>"
+            }
+          ]
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id",
+          "before": 0,
+          "after": 24,
+          "delta": 24,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107456448,
+              "size": 24,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCs8tl6yC3che1_5alloc5boxed7convertINtBc_3BoxDNtNtCsgnjNsaDYwY8_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idBe_"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id"
+            }
+          ]
+        },
+        {
+          "name": "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>",
+          "before": 0,
+          "after": 22,
+          "delta": 22,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107456016,
+              "size": 22,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNvNtNtCs8tl6yC3che1_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCsgnjNsaDYwY8_4core2io5error6CustomEB8_"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>"
+            }
+          ]
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt",
+          "before": 0,
+          "after": 21,
+          "delta": 21,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107456284,
+              "size": 21,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs0_NvXsf_NtNtCs8tl6yC3che1_5alloc5boxed7convertINtBd_3BoxDNtNtCsgnjNsaDYwY8_4core5error5ErrorNtNtB12_6marker4SyncNtB1z_4SendEL_EINtNtB12_7convert4FromNtNtBf_6string6StringE4fromNtB5_11StringErrorNtNtB12_3fmt5Debug3fmt"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt"
+            }
+          ]
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt",
+          "before": 0,
+          "after": 19,
+          "delta": 19,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107456428,
+              "size": 19,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs_NvXsf_NtNtCs8tl6yC3che1_5alloc5boxed7convertINtBc_3BoxDNtNtCsgnjNsaDYwY8_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4fromNtB4_11StringErrorNtNtB11_3fmt7Display3fmt"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt"
+            }
+          ]
+        },
+        {
+          "name": "<std::sys::fs::unix::unlink as core::ops::function::Fn<(&core::ffi::c_str::CStr,)>>::call",
+          "before": 0,
+          "after": 15,
+          "delta": 15,
+          "group": "std_filesystem",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107478744,
+              "size": 15,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNvNtNtNtCshnMI5t8WzBR_3std3sys2fs4unix6unlinkINtNtNtCsgnjNsaDYwY8_4core3ops8function2FnTRNtNtNtBS_3ffi5c_str4CStrEE4callBa_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::unlink as core::ops::function::Fn<(&core::ffi::c_str::CStr,)>>::call"
+              ],
+              "identity": "<std::sys::fs::unix::unlink as core::ops::function::Fn<(&core::ffi::c_str::CStr,)>>::call"
+            }
+          ]
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description",
+          "before": 0,
+          "after": 10,
+          "delta": 10,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107475144,
+              "size": 10,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCs8tl6yC3che1_5alloc5boxed7convertINtBc_3BoxDNtNtCsgnjNsaDYwY8_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCshnMI5t8WzBR_3std"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description"
+            }
+          ]
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause",
+          "before": 0,
+          "after": 7,
+          "delta": 7,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107519072,
+              "size": 7,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCs8tl6yC3che1_5alloc5boxed7convertINtBc_3BoxDNtNtCsgnjNsaDYwY8_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_5causeBe_"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause"
+            }
+          ]
+        },
+        {
+          "name": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide",
+          "before": 0,
+          "after": 5,
+          "delta": 5,
+          "group": "io_error",
+          "before_ranges": [],
+          "after_ranges": [
+            {
+              "address": 1107519364,
+              "size": 5,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCs8tl6yC3che1_5alloc5boxed7convertINtBc_3BoxDNtNtCsgnjNsaDYwY8_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7provideCshnMI5t8WzBR_3std"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide"
+            }
+          ]
+        },
+        {
+          "name": "<u64 as core::fmt::Display>::fmt",
+          "before": 129,
+          "after": 131,
+          "delta": 2,
+          "group": "formatting",
+          "before_ranges": [
+            {
+              "address": 1107451600,
+              "size": 129,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXse_NtNtNtCs38dGJVVqAKS_4core3fmt3num3impyNtB9_7Display3fmt"
+              ],
+              "names": [
+                "<u64 as core::fmt::Display>::fmt"
+              ],
+              "identity": "<u64 as core::fmt::Display>::fmt"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107460692,
+              "size": 131,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXse_NtNtNtCsgnjNsaDYwY8_4core3fmt3num3impyNtB9_7Display3fmt"
+              ],
+              "names": [
+                "<u64 as core::fmt::Display>::fmt"
+              ],
+              "identity": "<u64 as core::fmt::Display>::fmt"
+            }
+          ]
+        },
+        {
+          "name": "core::fmt::num::imp::display_u32_small",
+          "before": 90,
+          "after": 92,
+          "delta": 2,
+          "group": "formatting",
+          "before_ranges": [
+            {
+              "address": 1107450952,
+              "size": 90,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCs38dGJVVqAKS_4core3fmt3num3imp17display_u32_small"
+              ],
+              "names": [
+                "core::fmt::num::imp::display_u32_small"
+              ],
+              "identity": "core::fmt::num::imp::display_u32_small"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107460044,
+              "size": 92,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsgnjNsaDYwY8_4core3fmt3num3imp17display_u32_small"
+              ],
+              "names": [
+                "core::fmt::num::imp::display_u32_small"
+              ],
+              "identity": "core::fmt::num::imp::display_u32_small"
+            }
+          ]
+        },
+        {
+          "name": "core::panicking::panic_bounds_check",
+          "before": 40,
+          "after": 38,
+          "delta": -2,
+          "group": "panic",
+          "before_ranges": [
+            {
+              "address": 1107451044,
+              "size": 40,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtCs38dGJVVqAKS_4core9panicking18panic_bounds_check"
+              ],
+              "names": [
+                "core::panicking::panic_bounds_check"
+              ],
+              "identity": "core::panicking::panic_bounds_check"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107460136,
+              "size": 38,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtCsgnjNsaDYwY8_4core9panicking18panic_bounds_check"
+              ],
+              "names": [
+                "core::panicking::panic_bounds_check"
+              ],
+              "identity": "core::panicking::panic_bounds_check"
+            }
+          ]
+        },
+        {
+          "name": "<std::thread::thread::Thread>::new",
+          "before": 350,
+          "after": 240,
+          "delta": -110,
+          "group": "thread_reshaping",
+          "before_ranges": [
+            {
+              "address": 1107465140,
+              "size": 350,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs_NtNtCs2K5Dua2Bz2y_3std6thread6threadNtB4_6Thread3new"
+              ],
+              "names": [
+                "<std::thread::thread::Thread>::new"
+              ],
+              "identity": "<std::thread::thread::Thread>::new"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107474164,
+              "size": 240,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs_NtNtCshnMI5t8WzBR_3std6thread6threadNtB4_6Thread3new"
+              ],
+              "names": [
+                "<std::thread::thread::Thread>::new"
+              ],
+              "identity": "<std::thread::thread::Thread>::new"
+            }
+          ]
+        },
+        {
+          "name": "<&str as core::fmt::Debug>::fmt",
+          "before": 583,
+          "after": 21,
+          "delta": -562,
+          "group": "formatting",
+          "before_ranges": [
+            {
+              "address": 1107454136,
+              "size": 583,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs1g_NtCs38dGJVVqAKS_4core3fmtReNtB6_5Debug3fmtB8_"
+              ],
+              "names": [
+                "<&str as core::fmt::Debug>::fmt"
+              ],
+              "identity": "<&str as core::fmt::Debug>::fmt"
+            }
+          ],
+          "after_ranges": [
+            {
+              "address": 1107463308,
+              "size": 21,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs1g_NtCsgnjNsaDYwY8_4core3fmtReNtB6_5Debug3fmtB8_"
+              ],
+              "names": [
+                "<&str as core::fmt::Debug>::fmt"
+              ],
+              "identity": "<&str as core::fmt::Debug>::fmt"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "relative_difference_rust_minus_c": {
+    "allocated_flash_payload": 6608,
+    "flash_rodata": 824,
+    "flash_text_function_bodies": 5378,
+    "flash_text_literals": 356,
+    "flash_text_outside_function_ranges": 0,
+    "flash_text_padding": 50,
+    "other_allocated_progbits": 0
+  }
+}
