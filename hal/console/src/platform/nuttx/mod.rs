@@ -13,6 +13,9 @@ pub fn open() -> io::Result<Console> {
 }
 
 /// Open a separate, nonblocking writer to the configured console device.
+///
+/// The NuttX console record ring admits each scalar write as a unit. Profiles
+/// using this writer size the ring for their largest record and line ending.
 pub fn try_output() -> io::Result<impl Write> {
     // A duplicated descriptor shares file status flags with the shell.
     let file = OpenOptions::new()

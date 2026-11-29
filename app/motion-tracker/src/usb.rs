@@ -72,13 +72,12 @@ mod tests {
     impl Write for Port {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
             let mut reader = self.0.borrow_mut();
-            let count = bytes.len().min(reader.capacity);
-            if count == 0 {
+            if bytes.len() > reader.capacity {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
-            reader.capacity -= count;
-            reader.received.extend_from_slice(&bytes[..count]);
-            Ok(count)
+            reader.capacity -= bytes.len();
+            reader.received.extend_from_slice(bytes);
+            Ok(bytes.len())
         }
 
         fn flush(&mut self) -> io::Result<()> {
@@ -95,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_console_retains_the_partial_line_and_coalesces_new_samples() {
+    fn a_full_console_retries_the_line_and_coalesces_new_samples() {
         let reader = Rc::new(RefCell::new(Reader::default()));
         let mut reports = Reports::new(Box::new(Port(reader.clone())));
         let now = Instant::now();
@@ -112,7 +111,7 @@ mod tests {
         reader.borrow_mut().capacity = 4;
         reports.offer(first, now);
         reports.service(now).unwrap();
-        assert_eq!(reader.borrow().received, b"{\"v\"");
+        assert!(reader.borrow().received.is_empty());
 
         reports.offer(old, now);
         reports.offer(latest, now);

@@ -5,10 +5,7 @@ target = "thumbv8m.main-nuttx-eabi"
 crossdev = "arm-none-eabi-"
 machine = "ARM"
 image = "nuttx"
-hal = { imu = "mock", gnss = "mock", console = "nuttx" }
-
-[console]
-device = "/dev/console"
+hal = { imu = "mock", gnss = "mock" }
 
 [kconfig]
 enable = [

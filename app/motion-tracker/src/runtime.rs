@@ -412,8 +412,7 @@ fn track(
             }
             if let Some(output) = &mut serial {
                 if let Err(error) = output.service(Instant::now()) {
-                    // A stalled console may also back up stderr. Leave the
-                    // optional stream disabled after a partial frame times out.
+                    // A stalled console may also back up stderr.
                     console_timed_out = error.kind() == io::ErrorKind::TimedOut;
                     serial = None;
                 }

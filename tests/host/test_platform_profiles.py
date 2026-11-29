@@ -145,7 +145,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 features = data.get("hal")
                 self.assertIsInstance(features, dict)
                 # Hardware qualification does not implicitly select sensor mocks.
-                cores3 = {"console": "nuttx", "gnss": "nuttx", "imu": "nuttx"}
+                cores3 = {"gnss": "nuttx", "imu": "nuttx"}
                 expected = {"m5stack-cores3-gnss": cores3,
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
@@ -214,14 +214,12 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-devices"] = tracker
                 expected["esp32s3-qemu-tracker-dashboard"] = {**tracker, "ble": "nuttx", "tls": "nuttx"}
                 expected["esp32s3-esp-emu-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
-                expected["esp32s3-qemu-tracker-headless"] = {"console": "nuttx", "imu": "nuttx"}
+                expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
-                mps2 = {"console": "nuttx", "gnss": "mock", "imu": "mock"}
-                expected["mps2-an521-mock"] = mps2
                 for name in ("mps2-an521-time-sync", "mps2-an521-time-size"):
-                    expected[name] = {**mps2, "time": "nuttx"}
+                    expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
