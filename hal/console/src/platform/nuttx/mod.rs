@@ -2,7 +2,7 @@
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
-    os::fd::AsRawFd,
+    os::fd::{AsFd, AsRawFd},
 };
 
 #[allow(unsafe_code)]
@@ -10,6 +10,15 @@ mod ffi;
 
 pub fn open() -> io::Result<Console> {
     Console::open()
+}
+
+/// Open a nonblocking writer to the command's console output.
+pub fn try_stdout() -> io::Result<impl Write> {
+    // NuttX duplicates the file flags into a separate struct file. Keep the
+    // shell's stdout and other users of the tty in their original mode.
+    let file = File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    ffi::nonblocking(file.as_raw_fd())?;
+    Ok(file)
 }
 
 use crate::ownership::{Lease, Owner, Restore};

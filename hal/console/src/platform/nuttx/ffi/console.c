@@ -3,7 +3,14 @@
 #include <errno.h>
 #include <stdint.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <termios.h>
+
+int console_nonblocking(int descriptor)
+{
+  int enabled = 1;
+  return ioctl(descriptor, FIONBIO, (unsigned long)(uintptr_t)&enabled);
+}
 
 int console_ready(int descriptor)
 {

@@ -222,6 +222,9 @@ and whether it represents capture or reception. The IMU entries include nominal
 sample period, acceleration
 in m/s² and angular velocity in rad/s. Live GNSS entries include latitude and
 longitude in degrees and speed in m/s. The dashboard's speed is in km/h.
+If USB falls behind, the tracker retains one partial line and replaces any
+waiting sample with the newest one. A line stalled for three seconds ends
+the USB stream. Restart the command to resume the capture.
 
 `motion_tracker --battery` prints one AXP2101 reading and exits. It reports
 the estimated charge percentage, the direction of charge and whether

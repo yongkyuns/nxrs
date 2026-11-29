@@ -7,7 +7,10 @@ crossdev = "xtensa-esp32s3-elf-"
 machine = "Tensilica Xtensa Processor"
 image = "nuttx.bin"
 requires-qemu = false
-hal = { gnss = "nuttx", imu = "nuttx" }
+hal = { gnss = "nuttx", imu = "nuttx", console = "nuttx" }
+
+[console]
+device = "/dev/console"
 
 [build]
 size-optimized = true

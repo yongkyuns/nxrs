@@ -1,0 +1,32 @@
+--- a/drivers/serial/serial.c
++++ b/drivers/serial/serial.c
+@@ -1594,9 +1594,13 @@
+ 
+   buflen = nwritten = uio->uio_resid;
+ 
+-  /* Only one user can access dev->xmit.head at a time */
+-
+-  ret = nxmutex_lock(&dev->xmit.lock);
++  /* A blocking writer holds xmit.lock while waiting for TX space.
++   * Nonblocking writes must also return EAGAIN if that lock is busy.
++   */
++
++  oktoblock = ((filep->f_oflags & O_NONBLOCK) == 0);
++  ret = oktoblock ? nxmutex_lock(&dev->xmit.lock) :
++                    nxmutex_trylock(&dev->xmit.lock);
+   if (ret < 0)
+     {
+       /* A signal received while waiting for access to the xmit.head will
+@@ -1620,12 +1624,6 @@
+       return -ENOTCONN;
+     }
+ #endif
+-
+-  /* Can the following loop block, waiting for space in the TX
+-   * buffer?
+-   */
+-
+-  oktoblock = ((filep->f_oflags & O_NONBLOCK) == 0);
+ 
+   /* Loop while we still have data to copy to the transmit buffer.
+    * we add data to the head of the buffer; uart_xmitchars takes the

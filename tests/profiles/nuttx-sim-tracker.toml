@@ -4,7 +4,10 @@ crossdev = ""
 machine = "ARM64"
 image = "nuttx"
 requires-qemu = false
-hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx" }
+hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", console = "nuttx" }
+
+[console]
+device = "/dev/console"
 
 [build]
 size-optimized = true

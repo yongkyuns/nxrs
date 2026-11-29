@@ -4,7 +4,10 @@ target = "xtensa-esp32s3-nuttx"
 crossdev = "xtensa-esp32s3-elf-"
 machine = "Tensilica Xtensa Processor"
 image = "nuttx.merged.bin"
-hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx" }
+hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx", console = "nuttx" }
+
+[console]
+device = "/dev/console"
 
 [composition]
 version = 1
