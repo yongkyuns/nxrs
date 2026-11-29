@@ -6,11 +6,12 @@ import ssl
 import struct
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from sensors import NeoM9n, time_initialization, ubx
-from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, TimeReceive, TimeSource, check_seed, tracker_command
+from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, Scenario, TimeReceive, TimeSource, check_seed, tracker_command
 from upload import collector
 
 
@@ -139,6 +140,7 @@ class TimeFixtureTests(unittest.TestCase):
             Path(folder), close_first=False, idle_timeout=3, handler=TimeReceive
         ) as (server, pin):
             server.time_source = source
+            scenario = Scenario(SimpleNamespace(server=server), source, pin)
             try:
                 with context.wrap_socket(socket.create_connection(server.server_address), server_hostname='fixture') as relay:
                     self.assertEqual(hashlib.sha256(relay.getpeercert(binary_form=True)).hexdigest(), pin)
@@ -151,16 +153,29 @@ class TimeFixtureTests(unittest.TestCase):
                     with context.wrap_socket(socket.create_connection(server.server_address), server_hostname='fixture') as upload:
                         upload.sendall(b'{"v":1,"kind":"summary","imu":["live","live"],'
                                        b'"imu1_received_ms":1000,"gnss":{"state":"stale"}}\n')
-                        events = []
-                        while not any(event == 'frame' for _, event, _ in events):
-                            events.append(server.events.get(timeout=3))
-                        self.assertEqual(sum(event == 'secure' for _, event, _ in events), 2)
+                        deadline = time.monotonic() + 3
+                        while not scenario.frames:
+                            scenario.poll()
+                            self.assertLess(time.monotonic(), deadline)
+                            time.sleep(0.001)
+                        relay_connection = source.queries[0]['connection']
+                        collector_connection = scenario.frames[-1][0]
+                        self.assertEqual(scenario.secure, {relay_connection, collector_connection})
                         self.assertIsNone(source.queries[0]['sent_ns'])
-                        source.release.set()
-                        with relay.makefile('rb') as reply:
-                            packet = reply.read(17)
-                        self.assertEqual(struct.unpack('>4sBqI', packet),
-                                         (b'NXT1', 0, source.queries[0]['unix_ms'], SOURCE_ERROR_MS))
+                    # Historical collector frames must not prove coexistence
+                    # after the peer has observed that TLS connection closing.
+                    deadline = time.monotonic() + 3
+                    while not any(number == collector_connection for number, _ in scenario.closed):
+                        scenario.poll()
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.001)
+                    self.assertEqual(scenario.secure, {relay_connection})
+                    self.assertIsNone(source.queries[0]['sent_ns'])
+                    source.release.set()
+                    with relay.makefile('rb') as reply:
+                        packet = reply.read(17)
+                    self.assertEqual(struct.unpack('>4sBqI', packet),
+                                     (b'NXT1', 0, source.queries[0]['unix_ms'], SOURCE_ERROR_MS))
             finally:
                 source.release.set()
 

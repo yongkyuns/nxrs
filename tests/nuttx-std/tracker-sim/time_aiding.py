@@ -117,6 +117,7 @@ class Scenario:
             if event == 'secure':
                 self.secure.add(connection)
             elif event in ('closed', 'finished'):
+                self.secure.discard(connection)
                 self.closed.append((connection, value))
             elif event == 'frame':
                 self.frames.append((connection, value[1]))
