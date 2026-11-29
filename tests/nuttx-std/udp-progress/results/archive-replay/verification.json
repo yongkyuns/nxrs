@@ -1,0 +1,16 @@
+{
+  "archive_sha256": "346b58c3f081aeec2917fbaca31ddc576e07ab3258b61ab3be6ec65133006750",
+  "manifest_sha256": "d83f9ed9e718c3e5ad8b19741761194007b1985bd1dc008543cdf7fd66d501db",
+  "extracted_files_rehashed": 357,
+  "fresh_candidate_replay_boots": 2,
+  "all_replays_passed": true,
+  "runner_sha256": "de5f3c8c8372877eafa67f4839535e875c445180f259d414b2ad33e16b9cfa74",
+  "files": {
+    "console-0-pass.log": "6ee80ea047454baee053ded49c43ebd032e3f66efc4f0b54d184f70744acd87a",
+    "console-1-pass.log": "4329a98c8fa28108dadbb9fc97edb84c95b0abe42246fd389d6cfb2350de1897",
+    "results.json": "a2597753049b776a3536fcece33a8627c342fc9acb42d97cd15ad87ba49a3fe1"
+  },
+  "original_replayed_archive_sha256": "b9fb0919f333bca38248d5d704bcca66d81fc2c9d418649fedc01967f28f46e4",
+  "merged_image_sha256": "f61578996f497132708dc2b54e1520b19d54d61ac0aad183cb1d8ff084b5a834",
+  "repack_note": "The archive was repacked after the two fresh replay boots solely to correct the fixture attribution scope annotation. All firmware, receipts, scripts and target captures are unchanged. All 357 extracted files were rehashed after repacking, and the extracted candidate merged image still matches the replayed image."
+}

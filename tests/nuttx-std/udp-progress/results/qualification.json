@@ -1,0 +1,510 @@
+{
+  "status": "complete for the narrow cellular UDP transport slice; product time synchronization remains pending",
+  "source_commit": "867100e151679d1caaf22b0f66703ea202a49b5f",
+  "candidate_tree": "a09cd79ff1ea752b98c6711660e28bcee9ec166a",
+  "baseline": {
+    "tree": "6acc1aff6029dc3fe17af77f6cf4233a6367492f",
+    "recipe": "Start at source_commit and restore only the two source_delta_paths from f546e271be35e8b1146467d3d93d2e68bebe7926. Verify git write-tree before building."
+  },
+  "source_delta_paths": [
+    "platform/cores3/profiles/stamp-catm.conf",
+    "tests/profiles/esp32s3-qemu-tracker.toml"
+  ],
+  "target": "xtensa-esp32s3-nuttx",
+  "product": {
+    "consumer": "motion-tracker",
+    "profile": "m5stack-cores3-stamp-catm",
+    "baseline": {
+      "allocated_flash_bytes": 822540,
+      "resident_ram_bytes": 160172,
+      "firmware_bin_bytes": 938552,
+      "elf_bytes": 8335500,
+      "flash_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 58732,
+        ".dram0.data": 20568,
+        ".flash.text": 655596,
+        ".flash.rodata": 86584,
+        ".rtc.data": 36
+      },
+      "ram_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 58732,
+        ".iram0.text_end": 148,
+        ".dram0.bss": 76568,
+        ".noinit": 3072,
+        ".dram0.data": 20568,
+        ".rtc.data": 36,
+        ".rtc_reserved": 24
+      },
+      "excluded_alias_or_padding_sections": {
+        ".dram0.dummy": 43520,
+        ".flash.rodata_dummy": 786432
+      }
+    },
+    "candidate": {
+      "allocated_flash_bytes": 823440,
+      "resident_ram_bytes": 160524,
+      "firmware_bin_bytes": 938552,
+      "elf_bytes": 8348744,
+      "flash_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 58732,
+        ".dram0.data": 20648,
+        ".flash.text": 656416,
+        ".flash.rodata": 86584,
+        ".rtc.data": 36
+      },
+      "ram_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 58732,
+        ".iram0.text_end": 148,
+        ".dram0.bss": 76840,
+        ".noinit": 3072,
+        ".dram0.data": 20648,
+        ".rtc.data": 36,
+        ".rtc_reserved": 24
+      },
+      "excluded_alias_or_padding_sections": {
+        ".dram0.dummy": 43520,
+        ".flash.rodata_dummy": 786432
+      }
+    },
+    "delta": {
+      "allocated_flash_bytes": 900,
+      "resident_ram_bytes": 352,
+      "firmware_bin_bytes": 0
+    },
+    "ram_attribution": {
+      "udp_connection_array": 128,
+      "udp_write_head": 144,
+      "udp_pool_metadata": 92,
+      "initialized_data_alignment": -12,
+      "total": 352
+    },
+    "flash_attribution": {
+      "native_instruction_inputs": 828,
+      "native_literal_inputs": 16,
+      "existing_application_literal_relaxation": -44,
+      "text_alignment": 20,
+      "udp_pool_initialized_data": 92,
+      "initialized_data_alignment": -12,
+      "rodata_growth": 0,
+      "total": 900
+    },
+    "section_changes": [
+      {
+        "section": ".dram0.bss",
+        "before": 76568,
+        "after": 76840,
+        "delta": 272,
+        "input_delta": 272,
+        "fill_delta": 0
+      },
+      {
+        "section": ".dram0.data",
+        "before": 20568,
+        "after": 20648,
+        "delta": 80,
+        "input_delta": 92,
+        "fill_delta": -12
+      },
+      {
+        "section": ".flash.text",
+        "before": 655596,
+        "after": 656416,
+        "delta": 820,
+        "input_delta": 800,
+        "fill_delta": 20
+      }
+    ],
+    "unchanged_shared_pools": [
+      {
+        "owner": "libnet.a(tcp_wrbuffer.o)",
+        "input": ".bss.g_wrbuffer_buffer",
+        "bytes_each": 128
+      },
+      {
+        "owner": "libnet.a(tcp_wrbuffer.o)",
+        "input": ".data.g_wrbuffer",
+        "bytes_each": 92
+      },
+      {
+        "owner": "libmm.a(iob_initialize.o)",
+        "input": ".bss.g_iob_buffer",
+        "bytes_each": 41603
+      },
+      {
+        "owner": "libmm.a(iob_initialize.o)",
+        "input": ".bss.g_iob_qpool",
+        "bytes_each": 256
+      },
+      {
+        "owner": "libnet.a(devif_callback.o)",
+        "input": ".bss.g_cbprealloc_buffer",
+        "bytes_each": 448
+      }
+    ],
+    "literal_relaxation_evidence": {
+      "identical_prelink_inputs": [
+        {
+          "file": "rust-input.elf",
+          "bytes": 2426696,
+          "sha256_each": "ed4ae31200d02a71bf86a951b6b5184716a06c26806e172a0435f5a388c5abdb"
+        },
+        {
+          "file": "rust-input-before.elf",
+          "bytes": 2427200,
+          "sha256_each": "f62046ea0ece816e0a946a07cf63fec4ed2883e4ff1c43f7559b7cd791986ff7"
+        }
+      ],
+      "application_instruction_section_sizes_unchanged": true,
+      "application_delta_entirely_literal_inputs": -44,
+      "meaning": "The aggregate application input is byte-identical before final linking. Its -44-byte final literal difference is linker relaxation/coalescing under the changed native link layout, not an application source or code-generation change."
+    }
+  },
+  "fixture": {
+    "profile": "esp32s3-qemu-tracker",
+    "frontend_size_optimized": true,
+    "baseline": {
+      "allocated_flash_bytes": 248052,
+      "resident_ram_bytes": 72548,
+      "firmware_bin_bytes": 289428,
+      "elf_bytes": 6196972,
+      "flash_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 32964,
+        ".dram0.data": 9800,
+        ".flash.text": 176944,
+        ".flash.rodata": 27284,
+        ".rtc.data": 36
+      },
+      "ram_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 32964,
+        ".iram0.text_end": 60,
+        ".dram0.bss": 25568,
+        ".noinit": 3072,
+        ".dram0.data": 9800,
+        ".rtc.data": 36,
+        ".rtc_reserved": 24
+      },
+      "excluded_alias_or_padding_sections": {
+        ".dram0.dummy": 17664,
+        ".flash.rodata_dummy": 262144
+      }
+    },
+    "candidate": {
+      "allocated_flash_bytes": 249048,
+      "resident_ram_bytes": 72916,
+      "firmware_bin_bytes": 289444,
+      "elf_bytes": 6210488,
+      "flash_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 32964,
+        ".dram0.data": 9896,
+        ".flash.text": 177828,
+        ".flash.rodata": 27300,
+        ".rtc.data": 36
+      },
+      "ram_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 32964,
+        ".iram0.text_end": 60,
+        ".dram0.bss": 25840,
+        ".noinit": 3072,
+        ".dram0.data": 9896,
+        ".rtc.data": 36,
+        ".rtc_reserved": 24
+      },
+      "excluded_alias_or_padding_sections": {
+        ".dram0.dummy": 17664,
+        ".flash.rodata_dummy": 262144
+      }
+    },
+    "delta": {
+      "allocated_flash_bytes": 996,
+      "resident_ram_bytes": 368,
+      "firmware_bin_bytes": 16
+    },
+    "captures": {
+      "negative_exact_send_entry_timeout": true,
+      "negative_stack_diagnostic_available": false,
+      "fresh_positive_boots": [
+        {
+          "queued": 1,
+          "send_us": 1000,
+          "recv_us": 0,
+          "close_us": 1000
+        },
+        {
+          "queued": 1,
+          "send_us": 0,
+          "recv_us": 0,
+          "close_us": 1000
+        }
+      ],
+      "hashes": {
+        "fixture-baseline/captures/console-0-negative.log": "2ef32d965b27bedd973f8ccc10d90354761f8c69dde604d966eb24b1eb95c7f5",
+        "fixture-baseline/captures/results.json": "04a369928220b3930228d204a2d8898701b646d6caef914e6f704bbc709dd829",
+        "fixture-baseline/captures/expected-block.json": "6d9c0bce8f08f46ff8c6e41b0d6731c5e075151028ed70d9249c573783e8d2bf",
+        "fixture-candidate/captures/console-0-pass.log": "c9a284337b642a976747e12a9ee0677e8f7f5ac6e2eeca8b78ed78e07bf40b71",
+        "fixture-candidate/captures/console-1-pass.log": "42e44cfa856acc44c57cb4f2963096ba9d7d3cada78997d4e192c8d5f1380fe7",
+        "fixture-candidate/captures/results.json": "ffcabdb1fc429954e700ab15cc977c7af71d0f199f59614d91db3b596bee315f"
+      },
+      "limits": [
+        "1 ms tick; zero does not mean zero-duration.",
+        "ROM image-hash warning present; no secure-boot claim.",
+        "TUN drained before teardown; no unread-TUN teardown qualification."
+      ]
+    }
+  },
+  "matched_inputs": {
+    "product": {
+      "matched_build_fields": [
+        "command",
+        "cwd",
+        "environment",
+        "frontend_sha256",
+        "capture_driver_sha256"
+      ],
+      "normal_receipt_differing_fields": [
+        "configuration",
+        "profile_input_fingerprint"
+      ],
+      "effective_config_delta": {
+        "CONFIG_NET_UDP_ALLOC_WRBCHAINS": [
+          null,
+          "0"
+        ],
+        "CONFIG_NET_UDP_NWRBCHAINS": [
+          null,
+          "1"
+        ],
+        "CONFIG_NET_UDP_WRITE_BUFFERS": [
+          "n",
+          "y"
+        ]
+      },
+      "same_sdk_and_273_build_inputs": true,
+      "same_rust_package_target_feature_profiles": true,
+      "same_std_sources_patches_and_release_settings": true
+    },
+    "fixture": {
+      "matched_build_fields": [
+        "command",
+        "cwd",
+        "environment",
+        "frontend_sha256",
+        "capture_driver_sha256"
+      ],
+      "normal_receipt_differing_fields": [
+        "configuration",
+        "profile",
+        "profile_input_fingerprint"
+      ],
+      "effective_config_delta": {
+        "CONFIG_NET_UDP_ALLOC_WRBCHAINS": [
+          null,
+          "0"
+        ],
+        "CONFIG_NET_UDP_NWRBCHAINS": [
+          null,
+          "1"
+        ],
+        "CONFIG_NET_UDP_WRBUFFER_DEBUG": [
+          null,
+          "n"
+        ],
+        "CONFIG_NET_UDP_WRITE_BUFFERS": [
+          "n",
+          "y"
+        ]
+      },
+      "same_sdk_and_273_build_inputs": true,
+      "same_rust_package_target_feature_profiles": true,
+      "same_std_sources_patches_and_release_settings": true
+    }
+  },
+  "validation": {
+    "architecture_packages": 91,
+    "architecture_tests": 40,
+    "hal_boundary_tests": 31,
+    "profile_tests": 25,
+    "transcript_rejection_controls": 8,
+    "image_identity_rejection_controls": 6,
+    "socket_abi_rejection_controls": 11,
+    "normal_target_builds": 4,
+    "source_entries_per_build": 3234,
+    "source_manifests_unchanged_during_each_build": true,
+    "standard_abi_compatible_observations_per_build": 134,
+    "known_unsupported_standard_observation": "raw SIG_IGN",
+    "socket_abi_compatible_observations_per_build": 43,
+    "raw_abi_objects_and_value_extracts_retained": true,
+    "map_unassigned_bytes": 0
+  },
+  "qemu": {
+    "path": "/workspace/scratch/7e26a79ee8e7/nxrs/target/qemu-tools/qemu/qemu/bin/qemu-system-xtensa",
+    "sha256": "c15716f0bf981f046976b556c9856270b55b4e6a77ef00e2a124c2ef65b4932d",
+    "bytes": 72215240,
+    "version": "QEMU emulator version 9.2.2 (esp_develop_9.2.2_20261109)",
+    "scope": "Executable available from recorded build PATH; fixture captures preserve the full QEMU command."
+  },
+  "builds": {
+    "product-baseline": {
+      "command": [
+        "cargo",
+        "nxrs",
+        "build",
+        "--app",
+        "motion-tracker",
+        "--profile",
+        "m5stack-cores3-stamp-catm",
+        "--out",
+        "/workspace/scratch/7e26a79ee8e7/nxrs/target/490-udp/product"
+      ],
+      "source_commit": "867100e151679d1caaf22b0f66703ea202a49b5f",
+      "source_tree": "6acc1aff6029dc3fe17af77f6cf4233a6367492f",
+      "frontend_sha256": "2bae461b32c8a7c404b686da5d582f7360e04841997f9d6e7962d11252e1ab50",
+      "capture_driver_sha256": "fe14c1ff2d1494ef242378f8b058614bcfb8e0b606c4bf3c4ac7868722c4f7e5",
+      "build_record_sha256": "bb4b67be47ff411060c4f34242858a4f2dbaf50ee8b2c955a1cc177f99461f7c",
+      "kernel_sha256": "af4aa5280b04558f3ca8b637c2df65fdc6de87efe53ef196e1fdaf74aa5c68bc",
+      "image_sha256": "c692c69cb043dacc5719d1e5bbe5c95257b415f39cbb865cfe8eb9bd3e29645a",
+      "config_sha256": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7",
+      "full_normal_receipt_sha256": "df4041338d8b273b6e3e2b86f3e652872b19bb17b5089c7ffc8f641b02a7a3e8",
+      "captured_artifacts": 78,
+      "merged_image_sha256": null
+    },
+    "product-candidate": {
+      "command": [
+        "cargo",
+        "nxrs",
+        "build",
+        "--app",
+        "motion-tracker",
+        "--profile",
+        "m5stack-cores3-stamp-catm",
+        "--out",
+        "/workspace/scratch/7e26a79ee8e7/nxrs/target/490-udp/product"
+      ],
+      "source_commit": "867100e151679d1caaf22b0f66703ea202a49b5f",
+      "source_tree": "a09cd79ff1ea752b98c6711660e28bcee9ec166a",
+      "frontend_sha256": "2bae461b32c8a7c404b686da5d582f7360e04841997f9d6e7962d11252e1ab50",
+      "capture_driver_sha256": "fe14c1ff2d1494ef242378f8b058614bcfb8e0b606c4bf3c4ac7868722c4f7e5",
+      "build_record_sha256": "bc7bba77a2ba24bc386dcd242a77ec2a5f3864f2bbbf5613e0e1c4c80f7a7236",
+      "kernel_sha256": "f8bb925648a3e7fd4b258db19a7cc7ed29083ce8b5944ae6cac8500780bb10e7",
+      "image_sha256": "d307e2354cb2f2d98adb499c0c556bfffa3446b0b8e8e54110ee26d9e8810dbf",
+      "config_sha256": "f9366f9b34d3dd0de014db4da7bb59d80e8d95bcf5972eb8a26998c76fcf3bce",
+      "full_normal_receipt_sha256": "82f9390bcf1ecc0c7d82e9da497fe6357180bb89c2dfa01797b3507c8a002744",
+      "captured_artifacts": 78,
+      "merged_image_sha256": null
+    },
+    "fixture-baseline": {
+      "command": [
+        "cargo",
+        "nxrs",
+        "build",
+        "--manifest-path",
+        "tests/nuttx-std/udp-progress/Cargo.toml",
+        "--profile",
+        "esp32s3-qemu-tracker",
+        "--size-optimized",
+        "--target-c-source",
+        "tests/nuttx-std/udp-progress/tun.c",
+        "--out",
+        "/workspace/scratch/7e26a79ee8e7/nxrs/target/490-udp/fixture"
+      ],
+      "source_commit": "867100e151679d1caaf22b0f66703ea202a49b5f",
+      "source_tree": "6acc1aff6029dc3fe17af77f6cf4233a6367492f",
+      "frontend_sha256": "2bae461b32c8a7c404b686da5d582f7360e04841997f9d6e7962d11252e1ab50",
+      "capture_driver_sha256": "45630e5b813664c2c7c695e96c52fcb1fdfd5a4ea8f985a80bf2c4755ae1f622",
+      "build_record_sha256": "94281808a5a6e88b7ca26877e406d56c6ac03a11b5eb909b8e3b32565953860f",
+      "kernel_sha256": "88de55ed5f2a398803c59b247eeddf37e5febea3da820e2e8c91b82f7ad3a1c1",
+      "image_sha256": "e360847d11171fdefbf9c9ea2b3b6db945ca3d5334b9d1dd1979ebe814fb6051",
+      "config_sha256": "fbe635b2f47a26260d0c50a0439708b7f770403dd83dffeeed4c87af286a1228",
+      "full_normal_receipt_sha256": "db909eafcfce034e3070eab2ca6839f253ab762a6570bfd685360b1d611054c8",
+      "captured_artifacts": 78,
+      "merged_image_sha256": "6127170a36a507f00fb0beac0f2bfa84e34276bffdf6cafee3247e5490e6efc8"
+    },
+    "fixture-candidate": {
+      "command": [
+        "cargo",
+        "nxrs",
+        "build",
+        "--manifest-path",
+        "tests/nuttx-std/udp-progress/Cargo.toml",
+        "--profile",
+        "esp32s3-qemu-tracker",
+        "--size-optimized",
+        "--target-c-source",
+        "tests/nuttx-std/udp-progress/tun.c",
+        "--out",
+        "/workspace/scratch/7e26a79ee8e7/nxrs/target/490-udp/fixture"
+      ],
+      "source_commit": "867100e151679d1caaf22b0f66703ea202a49b5f",
+      "source_tree": "a09cd79ff1ea752b98c6711660e28bcee9ec166a",
+      "frontend_sha256": "2bae461b32c8a7c404b686da5d582f7360e04841997f9d6e7962d11252e1ab50",
+      "capture_driver_sha256": "45630e5b813664c2c7c695e96c52fcb1fdfd5a4ea8f985a80bf2c4755ae1f622",
+      "build_record_sha256": "63bc987773f33646b9cd4dc87b6e88513709a92090234dd4cbf9fad0ebfb489b",
+      "kernel_sha256": "d18d04f860810caf70d6771151d1f872b044a4d7a604f579294d3855703e1bd0",
+      "image_sha256": "59264000efc297f568a0c70075da6be1ce6f41beb85e73030ee9a137c50ff3cf",
+      "config_sha256": "092a96093473f2c8ef71fc8b5d1178c70de6e389f424dbaf2c3621838245d465",
+      "full_normal_receipt_sha256": "9d94f37ef7eb27de9b8f1cfeaff668a9f11416289dfb8afd4b80cd473e3660fc",
+      "captured_artifacts": 78,
+      "merged_image_sha256": "f61578996f497132708dc2b54e1520b19d54d61ac0aad183cb1d8ff084b5a834"
+    }
+  },
+  "limits": [
+    "Allocated flash excludes ESP dummy aliases and NOBITS; resident RAM includes physical IRAM code and allocated DRAM/BSS/noinit/RTC once.",
+    "Runtime heap and stack high-water were not measured.",
+    "Product runtime and physical modem/UART, BLE/TLS contention, Wi-Fi, IPv6, RTC and deep sleep were not qualified.",
+    "TUN was drained before release; unread-TUN teardown remains unqualified.",
+    "The negative control has no GDB stack diagnostic. ROM image-hash warnings remain; no secure-boot claim.",
+    "Timing observations have 1 ms resolution and are not worst-case scheduling bounds.",
+    "CoreS3 clock-control and nonce prerequisites, source lifecycle and automatic time-source admission remain open in #490."
+  ],
+  "historical_progress": "progress.json retains the earlier interrupted-run record unchanged. This is a fresh run with new image hashes; it does not reconstruct the missing old artifacts.",
+  "archive": {
+    "file": "qualification.tar.xz",
+    "sha256": "346b58c3f081aeec2917fbaca31ddc576e07ab3258b61ab3be6ec65133006750",
+    "compressed_bytes": 33060700,
+    "manifest_file": "SHA256SUMS",
+    "manifest_sha256": "d83f9ed9e718c3e5ad8b19741761194007b1985bd1dc008543cdf7fd66d501db",
+    "files": 357,
+    "logical_file_bytes": 532447082,
+    "duplicate_files_hardlinked": 26,
+    "contents": "All four firmware ELFs/images/maps/full native receipts, raw ABI objects/values, before/after source inventories, build logs, original target captures, exact capture drivers, tool identities and independent verification/attribution reports.",
+    "storage": "Concatenate the four parts in listed order to reconstruct qualification.tar.xz byte-for-byte.",
+    "parts": [
+      {
+        "file": "qualification-parts/part-01",
+        "bytes": 8388606,
+        "sha256": "72b732b0a87ad5efa5beb57566d7eab3bcd71201e2de507899b39c8a53b4390d"
+      },
+      {
+        "file": "qualification-parts/part-02",
+        "bytes": 8388606,
+        "sha256": "c0ccfed865122f19cf76e8234ffd382dcd8ad2b8a61ec918865d32c5009618ed"
+      },
+      {
+        "file": "qualification-parts/part-03",
+        "bytes": 8388606,
+        "sha256": "27f4f9f6739e3e3a5f211e06662875cb4444bb12f4590bd93bd4d3d188cbb957"
+      },
+      {
+        "file": "qualification-parts/part-04",
+        "bytes": 7894882,
+        "sha256": "3903f3e3bc4913ef5d640bdf4ed06601531801c9d9287fc098e823234d01d43a"
+      }
+    ],
+    "parts_manifest_file": "qualification-parts/SHA256SUMS",
+    "parts_manifest_sha256": "edf4318e79665d74b10aec9049478d220a57e099070623c7bf52be84da7a7d9f"
+  },
+  "archive_replay": {
+    "verification_file": "archive-replay/verification.json",
+    "verification_sha256": "6fb5e7415891b074b3c17daddf8fa926d855b2483a406457c26c674f4be2ced8",
+    "candidate_fresh_boots": 2,
+    "same_candidate_image_sha256": "f61578996f497132708dc2b54e1520b19d54d61ac0aad183cb1d8ff084b5a834",
+    "extracted_files_rehashed": 357
+  }
+}
