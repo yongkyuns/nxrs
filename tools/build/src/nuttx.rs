@@ -1670,8 +1670,10 @@ fn runtime_symbol_requirements(symbols: &str) -> Vec<(&'static str, &'static str
 fn verify_sim_imports(application: &str, kernel: &str) -> Result<()> {
     // The SIM host half supplies the architecture's IRQ entry points. The
     // compiler and configured toolchain supply memory, math and unwind helpers.
+    // LLVM can lower a repeated non-byte pattern to Darwin's memset_pattern16.
     const HOST_HELPERS: &[&str] = &[
-        "up_irq_save", "up_irq_restore", "bzero", "cos", "_Unwind_Backtrace", "_Unwind_GetIP",
+        "up_irq_save", "up_irq_restore", "bzero", "memset_pattern16", "cos",
+        "_Unwind_Backtrace", "_Unwind_GetIP",
     ];
     for line in application.lines() {
         let mut words = line.split_whitespace();
@@ -1815,7 +1817,7 @@ mod tests {
 
     #[test]
     fn sim_requires_application_posix_imports_inside_the_kernel() {
-        let app = "         U read\n         U pthread_create\n         U up_irq_save\n";
+        let app = "         U memset_pattern16\n         U read\n         U pthread_create\n         U up_irq_save\n";
         let kernel = "00000000 t read\n00000001 t pthread_create\n         U up_irq_save\n";
         assert!(verify_sim_imports(app, kernel).is_ok());
         assert!(verify_sim_imports(app, "         U read\n00000001 t pthread_create\n")
