@@ -1,0 +1,21 @@
+[package]
+name = "logging-defmt-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+resolver = "2"
+members = ["decoder"]
+default-members = [".", "decoder"]
+
+[dependencies]
+defmt = { version = "=1.2.0", features = ["encoding-rzcobs"] }
+
+[profile.release]
+panic = "abort"
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+strip = "none"
+debug = false

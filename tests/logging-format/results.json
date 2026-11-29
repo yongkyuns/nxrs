@@ -1,0 +1,452 @@
+{
+  "schema": 1,
+  "nxrs_base_commit": "fdaef20450248c246ae74c5aebcb0fb9c1d5e5ab",
+  "nuttx_revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+  "scope": "ESP32-S3 NuttX QEMU fixture; full std; release z/fat LTO; no physical timing or whole-product saving claim",
+  "target_cases": [
+    {
+      "case": "none",
+      "loaded_flash_bytes": 165466,
+      "static_resident_ram_bytes": 58376,
+      "records": 0,
+      "log_bytes": 0,
+      "capture_bytes_including_fixture_metadata": 0,
+      "nuttx_bin_bytes": 213372,
+      "merged_image_bytes": 4194304,
+      "elf_sha256": "952ffcff0a2b2aff9023085ff91e1279f60cc242126d081dde9469bfcf53c631",
+      "native_image_sha256": "cb6529d9725654cc5b49a42627ccba6056262c8b7eac15218ff8b50d35ce725d",
+      "merged_image_sha256": "63e083b5c9201e6c4160747e3f81e7ad68f397d887ade180caf46c025c8fac20",
+      "capture_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "effective_config_sha256": "3b05e1ebe31318df6063b128c2d84f7a4bfcc3ee2ebc892df914f0c9d3185cf9",
+      "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "qemu_verified": true,
+      "active_fixture_source_hashes_verified": true,
+      "evidence_directory": "target/none",
+      "added_flash_bytes": 0,
+      "added_static_ram_bytes": 0
+    },
+    {
+      "case": "text-scalar",
+      "loaded_flash_bytes": 168010,
+      "static_resident_ram_bytes": 58384,
+      "records": 2,
+      "log_bytes": 96,
+      "capture_bytes_including_fixture_metadata": 96,
+      "nuttx_bin_bytes": 213672,
+      "merged_image_bytes": 4194304,
+      "elf_sha256": "47af25cc1190088257e698512eb145c8cede0bd4a730ba9992a432f7d635c6c3",
+      "native_image_sha256": "862b715e5273a1950fb532a85a4696de7ca66991f5e44373fe2bd8832112fb49",
+      "merged_image_sha256": "86a3ff1928ae3ac1344a48ab4dd4a32e35bfa76e1b1e5750590a2a2621604756",
+      "capture_sha256": "17ee66bf1d31d5071d6db2854bbf7ac07458bafdbee04a747bdd55524f00198c",
+      "effective_config_sha256": "3b05e1ebe31318df6063b128c2d84f7a4bfcc3ee2ebc892df914f0c9d3185cf9",
+      "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "qemu_verified": true,
+      "active_fixture_source_hashes_verified": true,
+      "evidence_directory": "target/text-scalar",
+      "added_flash_bytes": 2544,
+      "added_static_ram_bytes": 8
+    },
+    {
+      "case": "defmt-scalar",
+      "loaded_flash_bytes": 166718,
+      "static_resident_ram_bytes": 58632,
+      "records": 2,
+      "log_bytes": 20,
+      "capture_bytes_including_fixture_metadata": 20,
+      "nuttx_bin_bytes": 213368,
+      "merged_image_bytes": 4194304,
+      "elf_sha256": "67dd23dd54b955834ac403590b65333eb7af03320d19c973894c418dca4a1b09",
+      "native_image_sha256": "e713be92bf6c3185079252f4f28f039eb1cd1bb569cd2153239943218cf48549",
+      "merged_image_sha256": "aa3e5cb39903814d45c682cc6ad6973da7e43a262b1e55dfacf13ade4716fcfe",
+      "capture_sha256": "15a48cc550ebf25fa1b830cc376101380083dd20606696ab058cec1639703de0",
+      "effective_config_sha256": "3b05e1ebe31318df6063b128c2d84f7a4bfcc3ee2ebc892df914f0c9d3185cf9",
+      "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "qemu_verified": true,
+      "active_fixture_source_hashes_verified": true,
+      "evidence_directory": "target/defmt-scalar",
+      "added_flash_bytes": 1252,
+      "added_static_ram_bytes": 256
+    },
+    {
+      "case": "text-rich",
+      "loaded_flash_bytes": 181786,
+      "static_resident_ram_bytes": 58384,
+      "records": 5,
+      "log_bytes": 242,
+      "capture_bytes_including_fixture_metadata": 242,
+      "nuttx_bin_bytes": 215528,
+      "merged_image_bytes": 4194304,
+      "elf_sha256": "b104e4d6bcb52979d7a215faa9a67b5ac2cd407c46b528cd2b5b5297663e584b",
+      "native_image_sha256": "eac277b5695fc5810bc43592e93ce3303d9a4f454c11af67b400c0118710df26",
+      "merged_image_sha256": "957f2413c204e502fbe2a8bd62afb4139501e4f8aa244d462386c944154b2614",
+      "capture_sha256": "d353086b25e62dd04f26561c1679e0558a781a6c533c6d6f0e1ae0bd69597de7",
+      "effective_config_sha256": "3b05e1ebe31318df6063b128c2d84f7a4bfcc3ee2ebc892df914f0c9d3185cf9",
+      "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "qemu_verified": true,
+      "active_fixture_source_hashes_verified": true,
+      "evidence_directory": "target/text-rich",
+      "added_flash_bytes": 16320,
+      "added_static_ram_bytes": 8
+    },
+    {
+      "case": "defmt-rich",
+      "loaded_flash_bytes": 166966,
+      "static_resident_ram_bytes": 58632,
+      "records": 5,
+      "log_bytes": 56,
+      "capture_bytes_including_fixture_metadata": 56,
+      "nuttx_bin_bytes": 213380,
+      "merged_image_bytes": 4194304,
+      "elf_sha256": "5b47e3f84683e4507173a3d7b835fc59cb6fbc6892b236a6851cf4e090120125",
+      "native_image_sha256": "9be102007a63771c3aec978c09fa2fef67e61c54d2c9cb82aade106f31a6e56c",
+      "merged_image_sha256": "3c529f4825ff86928b5e74fc7803d782b6075fdc257397842d8506076da1b755",
+      "capture_sha256": "3aa5d055acb4388d40f5c5f9913fea54f6c8e9d8f9195708d1cb89868e7c36b9",
+      "effective_config_sha256": "3b05e1ebe31318df6063b128c2d84f7a4bfcc3ee2ebc892df914f0c9d3185cf9",
+      "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "qemu_verified": true,
+      "active_fixture_source_hashes_verified": true,
+      "evidence_directory": "target/defmt-rich",
+      "added_flash_bytes": 1500,
+      "added_static_ram_bytes": 256
+    },
+    {
+      "case": "native-note-rich",
+      "loaded_flash_bytes": 170546,
+      "static_resident_ram_bytes": 66616,
+      "records": 5,
+      "log_bytes": 250,
+      "capture_bytes_including_fixture_metadata": 330,
+      "nuttx_bin_bytes": 213924,
+      "merged_image_bytes": 4194304,
+      "elf_sha256": "0d59193ffc5ced69dd2c9fc164bc6616ab974d4beb7d24e3bd86e476bdbfb70c",
+      "native_image_sha256": "e1a0f9fb1c311d9cccf5d58067b3f6b7f5f2c03b49e09d4afbb9ce4536958e5a",
+      "merged_image_sha256": "2f566d6bc54168a178845933f263589397bcf7fb28d18d27069e335db64b3707",
+      "capture_sha256": "430c8c01bdbfdd878ab9269ade1d19f2b7c2d0199aee0b2561c222d91eca7ff3",
+      "effective_config_sha256": "0caddf6242dd6eab09495f4c1854966a6ca32bf8a76875cafa3fa590f965f977",
+      "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "qemu_verified": true,
+      "active_fixture_source_hashes_verified": true,
+      "evidence_directory": "target/native-note-rich",
+      "added_flash_bytes": 5080,
+      "added_static_ram_bytes": 8240
+    }
+  ],
+  "host_controls": {
+    "text": {
+      "scope": "host production formatter; not firmware footprint or timing",
+      "cases": {
+        "scalar": {
+          "records": 2,
+          "bytes": 96,
+          "setup_allocations": 1,
+          "record_allocations": 0,
+          "payload_bytes_without_prefix": 54,
+          "sha256": "17ee66bf1d31d5071d6db2854bbf7ac07458bafdbee04a747bdd55524f00198c"
+        },
+        "rich": {
+          "records": 5,
+          "bytes": 242,
+          "setup_allocations": 1,
+          "record_allocations": 0,
+          "payload_bytes_without_prefix": 137,
+          "sha256": "d353086b25e62dd04f26561c1679e0558a781a6c533c6d6f0e1ae0bd69597de7"
+        }
+      }
+    },
+    "defmt": {
+      "scope": "Linux host encoder/decoder; no NuttX scheduler, ISR, hardware, or firmware footprint claim",
+      "defmt": "1.2.0",
+      "decoder": "1.2.0",
+      "encoding": "rzcobs",
+      "DEFMT_LOG": "trace",
+      "metadata": {
+        "section": ".defmt",
+        "section_bytes": 10,
+        "allocated": false,
+        "static_formats_in_load_segments": false,
+        "dynamic_string_in_load_segments": true,
+        "producer_sha256": "3648c7de122320d9cc2c7b9c36fadadd939c667572f8432f970f0735a8713c47"
+      },
+      "cases": {
+        "scalar": {
+          "records": 2,
+          "bytes": 20,
+          "dropped": 0,
+          "allocation_calls": 0,
+          "allocation_scope": "record-production"
+        },
+        "rich": {
+          "records": 5,
+          "bytes": 56,
+          "dropped": 0,
+          "allocation_calls": 0,
+          "allocation_scope": "record-production"
+        },
+        "oversize": {
+          "records": 2,
+          "bytes": 19,
+          "dropped": 1,
+          "allocation_calls": 0,
+          "allocation_scope": "record-production"
+        },
+        "full": {
+          "records": 2,
+          "bytes": 19,
+          "dropped": 2,
+          "allocation_calls": 0,
+          "allocation_scope": "record-production"
+        },
+        "concurrent": {
+          "records": 320,
+          "bytes": 3524,
+          "dropped": 0,
+          "allocation_calls": 14,
+          "allocation_scope": "thread-setup-and-record-production"
+        },
+        "damaged": {
+          "decoded": 4,
+          "malformed": 1
+        }
+      },
+      "missing_dictionary_rejected": true,
+      "wrong_valid_dictionary_detection": "Requires external exact-firmware identity binding",
+      "decoder_sha256": "c9cb6587e967e0cd35b195c2b44a68833e41c839fcd3f8c0bfd392c860dd8aa8"
+    },
+    "native_note_all_expected_results_observed": true
+  },
+  "qualifications": [
+    "Whole logger and adapter incremental footprint, not isolated formatter size",
+    "Static resident RAM excludes lazy native mutex allocation and stack usage",
+    "Text includes level/target prefix and newline; native notes carry task/time/IP context; metadata differs",
+    "Native note stream bytes exclude an 80-byte fixture ABI witness",
+    "Exact matching firmware ELF is required for defmt and native-note decoding",
+    "Per-case source hashes bind added fixtures built before their source commit; frontend tracked-only clean flag is not a stock-main claim"
+  ],
+  "native_target": {
+    "scope": "Native-note capture decoded from its ABI witness and matching ELF; execution provenance supplied by caller",
+    "elf": "/tmp/nxrs-logging-evidence/native-note-rich/nuttx",
+    "elf_sha256": "0d59193ffc5ced69dd2c9fc164bc6616ab974d4beb7d24e3bd86e476bdbfb70c",
+    "capture_sha256": "430c8c01bdbfdd878ab9269ade1d19f2b7c2d0199aee0b2561c222d91eca7ff3",
+    "elf_bits": 32,
+    "byteorder": "little",
+    "layout": {
+      "magic": 827608654,
+      "header_bytes": 80,
+      "common_bytes": 16,
+      "record_base_bytes": 39,
+      "data_offset": 32,
+      "format_offset": 20,
+      "ip_offset": 16,
+      "tag_offset": 24,
+      "type_offset": 28,
+      "pointer_bytes": 4,
+      "clock_bytes": 8,
+      "time_offset": 8,
+      "pid_bytes": 4,
+      "pid_offset": 4,
+      "printf_note_type": 30,
+      "info_tag": 7,
+      "long_bytes": 4,
+      "int_bytes": 4,
+      "double_bytes": 8,
+      "long_long_bytes": 8
+    },
+    "fixture_abi_witness_bytes": 80,
+    "native_note_bytes": 250,
+    "record_count": 5,
+    "records": [
+      {
+        "bytes": 39,
+        "argument_bytes": 0,
+        "format": "link online",
+        "format_address": "0x3c0414d1",
+        "format_section": ".flash.rodata",
+        "format_in_allocated_section": true,
+        "ip": "0x420230c0",
+        "task_priority": 100,
+        "cpu": 0,
+        "pid": 4,
+        "time": 6,
+        "tag": 7,
+        "type_word": 0,
+        "values": {},
+        "message": "link online",
+        "sha256": "e9319a120167be943cb32bcf7f286da807e715b7d6a1e10b50a08f364d765ea9"
+      },
+      {
+        "bytes": 59,
+        "argument_bytes": 20,
+        "format": "seq=%u sat=%u rssi=%d uptime=%llu",
+        "format_address": "0x3c0414dd",
+        "format_section": ".flash.rodata",
+        "format_in_allocated_section": true,
+        "ip": "0x420230c0",
+        "task_priority": 100,
+        "cpu": 0,
+        "pid": 4,
+        "time": 6,
+        "tag": 7,
+        "type_word": 0,
+        "values": {
+          "seq": 42,
+          "sat": 12,
+          "rssi": -73,
+          "uptime": 10000000001
+        },
+        "message": "seq=42 sat=12 rssi=-73 uptime=10000000001",
+        "sha256": "b7f091d6f24d083412c2455e81b2d40938cdfcfa9e477314e6cc8602fbe187ed"
+      },
+      {
+        "bytes": 55,
+        "argument_bytes": 16,
+        "format": "lat=%.6g hdop=%.2g",
+        "format_address": "0x3c04150a",
+        "format_section": ".flash.rodata",
+        "format_in_allocated_section": true,
+        "ip": "0x42023128",
+        "task_priority": 100,
+        "cpu": 0,
+        "pid": 4,
+        "time": 6,
+        "tag": 7,
+        "type_word": 0,
+        "values": {
+          "lat": 43.6426,
+          "hdop_from_f32": 0.8500000238418579
+        },
+        "message": "lat=43.6426 hdop=0.85",
+        "sha256": "726c8dea517e95c82eeacd16722dfb3430b174789c4af56a0499312eecb6adfd"
+      },
+      {
+        "bytes": 48,
+        "argument_bytes": 9,
+        "format": "state=Online { attempts: %u, registered: %s }",
+        "format_address": "0x3c04151d",
+        "format_section": ".flash.rodata",
+        "format_in_allocated_section": true,
+        "ip": "0x42023128",
+        "task_priority": 100,
+        "cpu": 0,
+        "pid": 4,
+        "time": 6,
+        "tag": 7,
+        "type_word": 0,
+        "values": {
+          "attempts": 3,
+          "registered": true
+        },
+        "message": "state=Online { attempts: 3, registered: true }",
+        "sha256": "1439709f7745a03cbdda1640b9301c0fa1a85eefb0ac1d227ce46c20f2a9c250"
+      },
+      {
+        "bytes": 49,
+        "argument_bytes": 10,
+        "format": "tag=%s",
+        "format_address": "0x3c04154b",
+        "format_section": ".flash.rodata",
+        "format_in_allocated_section": true,
+        "ip": "0x420231a7",
+        "task_priority": 100,
+        "cpu": 0,
+        "pid": 4,
+        "time": 6,
+        "tag": 7,
+        "type_word": 0,
+        "values": {
+          "tag": "net-ready"
+        },
+        "message": "tag=net-ready",
+        "sha256": "38a0dd74dbb125259b63b21164d1925709928fdccd1e4ae95cd1671cc4cb9428"
+      }
+    ],
+    "semantic_messages": [
+      "link online",
+      "seq=42 sat=12 rssi=-73 uptime=10000000001",
+      "lat=43.6426 hdop=0.85",
+      "state=Online { attempts: 3, registered: true }",
+      "tag=net-ready"
+    ],
+    "all_expected_results_observed": true
+  },
+  "native_padding": {
+    "source_identity": {
+      "drivers/note/note_driver.c": {
+        "upstream_sha256": "e7a059a2e5f11d87c494c2d87a63df5e03fa9d7a1fc12fe5a7a99b66427aa6a6",
+        "actual_sha256": "34637eff066983a3fc4f0374bfd1203c3d30de0f5b7d0b9fb82d7b48ed706b28"
+      },
+      "include/nuttx/sched_note.h": {
+        "upstream_sha256": "6a1bb6368e09f3dfbab7de967ea7694ccbb7a2ff25e7473a849195c50a99b168",
+        "actual_sha256": "6f4feec8ba5ccb4f7c1798c9884bc5177a8d81da5ab0f03fdc31a41131d10e4a"
+      },
+      "drivers/note/noteram_driver.c": {
+        "upstream_sha256": "f3d338a1069df52278173d6ad53f5583d738326c155e094895996c6a8843e6e7",
+        "actual_sha256": "a1980171c4d258454cd1fd0f4d7022d33989ece78bdf0e5275258d84b1b42a74"
+      },
+      "printf_body": {
+        "unchanged": true,
+        "sha256": "557d4db1343ba43950ca5a071e42e2e428344c28d6b9f9b4ed71f4d302237c82"
+      },
+      "struct note_common_s": {
+        "unchanged": true,
+        "sha256": "dad66c3ba3b72c56d1f5813b16820cf8d8fc2953aff7d5a68c98da5366ec1bd1"
+      },
+      "struct note_printf_s": {
+        "unchanged": true,
+        "sha256": "a1981ca26d819bf846bfb2a5ee9d8db25bc6cc01e6a19dfed062a53959388fa6"
+      }
+    },
+    "padding_observations": [
+      {
+        "record_bytes": 39,
+        "argument_bytes": 0,
+        "tail_bytes": 7,
+        "nonzero_tail_bytes": 7,
+        "tail_sha256": "323e2c6088728914add8aa7a18f7a5f89efcbf705a9a49d41b89de808f9d07ee"
+      },
+      {
+        "record_bytes": 59,
+        "argument_bytes": 20,
+        "tail_bytes": 7,
+        "nonzero_tail_bytes": 3,
+        "tail_sha256": "bb78ee794a5c9854fc5ed40e40c05b1784fa921db1e1027669eaf0cf89f6be92"
+      },
+      {
+        "record_bytes": 55,
+        "argument_bytes": 16,
+        "tail_bytes": 7,
+        "nonzero_tail_bytes": 7,
+        "tail_sha256": "bc77e2c3670504544dd483e2cd05672892f8ddca9f76e6ac64d448d3f76ae16d"
+      },
+      {
+        "record_bytes": 48,
+        "argument_bytes": 9,
+        "tail_bytes": 7,
+        "nonzero_tail_bytes": 5,
+        "tail_sha256": "247f52f86fc36f3105adeb69a1ecf68cb2b79bc17ddf750a7d020ebd97443a9c"
+      },
+      {
+        "record_bytes": 49,
+        "argument_bytes": 10,
+        "tail_bytes": 7,
+        "nonzero_tail_bytes": 6,
+        "tail_sha256": "4840870aced5e54c57dbac0aae79f86891b8468d18f08a2fd74013f080b1d3bd"
+      }
+    ],
+    "fixed_struct_size": 40,
+    "data_offset": 32,
+    "tail_bytes_per_record": 7,
+    "source_buffer_explicitly_zero_initialized": false,
+    "scope": "No new stress/control run; read-only inspection of the existing successful target capture and unchanged pinned printf encoder"
+  },
+  "verification": {
+    "target_cases": 6,
+    "normal_frontend_abi_witnesses_per_build": 135,
+    "same_effective_config_for_empty_text_and_defmt": true,
+    "same_std_patch_receipt_all_six": true,
+    "active_fixture_sources_match_captured_hashes": true,
+    "qemu_image_identities_match_frozen_images": true,
+    "architecture_package_count": 89,
+    "architecture_regression_tests": 40,
+    "sdk_recovery_control": "same executable bytes, section sizes, exact capture and ROMFS contents; build-time/serialization/checksum changes independently accounted"
+  }
+}
