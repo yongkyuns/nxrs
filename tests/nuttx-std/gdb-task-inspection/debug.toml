@@ -1,0 +1,4 @@
+[profile.release]
+debug = 2
+lto = "fat"
+strip = "none"

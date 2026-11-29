@@ -84,7 +84,13 @@ class ReplayTests(unittest.TestCase):
             input_path = base / "take.ndjson"
             trace(input_path)
             log = io.BytesIO()
-            native.run(Path(os.environ["NXRS_TRACKER_REPLAY_IMAGE"]), log, input_path)
+            try:
+                native.run(Path(os.environ["NXRS_TRACKER_REPLAY_IMAGE"]), log, input_path)
+            finally:
+                # Preserve the replay (not the separate ordinary tracker run)
+                # even when the guest stops making progress or an oracle fails.
+                if output := os.environ.get("NXRS_TRACKER_REPLAY_LOG"):
+                    Path(output).write_bytes(log.getvalue())
             # Replay stops the guest after the expected sensor counts. A final
             # console write may still be in progress when it stops.
             lines = log.getvalue().split(b'\n')[:-1]
