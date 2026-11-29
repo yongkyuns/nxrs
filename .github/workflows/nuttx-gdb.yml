@@ -1,0 +1,138 @@
+name: NuttX GDB task inspection
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/nuttx-gdb.yml'
+      - '.github/scripts/install-ubuntu-packages.sh'
+      - 'tests/nuttx-std/gdb-task-inspection/**'
+      - 'tests/host/test_pynuttx_threads.py'
+      - 'tests/profiles/mps2-an521-mock.toml'
+      - 'tests/profiles/esp32s3-qemu-mock.toml'
+      - 'upstream/nuttx/**'
+      - 'upstream/nuttx-apps/patches/**'
+      - 'upstream/build-patches.json'
+      - 'external/nuttx'
+      - 'external/nuttx-apps'
+      - 'tools/install-qemu-tools.sh'
+      - 'tools/apply-nuttx-patches.py'
+      - 'tools/build/**'
+      - 'tools/build-support/**'
+      - 'tools/nuttx-version.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuttx-gdb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  task-inspection:
+    name: GDB task inspection (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm
+            runner: ubuntu-26.04
+            profile: mps2-an521-mock
+          - arch: esp
+            runner: ubuntu-24.04
+            profile: esp32s3-qemu-mock
+    env:
+      FIXTURE: tests/nuttx-std/gdb-task-inspection
+      BUILD: target/gdb-qualification
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          submodules: true
+      - name: Install host tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal
+          bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev python3-venv build-essential
+          python3 -m venv target/gdb-venv
+          target/gdb-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          target/gdb-venv/bin/pip install --target "$GITHUB_WORKSPACE/target/gdb-python" pyelftools==0.31
+          echo "$GITHUB_WORKSPACE/target/gdb-venv/bin" >> "$GITHUB_PATH"
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/target/gdb-python" >> "$GITHUB_ENV"
+      - name: Install ARM prerequisites
+        if: matrix.arch == 'arm'
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm gdb-multiarch
+          rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
+          echo "NXRS_NUTTX_DIAGNOSTIC_UNWIND=1" >> "$GITHUB_ENV"
+      - name: Install checksum-verified Xtensa tools and debugger
+        if: matrix.arch == 'esp'
+        run: |
+          set -euo pipefail
+          bash .github/scripts/install-ubuntu-packages.sh cmake ninja-build libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0 libpython3.12 libtinfo6
+          bash tools/install-qemu-tools.sh
+          mkdir -p target/xtensa-gdb
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
+            https://github.com/espressif/binutils-gdb/releases/download/esp-gdb-v17.1_20260402/xtensa-esp-elf-gdb-17.1_20260402-x86_64-linux-gnu.tar.gz \
+            -o target/xtensa-gdb.tar.gz
+          printf '%s  %s\n' 73bc6c4e50b06dceb60e94b53aded61b7769be3cf563572269d9c8d643db8e95 target/xtensa-gdb.tar.gz | sha256sum -c -
+          tar -xzf target/xtensa-gdb.tar.gz -C target/xtensa-gdb
+          echo "$GITHUB_WORKSPACE/target/xtensa-gdb/xtensa-esp-elf-gdb/bin" >> "$GITHUB_PATH"
+      - name: Prepare and build the stopped-task fixture with source lines
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test "${{ matrix.arch }}" = esp; then
+            source target/qemu-tools/environment.sh
+          fi
+          export NXRS_CARGO_CONFIG="$GITHUB_WORKSPACE/$FIXTURE/debug.toml"
+          mkdir -p "$BUILD"
+          git rev-parse HEAD > "$BUILD/source-head.txt"
+          git -C external/nuttx rev-parse HEAD > "$BUILD/nuttx-pin.txt"
+          python3 -m py_compile "$FIXTURE/probe.py" "$FIXTURE/qualify.py"
+          cargo +1.100.0 nxrs build --manifest-path "$FIXTURE/Cargo.toml" \
+            --bin gdb-task-inspection --profile "${{ matrix.profile }}" \
+            --command dl_probe --stack-size 65536 --priority 100 \
+            --target-c-source "$FIXTURE/native.c" --size-optimized \
+            --kconfig-disable DEBUG_NOOPT --kconfig-enable DEBUG_FULLOPT \
+            --out "$BUILD/firmware" 2>&1 | tee "$BUILD/build.log"
+      - name: Inspect real blocked Rust threads with GDB and verify safe resumption
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test "${{ matrix.arch }}" = esp; then
+            source target/qemu-tools/environment.sh
+            gdb=$(command -v xtensa-esp32s3-elf-gdb)
+            qemu=$(command -v qemu-system-xtensa)
+          else
+            gdb=$(command -v gdb-multiarch)
+            qemu=$(command -v qemu-system-arm)
+          fi
+          "$gdb" --version | tee "$BUILD/gdb-version.txt"
+          "$qemu" --version | tee "$BUILD/qemu-version.txt"
+          "$gdb" -nx -batch -ex 'python import gdb, elftools'
+          python3 "$FIXTURE/qualify.py" --arch "${{ matrix.arch }}" \
+            --build "$BUILD/firmware" --output "$BUILD/evidence" --qemu "$qemu" --gdb "$gdb"
+      - name: Retain the built image, exact helpers and raw qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nuttx-gdb-${{ matrix.arch }}
+          path: |
+            target/gdb-qualification/*.txt
+            target/gdb-qualification/*.log
+            target/gdb-qualification/firmware/*.json
+            target/gdb-qualification/firmware/resolved.config
+            target/gdb-qualification/firmware/nuttx/.config
+            target/gdb-qualification/firmware/nuttx/nuttx
+            target/gdb-qualification/firmware/nuttx/nuttx.merged.bin
+            target/gdb-qualification/firmware/nuttx/tools/pynuttx/nxgdb/thread.py
+            target/gdb-qualification/firmware/nuttx/tools/pynuttx/nxgdb/utils.py
+            target/gdb-qualification/evidence/
+            tests/nuttx-std/gdb-task-inspection/
+          include-hidden-files: true
+          if-no-files-found: warn
