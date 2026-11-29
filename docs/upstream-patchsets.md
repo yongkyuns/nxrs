@@ -84,6 +84,7 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 BLE entropy source | 0130 | Admit an active BLE controller through the existing guarded RF entropy path; CoreS3 board wiring is maintained outside the patch |
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
+| ARMv8-M startup stacks | 0152 | Preserve the interrupt mask, install the separate interrupt stack before selecting the thread stack, and retain the existing PSP and its limit on an already-PSP entry |
 
 Patch 0090 bounds each RP2350 TRNG block's polling and health-rejection retries,
 including startup. Failure disables the source, clears partial output and keeps
@@ -129,6 +130,43 @@ entropy, touchscreen and GPIO changes. The extracted C, headers, Kconfig and
 Make files preserve the previously prepared board bytes. Only the defconfig's
 board selection and path change for the supported interface. This is an ownership
 change, not new physical-device qualification.
+
+### ARMv8-M startup stack transition
+
+Patch 0152 corrects `arm_initialize_stack()` when a separate interrupt stack
+is configured. The scheduler clock is already initialized on the primary
+startup path. The original helper selects PSP before moving MSP to the
+interrupt stack; an exception in that interval can put the hardware exception
+frame and the handler's C frames in overlapping memory. This caused an
+intermittent pre-shell hard fault in ordinary MPS2-AN521 firmware, independently
+of the diagnostics allocator notes.
+
+The corrected helper saves and restores the caller's exact PRIMASK around the
+transition. It prepares PSP only when the caller still uses MSP, clears the
+old MSP limit, installs the interrupt MSP and its limit, then selects PSP and
+executes an immediate ISB. BASEPRI and unrelated CONTROL bits are unchanged.
+Installing the interrupt stack first also avoids the original overlapping
+stack interval for exceptions that PRIMASK cannot mask. The inline assembly
+declares its scratch registers as early-clobber outputs and declares its
+condition-code effects. It adds no worker, allocation, or retained runtime
+state.
+
+The [ARM std workflow](../.github/workflows/std-apps-self-hosted.yml) checks
+the actual MPS2-AN521 firmware disassembly with
+[`check-armv8m-stack-handover.py`](../tools/check-armv8m-stack-handover.py).
+It also recompiles the prepared startup source at `-O0` and `-Os`, with
+hardware stack limits enabled and disabled, using the native build's compile
+command and unchanged source/configuration. These passive checks require the
+guarded instruction order, matching saved/restored mask registers, the
+already-PSP branch, and the stack-limit sequence. The existing ordinary boot,
+relaunch, and heap-cycle workload remains the runtime check.
+
+The ordinary Pico 2 build keeps its existing configuration without a separate
+interrupt stack, so it compiles out this helper. Compiler-output checks and
+ordinary boot do not establish every interrupt
+interleaving, returning-NMI behavior, SMP startup, or physical-board behavior.
+The separate diagnostics timing/replay fixture builders use pristine pinned
+NuttX trees and do not apply this registered production patch series.
 
 ### Pico integration and limits
 
