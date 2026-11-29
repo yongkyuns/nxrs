@@ -3,8 +3,8 @@ name: ESP32-S3 QEMU
 on:
   push:
     branches: [main]
+  # Stacked PRs need the same target execution and footprint gates as main-bound PRs.
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -144,6 +144,17 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --tiles --tile-write-loss --timeout 140 --log target/tracker-coexist-sim/tiles.log
+      - name: Verify cellular GNSS time aiding with BLE and collector TLS
+        shell: bash
+        run: |
+          source target/qemu-tools/environment.sh
+          target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_time_aiding.py
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/time_aiding.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --case valid unavailable wrong-pin truncated delayed receiver-utc ppp-loss \
+            --timeout 120 --log target/tracker-coexist-sim/time-aiding.log
       - name: Retain firmware, provenance, linkage and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -187,6 +198,7 @@ jobs:
             target/tracker-coexist-sim/provenance.txt
             target/tracker-coexist-sim/*tiles*.log
             target/tracker-coexist-sim/coexist.log
+            target/tracker-coexist-sim/time-aiding-*.log
             target/tracker-coexist-sim/*.failure.json
             target/tracker-coexist-sim/nuttx/nuttx
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 pub(super) const EXCHANGE_LIMIT: Duration = Duration::from_secs(12);
 pub(super) const RETRY: Duration = Duration::from_secs(30);
+const METERED_ATTEMPT_LIMIT: u8 = 2;
 // Coarse-initialization policy, not a measurement of oscillator accuracy.
 const SOURCE_ERROR_LIMIT: Duration = EXCHANGE_LIMIT;
 const HINT_AGE: Duration = EXCHANGE_LIMIT;
@@ -15,6 +16,7 @@ const ELAPSED_ERROR_US: u64 = 1_000;
 pub(super) struct TimeSeed<C = gnss::AidingHandle> {
     client: C,
     state: State,
+    metered_attempts: u8,
 }
 
 enum State {
@@ -45,6 +47,7 @@ impl TimeSeed {
         client.capabilities().time.then_some(Self {
             client,
             state: State::Source(now),
+            metered_attempts: 0,
         })
     }
 }
@@ -61,9 +64,23 @@ impl<C: Client> TimeSeed<C> {
         matches!(self.state, State::Ready(_) | State::Pending).then_some(poll)
     }
 
+    pub fn source_started(&mut self, metered: bool) {
+        if metered && matches!(self.state, State::Source(_)) {
+            // Keep the final admitted exchange live; apply the limit on retry.
+            self.metered_attempts = self.metered_attempts.saturating_add(1);
+        }
+    }
+
+    pub fn source_restarted(&mut self, now: Instant) {
+        // A replaced transport cannot restore a spent network attempt.
+        if self.metered_attempts != 0 {
+            self.unavailable(now);
+        }
+    }
+
     pub fn unavailable(&mut self, now: Instant) {
         if matches!(self.state, State::Source(_)) {
-            self.state = State::Source(now + RETRY);
+            self.state = self.retry(now);
         }
     }
 
@@ -86,7 +103,7 @@ impl<C: Client> TimeSeed<C> {
         .transpose();
         self.state = match aid {
             Ok(Some(aid)) => State::Ready(aid),
-            _ => State::Source(now + RETRY),
+            _ => self.retry(now),
         };
     }
 
@@ -118,8 +135,16 @@ impl<C: Client> TimeSeed<C> {
         self.state = match result {
             Ok(Outcome::Accepted | Outcome::Unconfirmed | Outcome::Cancelled)
             | Err(SubmitError::Unsupported | SubmitError::Stopped | SubmitError::Io) => State::Done,
-            _ => State::Source(now + RETRY),
+            _ => self.retry(now),
         };
+    }
+
+    fn retry(&self, now: Instant) -> State {
+        if self.metered_attempts >= METERED_ATTEMPT_LIMIT {
+            State::Done
+        } else {
+            State::Source(now + RETRY)
+        }
     }
 }
 
@@ -150,6 +175,7 @@ mod tests {
         TimeSeed {
             client: Receiver::default(),
             state: State::Source(now),
+            metered_attempts: 0,
         }
     }
 
@@ -158,6 +184,87 @@ mod tests {
             unix_time_ms: 1_800_000_000_000,
             uncertainty: Duration::from_millis(10),
         }
+    }
+
+    #[test]
+    fn final_metered_attempt_can_deliver_a_valid_seed() {
+        let now = Instant::now();
+        let mut seed = seed(now);
+        seed.source_started(true);
+        seed.unavailable(now);
+        assert_eq!(seed.query_at(), Some(now + RETRY));
+        seed.source_started(true);
+        assert_eq!(seed.query_at(), Some(now + RETRY));
+        seed.offer(sample(), 100_000, 200_000, now + RETRY);
+        seed.client
+            .admission
+            .extend([Err(SubmitError::Busy), Ok(())]);
+        seed.service(now + RETRY, false);
+        seed.service(now + RETRY, false);
+        assert_eq!(seed.client.offered.len(), 2);
+        assert_eq!(seed.client.offered[0], seed.client.offered[1]);
+        assert_eq!(seed.query_at(), None);
+        seed.client.result = Some(Ok(Outcome::Unconfirmed));
+        seed.service(now + RETRY, false);
+        assert_eq!(seed.next_service(now), None);
+        seed.unavailable(now + 2 * RETRY);
+        assert_eq!(seed.query_at(), None);
+    }
+
+    #[test]
+    fn source_failure_spends_two_metered_attempts_but_unmetered_retries_continue() {
+        let now = Instant::now();
+        for invalid_reply in [false, true] {
+            let mut seed = seed(now);
+            for attempt in 1..=2 {
+                seed.source_started(true);
+                if invalid_reply {
+                    seed.offer(sample(), 2, 1, now);
+                } else {
+                    seed.unavailable(now);
+                }
+                assert_eq!(seed.query_at(), (attempt < 2).then_some(now + RETRY));
+            }
+            seed.offer(sample(), 0, 1_000, now + RETRY);
+            assert!(seed.client.offered.is_empty());
+            assert_eq!(seed.next_service(now), None);
+        }
+        let mut seed = seed(now);
+        for _ in 0..3 {
+            seed.source_started(false);
+            seed.unavailable(now);
+            assert_eq!(seed.query_at(), Some(now + RETRY));
+        }
+    }
+
+    #[test]
+    fn transport_restart_preserves_spent_attempts_and_receiver_work() {
+        let now = Instant::now();
+        let mut source = seed(now);
+        source.source_restarted(now);
+        assert_eq!(source.query_at(), Some(now));
+        source.source_started(true);
+        source.source_restarted(now);
+        assert_eq!(source.query_at(), Some(now + RETRY));
+        source.source_started(true);
+        source.source_restarted(now + RETRY);
+        assert_eq!(source.query_at(), None);
+        source.source_restarted(now + 2 * RETRY);
+        assert_eq!(source.query_at(), None);
+
+        let mut seed = seed(now);
+        seed.source_started(true);
+        seed.offer(sample(), 0, 1_000, now);
+        seed.source_restarted(now);
+        assert_eq!(seed.next_service(now), Some(now));
+        seed.client.admission.push_back(Ok(()));
+        seed.service(now, false);
+        seed.source_restarted(now);
+        assert_eq!(seed.next_service(now), Some(now));
+        seed.client.result = Some(Ok(Outcome::Unconfirmed));
+        seed.service(now, false);
+        assert_eq!(seed.client.offered.len(), 1);
+        assert_eq!(seed.query_at(), None);
     }
 
     #[test]
@@ -189,19 +296,24 @@ mod tests {
     #[test]
     fn optional_failures_retry_and_retired_receivers_stop_the_seed_path() {
         let now = Instant::now();
-        for result in [
-            Ok(Outcome::TimedOut),
-            Ok(Outcome::Rejected(gnss::aiding::Rejection::NotReady)),
-            Err(SubmitError::Expired),
-            Err(SubmitError::InvalidInput),
-        ] {
-            let mut seed = seed(now);
-            seed.client.admission.push_back(Ok(()));
-            seed.offer(sample(), 0, 1_000, now);
-            seed.service(now, false);
-            seed.client.result = Some(result);
-            seed.service(now, false);
-            assert_eq!(seed.query_at(), Some(now + RETRY));
+        for metered in [false, true] {
+            for result in [
+                Ok(Outcome::TimedOut),
+                Ok(Outcome::Rejected(gnss::aiding::Rejection::NotReady)),
+                Err(SubmitError::Expired),
+                Err(SubmitError::InvalidInput),
+            ] {
+                let mut seed = seed(now);
+                seed.source_started(metered);
+                seed.unavailable(now);
+                seed.source_started(metered);
+                seed.client.admission.push_back(Ok(()));
+                seed.offer(sample(), 0, 1_000, now);
+                seed.service(now, false);
+                seed.client.result = Some(result);
+                seed.service(now, false);
+                assert_eq!(seed.query_at(), (!metered).then_some(now + RETRY));
+            }
         }
         for error in [
             SubmitError::Stopped,
@@ -246,6 +358,9 @@ mod tests {
         let now = Instant::now();
         for ready in [false, true] {
             let mut seed = seed(now);
+            seed.source_started(true);
+            seed.unavailable(now);
+            seed.source_started(true);
             if ready {
                 seed.offer(sample(), 0, 1_000, now);
             }
@@ -255,6 +370,7 @@ mod tests {
             assert!(seed.client.offered.is_empty());
             seed.offer(sample(), 1_000, 2_000, now);
             seed.unavailable(now);
+            seed.source_restarted(now);
             seed.service(now + RETRY, false);
             assert_eq!(seed.query_at(), None);
             assert_eq!(seed.next_service(now), None);
