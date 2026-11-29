@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
+#[derive(Clone)]
 pub struct Config {
     pub apn: String,
     pub collector: Option<Collector>,

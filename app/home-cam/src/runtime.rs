@@ -13,7 +13,7 @@ use wifi::{Command, DeliveryError, Event, LinkState, ProviderStatus, Reconnector
 
 const BYTES: usize = 320 * 240 * 2;
 const HEALTH_AGE_MS: u64 = 5000;
-const DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
+const CAPTURE_TIMEOUT_MS: u64 = 5_000;
 const RECOVERY_RESET_FRAMES: u64 = 32;
 const MAX_RETRY_DELAY: u64 = 30;
 
@@ -92,7 +92,6 @@ fn retire_network<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
 
 enum Outcome {
     SaveWifi,
-    Renew,
     Retry,
     Update,
     Healthy(home_cam::startup::Health),
@@ -113,13 +112,12 @@ fn camera_failure(stage: &str, error: camera::DeviceError) -> Result<Outcome, St
 fn run_live<D: Camera, O: StreamOutput>(
     mut live: LiveCamera<D, BYTES, Vec<u8>, O>,
     mut poll_network: impl FnMut(u64) -> Result<(bool, Option<u64>), String>,
-    origin: Instant,
+    now_ms: impl Fn() -> u64,
     update: Option<&Update>,
     trial: bool,
     budget: Option<detector::ExecutionBudget>,
     retry_delay: &mut u64,
 ) -> Result<Outcome, String> {
-    let mut restart = Outcome::Renew;
     let operation: Result<bool, String> = (|| {
         if let Some(budget) = budget {
             let detection = detection_service::Session::start(
@@ -143,28 +141,23 @@ fn run_live<D: Camera, O: StreamOutput>(
         match live.start(320, 240) {
             Ok(_) => {}
             Err(home_cam::Error::Camera(camera::capture::Error::Device(error))) => {
-                restart = camera_failure("start", error)?;
+                camera_failure("start", error)?;
                 return Ok(false);
             }
             Err(error) => return Err(format!("capture start {error:?}")),
         }
-        let (mut delivered, mut captured) = (0, 0);
-        let (mut last_delivery, mut last_capture) = (Instant::now(), Instant::now());
+        let mut captured = 0;
+        let mut last_capture = now_ms();
         loop {
             if update.is_some_and(home_cam::update::Update::ready) {
                 return Ok(false);
             }
-            if last_delivery.elapsed() >= DELIVERY_TIMEOUT
-                && update.is_none_or(home_cam::update::Update::retire_if_idle)
-            {
-                return Ok(false);
-            }
-            let elapsed = now(origin);
+            let elapsed = now_ms();
             let (online, network_deadline) = poll_network(elapsed)?;
             match live.poll(elapsed, online) {
                 Ok(_) => {}
                 Err(home_cam::Error::Camera(camera::capture::Error::Device(error))) => {
-                    restart = camera_failure("read", error)?;
+                    camera_failure("read", error)?;
                     return Ok(false);
                 }
                 Err(error) => return Err(format!("stream {error:?}")),
@@ -174,19 +167,15 @@ fn run_live<D: Camera, O: StreamOutput>(
                 return Ok(true);
             }
             let stats = live.stats();
-            if stats.stream.frames_completed > delivered {
-                delivered = stats.stream.frames_completed;
-                last_delivery = Instant::now();
-            }
             if stats.captured > captured {
                 captured = stats.captured;
-                last_capture = Instant::now();
+                last_capture = now_ms();
                 if captured == RECOVERY_RESET_FRAMES {
                     *retry_delay = 0;
                 }
             }
-            if last_capture.elapsed() > Duration::from_secs(5) {
-                restart = camera_failure("capture", camera::DeviceError::Timeout)?;
+            if now_ms().saturating_sub(last_capture) > CAPTURE_TIMEOUT_MS {
+                camera_failure("capture", camera::DeviceError::Timeout)?;
                 return Ok(false);
             }
             let wake = network_deadline
@@ -195,13 +184,11 @@ fn run_live<D: Camera, O: StreamOutput>(
                 .min()
                 .unwrap_or(elapsed + 5)
                 .min(elapsed + 5);
-            std::thread::park_timeout(Duration::from_millis(
-                wake.saturating_sub(now(origin)).max(1),
-            ));
+            std::thread::park_timeout(Duration::from_millis(wake.saturating_sub(now_ms()).max(1)));
         }
     })();
     if matches!(operation, Ok(true)) {
-        return home_cam::startup::retire_healthy(live, now(origin), HEALTH_AGE_MS)
+        return home_cam::startup::retire_healthy(live, now_ms(), HEALTH_AGE_MS)
             .map(Outcome::Healthy)
             .map_err(|e| format!("startup retirement {e:?}"));
     }
@@ -211,7 +198,7 @@ fn run_live<D: Camera, O: StreamOutput>(
     Ok(if update.is_some_and(home_cam::update::Update::ready) {
         Outcome::Update
     } else {
-        restart
+        Outcome::Retry
     })
 }
 
@@ -227,7 +214,6 @@ fn run_camera_sessions(
                 pause = Duration::from_secs(retry_delay);
                 retry_delay = (retry_delay * 2).clamp(1, MAX_RETRY_DELAY);
             }
-            Outcome::Renew => pause = Duration::ZERO,
             outcome => return Ok(outcome),
         }
         *update = update
@@ -356,7 +342,7 @@ pub(crate) fn run() -> Result<(), String> {
                             network.next_deadline_ms(),
                         ))
                     },
-                    origin,
+                    || now(origin),
                     update,
                     trial.is_some(),
                     budget,
@@ -415,7 +401,7 @@ pub(crate) fn run() -> Result<(), String> {
                 drop(quiet);
                 match boot.reboot().map_err(|e| format!("update reboot {e:?}"))? {}
             }
-            Outcome::Renew | Outcome::Retry => return Err("unretired renewal".into()),
+            Outcome::Retry => return Err("unhandled camera retry".into()),
         }
     }
 }
@@ -470,6 +456,72 @@ mod tests {
     }
 
     #[test]
+    fn viewer_can_attach_to_the_same_camera_after_thirty_seconds_idle() {
+        use std::io::{Read, Write};
+        use std::net::TcpStream;
+
+        let retired = Cell::new(0);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let live = LiveCamera::new(
+            FailingRead {
+                retired: &retired,
+                stop: Ok(()),
+                frames: 100,
+                format: None,
+            },
+            listener,
+            vec![0; BYTES],
+            vec![0; BYTES],
+            vec![0; BYTES],
+            stream_service::Options::default(),
+        )
+        .unwrap();
+        let clock = Cell::new(0);
+        let mut viewer = None;
+        let mut response = Vec::new();
+        let update = Update::new(1024, Duration::from_secs(120)).unwrap();
+        let result = run_live(
+            live,
+            |elapsed| {
+                assert_eq!(retired.get(), 0);
+                if elapsed == 31_000 {
+                    let mut stream = TcpStream::connect(address).unwrap();
+                    stream
+                        .write_all(b"GET /stream HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                        .unwrap();
+                    stream.set_nonblocking(true).unwrap();
+                    viewer = Some(stream);
+                }
+                if let Some(stream) = &mut viewer {
+                    let mut bytes = [0; 1024];
+                    match stream.read(&mut bytes) {
+                        Ok(n) => response.extend_from_slice(&bytes[..n]),
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                        Err(error) => panic!("viewer read: {error}"),
+                    }
+                    if response
+                        .windows(4)
+                        .any(|bytes| bytes == [0xff, 0xd8, 0xff, 0xd9])
+                    {
+                        return Err("frame received".into());
+                    }
+                }
+                clock.set(elapsed + if elapsed < 31_000 { 1_000 } else { 5 });
+                Ok((true, None))
+            },
+            || clock.get(),
+            Some(&update),
+            false,
+            None,
+            &mut 0,
+        );
+        assert_eq!(result.err().as_deref(), Some("frame received"));
+        assert!(response.starts_with(b"HTTP/1.1 200 OK\r\n"));
+        assert_eq!(retired.get(), 1);
+    }
+
+    #[test]
     fn repeated_read_errors_back_off_until_capture_recovers() {
         for stop in [Ok(()), Err(DeviceError::Io)] {
             let retired = Cell::new(0);
@@ -499,10 +551,11 @@ mod tests {
                     stream_service::Options::default(),
                 )
                 .unwrap();
+                let origin = Instant::now();
                 run_live(
                     live,
                     |_| Ok((false, None)),
-                    Instant::now(),
+                    || now(origin),
                     update,
                     false,
                     None,

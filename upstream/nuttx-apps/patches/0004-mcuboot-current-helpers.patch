@@ -1,12 +1,12 @@
 --- a/boot/mcuboot/Makefile
 +++ b/boot/mcuboot/Makefile
-@@ -43,10 +43,11 @@
+@@ -43,10 +43,12 @@
  
  CFLAGS += -Wno-undef -Wno-unused-but-set-variable
  
 +ifneq ($(CONFIG_MCUBOOT_BOOTLOADER),)
  CSRCS := $(MCUBOOT_UNPACK)/boot/bootutil/src/boot_record.c \
--         $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_area.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_area.c \
 +         $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_find_key.c \
           $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_img_hash.c \
 -         $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_loader.c \
@@ -14,7 +14,7 @@
           $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_misc.c \
           $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_public.c \
           $(MCUBOOT_UNPACK)/boot/bootutil/src/caps.c \
-@@ -80,12 +81,24 @@
+@@ -80,12 +82,25 @@
  CXXFLAGS += ${INCDIR_PREFIX}mcuboot/ext/tinycrypt/lib/include
  endif
  
@@ -22,6 +22,7 @@
 +# Application control only needs the SDK's trailer operations, not another
 +# image verifier, swap engine, or cryptographic library.
 +CSRCS := $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_public.c \
++         $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_area.c \
 +         $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_misc.c \
 +         $(MCUBOOT_UNPACK)/boot/nuttx/src/flash_map_backend/flash_map_backend.c
 +endif
