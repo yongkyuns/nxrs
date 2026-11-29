@@ -26,6 +26,8 @@ if os.environ.get('APT_TEST_FAIL') == name:
     raise SystemExit(42)
 if os.environ.get('APT_TEST_FAIL') == 'source' and sys.argv[1:2] == ['test']:
     raise SystemExit(43)
+if os.environ.get('APT_TEST_FAIL') == 'mirror' and sys.argv[1:2] == ['sed']:
+    raise SystemExit(44)
 if name == 'timeout':
     first = os.environ['APT_TEST_TRACE'] + '.first'
     phase = 'update' if sys.argv[-1] == 'update' else 'install'
@@ -52,10 +54,10 @@ if name == 'timeout':
         result, calls = self.run_setup(*packages)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([call[0] for call in calls], ['sudo', 'sudo', 'timeout', 'sudo', 'timeout', 'sudo'])
-        self.assertEqual(calls[1], ['sudo', 'test', '-s', '/etc/apt/sources.list.d/ubuntu.sources'])
+        self.assertEqual(calls[0], ['sudo', 'test', '-s', '/etc/apt/sources.list.d/ubuntu.sources'])
         self.assertEqual(calls[2][1:3], ['--kill-after=15s', '2m'])
         self.assertEqual(calls[4][1:3], ['--kill-after=15s', '5m'])
-        self.assertEqual(calls[0][-1], '/etc/apt/apt-mirrors.txt')
+        self.assertEqual(calls[1][-2:], ['/etc/apt/apt-mirrors.txt', '/etc/apt/sources.list.d/ubuntu.sources'])
         source_parts = []
         for command in (calls[3], calls[5]):
             for option in ('Acquire::ForceIPv4=true', 'Acquire::Retries=2',
@@ -72,22 +74,24 @@ if name == 'timeout':
         self.assertEqual(calls[5][-7:], ['install', '-y', '--no-install-recommends', '--', *packages])
         # Use the actual substitution on a temporary mirror list, preserving
         # unrelated entries and both supported Ubuntu runner suite choices.
-        primary = 'https://archive.ubuntu.com/ubuntu'
+        primary = 'https://mirrors.mit.edu/ubuntu'
         mirrors = (
             'http://azure.archive.ubuntu.com/ubuntu\n'
             'https://azure.archive.ubuntu.com/ubuntu\n'
             'http://us-east-2.ec2.archive.ubuntu.com/ubuntu\n'
             'https://eu-west-1.ec2.archive.ubuntu.com/ubuntu/ priority:2\n'
+            'URIs: https://archive.ubuntu.com/ubuntu\n'
+            'URIs: http://security.ubuntu.com/ubuntu\n'
         )
         untouched = (
-            'http://security.ubuntu.com/ubuntu\n'
-            f'{primary}\n'
+            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n'
             'http://azure.archive.ubuntu.com/ubuntu-ports\n'
             'https://example.invalid/ubuntu\n'
         )
-        changed = subprocess.run(['sed', '-E', calls[0][3]], input=mirrors + untouched,
+        changed = subprocess.run(['sed', '-E', calls[1][3]], input=mirrors + untouched,
                                  text=True, capture_output=True, check=True)
-        self.assertEqual(changed.stdout, (primary + '\n') * 3 + primary + '/ priority:2\n' + untouched)
+        self.assertEqual(changed.stdout, (primary + '\n') * 3 + primary + '/ priority:2\n'
+                                        + (f'URIs: {primary}\n' * 2) + untouched)
 
     def test_no_packages_never_mutates_runner(self):
         result, calls = self.run_setup()
@@ -95,9 +99,9 @@ if name == 'timeout':
         self.assertEqual(calls, [])
 
     def test_mirror_failure_stops_before_apt(self):
-        result, calls = self.run_setup('ffmpeg', fail='sudo')
-        self.assertEqual(result.returncode, 42)
-        self.assertEqual(len(calls), 1)
+        result, calls = self.run_setup('ffmpeg', fail='mirror')
+        self.assertEqual(result.returncode, 44)
+        self.assertEqual(len(calls), 2)
 
     def test_update_timeout_does_not_start_installation(self):
         result, calls = self.run_setup('ffmpeg', fail='timeout')
@@ -111,13 +115,13 @@ if name == 'timeout':
         self.assertEqual(calls[2], calls[4])
         self.assertEqual(calls[3][1:3], ['sed', '-Ei'])
         self.assertEqual(calls[3][-2:], ['/etc/apt/apt-mirrors.txt', '/etc/apt/sources.list.d/ubuntu.sources'])
-        mirrors = ('http://archive.ubuntu.com/ubuntu/ priority:2\n'
-                   'URIs: http://security.ubuntu.com/ubuntu\n'
+        mirrors = ('https://mirrors.mit.edu/ubuntu/ priority:2\n'
+                   'URIs: https://mirrors.mit.edu/ubuntu\n'
                    'Suites: noble-security\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
         changed = subprocess.run(['sed', '-E', calls[3][3]], input=mirrors,
                                  text=True, capture_output=True, check=True)
-        self.assertEqual(changed.stdout, 'https://mirrors.mit.edu/ubuntu/ priority:2\n'
-                                         'URIs: https://mirrors.mit.edu/ubuntu\n'
+        self.assertEqual(changed.stdout, 'https://archive.ubuntu.com/ubuntu/ priority:2\n'
+                                         'URIs: https://archive.ubuntu.com/ubuntu\n'
                                          'Suites: noble-security\n'
                                          'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
         self.assertEqual(calls[5][-2:], ['--error-on=any', 'update'])
@@ -133,7 +137,7 @@ if name == 'timeout':
     def test_missing_ubuntu_source_stops_before_apt(self):
         result, calls = self.run_setup('ffmpeg', fail='source')
         self.assertEqual(result.returncode, 43)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == '__main__':
