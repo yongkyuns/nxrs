@@ -59,11 +59,31 @@ impl Reports {
         self.publication.in_flight()
     }
 
+    /// Offer one diagnostic byte chunk only between summaries. A due summary
+    /// or pending frame prevents the read. The caller owns source lifetime,
+    /// sequence, destination selection and rate limiting; a true result means
+    /// the chunk is now owned by this stream's existing pending-frame storage.
+    /// A partially written chunk finishes before the next summary. On stream
+    /// failure, reset_stream discards it rather than replaying its suffix.
+    pub fn offer_syslog(
+        &mut self,
+        now: Instant,
+        sequence: u64,
+        read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+    ) -> io::Result<bool> {
+        if now >= self.next {
+            return Ok(false);
+        }
+        self.publication
+            .try_frame(now + WRITE_TIMEOUT, || wire::syslog_frame(sequence, read))
+    }
+
     /// Perform at most one write and one flush. Snapshot production runs only
     /// when a new report is due. Missed intervals do not accumulate a burst.
     /// The stream must be nonblocking; a frame expires after three seconds.
     /// On error discard the stream, then call `reset_stream` before replacement.
-    /// Returns true only when a whole frame and its flush have completed.
+    /// Returns true only when a whole summary or syslog frame and its flush
+    /// have completed. Diagnostics do not spend or refresh summary cadence.
     pub fn service(
         &mut self,
         output: &mut impl io::Write,

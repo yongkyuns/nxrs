@@ -60,6 +60,14 @@ class Receive(socketserver.BaseRequestHandler):
                     for raw in iter(stream.readline, b''):
                         assert len(raw) <= CELLULAR_FRAME_BYTES and raw.endswith(b'\n'), raw
                         sample = json.loads(raw)
+                        if sample.get('kind') == 'syslog':
+                            assert set(sample) == {'v', 'kind', 'seq', 'lost', 'hex'}, sample
+                            assert sample['v'] == 1 and sample['lost'] is None, sample
+                            assert type(sample['seq']) is int and 0 <= sample['seq'] < 2**64, sample
+                            assert isinstance(sample['hex'], str), sample
+                            assert re.fullmatch(r'(?:[0-9a-f]{2}){1,96}', sample['hex']), sample
+                            self.server.events.put((connection, 'syslog', (raw, sample)))
+                            continue
                         assert set(sample) == {'v', 'kind', 'imu', 'imu1_received_ms', 'gnss'}, sample
                         assert sample['v'] == 1 and sample['kind'] == 'summary', sample
                         assert len(sample['imu']) == 2 and set(sample['imu']) <= SENSOR_STATES, sample
@@ -286,6 +294,8 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin, r
                 secure_connections.add(connection)
             elif event == 'closed':
                 collector_closures.append((connection, value))
+            elif event == 'syslog':
+                assert not reject, 'a wrong pin let diagnostics reach the collector'
             elif event == 'frame':
                 assert not reject, 'a wrong pin let telemetry reach the collector'
                 _, sample = value

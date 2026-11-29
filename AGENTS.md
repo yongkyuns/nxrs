@@ -14,6 +14,11 @@ Ordinary logging is not a panic, OOM or ISR reporting mechanism. Record explicit
 budgets, failure behavior, evidence and remaining qualification in the owning
 document; keep host, target-build and physical measurements distinct.
 
+For production telemetry logging, use the selected native RAM syslog path and
+the existing communications owner. Do not reintroduce a synchronous console
+sink or a second retained log queue. Keep byte-stream loss and framing explicit;
+see [Motion Tracker system logs](app/motion-tracker/README.md#system-logs-through-telemetry).
+
 # Service ownership and footprint
 
 For service changes, read [Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint)

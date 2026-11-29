@@ -86,6 +86,7 @@ fn telemetry() -> (
             readings,
             capture,
             interval: Duration::from_millis(500),
+            logs: crate::diagnostics::Logs::open().unwrap(),
         }),
         capture_publishers,
     )

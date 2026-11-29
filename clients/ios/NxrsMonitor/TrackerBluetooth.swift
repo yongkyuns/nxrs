@@ -534,9 +534,13 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     func receiveAuthenticatedData(_ data: Data, at now: ContinuousClock.Instant) -> Bool {
         var newest: TrackerTelemetry?
         var measurements: [TrackerMeasurement] = []
+        var chunks: [TrackerSyslog] = []
+        let recorder = recording
         let terminal: String?
         do {
-            try frames.receive(data, snapshot: { newest = $0 }, measurement: { measurements.append($0) })
+            try frames.receive(data, snapshot: { newest = $0 },
+                               measurement: { measurements.append($0) },
+                               syslog: { if recorder != nil { chunks.append($0) } })
             terminal = nil
         } catch TrackerFrames.FrameError.captureOverflow {
             terminal = "Sensor export incomplete. Tracker buffer filled."
@@ -565,6 +569,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 lastPlot = now
                 presentation.history = capture
             }
+        }
+        // Admit this read's sensor rows and any resume marker first. Optional
+        // diagnostics must not take their remaining archive queue capacity.
+        if let recorder {
+            for chunk in chunks { recorder.append(syslog: chunk) }
         }
         if let terminal {
             stop(terminal, keepExport: true, recordingEnd: .invalidStream)
@@ -595,7 +604,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             request = telemetry.exportVersion == 2 ? TrackerExportFrames.compactRequest : TrackerExportFrames.request
         }
         let token = generation
-        tlsClient.send(content: request, completion: .contentProcessed { [weak self] error in
+        let negotiated = telemetry.syslogVersion == 1 ? TrackerExportFrames.includingSyslog(request) : request
+        tlsClient.send(content: negotiated, completion: .contentProcessed { [weak self] error in
             guard let self, self.generation == token, error != nil else { return }
             self.recover("Could not request sensor export")
         })

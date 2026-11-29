@@ -40,9 +40,49 @@ public struct TrackerTelemetry: Decodable, Sendable {
     public let tile: TrackerTile?
     public let exportVersion: Int?
     public let imuScaleBits: [[UInt32]?]?
+    public let syslogVersion: Int?
 
     enum CodingKeys: String, CodingKey {
         case v, imu, gnss, tile, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
+        case syslogVersion = "syslog_version"
+    }
+}
+
+/// An arbitrary fragment of the device's best-effort diagnostic byte stream.
+/// Sequence counts transmitted chunks; native overwritten bytes are unknown.
+/// A fragment may start/end inside a native record or a UTF-8 codepoint.
+public struct TrackerSyslog: Decodable, Sendable {
+    public let sequence: UInt64
+    public let hex: String
+    public let bytes: Data
+
+    private enum CodingKeys: String, CodingKey { case v, kind, seq, lost, hex }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        guard try fields.decode(Int.self, forKey: .v) == 1,
+              try fields.decode(String.self, forKey: .kind) == "syslog",
+              fields.contains(.lost), try fields.decodeNil(forKey: .lost) else {
+            throw TrackerFrames.FrameError.invalidRecord
+        }
+        sequence = try fields.decode(UInt64.self, forKey: .seq)
+        hex = try fields.decode(String.self, forKey: .hex)
+        let encoded = Array(hex.utf8)
+        guard !encoded.isEmpty, encoded.count <= 192, encoded.count.isMultiple(of: 2) else {
+            throw TrackerFrames.FrameError.invalidRecord
+        }
+        func digit(_ byte: UInt8) throws -> UInt8 {
+            switch byte {
+            case 48...57: return byte - 48
+            case 97...102: return byte - 87
+            default: throw TrackerFrames.FrameError.invalidRecord
+            }
+        }
+        var decoded = Data(capacity: encoded.count / 2)
+        for index in stride(from: 0, to: encoded.count, by: 2) {
+            try decoded.append(digit(encoded[index]) << 4 | digit(encoded[index + 1]))
+        }
+        bytes = decoded
     }
 }
 
@@ -57,9 +97,22 @@ public struct TrackerFrames {
         case captureOverflowAt(source: UInt8, sequence: UInt32)
     }
 
-    public mutating func receive(_ bytes: Data, emit: (TrackerTelemetry) -> Void) throws {
+    public mutating func receive(
+        _ bytes: Data,
+        syslog: (TrackerSyslog) -> Void = { _ in },
+        emit: (TrackerTelemetry) -> Void
+    ) throws {
         for byte in bytes {
             if byte == 10 {
+                struct Header: Decodable { let kind: String? }
+                let kind = try JSONDecoder().decode(Header.self, from: pending).kind
+                if kind == "syslog" {
+                    let chunk = try JSONDecoder().decode(TrackerSyslog.self, from: pending)
+                    pending.removeAll(keepingCapacity: true)
+                    syslog(chunk)
+                    continue
+                }
+                guard kind == nil else { throw FrameError.invalidRecord }
                 let frame = try JSONDecoder().decode(TrackerTelemetry.self, from: pending)
                 pending.removeAll(keepingCapacity: true)
                 guard frame.v == 1, frame.imu.count == 2,
@@ -103,6 +156,14 @@ public struct TrackerExportFrames {
     public static let compactRequest = Data([0x4e, 0x58, 0x52, 0x53, 2])
     public static let timedRequest = Data([0x4e, 0x58, 0x52, 0x53, 3])
 
+    /// Set this flag only after a summary advertises syslog_version: 1.
+    /// The binary sensor-batch version remains unchanged.
+    public static func includingSyslog(_ request: Data) -> Data {
+        var flagged = request
+        if flagged.count == 5 { flagged[4] |= 0x80 }
+        return flagged
+    }
+
     private var dashboard = TrackerFrames()
     private var scales: [[Float]?] = [nil, nil]
     private var pending = Data()
@@ -112,7 +173,8 @@ public struct TrackerExportFrames {
     public mutating func receive(
         _ bytes: Data,
         snapshot: (TrackerTelemetry) -> Void,
-        measurement: (TrackerMeasurement) -> Void
+        measurement: (TrackerMeasurement) -> Void,
+        syslog: (TrackerSyslog) -> Void = { _ in }
     ) throws {
         for byte in bytes {
             pending.append(byte)
@@ -144,7 +206,7 @@ public struct TrackerExportFrames {
                     throw TrackerFrames.FrameError.invalidRecord
                 }
                 if byte == 10 {
-                    try dashboard.receive(pending) { telemetry in
+                    try dashboard.receive(pending, syslog: syslog) { telemetry in
                         if let bits = telemetry.imuScaleBits, bits.count == 2 {
                             scales = bits.map { source in
                                 guard let source, source.count == 2 else { return nil }

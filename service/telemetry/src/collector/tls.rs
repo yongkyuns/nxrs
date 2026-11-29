@@ -86,8 +86,24 @@ impl<'a> Upload<'a> {
         self.ready
     }
 
+    /// Admit a diagnostic chunk only after authentication. Its reader is
+    /// called only if Reports can accept it without delaying a due summary.
+    /// Read errors belong to the diagnostic source, not the TLS connection.
+    pub fn offer_syslog(
+        &mut self,
+        reports: &mut Reports,
+        now: Instant,
+        sequence: u64,
+        read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+    ) -> io::Result<bool> {
+        if !self.ready {
+            return Ok(false);
+        }
+        reports.offer_syslog(now, sequence, read)
+    }
+
     /// Advance the handshake or a due report without waiting for the socket.
-    /// A true result means one complete report was written and flushed. False
+    /// A true result means one complete summary or syslog frame was written and flushed. False
     /// means the handshake, write or flush needs another turn, or no report is
     /// due. The snapshot closure runs only when a ready stream needs a report.
     ///

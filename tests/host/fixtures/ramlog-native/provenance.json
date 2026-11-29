@@ -1,0 +1,9 @@
+{
+  "revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+  "source": "https://github.com/apache/nuttx",
+  "files": {
+    "drivers/syslog/ramlog.c": "dde48df2de411b6610315b89f89a73015085fff33ad005e42ea8c81a4240acea",
+    "include/nuttx/list.h": "1d934f903184be32ebfb38a4a9497e1c8be1f2a022edce4b2d93310feb76ed6b",
+    "include/nuttx/list_type.h": "f1fa167ef8ba82ff798ece798597defa96fcebca17c5119beea8c5478719cd36"
+  }
+}

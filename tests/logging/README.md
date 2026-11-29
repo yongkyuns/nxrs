@@ -48,6 +48,28 @@ node tests/logging/verify-web.mjs \
 
 ## NuttX
 
+The production CoreS3 Motion Tracker uses the native RAM syslog channel and its
+existing communications owner. It does not start a separate archive task.
+See the [product contract](../../app/motion-tracker/README.md#system-logs-through-telemetry),
+[implementation record](../../docs/history/2026-11-29-formatting-failure-paths.md#production-ram-syslog-and-telemetry-follow-up)
+and [complete-product measurements](ram-syslog-results.json).
+
+Focused controls execute the actual HAL adapter and pinned native RAMLOG source
+on the host, then exercise bounded publication and allocation through the
+portable telemetry service:
+
+```sh
+python -m unittest discover -s tests/host -p test_syslog_output.py -v
+python -m unittest discover -s tests/host -p test_ramlog_buffer.py -v
+cargo test --locked -p nxrs-telemetry-service --features ble,collector-tls
+```
+
+These host controls do not establish native interrupt duration or physical
+telemetry latency. The full-product build and device qualification are separate
+gates recorded with the measurements.
+
+### Separate archive fixture
+
 The headless QEMU qualification starts a separate archive task at boot. Rust
 records enter NuttX `syslog` and are saved alongside native OS and driver
 messages. The profile uses a volatile filesystem. [QEMU build and verifier](../nuttx-std/tracker-sim/README.md#route-system-logs-to-a-rotating-file)

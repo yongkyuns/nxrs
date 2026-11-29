@@ -157,7 +157,11 @@ fn sensor_event(
     }
 }
 
-pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
+pub(super) const USAGE: &[&str] = &[
+    "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble]",
+    "  [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]]",
+    "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery",
+];
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> Result<(), Error> {
     let options = Options::parse(args)?;
@@ -172,6 +176,9 @@ fn track(
     mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
     quiescent: &mut bool,
 ) -> Result<(), Error> {
+    // Open once during setup and retain the cursor through communications
+    // restarts. A selected but unavailable system-log device is a startup error.
+    let logs = crate::diagnostics::Logs::open()?;
     let interval = crate::preferences(options.reports.interval)?.duration();
     let mut screen = match display::open()
         .and_then(|display| Screen::new(display, options.zoom.unwrap_or_default()))
@@ -237,6 +244,7 @@ fn track(
         readings,
         capture,
         interval,
+        logs,
     });
     *quiescent = false;
     let start_links = options.ble || options.cellular.is_some() || options.tile_relay.is_some();
@@ -315,10 +323,10 @@ fn track(
 
     let mut reported_drops = [0; 3];
     let mut reports = 0_u32;
-    let mut console_timed_out = false;
     let mut next = Instant::now();
     let mut redraw = true;
     let mut links_changed = false;
+    let mut console_timed_out = false;
     let result = (|| {
         required?;
         // Keep synchronous SPI transfers on the existing display owner at a
@@ -412,7 +420,8 @@ fn track(
             }
             if let Some(output) = &mut serial {
                 if let Err(error) = output.service(Instant::now()) {
-                    // A stalled console may also back up stderr.
+                    // An unbound qualification build can still use stderr for
+                    // diagnostics. Preserve its stalled-console exit guard.
                     console_timed_out = error.kind() == io::ErrorKind::TimedOut;
                     serial = None;
                 }
@@ -422,12 +431,15 @@ fn track(
             if finishing && usb_deadline.is_none() {
                 let snapshot = Snapshot::from(sensors.snapshot(now));
                 if !console_timed_out {
-                    let _ = writeln!(
-                        io::stderr().lock(),
+                    log::info!(
                         "motion-tracker: {reports} frames, interval={} ms, IMU 1 {}, IMU 2 {}, GNSS {}",
                         interval.as_millis(),
                         tracker::reading_status(&snapshot.imu[0]),
-                        if secondary_present { tracker::reading_status(&snapshot.imu[1]) } else { "unavailable" },
+                        if secondary_present {
+                            tracker::reading_status(&snapshot.imu[1])
+                        } else {
+                            "unavailable"
+                        },
                         tracker::reading_status(&snapshot.gnss),
                     );
                 }
@@ -528,7 +540,9 @@ fn track(
         ),
         (
             "stop communications",
-            stop_links.unwrap_or(Ok(())).map_err(Error::CommunicationsStop),
+            stop_links
+                .unwrap_or(Ok(()))
+                .map_err(Error::CommunicationsStop),
         ),
     ] {
         if let Err(error) = cleanup {

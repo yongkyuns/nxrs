@@ -37,12 +37,15 @@ public final class TrackerRecording: @unchecked Sendable {
         var speed_mps: Float?
         var reason: String?
         var complete: Bool?
+        var chunk_sequence: UInt64?
+        var hex: String?
+        var native_loss: String?
     }
 
     private static let format = "nxrs-motion-tracker"
     private static let names = ["imu_primary", "imu_secondary", "gnss"]
     private static let capacity = 1_024
-    private let queue = DispatchQueue(label: "org.nxrs.tracker.recording", qos: .utility)
+    private let queue: DispatchQueue
     private let lock = NSLock()
     private var queued = 0
     private var accepting = true
@@ -59,10 +62,23 @@ public final class TrackerRecording: @unchecked Sendable {
     private var interrupted = false
     private var hasLoss = false
 
-    public init(
+    public convenience init(
         directory: URL,
         completed: @escaping @Sendable (Result<Saved, Error>) -> Void
     ) {
+        self.init(directory: directory,
+                  queue: DispatchQueue(label: "org.nxrs.tracker.recording", qos: .utility),
+                  completed: completed)
+    }
+
+    // The writer owner can be supplied by contract tests without changing its
+    // bounded admission or introducing a second queue in the application.
+    init(
+        directory: URL,
+        queue: DispatchQueue,
+        completed: @escaping @Sendable (Result<Saved, Error>) -> Void
+    ) {
+        self.queue = queue
         self.completed = completed
         let id = UUID().uuidString
         let date = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
@@ -141,6 +157,16 @@ public final class TrackerRecording: @unchecked Sendable {
         }
     }
 
+    /// Preserve diagnostic bytes in the same bounded archive queue as samples.
+    /// These rows do not affect sensor sequence/freshness or claim complete logs.
+    /// Capacity exhaustion drops diagnostics instead of ending sensor recording.
+    public func append(syslog: TrackerSyslog) {
+        submit(1, bestEffort: true) {
+            try self.write([Row(type: "syslog", chunk_sequence: syslog.sequence,
+                                hex: syslog.hex, native_loss: "unknown")])
+        }
+    }
+
     public func resume() {
         submit(1) {
             self.lastSequence = [nil, nil, nil]
@@ -156,12 +182,15 @@ public final class TrackerRecording: @unchecked Sendable {
         }
     }
 
-    private func submit(_ count: Int, work: @escaping @Sendable () throws -> Void) {
+    private func submit(_ count: Int, bestEffort: Bool = false,
+                        work: @escaping @Sendable () throws -> Void) {
         lock.withLock {
             guard accepting else { return }
             guard count <= Self.capacity - queued else {
-                accepting = false
-                queue.async { self.end(.writerOverrun) }
+                if !bestEffort {
+                    accepting = false
+                    queue.async { self.end(.writerOverrun) }
+                }
                 return
             }
             queued += count

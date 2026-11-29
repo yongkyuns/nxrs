@@ -699,6 +699,16 @@ include allocator, lock and output failure where those resources are in scope.
 Keep constructor-level allocation checks distinct from end-to-end recovery,
 stack high-water and worst-case latency measurements.
 
+The CoreS3 tracker selects native RAM syslog for ordinary diagnostics. Its
+existing communications owner admits at most one 96-byte chunk per 100 ms after
+other telemetry work, using the existing transmit frame. The native ring has a
+4,096-byte payload and overwrites old bytes without backpressure on producers.
+The producer's bounded write and reader's bounded copy use native critical
+sections; native reader setup allocates separately. Do not add a synchronous
+console sink or a second application log queue. Preserve the
+[product's byte-loss and lifecycle contract](../app/motion-tracker/README.md#system-logs-through-telemetry)
+and measure physical contention before claiming a timing bound.
+
 Use positive-capacity bounded channels with a fixed set of participants and
 selection arms. Do not create channels/selectors/threads during normal dispatch.
 Prefer fixed-arm macros to constructing a dynamic `Select` repeatedly.

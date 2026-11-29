@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod communications;
+mod diagnostics;
 mod error;
 mod health;
 mod preferences;
@@ -11,7 +12,7 @@ mod tracker;
 mod usb;
 
 use preferences::Interval;
-use std::io::{self, Write};
+use std::io;
 
 #[derive(Default)]
 struct ReportOptions {
@@ -71,14 +72,18 @@ fn preferences(requested: Option<Interval>) -> io::Result<Interval> {
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> std::process::ExitCode {
-    // A host may already have installed a logger. Standalone commands use stderr.
-    let _ = logging::install(log::LevelFilter::Info, |_, line| {
-        let _ = io::stderr().lock().write_all(line.as_bytes());
-    });
+    // A rejected logger can point at an unknown blocking sink. Do not report
+    // its own installation failure through that backend.
+    if diagnostics::install().is_err() {
+        return std::process::ExitCode::FAILURE;
+    }
     match runtime::run(args) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            let _ = writeln!(io::stderr().lock(), "{}: {error}", runtime::USAGE);
+            log::error!("motion-tracker: {error}");
+            for usage in runtime::USAGE {
+                log::info!("{usage}");
+            }
             std::process::ExitCode::FAILURE
         }
     }

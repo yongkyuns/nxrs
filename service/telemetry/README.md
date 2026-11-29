@@ -85,6 +85,87 @@ replacing pending frame bytes. BLE export batching and
 session deadlines remain part of the protocol operation; there is no hidden
 BLE summary timer.
 
+## Diagnostic byte stream
+
+The same authenticated connections can carry bounded chunks from a caller-owned
+system-log reader. `radio::Output::offer_syslog` and
+`collector::Upload::offer_syslog` accept the current time, a chunk sequence and
+one read closure. `collector::Reports::offer_syslog` supplies the same operation
+for a caller-owned nonblocking stream. A rejected offer does not call the reader.
+An admitted offer reads at most 96 bytes once, encodes them into the existing
+pending-frame storage and returns `true`. Empty, interrupted and would-block
+reads return `false`; another source error is preserved for the owner to handle.
+
+The caller supplies routing and rate policy, offers due summaries first, and
+increments its sequence only for accepted chunks. Reports independently rejects
+diagnostics while a summary is due. A pending frame prevents another read, so
+disconnected or stalled transports cannot consume the system log into an
+additional software queue. Diagnostics share the existing frame slot and do not
+add a worker, retained buffer or production dependency. Encoding uses 96 bytes
+of temporary input storage and the existing fixed text-frame capacity.
+
+Each diagnostic frame is a bounded NDJSON object:
+
+```json
+{"v":1,"kind":"syslog","seq":7,"lost":null,"hex":"00ff0ac3"}
+```
+
+The hex payload preserves arbitrary bytes, including NUL, newlines, invalid
+UTF-8 and partial codepoints. It is a fragment of a best-effort byte stream;
+frame boundaries do not identify native log records. `seq` counts admitted
+telemetry chunks from that owner, not native messages. `lost: null` means the
+source cannot quantify overwritten native bytes. Neither contiguous chunk
+sequences nor a successful TLS write prove complete retained history. If the
+owner changes routes, each destination receives only the chunks routed to it.
+
+The maximum chunk with a 64-bit sequence fits the existing 288-byte collector
+frame. Partial writes keep the same bytes until completion, with a three-second
+deadline. A due summary waits only for that already started frame; no new
+diagnostic can enter ahead of it. A failure retires the stream and its partial
+frame; the replacement never receives the old suffix. This bounds stored work,
+not the native transport's worst-case execution time.
+
+BLE diagnostics require explicit negotiation. Export summaries advertise
+`"syslog_version":1` when that optional field fits the existing 768-byte frame;
+an otherwise full summary keeps its original payload and omits the advertisement.
+A compatible client sets bit `0x80` in the final byte of
+the existing five-byte `NXRS` request. For example, `NXRS 0x83` requests timed
+sensor batches plus syslog. The sensor-batch bytes remain version 3. Requests
+1, 2 and 3 retain their original behavior, and polling/dashboard-only peers
+receive no diagnostic frames. A new client sets the flag only after seeing the
+advertisement, so it also works with older firmware.
+
+Collector readers must dispatch `kind: "syslog"` separately from
+`kind: "summary"`. The physical bench collector validates and records the raw
+hex chunks. The iOS client decodes negotiated chunks without refreshing sensor
+freshness or changing sensor data. While a recording is active, its existing
+bounded archive writer saves `type: "syslog"` rows with `chunk_sequence`, `hex`
+and `native_loss: "unknown"`. The recording's completeness field describes
+sensor capture; it does not claim complete native logs. If its archive queue
+is full, a diagnostic chunk is dropped without ending sensor recording. Chunk
+sequence gaps can therefore also reflect client admission or route changes;
+they do not quantify native overwrites. The legacy browser
+dashboard does not request syslog and its protocol remains unchanged.
+
+Diagnostic frames share BLE bandwidth and service turns with sensor export.
+The owner services export before offering a diagnostic, and an unfinished
+export frame prevents admission. Once admitted, a small diagnostic frame must
+finish before another frame can enter the ordered byte stream. Motion Tracker
+limits attempts to ten chunks per second; this is a work and bandwidth bound,
+not a guarantee of lossless capture on an arbitrarily slow link. Physical
+throughput and capture headroom under simultaneous logging remain target
+qualification requirements.
+
+Focused host tests cover arbitrary bytes, admission, summary priority, partial
+writes, stream replacement, deadline expiry and legacy request compatibility.
+The isolated `syslog_allocation` witness checks first and repeated codec,
+publication and error cases with the Rust global allocator. It excludes native
+RAMLOG/TLS heap activity, scheduling and physical timing.
+The existing QEMU tracker fixtures keep their explicit console diagnostic
+bindings; their stderr-based scenario checks do not qualify the production
+CoreS3 RAMLOG route. The HAL's native-source controls and the matched full
+production image build provide separate evidence for that route.
+
 ## Execution and resource ownership
 
 All delivery operations run synchronously in the caller's owner. The caller

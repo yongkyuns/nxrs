@@ -25,3 +25,8 @@ nxrs-text = { path = "../../shared/text" }
 
 [dev-dependencies]
 nxrs-messaging = { path = "../../shared/messaging", features = ["pooled", "probe"] }
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "syslog_allocation"
+harness = false

@@ -91,7 +91,12 @@ Once the collector receives data and USB shows two live IMUs, open the Mac BLE
 probe and use a local photo of the pairing QR code or omit `--qr-image` for a
 hidden prompt. Keep the QR photo and any raw console logs local. USB frames can
 contain location. The BLE probe retains only IMU sequence and timing metadata.
-The collector logs the IMU 1 reception time when both IMUs report live.
+The collector logs the IMU 1 reception time when both IMUs report live. It also
+retains diagnostic frames as `event: "syslog"` with their chunk sequence and
+hex bytes. These are fragments of a best-effort native byte stream;
+`native_loss: "unknown"` means overwritten bytes cannot be counted. Diagnostic
+frames do not enter the sensor timing calculation. See the
+[telemetry protocol](../../../service/telemetry/README.md#diagnostic-byte-stream).
 
 ```bash
 python "$BENCH/bench.py" ble --seconds 300 --qr-image /path/to/local-qr.jpg | tee target/ble-1.jsonl

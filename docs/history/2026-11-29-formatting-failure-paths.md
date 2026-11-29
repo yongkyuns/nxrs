@@ -70,7 +70,7 @@ path. The baseline text logger formats into a fixed line, then uses the normal
 stderr lock and output I/O. Its ordinary write errors are ignored; that does
 not establish a bounded write duration.
 
-For the current console deployment, NuttX's retained
+For the baseline console deployment, NuttX's retained
 [`uart_writev`/`uart_putxmitchar` path](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/serial/serial.c)
 takes a transmit mutex and can wait on a semaphore for output capacity. The
 blocking write path has no timeout. This is a native output dependency in
@@ -125,7 +125,7 @@ all of them.
 The native syslog console channel is also distinct from Rust's raw FD2 panic
 output. Its pinned
 [`syslog_dev_force`](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/syslog/syslog_device.c)
-callback returns without transmitting. The resolved product configuration has
+callback returns without transmitting. The baseline product configuration has
 no syslog interrupt buffer, RAMLOG or file channel, selects no board crashdump,
 and sets `BOARD_RESET_ON_ASSERT=0`. Native emergency diagnostics cannot be
 assumed to reach telemetry or survive reset. Qualification must cover diagnostic
@@ -319,18 +319,183 @@ and build-tool inputs remained unchanged during the build.
 | Communications entry frame | 7,040 |
 | Raw-backtrace formatter entry frame | 128 |
 
-These are current totals for the integrated candidate. Its native inputs and
+These are totals for the integrated candidate before the RAM syslog follow-up
+below. Its native inputs and
 SDK prefix differ from the historical matched pair; the table does not isolate
 the console guard's cost. Entry frames remain distinct from actual stack peaks.
 Console admission does not qualify native
 critical-section duration, physical output latency, ordinary `log` callbacks,
 the direct stderr summary/error paths, or panic/OOM delivery. Ordinary logging
-still uses its existing stderr sink; it has not been redirected to this writer.
+still used its existing stderr sink in that candidate; it had not been
+redirected to the console writer.
+
+## Production RAM syslog and telemetry follow-up
+
+The stderr callback was a real integration gap. A bounded formatter and a
+separately qualified console API did not connect ordinary product logs to the
+requested NuttX system-log route. This follow-up selects the native RAM syslog
+channel for the full CoreS3 product and drains it through the existing
+communications owner. The current contract is owned by
+[Motion Tracker](../../app/motion-tracker/README.md#system-logs-through-telemetry),
+the [syslog HAL](../../hal/syslog/README.md), and the
+[telemetry wire format](../../service/telemetry/README.md#diagnostic-byte-stream).
+The earlier measurements above remain historical evidence for their stated
+configurations.
+
+Final review also caught a flat-build restart issue before publication. Rust's
+global logger survives task exit, so rejecting every installation failure would
+reject a second tracker command, including a battery query followed by normal
+tracking. The app now records successful ownership in one private atomic byte
+and reuses its own native backend on later invocations. That backend owns no
+task descriptor. The pinned `log` facade spins when competing initializers
+meet its `INITIALIZING` state, so a Boolean ownership marker alone was
+insufficient for overlapping app setup. The final one-byte state admits one
+installer with a single compare-and-exchange; another app invocation returns
+`WouldBlock` before entering sink or facade setup. Failed setup releases
+admission. Unknown preinstalled loggers remain rejected. First registration
+retains the facade's setup allocation and requires no concurrent foreign
+installer; this is not a claim that the global logging API is wait-free.
+Fresh-process host controls execute
+the actual app setup, real logging facade and native adapter for own-backend
+reuse, deterministic overlap and foreign-backend refusal. Both preceding linked
+candidates and their exact source variants remain separately preserved; final
+measurements include this correction.
+
+### Route, ownership and overload
+
+Rust `log` calls retain their fixed 256-byte line and enter `syslog_write` once.
+Native C `syslog()` uses the same static RAMLOG channel. The product disables
+console and other syslog destinations, dynamic channel registration, and the
+separate interrupt buffer. It keeps `/dev/console` for explicit USB telemetry,
+the shell and interactive commands. Selected-native setup failures do not fall
+back to stderr. Unbound host and qualification builds retain their previous
+stderr route. Panic/OOM reporting remains a distinct path.
+
+One native reader opens during setup. Its handle, drain allowance and chunk
+sequence move with the existing telemetry endpoints and survive a joined
+communications restart. A drain attempt reads at most 96 bytes, only after a
+destination admits a frame. Attempts are at least 100 ms apart after completion;
+preemption and long disconnection do not accumulate credit. Summaries, capture
+and map work run before diagnostic admission. A negotiated authenticated BLE
+peer has first choice, followed by an authenticated collector. Each chunk goes
+to one destination.
+
+The encoded chunk is at most 264 bytes and occupies the destination's existing
+frame slot. There is no additional worker, stack reservation, log queue or
+retained payload buffer. An accepted partial frame must finish before a later
+summary can use that ordered stream. Its existing three-second deadline limits
+retention; failure retires the connection and discards the frame rather than
+replaying its suffix. This ordering does not prove physical BLE/TLS throughput
+or isolation from diagnostic bandwidth.
+
+The envelope preserves arbitrary bytes as hex. Its `seq` counts admitted
+chunks; `lost:null` reports unknown native overwrite loss. RAMLOG can discard
+the start of a line or UTF-8 sequence, and native C messages can interleave
+between buffered writes. A receiver must not infer zero loss from contiguous
+chunk sequences. The updated collector and iOS client parse diagnostic chunks
+separately from sensor progress. A full iOS recording queue drops an optional
+log chunk without terminating sensor recording; admitted logs still consume
+shared queue capacity and bandwidth.
+
+### Native buffer and allocation findings
+
+The pinned driver stores an eight-byte header inside `RAMLOG_BUFSIZE` and
+addresses its payload using naturally wrapping 32-bit head/tail counters.
+Configuring 4,096 total bytes leaves a 4,088-byte payload, whose modulo mapping
+changes discontinuously at counter wrap. The selected 4,104-byte reservation
+leaves a power-of-two 4,096-byte payload. The
+[actual-driver control](../../tests/host/test_ramlog_buffer.py) reproduces the
+bad-size case and verifies continuity for an existing reader with the selected
+size. This is not a claim that reopening a reader after wrap reconstructs all
+previous history.
+
+The first actual native write may clear the whole ring. `sink()` deliberately
+writes a short startup marker, putting that clear in setup before ordinary
+application logging. Zero-length dispatcher writes do not reach RAMLOG and
+would not prime it. Earlier native boot logs may already have initialized it.
+
+The ring and driver controls are static. Opening still allocates native
+per-reader and VFS state, and the portable logger retains its existing boxed
+backend. The source and native-driver witness distinguish those setup costs
+from steady reads and writes. The HAL has no producer mutex; native ring
+copies and reader notification use NuttX's critical section. The HAL limits
+its own reader count to one, but independent native readers add traversal work.
+Neither the copy caps nor zero Rust allocator calls establish a worst-case
+interrupt duration or a heap-free whole firmware.
+
+### Verification and production cost
+
+The [follow-up result record](../../tests/logging/ram-syslog-results.json)
+keeps the matched complete-product comparison and source identities separate
+from the earlier hardening and console-admission results. The baseline is
+`e917566aa0e21b8f159c16e2ddc47417d68dcb15`; the comparison uses the same installed
+target compiler, native pins, output path and normal production build frontend.
+
+| Complete product metric | Baseline bytes | Final bytes | Change |
+| --- | ---: | ---: | ---: |
+| Loaded firmware sections | 902,324 | 906,304 | +3,980 |
+| Static resident RAM, including IRAM | 161,164 | 165,292 | +4,128 |
+| Packaged `nuttx.bin` | 1,007,568 | 1,007,976 | +408 |
+| Tracker entry frame | 4,896 | 4,928 | +32 |
+| Communications entry frame | 7,040 | 7,248 | +208 |
+| Selected ordinary logger entry frame | 592 | 576 | -16 |
+| Raw-backtrace formatter entry frame | 128 | 128 | 0 |
+
+The flash change is the whole integration, including native RAMLOG, bounded
+telemetry encoding/admission and app lifetime handling. It is not an isolated
+`fmt` cost or a comparison against `defmt`. The packaged-image delta is smaller
+because alignment padding changes. All six loaded sections match the final
+image: 906,304 payload bytes, 101,584 zero alignment bytes and 88 structural
+bytes account for the 1,007,976-byte file.
+
+The 4,128-byte static-RAM increase includes the 4,104-byte ring, native controls,
+two one-byte Rust admission/ownership states, removed console-channel state and
+linker alignment. Native `g_sysdev` is 32 bytes. The 48-byte `g_ramlogfops` table
+is mapped in flash; it is not additional SRAM. The existing communications task
+keeps its 23 KiB stack reservation. The listed entry frames are compiler
+reservations for individual functions, not complete call-chain requirements or
+measured stack high water.
+
+Runtime heap must be accounted separately. Constructor disassembly identifies
+the existing communications `Arc<Mutex<Shared>>` request growing from 240 to
+272 bytes, **+32 requested bytes in the same allocation**. Native RAMLOG requests
+20 bytes per open reader. Conversely, removing the old console syslog path
+removes its 80-byte device-object and 13-byte path-copy requests. RAMLOG inode
+registration, VFS/descriptor storage, allocator headers and rounding still
+matter; these figures do not establish the net live-heap delta or peak. Exact
+individual Rust struct layouts were unavailable because this release disables
+Rust DWARF; the Arc numbers come from actual allocation constants and adjacent
+constructor code, not a guessed `size_of` result.
+
+The selected native logger entry calls the raw byte adapter. Its 592-byte stderr
+fallback remains linked because the C admission result is opaque to Rust's
+optimizer; the linked admission function returns success and the actual single
+native channel points to RAMLOG. This routes production calls correctly without
+claiming that all stderr or formatting support disappeared. The earlier large
+float formatter frames also remain.
+
+The final normal build passed all 135 ABI witnesses, the linked stack guard and
+exact image accounting. All 1,127 recorded product/build inputs remained
+unchanged; their manifest is
+`3a616f3cd178024647aa12473097b3ba6d755c92bcefba0e059d051d7b80e3db`.
+Final ELF SHA-256 is
+`c91eface7ab3a7f9c2f4352c84c9dd3c9c35e46fc93cc7dd567dd9c43f568798`;
+image SHA-256 is
+`45057c80c0529ef742282d65c0aae2dfc9c117629ed4c00c4eda1076e49d5bf4`.
+
+Host checks cover the actual HAL and C admission adapter, the pinned native
+RAMLOG implementation with fake OS edges, app rate/ownership policy, telemetry
+framing, and collector parsing. First/repeated allocation windows include
+positive controls. Native-driver controls cover setup allocation failure,
+byte overwrite, counter wrap, empty reads and concurrent access. These are
+behavioral witnesses, not target IRQ or latency measurements. The deterministic
+iOS queue test requires the ordinary macOS CI environment.
 
 ## Remaining production qualification
 
-The covered checks qualify fault construction, propagation and configured
-console admission. They do not establish a heap-free or bounded-latency firmware
+The covered checks qualify fault construction, propagation, configured console
+admission and the stated RAM syslog/telemetry behavior. They do not establish a
+heap-free or bounded-latency firmware
 as a whole.
 
 | Remaining dependency | Required evidence or decision |
@@ -338,7 +503,7 @@ as a whole.
 | Startup before watchdog arming | Exercise failures in logger installation and option parsing; define whether the required outcome is task exit or a bounded device reset. |
 | Lazy TLS identity setup and native TLS session work | Account for first connection, authentication failure, reconnect, native allocator use and exhaustion behavior. |
 | Existing owned I/O errors | A moved custom source may allocate when rendered or destroyed; audit the concrete source and lifetime where the operation has a deadline. |
-| Ordinary log output | Bound contention and transport behavior under overload, loss and a stalled sink; a fixed line alone is insufficient. |
+| Ordinary log output | Measure native critical-section duration and application interference under producer load, additional native readers and full-ring overwrite; qualify capture/summary throughput with diagnostic BLE/TLS traffic and stalled links. |
 | Panic/OOM reporting | Select and qualify production failure behavior, including payload creation, first-use TLS, hook/backtrace locks, output failure and native termination. Immediate abort is an existing alternative, not proof of reset. |
 | Task stack and scheduling | Measure the complete failure/recovery call chain and high-water marks on the actual device under representative contention; linked frame sizes are only partial evidence. |
 | Physical recovery | Verify watchdog, teardown, repeated transport failure and end-to-end deadlines on the production board. |

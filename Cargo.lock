@@ -2280,6 +2280,7 @@ dependencies = [
  "nxrs-messaging",
  "nxrs-navigation-services",
  "nxrs-settings",
+ "nxrs-syslog",
  "nxrs-telemetry-service",
  "nxrs-text",
  "nxrs-tls",
@@ -2554,10 +2555,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-syslog"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-build-support",
+]
+
+[[package]]
 name = "nxrs-telemetry-service"
 version = "0.1.0"
 dependencies = [
  "log",
+ "nxrs-allocation-probe",
  "nxrs-ble",
  "nxrs-gnss",
  "nxrs-imu",

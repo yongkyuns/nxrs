@@ -210,6 +210,17 @@ PPP redial and publishes link changes. The app supplies BLE UUIDs, source rates,
 capture budgets, summary cadence and permitted endpoints; it selects full-rate
 BLE export, limited cellular summaries, and map relay only on an unmetered route.
 
+Production CoreS3 tracker diagnostics use the
+[`syslog` capability](../hal/syslog/README.md). The portable logging service
+formats a bounded line; its selected sink writes that span to NuttX's native
+RAM syslog channel. Native C diagnostics share the same ring. The application
+opens one reader during setup and moves it with the existing communications
+owner, which admits bounded byte chunks into the telemetry service's existing
+transmit frame. It adds no worker or retained log queue. Native overwrite loss
+is unknown, and a chunk is not a complete log record. Product budgets,
+negotiation and failure behavior are defined in
+[Motion Tracker system logs](../app/motion-tracker/README.md#system-logs-through-telemetry).
+
 The [map service](../service/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network
 or worker dependency. Motion Tracker supplies the fetch preference and its

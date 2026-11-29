@@ -14,6 +14,7 @@ may use their native OS or SDK. Native code does not all belong in `driver/`.
 | --- | --- |
 | Ordinary files, sockets, threads, synchronization, time reads and waits | Rust `std`, used directly |
 | System wall-clock mutation | [`hal/time`](../hal/time/README.md) |
+| Native system diagnostics and bounded RAM-log acquisition | [`hal/syslog`](../hal/syslog/README.md) |
 | Direct retained hardware-clock access | `hal/rtc` |
 | Reusable chip protocols and hardware-resource adapters | `driver/<device-or-resource>` |
 | Managed capability behavior and private OS/SDK adapters | Owning `hal/<capability>` |
@@ -207,6 +208,14 @@ Console byte-stream ownership belongs to the console HAL; calling-thread
 scheduling belongs to the execution HAL. Standard Rust still owns files,
 sockets, thread creation, waiting and joins. Device-specific qualification stays
 under `tests/`.
+
+`hal/syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
+It uses ordinary Rust file ownership for reads and a private native binding for
+NuttX's raw syslog channel entry point and configured device name. Formatting
+stays in `service/logging`; telemetry encoding stays in `service/telemetry`;
+drain cadence and destination selection belong to the product's existing
+communications owner. This boundary supplies neither a second log store nor a
+panic/OOM/ISR reporting API.
 
 ## One platform selection
 

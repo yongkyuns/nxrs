@@ -14,6 +14,7 @@ use std::{
 };
 pub const CAPABILITIES: &[&str] = &[
     "console",
+    "syslog",
     "execution",
     "ssh",
     "detector",

@@ -149,7 +149,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected = {"m5stack-cores3-gnss": cores3,
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
-                                ("imu", "gnss", "console", "display", "touch", "settings",
+                                ("imu", "gnss", "console", "syslog", "display", "touch", "settings",
                                  "ble", "tls", "battery", "execution", "boot", "watchdog"), "nuttx",
                             ),
                             "cores3-imu-qualification": cores3,
@@ -521,6 +521,27 @@ class FirmwareFrontendTests(unittest.TestCase):
                     self.assertIn(f"CONFIG_{symbol}=y", config["require"])
                 self.assertIn("CONFIG_RAMLOG_BUFSIZE=4096", config["require"])
                 self.assertIn("SYSLOG_CDCACM", config["disable"])
+
+    def test_tracker_profiles_route_system_logs_to_bounded_ram_only(self):
+        for profile in ("m5stack-cores3-dual-imu", "m5stack-cores3-stamp-catm",
+                        "cores3-tracker-diagnostics"):
+            with self.subTest(profile=profile):
+                data = PLATFORM_CONFIG.resolve(profile)
+                self.assertEqual(data["hal"]["syslog"], "nuttx")
+                self.assertEqual(data["console"]["device"], "/dev/console")
+                config = data["kconfig"]
+                for name in ("SYSLOG", "RAMLOG", "RAMLOG_SYSLOG", "RAMLOG_NONBLOCKING"):
+                    self.assertIn(name, config["enable"])
+                    self.assertIn(f"CONFIG_{name}=y", config["require"])
+                for setting in ("RAMLOG_BUFSIZE=4104", "SYSLOG_MAX_CHANNELS=1",
+                                'SYSLOG_DEVPATH="/dev/kmsg"'):
+                    self.assertIn(setting, config["set"])
+                    self.assertIn("CONFIG_" + setting, config["require"])
+                for name in ("SYSLOG_CONSOLE", "SYSLOG_DEFAULT", "SYSLOG_CHAR",
+                             "SYSLOG_STREAM", "SYSLOG_RPMSG", "SYSLOG_RTT", "SYSLOG_CDCACM",
+                             "SYSLOG_REGISTER", "SYSLOG_IOCTL", "SYSLOG_INTBUFFER", "CONSOLE_SYSLOG"):
+                    self.assertIn(name, config["disable"])
+                    self.assertRegex(f"CONFIG_{name}=y", config["forbid-regex"])
 
     def test_station_profiles_accept_the_broadcast_dhcp_replies_they_request(self):
         for platform in ("esp32s3-wifi", "pico2w-wifi"):

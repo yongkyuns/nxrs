@@ -417,6 +417,23 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
 The [peripheral fixture](../tests/nuttx-std/peripherals/README.md) uses
 the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.
 
+## Native system logging
+
+[`hal/syslog`](../hal/syslog/README.md) sends already formatted, bounded bytes
+through NuttX `syslog_write`, so Rust and native C `syslog()` diagnostics share
+the selected RAMLOG channel. The Rust line retains its severity label and uses
+the Rust facade's filter; it is not formatted again by C `printf`. Private
+native glue obtains `CONFIG_SYSLOG_DEVPATH` from the actual target headers and
+rejects configurations that could add a blocking console or another sink.
+
+The provider opens the registered RAMLOG endpoint with Rust `File` and clamps
+each read to 96 bytes. Native empty reads become `WouldBlock`, not permanent
+EOF. One application reader is acquired during setup and released after its
+communications owner joins. RAMLOG's reader allocation and file resources are
+startup/teardown costs. The statically reserved ring overwrites old bytes;
+native C calls can interleave at their buffered-write boundaries. Neither a
+newline nor a telemetry chunk proves a complete, uninterrupted native record.
+
 ## GPIO, PWM and ADC resources
 
 `driver/gpio` implements the embedded-hal pin traits over NuttX GPIO

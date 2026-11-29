@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }
+nxrs-syslog = { path = "../../hal/syslog" }
 nxrs-composition = { path = "../../platform", features = ["imu", "gnss", "battery"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }

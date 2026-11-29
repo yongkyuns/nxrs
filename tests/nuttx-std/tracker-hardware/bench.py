@@ -1,4 +1,4 @@
-"""Physical Motion Tracker bench. Receives v1 telemetry and logs only timing."""
+"""Physical Motion Tracker bench: sensor timing and diagnostic byte chunks."""
 
 import argparse
 import asyncio
@@ -57,6 +57,20 @@ def summary_time(raw):
     return stamp
 
 
+def syslog_chunk(raw):
+    """Validate bytes without claiming complete records or known native loss."""
+    if not raw.endswith(b"\n") or len(raw) > SUMMARY_LIMIT:
+        raise ValueError("invalid syslog frame length")
+    frame = json.loads(raw)
+    if (set(frame) != {"v", "kind", "seq", "lost", "hex"}
+            or frame["v"] != 1 or frame["kind"] != "syslog"
+            or type(frame["seq"]) is not int or not 0 <= frame["seq"] <= 2**64 - 1
+            or frame["lost"] is not None or not isinstance(frame["hex"], str)
+            or not re.fullmatch(r"(?:[0-9a-f]{2}){1,96}", frame["hex"])):
+        raise ValueError("invalid syslog byte chunk")
+    return frame
+
+
 async def collect(address, port):
     sessions = itertools.count(1)
 
@@ -65,7 +79,12 @@ async def collect(address, port):
         event("tls_connected", session=session)
         try:
             while raw := await asyncio.wait_for(reader.readline(), 180):
-                event("upload", session=session, received_ms=summary_time(raw))
+                if json.loads(raw).get("kind") == "syslog":
+                    chunk = syslog_chunk(raw)
+                    event("syslog", session=session, sequence=chunk["seq"],
+                          hex=chunk["hex"], native_loss="unknown")
+                else:
+                    event("upload", session=session, received_ms=summary_time(raw))
         except (KeyError, OSError, TimeoutError, TypeError, ValueError) as err:
             event("tls_error", session=session, reason=type(err).__name__)
         finally:

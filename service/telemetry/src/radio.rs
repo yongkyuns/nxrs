@@ -93,6 +93,7 @@ struct Export {
     request: [u8; REQUEST_LEN],
     request_len: usize,
     version: Option<Version>,
+    syslog: bool,
     pending_start: bool,
     bytes: [u8; MAX_BYTES],
     len: usize,
@@ -106,6 +107,7 @@ impl Default for Export {
             request: [0; REQUEST_LEN],
             request_len: 0,
             version: None,
+            syslog: false,
             pending_start: false,
             bytes: [0; MAX_BYTES],
             len: 0,
@@ -133,10 +135,13 @@ impl Export {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 if self.requested() {
+                    // The high bit opts into diagnostic JSON; the lower bits
+                    // still select the unchanged sensor-batch wire version.
+                    let request = self.request[REQUEST_LEN - 1];
                     self.version = Some(
-                        Version::from_request(self.request[REQUEST_LEN - 1])
-                            .ok_or(io::ErrorKind::InvalidData)?,
+                        Version::from_request(request & 0x7f).ok_or(io::ErrorKind::InvalidData)?,
                     );
+                    self.syslog = request & 0x80 != 0;
                     self.pending_start = true;
                 }
             }
@@ -483,6 +488,27 @@ impl<'a, L: Listener> Output<'a, L> {
             false
         }
     }
+
+    /// Admit one best-effort diagnostic chunk between summary/export frames.
+    /// Only an authenticated notification peer that requested the syslog flag
+    /// receives these records. Legacy requests and polling peers are unchanged.
+    /// The caller offers due summaries first and owns the log rate allowance.
+    /// No read occurs while another frame is pending; a partial syslog frame
+    /// retains its bytes and has a three-second deadline on the current stream.
+    pub fn offer_syslog(
+        &mut self,
+        now: Instant,
+        sequence: u64,
+        read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+    ) -> io::Result<bool> {
+        if !self.live || !self.listener.notifying() || !self.export.syslog || self.export.len != 0 {
+            return Ok(false);
+        }
+        self.publication
+            .try_frame(now + Duration::from_secs(3), || {
+                wire::syslog_frame(sequence, read)
+            })
+    }
 }
 impl<L: Listener> Drop for Output<'_, L> {
     fn drop(&mut self) {
@@ -495,6 +521,35 @@ mod tests {
     use super::super::export::tests::{decode, fix, fixture, imu, pause_record};
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn syslog_opt_in_preserves_all_legacy_sensor_versions() {
+        for version in [Version::Fixed, Version::Compact, Version::Timed] {
+            for opt_in in [false, true] {
+                let mut export = Export::default();
+                let mut bytes = *b"NXRS\0";
+                bytes[4] = version as u8 | if opt_in { 0x80 } else { 0 };
+                let mut source = bytes.as_slice();
+                export.read_request(&mut source).unwrap();
+                assert_eq!(export.version, Some(version));
+                assert_eq!(export.syslog, opt_in);
+                // Sensor framing remains the original version number.
+                assert_eq!(export.version.unwrap() as u8, version as u8);
+            }
+        }
+        for version in [0, 4, 0x80, 0x84, 0xff] {
+            let mut export = Export::default();
+            let mut bytes = *b"NXRS\0";
+            bytes[4] = version;
+            assert_eq!(
+                export
+                    .read_request(&mut bytes.as_slice())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
 
     enum WriteStep {
         Limit(usize),
