@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "file": "pyubx2-assistnow-20210201.ubx",
+  "source": {
+    "repository": "semuconsulting/pyubx2",
+    "path": "tests/assistnow.log",
+    "commit": "4918071c4f225a32824195b2dafad3b2ea3da2d8",
+    "commit_authored_utc": "2021-02-01T09:35:20Z",
+    "url": "https://github.com/semuconsulting/pyubx2/blob/4918071c4f225a32824195b2dafad3b2ea3da2d8/tests/assistnow.log",
+    "git_blob_sha1": "1bf5c519bf590e73b62ea1ebcb85b4f6efd58e92",
+    "license_file": "LICENSE.pyubx2.txt"
+  },
+  "size_bytes": 8072,
+  "sha256": "870a01f62b82f33b1202988e9479c0256ee07a641b44b3b768850fc3f815a1e2",
+  "frame_count": 153,
+  "classification": "Public historical AssistNow binary fixture; original HTTP capture provenance is undocumented.",
+  "encoded_initial_time_utc": "2021-01-31T18:34:26.551000000Z",
+  "capture_utc": null,
+  "original_request": null,
+  "original_http_headers": null,
+  "gps_ephemeris": {
+    "record_count": 10,
+    "sv_ids": [
+      2,
+      4,
+      5,
+      9,
+      16,
+      18,
+      25,
+      26,
+      29,
+      31
+    ],
+    "payload_bytes_each": 68,
+    "frame_bytes_each": 76
+  },
+  "gps_subset": {
+    "construction": "Concatenate original byte ranges [0,32) and [60,820), preserving bytes and order.",
+    "source_byte_ranges_exclusive_end": [
+      [
+        0,
+        32
+      ],
+      [
+        60,
+        820
+      ]
+    ],
+    "size_bytes": 792,
+    "sha256": "ed18c9c3986acb67fdfa87e71ed5ae6c67bb34367c09da0dd3340047cdf6d629",
+    "classification": "Derived exact-byte subset, not an original GPS-only service response."
+  },
+  "protocol_reference": {
+    "url": "https://content.u-blox.com/sites/default/files/u-blox-M9-SPG-4.04_InterfaceDescription_UBX-21022436.pdf",
+    "document": "UBX-21022436 R02",
+    "sections": [
+      "3.13.8.1 GPS ephemeris assistance",
+      "3.13.9.3 Initial time assistance"
+    ]
+  },
+  "evidence_limits": [
+    "Framing and checksums are verified; this is not a captured modern data=ulorb_l1&gnss=gps response.",
+    "No absolute orbit validity, expiry, freshness, current TTFF benefit or physical receiver acceptance is established.",
+    "Neither this fixture size nor its subset size defines a service response-size bound.",
+    "The neighboring test_assistnow.py literal payloads are different data and do not establish this binary's capture method."
+  ]
+}
