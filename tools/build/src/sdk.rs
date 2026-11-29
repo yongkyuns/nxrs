@@ -15,9 +15,16 @@ const BACKTRACE_PATCH: &str = "std-trace-only-backtrace.patch";
 const BACKTRACE_DIFF: &[u8] =
     include_bytes!("../../../upstream/rust-std/patches/0018-trace-only-backtrace-no-cwd.patch");
 fn blob(path: &Path) -> Result<String> {
-    Ok(output(Command::new("git").arg("hash-object").arg(path))?
-        .trim()
-        .into())
+    // Hash exact bytes without Git path conversion or checkout filters. Rust
+    // can open canonical Windows paths that Git for Windows cannot accept.
+    let source = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(output(
+        Command::new("git")
+            .args(["hash-object", "--stdin"])
+            .stdin(source),
+    )?
+    .trim()
+    .into())
 }
 fn expect(path: &Path, expected: &str) -> Result<()> {
     if blob(path)? != expected {
@@ -798,6 +805,7 @@ fn main() {
             for text in [
                 BACKTRACE_SOURCE.to_owned(),
                 format!("{patched}\n// drift\n"),
+                patched.replace('\n', "\r\n"),
             ] {
                 fs::write(&source, text).unwrap();
                 assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());

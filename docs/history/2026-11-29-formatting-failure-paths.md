@@ -269,6 +269,15 @@ while retaining sub-microsecond and pre-epoch normalization checks. The two
 Cargo test commands now run in separate CI steps so a later successful command
 cannot mask an earlier failure under PowerShell.
 
+The next Windows run passed the patch-application and clock tests and exposed a
+second SDK portability issue: Git could not open the extended-length path
+returned by Rust's canonicalization. SDK verification now opens the file with
+Rust and passes its
+handle to `git hash-object --stdin`. This hashes the exact bytes without Git
+path conversion or checkout filters. The shared-SDK test retains the source,
+receipt, patch and containment checks and also rejects CRLF-converted source.
+This follow-up changes the host build controller, not firmware runtime code.
+
 The USB integration keeps the typed errors, cleanup precedence and watchdog
 rules from this hardening change. Its configured console ring provides
 nonblocking, whole-record admission for scalar writes. The console factory now

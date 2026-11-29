@@ -135,7 +135,8 @@
         }
       },
       "scope": "Actual selected function extents, compiler entry-frame reservation and direct symbol annotations. No runtime high-water, latency, allocation-total, ordinary logger crash-safety or single-guard size-attribution claim. The selected native 1024-byte configuration retains the ioctl branch."
-    }
+    },
+    "source_commit": "2d8419a571dc58a071c95b23b5d2756dac7685b5"
   },
   "limits": [
     "Historical +536 loaded bytes and zero static RAM delta belong only to original hardening pair.",
@@ -216,6 +217,22 @@
     "review/image-payload-verification.json": {
       "bytes": 4893,
       "sha256": "1bd4e6270459515622ebdf910f85116e4eab89387a893c6abf6a23b59531766b"
+    },
+    "ci/sdk-path-fix.json": {
+      "bytes": 1100,
+      "sha256": "8a7e6def44676107b188feec2993d94a463f62fd3f462c054b3c1b1aa7f14f3a"
+    },
+    "ci/sdk-path-fix-tests.log": {
+      "bytes": 5093,
+      "sha256": "d27e31f677b6858526d07f68b58ca2185e5d6b27f4de221d7b427b20b2947a67"
+    },
+    "sdk-portability-build/source-change.json": {
+      "bytes": 699,
+      "sha256": "9dcf3ee404e9a48512b497395651f144a8d0aecba288af73b909589467823bb4"
+    },
+    "review/sdk-path-doc/result.json": {
+      "bytes": 2380,
+      "sha256": "0558429c07240dd0753d0001e4b18b33a4a656c6481f3b6c333fd79944565174"
     }
   },
   "console_guard": {
@@ -225,5 +242,20 @@
     "new_queues": 0,
     "new_retained_buffers": 0,
     "normal_logger_changed": false
+  },
+  "host_sdk_portability_followup": {
+    "previous_head": "2d8419a571dc58a071c95b23b5d2756dac7685b5",
+    "source": "tools/build/src/sdk.rs",
+    "source_sha256": "c429b53fc472de973b729ff994c88d1419c929d85f6952a49addac5339ef6465",
+    "change": "Open the source with Rust and pass its file handle to git hash-object --stdin, preserving exact bytes without Git path conversion or filters.",
+    "sdk_tests_passed": 10,
+    "added_control": "Reject CRLF-converted patched source alongside existing source, receipt, patch and containment failures.",
+    "remote_windows_ci_at_recording": "pending on the subsequent fix commit",
+    "firmware_runtime_sources_changed": false,
+    "target_evidence_scope": "The target totals and original 1,118-file manifest remain pinned to the source_commit above. The later normal-frontend recheck and CI result are retained separately in the evidence archive and PR, not silently attributed to this earlier build.",
+    "product_source_input_manifest_sha256": "5853a570b615821cc5b37b562d041dd005a2295ffb7370a8de0aa3d945cdfe8d",
+    "changed_product_inputs": [
+      "tools/build/src/sdk.rs"
+    ]
   }
 }
