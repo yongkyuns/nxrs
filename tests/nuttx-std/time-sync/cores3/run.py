@@ -15,9 +15,6 @@ ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / "tests"))
 from rtos_harness.nuttx import verify_images
 
-ICOUNT = ["-accel", "tcg,thread=single", "-icount", "shift=3,sleep=off"]
-
-
 def digest(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -91,15 +88,22 @@ def run(args):
     harness_path = HERE.parents[1] / "run.py"
     oracle = load("cores3_time_oracle", oracle_path)
     harness = load("cores3_time_runner", harness_path)
+    icount = ["-accel", "tcg,thread=single", "-icount", f"shift={args.icount_shift},sleep=off"]
     original = harness.qemu_command
-    harness.qemu_command = lambda *a, **k: original(*a, **k) + ICOUNT
+    harness.qemu_command = lambda *a, **k: original(*a, **k) + icount
     drivers = {str(path.relative_to(ROOT)): digest(path) for path in
                (Path(__file__), oracle_path, harness_path, ROOT / "tests/rtos_harness/nuttx.py")}
+    driver_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    for name, value in drivers.items():
+        committed = subprocess.check_output(["git", "show", f"{driver_commit}:{name}"], cwd=ROOT)
+        if hashlib.sha256(committed).hexdigest() != value:
+            raise ValueError(f"commit the qualification driver before capture: {name}")
     summary = {"schema": 1, "profile": "esp32s3-systimer", "variant": "controller",
-               "artifacts": artifacts, "drivers": drivers, "runs": [], "qualified": False,
+               "artifacts": artifacts, "drivers": drivers, "driver_commit": driver_commit,
+               "runs": [], "qualified": False,
                "qemu_version": subprocess.check_output([executable, "--version"], text=True),
-               "qemu_sha256": digest(executable), "qemu_clock_options": ICOUNT,
-               "virtual_ns_per_instruction": 8, "cycle_accurate": False,
+               "qemu_sha256": digest(executable), "qemu_clock_options": icount,
+               "virtual_ns_per_instruction": 1 << args.icount_shift, "cycle_accurate": False,
                "physical_accuracy_or_retention_qualified": False}
 
     def verify(text, status, _mode):
@@ -127,4 +131,6 @@ if __name__ == "__main__":
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeat", type=int, choices=range(1, 11), default=3)
+    parser.add_argument("--icount-shift", type=int, choices=(2, 3), default=2,
+                        help="default 4 ns/instruction; shift 3 reproduces the 8 ns controls")
     run(parser.parse_args())
