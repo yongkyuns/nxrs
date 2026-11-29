@@ -87,6 +87,7 @@ and retired investigation tools are not silently renumbered.
 | Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |
 | Host task debugging | 0151 | Read current native mutex owners, map ARM/Xtensa saved contexts correctly, and restore live debugger registers and selected frame after task inspection, including command errors |
 | ARMv8-M startup stacks | 0152 | Preserve the interrupt mask, install the separate interrupt stack before selecting the thread stack, and retain the existing PSP and its limit on an already-PSP entry |
+| Serial console records | 0154 | Admit a complete nonblocking write to the opted-in console transmit ring with space for newline conversion |
 
 Patch `0151` changes only the Python `pynuttx` host helpers. Use the helpers from
 the private patched NuttX build copy with its exact unstripped firmware ELF;
@@ -166,6 +167,21 @@ This is a local correction for the pinned NuttX revision, not yet submitted
 upstream. Remove it after selecting an upstream implementation with equivalent
 behavior and passing these regressions without the patch. The source ledger
 records its exact preimages, postimages and patch hash.
+
+### ESP32-S3 periodic clock input
+
+Patch `0153` feeds the existing 16 MHz SYSTIMER counter to NuttX software
+timekeeping in scheduler-tick units. It applies to the periodic
+`ESP32S3_SYSTIMER_CLOCK` configuration and supports a continuous counter
+lifetime before rollover. Clock adjustment remains an explicit opt-in.
+
+QEMU patch `0003` preserves fractional SYSTIMER progress across reads by
+subtracting absolute tick positions. The unpatched emulator discarded a
+fractional tick on each read and slowed under dense sampling. The
+[ESP32-S3 clock fixture](../tests/nuttx-std/esp32s3-time/README.md) checks the
+patched clock against a separate emulated timer and documents reproduction.
+Remove these local patches when the pinned upstream replacements pass the
+same checks.
 
 ### CoreS3 board ownership
 
