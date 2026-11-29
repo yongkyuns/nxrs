@@ -1,8 +1,8 @@
 //! Target-only footprint/capture experiment; the same OS ring exists in every case.
-#[cfg(feature = "text")]
-mod text;
 #[cfg(feature = "compact")]
 mod compact;
+#[cfg(feature = "text")]
+mod text;
 
 #[cfg(any(
     all(feature = "text", feature = "compact"),

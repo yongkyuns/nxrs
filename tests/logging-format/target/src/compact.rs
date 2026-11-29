@@ -41,17 +41,35 @@ impl Frame {
     fn begin(&mut self) {
         self.len = 0;
         self.overflow = false;
-        let Self { encoder, bytes, len, overflow, .. } = self;
+        let Self {
+            encoder,
+            bytes,
+            len,
+            overflow,
+            ..
+        } = self;
         encoder.start_frame(|data| append(bytes, len, overflow, data));
     }
 
     fn write(&mut self, data: &[u8]) {
-        let Self { encoder, bytes, len, overflow, .. } = self;
+        let Self {
+            encoder,
+            bytes,
+            len,
+            overflow,
+            ..
+        } = self;
         encoder.write(data, |data| append(bytes, len, overflow, data));
     }
 
     fn end(&mut self) {
-        let Self { encoder, bytes, len, overflow, .. } = self;
+        let Self {
+            encoder,
+            bytes,
+            len,
+            overflow,
+            ..
+        } = self;
         encoder.end_frame(|data| append(bytes, len, overflow, data));
         if self.overflow {
             self.dropped += 1;

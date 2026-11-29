@@ -25,7 +25,10 @@ pub fn emit() {
     {
         let lat = black_box(43.6426f64);
         let hdop = black_box(0.85f32);
-        let state = black_box(State::Online { attempts: 3, registered: true });
+        let state = black_box(State::Online {
+            attempts: 3,
+            registered: true,
+        });
         let tag = black_box("net-ready");
         log::info!(target: "logging-study", "lat={lat} hdop={hdop}");
         log::info!(target: "logging-study", "state={state:?}");

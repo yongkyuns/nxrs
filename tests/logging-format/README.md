@@ -41,6 +41,13 @@ neither the per-message count nor this small image provides a linear estimate.
 
 ## Source and build identity
 
+The measured fixture source is preserved in commit
+`5e3a52eea40366e6b7457994d989188ae2ec3b00`. Its active source files match the
+per-case recorded hashes. A later commit applies Rust source formatting and
+documents this identity; the historical results refer to the preserved
+measured source and exact ELF/capture pairs. A rebuilt firmware must use its
+own dictionary, because source-span changes can affect defmt identities.
+
 - NXRS base: `fdaef20450248c246ae74c5aebcb0fb9c1d5e5ab`.
 - Pinned NuttX: `4268617f28ad0ed7e900a081ea1b33c9347458b3`.
 - Pinned NuttX apps: `3c772ea35b9245972e18999828f7b533e6fc57cc`.

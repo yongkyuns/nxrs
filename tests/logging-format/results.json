@@ -447,6 +447,9 @@
     "qemu_image_identities_match_frozen_images": true,
     "architecture_package_count": 89,
     "architecture_regression_tests": 40,
-    "sdk_recovery_control": "same executable bytes, section sizes, exact capture and ROMFS contents; build-time/serialization/checksum changes independently accounted"
-  }
+    "sdk_recovery_control": "same executable bytes, section sizes, exact capture and ROMFS contents; build-time/serialization/checksum changes independently accounted",
+    "active_source_hash_comparisons_to_measured_commit": 42
+  },
+  "measured_fixture_source_commit": "5e3a52eea40366e6b7457994d989188ae2ec3b00",
+  "postmeasurement_source_note": "A subsequent commit formats Rust source and records provenance. Measurements and dictionary identities refer to the preserved measured-source commit and exact frozen ELF/capture pairs."
 }
