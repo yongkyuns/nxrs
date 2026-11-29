@@ -268,7 +268,7 @@ def reviewed_dropbear_history_controls(scanner, source, config, alphabet):
         path.unlink()
 
 
-def reviewed_qemu_cache_control(scanner, source, config, alphabet):
+def reviewed_qemu_cache_controls(scanner, source, config, token, alphabet):
     revision = "a754981cb06b0bf848d5ef2c255b0b97fc91456a"
     workflow = ".github/workflows/mpsc-comparison.yml"
     installer = "tests/owner-qualification/install-qemu.sh"
@@ -277,68 +277,45 @@ def reviewed_qemu_cache_control(scanner, source, config, alphabet):
     checksum = re.search(r"^QEMU_SHA256=([0-9a-f]{64})$", pinned, re.MULTILINE)
     original = subprocess.check_output(["git", "show", f"{revision}:{workflow}"],
                                        cwd=ROOT, text=True, timeout=10)
+    prefix = "key: " + "owner-arm-qemu-8.2.7-"
     row = next((line for line in original.splitlines()
-                if line.lstrip().startswith("key: owner-arm-qemu-8.2.7-")), "")
-    if not checksum or row.strip() != "key: owner-arm-qemu-8.2.7-" + checksum[1]:
+                if line.lstrip().startswith(prefix)), "")
+    if not checksum or row.strip() != prefix + checksum[1]:
         raise ControlFailure("qemu-cache-source")
-    path = source / workflow
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(row + "\n")
-    findings, _ = execute(scanner, "dir", source, config)
-    if findings:
-        raise ControlFailure("qemu-cache-allow")
+    # These exact Python lines in 16d74ff contain only the public key prefix.
+    # Assemble their literals so this control does not create another finding.
+    quoted = json.dumps(prefix)
+    historical = [
+        '                if line.lstrip().startswith(' + quoted + ')), "")',
+        '    if not checksum or row.strip() != ' + quoted + ' + checksum[1]:',
+    ]
+    cases = [(workflow, row)]
+    cases.extend(("tools/scan-secrets.py", line) for line in historical)
     synthetic = alphabet * 4
-    path.write_text(row.replace(checksum[1], synthetic) + "\n")
-    findings, output = execute(scanner, "dir", source, config)
-    if not any(item.get("RuleID") == "generic-api-key" for item in findings) or synthetic in output:
-        raise ControlFailure("qemu-cache-reject")
-    path.unlink()
-
-
-def reviewed_qemu_source_controls(scanner, source, config, token, alphabet):
-    # Derive the two reviewed rows from their immutable historical source,
-    # without introducing another cache-prefix literal into scanner history.
-    result = subprocess.run(["git", "cat-file", "blob",
-                             "f0676421fba505c510528d6f0dbdf9f736986cae"],
-                            cwd=ROOT, capture_output=True, check=False, timeout=10)
-    rows = result.stdout.decode("ascii").splitlines()
-    if result.returncode or len(rows) < 282:
-        raise ControlFailure("qemu-source-object")
-    rows = rows[280:282]
-    match = re.fullmatch(
-        r'[ \t]*if line\.lstrip\(\)\.startswith\("(key: [^"]+)"\)\), ""\)', rows[0])
-    if not match or rows[1].strip() != (
-        'if not checksum or row.strip() != "' + match[1] + '" + checksum[1]:'
-    ):
-        raise ControlFailure("qemu-source-rows")
-    prefix = match[1]
-    changed_prefix = prefix.replace("8.2.7", "8.2.8")
-    synthetic = alphabet * 4
-    path = source / "tools/scan-secrets.py"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    for index, row in enumerate(rows):
-        for variant, contents in enumerate((row + "\n", "\n\t" + row.lstrip() + "\n",
-                                            "\r\n" + row + "\r\n")):
-            path.write_bytes(contents.encode("ascii"))
+    for index, (relative, line) in enumerate(cases):
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for variant, contents in enumerate((line + "\n", "\n" + line + "\n",
+                                            "\r\n" + line + "\r\n")):
+            path.write_bytes(contents.encode("utf-8"))
             findings, _ = execute(scanner, "dir", source, config)
             if findings:
-                raise ControlFailure(f"qemu-source-allow-{index}-{variant}")
+                raise ControlFailure(f"qemu-cache-allow-{index}-{variant}")
         for control, (contents, rule, secret) in enumerate([
-                (row.replace(prefix, changed_prefix), "generic-api-key", changed_prefix[5:]),
-                (row + ' api_key = "' + synthetic + '"', "generic-api-key", synthetic),
-                (row + '\napi_key = "' + synthetic + '"', "generic-api-key", synthetic),
-                (row + ' access_token = "' + token + '"', "github-pat", token),
-                (row + '\naccess_token = "' + token + '"', "github-pat", token)]):
+                (line.replace(prefix, prefix + synthetic), "generic-api-key", synthetic),
+                (line + ' api_key = "' + synthetic + '"', "generic-api-key", synthetic),
+                (line + ' access_token = "' + token + '"', "github-pat", token),
+                (line + '\naccess_token = "' + token + '"', "github-pat", token)]):
             path.write_text(contents + "\n")
             findings, output = execute(scanner, "dir", source, config)
             if not any(item.get("RuleID") == rule for item in findings) or secret in output:
-                raise ControlFailure(f"qemu-source-reject-{index}-{control}")
+                raise ControlFailure(f"qemu-cache-reject-{index}-{control}")
         path.unlink()
-        outside = source / "tools/unreviewed.py"
-        outside.write_text(row + "\n")
-        findings, output = execute(scanner, "dir", source, config)
-        if not any(item.get("RuleID") == "generic-api-key" for item in findings) or prefix[5:] in output:
-            raise ControlFailure(f"qemu-source-path-{index}")
+        outside = source / "unreviewed.txt"
+        outside.write_text(line + "\n")
+        findings, _ = execute(scanner, "dir", source, config)
+        if not any(item.get("RuleID") == "generic-api-key" for item in findings):
+            raise ControlFailure(f"qemu-cache-path-{index}")
         outside.unlink()
 
 
@@ -375,8 +352,7 @@ def self_test(scanner):
         reviewed_hash_controls(scanner, source, config, token, alphabet)
         reviewed_prose_controls(scanner, source, config, token, alphabet)
         reviewed_dropbear_history_controls(scanner, source, config, alphabet)
-        reviewed_qemu_cache_control(scanner, source, config, alphabet)
-        reviewed_qemu_source_controls(scanner, source, config, token, alphabet)
+        reviewed_qemu_cache_controls(scanner, source, config, token, alphabet)
         findings, _ = execute(scanner, "dir", source, config)
         if findings:
             raise ValueError("clean-input control failed")

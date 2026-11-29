@@ -358,11 +358,15 @@ fn run(
     }
     telemetry.capture.register_owner();
     let collector = config.cellular.as_ref().and_then(|config| config.collector);
-    let mut modem = config
-        .cellular
-        .take()
-        .map(|cellular| uplink::Modem::start(cellular, config.names))
-        .transpose()?;
+    let mut modem = config.cellular.take().and_then(|cellular| {
+        match uplink::Modem::start(cellular, config.names) {
+            Ok(modem) => Some(modem),
+            Err(error) => {
+                log::warn!("{} cellular disabled: {error}", config.names.product);
+                None
+            }
+        }
+    });
     serve(
         shared,
         &config,
@@ -407,6 +411,7 @@ fn serve(
         })
     });
     let mut cellular_status = None;
+    let mut reported_failure = false;
 
     loop {
         let (pair, tile) = {
@@ -456,7 +461,8 @@ fn serve(
                 },
             }
         }
-        if capture.take_sensor_failed() {
+        if !reported_failure && capture.failed() {
+            reported_failure = true;
             // Retain the fault's report until the one-second allowance opens.
             // The observation reader owns the corresponding sticky state.
             summaries.sensor_failed();
@@ -553,12 +559,18 @@ fn serve(
         if radio.is_some() {
             wake = Some(wake.map_or(next_radio, |deadline| deadline.min(next_radio)));
         }
-        if active_radio || upload.is_some() || tiles.busy() || capture.retirement_pending() {
+        if active_radio || upload.is_some() || capture.retirement_pending() {
             let poll = Instant::now() + ACTIVE_POLL;
             wake = Some(wake.map_or(poll, |deadline| deadline.min(poll)));
         }
         if retry_pending {
             wake = Some(wake.map_or(retry.next, |deadline| deadline.min(retry.next)));
+        }
+        if let Some(deadline) = tiles.next_service(
+            Instant::now() + ACTIVE_POLL,
+            view.link == BleStatus::Connected,
+        ) {
+            wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
         // Clear/recheck the retained publication hint before sleeping. A
         // following publication leaves an unpark token; skipped wake-adapter

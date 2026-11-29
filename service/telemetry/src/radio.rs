@@ -407,6 +407,10 @@ impl<'a, L: Listener> Output<'a, L> {
             if self.live {
                 self.paired = true;
                 let notifications = self.listener.notifying();
+                // A dashboard would reset the client's retry budget before export fails.
+                if notifications && capture.failed() {
+                    return Err(io::ErrorKind::NotConnected.into());
+                }
                 if notifications && !self.export.requested() && self.publication.is_idle() {
                     self.export.read_request(conn)?;
                 }

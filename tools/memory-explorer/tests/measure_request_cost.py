@@ -129,11 +129,12 @@ class Commands:
         finally:
             (self.output / "commands.json").write_text(json.dumps(self.commands, indent=2) + "\n")
 
-    def apply_patch(self, directory, patch, *, reverse=False):
-        # The patch ledger identifies raw source bytes across host platforms.
+    def apply_patch(self, directory, patch, *, reverse=False, ignore_space_change=False):
         command = ["git", "-c", "core.autocrlf=false", "apply"]
         if reverse:
             command.append("--reverse")
+        if ignore_space_change:
+            command.append("--ignore-space-change")
         # Git otherwise discovers the enclosing checkout and skips paths
         # outside the scratch directory's repository-relative prefix.
         environment = {"GIT_CEILING_DIRECTORIES": str(directory.parent)}
@@ -392,7 +393,9 @@ def measure(args, commands):
             directory = output / name
             overlay = directory / "nuttx"
             shutil.copytree(pristine, overlay)
-            commands.apply_patch(overlay, patch_files[family])
+            # The frozen entry patch predates NuttX 13.1.1 context indentation.
+            legacy_entry = family == "entry" and patches[family]["revision"] == BASELINE
+            commands.apply_patch(overlay, patch_files[family], ignore_space_change=legacy_entry)
             configuration = cost_configuration(args.config.read_text(), enabled)
             (overlay / ".config").write_text(configuration)
             config_header = overlay / "include/nuttx/config.h"

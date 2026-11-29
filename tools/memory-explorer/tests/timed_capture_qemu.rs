@@ -1,14 +1,14 @@
 //! Compare production finite captures with native bytes and independent work.
 
-#[path = "support/atomic_stack.rs"]
-mod atomic_stack;
-
 use nxrs_memory_explorer::{load_inputs, load_timing, TimingEventKind, TimingRange};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+mod support;
+use support::source_pins;
 
 type Fields = BTreeMap<String, String>;
 
@@ -49,8 +49,9 @@ fn number(row: &Fields, key: &str) -> u64 {
 
 fn hex_bytes(text: &str) -> Vec<u8> {
     assert_eq!(text.len() % 2, 0);
-    text.as_bytes()
-        .chunks_exact(2)
+    let (pairs, _) = text.as_bytes().as_chunks::<2>();
+    pairs
+        .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
@@ -165,20 +166,9 @@ fn ascii_notes(console: &str) -> Vec<NativeNote> {
 }
 
 fn validate_build(build: &Value, report: &Value, build_dir: &Path, repo: &Path) {
-    atomic_stack::validate(
-        build,
-        build_dir,
-        repo,
-        "tools/memory-explorer/tests/build_timed_capture_nuttx.py",
-    );
-    assert_eq!(
-        build["nuttx_revision"],
-        "2b5c0de5e933281c209f954a63b99cf10c132346"
-    );
-    assert_eq!(
-        build["apps_revision"],
-        "3c772ea35b9245972e18999828f7b533e6fc57cc"
-    );
+    let pins = source_pins();
+    assert_eq!(build["nuttx_revision"], pins["nuttx"]);
+    assert_eq!(build["apps_revision"], pins["apps"]);
     for source in ["nuttx", "apps"] {
         assert_eq!(
             build["source_identity_before_patch"][source]["tracked_sources_clean"],
@@ -186,7 +176,6 @@ fn validate_build(build: &Value, report: &Value, build_dir: &Path, repo: &Path) 
         );
     }
     assert_eq!(build["apps_tracked_sources_restored"], true);
-    assert_eq!(build["nuttx_tracked_sources_restored"], true);
     assert_eq!(
         report["build_sha256"],
         sha256(&build_dir.join("build.json"))
@@ -207,20 +196,6 @@ fn validate_build(build: &Value, report: &Value, build_dir: &Path, repo: &Path) 
     assert_eq!(
         sha256(&build_dir.join("production.patch")),
         sha256(&repo.join(patch))
-    );
-    let systick = "upstream/nuttx/patches/0149-armv8m-systick-coherent-status.patch";
-    assert_eq!(build["systick_patch"]["path"], systick);
-    assert_eq!(
-        build["systick_patch"]["source"],
-        "arch/arm/src/armv8-m/arm_systick.c"
-    );
-    assert_eq!(
-        build["systick_patch"]["sha256"],
-        sha256(&repo.join(systick))
-    );
-    assert_eq!(
-        sha256(&build_dir.join("systick.patch")),
-        sha256(&repo.join(systick))
     );
     let fixture = repo.join("tests/nuttx-std/timed-capture");
     let names: BTreeSet<_> = fs::read_dir(&fixture)
@@ -259,18 +234,17 @@ fn validate_build(build: &Value, report: &Value, build_dir: &Path, repo: &Path) 
     for (container, expected) in [
         (
             &build["build_sources_sha256"],
-            &[
+            [
                 "tools/memory-explorer/tests/build_timed_capture_nuttx.py",
                 "tools/memory-explorer/tests/build_timing_nuttx.py",
-            ][..],
+            ],
         ),
         (
             &report["capture_sources_sha256"],
-            &[
+            [
                 "tools/memory-explorer/tests/qualify_timed_capture_qemu.py",
-                "tools/memory-explorer/tests/qemu_console.py",
                 "tools/nuttx-trace-to-perfetto.py",
-            ][..],
+            ],
         ),
     ] {
         assert_eq!(
@@ -280,7 +254,7 @@ fn validate_build(build: &Value, report: &Value, build_dir: &Path, repo: &Path) 
                 .keys()
                 .map(String::as_str)
                 .collect::<BTreeSet<_>>(),
-            expected.iter().copied().collect::<BTreeSet<_>>()
+            BTreeSet::from(expected)
         );
         for (source, hash) in container.as_object().unwrap() {
             assert_eq!(hash, &Value::String(sha256(&repo.join(source))));

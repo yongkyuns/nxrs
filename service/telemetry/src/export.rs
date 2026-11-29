@@ -109,9 +109,19 @@ impl CaptureView {
     pub fn clock(&self) -> Option<ClockAnchor> {
         self.0.clock.get().copied()
     }
+
+    /// Close export admission after a terminal sensor startup or join failure.
+    pub fn sensor_failed(&self) {
+        self.0.sensor_failed();
+    }
 }
 
 impl CaptureShared {
+    fn sensor_failed(&self) {
+        self.sensor_failed.store(true, Ordering::Release);
+        self.notify_owner();
+    }
+
     fn register_owner(&self) {
         // Only the joined owner may replace this destination. Initialize and
         // prewarm native mutex storage on that worker before publishing it.
@@ -267,8 +277,7 @@ impl CapturePublisher {
     }
 
     pub fn sensor_failed(&self) {
-        self.shared.sensor_failed.store(true, Ordering::Release);
-        self.shared.notify_owner();
+        self.shared.sensor_failed();
     }
 }
 
@@ -347,13 +356,16 @@ impl Capture {
         self.owner.as_mut().is_some_and(pooled::Owner::take_ready)
     }
 
-    pub fn take_sensor_failed(&self) -> bool {
-        self.shared.sensor_failed.swap(false, Ordering::AcqRel)
+    pub fn failed(&self) -> bool {
+        self.shared.sensor_failed.load(Ordering::Acquire)
     }
 
     /// False means an earlier cancellation is still retiring. The request
     /// remains pending in the radio session; other communications keeps running.
     pub fn enable(&mut self) -> io::Result<bool> {
+        if self.failed() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         if self.retire() {
             return Ok(false);
         }
@@ -726,7 +738,7 @@ pub(crate) mod tests {
         observed.recv_timeout(Duration::from_secs(2)).unwrap();
         gnss.sensor_failed();
         gnss.record(fix(1));
-        assert!(capture.take_sensor_failed());
+        assert!(capture.failed());
         let mut bytes = [0; MAX_BYTES];
         let batch = capture
             .take(&mut bytes, true, Version::Fixed)
@@ -806,8 +818,7 @@ pub(crate) mod tests {
         drop(owner);
         let _gnss = worker.join().unwrap();
         assert_eq!(result, Ok(()));
-        assert!(capture.take_sensor_failed());
-        assert!(!capture.take_sensor_failed());
+        assert!(capture.failed());
         assert!(capture.take_ready());
         assert!(!capture.take_ready());
         assert_eq!(capture.finish(), BATCH);
@@ -915,11 +926,15 @@ pub(crate) mod tests {
         point.receiver_utc_ms = Some(1_767_225_600_000);
         gnss.record(Measurement::Gnss(point));
         assert_eq!(view.clock().unwrap().utc_ms(500), point.receiver_utc_ms);
-        gnss.sensor_failed();
-        assert!(capture.take_sensor_failed());
         assert_eq!(
-            capture.enable().err().unwrap().kind(),
+            capture.enable().unwrap_err().kind(),
             io::ErrorKind::Unsupported
+        );
+        view.sensor_failed();
+        assert!(capture.failed());
+        assert_eq!(
+            capture.enable().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
         );
     }
 
