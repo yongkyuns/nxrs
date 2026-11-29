@@ -36,6 +36,29 @@ def time_initialization(payload):
     }
 
 
+def orbital_record(identifier, payload):
+    """Inspect the fixture's GPS EPH/ANO allowlist, without orbital claims.
+
+    UBX-21022436 R02: MGA-GPS-EPH v0 has 68 bytes; MGA-ANO v0 has
+    76 bytes and a UTC date. Keep the entire frame for exact delivery checks.
+    These synthetic records qualify transport, not usable ephemeris values.
+    """
+    assert len(payload) >= 3 and 1 <= payload[2] <= 32, 'GPS satellite ID'
+    if identifier == 0:
+        assert len(payload) == 68 and payload[:2] == b'\1\0', 'MGA-GPS-EPH type/version/length'
+        return {
+            'kind': 'live', 'sv': payload[2],
+            'iodc': int.from_bytes(payload[8:10], 'little'),
+            'toc_s': int.from_bytes(payload[10:12], 'little') * 16,
+            'toe_s': int.from_bytes(payload[40:42], 'little') * 16,
+        }
+    assert identifier == 0x20 and len(payload) == 76, 'MGA-ANO ID/length'
+    assert payload[:2] == bytes(2) and payload[3] == 0, 'MGA-ANO version/GPS'
+    date = datetime(2000 + payload[4], payload[5], payload[6])
+    assert payload[7] == 0 and payload[72:] == bytes(4), 'MGA-ANO reserved'
+    return {'kind': 'predicted', 'sv': payload[2], 'date': date.date().isoformat()}
+
+
 class NeoM9n:
     KEY = bytes((7, 0, 0x91, 0x20))
     SATELLITE_KEY = bytes((0x16, 0, 0x91, 0x20))
@@ -49,6 +72,8 @@ class NeoM9n:
         self.writes = []
         self.fix_sent = False
         self.time_aids = []
+        self.orbit_aids = []
+        self.aiding_frames = []
 
     def receive(self, chunk):
         self.buffer.extend(chunk)
@@ -58,7 +83,7 @@ class NeoM9n:
             identifier = self.buffer[3]
             length = int.from_bytes(self.buffer[4:6], 'little')
             assert ((kind == 6 and length in (8, 9, 12, 16))
-                    or (kind == 0x13 and identifier == 0x40 and length == 24)), (
+                    or (kind == 0x13 and (identifier, length) in ((0x40, 24), (0, 68), (0x20, 76)))), (
                         kind, identifier, length)
             if len(self.buffer) < length + 8:
                 break
@@ -66,7 +91,12 @@ class NeoM9n:
             assert self.buffer[:length + 8] == ubx(kind, identifier, data), 'UBX checksum'
             del self.buffer[:length + 8]
             if kind == 0x13:
-                self.time_aids.append({**time_initialization(data), 'received_ns': time.monotonic_ns()})
+                record = (time_initialization(data) if identifier == 0x40 else
+                          orbital_record(identifier, data))
+                frame = ubx(kind, identifier, data)
+                record.update(received_ns=time.monotonic_ns(), frame=frame)
+                (self.time_aids if identifier == 0x40 else self.orbit_aids).append(record)
+                self.aiding_frames.append(frame)
                 # M9 delivery is deliberately unconfirmed; do not invent an ACK.
                 continue
             if length in (12, 16):

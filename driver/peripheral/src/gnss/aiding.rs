@@ -1,14 +1,46 @@
-//! Small receiver initialization inputs. The caller supplies one monotonic
-//! microsecond timebase for observations and progress; values cannot cross a
-//! reboot or an unaccounted suspend. Source selection/provenance stays with the
-//! caller. A submitted estimate is not an independent receiver observation.
+//! Receiver initialization inputs and opaque assistance artifacts. The caller
+//! supplies one monotonic microsecond timebase for observations and progress;
+//! values cannot cross a reboot or an unaccounted suspend. Source selection and
+//! provenance stay with the caller. A submitted estimate is not an independent
+//! receiver observation.
 use core::time::Duration;
+use std::time::Instant;
+
+/// Opaque receiver-compatible artifact format. Consumers forward it unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormatId(pub [u8; 4]);
+
+/// Assistance content, independent of whether it came from a network or storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Product {
+    Live,
+    Predicted,
+}
+
+/// One complete payload. Submission transfers its allocation without copying.
+/// The receiver validates its format and contents before writing any bytes.
+#[derive(Debug)]
+pub struct Artifact {
+    pub format: FormatId,
+    pub product: Product,
+    pub data: Box<[u8]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArtifactCapabilities {
+    pub format: FormatId,
+    pub live: bool,
+    pub predicted: bool,
+    /// Receiver admission/validation bound, not a service response-size promise.
+    pub max_bytes: usize,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {
     pub time: bool,
     /// Three-dimensional WGS84 position, including ellipsoid altitude.
     pub position: bool,
+    pub artifact: Option<ArtifactCapabilities>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +77,13 @@ pub enum Outcome {
 pub enum Progress {
     Idle,
     Writing,
+    /// Keep write readiness enabled, and advance no later than this protocol
+    /// deadline even if the transport remains unwritable and input is quiet.
+    WritingUntil(Instant),
     AwaitingAck,
+    /// No write readiness is needed before this wake. The owner still observes
+    /// the transaction deadline and continues ordinary acquisition meanwhile.
+    WaitingUntil(Instant),
     Complete(Result<Outcome, SubmitError>),
 }
 

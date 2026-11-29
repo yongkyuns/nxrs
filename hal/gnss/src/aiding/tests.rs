@@ -18,6 +18,8 @@ impl Wake for Signal {
 struct Source<'a> {
     steps: std::collections::VecDeque<Progress>,
     started: usize,
+    artifact: Option<Artifact>,
+    transaction_deadline: Option<Instant>,
     hold_on_completion: Option<&'a Mutex<Slot>>,
     held: Option<std::sync::MutexGuard<'a, Slot>>,
 }
@@ -31,9 +33,34 @@ impl Receiver for Source<'_> {
     fn read_available(&mut self, _: impl FnMut(Result<Report<'_>, Error>)) -> Result<(), Error> {
         Ok(())
     }
-    fn begin_aiding(&mut self, aid: Aid, now_us: u64, _: Instant) -> Result<(), SubmitError> {
+    fn begin_aiding(
+        &mut self,
+        aid: Aid,
+        now_us: u64,
+        deadline: Instant,
+    ) -> Result<(), SubmitError> {
         aid.validate(now_us)?;
         self.started += 1;
+        self.transaction_deadline = Some(deadline);
+        Ok(())
+    }
+    fn begin_artifact(
+        &mut self,
+        artifact: Artifact,
+        time: TimeAid,
+        now_us: u64,
+        deadline: Instant,
+    ) -> Result<(), SubmitError> {
+        time.at(now_us)?;
+        if let Some(slot) = self.hold_on_completion {
+            drop(
+                slot.try_lock()
+                    .expect("artifact admission runs outside the slot lock"),
+            );
+        }
+        self.started += 1;
+        self.artifact = Some(artifact);
+        self.transaction_deadline = Some(deadline);
         Ok(())
     }
     fn advance_aiding(&mut self, _: Instant, _: u64) -> Result<Progress, Error> {
@@ -60,6 +87,8 @@ fn source<'a>(steps: impl IntoIterator<Item = Progress>) -> Source<'a> {
     Source {
         steps: steps.into_iter().collect(),
         started: 0,
+        artifact: None,
+        transaction_deadline: None,
         hold_on_completion: None,
         held: None,
     }
@@ -76,6 +105,7 @@ fn one_request_retains_rejection_until_consumed_even_after_retirement() {
         Capabilities {
             time: true,
             position: false,
+            artifact: None,
         },
         Arc::new(Signal(AtomicBool::new(false))),
     );
@@ -122,6 +152,7 @@ fn failed_wake_rolls_back_admission_and_leaves_the_client_reusable() {
         Capabilities {
             time: true,
             position: false,
+            artifact: None,
         },
         signal.clone(),
     );
@@ -142,6 +173,7 @@ fn submission_and_owner_contention_are_bounded_and_rearm_progress() {
         Capabilities {
             time: true,
             position: false,
+            artifact: None,
         },
         Arc::new(Signal(AtomicBool::new(false))),
     );
@@ -167,6 +199,7 @@ fn completed_result_survives_publication_contention_repeated_advance_and_close()
             Capabilities {
                 time: true,
                 position: false,
+                artifact: None,
             },
             Arc::new(Signal(AtomicBool::new(false))),
         );
@@ -219,6 +252,7 @@ fn queued_expiry_is_nonfatal_and_stop_rejects_new_requests_immediately() {
         Capabilities {
             time: true,
             position: false,
+            artifact: None,
         },
         Arc::new(Signal(AtomicBool::new(false))),
     );
@@ -268,6 +302,7 @@ fn retired_client_and_stop_retain_results_without_retaining_wake_resources() {
         Capabilities {
             time: true,
             position: false,
+            artifact: None,
         },
         signal,
     );
@@ -282,4 +317,315 @@ fn retired_client_and_stop_retain_results_without_retaining_wake_resources() {
     assert_eq!(handle.try_completion(), Some(Ok(Outcome::Accepted)));
     assert_eq!(handle.try_submit(hint()), Err(SubmitError::Stopped));
     assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
+const ARTIFACT_FORMAT: FormatId = FormatId(*b"TST2");
+
+fn artifact_capabilities() -> Capabilities {
+    Capabilities {
+        time: true,
+        position: false,
+        artifact: Some(ArtifactCapabilities {
+            format: ARTIFACT_FORMAT,
+            live: true,
+            predicted: false,
+            max_bytes: 8,
+        }),
+    }
+}
+
+fn artifact() -> Artifact {
+    Artifact {
+        format: ARTIFACT_FORMAT,
+        product: Product::Live,
+        data: vec![7, 3, 1, 9].into_boxed_slice(),
+    }
+}
+
+fn current_time() -> TimeAid {
+    let Aid::Time(time) = hint() else {
+        unreachable!()
+    };
+    time
+}
+
+fn returned_artifact(
+    handle: &mut AidingHandle,
+    artifact: Artifact,
+    time: TimeAid,
+    expected: SubmitError,
+) -> Artifact {
+    let pointer = artifact.data.as_ptr();
+    let bytes = artifact.data.to_vec();
+    let (format, product) = (artifact.format, artifact.product);
+    let (error, returned) = handle.try_submit_artifact(artifact, time).unwrap_err();
+    assert_eq!(error, expected);
+    assert_eq!(returned.data.as_ptr(), pointer);
+    assert_eq!(&*returned.data, bytes.as_slice());
+    assert_eq!((returned.format, returned.product), (format, product));
+    returned
+}
+
+#[test]
+fn opaque_artifact_moves_without_copying_and_shares_the_seed_slot() {
+    let (mut handle, mut owner) = channel(
+        artifact_capabilities(),
+        Arc::new(Signal(AtomicBool::new(false))),
+    );
+    let data = artifact();
+    let pointer = data.data.as_ptr();
+    handle.try_submit_artifact(data, current_time()).unwrap();
+    assert_eq!(handle.try_submit(hint()), Err(SubmitError::Busy));
+    returned_artifact(&mut handle, artifact(), current_time(), SubmitError::Busy);
+    let mut receiver = source([
+        Progress::Complete(Ok(Outcome::Unconfirmed)),
+        Progress::Complete(Ok(Outcome::Accepted)),
+    ]);
+    let now = Instant::now();
+    assert!(owner
+        .advance(&mut receiver, now, acquisition::monotonic_us())
+        .unwrap());
+    let received = receiver.artifact.as_ref().unwrap();
+    assert_eq!(received.format, ARTIFACT_FORMAT);
+    assert_eq!(received.data.as_ptr(), pointer);
+    assert_eq!(&*received.data, &[7, 3, 1, 9]);
+    assert_eq!(receiver.transaction_deadline, Some(now + ARTIFACT_BUDGET));
+    assert_eq!(handle.try_submit(hint()), Err(SubmitError::Busy));
+    returned_artifact(&mut handle, artifact(), current_time(), SubmitError::Busy);
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::Unconfirmed)));
+    handle.try_submit(hint()).unwrap();
+    returned_artifact(&mut handle, artifact(), current_time(), SubmitError::Busy);
+    assert!(owner
+        .advance(&mut receiver, now, acquisition::monotonic_us())
+        .unwrap());
+    assert_eq!(
+        receiver.transaction_deadline,
+        Some(now + TRANSACTION_BUDGET)
+    );
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::Accepted)));
+    assert_eq!(receiver.started, 2);
+}
+
+#[test]
+fn artifact_capability_shape_and_time_rejections_return_the_original_payload() {
+    for case in 0..7 {
+        let mut capabilities = artifact_capabilities();
+        let mut data = artifact();
+        let mut time = current_time();
+        let expected = match case {
+            0 => {
+                capabilities.artifact = None;
+                SubmitError::Unsupported
+            }
+            1 => {
+                data.format = FormatId(*b"ELSE");
+                SubmitError::Unsupported
+            }
+            2 => {
+                data.product = Product::Predicted;
+                SubmitError::Unsupported
+            }
+            3 => {
+                data.data = Box::new([]);
+                SubmitError::InvalidInput
+            }
+            4 => {
+                data.data = vec![1; 9].into_boxed_slice();
+                SubmitError::InvalidInput
+            }
+            5 => {
+                time.max_age = Duration::ZERO;
+                SubmitError::InvalidInput
+            }
+            _ => {
+                time.max_age = Duration::from_nanos(1);
+                while acquisition::monotonic_us() == time.observed_at_us {
+                    std::thread::yield_now();
+                }
+                SubmitError::Expired
+            }
+        };
+        let (mut handle, mut owner) =
+            channel(capabilities, Arc::new(Signal(AtomicBool::new(false))));
+        returned_artifact(&mut handle, data, time, expected);
+        assert_eq!(handle.try_completion(), None);
+        let mut receiver = source([]);
+        assert!(!advance(&mut owner, &mut receiver));
+        assert_eq!(receiver.started, 0);
+    }
+}
+
+#[test]
+fn artifact_wake_failure_contention_and_stop_return_ownership() {
+    let signal = Arc::new(Signal(AtomicBool::new(true)));
+    let (mut handle, mut owner) = channel(artifact_capabilities(), signal.clone());
+    let data = returned_artifact(&mut handle, artifact(), current_time(), SubmitError::Io);
+    assert_eq!(handle.try_completion(), None);
+    signal.0.store(false, Ordering::Release);
+    let shared = handle.shared.clone();
+    let guard = shared.slot.lock().unwrap();
+    let data = returned_artifact(&mut handle, data, current_time(), SubmitError::Busy);
+    drop(guard);
+    handle.try_submit_artifact(data, current_time()).unwrap();
+    owner.stop_handle().request();
+    owner.close(Ok(Outcome::Cancelled));
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::Cancelled)));
+    returned_artifact(
+        &mut handle,
+        artifact(),
+        current_time(),
+        SubmitError::Stopped,
+    );
+}
+
+#[test]
+fn poisoned_artifact_mailbox_rejects_without_losing_the_payload() {
+    let (mut handle, owner) = channel(
+        artifact_capabilities(),
+        Arc::new(Signal(AtomicBool::new(false))),
+    );
+    let shared = handle.shared.clone();
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = shared.slot.lock().unwrap();
+        panic!("poison fixture");
+    }));
+    returned_artifact(&mut handle, artifact(), current_time(), SubmitError::Io);
+    assert_eq!(handle.try_completion(), None);
+    drop(owner);
+}
+
+#[test]
+fn artifact_pacing_wakes_without_write_interest_and_cannot_extend_the_deadline() {
+    let (mut handle, mut owner) = channel(
+        artifact_capabilities(),
+        Arc::new(Signal(AtomicBool::new(false))),
+    );
+    let time = current_time();
+    handle.try_submit_artifact(artifact(), time).unwrap();
+    let now = Instant::now();
+    let pace = now + Duration::from_millis(50);
+    let deadline = now + ARTIFACT_BUDGET;
+    let mut receiver = source([
+        Progress::WaitingUntil(pace),
+        Progress::Writing,
+        Progress::WaitingUntil(deadline + Duration::from_secs(60)),
+        Progress::Complete(Ok(Outcome::TimedOut)),
+    ]);
+    assert!(!owner
+        .advance(&mut receiver, now, time.observed_at_us)
+        .unwrap());
+    assert!(!owner.writable());
+    assert_eq!(owner.deadline(), Some(pace));
+    assert!(!owner
+        .advance(
+            &mut receiver,
+            pace - Duration::from_millis(1),
+            time.observed_at_us,
+        )
+        .unwrap());
+    assert_eq!(receiver.steps.len(), 3);
+    assert!(!owner
+        .advance(&mut receiver, pace, time.observed_at_us)
+        .unwrap());
+    assert!(owner.writable());
+    assert_eq!(owner.deadline(), Some(deadline));
+    assert!(!owner
+        .advance(&mut receiver, pace, time.observed_at_us)
+        .unwrap());
+    assert!(!owner.writable());
+    assert_eq!(owner.deadline(), Some(deadline));
+    assert!(!owner
+        .advance(
+            &mut receiver,
+            deadline - Duration::from_millis(1),
+            time.observed_at_us,
+        )
+        .unwrap());
+    assert_eq!(receiver.steps.len(), 1);
+    assert!(owner
+        .advance(&mut receiver, deadline, time.observed_at_us)
+        .unwrap());
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::TimedOut)));
+    assert_eq!(owner.deadline(), None);
+}
+
+#[test]
+fn artifact_write_deadline_keeps_write_interest_and_wakes_a_quiet_transport() {
+    for write_budget in [Duration::from_secs(1), Duration::from_secs(60)] {
+        let (mut handle, mut owner) = channel(
+            artifact_capabilities(),
+            Arc::new(Signal(AtomicBool::new(false))),
+        );
+        let time = current_time();
+        handle.try_submit_artifact(artifact(), time).unwrap();
+        let now = Instant::now();
+        let write_deadline = now + write_budget;
+        let wake = write_deadline.min(now + ARTIFACT_BUDGET);
+        let mut receiver = source([
+            Progress::WritingUntil(write_deadline),
+            Progress::Complete(Ok(Outcome::TimedOut)),
+        ]);
+        assert!(!owner
+            .advance(&mut receiver, now, time.observed_at_us)
+            .unwrap());
+        assert!(owner.writable());
+        // The real UART loop passes this deadline to poll_io. Neither a new
+        // NAV report nor POLLOUT is needed to observe the protocol timeout.
+        assert_eq!(owner.deadline(), Some(wake));
+        assert!(owner
+            .advance(&mut receiver, wake, time.observed_at_us)
+            .unwrap());
+        assert_eq!(handle.try_completion(), Some(Ok(Outcome::TimedOut)));
+        assert!(!owner.writable());
+        assert_eq!(owner.deadline(), None);
+    }
+}
+
+#[test]
+fn artifact_completion_survives_contention_and_session_retirement() {
+    let (mut handle, mut owner) = channel(
+        artifact_capabilities(),
+        Arc::new(Signal(AtomicBool::new(false))),
+    );
+    let shared = handle.shared.clone();
+    let outcome = Ok(Outcome::Unconfirmed);
+    let mut receiver = source([Progress::Complete(outcome)]);
+    receiver.hold_on_completion = Some(&shared.slot);
+    handle
+        .try_submit_artifact(artifact(), current_time())
+        .unwrap();
+    assert!(!advance(&mut owner, &mut receiver));
+    assert!(!owner.writable());
+    assert_eq!(handle.try_completion(), None);
+    drop(receiver.held.take());
+    assert!(owner.close(Err(SubmitError::Io)));
+    assert_eq!(handle.try_completion(), Some(outcome));
+    assert_eq!(handle.try_completion(), None);
+    returned_artifact(
+        &mut handle,
+        artifact(),
+        current_time(),
+        SubmitError::Stopped,
+    );
+}
+
+#[test]
+fn artifact_time_is_rechecked_after_queueing_before_receiver_admission() {
+    let (mut handle, mut owner) = channel(
+        artifact_capabilities(),
+        Arc::new(Signal(AtomicBool::new(false))),
+    );
+    let time = current_time();
+    handle.try_submit_artifact(artifact(), time).unwrap();
+    let mut receiver = source([]);
+    assert!(owner
+        .advance(
+            &mut receiver,
+            Instant::now(),
+            time.observed_at_us + 60_000_001,
+        )
+        .unwrap());
+    assert_eq!(receiver.started, 0);
+    assert_eq!(handle.try_completion(), Some(Err(SubmitError::Expired)));
+    assert_eq!(owner.deadline(), None);
 }

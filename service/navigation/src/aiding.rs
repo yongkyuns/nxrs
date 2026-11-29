@@ -1,4 +1,10 @@
-//! Convert a causally fresh peer time sample into a receiver initialization hint.
+//! Bounded assistance acquisition, predicted-data reuse and causal time hints.
+mod artifact;
+pub use artifact::{
+    ArtifactCache, ArtifactDownload, ArtifactRequest, DownloadedArtifact, ARTIFACT_HEADER_BYTES,
+    ARTIFACT_REQUEST_BYTES, MAX_ARTIFACT_BYTES,
+};
+
 use ::gnss::aiding::{SubmitError, TimeAid};
 use std::time::Duration;
 

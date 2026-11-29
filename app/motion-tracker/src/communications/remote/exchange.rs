@@ -1,6 +1,6 @@
 //! One bounded request and reply over an already authenticated relay stream.
 use super::{tiles, Query, ReceivedTime, Receiver, Reply};
-use navigation::aiding::TimeSample;
+use navigation::aiding::{ArtifactDownload, TimeSample};
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ pub(super) struct Exchange {
 
 enum Reading {
     Tile(super::Key, Receiver),
+    Artifact(ArtifactDownload),
     Time {
         bytes: [u8; TIME_REPLY_BYTES],
         received: usize,
@@ -23,7 +24,7 @@ enum Reading {
 }
 
 impl Exchange {
-    pub fn new(query: Query) -> Self {
+    pub fn new(query: Query) -> io::Result<Self> {
         let (request, reading) = match query {
             Query::Tile(key) => (key.request(), Reading::Tile(key, Receiver::default())),
             Query::Time => {
@@ -38,12 +39,16 @@ impl Exchange {
                     },
                 )
             }
+            Query::Artifact(request) => (
+                [0; tiles::REQUEST_BYTES],
+                Reading::Artifact(ArtifactDownload::new(request)?),
+            ),
         };
-        Self {
+        Ok(Self {
             request,
             written: 0,
             reading,
-        }
+        })
     }
 
     pub fn poll(
@@ -51,6 +56,11 @@ impl Exchange {
         stream: &mut (impl Read + Write),
         mut stamp: impl FnMut() -> u64,
     ) -> io::Result<Option<Reply>> {
+        if let Reading::Artifact(download) = &mut self.reading {
+            return download
+                .poll(stream, stamp)
+                .map(|reply| reply.map(|reply| Reply::Artifact(Some(reply))));
+        }
         if self.written < self.request.len() {
             if let Reading::Time { started_us, .. } = &mut self.reading {
                 // A TLS write can send ciphertext before returning WouldBlock.
@@ -71,6 +81,7 @@ impl Exchange {
             Err(error) => return Err(error),
         }
         match &mut self.reading {
+            Reading::Artifact(_) => unreachable!(),
             Reading::Tile(key, receiver) => receiver
                 .poll(stream, Some(*key))
                 .map(|r| r.map(Reply::Tile)),
@@ -195,7 +206,7 @@ mod tests {
             Ok(2),
             Err(io::ErrorKind::Interrupted.into()),
         ]);
-        let mut exchange = Exchange::new(Query::Time);
+        let mut exchange = Exchange::new(Query::Time).unwrap();
         let Reply::Time(Some(time)) = finish(&mut exchange, &mut stream).unwrap() else {
             panic!("expected time");
         };
@@ -212,7 +223,7 @@ mod tests {
         unavailable.extend_from_slice(&[0; 12]);
         assert!(matches!(
             finish(
-                &mut Exchange::new(Query::Time),
+                &mut Exchange::new(Query::Time).unwrap(),
                 &mut stream(unavailable.clone())
             ),
             Ok(Reply::Time(None))
@@ -224,13 +235,13 @@ mod tests {
         unavailable[16] = 1;
         for invalid in [wrong_magic, wrong_status, unavailable] {
             assert!(
-                matches!(finish(&mut Exchange::new(Query::Time), &mut stream(invalid)), Err(e) if e.kind() == io::ErrorKind::InvalidData)
+                matches!(finish(&mut Exchange::new(Query::Time).unwrap(), &mut stream(invalid)), Err(e) if e.kind() == io::ErrorKind::InvalidData)
             );
         }
         let mut short = reply();
         short.pop();
         assert!(
-            matches!(finish(&mut Exchange::new(Query::Time), &mut stream(short)), Err(e) if e.kind() == io::ErrorKind::UnexpectedEof)
+            matches!(finish(&mut Exchange::new(Query::Time).unwrap(), &mut stream(short)), Err(e) if e.kind() == io::ErrorKind::UnexpectedEof)
         );
     }
 
@@ -245,7 +256,7 @@ mod tests {
         bytes.push(1);
         let mut stream = stream(bytes);
         assert!(
-            matches!(finish(&mut Exchange::new(Query::Tile(key)), &mut stream), Ok(Reply::Tile(super::super::Response::Unavailable(received))) if received == key)
+            matches!(finish(&mut Exchange::new(Query::Tile(key)).unwrap(), &mut stream), Ok(Reply::Tile(super::super::Response::Unavailable(received))) if received == key)
         );
         assert_eq!(stream.output, key.request());
     }

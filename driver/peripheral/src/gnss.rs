@@ -107,8 +107,23 @@ pub trait Receiver {
     ) -> Result<(), aiding::SubmitError> {
         Err(aiding::SubmitError::Unsupported)
     }
+    /// Admit one complete artifact using the same operation as seed aiding.
+    /// Validate all contents before the first write. `time` is a fresh estimate
+    /// in the caller's monotonic domain, including for stored predictive data.
+    fn begin_artifact(
+        &mut self,
+        _: aiding::Artifact,
+        _: aiding::TimeAid,
+        _: u64,
+        _: Instant,
+    ) -> Result<(), aiding::SubmitError> {
+        Err(aiding::SubmitError::Unsupported)
+    }
     /// At most one bounded write; incoming replies are demultiplexed by
     /// read_available. Complete is returned once. No nested receive/wait loop.
+    /// The receiver owns its admitted deadline: at or after it, return a
+    /// completion or an error for an unsafe partial frame. Earlier write
+    /// deadlines use WritingUntil; pacing without write interest uses WaitingUntil.
     fn advance_aiding(&mut self, _: Instant, _: u64) -> Result<aiding::Progress, Error> {
         Ok(aiding::Progress::Idle)
     }

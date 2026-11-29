@@ -168,6 +168,17 @@ The source must supply an explicit clock error bound. Aiding does not set system
 time or feed the receiver's telemetry clock back as independent evidence. The
 [Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
 defines the wire format, policy bounds and current connectivity scope.
+The same owner can acquire live or predicted satellite assistance through
+navigation's bounded `ArtifactDownload`, optionally save predicted bytes through
+`ArtifactCache`, and move the complete artifact into the same GNSS request slot.
+The advertised format identifier stays opaque above HAL. Provider URLs,
+credentials and product mapping belong to the relay's source adapter; receiver
+validation, date selection, framing and pacing belong to the chip driver. The
+existing GNSS owner continues NAV/PPS acquisition throughout injection. Cache
+reuse requires fresh time separately and never assigns orbital validity from
+download time. This extends the existing source and receiver owners without a
+provider registry, new permanent worker or payload queue. See the
+[runtime assistance contract](../app/motion-tracker/README.md#live-and-predicted-satellite-assistance).
 Motion Tracker's single entry point requires a primary IMU and GNSS. The
 selected profile supplies processing capabilities and any optional display,
 touch or secondary IMU. The camera qualification's

@@ -2,6 +2,7 @@
 //! nonblocking byte stream. Device/session policy belongs to the caller.
 
 mod aiding;
+mod artifact;
 mod framing;
 mod ubx;
 
@@ -38,6 +39,14 @@ pub use peripheral::gnss::Error as DriverError;
 
 /// M9N receiver type exported for the board binding.
 pub type NeoM9n<T> = Driver<T>;
+
+/// M9 GPS assistance: live MGA-GPS records or daily predicted MGA-ANO records.
+/// This identifies the driver's restricted input profile, not every UBX frame.
+pub const AIDING_FORMAT: peripheral::gnss::aiding::FormatId =
+    peripheral::gnss::aiding::FormatId(*b"MGA1");
+
+/// Admission bound for one owned artifact, not a service response-size promise.
+pub const MAX_AIDING_BYTES: usize = 64 * 1024;
 
 /// A single injected UBX byte stream and its bounded frame decoder.
 pub struct Driver<R> {
@@ -281,6 +290,12 @@ impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
         peripheral::gnss::aiding::Capabilities {
             time: true,
             position: true,
+            artifact: Some(peripheral::gnss::aiding::ArtifactCapabilities {
+                format: AIDING_FORMAT,
+                live: true,
+                predicted: true,
+                max_bytes: MAX_AIDING_BYTES,
+            }),
         }
     }
     fn begin_aiding(
@@ -290,6 +305,15 @@ impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
         deadline: Instant,
     ) -> Result<(), peripheral::gnss::aiding::SubmitError> {
         self.aiding.begin(aid, now_us, deadline)
+    }
+    fn begin_artifact(
+        &mut self,
+        artifact: peripheral::gnss::aiding::Artifact,
+        time: peripheral::gnss::aiding::TimeAid,
+        now_us: u64,
+        deadline: Instant,
+    ) -> Result<(), peripheral::gnss::aiding::SubmitError> {
+        self.aiding.begin_artifact(artifact, time, now_us, deadline)
     }
     fn advance_aiding(
         &mut self,
