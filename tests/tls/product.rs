@@ -245,7 +245,6 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
     let mut drop_only = false;
     let mut confirm = false;
     let mut peak = 0;
-    let (mut completed, mut last_delivery) = (0, Instant::now());
     while origin.elapsed() < Duration::from_secs(if media || network { 120 } else { 30 }) {
         match std::fs::read_to_string(directory.join("control"))
             .unwrap_or_default()
@@ -289,20 +288,9 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
             break;
         }
         let stats = live.stats();
-        if network {
-            if stats.stream.frames_completed > completed {
-                completed = stats.stream.frames_completed;
-                last_delivery = Instant::now();
-            }
-            let update = update.as_ref().unwrap();
-            if update.ready() {
-                println!("UPDATE_RECEIVED");
-                break;
-            }
-            // Exercise the product's30s media deadline against a longer upload.
-            if last_delivery.elapsed() >= Duration::from_secs(30) && update.retire_if_idle() {
-                panic!("media reconnect interrupted network upload");
-            }
+        if update.as_ref().is_some_and(home_cam::update::Update::ready) {
+            println!("UPDATE_RECEIVED");
+            break;
         }
         let active = stats
             .stream

@@ -572,9 +572,6 @@ fn serve<
             return (storage, Err(::tls::Error::InvalidInput));
         };
         let deadline = Instant::now() + update.timeout();
-        let Some(_receiving) = update.begin() else {
-            return (storage, Err(::tls::Error::Io));
-        };
         let mut refreshed = Instant::now();
         let image = firmware_update::receive(&mut connection, update.maximum(), |connection| {
             if !current(shared, epoch) {

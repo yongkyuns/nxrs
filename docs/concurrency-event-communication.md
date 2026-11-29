@@ -196,8 +196,8 @@ keeps its fixed reader while inactive. Startup transfers it through the existing
 control state; failed thread creation restores it for a later attempt. The
 running worker reads outside that control mutex. Exit or
 unwind returns the endpoint, and it can be recovered only after joining.
-This permits explicit reuse without adding subscribers. It does not add an
-automatic restart policy for a communications worker that has exited.
+The dashboard's Retry action joins an exited worker and starts its replacement
+with the recovered telemetry endpoints and the original route configuration.
 
 The [owner qualification fixture](../tests/owner-qualification/README.md)
 keeps the original raw-buffer experiment and adds `publication-progress`, which

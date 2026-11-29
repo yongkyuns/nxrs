@@ -227,22 +227,17 @@ fn track(
         interval,
     });
     *quiescent = false;
-    let mut communications =
-        (options.ble || options.cellular.is_some() || options.tile_relay.is_some())
-            .then(|| {
-                Communications::start(
-                    communications::config(options.ble, options.cellular, options.tile_relay),
-                    &mut telemetry,
-                    notify_links.clone(),
-                )
-            })
-            .and_then(|result| match result {
-                Ok(links) => Some(links),
-                Err(error) => {
-                    log::warn!("motion-tracker communications unavailable: {error}");
-                    None
-                }
-            });
+    let start_links = options.ble || options.cellular.is_some() || options.tile_relay.is_some();
+    let link_config = communications::config(options.ble, options.cellular, options.tile_relay);
+    let mut communications = start_links
+        .then(|| Communications::start(link_config.clone(), &mut telemetry, notify_links.clone()))
+        .and_then(|result| match result {
+            Ok(links) => Some(links),
+            Err(error) => {
+                log::warn!("motion-tracker communications unavailable: {error}");
+                None
+            }
+        });
     let mut view = BleView::default();
     let mut required = Ok(());
     for result in [
@@ -441,17 +436,19 @@ fn track(
                         .as_mut()
                         .and_then(|screen| screen.input(view.link, event, missed))
                     {
-                        Some(Action::Pair) => match &communications {
-                            Some(links) => links.pair(Pairing::Start),
-                            None => match Communications::start(
-                                communications::config(true, None, None),
+                        Some(Action::Pair) => {
+                            if let Err(error) = Communications::pair_or_start(
+                                &mut communications,
                                 &mut telemetry,
-                                notify_links.clone(),
+                                |telemetry| {
+                                    let mut config = link_config.clone();
+                                    config.pair_on_start = true;
+                                    Communications::start(config, telemetry, notify_links.clone())
+                                },
                             ) {
-                                Ok(links) => communications = Some(links),
-                                Err(error) => log::warn!("motion-tracker pairing: {error}"),
-                            },
-                        },
+                                log::warn!("motion-tracker pairing: {error}");
+                            }
+                        }
                         Some(Action::CancelPairing) => {
                             if let Some(links) = &communications {
                                 links.pair(Pairing::Cancel);

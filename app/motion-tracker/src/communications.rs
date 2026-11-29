@@ -99,6 +99,7 @@ impl Default for Names {
 
 /// Connections selected by the application. Supplying a tile relay admits its
 /// use; the application decides whether the underlying network may carry maps.
+#[derive(Clone)]
 pub struct Config {
     pub ble: BleServices,
     pub pair_on_start: bool,
@@ -244,12 +245,40 @@ impl Communications {
         }
     }
 
-    pub fn pair(&self, command: Pairing) {
+    /// Deliver the pairing request to the current worker, or join an exited
+    /// worker and give its telemetry endpoints to the replacement.
+    pub fn pair_or_start(
+        links: &mut Option<Self>,
+        telemetry: &mut Option<Telemetry>,
+        start: impl FnOnce(&mut Option<Telemetry>) -> io::Result<Self>,
+    ) -> io::Result<()> {
+        if links
+            .as_ref()
+            .is_some_and(|links| links.pair(Pairing::Start))
+        {
+            return Ok(());
+        }
+        if let Some(mut exited) = links.take() {
+            if let Err(error) = exited.stop() {
+                log::warn!("motion-tracker communications worker exited: {error}");
+            }
+            *telemetry = exited.take_telemetry();
+        }
+        *links = Some(start(telemetry)?);
+        Ok(())
+    }
+
+    /// Return false if the worker has already exited.
+    pub fn pair(&self, command: Pairing) -> bool {
         let Some(task) = self.task.as_ref().filter(|task| !task.is_finished()) else {
-            return;
+            return false;
         };
-        self.shared.lock().unwrap().pairing = Some(command);
+        self.shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pairing = Some(command);
         task.thread().unpark();
+        true
     }
 
     pub fn view(&self, previous: BleView) -> BleView {

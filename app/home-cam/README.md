@@ -104,6 +104,8 @@ recovery within the existing Wi-Fi session and SSH lifetime. The app retires
 the stream, capture and detector before reopening them on the same listener.
 The first retry is immediate. Repeated failures back off to at most 30 seconds,
 and 32 captured frames reset the delay. A retirement failure prevents reopening.
+Capture and detection stay active while there is no viewer. The stream service
+disconnects a stalled viewer and returns the listener to accepting connections.
 
 `tests/tls/qualify.py` exercises the product composition with synthetic JPEGs,
 actual SDK peers, rejected clients, reconnect, time failure, blocked-worker

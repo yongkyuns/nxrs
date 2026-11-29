@@ -309,6 +309,58 @@ fn error_and_unwinding_workers_return_the_reader_after_join() {
 }
 
 #[test]
+fn pairing_retry_restarts_an_exited_worker_with_the_existing_reader() {
+    let (publishers, _, mut pending, _capture_publishers) = telemetry();
+    let [mut publisher, _] = publishers.imu;
+    let mut links = Some(
+        Communications::start_owner(&mut pending, |incoming| {
+            thread::Builder::new().spawn(move || {
+                let _owner = TelemetryOwner::take(&incoming);
+                Err(io::Error::other("fixture worker failure"))
+            })
+        })
+        .unwrap(),
+    );
+    let exited = links.as_ref().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !exited.task.as_ref().unwrap().is_finished() {
+        assert!(Instant::now() < deadline, "fixture worker failed to exit");
+        thread::yield_now();
+    }
+    assert_eq!(exited.view(BleView::default()).link, BleStatus::Unavailable);
+    assert!(pending.is_none());
+    let now = Instant::now();
+    publisher
+        .record(&Observation::imu(0, imu::Event::Sample(sample(9)), now))
+        .unwrap();
+
+    let failed = Communications::pair_or_start(&mut links, &mut pending, |telemetry| {
+        Communications::start_owner(telemetry, |_| Err(io::Error::other("spawn failed")))
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "spawn failed");
+    assert!(links.is_none());
+
+    let (sampled, readings) = mpsc::channel();
+    Communications::pair_or_start(&mut links, &mut pending, |telemetry| {
+        Communications::start_owner(telemetry, |incoming| {
+            thread::Builder::new().spawn(move || {
+                let mut owner = TelemetryOwner::take(&incoming);
+                let reading = owner.telemetry.as_mut().unwrap().snapshot(now).imu[0];
+                sampled.send(reading).unwrap();
+                Ok(())
+            })
+        })
+    })
+    .unwrap();
+    assert!(pending.is_none());
+    assert_eq!(
+        readings.recv_timeout(Duration::from_secs(2)).unwrap(),
+        Reading::Live(sample(9))
+    );
+    links.as_mut().unwrap().stop().unwrap();
+}
+
+#[test]
 fn joined_owner_controls_are_quiescent_and_state_is_unavailable() {
     let (_, _, mut pending, _publishers) = telemetry();
     let mut links = Communications::start_owner(&mut pending, |incoming| {
