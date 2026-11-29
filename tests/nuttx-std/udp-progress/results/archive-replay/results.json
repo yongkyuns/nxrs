@@ -1,0 +1,56 @@
+[
+  {
+    "mode": "pass",
+    "success": true,
+    "command": [
+      "qemu-system-xtensa",
+      "-machine",
+      "esp32s3",
+      "-smp",
+      "2",
+      "-display",
+      "none",
+      "-serial",
+      "stdio",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-snapshot",
+      "-drive",
+      "file=/workspace/scratch/7e26a79ee8e7/nxrs/target/udp-retained/fixture-candidate/firmware/nuttx/nuttx.merged.bin,if=mtd,format=raw",
+      "-gdb",
+      "tcp:127.0.0.1:43977"
+    ],
+    "image_sha256": "f61578996f497132708dc2b54e1520b19d54d61ac0aad183cb1d8ff084b5a834",
+    "uname": "\u001b[Kuname -a\r\nNuttX  13.1.1 4268617f28ad-nxrs Nov 29 2026 11:28:57 xtensa esp32s3-devkit\r\nnsh> "
+  },
+  {
+    "mode": "pass",
+    "success": true,
+    "command": [
+      "qemu-system-xtensa",
+      "-machine",
+      "esp32s3",
+      "-smp",
+      "2",
+      "-display",
+      "none",
+      "-serial",
+      "stdio",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-snapshot",
+      "-drive",
+      "file=/workspace/scratch/7e26a79ee8e7/nxrs/target/udp-retained/fixture-candidate/firmware/nuttx/nuttx.merged.bin,if=mtd,format=raw",
+      "-gdb",
+      "tcp:127.0.0.1:37897"
+    ],
+    "image_sha256": "f61578996f497132708dc2b54e1520b19d54d61ac0aad183cb1d8ff084b5a834",
+    "uname": "\u001b[Kuname -a\r\nNuttX  13.1.1 4268617f28ad-nxrs Nov 29 2026 11:28:57 xtensa esp32s3-devkit\r\nnsh> "
+  }
+]

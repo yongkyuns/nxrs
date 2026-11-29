@@ -363,6 +363,15 @@ waits for acknowledgments even on a nonblocking socket, which can delay BLE
 when TCP retransmits. The buffered sender queues writes in a fixed kernel pool.
 A modem that cannot recover command mode reports the fault and stops redialing.
 
+The Stamp profile also reserves one fixed UDP write entry for a future single
+NTP exchange. Its IPv4 raw TUN path can enqueue the request or report resource
+pressure without waiting for the modem to transmit. UDP transmit-drain
+notifications and linger are disabled so cancelling the socket releases queued
+output. Payloads use the existing shared I/O buffers; the TCP and I/O buffer
+budgets are unchanged. The [UDP progress fixture](../../tests/nuttx-std/udp-progress/README.md)
+checks this native path with TUN deliberately unread. Automatic time
+synchronization is not yet enabled in Motion Tracker.
+
 The CoreS3 tracker profiles enable an eight-second hardware watchdog. The tracker
 feeds it after completing a report iteration and disarms it after its workers
 stop. Missing GNSS fixes and cellular retries leave that health check active.

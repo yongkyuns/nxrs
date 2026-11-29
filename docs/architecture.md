@@ -244,7 +244,11 @@ it on disconnect or sleep. Its deadline is an expiry, not socket readiness.
 This adds no HAL, worker, queue or dependency. Plain NTP peer/nonce validation is
 not authentication, and the source explicitly refuses unsupported leap handling.
 See the [NTP contract](../service/time-sync/README.md#acquire-a-bounded-ntp-sample)
-and its [qualification](../tests/nuttx-std/time-sync/ntp/README.md).
+and its [qualification](../tests/nuttx-std/time-sync/ntp/README.md). The selected
+cellular transport additionally needs the
+[raw TUN progress contract](../tests/nuttx-std/udp-progress/README.md): a fixed
+UDP write pool and cancellation without transmit-drain waits keep acquisition
+suitable for the existing communications owner.
 
 [`hal/time`](../hal/time/README.md) supplies mutation controls;
 `hal/rtc` retains direct hardware-clock access. RTC writes that also change OS

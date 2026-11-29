@@ -162,6 +162,14 @@ wait during socket close despite nonblocking mode. Deadline checks cannot
 interrupt these kernel waits. Keep send, receive and close qualification with
 the product's network transport before activation.
 
+The [UDP progress fixture](../../tests/nuttx-std/udp-progress/README.md) exercises
+the IPv4 raw TUN path used by the Stamp cellular transport on ESP32-S3 QEMU.
+The Stamp and matching simulator profiles use one fixed UDP write entry, reuse
+the existing I/O buffers, and disable transmit-drain notifications and linger.
+Raw TUN avoids the Ethernet/Wi-Fi ARP wait. The witness covers an isolated
+socket owner with native network work; it does not establish physical modem
+latency or general network contention bounds.
+
 ## Correct and verify
 
 `observe` admits evidence and reconciles immediately. `poll` checks current

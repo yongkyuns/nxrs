@@ -1,0 +1,158 @@
+{
+  "status": "draft; full product footprint and raw artifact publication pending",
+  "evidence_availability": "The fixture runs and independent verification completed before the execution environment became unavailable. The raw images, full receipts and captures were not uploaded to this repository. The identities below preserve observed results; they are not a replayable artifact bundle.",
+  "source_commit": "867100e151679d1caaf22b0f66703ea202a49b5f",
+  "source_tree": "a09cd79ff1ea752b98c6711660e28bcee9ec166a",
+  "baseline": {
+    "source_commit": "f58da6a10100f38b7f6dbfed993db51070fc7491",
+    "source_tree": "6acc1aff6029dc3fe17af77f6cf4233a6367492f",
+    "recipe": "Start from source_commit above, restore only the following two paths from f546e271be35e8b1146467d3d93d2e68bebe7926, and verify the resulting tree.",
+    "paths": [
+      "platform/cores3/profiles/stamp-catm.conf",
+      "tests/profiles/esp32s3-qemu-tracker.toml"
+    ],
+    "commit_availability": "Local qualification checkpoint; reproduce its tree using the recorded recipe."
+  },
+  "native_revisions": {
+    "nuttx": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "nuttx_apps": "3c772ea35b9245972e18999828f7b533e6fc57cc"
+  },
+  "fixture": {
+    "profile": "esp32s3-qemu-tracker",
+    "target": "xtensa-esp32s3-nuttx",
+    "one_application_caller": true,
+    "native_work_queue": "LPWORK",
+    "payload_bytes": 48,
+    "fixed_udp_write_entries": 1,
+    "dynamic_udp_write_entries": 0,
+    "call_limit_us": 100000,
+    "clock_tick_us": 1000,
+    "unbuffered": {
+      "linked_flash_bytes": 248068,
+      "resident_ram_bytes": 72548,
+      "nuttx_bin_bytes": 289444,
+      "merged_flash_bytes": 4194304,
+      "kernel_elf_bytes": 6197860,
+      "kernel_elf_sha256": "1ca6b857f9256f456d04f712c1771a93aa10aefe3ac10e8db5183d28808064bf",
+      "merged_flash_sha256": "497a41c09cb5c47ca91b0137ca26b0e006a4d00a6699b483d160b240c8a1d3ab",
+      "resolved_config_sha256": "fbe635b2f47a26260d0c50a0439708b7f770403dd83dffeeed4c87af286a1228",
+      "result_json_bytes": 788791,
+      "result_json_sha256": "c8f9482ca2fa2d318cc0bd46f1d261db8fe693ffc8b8ae5aa3a7a46a6637ce71"
+    },
+    "buffered": {
+      "linked_flash_bytes": 249064,
+      "resident_ram_bytes": 72916,
+      "nuttx_bin_bytes": 289460,
+      "merged_flash_bytes": 4194304,
+      "kernel_elf_bytes": 6211364,
+      "kernel_elf_sha256": "c7c14ad09b011134be5c8198d2afe0e91895e237b0a706c604b0aaadcd9b901a",
+      "merged_flash_sha256": "4c104c0433f14e2891f37ae8e590b5e2d00b08a14f01ab53955f39c909682666",
+      "resolved_config_sha256": "092a96093473f2c8ef71fc8b5d1178c70de6e389f424dbaf2c3621838245d465",
+      "result_json_bytes": 788790,
+      "result_json_sha256": "cf5e7b80c14b05c75ea35bab8e4887acb4d3d4a5072363d2152c7bb8289e82e1"
+    },
+    "delta": {
+      "linked_flash_bytes": 996,
+      "resident_ram_bytes": 368,
+      "nuttx_bin_bytes": 16
+    },
+    "accounting": "Linked flash excludes ESP dummy padding; resident RAM includes loaded IRAM code and allocated DRAM/BSS/noinit/RTC sections once. File lengths include image metadata and padding. These are fixture measurements, not full Motion Tracker cost or runtime heap/stack measurements.",
+    "positive_boots": [
+      {
+        "queued": 1,
+        "send_us": 1000,
+        "recv_us": 0,
+        "close_us": 0,
+        "nsh_status": 0
+      },
+      {
+        "queued": 1,
+        "send_us": 0,
+        "recv_us": 1000,
+        "close_us": 1000,
+        "nsh_status": 0
+      }
+    ],
+    "negative_control": {
+      "markers": [
+        "UDP_PROGRESS_BEGIN",
+        "UDP_PROGRESS_TUN_HELD",
+        "UDP_PROGRESS_SEND_BEGIN"
+      ],
+      "runner_error": "NuttX console deadline exceeded",
+      "external_watchdog_seconds": 60,
+      "blocked_sender_stack_captured": false,
+      "gdb_current_cpu_backtrace": [
+        "up_idle",
+        "nx_start",
+        "__esp32s3_start",
+        "__start"
+      ]
+    },
+    "effective_config_delta": {
+      "CONFIG_NET_UDP_WRITE_BUFFERS": [
+        "n",
+        "y"
+      ],
+      "CONFIG_NET_UDP_NWRBCHAINS": [
+        null,
+        "1"
+      ],
+      "CONFIG_NET_UDP_ALLOC_WRBCHAINS": [
+        null,
+        "0"
+      ],
+      "CONFIG_NET_UDP_WRBUFFER_DEBUG": [
+        null,
+        "n"
+      ]
+    },
+    "shared_config": {
+      "CONFIG_NET_ARP_SEND": "y",
+      "CONFIG_NET_IPv4": "y",
+      "CONFIG_NET_TUN": "y",
+      "CONFIG_NET_IPv6": "n",
+      "CONFIG_NET_UDP_NOTIFIER": "n",
+      "CONFIG_NET_SOLINGER": "n"
+    }
+  },
+  "completed_checks": {
+    "architecture_packages": 91,
+    "architecture_tests": 40,
+    "hal_boundary_tests": 31,
+    "profile_tests": 25,
+    "transcript_rejection_controls": 8,
+    "image_rejection_controls": 6,
+    "std_abi_observations_per_build": 135,
+    "std_abi_compatible_observations_per_build": 134,
+    "known_unsupported_std_observation": "raw SIG_IGN; PTHREAD_MUTEX_RECURSIVE binding also remains unavailable",
+    "socket_abi_compatible_observations_per_build": 43
+  },
+  "independent_verification": {
+    "completed_before_environment_loss": true,
+    "frozen_artifacts_rehashed": 140,
+    "frozen_bytes_rehashed": 82355120,
+    "source_entries_verified_per_variant": 3234,
+    "unique_source_blobs_rehashed": 3144,
+    "source_before_matches_after": true,
+    "matched_build_command_environment_checkout_output_and_driver": true,
+    "build_driver_sha256": "e4c77f5436a722740b70a4cafb8961aaa6baee5cd384a3368f61548b62de8419",
+    "raw_capture_hashes": "Computed in the unavailable workspace; not present in retained tool output and not reconstructed."
+  },
+  "pending": {
+    "product_profile": "m5stack-cores3-stamp-catm",
+    "product": "motion-tracker",
+    "baseline_last_observed_stage": "Compiling core with the existing trace-only backtrace settings",
+    "completed_baseline_verified": false,
+    "candidate_started": false,
+    "full_product_footprint_verified": false,
+    "raw_artifacts_published": false
+  },
+  "scope_limits": [
+    "Observed times have 1 ms resolution and are not universal latency bounds.",
+    "No physical modem/UART, Wi-Fi, IPv6 or shared BLE/TLS contention qualification.",
+    "TUN is drained before release; unread-TUN teardown is not qualified.",
+    "Both ROM captures retained an existing image-hash warning; secure boot was not qualified.",
+    "Product time synchronization, CoreS3 smooth clock discipline, nonce capability, GNSS provenance/correlation and RTC/deep sleep remain separate work."
+  ]
+}
