@@ -391,6 +391,28 @@ fn uncertainty_ages_and_historical_status_cannot_claim_current_quality() {
 }
 
 #[test]
+fn active_slew_is_rechecked_at_reference_expiry() {
+    let mut c = controller(InitialTime::Preserve);
+    let start = c.minimum_at;
+    let sample = observation(&c, 0, start, utc());
+    let age = Duration::from_secs(59);
+    let wall = utc() + age - Duration::from_millis(10);
+    let status = feed(&mut c, sample, reading(start + age, wall)).unwrap();
+    let expires = start + c.policy.max_holdover;
+    assert_eq!(status.state, State::Adjusting);
+    assert_eq!(status.check_at, Some(expires));
+
+    let expired_read = Reading {
+        uncertainty: Duration::from_secs(1),
+        ..reading(expires, wall + Duration::from_secs(1))
+    };
+    let held = check(&mut c, expired_read).unwrap();
+    assert_eq!(held.state, State::Holdover);
+    assert_eq!(held.check_at, None);
+    assert_eq!(c.control.pending, 0);
+}
+
+#[test]
 fn drift_can_request_renewal_before_the_periodic_deadline() {
     let mut c = controller(InitialTime::Preserve);
     c.policy.drift_ppm = 1_000;
@@ -398,6 +420,23 @@ fn drift_can_request_renewal_before_the_periodic_deadline() {
     let sample = observation(&c, 0, at, utc());
     let status = feed(&mut c, sample, reading(at, utc())).unwrap();
     assert_eq!(status.refresh_at, at + Duration::from_micros(987_012));
+}
+
+#[test]
+fn due_source_refresh_does_not_rearm_an_expired_clock_check() {
+    let mut c = controller(InitialTime::Preserve);
+    c.policy.drift_ppm = 500_000;
+    let start = c.minimum_at;
+    c.admit(observation(&c, 0, start, utc()), start).unwrap();
+    let age = Duration::from_micros(988);
+    let sample = Reading {
+        uncertainty: c.policy.clock_resolution,
+        ..reading(start + age, utc() + age)
+    };
+    let status = check(&mut c, sample).unwrap();
+    assert_eq!(status.state, State::Synchronized);
+    assert_eq!(status.refresh_at, status.checked_at);
+    assert_eq!(status.check_at, None);
 }
 
 #[test]

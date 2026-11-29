@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from time import CLOCK_MONOTONIC
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,7 +41,8 @@ class Timespec(C.Structure):
 
 
 class Timeval(C.Structure):
-    _fields_ = [("seconds", C.c_long), ("microseconds", C.c_long)]
+    _fields_ = [("seconds", C.c_long),
+                ("microseconds", C.c_int32 if sys.platform == "darwin" else C.c_long)]
 
 
 def check(condition, message):
@@ -384,12 +386,12 @@ def monotonic_untouched(h):
     h.reset()
     h.advance(NS)
     value = Timespec()
-    check(h.lib.clock_probe_test_gettime(1, C.byref(value)) == 0, "monotonic read rejected")
+    check(h.lib.clock_probe_test_gettime(CLOCK_MONOTONIC, C.byref(value)) == 0, "monotonic read rejected")
     before = (value.seconds, value.nanoseconds)
     h.adjust(-2000)
     target = Timespec(100, 123)
     h.lib.clock_probe_test_settime(0, C.byref(target))
-    check(h.lib.clock_probe_test_gettime(1, C.byref(value)) == 0, "monotonic reread rejected")
+    check(h.lib.clock_probe_test_gettime(CLOCK_MONOTONIC, C.byref(value)) == 0, "monotonic reread rejected")
     check((value.seconds, value.nanoseconds) == before == (1, 0), "wall controls changed monotonic time")
 
 
@@ -514,6 +516,7 @@ class ClockTimekeepingTests(unittest.TestCase):
             [sys.executable, str(Path(__file__).resolve()), "--native-case",
              str(self.libraries[label, tick, adjustment]), str(tick), name],
             capture_output=True, text=True, timeout=15,
+            env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1:abort_on_error=0"},
         )
 
     def cases(self, names, original_passes=False):

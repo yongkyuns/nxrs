@@ -87,8 +87,8 @@ pub struct Status {
     pub offset_us: Option<i64>,
     pub pending_us: Option<i64>,
     pub refresh_at: Instant,
-    /// Check completion at this instant; `None` means await a source/lifecycle
-    /// event. An immediate deadline after a write requests one readback.
+    /// Recheck readback, completion, or source expiry at this instant.
+    /// `None` means await a source or lifecycle event.
     pub check_at: Option<Instant>,
 }
 
@@ -254,7 +254,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
         let age = now
             .checked_duration_since(observation.at)
             .ok_or(Error::Future)?;
-        if age > self.policy.max_holdover {
+        if age >= self.policy.max_holdover {
             return Err(Error::Stale);
         }
         if slot.is_some_and(|previous| observation.at <= previous.at) {
@@ -315,7 +315,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
             if now
                 .checked_duration_since(observation.at)
                 .ok_or(Error::Future)?
-                > self.policy.max_holdover
+                >= self.policy.max_holdover
             {
                 continue;
             }
@@ -337,7 +337,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
                 if now
                     .checked_duration_since(observation.at)
                     .ok_or(Error::Future)?
-                    > self.policy.max_holdover
+                    >= self.policy.max_holdover
                 {
                     continue;
                 }
@@ -384,9 +384,6 @@ impl<C: Control, const N: usize> Controller<C, N> {
     }
 
     fn discipline(&mut self, reading: Reading, pending: i64) -> Result<Status, Error> {
-        if reading.uncertainty >= self.policy.accuracy {
-            return Err(Error::Uncertain);
-        }
         let reference = match self.select(reading.at) {
             Ok(Some(reference)) => reference,
             Ok(None) => {
@@ -408,6 +405,9 @@ impl<C: Control, const N: usize> Controller<C, N> {
             }
             Err(error) => return Err(error),
         };
+        if reading.uncertainty >= self.policy.accuracy {
+            return Err(Error::Uncertain);
+        }
         let (negative, distance) = difference(reference.utc, reading.utc);
         let offset_us = distance
             .as_secs()
@@ -460,7 +460,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
                 } else {
                     State::Holdover
                 };
-                if reference.fresh {
+                if reference.fresh && self.status.refresh_at > reading.at {
                     self.status.check_at = Some(self.status.refresh_at);
                 }
             }
@@ -492,7 +492,8 @@ impl<C: Control, const N: usize> Controller<C, N> {
             let remaining =
                 Duration::from_micros(self.status.pending_us.unwrap_or(0).unsigned_abs());
             let wait = scale(remaining, 1_000_000, self.rate.unwrap_or(1), true)?
-                .min(self.policy.refresh_interval);
+                .min(self.policy.refresh_interval)
+                .min(self.policy.max_holdover - reference.age);
             self.status.check_at = Some(reading.at.checked_add(wait).ok_or(Error::OutOfRange)?);
         }
         Ok(self.status)

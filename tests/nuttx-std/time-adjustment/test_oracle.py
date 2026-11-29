@@ -143,9 +143,13 @@ class RetainedEvidenceTests(unittest.TestCase):
         self.assertEqual(build["schema"], 1)
         self.assertIs(build["build_complete"], True)
         self.assertEqual(build["sources_before"], build["sources_after"])
-        self.assertTrue(build["sources_after"])
+        registry = "upstream/build-patches.json"
+        self.assertRegex(build["sources_after"][registry], r"^[0-9a-f]{64}$")
         for source, digest in build["sources_after"].items():
-            self.assertEqual(sha(ROOT / source), digest)
+            # The hashed build record retains the original registry digest.
+            # Its applied patch series is verified from the retained receipt.
+            if source != registry:
+                self.assertEqual(sha(ROOT / source), digest)
         self.assertEqual(analysis["build_sha256"], sha(directory / "build.json"))
         self.assertEqual(analysis["oracle_sha256"], sha(HERE / "oracle.py"))
         self.assertEqual(analysis["workflow_sha256"], sha(HERE / "workflow.py"))

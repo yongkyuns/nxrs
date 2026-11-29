@@ -68,7 +68,7 @@ new post-wake epoch. Current GNSS UTC reports do not yet supply this qualified
 association; adding that report must reuse the existing receiver session.
 
 `observe` rejects a wrong source/epoch, pre-construction or pre-resume data,
-future timestamps, observations older than `max_holdover`, non-increasing source
+future timestamps, observations at or beyond `max_holdover`, non-increasing source
 timestamps, and unacceptable uncertainty before replacing retained evidence.
 Representability checks fail explicitly. Accepted evidence may remain retained
 after a backend operation fails, but the operation is not reported as applied.
@@ -138,12 +138,12 @@ does not start acquisition; the caller owns network timeout, retry and power
 policy. If a source is unavailable, use its existing backoff and lifecycle events
 instead of repeatedly polling an expired deadline.
 
-`check_at` requests adjustment completion or immediate readback. With no
-correction and no fresh evidence to check, it is `None`. At `refresh_interval`
-the reference enters holdover. Beyond `max_holdover`, extrapolation stops, any
-residual is cancelled and `error_bound` becomes `None`. An absent source does not
-stop unrelated acquisition. Backend failures also clear quality/pending claims:
-an I/O failure can occur after a native change and is not a rollback guarantee.
+`check_at` requests readback, correction completion or a check at the active
+source's expiration, whichever comes first. At `refresh_interval` the reference
+enters holdover. At `max_holdover` the controller stops using that reference and
+cancels the residual if none is usable. A due source refresh goes through the
+caller's retry policy. Backend failures clear clock quality and pending claims
+because a native change may have taken effect before the error.
 
 ## Suspend and resume
 

@@ -35,6 +35,7 @@ on:
       - 'tools/build-nuttx-std-app.sh'
       - 'tools/check-architecture.py'
       - 'tools/check-deployment.py'
+      - 'tools/check-armv8m-stack-handover.py'
       - 'tests/host/**'
       - 'tests/portable/**'
       - 'tests/native/**'
@@ -82,6 +83,7 @@ on:
       - 'tools/build-nuttx-std-app.sh'
       - 'tools/check-architecture.py'
       - 'tools/check-deployment.py'
+      - 'tools/check-armv8m-stack-handover.py'
       - 'tests/host/**'
       - 'tests/portable/**'
       - 'tests/native/**'
@@ -142,6 +144,7 @@ jobs:
           cargo +1.100.0 build --locked -p nxrs-std-demo -p nxrs-ao-stress
           python3 -m unittest discover -s tests/host -p test_std_apps.py -v
           python3 -m unittest discover -s tests/host -p test_nuttx_memory.py -v
+          python3 -m unittest discover -s tests/host -p test_armv8m_stack_handover.py -v
       - name: Qualify workspace and native regressions
         shell: bash
         run: |
@@ -268,6 +271,9 @@ jobs:
           ref: ${{ github.sha }}
           submodules: true
           persist-credentials: false
+      - name: Qualify pinned NuttX debugger helper
+        if: matrix.app == 'std-demo'
+        run: python3 -m unittest discover -s tests/host -p test_pynuttx_threads.py -v
       - name: Install ARM prerequisites
         shell: bash
         run: |
@@ -284,6 +290,62 @@ jobs:
           python3 -m venv target/std-apps-arm-venv
           target/std-apps-arm-venv/bin/pip install kconfiglib==14.1.0
           echo "$GITHUB_WORKSPACE/target/std-apps-arm-venv/bin" >> "$GITHUB_PATH"
+      - name: Verify NuttX software clock adjustment
+        if: matrix.app == 'std-demo'
+        env:
+          NUTTX_STD_COMPAT_FIXES: '1'
+        run: |
+          python3 -m unittest discover -s tests/host -p test_clock_timekeeping.py -v
+          python3 -m unittest discover -s tests/nuttx-std/time-adjustment -p test_oracle.py -v
+          clock_output=target/time-adjustment/std-demo
+          python3 tests/nuttx-std/time-adjustment/workflow.py build --out "$clock_output"
+          python3 tests/nuttx-std/time-adjustment/workflow.py run --build "$clock_output" --repeat 1
+      - name: Qualify the time HAL and synchronization controller
+        if: matrix.app == 'std-demo'
+        env:
+          NUTTX_STD_COMPAT_FIXES: '1'
+          NXRS_SHARED_CARGO_TARGET_DIR: ${{ github.workspace }}/target/time-sync-cargo
+        run: |
+          cargo +1.100.0 test --locked -p nxrs-time -p nxrs-time-sync-service
+          python3 -m unittest discover -s tests/host -p test_time_hal_native.py -v
+          python3 -m unittest discover -s tests/nuttx-std/time-sync -p 'test_*.py' -v
+          output=target/time-sync/std-demo
+          fixture=tests/nuttx-std/time-sync
+          export MAKEFLAGS=EXTRALINKCMDS=--wrap=systick_initialize
+          for variant in baseline controller; do
+            features=()
+            if test "$variant" = controller; then features=(--features controller); fi
+            cargo +1.100.0 nxrs build --manifest-path "$fixture/footprint/Cargo.toml" \
+              --profile mps2-an521-time-size --size-optimized "${features[@]}" \
+              --target-c-source tests/nuttx-std/clock-control/qemu_systick_clock.c \
+              --out "$output/$variant/firmware"
+          done
+          PYTHONPATH="$fixture" python3 - "$output" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+          import workflow
+
+          root = Path(sys.argv[1])
+          variants = [root / name for name in ("baseline", "controller")]
+          baseline, controller = [variant / "firmware" for variant in variants]
+          assert (baseline / "resolved.config").read_bytes() == (controller / "resolved.config").read_bytes()
+          assert workflow.compiler_identity(baseline) == workflow.compiler_identity(controller)
+          summary = {variant.name: workflow.footprint(variant) for variant in variants}
+          (root / "footprint.json").write_text(json.dumps(summary, indent=2) + "\n")
+          print(summary)
+
+          runner = workflow.support.load_module("time_size_runner", workflow.HERE.parent / "run.py")
+          command = runner.qemu_command
+          runner.qemu_command = lambda *args, **kwargs: command(*args, **kwargs) + workflow.ICOUNT
+
+          def verify(_text, status, _mode):
+              assert re.findall(r"^NXRS_STATUS_([0-9]+)\s*$", status.replace("\r", ""), re.M) == ["0"]
+
+          runner.run_cases(controller / "nuttx/nuttx", root / "capture",
+                           [("controller", "time_size")], verify, arm_mps2=True)
+          PY
       - name: Build real Pico 2 and Cortex-M33 QEMU firmware
         shell: bash
         env:
@@ -309,6 +371,19 @@ jobs:
               cargo +1.100.0 nxrs build --app "$APP" --profile "$platform" --out "target/firmware/$APP/$platform" 2>&1 | tee "target/firmware/$APP/$platform/build.log"
             fi
           done
+      - name: Inspect compiled ARMv8-M startup stack handover
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          output="target/firmware/$APP/mps2-an521-mock"
+          python3 tools/check-armv8m-stack-handover.py \
+            --elf "$output/nuttx/nuttx" --hardware-limits enabled \
+            --output "$output/stack-handover.json"
+          python3 tests/nuttx-std/check-armv8m-stack-variants.py \
+            --nuttx "target/firmware/$APP/mps2-an521-mock/nuttx" \
+            --output "target/firmware/$APP/mps2-an521-mock/stack-handover-variants"
       - name: Execute twice on NuttX and verify actual output
         shell: bash
         env:
@@ -491,6 +566,7 @@ jobs:
           path: |
             target/firmware/${{ matrix.app }}/*/*.log
             target/firmware/${{ matrix.app }}/*/*.json
+            target/firmware/${{ matrix.app }}/*/stack-handover-variants/
             target/firmware/${{ matrix.app }}/*/*.config
             target/firmware/${{ matrix.app }}/*/nuttx/nuttx
             target/firmware/${{ matrix.app }}/*/nuttx/nuttx.map
@@ -501,4 +577,9 @@ jobs:
             target/firmware/${{ matrix.app }}/*/heap-replay/
             target/firmware/${{ matrix.app }}/*/heap-requests/
             target/firmware/${{ matrix.app }}/*/timed-capture/
+            target/time-adjustment/${{ matrix.app }}/*.json
+            target/time-adjustment/${{ matrix.app }}/build.log
+            target/time-adjustment/${{ matrix.app }}/captures/
+            target/time-sync/${{ matrix.app }}/footprint.json
+            target/time-sync/${{ matrix.app }}/capture/
           if-no-files-found: warn

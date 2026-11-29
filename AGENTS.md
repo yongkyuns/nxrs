@@ -1,17 +1,3 @@
-# Design simplicity
-
-Prefer clean, minimal designs that meet the intended behavior and reliability
-requirements. Reuse, simplify or remove existing code before adding machinery.
-Each new abstraction, state, worker, queue or dependency needs a current
-requirement, concrete failure mode or measured constraint that the simpler design
-cannot satisfy. Avoid speculative extensibility. Preserve required validation,
-recovery and lifecycle guarantees when reducing code or cost.
-
-For firmware changes, assess the representative release build and explain material
-footprint growth before accepting it. Follow the design and measurement rules in
-[Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint).
-The goal is the right code with the least necessary complexity and cost.
-
 # Service ownership and footprint
 
 For service changes, read [Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint)

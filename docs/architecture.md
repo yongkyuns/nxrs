@@ -133,14 +133,6 @@ connections.
 
 ### Service boundaries and footprint
 
-Prefer the simplest design that meets the intended behavior, resource limits and
-reliability requirements. Apply this principle to all production layers. Reuse,
-simplify or remove existing code before adding an abstraction, state, worker,
-queue or dependency. Added machinery needs a current requirement, concrete
-failure mode or measured constraint; explain why the simpler design cannot meet
-it. Future flexibility alone is insufficient. Keep validation, recovery and
-lifecycle guarantees required by the contract when simplifying an implementation.
-
 Start with the owner and its callers. Keep adjacent behavior in modules within
 that owner. Extract a crate when the contract has an independent lifecycle,
 protocol, or set of consumers. Device readiness, buffering and stop belong
@@ -157,12 +149,30 @@ contract, so gateway ingest can read it with the camera-side server disabled.
 `camera::capture::Session` owns frame validation, fixed history and stop.
 `wifi::Reconnector` owns station retry and rejoin; its caller supplies credentials
 and drives polling. Home-cam composes those APIs with streaming and detection.
-Motion Tracker's `communications` module owns the BLE and cellular sessions and
-their common bounded publisher. The cellular HAL owns PPP redial and publishes
-link changes. Communications owns collector TCP/TLS recovery and the product's
-cellular summary budget. Full-rate export stays on BLE. Map tiles use BLE or an
-unmetered IP relay on a build without cellular. Navigation
-publishes measurements and terminal faults to shared observation readers.
+The [telemetry service](../service/telemetry/README.md) owns the fixed navigation
+wire schema, bounded capture and publication, and synchronous delivery
+operations. Its default core includes `collector::Reports` over a caller-owned
+`Write`; independent `ble` and `collector-tls` features add paired BLE and TLS
+operations. The core retains the portable map codec used by its wire APIs, but
+no BLE, TLS, cellular or execution runtime. A one-IMU observation reader adapts
+to the fixed wire schema with the unused slot waiting.
+
+Motion Tracker owns the communications worker, shared TLS identity, modem
+startup, collector dial/retry and phone/IP map routing. The cellular HAL owns
+PPP redial and publishes link changes. The app supplies BLE UUIDs, source rates,
+capture budgets, summary cadence and permitted endpoints; it selects full-rate
+BLE export, limited cellular summaries, and map relay only on an unmetered route.
+
+The [map service](../service/map/README.md) owns the bounded tile protocol,
+projection, viewport selection and four-tile cache. It has no display, network
+or worker dependency. Motion Tracker supplies the fetch preference and its
+communications owner progresses phone/IP transfer, then moves completed tiles
+to the presentation owner. The [UI service](../service/ui/README.md) owns
+synchronous strip rendering, text,
+gesture recognition and bounded chart mechanics. The application supplies the
+display, page layout, colors, input actions and deadlines. It continues rendering
+on its existing event loop; extracting a service does not introduce a thread.
+Navigation publishes measurements and terminal faults to shared observation readers.
 Motion Tracker's single entry point requires a primary IMU and GNSS. The
 selected profile supplies processing capabilities and any optional display,
 touch or secondary IMU. The camera qualification's
@@ -185,53 +195,21 @@ problems are prohibited. Set priorities only as part of an explicit scheduling
 policy and qualify it under load on the target.
 
 New workers, queues, retained frames, stack reservations and allocations need
-a concrete execution or ownership reason and a bounded budget. Measure the
-representative consumer in its intended release configuration against a matched
-baseline: the same target, profile, toolchain, optimization and diagnostic
-settings, with only the change under evaluation varied. If no product consumes
-the capability yet, use a minimal consumer that exercises its required API and
-state that limit. Keep behavioral qualification fixtures and their instrumentation
-cost separate from production footprint claims.
-
-Report linked sections, unpadded image and static RAM separately from runtime
-heap, task stacks and queued payloads. Investigate material or unexplained growth
-using linker maps and symbols, including inlined code and newly linked runtime
-support. Attribute the cost, simplify avoidable overhead and justify what remains
-against the required behavior before accepting it. Source line count alone does
-not establish firmware cost or design quality.
-
-The [ESP32-S3 QEMU workflow](../.github/workflows/nuttx-qemu.yml)
+a concrete execution or ownership reason and a bounded budget. Compare
+linked sections and the unpadded image on the same target, profile and
+toolchain. Account for runtime heap, task stacks, and queued payloads
+separately. The [ESP32-S3 QEMU workflow](../.github/workflows/nuttx-qemu.yml)
 checks linked flash, the unpadded image and static RAM on its existing tracker
 builds. See [memory and image size](rust-std-footprint.md) for the accounting
 and the difference between linked and measured runtime memory.
 
 ### Time synchronization ownership
 
-[`service/time-sync`](../service/time-sync/README.md) owns reusable UTC
-discipline separately from navigation or connectivity. A
-`Controller<C, N>` receives one `time::Control` and retains exactly `N` source
-slots. It creates no worker, queue or heap allocation. The caller admits trusted
-sources, correlates each UTC observation with its local `Instant`, and drives
-`observe` and `poll` from an existing execution owner. The caller schedules
-source refresh from `refresh_at`, clock readback from `check_at`, and its own
-acquisition retries. A status describes its recorded check time and needs another
-poll to establish current quality.
-
-The controller owns uncertainty accounting, selection, bounded slew and
-readback. An unknown startup clock permits one intentional seed step; preserving
-an existing clock does not certify its UTC accuracy. Later corrections that
-cannot be slewed within policy report `StepRequired`. Suspending invalidates
-observations; pending adjustment must be cancelled successfully before sleep.
-After OS/BSP clock restoration, resuming establishes a new observation epoch.
-A reset requires a new controller, and `Instant` must not be persisted across it.
-
-[`hal/time`](../hal/time/README.md) supplies mutation controls;
-`hal/rtc` retains direct hardware-clock access. RTC writes that also change OS
-time must share the synchronization owner's lifecycle. Product activation,
-GNSS timestamp correlation, NTP acquisition and physical sleep qualification
-remain follow-up work; the standalone
-[qualification fixture](../tests/nuttx-std/time-sync/README.md) defines the
-current evidence scope.
+The [time synchronization controller](../service/time-sync/README.md) owns UTC
+source selection, uncertainty, and clock correction. The application supplies
+trusted UTC observations paired with `Instant` and drives the controller from an
+existing execution owner. The controller holds one wall-clock control handle and
+one observation per source, with no worker or heap allocation.
 
 ### Camera inference
 
@@ -324,6 +302,15 @@ The simple single-inbox owner is:
 This is not an actor framework, service registry, executor, or global event bus.
 Each service keeps its event enum private and exposes narrow typed endpoints or
 domain methods.
+
+The independent `latest` feature supplies fixed-reader publication when
+consumers may skip intermediate values. `latest::channel::<T, READERS>` creates
+one publisher and all readers during setup; non-cloneable endpoints require
+mutable access and copied payloads. It adds no thread or wake mechanism.
+Navigation uses it for Motion Tracker's two observation readers and owns the
+timestamps, freshness and terminal fault policy above the generic storage.
+See [observations and capture](concurrency-event-communication.md#motion-tracker-observations-and-capture)
+for allocation, lifecycle, target progress and ordered-history boundaries.
 
 For example, Fusion has one private event type:
 
@@ -492,9 +479,8 @@ Without a selected profile or resolved-profile receipt, portable contracts still
 compile and no mock is selected implicitly. Acquisition reports its documented
 unavailable result when no implementation is bound.
 
-Ordinary time reads and waits use Rust std directly where qualified.
-`hal/time` supplies the system-clock mutation controls absent from std;
-sensor timestamp domains remain explicit device/data contracts.
+Use Rust std for time reads and waits. [`hal/time`](../hal/time/README.md) supplies
+system wall-clock mutation. Sensor timestamp domains remain explicit device contracts.
 
 ## Providers and drivers
 
