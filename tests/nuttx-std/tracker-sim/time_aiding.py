@@ -94,7 +94,7 @@ def check_unseeded(reading):
     check_imus(reading)
     assert reading['gnss'] == {'state': 'stale'}, reading
     for source in [*reading['imu'], reading['gnss']]:
-        assert 'utc_ms' not in source, 'aiding fabricated a telemetry clock anchor'
+        assert source.get('utc_ms') is None, 'aiding fabricated a telemetry clock anchor'
 
 
 class Scenario:

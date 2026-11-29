@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 from pathlib import Path
 import socket
 import ssl
@@ -11,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from sensors import NeoM9n, time_initialization, ubx
-from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, Scenario, TimeReceive, TimeSource, check_seed, tracker_command
+from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, Scenario, TimeReceive, TimeSource, check_seed, check_unseeded, tracker_command
 from upload import collector
 
 
@@ -94,6 +95,29 @@ class ReceiverAidingTests(unittest.TestCase):
 
 
 class TimeFixtureTests(unittest.TestCase):
+    def test_unseeded_telemetry_accepts_null_utc_but_rejects_every_timestamp(self):
+        # The pre-reply CI trace uses the existing live-IMU wire schema: UTC
+        # is explicitly null when unanchored, while stale GNSS has no UTC field.
+        reading = json.loads('''{
+            "v": 1,
+            "imu": [
+                {"state":"live","seq":121,"interval_us":10000,
+                 "accel_mps2":[-9.80665,0,9.80665],"gyro_rps":[0,0,0],
+                 "received_ms":2241,"timestamp_us":2241024,"time_source":"capture","utc_ms":null},
+                {"state":"live","seq":60,"interval_us":10000,
+                 "accel_mps2":[9.80665,0,9.80665],"gyro_rps":[0,0,0],
+                 "received_ms":2236,"timestamp_us":2236024,"time_source":"capture","utc_ms":null}
+            ],
+            "gnss": {"state":"stale"}
+        }''')
+        check_unseeded(reading)
+        for source in reading['imu']:
+            for utc_ms in (0, SOURCE_UTC_MS):
+                source['utc_ms'] = utc_ms
+                with self.assertRaisesRegex(AssertionError, 'telemetry clock anchor'):
+                    check_unseeded(reading)
+            source['utc_ms'] = None
+
     def test_complete_launch_fits_the_qualification_console(self):
         config = Path(__file__).resolve().parents[2] / 'profiles/esp32s3-qemu-tracker-coexist.conf'
         limits = dict(line.split('=', 1) for line in config.read_text().splitlines()
