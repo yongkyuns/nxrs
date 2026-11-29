@@ -179,7 +179,7 @@ fn track(
         Ok(screen) => Some(screen),
         Err(display::Error::Unsupported) => None,
         Err(error) => {
-            log::warn!("motion-tracker display disabled: {error:?}");
+            logging::warn!("motion-tracker display disabled: {:?}", error);
             None
         }
     };
@@ -239,7 +239,10 @@ fn track(
             .and_then(|result| match result {
                 Ok(links) => Some(links),
                 Err(error) => {
-                    log::warn!("motion-tracker communications unavailable: {error}");
+                    logging::warn!(
+                        "motion-tracker communications unavailable: {}",
+                        logging::display(&error)
+                    );
                     None
                 }
             });
@@ -301,7 +304,7 @@ fn track(
             Ok(touch) => Some(touch),
             Err(touch::Error::Unsupported) => None,
             Err(error) => {
-                log::warn!("motion-tracker touch: {error:?}");
+                logging::warn!("motion-tracker touch: {:?}", error);
                 None
             }
         });
@@ -322,7 +325,10 @@ fn track(
         {
             None | Some(Ok(()) | Err(execution::Error::Unsupported)) => {}
             Some(Err(error)) => {
-                log::warn!("motion-tracker display disabled; priority setup: {error:?}");
+                logging::warn!(
+                    "motion-tracker display disabled; priority setup: {:?}",
+                    error
+                );
                 screen = None;
             }
         }
@@ -339,7 +345,7 @@ fn track(
                     if update != view {
                         if let Some(active) = &mut screen {
                             if let Err(error) = active.update_link(update) {
-                                log::warn!("motion-tracker display disabled: {error:?}");
+                                logging::warn!("motion-tracker display disabled: {:?}", error);
                                 screen = None;
                             }
                             redraw = true;
@@ -357,7 +363,7 @@ fn track(
                         .zip(&mut reported_drops)
                     {
                         if let Some(count) = count.filter(|count| *count > *reported) {
-                            log::warn!("motion-tracker {name} queue drops: {count}");
+                            logging::warn!("motion-tracker {} queue drops: {}", name, count);
                             *reported = count;
                         }
                     }
@@ -369,7 +375,7 @@ fn track(
                 if touch.as_ref().is_some_and(touch::Session::is_finished) {
                     let mut finished = touch.take().unwrap();
                     let result = finished.join();
-                    log::warn!("motion-tracker touch stopped: {result:?}");
+                    logging::warn!("motion-tracker touch stopped: {:?}", result);
                 }
             }
             if report_due {
@@ -377,7 +383,10 @@ fn track(
                 snapshot.clock = capture_view.clock();
                 if let Some(output) = &mut serial {
                     if let Err(error) = telemetry::write_usb(&mut output.lock(), &snapshot) {
-                        log::warn!("motion-tracker USB stream disabled: {error}");
+                        logging::warn!(
+                            "motion-tracker USB stream disabled: {}",
+                            logging::display(&error)
+                        );
                         serial = None;
                     }
                 }
@@ -417,7 +426,7 @@ fn track(
                     || sensors.satellites(now),
                     |wanted| communications.as_ref().and_then(|links| links.map(wanted)),
                 ) {
-                    log::warn!("motion-tracker display disabled: {error:?}");
+                    logging::warn!("motion-tracker display disabled: {:?}", error);
                     screen = None;
                 }
                 redraw = false;
@@ -449,7 +458,10 @@ fn track(
                                 notify_links.clone(),
                             ) {
                                 Ok(links) => communications = Some(links),
-                                Err(error) => log::warn!("motion-tracker pairing: {error}"),
+                                Err(error) => logging::warn!(
+                                    "motion-tracker pairing: {}",
+                                    logging::display(&error)
+                                ),
                             },
                         },
                         Some(Action::CancelPairing) => {
@@ -501,7 +513,7 @@ fn track(
         ("stop communications", failed(stop_links)),
     ] {
         if failed {
-            log::error!("motion-tracker: {operation} failed");
+            logging::error!("motion-tracker: {} failed", operation);
             if result.is_ok() {
                 return Err(io::Error::other(operation));
             }

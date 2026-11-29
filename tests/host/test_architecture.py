@@ -438,6 +438,22 @@ class ArchitectureTests(unittest.TestCase):
         (self.root / 'service/demo/src/lib.rs').write_text('#![forbid(unsafe_code)]\nuse std::thread;\n')
         self.assertEqual(self.violations(), [])
 
+    def test_compact_logger_keeps_unsafe_in_its_one_protocol_adapter(self):
+        logger = self.package('nxrs-log-router', 'service/logging')
+        self.metadata['packages'].append(logger)
+        self.metadata['workspace_members'].append(logger['id'])
+        directory = self.root / 'service/logging/src'
+        (directory / 'lib.rs').write_text('#![deny(unsafe_code)]\n')
+        (directory / 'compact').mkdir()
+        (directory / 'compact/adapter.rs').write_text('#![allow(unsafe_code)]\n')
+        self.assertEqual(self.violations(), [])
+        (directory / 'queue.rs').write_text('#![allow(unsafe_code)]\n')
+        self.assertTrue(any('only the compact Logger bridge' in error for error in self.violations()))
+        (directory / 'queue.rs').unlink()
+        (self.root / 'service/demo/src/lib.rs').write_text('#![deny(unsafe_code)]\n')
+        self.assertTrue(any('service library must retain #![forbid(unsafe_code)]' in error
+                            for error in self.violations()))
+
     def test_hal_can_use_std_while_retaining_its_unsafe_boundary(self):
         path = self.root / 'hal/imu/src/lib.rs'
         path.write_text('#![deny(unsafe_code)]\nuse std::thread;\n')

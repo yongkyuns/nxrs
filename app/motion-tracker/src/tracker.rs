@@ -7,7 +7,9 @@ pub const FIX_FRESH: Duration = Duration::from_secs(3);
 
 pub fn report_fault(fault: SensorFault) {
     match fault {
-        SensorFault::Imu(index, error) => log::warn!("motion-tracker IMU {}: {error:?}", index + 1),
-        SensorFault::Gnss(error) => log::warn!("motion-tracker GNSS: {error:?}"),
+        SensorFault::Imu(index, error) => {
+            logging::warn!("motion-tracker IMU {}: {:?}", index + 1, error)
+        }
+        SensorFault::Gnss(error) => logging::warn!("motion-tracker GNSS: {:?}", error),
     }
 }

@@ -1,0 +1,13 @@
+[package]
+name = "nxrs-log-decode"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+defmt-decoder = "=1.2.0"
+object = { version = "0.36", default-features = false, features = ["read", "elf", "std"] }
+rzcobs = "=0.1.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"

@@ -544,7 +544,7 @@ impl<const IMUS: usize, Mode> ObservationService<IMUS, Mode> {
             Values::Local(values) => values.gnss.is_some(),
             Values::Published(reader) => reader.gnss.is_some(),
         };
-        crate::diagnostics::configured(IMUS, gnss_configured);
+        crate::diagnostics::configured!(IMUS, gnss_configured);
         Self {
             values,
             imu: std::array::from_fn(|_| None),

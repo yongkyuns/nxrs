@@ -11,7 +11,11 @@ name = "cellular"
 kind = "hal-capability"
 platforms = ["nuttx"]
 
+[features]
+defmt = ["dep:defmt"]
+
 [dependencies]
+defmt = { version = "=1.2.0", features = ["ip_in_core"], optional = true }
 cfg-if = "=1.0.5"
 
 [target.'cfg(target_os = "nuttx")'.dependencies]

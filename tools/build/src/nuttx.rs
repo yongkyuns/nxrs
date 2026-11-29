@@ -1070,6 +1070,17 @@ fn build_or_prepare(
         cargo.arg("--config").arg(config);
     }
     let selection = crate::cargo_graph::resolve(&mut cargo, p)?;
+    if selection.packages.iter().any(|package| package.starts_with("defmt v")) {
+        // defmt.x assigns aliases only at the final native link. Preserve the
+        // upstream defaults through our earlier relocatable link and its GC.
+        flags.extend([
+            "-C".into(),
+            "link-arg=-u__defmt_default_timestamp".into(),
+            "-C".into(),
+            "link-arg=-u__defmt_default_panic".into(),
+        ]);
+        cargo.env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
+    }
     deployment["configuration"] = json!(
         build::configure_preparation(&mut cargo, &out, p, &selection, target, "nuttx")?
     );

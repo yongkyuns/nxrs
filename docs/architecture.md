@@ -163,6 +163,28 @@ PPP redial and publishes link changes. The app supplies BLE UUIDs, source rates,
 capture budgets, summary cadence and permitted endpoints; it selects full-rate
 BLE export, limited cellular summaries, and map relay only on an unmetered route.
 
+The opt-in Motion Tracker compact logging pilot uses the existing
+[logging service](../service/logging/README.md) for typed defmt encoding and
+whole-record retention. The communications owner drains a bounded batch through
+the telemetry collector's existing publication state, after any due summary.
+It adds no worker or transport wait on the producer. Storage exhaustion discards
+the newest complete record; interrupted transport batches are retired and
+counted separately. This is a portable task-context log store running on NuttX's
+qualified std implementation. Native C syslog retains its own channel; it is not
+mixed into the binary stream.
+
+The only unsafe allowance in the logging service is
+`src/compact/adapter.rs`, which implements defmt's required global Logger trait
+and declares the ELF metadata section. Ordinary mutex guards remain owned by
+the acquiring task's TLS. Encoding, retention, file output and the public API
+use safe Rust; the adapter contains no native ABI or platform selection. The
+architecture audit permits this one bridge and continues rejecting unsafe
+allowances elsewhere in the service. Optional `defmt::Format` derives belong
+with the owning portable error/status types. The larger decoder dependency
+graph remains in host tooling. See the
+[pilot qualification](../tests/logging-pilot/README.md) for whole-product costs,
+dictionary identity and the limits of the evidence.
+
 The [map service](../service/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network
 or worker dependency. Motion Tracker supplies the fetch preference and its

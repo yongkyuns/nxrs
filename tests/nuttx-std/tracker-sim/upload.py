@@ -82,7 +82,7 @@ class Receive(socketserver.BaseRequestHandler):
 
 
 @contextmanager
-def collector(directory, *, close_first=True, idle_timeout=3):
+def collector(directory, *, close_first=True, idle_timeout=3, server_class=Collector):
     key = directory / 'key.pem'
     certificate = directory / 'cert.pem'
     subprocess.run([
@@ -93,7 +93,7 @@ def collector(directory, *, close_first=True, idle_timeout=3):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.load_cert_chain(certificate, key)
-    with Collector(context, close_first, idle_timeout) as server:
+    with server_class(context, close_first, idle_timeout) as server:
         task = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05})
         task.start()
         try:

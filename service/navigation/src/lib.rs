@@ -9,27 +9,12 @@
 #![forbid(unsafe_code)]
 
 mod control;
+mod diagnostics;
 mod fusion;
 mod gnss;
 mod health;
 mod imu;
 pub mod observations;
-
-#[cfg(feature = "probe")]
-mod diagnostics {
-    pub(super) fn configured(imus: usize, gnss: bool) {
-        log::info!(
-            target: "navigation::observations",
-            "configured {imus} IMU channels, GNSS {}",
-            if gnss { "enabled" } else { "disabled" }
-        );
-    }
-}
-
-#[cfg(not(feature = "probe"))]
-mod diagnostics {
-    pub(super) fn configured(_: usize, _: bool) {}
-}
 
 fn inbox_sink<T: Copy, E>(
     sender: messaging::Sender<E>,

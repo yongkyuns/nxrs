@@ -356,11 +356,16 @@ impl<'a, L: Listener> Output<'a, L> {
         };
         self.connection = None;
         let high_water = capture.finish();
-        log::warn!("{} BLE session ended: {error}", self.product);
+        logging::warn!(
+            "{} BLE session ended: {}",
+            self.product,
+            logging::display(&error)
+        );
         if self.last_export_service.take().is_some() {
-            log::info!(
-                "{} BLE export: high_water={high_water} samples max_service_gap={} us",
+            logging::info!(
+                "{} BLE export: high_water={} samples max_service_gap={} us",
                 self.product,
+                high_water,
                 self.max_service_gap.as_micros(),
             );
         }

@@ -211,7 +211,11 @@ impl Communications {
                     if let Err(error) = &result {
                         incoming.lock().unwrap().view = unavailable();
                         notify();
-                        log::error!("{product} communications stopped: {error}");
+                        logging::error!(
+                            "{} communications stopped: {}",
+                            product,
+                            logging::display(error)
+                        );
                     }
                     result
                 })
@@ -362,7 +366,11 @@ fn run(
         match uplink::Modem::start(cellular, config.names) {
             Ok(modem) => Some(modem),
             Err(error) => {
-                log::warn!("{} cellular disabled: {error}", config.names.product);
+                logging::warn!(
+                    "{} cellular disabled: {}",
+                    config.names.product,
+                    logging::display(&error)
+                );
                 None
             }
         }
@@ -429,7 +437,7 @@ fn serve(
         if let Some((modem, _)) = modem {
             let status = modem.status();
             if cellular_status != Some(status) {
-                log::info!("{} cellular {status:?}", config.names.product);
+                logging::info!("{} cellular {:?}", config.names.product, status);
                 cellular_status = Some(status);
             }
         }
@@ -453,7 +461,11 @@ fn serve(
                         }) {
                             Ok(output) => radio = Some(output),
                             Err(error) => {
-                                log::warn!("{} pairing: {error}", config.names.product);
+                                logging::warn!(
+                                    "{} pairing: {}",
+                                    config.names.product,
+                                    logging::display(&error)
+                                );
                                 pairing_failed = true;
                             }
                         }
@@ -517,14 +529,18 @@ fn serve(
                     })
             } else {
                 upload.as_mut().map_or(Ok(false), |connection| {
-                    connection.service(reports, now, || snapshot(now))
+                    crate::diagnostics::service(connection, reports, now, || snapshot(now))
                 })
             };
             match progress {
                 Ok(true) => retry = uplink::Retry::new(),
                 Ok(false) => {}
                 Err(error) => {
-                    log::warn!("{} collector retry: {error}", config.names.product);
+                    logging::warn!(
+                        "{} collector retry: {}",
+                        config.names.product,
+                        logging::display(&error)
+                    );
                     upload = None;
                     reports.reset_stream();
                     retry.later();

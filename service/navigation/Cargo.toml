@@ -7,10 +7,10 @@ edition.workspace = true
 name = "navigation"
 
 [features]
-probe = ["dep:log"]
+probe = ["dep:nxrs-log-router"]
 
 [dependencies]
-log = { version = "0.4", optional = true }
+nxrs-log-router = { path = "../logging", optional = true }
 nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-gnss = { path = "../../hal/gnss" }

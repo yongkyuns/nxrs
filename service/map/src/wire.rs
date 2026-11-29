@@ -302,7 +302,7 @@ impl Receiver {
                     self.scanline.filled = 0;
                     if wanted == Some(key) {
                         self.pixels = Pixels::allocate()
-                            .inspect_err(|_| log::warn!("map: insufficient tile storage"))
+                            .inspect_err(|_| logging::warn!("map: insufficient tile storage"))
                             .ok();
                     }
                     return Ok(None);
@@ -339,7 +339,7 @@ impl Receiver {
                 ) {
                     Ok(()) => {}
                     Err(error) if error.kind() == io::ErrorKind::OutOfMemory => {
-                        log::warn!("map: insufficient tile storage");
+                        logging::warn!("map: insufficient tile storage");
                         self.pixels = None;
                     }
                     Err(error) => return Err(error),

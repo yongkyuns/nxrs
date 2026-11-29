@@ -66,14 +66,39 @@ impl<'a> Upload<'a> {
         now: Instant,
         snapshot: impl FnOnce() -> Snapshot,
     ) -> io::Result<bool> {
+        if !self.prepare(reports)? {
+            return Ok(false);
+        }
+        reports.service(&mut self.connection, now, snapshot)
+    }
+
+    /// Advance TLS and the shared summary/log publication on the same stream.
+    /// The closures are not called during a pending handshake. Log admission,
+    /// bounds and loss semantics are those of [`Reports::service_with_logs`].
+    #[cfg(feature = "logs")]
+    pub fn service_with_logs(
+        &mut self,
+        reports: &mut Reports,
+        now: Instant,
+        snapshot: impl FnOnce() -> Snapshot,
+        firmware: [u8; 32],
+        take: impl FnOnce() -> Option<logging::compact::Batch>,
+    ) -> io::Result<bool> {
+        if !self.prepare(reports)? {
+            return Ok(false);
+        }
+        reports.service_with_logs(&mut self.connection, now, snapshot, firmware, take)
+    }
+
+    fn prepare(&mut self, reports: &Reports) -> io::Result<bool> {
         if !self.ready {
             if !self.connection.poll().map_err(tls_error)? {
                 return Ok(false);
             }
             self.ready = true;
-            log::info!("{} collector TLS online", self.product);
+            logging::info!("{} collector TLS online", self.product);
         }
-        if !reports.publication.in_flight() {
+        if !reports.in_flight() {
             // Detect a closed peer even with no sample waiting. Finish any
             // pending write before invoking another TLS operation.
             match self.connection.read(&mut [0]) {
@@ -83,6 +108,6 @@ impl<'a> Upload<'a> {
                 Err(error) => return Err(error),
             }
         }
-        reports.service(&mut self.connection, now, snapshot)
+        Ok(true)
     }
 }

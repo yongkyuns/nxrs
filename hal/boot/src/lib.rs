@@ -24,6 +24,7 @@ pub enum DeviceError {
 
 /// Hardware-reported cause of the most recent reset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum ResetCause {
     /// The hardware may group power-on with other full chip resets.
     ChipReset,

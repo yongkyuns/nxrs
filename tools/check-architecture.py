@@ -39,8 +39,10 @@ STD_SHARED = {('shared', 'lock-order')}
 PROVIDER_FEATURES = {'native', 'mock', 'nuttx', 'std', 'linux', 'macos', 'windows'}
 # New third-party dependencies of portable production crates require a reviewed
 # portability decision here. Do not infer portability merely from a crate name.
-# cfg-if is a no_std, macro-only conditional expansion with no runtime dependency.
-PORTABLE_EXTERNAL: set[str] = {'cfg-if'}
+# cfg-if is macro-only. defmt supplies portable no_std typed encoding/Format
+# derives; the host decoder is a separate tools package. Its only custom unsafe
+# Logger bridge is audited separately below; it does not expose a native API.
+PORTABLE_EXTERNAL: set[str] = {'cfg-if', 'defmt'}
 # Optional detector model packages: MicroFlow generates no_std quantized kernels,
 # nalgebra has no std backend, and zune-jpeg is a single-threaded scalar decoder.
 # Native PICO compute is private to the selected HAL implementation. Model/SDK
@@ -325,7 +327,19 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
         if role == 'app' and has_binary and not source.is_file():
             continue
         text = source.read_text(encoding='utf-8') if source.is_file() else ''
-        markers = ['#![deny(unsafe_code)]' if role == 'hal' else '#![forbid(unsafe_code)]']
+        compact_logger = directory == root / 'service/logging'
+        markers = ['#![deny(unsafe_code)]' if role == 'hal' or compact_logger else '#![forbid(unsafe_code)]']
+        if compact_logger:
+            # defmt requires an unsafe global Logger trait implementation and
+            # linker metadata attributes. The bridge owns std guards in TLS;
+            # record retention, facade and file behavior remain safe Rust.
+            bridge = directory / 'src/compact/adapter.rs'
+            for path in directory.rglob('*.rs'):
+                if 'target' in path.relative_to(directory).parts:
+                    continue
+                body = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
+                if path != bridge and re.search(r'#\s*!?\s*\[\s*(?:allow|expect)\s*\(\s*unsafe_code', body):
+                    errors.append(f'{path.relative_to(root)}: only the compact Logger bridge may allow unsafe code')
         # HAL portability is an OS-independent API, not a no_std requirement.
         # The ordered-lock API also explicitly requires std mutexes and TLS.
         if role in {'api', 'shared'} and directory.relative_to(root).parts not in STD_SHARED:

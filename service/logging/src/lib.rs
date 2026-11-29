@@ -1,11 +1,55 @@
 //! Install a diagnostic backend and archive streams with bounded retention.
-#![forbid(unsafe_code)]
+//!
+//! With `compact`, the logging macros encode typed defmt records into a bounded
+//! task-context store. The default macros retain the existing `log` facade.
+#![deny(unsafe_code)]
 
 mod facade;
 mod file;
+mod macros;
+
+#[cfg(feature = "compact")]
+pub mod compact;
+
+#[cfg(feature = "compact")]
+#[path = "compact/adapter.rs"]
+mod compact_adapter;
+
+#[cfg(feature = "compact")]
+#[doc(hidden)]
+pub use defmt as __defmt;
 
 pub use facade::{install, Line};
 pub use file::{start_file, FileLog};
+
+#[cfg(not(feature = "compact"))]
+pub use log::{debug, error, info, trace, warn};
+
+/// Use an opaque value's existing `Display` implementation in either backend.
+///
+/// In compact builds this explicitly retains on-target text formatting. Prefer a
+/// typed `defmt::Format` value when the type belongs to this application.
+#[cfg(feature = "compact")]
+pub fn display<T: std::fmt::Display + ?Sized>(value: &T) -> defmt::Display2Format<'_, T> {
+    defmt::Display2Format(value)
+}
+
+#[cfg(not(feature = "compact"))]
+pub fn display<T: std::fmt::Display + ?Sized>(value: &T) -> &T {
+    value
+}
+
+/// Use an opaque value's existing `Debug` implementation in either backend.
+/// This retains on-target text formatting in a compact build.
+#[cfg(feature = "compact")]
+pub fn debug<T: std::fmt::Debug + ?Sized>(value: &T) -> defmt::Debug2Format<'_, T> {
+    defmt::Debug2Format(value)
+}
+
+#[cfg(not(feature = "compact"))]
+pub fn debug<T: std::fmt::Debug + ?Sized>(value: &T) -> &T {
+    value
+}
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};

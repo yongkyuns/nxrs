@@ -211,7 +211,11 @@ fn dial(collector: Endpoint, signals: &Signals, product: &str) {
                 retry = Retry::new();
             }
             Err(error) => {
-                log::warn!("{product} collector TCP: {}", error.kind());
+                logging::warn!(
+                    "{} collector TCP: {}",
+                    product,
+                    logging::display(&error.kind())
+                );
                 retry.later();
             }
         }

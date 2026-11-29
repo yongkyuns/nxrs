@@ -7,6 +7,7 @@ pub enum Priority {
     Normal,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Error {
     Unsupported,
     Io,
