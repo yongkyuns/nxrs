@@ -101,9 +101,8 @@ def main():
             directory = out / name
             directory.mkdir(exist_ok=True)
             command = ["cargo", "build", "--locked", "--jobs", "1", "--target", HOST, "--target-dir", target,
-                       "-p", PACKAGE, "--message-format=json"]
-            if wrong:
-                command += ["--features", "wrong-dictionary"]
+                       "-p", PACKAGE, "--message-format=json", "--features",
+                       "compact,wrong-dictionary" if wrong else "compact"]
             binary = executable(run(f"{name}/provisional-build", command,
                                     build_env=producer_env), PACKAGE)
             provisional = directory / "provisional.elf"
@@ -200,6 +199,7 @@ def main():
               "two verified dictionaries; exact seven-record replay", flush=True)
     finally:
         paths = [Path(__file__).resolve(), ROOT / "Cargo.lock", ROOT / "tests/logging-pilot/host-defmt.x",
+                 ROOT / "tests/logging-pilot/producer/Cargo.toml",
                  ROOT / "tests/logging-pilot/producer/src/main.rs", ROOT / "tools/log-decode/src/main.rs",
                  ROOT / "service/logging/src/compact.rs", ROOT / "service/logging/src/compact/adapter.rs",
                  ROOT / "service/telemetry/src/wire/logs.rs"]

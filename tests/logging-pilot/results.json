@@ -189,7 +189,8 @@
       "loss_only_accepted": true,
       "evidence": "host-envelope/results.json, ELFs, captures and per-command output",
       "rejection_controls": 21,
-      "encoded_bytes_per_seven_record_capture": 96
+      "encoded_bytes_per_seven_record_capture": 96,
+      "fixture_format_selection": "The producer binary and compact dependencies are opt-in; host.py selects compact explicitly. Final40-command run repeated after fixture isolation."
     },
     "target_telemetry": {
       "profile": "esp32s3-qemu-tracker-upload",
@@ -218,6 +219,21 @@
         "usb_progress_window": "Host terminate request through later TLS summary; PPP acknowledgment and redial checked separately.",
         "runtime_assertions_executed": false
       }
+    },
+    "default_multi_package_composition": {
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "-p",
+        "nxrs-motion-tracker",
+        "-p",
+        "nxrs-logging-pilot-producer"
+      ],
+      "passed": true,
+      "before_fix": "The unconditional fixture dependencies activated compact macros without the app format feature, causing12 missing HAL Format errors.",
+      "fix": "Make all3 fixture dependencies optional and require its compact feature for the binary; no production/lockfile changes.",
+      "evidence": "app-host/composition-before.json and composition-after.json, with raw logs"
     }
   },
   "limits": [

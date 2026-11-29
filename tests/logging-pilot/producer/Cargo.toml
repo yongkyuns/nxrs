@@ -4,10 +4,16 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[[bin]]
+name = "nxrs-logging-pilot-producer"
+path = "src/main.rs"
+required-features = ["compact"]
+
 [features]
-wrong-dictionary = []
+compact = ["dep:defmt", "dep:nxrs-log-router", "dep:nxrs-telemetry-service"]
+wrong-dictionary = ["compact"]
 
 [dependencies]
-defmt = "=1.2.0"
-nxrs-log-router = { path = "../../../service/logging", features = ["compact"] }
-nxrs-telemetry-service = { path = "../../../service/telemetry", features = ["logs"] }
+defmt = { version = "=1.2.0", optional = true }
+nxrs-log-router = { path = "../../../service/logging", optional = true, features = ["compact"] }
+nxrs-telemetry-service = { path = "../../../service/telemetry", optional = true, features = ["logs"] }

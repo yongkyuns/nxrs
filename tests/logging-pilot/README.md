@@ -112,6 +112,7 @@ cargo test --locked -p nxrs-log-router --no-default-features
 cargo test --locked -p nxrs-telemetry-service
 cargo test --locked -p nxrs-log-decode
 python3 tests/logging-pilot/host.py --out /tmp/logging-host-evidence
+cargo check --locked -p nxrs-motion-tracker -p nxrs-logging-pilot-producer
 DEFMT_LOG=info \
 RUSTFLAGS="-C relocation-model=static -C link-arg=-no-pie -C link-arg=-T$(pwd)/tests/logging-pilot/host-defmt.x" \
 cargo test --locked --target x86_64-unknown-linux-gnu \
@@ -128,6 +129,12 @@ Use an explicit host target: otherwise global `-no-pie` flags can reach Cargo's
 proc-macro shared-library links. Host defmt metadata uses fixed IDs, so PIE/ASLR
 must not shift the runtime addresses. These flags belong to the host witness,
 not the Xtensa firmware build.
+
+The producer binary and its compact dependencies require the fixture's explicit
+`compact` feature, which `host.py` selects. Merely selecting the fixture beside
+a default app therefore does not switch the shared logging backend. The narrow
+two-package default check above covers that composition; it failed before the
+fixture gate and passes afterward. No production or lockfile change was needed.
 
 The envelope runner builds two distinct dictionaries with their embedded identities,
 checks the exact seven-message output from each, and rejects either capture with
@@ -159,6 +166,7 @@ summary-only public contract tests still run unchanged.
 | Collector contracts | 28 default and 32 compact tests pass; earlier terminal results retained, raw logs not archived |
 | Exact-ELF host envelope runner | All 40 command expectations, including 21 rejection controls, pass |
 | Decoder regression tests | Four pass |
+| Default app plus producer package | Mixed package check passes with the fixture inactive; the full 40-command host runner passes again with it explicitly enabled |
 | Architecture | 95 production packages and 41 audit tests pass |
 | QEMU upload product build | Two normal passes, exact dictionary, 135 ABI checks, payload preservation and stack guard pass |
 | Target TLS/PPP runtime | **Not run: blocked before QEMU launch by the execution sandbox** |
