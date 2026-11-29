@@ -58,7 +58,7 @@ pub struct Capture {
     // acquisition task paused during encoding cannot enqueue into it.
     epoch: AtomicUsize,
     ready: AtomicBool,
-    sensor_failed: AtomicBool,
+    sensor_failed: AtomicBool, // Terminal for recording; pairing cannot clear it.
     owner: OnceLock<Mutex<Thread>>,
     samples: Mutex<Samples>,
     scales: [Option<[u32; 2]>; 2],
@@ -148,6 +148,9 @@ impl Capture {
     }
 
     pub fn register_owner(&self) {
+        // A communications task owns several exports, but a joined task can
+        // return its telemetry to a later worker. Replace its wake destination
+        // at that handoff, and retire the old handle outside the lock.
         let current = thread::current();
         let owner = self.owner.get_or_init(|| {
             let owner = Mutex::new(current.clone());
@@ -161,8 +164,10 @@ impl Capture {
     }
 
     fn notify_owner(&self) {
-        // Readiness and faults are retained if registration or another
-        // notification holds the lock. Active export also has a poll deadline.
+        // Acquisition never waits for owner replacement or another notifier,
+        // and never clones or retires a Thread handle. Readiness and faults
+        // remain retained if this wake is skipped. Active communications has
+        // a bounded poll/deadline; starting work from idle has its own wake.
         if let Some(owner) = self.owner.get() {
             if let Ok(owner) = owner.try_lock() {
                 owner.unpark();
@@ -179,11 +184,14 @@ impl Capture {
         self.notify_owner();
     }
 
-    pub fn take_sensor_failed(&self) -> bool {
-        self.sensor_failed.swap(false, Ordering::AcqRel)
+    pub fn failed(&self) -> bool {
+        self.sensor_failed.load(Ordering::Acquire)
     }
 
     pub fn enable(&self) -> io::Result<()> {
+        if self.failed() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         // An export reconnect may overlap an acquisition callback. Reserve
         // before touching the queue lock, and retire the old queue outside it.
         let mut queue = VecDeque::new();
@@ -316,7 +324,7 @@ impl Capture {
             *last = Some((sequence, time));
 
             let mut payload = [0; IMU_BYTES - RECORD_HEADER];
-            for (bytes, value) in payload.chunks_exact_mut(4).zip(sample.values) {
+            for (bytes, value) in payload.as_chunks_mut::<4>().0.iter_mut().zip(sample.values) {
                 bytes.copy_from_slice(&value.to_le_bytes());
             }
             let payload = &payload[..len - RECORD_HEADER];
@@ -361,8 +369,8 @@ impl Capture {
 fn encode_counts(payload: &[u8], scale: [u32; 2]) -> Option<[u8; 12]> {
     let mut counts = [0; 12];
     let scale = scale.map(f32::from_bits);
-    for (axis, bytes) in payload.chunks_exact(4).enumerate() {
-        let bits = u32::from_le_bytes(bytes.try_into().unwrap());
+    for (axis, bytes) in payload.as_chunks::<4>().0.iter().enumerate() {
+        let bits = u32::from_le_bytes(*bytes);
         let scale = scale[axis / 3];
         let count = (f32::from_bits(bits) / scale).round() as i16;
         if (f32::from(count) * scale).to_bits() != bits {
@@ -381,8 +389,11 @@ fn header(output: &mut [u8; MAX_BYTES], version: Version, len: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
-    use std::{sync::mpsc, thread, time::Duration};
+    use std::{
+        sync::mpsc,
+        thread,
+        time::{Duration, Instant},
+    };
 
     fn fix(sequence: u64) -> Measurement {
         Measurement::Gnss(gnss::GnssFix {
@@ -430,62 +441,100 @@ mod tests {
     }
 
     #[test]
-    fn sensor_fault_wakes_each_joined_owner_while_the_queue_is_locked() {
+    fn sensor_fault_is_retained_while_export_owns_the_queue() {
         let capture = Capture::default();
-        for _ in 0..2 {
-            thread::scope(|scope| {
-                let (registered, attached) = mpsc::channel();
-                let (notified, observed) = mpsc::channel();
-                let capture = &capture;
-                scope.spawn(move || {
-                    capture.register_owner();
-                    registered.send(()).unwrap();
-                    let deadline = Instant::now() + Duration::from_secs(2);
-                    while Instant::now() < deadline {
-                        thread::park_timeout(deadline.saturating_duration_since(Instant::now()));
-                        if capture.take_sensor_failed() {
-                            notified.send(()).unwrap();
-                            break;
-                        }
-                    }
-                });
-                attached.recv_timeout(Duration::from_secs(1)).unwrap();
-                let result = {
-                    let _queue = capture.samples.lock().unwrap();
-                    scope.spawn(move || capture.sensor_failed());
-                    observed.recv_timeout(Duration::from_secs(1))
-                };
-                assert_eq!(result, Ok(()));
-            });
-        }
-    }
-
-    #[test]
-    fn skipped_wake_retains_fault_and_batch_readiness() {
-        let capture = Capture::default();
-        capture.register_owner();
-        capture.enable().unwrap();
+        let (finished, complete) = mpsc::channel();
         thread::scope(|scope| {
-            let (finished, complete) = mpsc::channel();
-            let capture = &capture;
             let notified = {
-                let _owner = capture.owner.get().unwrap().lock().unwrap();
-                scope.spawn(move || {
+                let _queue = capture.samples.lock().unwrap();
+                scope.spawn(|| {
                     capture.sensor_failed();
-                    for sequence in 0..BATCH as u64 {
-                        capture.record(fix(sequence));
-                    }
                     finished.send(()).unwrap();
                 });
                 complete.recv_timeout(Duration::from_secs(1))
             };
             assert_eq!(notified, Ok(()));
         });
-        assert!(capture.take_sensor_failed());
-        assert!(!capture.take_sensor_failed());
+        assert!(capture.failed());
+        assert!(capture.failed());
+    }
+
+    #[test]
+    fn joined_owner_replacement_wakes_the_new_worker_while_the_queue_is_locked() {
+        let capture = Capture::default();
+        let mut previous = None;
+        for _ in 0..2 {
+            thread::scope(|scope| {
+                let (registered, attached) = mpsc::channel();
+                let (notified, observed) = mpsc::channel();
+                let capture = &capture;
+                let worker = scope.spawn(move || {
+                    capture.register_owner();
+                    registered.send(thread::current()).unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    loop {
+                        // A wake arriving before park must leave a token too.
+                        thread::park_timeout(deadline.saturating_duration_since(Instant::now()));
+                        if capture.failed() {
+                            notified.send(()).unwrap();
+                            break;
+                        }
+                        if Instant::now() >= deadline {
+                            break;
+                        }
+                    }
+                });
+                let owner = attached.recv_timeout(Duration::from_secs(1)).unwrap();
+                assert_ne!(previous, Some(owner.id()));
+                assert_eq!(
+                    capture.owner.get().unwrap().lock().unwrap().id(),
+                    owner.id()
+                );
+                let result = {
+                    let _queue = capture.samples.lock().unwrap();
+                    capture.sensor_failed();
+                    observed.recv_timeout(Duration::from_secs(1))
+                };
+                // Also release a worker on the failure path before joining it.
+                owner.unpark();
+                worker.join().unwrap();
+                assert_eq!(result, Ok(()));
+                assert!(capture.failed());
+                previous = Some(owner.id());
+            });
+        }
+    }
+
+    #[test]
+    fn skipped_owner_wakes_retain_fault_and_batch_readiness_without_waiting() {
+        let capture = Capture::default();
+        capture.register_owner();
+        capture.enable().unwrap();
+        thread::scope(|scope| {
+            let (finished, complete) = mpsc::channel();
+            let capture = &capture;
+            let result = {
+                let _owner = capture.owner.get().unwrap().lock().unwrap();
+                scope.spawn(move || {
+                    capture.sensor_failed();
+                    for sequence in 0..BATCH {
+                        capture.record(fix(sequence as u64));
+                    }
+                    finished.send(()).unwrap();
+                });
+                complete.recv_timeout(Duration::from_secs(1))
+            };
+            assert_eq!(result, Ok(()));
+        });
+        assert!(capture.failed());
         assert!(capture.take_ready());
         assert!(!capture.take_ready());
         assert_eq!(capture.finish(), BATCH);
+        assert!(capture.failed());
+        assert_eq!(
+            capture.enable().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
     }
 
     #[test]
@@ -588,7 +637,7 @@ mod tests {
     fn counts_are_bit_exact_or_use_the_float_record() {
         let scale = [f32::to_bits(0.125), f32::to_bits(0.25)];
         let mut payload = [0; 24];
-        for (axis, slot) in payload.chunks_exact_mut(4).enumerate() {
+        for (axis, slot) in payload.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let value = f32::from(i16::MIN) * f32::from_bits(scale[axis / 3]);
             slot.copy_from_slice(&value.to_le_bytes());
         }

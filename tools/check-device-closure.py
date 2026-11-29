@@ -26,6 +26,10 @@ BIN = "event-demo"
 BASE = "platform/cores3/profile.toml"
 OVERLAY = "tests/host/fixtures/lsm6dso-overlay.toml"
 BSP = "platform/nuttx/resources/esp32s3-m5-cores3.toml"
+BOARD_SOURCES = tuple("platform/cores3/board/" + name for name in (
+    "Kconfig", "configs/nsh/defconfig", "include/board.h", "include/board_memorymap.h",
+    "scripts/Make.defs", "src/Make.defs", "src/esp32s3_boot.c", "src/esp32s3_lcd_bus.c",
+))
 MATRIX_ROOT = "tests/nuttx-std/device-composition"
 TWO_IMUS = MATRIX_ROOT + "/overlays/two-bmi270.toml"
 MIXED_IMUS = MATRIX_ROOT + "/overlays/mixed-imu.toml"
@@ -210,6 +214,16 @@ def artifact_scopes(records, names, recorded_out, out):
         raise ValueError(f"invalid host/target Cargo evidence: {error}") from error
 
 
+def cargo_target_output(path, release, package):
+    """Recognize legacy deps and Cargo 1.100's package-owned intermediate output."""
+    if ".." in path.parts or not path.is_relative_to(release):
+        return False
+    parts = path.relative_to(release).parts
+    return (len(parts) == 2 and parts[0] == "deps"
+            or len(parts) == 5 and parts[:2] == ("build", package)
+            and re.fullmatch(r"[0-9a-f]{16}", parts[2]) is not None and parts[3] == "out")
+
+
 class Evidence:
     def __init__(self, out, root, case="bmi270"):
         self.out, self.root = Path(out).resolve(), Path(root).resolve()
@@ -324,15 +338,16 @@ def validate_selection(evidence, case, revision):
     overlays = [str(e.workspace / name) for name in expected["overlays"]]
     expected_overlays = [(e.root / name).resolve() for name in expected["overlays"]]
     require(cli_overlays == expected_overlays, "wrong overlay receipt")
-    profiles = {str(e.workspace / name) for name in (BASE, BSP)} | set(overlays)
-    require({p["path"] for p in s["profiles"]} == profiles, "wrong profile source set")
+    profiles = [str(e.workspace / name) for name in (BASE, *BOARD_SOURCES)]
+    profiles += [*overlays, str(e.workspace / BSP)]
+    require([p["path"] for p in s["profiles"]] == profiles, "wrong profile source order")
     dependencies = {}
     for item in r["dependencies"]:
         require(item["path"] not in dependencies, "duplicate receipt dependency")
         require(e.success.get(item["path"]) == item["sha256"], "receipt/success input hash mismatch")
         e.verified(item["path"], item["sha256"])
         dependencies[item["path"]] = item["sha256"]
-    require(profiles | {manifest, str(e.workspace / "Cargo.toml")} <= dependencies.keys(),
+    require(set(profiles) | {manifest, str(e.workspace / "Cargo.toml")} <= dependencies.keys(),
             "receipt omits required profile/product inputs")
     for item in s["profiles"]:
         require(dependencies.get(item["path"]) == item["sha256"], "profile source hash mismatch")
@@ -347,8 +362,9 @@ def validate_selection(evidence, case, revision):
     for name in ("provider-selection.json", "resolved.config", TARGET + ".json"):
         e.verified(e.recorded_out / name)
     spec = e.read_json(TARGET + ".json")
+    width = spec["target-pointer-width"]
     require(spec["arch"] == "xtensa" and spec["os"] == "nuttx"
-            and spec["target-pointer-width"] == "32", "wrong compiled target specification")
+            and (width == "32" or type(width) is int and width == 32), "wrong compiled target specification")
     provenance = e.read("provenance.txt")
     fields = {}
     for line in provenance.splitlines():
@@ -465,8 +481,8 @@ def inspection_tools(e, run=command):
     require("-r" in link["effective"] and "--gc-sections" in link["effective"],
             "missing relocatable Rust link invocation")
     outputs = [link["effective"][i + 1] for i, a in enumerate(link["effective"][:-1]) if a == "-o"]
-    require(len(outputs) == 1 and Path(outputs[0]).parent
-            == e.recorded_out / "cargo" / TARGET / "release/deps",
+    release = e.recorded_out / "cargo" / TARGET / "release"
+    require(len(outputs) == 1 and cargo_target_output(Path(outputs[0]), release, e.expected["app"]["package"]),
             "Rust link invocation belongs to another target output")
     downloads = hash_list(e.read("downloads.sha256"))
     installer = e.root / "tools/install-qemu-tools.sh"

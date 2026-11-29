@@ -19,7 +19,7 @@ follow-up work in that issue.
 
 ## Open the viewer
 
-Run from the NXRS repository root with its pinned Rust 1.90 toolchain:
+Run from the NXRS repository root with its pinned Rust 1.100 toolchain:
 
 ```sh
 cargo run --locked -p nxrs-memory-explorer --features gui -- --demo
@@ -109,6 +109,7 @@ input tab. Recordings remain independent even if their ELF hashes match.
 | Inspect an allocator arena or task stack | Select it under **Captured arenas and stacks** |
 | Choose an observation | Click a timeline point, **Previous** / **Next**, or `Page Up` / `Page Down` |
 | See heap usage change | Choose an arena in **Memory usage history**, then Allocated, Free, Largest free, or All |
+| Inspect task stack depth and remaining space | Open **Stack usage**, choose a checkpoint, then select a task |
 | Distinguish code, data, allocations, and known free bytes | Keep **Memory purpose** selected; choose source colors for attribution |
 | Find the largest live allocations | Clear the selection and use the inspector's largest-chunk links |
 | Inspect a gap between observations | Click between timeline points |
@@ -157,6 +158,34 @@ not prove an intervening peak. Snapshot points are not joined into invented
 continuous state. An admitted replay journal can hold state across its validated
 coverage; lost or missing mutations break the history until a complete checkpoint.
 
+## Inspect stack usage at a checkpoint
+
+Open **Stack usage** (or start with `--view stacks`) to compare tasks at one
+captured observation. Select a task to see its exact usable addresses, pointer
+source, scan coverage, and separate address bands for current depth and touched
+memory. **Open in memory** focuses its reservation in the address canvas.
+
+| Measurement | What it tells you |
+| --- | --- |
+| Usable reservation | The task's adjusted stack bounds, excluding any allocation prefix |
+| Current depth | Distance from an admitted live or saved stack pointer to the usable end, accounting for growth direction |
+| Current headroom | Usable reservation minus that pointer depth |
+| Touched watermark | Extent indicated by the first changed coloration word in the admitted scan interval |
+| Untouched colored bytes | Scan interval minus the touched watermark; unscanned alignment edges are excluded |
+
+The pointer can reserve memory without writing to it, so current depth can be
+larger than the touched watermark. Coloration also cannot distinguish a write
+that happens to restore the fill pattern. These are different measurements;
+neither establishes a worst-case stack bound or proves an overflow. A fully
+colored scan reports zero touched bytes. Missing configuration, unsupported
+context, or unreadable memory reports **Unknown** with a reason.
+
+Each row belongs to its selected checkpoint. The viewer does not join task IDs
+or reused TCB addresses across observations, carry a previous value into a gap,
+or expose old stack data while viewing a heap replay. Older captures still show
+their reserved stacks, with unknown depth and watermark. Stack measurements do
+not add to the containing heap chunk's accounted bytes.
+
 ## Find the source of timing and allocation work
 
 Use **Timeline**, **Events**, and **Source summary** in the timing toolbar, or
@@ -176,6 +205,11 @@ also emit task-side `imu/<device>/...` and `gnss/<device>/...` scopes, so the
 timeline can show which named device wakes, drains, performs bus transfers, or
 reads/parses/delivers events. Those scopes identify measured work; they do not
 assert an unrecorded causal edge from an interrupt.
+
+`gnss/<device>/fix_received` is a separate instant for each decoded fix report,
+recorded before delivery to the consumer. Its count is independent of the
+number of UART read/parse batches. It does not establish consumer acceptance,
+a valid position solution, or a physical receiver's configured update rate.
 
 Heap request details retain the native caller PC, resolved source, operation,
 requested size, task, and CPU. A request entry does not establish success or
@@ -318,8 +352,11 @@ diagnostics-heap-backtrace-depth = 4
 ```
 
 Use that setting with the normal `cargo nxrs build` workflow.
-The diagnostic setting retains native debug symbols, Rust line tables, and the
-linker map. It enables heap request counters, stack coloration, bounded
+The diagnostic setting retains native debug symbols and compiled macros
+(`CONFIG_DEBUG_SYMBOLS_LEVEL="-g3"`), Rust line tables, and the linker map.
+The extra macro information lets the host stack exporter check the actual
+coloration pattern and alignment. Older images without those macros keep
+their watermark unavailable. It enables heap request counters, stack coloration, bounded
 scheduler/interrupt/heap instrumentation, and application markers. Consumed
 IMU/GNSS providers select their existing `probe` implementation to name work.
 Recording is controlled
@@ -339,11 +376,14 @@ durations.
 ## Capture a NuttX lifecycle point
 
 The [GDB exporter](gdb_export.py) reads the default NuttX allocator and task
-metadata. Its supported layout is the repository's pinned NuttX revision
-`2b5c0de5e933281c209f954a63b99cf10c132346`. Use a Python-enabled target GDB,
-the pinned NuttX `pynuttx` dependencies, and the exact final ELF with allocator
-and task debug types. Follow the target's debugger procedure to connect and
-halt every relevant CPU at a known quiescent lifecycle point.
+metadata. Its original layout qualification used NuttX
+`2b5c0de5e933281c209f954a63b99cf10c132346`. For current captures, use the
+revision selected by the [release manifest](../../upstream/nuttx/release.json)
+and repository gitlink, that revision's `pynuttx` dependencies, and the exact
+final ELF with allocator and task debug types. The native QEMU qualification
+checks the exporter against that final ELF. Use a Python-enabled target GDB
+and follow the target's debugger procedure to connect and halt every relevant
+CPU at a known quiescent lifecycle point.
 
 In that GDB session, with the repository root as the working directory:
 
@@ -387,7 +427,10 @@ it does not attest that the device is running those bytes.
 
 The exporter checks that every thread GDB exposes is stopped and that raw chunk
 extents form a valid arena. It does not call target functions, drain deferred
-frees, read allocation payloads, or modify target state. A debugger can hide a
+frees, export allocation payloads, or modify target state. Stack measurement
+uses bounded reads and retains the resulting measurements, not stack contents.
+GNU `readelf` must be on the host path for compiled stack-macro discovery.
+A debugger can hide a
 CPU, and valid topology does not prove the allocator was stopped between
 transactions. Choose an application quiescence point appropriate to the target.
 
@@ -401,7 +444,8 @@ transactions. Choose an application quiescence point appropriate to the target.
 | Allocation source | All recorded backtrace PCs with function, file, and line when resolvable; the original first-frame source is retained for compatibility |
 | PID/sequence metadata | Allocator-recorded fields when present; not a durable allocation lifetime ID or current semantic owner |
 | Task stack | Usable reserved bounds when they can be represented within the observed containing chunk |
-| Stack use/high-water | Unknown in this adapter; no coloration scan is performed |
+| Current stack depth | An admitted task-specific live register or saved context; unsupported or ambiguous contexts remain unknown |
+| Touched stack watermark | Read-only coloration scan with explicit pattern, word width, scanned bounds, and untouched bytes; not maximum pointer depth |
 | Pool backing | Parent allocation visible; individual slot occupancy unknown |
 
 Some NuttX shared-boundary layouts put usable stack bounds outside the strict
@@ -410,6 +454,16 @@ warning instead of drawing a false contained stack. Missing backtrace/debug
 information leaves source attribution unknown. Static map colors identify
 objects or archive members; they do not claim unique original Rust source lines
 under LTO, code folding, or merged constants.
+
+Stack measurement admission is independent of heap geometry. The exporter uses
+the compiled NuttX macros and target byte order, and bounds its read-only stack
+scans. It does not call the target's stack-check functions. The current adapter
+admits known ARM/Xtensa downward-growing coloration layouts; context-pointer
+support is narrower and checks architecture, CPU mode, task identity, and saved
+register metadata. Unsupported contexts leave a reason alongside any separately
+available watermark. Firmware stopped inside an interrupt must not lend its
+CPU stack pointer to an ordinary task. Host contract checks and MPS2 emulator
+checks do not qualify physical CoreS3 or Pico behavior.
 
 Per-arena statistics expose allocated chunk bytes, reserved bytes, free chunk
 bytes, largest free chunk, and unobserved bytes. They are scoped to one arena:
@@ -442,7 +496,7 @@ it through the normal frontend. Run these commands from the repository root:
 firmware="$PWD/target/build/std-demo/mps2-an521-mock"
 capture="$PWD/target/memory-explorer-qemu/qualification-001"
 
-NXRS_NUTTX_DIAGNOSTIC_UNWIND=1 cargo +1.90.0 nxrs build \
+NXRS_NUTTX_DIAGNOSTIC_UNWIND=1 cargo +1.100.0 nxrs build \
   --app std-demo --profile mps2-an521-mock --out "$firmware"
 
 python3 tools/memory-explorer/tests/qualify_qemu.py \
@@ -455,7 +509,7 @@ python3 tools/memory-explorer/tests/qualify_qemu.py \
 
 NXRS_MEMORY_QEMU_EVIDENCE="$capture" \
 NXRS_MEMORY_QEMU_ELF="$firmware/nuttx/nuttx" \
-  cargo +1.90.0 test --locked -p nxrs-memory-explorer \
+  cargo +1.100.0 test --locked -p nxrs-memory-explorer \
     --test qemu_capture --test board_projection -- --ignored --nocapture
 ```
 
@@ -521,8 +575,9 @@ trace hash stays unknown; loading two files does not establish their identity.
 | Measure arbitrary duration | Enable **Measure range** and drag across time, or use Shift+drag |
 | Measure an exact recorded interval | Select it and choose **Measure this interval** |
 | Find a task or operation | Filter by track, event name, category, or recorded arguments |
+| Find allocation failures | **Failed calls** or `outcome:failed`; use `outcome:succeeded` or `outcome:unknown` for the other recorded outcomes |
 | Inspect counters | Enable **Counters** and hover a recorded sample |
-| Read the axis | Time relative to the first imported record; the inspector shows exact trace coordinates and source-clock timestamps when an explicit origin is available |
+| Read the axis | Time relative to the declared capture start, or the first imported record for older traces; the inspector shows exact trace coordinates and source-clock timestamps when an explicit origin is available |
 | Assess observation coverage | Per-track union of recorded intervals; missing intervals remain unknown |
 | Place a time cursor | Click an event to use its exact start, or click blank time |
 | Open observed memory from a verified recording | Select a point in **Memory checkpoints**, then **Open captured memory** |
@@ -558,6 +613,170 @@ Ordinary memory checkpoints and timing traces retain independent axes. Matching
 ELF identity does not synchronize their clocks. In particular, the three manually
 ordered GDB observations above are never aligned to this timing axis. A capture
 adapter can establish a link through the explicit contract below.
+
+### Inspect allocator call outcomes
+
+Diagnostic firmware records the inputs and return value of native `malloc`,
+`memalign`, and `realloc` calls. Open **Failed calls** to find an observed failure,
+then select its event to inspect the caller, requested size, input address,
+alignment, returned pointer, and exact elapsed interval. **Source summaries**
+group these calls by recorded code location. A failure cause is shown only when
+the producer records one; a null return alone cannot distinguish exhaustion,
+invalid arguments, or another native failure.
+
+Each call has a nonzero, boot-scoped ID that is never reused by the recorder.
+It is independent of the existing per-heap request counter, so reinitializing a
+heap does not restart call IDs. Results must match the entry's ID, heap,
+operation, and task. Task tracks keep nested backing calls separate from calls
+on preempted tasks. Durations include blocking and preemption; they are not CPU
+execution costs.
+
+Correlated outcomes require a capture adapter to provide one
+`NXRS_NOTE_BEGIN`/`NXRS_NOTE_END` envelope with a matching, nonempty
+`recording_id` for one target boot. The converter never constructs reset
+continuity from an ELF hash, filename, or boot-banner heuristic. The
+[native allocator-call witness](../../docs/nuttx-memory-qualification.md#native-allocator-call-witness)
+supplies this envelope. An unframed console dump, or a frame without recording
+identity, still retains the observed request and return endpoints; their paired
+outcome and duration stay unknown. Older entry-only firmware remains readable.
+
+| Evidence | Viewer result |
+| --- | --- |
+| Matching entry and successful return | Succeeded call, returned pointer, and measured elapsed interval |
+| Matching entry and failed return | Failed call and its inputs; failure cause may remain unrecorded |
+| Entry without an admitted return | Requested inputs retained; outcome and duration unknown |
+| Return without an admitted entry | Observed return retained separately; no invented request size or failed-call count |
+| Located record loss | Pending pairs become unknown; later complete pairs can be admitted |
+| Loss without a located boundary | Endpoints retained independently; no call durations reconstructed |
+
+The pinned native allocator rounds zero-byte calls up to its minimum allocation.
+`mm_realloc(pointer, 0)` remains an allocation request; it is not an implicit
+free. The returned pointer can still depend on the allocator path. The viewer
+uses the explicit return outcome and never infers a free from size zero.
+
+`memalign` and `realloc` can invoke other allocator functions internally. Those
+backing calls have their own IDs, so the displayed call count and requested-byte
+sum are not application allocation counts or net heap growth. A returned address
+does not establish a lifetime, its later ownership, or committed chunk geometry.
+Use a separately admitted [heap journal](#replay-one-heap) for topology replay.
+
+The [recorder cost comparison](../../docs/nuttx-memory-qualification.md#allocator-recorder-cost)
+measures the affected native object code, static storage, record sizes, and
+compiler-reported function stack frames separately from viewer performance.
+On the measured 32-bit MPS2 ABI, an entry-only request occupies 32 bytes; the
+paired request and result occupy 56 and 40 bytes. Both use the existing bounded
+note ring, so complete pairs consume its available space faster. Nested calls
+have their own records. These sizes exclude other heap and scheduler notes,
+and elapsed allocator-call durations do not measure instrumentation overhead.
+
+### Record several sensor cycles
+
+A memory snapshot describes one observed state. A timing recording can cover
+several seconds without taking another memory snapshot. For a 1 Hz GNSS source,
+two seconds shows a few updates; ten seconds gives more cycles for comparing
+update gaps and per-operation costs. Choose the duration and recorder budget
+for the workload rather than assuming a fixed buffer holds a fixed time.
+
+With a diagnostic build and the application already running, the NuttX console
+can record a measured window using the existing trace task:
+
+```text
+trace mode -o +w +i +d
+trace capture 2 gnss-check-001
+```
+
+The command accepts integer durations from 1 through 30 seconds and a fresh
+recording identifier of 1–128 printable characters without whitespace. Use a
+different identifier for every invocation. It waits while the application
+continues, stops the recorder, and writes one framed dump to the console.
+Save that output and convert it with the exact firmware ELF as usual. The
+[capture guide](../../docs/nuttx-memory-qualification.md#capture-a-measured-window)
+explains filters, overflow, clock admission, and qualification.
+
+For a lower-volume sensor recording, `trace mode -o -w -i +d` retains application
+markers while disabling switch and IRQ observations. Other compiled native
+categories may still contribute records. This choice cannot measure scheduler
+residency or interrupt costs. The frame retains the effective category flags
+and IRQ/tag/syscall masks, so a configured category never implies every possible
+source was instrumented.
+
+The timing view fits the **whole measured window**, including quiet leading and
+trailing time. **Sources** and the selection inspector distinguish:
+
+- **Complete interval starts/s:** fully observed calls whose start lies in the
+  selected half-open interval, divided by its actual seconds. A call is counted
+  in one adjacent window, even when it spans several windows.
+- **Instants/s:** observed semantic instants inside that same interval. Filter
+  an exact operation such as `gnss/primary/fix_received` to inspect its rate.
+- **Mean and maximum full duration:** complete calls assigned by their start.
+  A call crossing a selected display boundary retains its full measured duration.
+- **Clipped overlap and per-track union:** the time intersecting the selection,
+  shown separately from full-call duration. These are not exclusive CPU usage.
+
+Censored boundary markers have no inferred call duration and are excluded from
+occurrence counts. A fully retained window can contain censored calls at its
+edges; those two kinds of completeness are shown separately. Reported loss,
+incomplete retention, an unknown loss status, or a missing explicit window
+makes rates unavailable with a reason. Older recordings remain readable without
+silently turning their first-to-last event extent into an acquisition duration.
+An empty measured recording retains its duration and zero observed events;
+absence of an instrumented event is not proof that uninstrumented work was idle.
+
+The converter accepts schema-3 `NXRS_NOTE_BEGIN` / `NXRS_NOTE_END` framing from
+the native command. It uses the producer's measured source-clock bounds, crops
+raw context notes outside `[start, end)` before pairing intervals, and preserves
+the original dump as the evidence source. It adds this optional metadata beside
+the existing clock, recording identity, origin, and loss fields:
+
+```json
+"capture_window": {
+  "start_ns": 4000000000,
+  "end_ns": 6002000000,
+  "requested_duration_ns": 2000000000,
+  "stop_reason": "duration",
+  "complete": true,
+  "categories": ["switch", "irq", "app", "heap"]
+}
+```
+
+This illustrative window has 2.002 seconds of measured coverage for a requested
+two seconds. `origin_ns` must equal `start_ns`; converted event timestamps are
+relative to that origin. A clean interrupted capture can also retain its whole
+shorter actual window. `capture_window.complete` describes retention and dump
+coverage independently of the older `complete` flag, which also includes
+incomplete interval boundaries. Neither field asserts physical-board clock
+accuracy or instrumentation overhead.
+
+### Inspect update spacing
+
+In **Source summary**, semantic instants such as `gnss/primary/fix_received`
+show the number of observed gaps and their minimum, mean, and maximum duration.
+Hover the summary for exact nanoseconds and the two timestamps bounding the
+earliest longest gap. Each gap joins consecutive matching instants from the
+same track, operation, category, and recorded code source in the selected
+half-open window. Interval durations and counter samples do not enter this
+summary.
+
+Average reports/s alone can hide uneven delivery. These two illustrative
+four-second windows both contain four reports at 1 report/s:
+
+| Report timestamps | Minimum gap | Mean gap | Maximum gap |
+| --- | ---: | ---: | ---: |
+| 0.2, 1.2, 2.2, 3.2 s | 1.0 s | 1.0 s | 1.0 s |
+| 0.2, 0.3, 1.2, 3.2 s | 0.1 s | 1.0 s | 2.0 s |
+
+Four reports provide three gaps. Quiet time at the window edges still belongs
+to the reports/s denominator, but adds no inter-report gap. Equal timestamps
+produce a zero gap; they are not deduplicated. Fewer than two admitted instants,
+unknown or lost records, incomplete coverage, or a missing measured window
+makes spacing unavailable. Unrelated boundary-censored intervals do not erase
+an otherwise fully retained window.
+
+This is spacing between the matching recorded observations. It does not infer
+the receiver's configured period, a number of missed updates, or a physical
+dropout. The calculation reuses the existing source-analysis pass and keeps a
+fixed-size accumulator per source group; it adds no firmware instrumentation,
+per-event gap buffer, or host dependency.
 
 ### Link memory checkpoints to timing
 
@@ -685,7 +904,7 @@ exact-number range.
 | `build` | `elf_sha256` as 64 hex digits, plus optional `label` |
 | `regions` | Named address windows: `id`, `name`, `start`, `size`, `kind`, `domain`, optional `physical` |
 | `physical_resources` | Optional named resource capacities: `id`, `name`, `size`; optional `banks` partition the resource by `name`, `offset`, and `size` |
-| `snapshots` | Ordered observations with `time_ns`, `label`, `spans`, optional `complete_regions` and `correlation` |
+| `snapshots` | Ordered observations with `time_ns`, `label`, `spans`, optional `complete_regions`, `correlation`, and `stack_observations` |
 | `warnings` | Optional evidence limitations displayed by the viewer |
 | `capture` | Optional exporter-specific metadata retained in the input file; not permission to weaken validation |
 
@@ -701,6 +920,48 @@ Symbols stay separate from ownership spans because legal symbol aliases overlap.
 those regions. It does not assert that every byte in a larger board RAM window
 was observed. Missing arena coverage stays unknown unless a complete-coverage
 claim requires the importer to reject it.
+
+### Stack observations
+
+`stack_observations` is an optional additive list on each snapshot. Its entries
+reference a `stack` span in the same CPU-address snapshot. Missing entries mean
+usage was not captured; they do not mean zero. This example belongs inside a
+snapshot that contains the referenced reservation:
+
+```json
+{
+  "stack_observations": [{
+    "stack": "task_20001000_stack",
+    "task_id": 7,
+    "tcb": 536875008,
+    "growth": "down",
+    "current": {
+      "status": "observed",
+      "sp": 536883008,
+      "source": "saved_context"
+    },
+    "high_water": {
+      "status": "coloration",
+      "scan_start": 536879104,
+      "scan_size": 4096,
+      "used_bytes": 768,
+      "pattern": 3735928559,
+      "word_bytes": 4
+    }
+  }]
+}
+```
+
+Either measurement can instead be `{"status":"unavailable","reason":"..."}`.
+Current-pointer sources are `live_register` and `saved_context`; the latter
+describes the saved task context at the checkpoint. The model supports `down`
+and `up` growth without changing the address convention. Current pointers must
+lie within the usable reservation, including its endpoints. A coloration scan
+must be a nonempty, contained, aligned interval of 32-bit words; touched bytes
+must be a whole number of words no larger than that interval. Its untouched
+headroom uses `scan_size`, not the reservation size. Unknown fields and duplicate
+stack references, task IDs, or TCB addresses within one checkpoint are rejected.
+These IDs are scoped to the observation; they are not task-lifetime identities.
 
 ### Correlation metadata
 

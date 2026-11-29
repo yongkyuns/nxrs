@@ -34,8 +34,14 @@ class WorkflowTests(unittest.TestCase):
     def test_native_simpleboot_parser_handles_legacy_and_digest_offsets(self):
         """Execute the actual SDK parser block before/after the carried patch."""
         name = 'arch/xtensa/src/common/espressif/esp_loader.c'
+        revision = subprocess.check_output(['git', 'rev-parse', ':external/nuttx'],
+                                           cwd=build.ROOT, text=True).strip()
+        release = json.loads((build.ROOT / 'upstream/nuttx/release.json').read_text())
+        self.assertEqual(revision, release['revision'], 'NuttX gitlink/release pin mismatch')
         source = subprocess.check_output(['git', '-C', str(build.ROOT / 'external/nuttx'),
-                                          'show', '2b5c0de5e933281c209f954a63b99cf10c132346:' + name], text=True)
+                                          'show', revision + ':' + name], text=True)
+        self.assertEqual(hashlib.sha256(source.encode()).hexdigest(),
+                         '7ac941445818043cdb5ce0f1444cb53c954a8d920139d3181c81ad20d0563ddb')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / name
@@ -154,6 +160,11 @@ class WorkflowTests(unittest.TestCase):
                 broken['artifacts_sha256']['../escape'] = 'bad'
                 write(broken)
                 with self.assertRaisesRegex(ValueError, 'escape'):
+                    build.receipt(root)
+                native = {**record, 'runtime': 'nuttx'}
+                native['build_id'] = build.canonical({key: native[key] for key in build.IDENTITY_FIELDS})
+                write(native)
+                with self.assertRaisesRegex(ValueError, 'unbound resource mutex policy'):
                     build.receipt(root)
 
     def test_sessions_require_verified_preparation(self):
@@ -312,6 +323,17 @@ class WorkflowTests(unittest.TestCase):
                         cpu_zephyr + 'CONFIG_SCHED_THREAD_USAGE_ALL=y\n'):
             with self.assertRaises(ValueError):
                 build.validate_config(changed, 'esp32s3', 'zephyr', 'cpu')
+
+    def test_mutex_policy_requires_the_named_historical_control(self):
+        policy = dict(version=1, mode='kernel-pi-disabled', source='qualification-control',
+                      reason=build.MUTEX_CONTROL_REASON, default_pthread_mutex_protocol='none', priority_inheritance=False,
+                      holder_tracking='disabled', kconfig={'PRIORITY_INHERITANCE': 'n',
+                      'PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT': 'n', 'PTHREAD_MUTEX_DEFAULT_PRIO_NONE': 'y'})
+        build.validate_mutex_policy({'mutex_policy': policy})
+        for changed in (None, {**policy, 'mode': 'inherit'}, {**policy, 'source': 'default'},
+                        {**policy, 'reason': ''}, {**policy, 'priority_inheritance': True}):
+            with self.subTest(policy=changed), self.assertRaises(ValueError):
+                build.validate_mutex_policy({'mutex_policy': changed})
 
     def test_archive_identity_ignores_debug_paths_but_retains_code_and_placement(self):
         with tempfile.TemporaryDirectory() as directory:
