@@ -693,19 +693,21 @@ fn invalid_policy_arithmetic_and_excessive_read_brackets_fail_conservatively() {
     let mut c = controller(InitialTime::Preserve);
     let at = c.minimum_at;
     c.admit(observation(&c, 0, at, utc()), at).unwrap();
+    c.control.pending = 100;
     assert_eq!(
         c.reconcile(
             Reading {
                 uncertainty: Duration::from_secs(1),
                 ..reading(at, utc())
             },
-            0
+            100
         )
         .unwrap_err(),
         Error::Uncertain
     );
     assert_eq!(c.last_status().state, State::Fault);
-    assert!(c.control.calls.is_empty());
+    assert_eq!(c.control.calls, [Call::Replace(0)]);
+    assert_eq!(c.control.pending, 0);
 }
 
 #[test]

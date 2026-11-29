@@ -406,6 +406,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
             Err(error) => return Err(error),
         };
         if reading.uncertainty >= self.policy.accuracy {
+            self.cancel(pending)?;
             return Err(Error::Uncertain);
         }
         let (negative, distance) = difference(reference.utc, reading.utc);

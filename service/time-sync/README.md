@@ -144,6 +144,8 @@ enters holdover. At `max_holdover` the controller stops using that reference and
 cancels the residual if none is usable. A due source refresh goes through the
 caller's retry policy. Backend failures clear clock quality and pending claims
 because a native change may have taken effect before the error.
+If a clock read spans more than the accuracy budget, the controller cancels
+the active correction and reports a fault.
 
 ## Suspend and resume
 
