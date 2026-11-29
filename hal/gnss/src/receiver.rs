@@ -43,6 +43,13 @@ impl<R: Protocol> Receiver<R> {
                                 unix_seconds: report.unix_seconds,
                                 nanoseconds: report.nanoseconds,
                                 time_accuracy_ns: report.time_accuracy_ns,
+                                pps: self
+                                    .pulse
+                                    .utc_second(&report, now_us)
+                                    .map(|(unix_seconds, timestamp_us)| crate::PpsTime {
+                                        unix_seconds,
+                                        timestamp_us,
+                                    }),
                             })));
                         }
                         return;

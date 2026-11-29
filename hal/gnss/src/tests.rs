@@ -209,6 +209,7 @@ fn time_before_a_position_fix_deduplicates_without_consuming_the_fix_epoch() {
         unix_seconds: 1_704_585_600,
         nanoseconds: 750_000_000,
         time_accuracy_ns: 77,
+        pps: None,
     };
     let events = take_events(&mut receiver);
     assert_eq!(events.first(), Some(&Ok(Event::Time(time))));
@@ -372,6 +373,47 @@ fn report_pulse(receiver: &mut Receiver<Driver<Stream>>, epoch: u32, flags: u8, 
     receiver.source.io_mut().input.extend(frame(0x0d, 1, &pulse));
     while !receiver.source.io().input.is_empty() {
         receiver.read_events(now, |_| panic!("pulse is not a fix")).unwrap();
+    }
+}
+
+#[test]
+fn utc_reports_pair_only_fresh_locked_whole_second_edges() {
+    // Sunday 00:00:01 UTC is GPS iTOW 19 s with an 18 s offset.
+    for (flags, tow, epoch, delay, sequence, expected) in [
+        (0x10, 19_000, 19_000, 42_000, 2, true),
+        (0x17, 1_000, 19_000, 42_000, 2, true),
+        (0x10, 19_000, 19_500, 42_000, 2, false),
+        (0x10, 19_000, 20_000, 42_000, 2, false),
+        (0x17, 1_000, 19_000, 400_000, 2, false),
+        (0x17, 1_000, 19_000, 42_000, 3, false),
+        (0x20, 19_000, 19_000, 42_000, 2, false),
+    ] {
+        let mut receiver = Receiver::new(Driver::new(Stream::default()));
+        report_pulse(&mut receiver, tow - 1_000, flags, 9_700_000);
+        receiver.observe_edge(1, 10_000_000);
+        report_pulse(&mut receiver, tow, flags, 10_700_000);
+        receiver.observe_edge(sequence, 11_000_000);
+
+        let mut payload = time_pvt(epoch);
+        payload[16..20].copy_from_slice(&(-400_i32).to_le_bytes());
+        receiver.source.io_mut().input.extend(frame(1, 7, &payload));
+        let mut time = None;
+        while !receiver.source.io().input.is_empty() {
+            receiver
+                .read_events(11_000_000 + delay, |event| {
+                    if let Ok(Event::Time(report)) = event {
+                        time = Some(report);
+                    }
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            time.unwrap().pps,
+            expected.then_some(crate::PpsTime {
+                unix_seconds: 1_704_585_601,
+                timestamp_us: 11_000_000,
+            })
+        );
     }
 }
 
