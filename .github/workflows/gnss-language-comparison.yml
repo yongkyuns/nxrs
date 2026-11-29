@@ -1,0 +1,78 @@
+name: GNSS isolated Rust and C comparison
+
+on:
+  push:
+    branches: [codex/gnss-language-comparison]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gnss-language-comparison
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.0
+
+jobs:
+  compare:
+    if: github.repository == 'yongkyuns/nxrs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: true
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.100.0
+          components: rustfmt
+      - name: Check frozen corpus, formatting and host equivalence
+        run: |
+          set -euo pipefail
+          python3 tests/gnss-language-comparison/corpus.py --check
+          mkdir -p target/gnss-language-evidence/format
+          cp tests/gnss-language-comparison/{main,baseline,pipeline}.rs target/gnss-language-evidence/format/
+          rustfmt --edition 2021 target/gnss-language-evidence/format/{main,baseline,pipeline}.rs
+          python3 tests/gnss-language-comparison/build.py host --out target/gnss-language-evidence/host
+          format_status=0
+          for name in main baseline pipeline; do
+            diff -u "tests/gnss-language-comparison/$name.rs" "target/gnss-language-evidence/format/$name.rs" || format_status=1
+          done
+          exit "$format_status"
+      - name: Prepare the existing pinned target build environment
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh \
+            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
+            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 libslirp-dev libfdt-dev \
+            ninja-build cmake pkg-config
+          python3 -m venv target/qemu-venv
+          target/qemu-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          echo "$GITHUB_WORKSPACE/target/qemu-venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - name: Install hash-verified target tools
+        run: bash tools/install-qemu-tools.sh
+      - name: Build four complete matched target images
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          python3 tests/gnss-language-comparison/build.py target --out target/gnss-language-evidence/target
+      - name: Execute all four controls and replay the independent oracle
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          python3 tests/gnss-language-comparison/run.py --evidence target/gnss-language-evidence/target
+          python3 tests/gnss-language-comparison/report.py --evidence target/gnss-language-evidence/target \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Retain successful and failed evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gnss-language-comparison
+          include-hidden-files: true
+          path: target/gnss-language-evidence/

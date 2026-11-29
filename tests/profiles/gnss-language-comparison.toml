@@ -1,0 +1,3 @@
+# Publish as tests/profiles/gnss-language-comparison.toml.
+extends = "esp32s3-qemu-mock"
+overlays = ["../gnss-language-comparison/tmpfs.conf"]

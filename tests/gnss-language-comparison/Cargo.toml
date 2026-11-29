@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "gnss-aiding-language-comparison"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[package.metadata.nxrs]
+qualification-only = true
+
+[package.metadata.nxrs.firmware]
+bin = "aiding-rust-full"
+command = "aidingbench"
+priority = 100
+stack-size = 16384
+
+[[bin]]
+name = "aiding-rust-full"
+path = "main.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "aiding-rust-base"
+path = "baseline.rs"
+test = false
+bench = false
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = 0
+overflow-checks = false
+debug-assertions = false
