@@ -131,6 +131,6 @@ if __name__ == "__main__":
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeat", type=int, choices=range(1, 11), default=3)
-    parser.add_argument("--icount-shift", type=int, choices=(2, 3), default=2,
-                        help="default 4 ns/instruction; shift 3 reproduces the 8 ns controls")
+    parser.add_argument("--icount-shift", type=int, choices=(2, 3), default=3,
+                        help="default 8 ns/instruction; shift 2 retains the 4 ns diagnostic control")
     run(parser.parse_args())

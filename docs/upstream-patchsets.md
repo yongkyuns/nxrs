@@ -148,6 +148,22 @@ checks Rust time reads and concurrent sleeps on a controlled MPS2-AN521 QEMU
 image. Its emulated reference does not qualify physical oscillator accuracy,
 RTC retention, suspend accounting, or other timer/adjustment backends.
 
+The [CoreS3 public control qualification](../tests/nuttx-std/time-sync/cores3/README.md)
+exercises the hardware elapsed-time path with an independent TIMG1 reference,
+signed slews, controller recovery and concurrent Rust sleeps. It retains three
+fresh successful ESP32-S3 QEMU boots and the matched Motion Tracker backend
+cost (+968 B allocated flash, +32 B resident RAM). Product control/source
+orchestration is not activated or included in that footprint.
+
+This witness requires the existing QEMU patch `0001` for Core 1 RUNSTALL and
+patch `0003` for SYSTIMER fractional-tick preservation. The original timer
+model discards a fractional tick on every read. Patch `0003` differences two
+absolute scaled times using QEMU's overflow-safe helper, without new state.
+Matched original/model-only/fully-patched controls and actual-source arithmetic
+checks distinguish emulator defects from the native software clock behavior.
+These QEMU patches are emulator inputs, not part of the NuttX firmware patch
+manifest. Their source and binary identities accompany the retained captures.
+
 This is a local correction for the pinned NuttX revision, not yet submitted
 upstream. Remove it after selecting an upstream implementation with equivalent
 behavior and passing these regressions without the patch. The source ledger

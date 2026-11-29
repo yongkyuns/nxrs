@@ -1,0 +1,187 @@
+{
+  "builds": {
+    "fixture": {
+      "artifacts": 73,
+      "build_json_sha256": "eb7effcc71b796d886d7bf13c6d3bc83e4a31e40db0d4bf545a7f5f387622d2e",
+      "elf_sha256": "d89fba1b59a805347d3dcd3e07ed50e5a5713fb5a382b9a5e1a9f513b8506f86",
+      "footprint": {
+        "loadbearing_flash_bytes": 301724,
+        "nuttx_bin_bytes": 356588,
+        "resident_ram_bytes": 73244
+      },
+      "source_commit": "fd1d60524d80c4b756d749f260eedcf42ccadb37",
+      "source_tree": "9540cffde94c58d997664e1b7e20014230e7d440"
+    },
+    "product-disabled": {
+      "artifacts": 73,
+      "build_json_sha256": "5e8eca9c40f4f024c836f39b6f3cff19df18e466eaf353ff35505684c0daaa92",
+      "elf_sha256": "87f323215333400f7a37d5cb75cafc33970901cb5f98b6dbc588bac208b9a61d",
+      "footprint": {
+        "loadbearing_flash_bytes": 823440,
+        "nuttx_bin_bytes": 938552,
+        "resident_ram_bytes": 160524
+      },
+      "source_commit": "92a5e51b36478dac0888b6547eb92a90889a0d43",
+      "source_tree": "a2ab83cd84e76b0eeffbf6ce956494a5ba582c8b"
+    },
+    "product-enabled": {
+      "artifacts": 73,
+      "build_json_sha256": "4ec466f15c6e2c74234ed56d88a1feade62b5e4650b368740e443866fc7dc195",
+      "elf_sha256": "a159e3ac80b351db838ed73a6835f33001be56763779b78e41f0c1409bf53520",
+      "footprint": {
+        "loadbearing_flash_bytes": 824408,
+        "nuttx_bin_bytes": 938552,
+        "resident_ram_bytes": 160556
+      },
+      "source_commit": "92a5e51b36478dac0888b6547eb92a90889a0d43",
+      "source_tree": "a2ab83cd84e76b0eeffbf6ce956494a5ba582c8b"
+    }
+  },
+  "causal_control_report_sha256": "031d383f0ad2311330636a787f8fc9efb05ecdce35d2d9936c06600c208f322c",
+  "controls": {
+    "corrected-qemu-4ns": {
+      "analysis_sha256": "61ed2220969607d6162c144189d551113131fc625c65d95e79e9cf174890077d",
+      "error": "NuttX console deadline exceeded",
+      "qemu_sha256": "e1778e008f18fb8c4fedc9b411beb9057cf80bb3dd5059557e2bbce147fe6e39",
+      "qualified": false
+    },
+    "corrected-qemu-8ns": {
+      "analysis_sha256": "f6de9a740d5b419b31c81be5ee818769b23a198ccaf7684a6b382ac11fb969ac",
+      "error": "NuttX console deadline exceeded",
+      "qemu_sha256": "e1778e008f18fb8c4fedc9b411beb9057cf80bb3dd5059557e2bbce147fe6e39",
+      "qualified": false
+    },
+    "local-original-qemu": {
+      "analysis_sha256": "ea4d3ef9d0d9c68dd938b37b0268cf8198053a4bde486d805f76e36bbd31e744",
+      "error": "NuttX console deadline exceeded",
+      "qemu_sha256": "80ee7e3f14c18804072f0826e352f7ffaaa6ab791ab6a8e5832ecca32af63a6e",
+      "qualified": false
+    },
+    "original-qemu": {
+      "analysis_sha256": "06536cf595eef171280fb5ae42dc336b39eab8902b13b561ea84cc18a1fdfe80",
+      "error": "NuttX console deadline exceeded",
+      "qemu_sha256": "c15716f0bf981f046976b556c9856270b55b4e6a77ef00e2a124c2ef65b4932d",
+      "qualified": false
+    }
+  },
+  "host_checks": {
+    "actual_qemu_model_cases_including_expected_failures": 9,
+    "architecture_packages": 91,
+    "architecture_regression_tests": 40,
+    "hal_boundary_tests": 31,
+    "historical_mps2_compatibility_sha256": "14f2cf14cfe13d29986962eb2657305be82935f1b314a32bd477be2eac6330f2",
+    "historical_mps2_oracle_captures_equal": 6,
+    "image_identity_rejection_controls": 6,
+    "logs": [
+      "host/native-clock.log",
+      "host/gates.log",
+      "qemu-model/result.json"
+    ],
+    "native_clock_tests_with_ubsan": 20,
+    "native_hal_configuration_combinations": 6,
+    "native_hal_test_methods": 1,
+    "profile_tests": 25,
+    "service_unit_tests": 30,
+    "strict_oracle_tests": 19,
+    "udp_transcript_rejection_controls": 8
+  },
+  "issue": "https://github.com/yongkyuns/nxrs/issues/490",
+  "limits": [
+    "Emulator virtual time only; SYSTIMER and separate TIMG1 model share the same virtual clock. No physical frequency or jitter qualification.",
+    "No RTC, actual suspend/resume, deep sleep, counter-extension, protected-build or other-board qualification.",
+    "Hardware source owns monotonicity, rollover and sleep continuity; read-only projections have no additional raw-regression watermark.",
+    "Existing 52-bit 16 MHz hardware counter wraps in about 8.9 years; this slice does not extend it.",
+    "QEMU arithmetic controls do not qualify enable/disable or reset continuity; CORE1_RUNSTALL runtime qualification is fresh non-SMP boot only.",
+    "Controller sources are synthetic; GNSS admission, reusable admitted nonce source and tracker-links product integration remain pending.",
+    "Static footprint only; runtime heap and stack high-water unmeasured.",
+    "Failed captures remain unqualified, with original raw logs and disassembly-based diagnoses; no GDB observation is claimed."
+  ],
+  "product": {
+    "attribution_sha256": "bddb1d51c5a12bf94bfc3e14597a7c369454fb3171ffe123e8a19174045fd2d8",
+    "consumer": "motion-tracker",
+    "deltas": {
+      "allocated_flash_bytes": 968,
+      "elf_file_bytes": 12048,
+      "nuttx_bin_bytes": 0,
+      "resident_ram_bytes": 32
+    },
+    "flash_attribution": {
+      "clock_object_inputs": 526,
+      "existing_application_literal_relaxation": -120,
+      "other_native_literals": -24,
+      "text_alignment": 13,
+      "total": 968,
+      "wait_object_inputs": 573
+    },
+    "metrics": {
+      "disabled": {
+        "allocated_flash_bytes": 823440,
+        "elf_file_bytes": 8348744,
+        "nuttx_bin_bytes": 938552,
+        "resident_ram_bytes": 160524
+      },
+      "enabled": {
+        "allocated_flash_bytes": 824408,
+        "elf_file_bytes": 8360792,
+        "nuttx_bin_bytes": 938552,
+        "resident_ram_bytes": 160556
+      }
+    },
+    "production_default_changed": false,
+    "profile": "m5stack-cores3-stamp-catm",
+    "ram_attribution": {
+      "bss_alignment": 12,
+      "g_basetime": -16,
+      "g_clock_adjust": 8,
+      "g_clock_adjust_fraction": 4,
+      "g_clock_last_counter": 8,
+      "g_clock_wall_time": 16,
+      "total": 32
+    },
+    "same_rust_prelink_bytes": true,
+    "same_source_frontend_compilers_sdk_and_rust_graph": true,
+    "scope": "Native read/commit backend prerequisite in the existing product call graph. No hal/time/controller/NTP dependency or product activation; unused adjtime and wall-set entry points are not linked. Not the complete synchronization cost."
+  },
+  "profile": "esp32s3-time-sync",
+  "runtime": {
+    "analysis_sha256": "0943907daf152e1f2f330eaa1b55e120144a1902fa43710fdfe83ff7ac41f091",
+    "driver_commit": "052d8ccf6ffc05f11b350d33d5edca07bec28903",
+    "driver_hashes": {
+      "tests/nuttx-std/run.py": "1bcb982dcba2b747661c20d278a8d2f96e6bb240fa16f8899d4f30e16655c8eb",
+      "tests/nuttx-std/time-sync/cores3/run.py": "15ab5df9faa3f62214370d9f624aa7284dfd9068cf831e094b4a163b89cb1447",
+      "tests/nuttx-std/time-sync/oracle.py": "9068b087d20695a885002e3a8c2ae646703d5bfd53c23bf97d5d28e3ad63cd64",
+      "tests/rtos_harness/nuttx.py": "2b9e59707c46e3d4595ee66f66bdc7f5417c2053f9785811243f0bb5795aa160"
+    },
+    "fresh_boots": 3,
+    "max_pair_bound_ns": 75513,
+    "max_read_span_ns": 62550,
+    "max_synchronized_bound_ns": 255974,
+    "monotonic_reversal_or_correction_jump_assertions_failed": false,
+    "ordered_records_per_boot": 29,
+    "paired_reads": 2616670,
+    "qemu_patches": {
+      "0001-esp32s3-system-core1-runstall.patch": "b15599d00caf7ac5df1c7de8f8718c1271c3c543617161d4dc92312be5574c79",
+      "0003-esp-systimer-preserve-fractional-ticks.patch": "1f5b1d3da41c33ea19fe06f8661903910e74f3deb4a980974ed42e599332951d"
+    },
+    "qemu_sha256": "39a700b530d72ab673e30a02850281cd2012f1ab5a3dacbfd88a77f909d0b4fb",
+    "qemu_source_commit": "7411393a2f61e6f0b05af00276d30780769e0839",
+    "qualified": true,
+    "strict_pair_limit_ns": 500000,
+    "synchronized_bound_limit_ns": 1000000,
+    "virtual_ns_per_instruction": 8,
+    "wait_cases_per_boot": [
+      "positive_slew",
+      "negative_slew",
+      "forward_step",
+      "backward_step"
+    ],
+    "wait_completion_allowance": "At most one 1 ms scheduler tick early; 2% late plus measured read uncertainty. Does not establish unchanged sub-tick deadlines."
+  },
+  "schema": 1,
+  "standard_abi_per_build": {
+    "compatible": 134,
+    "observations": 135,
+    "preexisting_unsupported_SIG_IGN": 1
+  },
+  "status": "CoreS3 high-resolution software clock control qualified on the explicit QEMU profile; product synchronization remains pending"
+}
