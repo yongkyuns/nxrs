@@ -148,6 +148,8 @@ class TcpStamp(Stamp):
         self.silent_dial = None
         self.unanswered_echoes = []
         self.packets = bytearray()
+        self.tcp_trace = []
+        self.tcp_trace_omitted = 0
 
     def terminate_link(self):
         super().terminate_link()
@@ -168,10 +170,33 @@ class TcpStamp(Stamp):
     def send_ethernet(self, packet):
         self.ethernet.sendall(struct.pack('!I', len(packet)) + packet)
 
+    def trace_ipv4(self, direction, body):
+        # Retain bounded header evidence only; never capture TLS payload bytes.
+        if len(body) < 40 or body[0] >> 4 != 4 or body[9] != socket.IPPROTO_TCP:
+            return
+        ip_length = (body[0] & 0xf) * 4
+        if ip_length < 20 or len(body) < ip_length + 20:
+            return
+        tcp_length = (body[ip_length + 12] >> 4) * 4
+        if tcp_length < 20 or len(body) < ip_length + tcp_length:
+            return
+        if len(self.tcp_trace) == 64:
+            self.tcp_trace_omitted += 1
+            return
+        source, destination, sequence, acknowledgment = struct.unpack_from('!HHII', body, ip_length)
+        self.tcp_trace.append({
+            'monotonic_ns': time.monotonic_ns(), 'direction': direction,
+            'source_port': source, 'destination_port': destination,
+            'flags': body[ip_length + 13], 'sequence': sequence,
+            'acknowledgment': acknowledgment,
+            'payload_length': len(body) - ip_length - tcp_length,
+        })
+
     def ipv4(self, body):
         assert body[0] == 0x45 and body[9] == socket.IPPROTO_TCP, body.hex()
         assert body[12:20] == ADDRESS + socket.inet_aton(COLLECTOR), body.hex()
         assert int.from_bytes(body[22:24], 'big') == self.port, body.hex()
+        self.trace_ipv4('guest-to-peer', body)
         self.send_ethernet(ROUTER_MAC + MAC + b'\x08\x00' + body)
 
     def receive_ethernet(self, data):
@@ -187,6 +212,7 @@ class TcpStamp(Stamp):
             if protocol == b'\x08\x00':
                 length = int.from_bytes(packet[16:18], 'big')
                 if self.data_mode and self.ipcp and self.dials != self.lost_dial:
+                    self.trace_ipv4('peer-to-guest', packet[14:14 + length])
                     self.wire.sendall(frame(0x0021, packet[14:14 + length]))
             elif protocol == b'\x08\x06' and packet[20:22] == b'\0\1' and packet[38:42] == ADDRESS:
                 source = packet[22:28]

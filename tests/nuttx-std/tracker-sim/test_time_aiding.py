@@ -12,8 +12,9 @@ import unittest
 from unittest.mock import patch
 
 from sensors import NeoM9n, time_initialization, ubx
-from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, Scenario, TimeReceive, TimeSource, check_seed, check_unseeded, tracker_command
-from upload import collector
+from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, Scenario, TimeReceive, TimeSource, check_seed, check_unseeded, tracker_command, write_tcp_trace
+from upload import MAC, ROUTER_MAC, TcpStamp, collector
+from run import frame
 
 
 class Wire:
@@ -95,6 +96,62 @@ class ReceiverAidingTests(unittest.TestCase):
 
 
 class TimeFixtureTests(unittest.TestCase):
+    def test_tcp_header_trace_retains_both_flows_in_one_burst_and_stays_bounded(self):
+        # Two independently checksummed IPv4/TCP SYN flows and their SYN-ACKs.
+        syn = [bytes.fromhex(packet) for packet in (
+            '45000028000000004006f6cac0000202c0000203a410c3a1000000640000000050021000b3c60000',
+            '45000028000000004006f6cac0000202c0000203a411c3a1000000650000000050021000b3c40000',
+        )]
+        syn_ack = [bytes.fromhex(packet) for packet in (
+            '45000028000000004006f6cac0000203c0000202c3a1a410000003e80000006550121000afcd0000',
+            '45000028000000004006f6cac0000203c0000202c3a1a411000003e90000006650121000afca0000',
+        )]
+        modem, ethernet = Wire(), Wire()
+        stamp = TcpStamp(modem, ethernet, 50081)
+        stamp.data_mode = stamp.ipcp = True
+        stamp.dials = 2
+        incoming = [MAC + ROUTER_MAC + b'\x08\x00' + packet for packet in syn_ack]
+        with patch('upload.time.monotonic_ns', side_effect=(10, 20, 30, 40)):
+            stamp.receive(b''.join(frame(0x21, packet) for packet in syn))
+            stamp.receive_ethernet(b''.join(struct.pack('!I', len(packet)) + packet for packet in incoming))
+        self.assertEqual(ethernet.sent, [struct.pack('!I', 54) + ROUTER_MAC + MAC + b'\x08\x00' + packet for packet in syn])
+        self.assertEqual(modem.sent, [frame(0x21, packet) for packet in syn_ack])
+        for i, header in enumerate(stamp.tcp_trace):
+            inbound = i >= 2
+            flow = i % 2
+            self.assertEqual(header, {
+                'monotonic_ns': (i + 1) * 10,
+                'direction': 'peer-to-guest' if inbound else 'guest-to-peer',
+                'source_port': 50081 if inbound else 42000 + flow,
+                'destination_port': 42000 + flow if inbound else 50081,
+                'flags': 0x12 if inbound else 2,
+                'sequence': (1000 if inbound else 100) + flow,
+                'acknowledgment': 101 + flow if inbound else 0,
+                'payload_length': 0,
+            })
+        data = bytes.fromhex(
+            '4500002f000000004006f6c3c0000202c0000203a410c3a100000065000003e9501810000f62000070726976617465')
+        for _ in range(64):
+            stamp.ipv4(data)
+        self.assertEqual(len(stamp.tcp_trace), 64)
+        self.assertEqual(stamp.tcp_trace_omitted, 4)
+        self.assertEqual(len(ethernet.sent), 66, 'trace bound must not suppress forwarding')
+        self.assertEqual(stamp.tcp_trace[-1]['payload_length'], 7)
+        log = io.BytesIO(b'guest console\n')
+        log.seek(0, io.SEEK_END)
+        write_tcp_trace(log, stamp)
+        self.assertTrue(log.getvalue().startswith(b'guest console\n\n[time-aiding TCP headers; first 64 only] '))
+        self.assertNotIn(b'private', log.getvalue())
+        trace = json.loads(log.getvalue().split(b'] ', 1)[1])
+        self.assertEqual(trace, {'attached': True, 'omitted': 4, 'headers': stamp.tcp_trace})
+
+    def test_tcp_failure_trace_is_available_before_attachment_or_a_time_query(self):
+        for stamp in (None, TcpStamp(Wire(), Wire(), 50081)):
+            log = io.BytesIO()
+            write_tcp_trace(log, stamp)
+            trace = json.loads(log.getvalue().split(b'] ', 1)[1])
+            self.assertEqual(trace, {'attached': stamp is not None, 'omitted': 0, 'headers': []})
+
     def test_unseeded_telemetry_accepts_null_utc_but_rejects_every_timestamp(self):
         # The pre-reply CI trace uses the existing live-IMU wire schema: UTC
         # is explicitly null when unanchored, while stale GNSS has no UTC field.

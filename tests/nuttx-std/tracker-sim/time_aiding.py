@@ -2,6 +2,7 @@
 """Qualify cellular UTC aiding alongside live BLE and collector TLS in QEMU."""
 import argparse
 import asyncio
+import json
 from pathlib import Path
 import re
 import struct
@@ -95,6 +96,16 @@ def check_unseeded(reading):
     assert reading['gnss'] == {'state': 'stale'}, reading
     for source in [*reading['imu'], reading['gnss']]:
         assert source.get('utc_ms') is None, 'aiding fabricated a telemetry clock anchor'
+
+
+def write_tcp_trace(log, stamp):
+    trace = {
+        'attached': stamp is not None,
+        'omitted': stamp.tcp_trace_omitted if stamp is not None else 0,
+        'headers': stamp.tcp_trace if stamp is not None else [],
+    }
+    log.write(b'\n[time-aiding TCP headers; first 64 only] ' + json.dumps(trace).encode() + b'\n')
+    log.flush()
 
 
 class Scenario:
@@ -286,7 +297,14 @@ def main():
                     with network(directory, args.network_qemu, server.server_address[1]) as ethernet, args.log.open('wb') as log:
                         links = Links(server, pin, ethernet)
                         scenario = Scenario(links, source, pin)
-                        asyncio.run(run(args, log, scenario.exercise, links.attach))
+                        try:
+                            asyncio.run(run(args, log, scenario.exercise, links.attach))
+                        except BaseException as error:
+                            try:
+                                write_tcp_trace(log, links.stamp)
+                            except Exception as diagnostic_error:
+                                error.add_note(f'TCP trace unavailable: {diagnostic_error}')
+                            raise
                 finally:
                     source.release.set()
 
