@@ -112,6 +112,7 @@ jobs:
         run: |
           set -o pipefail
           cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+            --features probe \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
             --out target/tracker-coexist-sim 2>&1 | tee target/tracker-coexist-build.log

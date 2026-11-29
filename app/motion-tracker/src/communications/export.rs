@@ -1,4 +1,5 @@
 //! Bounded capture for the authenticated tracker export stream.
+use super::probe::HighWater;
 use crate::clock::ClockAnchor;
 use navigation::observations::Measurement;
 use std::collections::VecDeque;
@@ -69,7 +70,7 @@ pub struct Capture {
 struct Samples {
     queue: VecDeque<Sample>,
     first_missing: Option<(Source, u32)>,
-    high_water: usize,
+    high_water: HighWater,
 }
 
 #[derive(Clone, Copy)]
@@ -202,7 +203,7 @@ impl Capture {
             let mut samples = self.samples.lock().unwrap();
             std::mem::swap(&mut samples.queue, &mut queue);
             samples.first_missing = None;
-            samples.high_water = 0;
+            samples.high_water = HighWater::default();
             self.ready.store(false, Ordering::Relaxed);
             let epoch = self.epoch.load(Ordering::Relaxed).wrapping_add(1) | 1;
             self.epoch.store(epoch, Ordering::Release);
@@ -210,7 +211,7 @@ impl Capture {
         Ok(())
     }
 
-    pub fn finish(&self) -> usize {
+    pub fn finish(&self) -> HighWater {
         // Move the queue out so its storage is freed after unlocking acquisition.
         let (_retired_queue, high_water) = {
             let mut samples = self.samples.lock().unwrap();
@@ -254,7 +255,7 @@ impl Capture {
             } else {
                 samples.queue.push_back(sample);
                 let depth = samples.queue.len();
-                samples.high_water = samples.high_water.max(depth);
+                samples.high_water.record(depth);
                 if depth != BATCH {
                     return;
                 }
@@ -529,7 +530,10 @@ mod tests {
         assert!(capture.failed());
         assert!(capture.take_ready());
         assert!(!capture.take_ready());
-        assert_eq!(capture.finish(), BATCH);
+        let mut high_water = HighWater::default();
+        high_water.record(BATCH);
+        assert!(capture.finish() == high_water);
+        assert_eq!(capture.samples.lock().unwrap().queue.capacity(), 0);
         assert!(capture.failed());
         assert_eq!(
             capture.enable().unwrap_err().kind(),
@@ -572,7 +576,9 @@ mod tests {
         capture.enable().unwrap();
         let old_epoch = capture.epoch.load(Ordering::Relaxed);
         capture.record(fix(1));
-        assert_eq!(capture.finish(), 1);
+        let mut high_water = HighWater::default();
+        high_water.record(1);
+        assert!(capture.finish() == high_water);
         assert_eq!(capture.samples.lock().unwrap().queue.capacity(), 0);
 
         capture.enable().unwrap();

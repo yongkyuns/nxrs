@@ -1,5 +1,6 @@
 use super::{
     export::{Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
+    probe::ExportTiming,
     publication::Publisher,
     remote::{Key, Receiver, Response},
     wire,
@@ -71,8 +72,7 @@ pub struct Output<'a, L: Listener> {
     export_len: usize,
     sent: usize,
     next_export: Option<(Version, Instant)>,
-    last_export_service: Option<Instant>,
-    max_service_gap: Duration,
+    export_timing: ExportTiming,
     publication: Publisher<Snapshot, Text<768>>,
     live: bool,
     paired: bool,
@@ -104,8 +104,7 @@ impl<'a, L: Listener> Output<'a, L> {
             export_len: 0,
             sent: 0,
             next_export: None,
-            last_export_service: None,
-            max_service_gap: Duration::ZERO,
+            export_timing: ExportTiming::default(),
             connection: None,
             publication: Publisher::default(),
             live: false,
@@ -154,10 +153,7 @@ impl<'a, L: Listener> Output<'a, L> {
 
     pub fn service(&mut self, now: Instant, wanted: Option<Key>) -> Option<Response> {
         self.tile.retain(wanted);
-        if let Some(last) = self.last_export_service.as_mut() {
-            self.max_service_gap = self.max_service_gap.max(now.duration_since(*last));
-            *last = now;
-        }
+        self.export_timing.service(now);
         let error = match self.poll(now, wanted) {
             Ok(response) => return response,
             Err(error) => error,
@@ -165,12 +161,7 @@ impl<'a, L: Listener> Output<'a, L> {
         self.connection = None;
         let high_water = self.capture.finish();
         log::warn!("motion-tracker BLE session ended: {error}");
-        if self.last_export_service.take().is_some() {
-            log::info!(
-                "motion-tracker BLE export: high_water={high_water} samples max_service_gap={} us",
-                self.max_service_gap.as_micros(),
-            );
-        }
+        self.export_timing.finish(high_water);
         self.tile = Receiver::default();
         self.advertised_tile = None;
         self.request_len = 0;
@@ -221,8 +212,7 @@ impl<'a, L: Listener> Output<'a, L> {
                                 let version = Version::from_request(self.request[REQUEST_LEN - 1])
                                     .ok_or(io::ErrorKind::InvalidData)?;
                                 self.capture.enable()?;
-                                self.last_export_service = Some(now);
-                                self.max_service_gap = Duration::ZERO;
+                                self.export_timing.start(now);
                                 self.next_export = Some((version, now + version.batch_interval()));
                             }
                         }

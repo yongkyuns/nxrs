@@ -454,6 +454,30 @@ exercises the full tracker and a local collector over PPP. The
 checks BLE delivery and TLS recovery on a real carrier. That test has not yet
 been run on hardware.
 
+## Logging and diagnostic measurements
+
+The tracker retains operational `Info`, `Warn` and `Error` messages, including
+reset causes, cellular state changes, authenticated collector connections and
+faults. The application selects `log`'s `release_max_level_info` ceiling: builds
+with debug assertions disabled compile out `Debug` and `Trace` calls and their
+otherwise-unused formatting code. Changing a runtime filter cannot restore those
+calls. Shared HALs and services do not impose this application policy.
+
+BLE export queue high-water and maximum service-gap measurements are optional.
+Ordinary builds omit their storage, collection and log formatting. To include
+them in an optimized qualification image, enable the existing `probe` convention:
+
+```sh
+cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu \
+  --features probe --out target/tracker-probe
+```
+
+The probe emits the same `Info` measurement line used by the simulator
+qualification. It leaves the release log ceiling in place. A profile with
+`diagnostics = true` also selects this probe through the application's diagnostic
+metadata; enabling `probe` alone does not enable native tracing or heap probes.
+Capture cleanup, overflow handling and fault reporting run in both builds.
+
 ## Record sensor data on iPhone
 
 Connect from Motion Tracker and wait for **Sensor export**. Tap **Record Sensor

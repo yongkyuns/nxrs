@@ -1,6 +1,7 @@
 //! One task steps both TLS sessions under the SDK's single identity lease.
 mod aiding;
 mod export;
+mod probe;
 mod publication;
 mod radio;
 mod remote;

@@ -196,6 +196,7 @@ with its existing production code.
 
 ```sh
 cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+  --features probe \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
   --out target/tracker-coexist-sim
@@ -203,6 +204,10 @@ target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
   target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
   --qemu /path/to/patched/qemu-system-xtensa --network-qemu qemu-system-xtensa
 ```
+
+The explicit `probe` feature retains BLE export high-water and service-gap
+measurements used by this qualification. It does not enable the larger native
+diagnostics profile. Ordinary tracker builds omit those counters and their log.
 
 The simulated phone scans the dashboard QR code, authenticates and receives
 its first BLE record while a cellular TCP payload is held. It keeps that

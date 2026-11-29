@@ -5,6 +5,7 @@ edition.workspace = true
 
 [package.metadata.nxrs]
 required-capabilities = ["imu", "gnss"]
+diagnostic-features = ["probe"]
 
 [package.metadata.nxrs.firmware]
 bin = "motion-tracker"
@@ -16,8 +17,11 @@ stack-size = 16384
 name = "motion-tracker"
 path = "src/main.rs"
 
+[features]
+probe = []
+
 [dependencies]
-log = "0.4"
+log = { version = "0.4", features = ["release_max_level_info"] }
 nxrs-log-router = { path = "../../service/logging" }
 nxrs-composition = { path = "../../platform", features = ["imu", "gnss", "battery"] }
 nxrs-battery = { path = "../../hal/battery" }
