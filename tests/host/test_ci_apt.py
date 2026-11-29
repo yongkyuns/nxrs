@@ -57,7 +57,8 @@ if name == 'timeout':
         self.assertEqual(calls[0][-1], '/etc/apt/apt-mirrors.txt')
         source_parts = []
         for command in (calls[3], calls[5]):
-            for option in ('Acquire::Retries=2', 'Acquire::http::Timeout=30', 'Acquire::https::Timeout=30',
+            for option in ('Acquire::ForceIPv4=true', 'Acquire::Retries=2',
+                           'Acquire::http::Timeout=30', 'Acquire::https::Timeout=30',
                            'Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources'):
                 self.assertIn(option, command)
             source_parts.append(next(value.split('=', 1)[1] for value in command
@@ -114,8 +115,8 @@ if name == 'timeout':
                    'Suites: noble-security\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
         changed = subprocess.run(['sed', '-E', calls[3][3]], input=mirrors,
                                  text=True, capture_output=True, check=True)
-        self.assertEqual(changed.stdout, 'https://mirrors.edge.kernel.org/ubuntu/ priority:2\n'
-                                         'URIs: https://mirrors.edge.kernel.org/ubuntu\n'
+        self.assertEqual(changed.stdout, 'https://mirrors.mit.edu/ubuntu/ priority:2\n'
+                                         'URIs: https://mirrors.mit.edu/ubuntu\n'
                                          'Suites: noble-security\n'
                                          'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
         self.assertEqual(calls[5][-2:], ['--error-on=any', 'update'])
