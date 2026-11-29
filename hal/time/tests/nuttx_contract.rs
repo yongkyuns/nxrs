@@ -90,16 +90,18 @@ fn owner_validates_and_only_changes_time_explicitly() {
     assert_eq!(owner.capabilities().slew_rate_ppm, Some(500));
     NATIVE.lock().unwrap().rate = 500;
 
+    // Use instants representable by Windows SystemTime (100 ns ticks) while
+    // exercising sub-microsecond precision and normalization before the epoch.
     for (value, seconds, nanoseconds) in [
         (UNIX_EPOCH, 0, 0),
         (
-            UNIX_EPOCH + Duration::new(1_800_000_000, 123_456_789),
+            UNIX_EPOCH + Duration::new(1_800_000_000, 123_456_700),
             1_800_000_000,
-            123_456_789,
+            123_456_700,
         ),
-        (UNIX_EPOCH - Duration::from_nanos(1), -1, 999_999_999),
+        (UNIX_EPOCH - Duration::from_nanos(100), -1, 999_999_900),
         (UNIX_EPOCH - Duration::from_secs(1), -1, 0),
-        (UNIX_EPOCH - Duration::new(1, 123_456_789), -2, 876_543_211),
+        (UNIX_EPOCH - Duration::new(1, 123_456_700), -2, 876_543_300),
     ] {
         owner.set(value).unwrap();
         assert_eq!(

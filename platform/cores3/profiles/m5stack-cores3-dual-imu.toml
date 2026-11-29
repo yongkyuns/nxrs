@@ -1,6 +1,9 @@
 # CoreS3 with M135, built-in panel and a dedicated settings partition.
 extends = "m5stack-cores3-gnss"
-hal = { display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", battery = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx" }
+hal = { display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", battery = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx", console = "nuttx" }
+
+[console]
+device = "/dev/console"
 
 [build]
 size-optimized = true
@@ -71,6 +74,7 @@ disable = [
   "SYSLOG_DEFAULT",
 ]
 set = [
+  "SERIAL_CONSOLE_TXBUFSIZE=1024",
   "USEC_PER_TICK=1000", "PTHREAD_STACK_DEFAULT=16384", "ARCH_INTERRUPTSTACK=4096",
   "TLS_TASK_NELEM=1", "UART1_RXBUFSIZE=2048", "UART1_TXBUFSIZE=256",
   "ESP32S3_I2CTIMEOSEC=0", "ESP32S3_I2CTIMEOMS=50",
@@ -89,6 +93,7 @@ set = [
 
 ]
 require = [
+  "CONFIG_SERIAL_CONSOLE_TXBUFSIZE=1024",
   "CONFIG_ARCH_BOARD_CUSTOM=y", "CONFIG_ARCH_BOARD_CUSTOM_NAME=\"esp32s3-m5-cores3\"", "CONFIG_ESPRESSIF_SIMPLE_BOOT=y",
   "CONFIG_ESP32S3_FLASH_16M=y", "# CONFIG_ESP32S3_SPIRAM is not set",
   "CONFIG_PIPES=y", "CONFIG_USEC_PER_TICK=1000", "CONFIG_PTHREAD_MUTEX_TYPES=y",

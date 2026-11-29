@@ -1,4 +1,5 @@
 unsafe extern "C" {
+    fn console_nonblocking(fd: i32) -> i32;
     fn console_ready(fd: i32) -> i32;
     fn console_mode(fd: i32, fields: *mut u32, raw: i32) -> i32;
 }
@@ -18,3 +19,12 @@ pub(crate) fn mode(fd: i32, saved: &mut [u32; 6], raw: bool) -> io::Result<()> {
     }
 }
 use std::io;
+
+pub(crate) fn nonblocking(fd: i32) -> io::Result<()> {
+    // SAFETY: fd is an owned console output descriptor with independent flags.
+    if unsafe { console_nonblocking(fd) } < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
