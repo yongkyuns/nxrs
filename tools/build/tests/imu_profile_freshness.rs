@@ -40,6 +40,7 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
         ("hal/imu", &["Cargo.toml"][..]),
         ("platform", &["Cargo.toml"][..]),
         ("hal/gnss", &["Cargo.toml"][..]),
+        ("hal/console", &["Cargo.toml"][..]),
         ("driver/axp2101", &["Cargo.toml", "bindings.toml"][..]),
         ("driver/ubx", &["Cargo.toml", "bindings.toml"][..]),
         ("driver/bmi270", &["Cargo.toml", "bindings.toml"][..]),
