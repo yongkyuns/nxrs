@@ -239,6 +239,10 @@ def retain_target(directory, work, language, archive):
                    "firmware.map": work / "c-final.map", "resolved.config": work / "resolved.config"}
     for name, source in sources.items():
         shutil.copy2(source, directory / name)
+    configuration = set((directory / "resolved.config").read_text().splitlines())
+    for expected in ("CONFIG_FS_TMPFS=y", 'CONFIG_LIBC_TMPDIR="/tmp"'):
+        if expected not in configuration:
+            raise ValueError("frozen board tmpfs setup is missing: " + expected)
     retain_common_helpers(directory, archive)
     elf = directory / "firmware.elf"
     for args, name in [(["readelf", "-W", "-h", "-l", "-S"], "sections.txt"),

@@ -15,7 +15,6 @@
 #include <unistd.h>
 
 #ifdef __NuttX__
-#include <sys/mount.h>
 struct ram_probe_heap_sample { size_t used, free, arena; };
 struct ram_probe_stack_sample { size_t usable, observed; };
 extern void ram_probe_heap(struct ram_probe_heap_sample *);
@@ -47,7 +46,8 @@ static struct observations observed;
 
 static void fatal(const char *reason)
 {
-  printf("BENCH_FATAL reason=%s\n", reason);
+  int error = errno;
+  printf("BENCH_FATAL reason=%s errno=%d\n", reason, error);
   fflush(stdout);
   exit(97);
 }
@@ -371,10 +371,8 @@ int bench_main(bench_run_fn run, bench_layout_fn layout)
     puts("BENCH_END cases=0 failed=1");
     return 1;
   }
-#ifdef __NuttX__
-  if (mount(NULL, "/tmp", "tmpfs", 0, NULL) != 0 && errno != EBUSY && errno != EEXIST)
-    fatal("tmpfs_mount");
-#endif
+  /* The pinned NuttX board/profile mounts /tmp tmpfs during bringup.
+   * The mkdir/open checks verify writable fixture setup. */
   if (mkdir(BENCH_DIRECTORY, 0777) != 0 && errno != EEXIST) fatal("fixture_directory");
   uint32_t failed = 0;
   for (uint32_t i = 0; i < FIXTURE_COUNT; ++i) {
