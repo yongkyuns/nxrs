@@ -1,0 +1,123 @@
+name: GNSS code-generation cost controls
+
+on:
+  push:
+    branches: [codex/gnss-codegen-cost]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gnss-codegen-cost
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.0
+
+jobs:
+  compare:
+    if: github.repository == 'yongkyuns/nxrs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: true
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.100.0
+          components: rustfmt
+      - name: Prepare the existing pinned build environment
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh \
+            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
+            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 libslirp-dev libfdt-dev \
+            ninja-build cmake netcat-openbsd pkg-config
+          python3 -m venv target/qemu-venv
+          target/qemu-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          echo "$GITHUB_WORKSPACE/target/qemu-venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - name: Install and verify pinned compiler archives
+        run: bash tools/install-qemu-tools.sh
+      - name: Build four behavior-preserving controls at identical paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          experiment_source=e2f6adc72df5044b6c2219feeff1be28158ff146
+          experiment_helpers="$RUNNER_TEMP/gnss-codegen"
+          experiment_out=target/aiding-footprint
+          experiment_evidence=target/gnss-codegen-evidence
+          mkdir -p "$experiment_helpers" "$experiment_evidence"
+          cp tests/experiments/gnss-codegen/{variant.py,compare.py} "$experiment_helpers/"
+          git show -s --format='experiment_commit=%H%nexperiment_tree=%T' HEAD > "$experiment_evidence/experiment.txt"
+          sha256sum "$experiment_helpers/"*.py > "$experiment_evidence/helpers.sha256"
+          git checkout --detach "$experiment_source"
+          git submodule update --init
+          experiment_paths=(
+            service/navigation/src/aiding/artifact.rs
+            app/motion-tracker/src/communications/aiding.rs
+          )
+          experiment_command=(cargo nxrs build --app motion-tracker
+            --profile m5stack-cores3-stamp-catm --out "$experiment_out" --clean)
+          for experiment_case in current outlined borrowed combined; do
+            git restore --source "$experiment_source" --worktree -- "${experiment_paths[@]}"
+            git diff --exit-code
+            git diff --cached --exit-code
+            experiment_case_dir="$experiment_evidence/$experiment_case"
+            mkdir -p "$experiment_case_dir/nuttx" "$experiment_case_dir/source"
+            python3 "$experiment_helpers/variant.py" . "$experiment_case" > "$experiment_case_dir/source-identity.json"
+            git diff --binary > "$experiment_case_dir/source-git.diff"
+            python3 -c 'import json, pathlib, sys; p = pathlib.Path(sys.argv[1]); (p / "source.diff").write_text(json.loads((p / "source-identity.json").read_text())["patch"])' "$experiment_case_dir"
+            git show -s --format='commit=%H%ntree=%T%nparents=%P' HEAD > "$experiment_case_dir/source.txt"
+            git submodule status > "$experiment_case_dir/submodules.txt"
+            pwd > "$experiment_case_dir/checkout-path.txt"
+            printf '%s\n' 'cargo nxrs fetch tls' > "$experiment_case_dir/commands.txt"
+            printf '%q ' "${experiment_command[@]}" >> "$experiment_case_dir/commands.txt"
+            printf '\n' >> "$experiment_case_dir/commands.txt"
+            for experiment_path in "${experiment_paths[@]}"; do
+              mkdir -p "$experiment_case_dir/source/$(dirname "$experiment_path")"
+              cp "$experiment_path" "$experiment_case_dir/source/$experiment_path"
+            done
+            rustfmt --edition 2021 --check "${experiment_paths[@]}"
+            NXRS_PLATFORM=mock cargo test --locked --manifest-path app/motion-tracker/Cargo.toml --lib \
+              2>&1 | tee "$experiment_case_dir/app-tests.log"
+            NXRS_PLATFORM=mock cargo test --locked --manifest-path service/navigation/Cargo.toml --lib aiding \
+              2>&1 | tee "$experiment_case_dir/navigation-tests.log"
+            cargo nxrs fetch tls
+            "${experiment_command[@]}" 2>&1 | tee "$experiment_case_dir/build.log"
+            git diff --binary > "$experiment_case_dir/source-after.diff"
+            cmp "$experiment_case_dir/source-git.diff" "$experiment_case_dir/source-after.diff"
+            git diff --cached --exit-code
+            cp "$experiment_out/nuttx/"{nuttx,nuttx.bin,nuttx.map,.config} "$experiment_case_dir/nuttx/"
+            cp "$experiment_out/"*.json "$experiment_out/"*.jsonl "$experiment_out/"*.txt \
+              "$experiment_out/"*.config "$experiment_out/"*.sha256 "$experiment_case_dir/"
+            (
+              source target/qemu-tools/environment.sh
+              xtensa-esp32s3-elf-readelf -W -h -S "$experiment_out/nuttx/nuttx" > "$experiment_case_dir/sections.txt"
+              xtensa-esp32s3-elf-nm -S --size-sort --demangle "$experiment_out/nuttx/nuttx" > "$experiment_case_dir/symbols-demangled.txt"
+              xtensa-esp32s3-elf-objdump -dr --demangle "$experiment_out/nuttx/nuttx" > "$experiment_case_dir/disassembly.txt"
+              python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py "$experiment_out/nuttx/nuttx" \
+                | tee "$experiment_case_dir/windowed-stack.txt"
+            )
+          done
+          git restore --source "$experiment_source" --worktree -- "${experiment_paths[@]}"
+          git diff --exit-code
+      - name: Compare complete linked images and verify outlined operations
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tests python3 "$RUNNER_TEMP/gnss-codegen/compare.py" target/gnss-codegen-evidence \
+            | tee target/gnss-codegen-evidence/comparison.md >> "$GITHUB_STEP_SUMMARY"
+          cat target/gnss-codegen-evidence/comparison.md
+      - name: Retain complete experiment evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gnss-codegen-cost
+          include-hidden-files: true
+          path: target/gnss-codegen-evidence/
