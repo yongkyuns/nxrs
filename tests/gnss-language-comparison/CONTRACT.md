@@ -29,6 +29,9 @@ prevent attributing the isolated-app delta directly to all production aiding cod
 `contract.h` is the sole test ABI. `aiding_run` executes one transaction and fills
 the report, returning zero on an ordinary terminal result. A nonzero return is a
 harness/ABI failure. Both baselines return RESULT_BASELINE with zeroed reports.
+Both application entry points pass their run/layout function pointers to the
+common `bench_main` runner. This gives the Rust partial link explicit roots and
+uses the same indirect call boundary in all four controls.
 Full implementations use exactly one payload allocation at a time. Rust owns it
 with a Vec/Box and Drop; C uses zero-initialized malloc/calloc ownership and explicit
 cleanup. Allocation failure is injected before the allocation in both versions.

@@ -318,7 +318,7 @@ static uint64_t real_time_us(void)
   return (uint64_t)ts.tv_sec * UINT64_C(1000000) + (uint64_t)ts.tv_nsec / 1000;
 }
 
-static bool check_layout(void)
+static bool check_layout(bench_layout_fn layout)
 {
   uint32_t expected[8] = {
     (uint32_t)sizeof(struct bench_case), (uint32_t)_Alignof(struct bench_case),
@@ -329,7 +329,7 @@ static bool check_layout(void)
     (uint32_t)offsetof(struct bench_report, initial_transport_us)
   };
   uint32_t actual[8] = {0};
-  aiding_layout(actual);
+  layout(actual);
   printf("BENCH_LAYOUT pointer_bytes=%u expected=", (unsigned)sizeof(void *));
   for (unsigned i = 0; i < 8; ++i) printf("%s%" PRIu32, i ? "," : "", expected[i]);
   printf(" actual=");
@@ -365,9 +365,9 @@ static void report_result(const struct bench_case *c, const struct bench_report 
          observed.stack_used, observed.stack_usable, elapsed);
 }
 
-int bench_main(void)
+int bench_main(bench_run_fn run, bench_layout_fn layout)
 {
-  if (!check_layout()) {
+  if (!check_layout(layout)) {
     puts("BENCH_END cases=0 failed=1");
     return 1;
   }
@@ -414,7 +414,7 @@ int bench_main(void)
     struct bench_report result = {0};
     uint64_t started = real_time_us();
     observed.measuring = true;
-    int status = aiding_run(&f->input, &result);
+    int status = run(&f->input, &result);
     uint64_t finished = real_time_us();
     bench_observe();
     observe_stack();

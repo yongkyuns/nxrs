@@ -216,17 +216,22 @@ def retain_common_helpers(directory, app):
     save(directory / "common-native.json", fingerprints)
 
 
+def retain_frontend(directory, work):
+    """Keep partial-link/compiler evidence even when the final native link fails."""
+    evidence = directory / "frontend"
+    evidence.mkdir(exist_ok=True)
+    if work.exists():
+        for path in work.iterdir():
+            if path.is_file() and path.suffix in (".json", ".jsonl", ".txt", ".config", ".sha256", ".map", ".elf"):
+                shutil.copy2(path, evidence / path.name)
+
+
 def retain_target(directory, work, language, app):
     if language == "rust":
         native = work / "nuttx"
         sources = {"firmware.elf": native / "nuttx", "firmware.bin": native / "nuttx.bin",
                    "firmware.merged.bin": native / "nuttx.merged.bin",
                    "firmware.map": native / "nuttx.map", "resolved.config": work / "resolved.config"}
-        evidence = directory / "frontend"
-        evidence.mkdir()
-        for path in work.iterdir():
-            if path.is_file() and path.suffix in (".json", ".jsonl", ".txt", ".config", ".sha256"):
-                shutil.copy2(path, evidence / path.name)
     else:
         sources = {"firmware.elf": work / "c.elf", "firmware.bin": work / "c.unpadded.bin",
                    "firmware.merged.bin": work / "c.merged.bin",
@@ -272,7 +277,10 @@ def target(out):
                 "--command", "aidingbench", "--stack-size", "16384",
                 "--target-c-source", HERE / "runner.c", "--target-c-source", OBSERVE,
                 "--out", work, "--clean"]
-        actual = command(argv, directory / "build.log", environment)
+        try:
+            actual = command(argv, directory / "build.log", environment)
+        finally:
+            retain_frontend(directory, work)
         retain_target(directory, work, "rust", work / "apps/examples/nxrs_std_app")
         # The frontend selects its private, patched target SDK. The launcher
         # rustc above is not sufficient evidence of which compiler built it.

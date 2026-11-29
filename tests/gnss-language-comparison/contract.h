@@ -43,7 +43,9 @@ struct bench_report {
 
 int aiding_run(const struct bench_case *, struct bench_report *);
 void aiding_layout(uint32_t out[8]);
-int bench_main(void);
+typedef int (*bench_run_fn)(const struct bench_case *, struct bench_report *);
+typedef void (*bench_layout_fn)(uint32_t out[8]);
+int bench_main(bench_run_fn run, bench_layout_fn layout);
 
 /* Mechanical stream/clock/observation primitives only. Negative I/O returns
  * use bench_errno(), with the target's actual errno values. */

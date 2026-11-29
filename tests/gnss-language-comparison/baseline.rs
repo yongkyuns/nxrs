@@ -34,7 +34,10 @@ pub struct BenchReport {
 }
 
 unsafe extern "C" {
-    fn bench_main() -> i32;
+    fn bench_main(
+        run: unsafe extern "C" fn(*const BenchCase, *mut BenchReport) -> i32,
+        layout: unsafe extern "C" fn(*mut u32),
+    ) -> i32;
 }
 
 #[unsafe(no_mangle)]
@@ -65,5 +68,5 @@ pub unsafe extern "C" fn aiding_layout(out: *mut u32) {
 
 fn main() -> std::process::ExitCode {
     // SAFETY: same synchronous runner and startup path as the full Rust app.
-    std::process::ExitCode::from(unsafe { bench_main() } as u8)
+    std::process::ExitCode::from(unsafe { bench_main(aiding_run, aiding_layout) } as u8)
 }

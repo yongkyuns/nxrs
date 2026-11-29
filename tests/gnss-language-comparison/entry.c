@@ -3,5 +3,5 @@
 
 int main(void)
 {
-  return bench_main();
+  return bench_main(aiding_run, aiding_layout);
 }
