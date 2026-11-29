@@ -111,6 +111,12 @@ def compare(root):
             "largest_emitted_functions": largest_functions(directory / "symbols-demangled.txt"),
             "behavior": parsed,
         }
+    resource_fields = {"state_bytes", "heap_before", "heap_after", "heap_peak",
+                       "stack_used", "stack_usable", "elapsed_us"}
+    logical = lambda case: [{key: value for key, value in row.items() if key not in resource_fields}
+                            for row in cases[case]["behavior"]["cases"]]
+    if logical("c-full") != logical("rust-full"):
+        raise ValueError("full C/Rust outcomes, logical counters, timestamps or output hashes differ")
     def delta(a, b):
         return {key: cases[a]["metrics"][key] - cases[b]["metrics"][key] for key in METRICS}
     c = delta("c-full", "c-base")
@@ -120,6 +126,7 @@ def compare(root):
         "scope": "isolated aiding transaction, supported Rust/LLVM vs C/GCC; emulator functional/resource evidence, not physical latency or a universal language overhead",
         "config_sha256": hashlib.sha256(normalized.encode()).hexdigest(),
         "common_native_sha256": hashlib.sha256(json.dumps(common_native, sort_keys=True).encode()).hexdigest(),
+        "full_logical_behavior": "identical outcomes, counters, timestamps and output hashes for every corpus case",
         "cases": cases, "fixed_rust_minus_c": delta("rust-base", "c-base"),
         "full_rust_minus_c": delta("rust-full", "c-full"),
         "c_pipeline_increment": c, "rust_pipeline_increment": rust,

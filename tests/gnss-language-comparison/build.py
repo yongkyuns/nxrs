@@ -170,24 +170,25 @@ def windowed_guard(elf, disassembly, destination):
          "scope": "fixed frames and windowed-ABI arithmetic-SP guard; not runtime high water"})
 
 
-def retain_common_helpers(directory, app):
+def retain_common_helpers(directory, archive):
     """Gate the common C boundary using emitted code, not source similarity."""
     images = module("gnss_image_sections", ROOT / "tests/rtos_harness/images.py")
+    # NuttX retains intermediate and registration-renamed copies in the app
+    # directory. Read the exact members selected by the final native link.
+    linked = set(re.findall(r"libapps\.a\(([^)]+)\)", (directory / "firmware.map").read_text()))
+    symbols = subprocess.check_output(
+        ["xtensa-esp32s3-elf-nm", "-A", "--defined-only", archive], text=True)
     objects = {}
-    for path in sorted(app.rglob("*.o")):
-        symbols = subprocess.check_output(
-            ["xtensa-esp32s3-elf-nm", "--defined-only", path], text=True)
-        for name, entry in (("runner", "bench_main"), ("observer", "ram_probe_stack")):
-            if re.search(r"(?m)^\s*[0-9a-fA-F]+\s+[TtWw]\s+" + entry + r"$", symbols):
-                if name in objects:
-                    raise ValueError("multiple common helper objects define " + entry)
-                objects[name] = path
-    if set(objects) != {"runner", "observer"}:
-        raise ValueError("compiled common runner/observer objects are missing")
+    for name, entry in (("runner", "bench_main"), ("observer", "ram_probe_stack")):
+        members = set(re.findall(r":([^:\n]+):\s*[0-9a-fA-F]+\s+[TtWw]\s+" + entry + r"$", symbols, re.M)) & linked
+        if len(members) != 1:
+            raise ValueError("expected one linked archive member defining " + entry + ": " + repr(sorted(members)))
+        objects[name] = members.pop()
+    save(directory / "common-native-origin.json", {"archive_sha256": digest(archive), "members": objects})
     fingerprints = {}
-    for name, original in objects.items():
+    for name, member in objects.items():
         retained = directory / ("common-" + name + ".o")
-        shutil.copy2(original, retained)
+        retained.write_bytes(subprocess.check_output(["xtensa-esp32s3-elf-ar", "p", archive, member]))
         output = directory / ("common-" + name + "-layout.txt")
         command(["xtensa-esp32s3-elf-readelf", "-W", "-S", "-r", retained], output)
         text = output.read_text()
@@ -226,7 +227,7 @@ def retain_frontend(directory, work):
                 shutil.copy2(path, evidence / path.name)
 
 
-def retain_target(directory, work, language, app):
+def retain_target(directory, work, language, archive):
     if language == "rust":
         native = work / "nuttx"
         sources = {"firmware.elf": native / "nuttx", "firmware.bin": native / "nuttx.bin",
@@ -238,7 +239,7 @@ def retain_target(directory, work, language, app):
                    "firmware.map": work / "c-final.map", "resolved.config": work / "resolved.config"}
     for name, source in sources.items():
         shutil.copy2(source, directory / name)
-    retain_common_helpers(directory, app)
+    retain_common_helpers(directory, archive)
     elf = directory / "firmware.elf"
     for args, name in [(["readelf", "-W", "-h", "-l", "-S"], "sections.txt"),
                        (["nm", "-S", "--size-sort", "--demangle"], "symbols-demangled.txt")]:
@@ -281,7 +282,7 @@ def target(out):
             actual = command(argv, directory / "build.log", environment)
         finally:
             retain_frontend(directory, work)
-        retain_target(directory, work, "rust", work / "apps/examples/nxrs_std_app")
+        retain_target(directory, work, "rust", work / "nuttx/staging/libapps.a")
         # The frontend selects its private, patched target SDK. The launcher
         # rustc above is not sufficient evidence of which compiler built it.
         target_version = subprocess.check_output(
@@ -315,7 +316,7 @@ def target(out):
                 "--command", "aidingbench", "--stack-size", "16384", "--c-opt-level", "s",
                 "--reuse-kernel", "--out", native]
         actual = command(argv, directory / "build.log", environment)
-        retain_target(directory, native, "c", work / "apps/examples/nxrs_bench")
+        retain_target(directory, native, "c", work / "nuttx/staging/libapps.a")
         save(directory / "build.json", {"domain": "nuttx-target", "case": case,
              "command": actual, "checkout_path": str(ROOT), "build_path": str(work)})
         check_inputs(identity)
