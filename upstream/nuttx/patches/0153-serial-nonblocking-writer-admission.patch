@@ -7,13 +7,13 @@
 -  /* Only one user can access dev->xmit.head at a time */
 -
 -  ret = nxmutex_lock(&dev->xmit.lock);
-+  /* A blocking writer holds xmit.lock while waiting for TX space.
-+   * Nonblocking writes must also return EAGAIN if that lock is busy.
++  /* Console output with O_NONBLOCK must not wait for a blocking writer
++   * that owns xmit.lock. Other UARTs keep their existing serialization.
 +   */
 +
 +  oktoblock = ((filep->f_oflags & O_NONBLOCK) == 0);
-+  ret = oktoblock ? nxmutex_lock(&dev->xmit.lock) :
-+                    nxmutex_trylock(&dev->xmit.lock);
++  ret = !oktoblock && dev->isconsole ? nxmutex_trylock(&dev->xmit.lock) :
++                                      nxmutex_lock(&dev->xmit.lock);
    if (ret < 0)
      {
        /* A signal received while waiting for access to the xmit.head will
