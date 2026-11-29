@@ -1,0 +1,32 @@
+[
+  {
+    "mode": "contract",
+    "success": false,
+    "command": [
+      "qemu-system-xtensa",
+      "-machine",
+      "esp32s3",
+      "-smp",
+      "2",
+      "-display",
+      "none",
+      "-serial",
+      "stdio",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-snapshot",
+      "-drive",
+      "file=/dev/shm/nxrs-time490-contract/nuttx/nuttx.merged.bin,if=mtd,format=raw",
+      "-gdb",
+      "tcp:127.0.0.1:57593",
+      "-icount",
+      "shift=3,sleep=off"
+    ],
+    "image_sha256": "5d90f3d24141ec4cdffb63d7c84acee3dc6bbdc6435aee20bfa9c144d6450de8",
+    "error": "QEMU console EOF",
+    "diagnostic_error": "[Errno 2] No such file or directory: 'xtensa-esp32s3-elf-gdb'"
+  }
+]

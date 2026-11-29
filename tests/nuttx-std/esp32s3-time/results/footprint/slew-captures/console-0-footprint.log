@@ -1,0 +1,31 @@
+Adding SPI flash device
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:2
+load:0x3fc8e520,len:0x1eac
+load:0x40374000,len:0x7e5c
+load:0x50000000,len:0x24
+SHA-256 comparison failed:
+Calculated: 9c6368281086a6c01026929a90c5e560fd511dc16622fa0a11963934e00027df
+Expected: 0000000090620000000000000000000000000000000000000000000000000000
+Attempting to boot anyway...
+entry 0x40374eb4
+*** Booting NuttX ***
+dram: lma 0x00000020 vma 0x3fc8e520 len 0x1eac   (7852)
+iram: lma 0x00001ed4 vma 0x40374000 len 0x7e5c   (32348)
+rtc: lma 0x00009d38 vma 0x50000000 len 0x24     (36)
+padd: lma 0x00009d68 vma 0x00000000 len 0x6290   (25232)
+imap: lma 0x00010000 vma 0x42010000 len 0x1b058  (110680)
+padd: lma 0x0002b060 vma 0x00000000 len 0x4f98   (20376)
+dmap: lma 0x00030000 vma 0x3c040000 len 0x40d4   (16596)
+total segments stored 7
+nsh> [Kuname
+NuttX
+nsh> [Kuname -a
+NuttX 13.1.1 4268617f28ad-nxrs Nov 29 2026 20:50:35 xtensa esp32s3-devkit
+nsh> [Ktime_size
+nsh> [Kecho NXRS_STATUS_$?
+NXRS_STATUS_0
+nsh> 

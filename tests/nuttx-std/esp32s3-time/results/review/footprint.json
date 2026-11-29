@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "review": "independent_read_only_footprint_reaccount",
+  "method": "pyelftools ELF sections; separate direct parsing of GNU map *fill* lines; SHA-256 verification of both retained artifact inventories. This does not invoke evidence.py or the repository image accounting implementation.",
+  "comparison_sha256": "fdbab2241ba6f370e205568e63413ef890f9703dfec84f4cf14ae12b43d87e85",
+  "native_patch_sha256": "4a510bc3d6b1632a0fe29ecc36d07380b766c0a8536f2824b2a9837840b3d196",
+  "records": {
+    "step": {
+      "sha256": {
+        "nuttx/nuttx": "a0c1e4e09216f2284b7949141db4754cf47fff0d1644c41b0e40b174e3dfa63c",
+        "nuttx/nuttx.bin": "287cbf4a55c9ed596cf6db633ddbe2f3fd1e58245716c7859c471010b7c065a2",
+        "nuttx/nuttx.merged.bin": "03ed6d97e23884ab83996a2dd9dd5271659c32eb85526fddb2fa21a225b20304",
+        "nuttx/nuttx.map": "3a80a06c748b0ee5e2e8fc30db65a36e2ca87aeb1559bd6dd201529823f72aae",
+        ".nxrs-build-cache.json": "fabcf7dab412519c095a37096dbeaa2271c6ba46494c180b7259b4b63e2a9919",
+        "native-context.json": "d330d23c104ab96befa45146c6f8873160297834af4db77a9d0fc0dd3b3c443f"
+      },
+      "retention_sha256": "c753666159dc32c1c68c060a7ca2eaf599b677bbd1be626268aff8923ddd5fd6",
+      "retained_manifest_files_verified": 377,
+      "source_snapshot_entries": 300,
+      "totals": {
+        "allocated_flash_bytes": 166334,
+        "resident_ram_bytes": 50152,
+        "image_file_bytes": 213204
+      },
+      "flash_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 31324,
+        ".dram0.data": 7852,
+        ".flash.text": 109502,
+        ".flash.rodata": 16596,
+        ".rtc.data": 36
+      },
+      "ram_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 31324,
+        ".iram0.text_end": 164,
+        ".dram0.bss": 6656,
+        ".noinit": 3072,
+        ".dram0.data": 7852,
+        ".rtc.data": 36,
+        ".rtc_reserved": 24
+      },
+      "explicit_linker_fill": {
+        ".dram0.bss": 52,
+        ".dram0.data": 47,
+        ".flash.rodata": 34,
+        ".flash.text": 1526,
+        ".iram0.text": 430,
+        ".iram0.text_end": 164,
+        ".iram0.vectors": 570
+      },
+      "fill_or_unowned_bucket_fully_explained_by_explicit_map_fill": true,
+      "cpu_address_section_intervals_nonoverlapping": true
+    },
+    "slew": {
+      "sha256": {
+        "nuttx/nuttx": "c64afe32611eaf1c1a5fbbd1ab6ce4ca0bc55b4b4a4029bcccd11f08250a49c3",
+        "nuttx/nuttx.bin": "dd2c2b5e287ca34c1466e83d5ef60aa10ce8d2d04f4a084af26683af45ef2800",
+        "nuttx/nuttx.merged.bin": "17212d562ce0c36851dc3feb4483e2e960959d0337e225176d04cea9c7a043fd",
+        "nuttx/nuttx.map": "11768b179a9a9d9f8e3e5c13b3ce56396bc21501e416f5eb37539b82ddce0f05",
+        ".nxrs-build-cache.json": "1ccb90e95e26fabfd0bc97089148c8f5f764a85212936f613624c1b13261bb3f",
+        "native-context.json": "f8f624b1f800f39f1b9d0d8c33263c6fb0ebcc11460b0599a42bf2e46cd58a84"
+      },
+      "retention_sha256": "6636e9fa18c3a8f42d24dd04ad407ab9daf85436b4d31a8e87f8b243e5d492e9",
+      "retained_manifest_files_verified": 377,
+      "source_snapshot_entries": 300,
+      "totals": {
+        "allocated_flash_bytes": 167510,
+        "resident_ram_bytes": 50184,
+        "image_file_bytes": 213204
+      },
+      "flash_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 31324,
+        ".dram0.data": 7852,
+        ".flash.text": 110678,
+        ".flash.rodata": 16596,
+        ".rtc.data": 36
+      },
+      "ram_sections": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 31324,
+        ".iram0.text_end": 164,
+        ".dram0.bss": 6688,
+        ".noinit": 3072,
+        ".dram0.data": 7852,
+        ".rtc.data": 36,
+        ".rtc_reserved": 24
+      },
+      "explicit_linker_fill": {
+        ".dram0.bss": 56,
+        ".dram0.data": 47,
+        ".flash.rodata": 34,
+        ".flash.text": 1535,
+        ".iram0.text": 430,
+        ".iram0.text_end": 164,
+        ".iram0.vectors": 570
+      },
+      "fill_or_unowned_bucket_fully_explained_by_explicit_map_fill": true,
+      "cpu_address_section_intervals_nonoverlapping": true
+    }
+  },
+  "delta": {
+    "allocated_flash_bytes": 1176,
+    "resident_ram_bytes": 32,
+    "image_file_bytes": 0
+  },
+  "explicit_fill_delta": {
+    ".dram0.bss": 4,
+    ".flash.text": 9
+  },
+  "changed_prepared_input_keys": [
+    "configuration",
+    "profile_input_fingerprint"
+  ],
+  "matched_inputs": {
+    "source_snapshots_identical": true,
+    "compiled_frontend_sha256": "1fff4c66e5edb489b5e3acf78029884f5b0544cf6e5a9173644d43cb8c83470b",
+    "rust_compiler_sha256": "c14481a1fb03dd6ec5fc5b80ced6902e1a9f556c637a4a6d0c6139a34baa1f6d",
+    "native_compiler_sha256": "5e9664978f7bffb400099b87a04d9b628f78bbff40c252ae90fcf5e283a549a1",
+    "build_input_entries": 274,
+    "sdk_input_entries": 3740,
+    "native_compile_context_matches": true,
+    "native_optimization": "-Os",
+    "size_optimized": true
+  },
+  "limits": [
+    "Minimal HAL consumer comparison, not full Motion Tracker synchronization cost.",
+    "Excluded only the two observed ESP32-S3 dummy aliases; allocated section data and resident RAM counted separately.",
+    "Retained snapshots were taken after compilation; this review does not establish an additional before-compilation full-tree freeze.",
+    "SDK and Cargo caches are compared by normal-receipt identities, not reconstituted or rehashed here.",
+    "No target timing run, physical board qualification, or heap/stack high-water measurement in this review."
+  ]
+}

@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "nxrs-esp32s3-time-contract"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+time = { package = "nxrs-time", path = "../../../hal/time" }
+
+[package.metadata.nxrs]
+qualification-only = true
+
+[package.metadata.nxrs.firmware]
+command = "esp_time"
+priority = 100
+stack-size = 16384
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

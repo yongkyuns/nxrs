@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "scope": "ESP32-S3 periodic SYSTIMER, 1 ms software realtime, continuous pre-wrap awake lifetime. Product activation and physical clocks remain unqualified.",
+  "firmware_source_base": "a4576b3be23f26e527e0529fb9a9e923b580b132",
+  "source_identity": "Builds used this base with uncommitted additions. All retained prepared/application sources were rehashed against the delivered working tree; commit alone is not their source identity.",
+  "artifact_manifests": {
+    "step": {
+      "sha256": "c753666159dc32c1c68c060a7ca2eaf599b677bbd1be626268aff8923ddd5fd6",
+      "files": 377
+    },
+    "slew": {
+      "sha256": "6636e9fa18c3a8f42d24dd04ad407ab9daf85436b4d31a8e87f8b243e5d492e9",
+      "files": 377
+    },
+    "contract": {
+      "sha256": "1690e230ba4c1ba6c73574ab6394b5b2c9a8fae092543a2100d799b8cce9cee4",
+      "files": 394
+    }
+  },
+  "firmware_image_sha256": "5d90f3d24141ec4cdffb63d7c84acee3dc6bbdc6435aee20bfa9c144d6450de8",
+  "firmware_elf_sha256": "ab1f617cc25ce33b0964101962d7b72aacb694ddaa74c79d76fad0c7c255ead6",
+  "emulators": {
+    "release": {
+      "sha256": "c15716f0bf981f046976b556c9856270b55b4e6a77ef00e2a124c2ef65b4932d",
+      "source_revision": "7411393a2f61e6f0b05af00276d30780769e0839",
+      "local_patches": []
+    },
+    "previous_tracker": {
+      "sha256": "1770437d987888801d7f4882ec0807170294b28847c283d7102d975d4ee8986c",
+      "local_patches": [
+        "0001",
+        "0002"
+      ]
+    },
+    "repaired_tracker": {
+      "sha256": "64ec426e749b4eb500caf16a68e4f9750b050f95b629dc0527867e3c52737b3b",
+      "local_patches": [
+        "0001",
+        "0002",
+        "0003"
+      ],
+      "receipt_sha256": "dbd37cf57709f38f78c5c04e4a1b26def808d3144bbe4a592fb4ea9cc594ffbb"
+    }
+  },
+  "instruction_counting": "shift=3,sleep=off",
+  "limits": [
+    "QEMU instruction counting is a virtual-time contract control, not a physical or cycle-accurate measurement.",
+    "The six-second correction is larger than the approximately 2 ms endpoint bound. Submillisecond correction smoothness is not established.",
+    "Raw firmware images, source snapshots, normal receipts and ABI objects are retained. SDK/Cargo caches and QEMU executables/shared libraries are not bundled; tools/build-tracker-qemu.sh rebuilds the pinned emulator.",
+    "Matched footprint describes the minimal consumer, not full Motion Tracker, isolated hook cost or runtime heap/stack peaks.",
+    "ROM image-hash warnings and unavailable optional GDB diagnostics are preserved in the captures. No secure-boot, RTC, suspend, reset or physical-network claim."
+  ],
+  "contract": {
+    "boots": 3,
+    "phases": 9,
+    "paired_reads": 4055141,
+    "concurrent_waits": 12,
+    "monotonic_reversals": 0,
+    "wall_reversals": 0,
+    "correction_jump_violations": 0,
+    "max_phase_mono_reference_error_ns": 625,
+    "max_read_span_ns": 28000,
+    "max_pair_bound_ns": 2041012,
+    "max_phase_endpoint_bound_ns": 2023000,
+    "wait_range_ns": [
+      601109000,
+      601403500
+    ]
+  },
+  "original_model_controls": {
+    "uncontrolled": {
+      "capture_sha256": "09b5290fa258b52e7ba8614ec9de0322fb1eb535bc91020306609986759cfec0",
+      "reference_ns": 6000023500,
+      "monotonic_ns": 5989654063,
+      "shortfall_ns": 10369437,
+      "reads": 160510,
+      "max_read_span_ns": 9956000,
+      "endpoint_bound_ns": 2199000,
+      "success": false
+    },
+    "icount-original": {
+      "capture_sha256": "55bb8f9b2fa858c63bd37db88879b17d8fbaf2d41c279b68ceb010655f23db94",
+      "reference_ns": 6000012000,
+      "monotonic_ns": 5976243000,
+      "shortfall_ns": 23769000,
+      "reads": 293362,
+      "max_read_span_ns": 526000,
+      "endpoint_bound_ns": 2020000,
+      "success": false
+    },
+    "model-original": {
+      "capture_sha256": "7db5042e1ed0be3543f31bad31df3d1627a87f2ec98811d879ecb4452d0e65db",
+      "reference_ns": 6000000000,
+      "monotonic_ns": 5961732812,
+      "shortfall_ns": 38267188,
+      "reads": 475654,
+      "max_read_span_ns": 26000,
+      "endpoint_bound_ns": 2020000,
+      "success": false
+    }
+  },
+  "footprint": {
+    "allocated_flash_bytes": 1176,
+    "resident_ram_bytes": 32,
+    "image_file_bytes": 0,
+    "image_layout_overhead_bytes": -1176
+  },
+  "archive": {
+    "sha256": "9f24b31c92c33c76ef48ea266f956281b5c351729f4a9960044758359214a413",
+    "bytes": 9033400,
+    "parts": 5,
+    "retained_files": 1223,
+    "inventory_sha256": "69b612d61c0ef708d53133626081b0283ea4d1de135fa542b7dc890a17f2dc14"
+  }
+}

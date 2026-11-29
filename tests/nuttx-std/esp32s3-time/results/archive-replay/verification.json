@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "archive_sha256": "9f24b31c92c33c76ef48ea266f956281b5c351729f4a9960044758359214a413",
+  "part_count": 5,
+  "all_parts_reconstruct_archive": true,
+  "retained_files": 1223,
+  "all_retained_payload_checksums_verified": true,
+  "all_three_normal_receipts_and_raw_abi_vectors_verified": true,
+  "footprint_comparison_reproduced_exactly": true,
+  "fresh_extracted_image_boots": 1,
+  "fresh_boot_success": true,
+  "merged_image_sha256": "5d90f3d24141ec4cdffb63d7c84acee3dc6bbdc6435aee20bfa9c144d6450de8",
+  "qemu_sha256": "64ec426e749b4eb500caf16a68e4f9750b050f95b629dc0527867e3c52737b3b",
+  "archive_driver_sha256": "a0a22d735c375d013e542d762159c01a1d3b49f5dfc29fa3e7e3372039e79755",
+  "archive_evidence_helper_sha256": "1cded78dc775e671918c67fd4cdba6e8ff6b854df21d28c952c196efc361f678",
+  "replay_results_sha256": "c093aaf925eca86cf0ab43702b1d525c836059df87d9cdc191fd3516562f1a42",
+  "replay_console_sha256": "f46abd5720d3c962b6b9b3c0a051bf06a802489e3e5921f718d320529153fab3",
+  "limits": [
+    "Raw firmware and source/receipt/capture evidence are bundled. QEMU is the independently verified locally built executable; it and its shared libraries are not part of the archive.",
+    "The evidence review preceded adding the verify CLI; the final archived verifier independently verified all three retained images after extraction.",
+    "This replay does not add physical-board, sleep/RTC or product activation evidence."
+  ]
+}

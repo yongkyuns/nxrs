@@ -1,0 +1,29 @@
+[
+  {
+    "mode": "footprint",
+    "success": true,
+    "command": [
+      "qemu-system-xtensa",
+      "-machine",
+      "esp32s3",
+      "-smp",
+      "2",
+      "-display",
+      "none",
+      "-serial",
+      "stdio",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-snapshot",
+      "-drive",
+      "file=/dev/shm/nxrs-time490-build/nuttx/nuttx.merged.bin,if=mtd,format=raw",
+      "-gdb",
+      "tcp:127.0.0.1:35407"
+    ],
+    "image_sha256": "17212d562ce0c36851dc3feb4483e2e960959d0337e225176d04cea9c7a043fd",
+    "uname": "\u001b[Kuname -a\r\nNuttX 13.1.1 4268617f28ad-nxrs Nov 29 2026 20:50:35 xtensa esp32s3-devkit\r\nnsh> "
+  }
+]

@@ -1,0 +1,45 @@
+Adding SPI flash device
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x1 (POWERON),boot:0x4 (SPI_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:2
+load:0x3fc8e530,len:0x1ebc
+load:0x40374000,len:0x7e5c
+load:0x50000000,len:0x24
+SHA-256 comparison failed:
+Calculated: 5958a1bf51159e6810ab6b962e2e0f41c1b3cf7a2e5e55ab7a10effe9aa71ec7
+Expected: 0000000080620000000000000000000000000000000000000000000000000000
+Attempting to boot anyway...
+entry 0x40374eb4
+*** Booting NuttX ***
+dram: lma 0x00000020 vma 0x3fc8e530 len 0x1ebc   (7868)
+iram: lma 0x00001ee4 vma 0x40374000 len 0x7e5c   (32348)
+rtc: lma 0x00009d48 vma 0x50000000 len 0x24     (36)
+padd: lma 0x00009d78 vma 0x00000000 len 0x6280   (25216)
+imap: lma 0x00010000 vma 0x42010000 len 0x1ecfc  (126204)
+padd: lma 0x0002ed04 vma 0x00000000 len 0x12f4   (4852)
+dmap: lma 0x00030000 vma 0x3c040000 len 0x472c   (18220)
+total segments stored 7
+nsh> [Kuname
+NuttX
+nsh> [Kuname -a
+NuttX 13.1.1 4268617f28ad-nxrs Nov 29 2026 21:01:13 xtensa esp32s3-devkit
+nsh> [Kesp_time
+ESP_TIME {"kind":"begin","schema":1,"tick_us":1000,"reference_hz":1000000,"slew_rate_ppm":500}
+ESP_TIME {"kind":"phase","name":"baseline","request_us":0,"reference_ns":6000003000,"monotonic_ns":6000002813,"wall_ns":6000000000,"reads":475647,"mono_reversals":0,"wall_reversals":0,"jumps":0,"max_read_span_ns":26000,"max_pair_bound_ns":2037011,"first_read_span_ns":9000,"last_read_span_ns":9000,"uncertainty_ns":2020000}
+ESP_TIME {"kind":"phase","name":"positive","request_us":4000,"reference_ns":6000003500,"monotonic_ns":6000003375,"wall_ns":6003000000,"reads":441607,"mono_reversals":0,"wall_reversals":0,"jumps":0,"max_read_span_ns":28000,"max_pair_bound_ns":2040011,"first_read_span_ns":11000,"last_read_span_ns":10000,"uncertainty_ns":2023000}
+ESP_TIME {"kind":"pending","name":"positive","request_us":4000,"elapsed_ns":6000428000,"pending_us":1000,"cancelled_us":1000,"request_start_ref_ns":6000558000,"request_end_ref_ns":6000567000,"query_start_ref_ns":12000995000,"query_end_ref_ns":12001005000,"uncertainty_us":3,"cancel_start_ref_ns":12001007000,"cancel_end_ref_ns":12001017000,"cancel_uncertainty_us":3}
+ESP_TIME {"kind":"phase","name":"negative","request_us":-4000,"reference_ns":6000006500,"monotonic_ns":6000006500,"wall_ns":5997000000,"reads":434457,"mono_reversals":0,"wall_reversals":0,"jumps":0,"max_read_span_ns":28000,"max_pair_bound_ns":2041012,"first_read_span_ns":10000,"last_read_span_ns":11000,"uncertainty_ns":2023000}
+ESP_TIME {"kind":"pending","name":"negative","request_us":-4000,"elapsed_ns":6000433000,"pending_us":-1000,"cancelled_us":-1000,"request_start_ref_ns":12001485000,"request_end_ref_ns":12001495000,"query_start_ref_ns":18001928000,"query_end_ref_ns":18001938000,"uncertainty_us":3,"cancel_start_ref_ns":18001941000,"cancel_end_ref_ns":18001951000,"cancel_uncertainty_us":3}
+ESP_TIME {"kind":"replacement","request_us":2500123,"queried_us":2500123,"previous_us":2500123,"current_us":-2500123,"start_ref_ns":18002429000,"end_ref_ns":18002467000,"uncertainty_us":3,"rejected_unchanged":true}
+ESP_TIME {"kind":"replacement","request_us":-2500123,"queried_us":-2500123,"previous_us":-2500123,"current_us":2500123,"start_ref_ns":18002747000,"end_ref_ns":18002786000,"uncertainty_us":3,"rejected_unchanged":true}
+ESP_TIME {"kind":"operations","exclusive":true,"reopened":true,"drop_preserved":true,"set_cleared":true}
+ESP_TIME {"kind":"wait","name":"positive","requested_sleep_ns":600000000,"reference_ns":601126000,"monotonic_ns":601125750,"wall_ns":601100000,"expected_wall_shift_ns":100000,"uncertainty_ns":2020000,"sleep_start_ref_ns":18003288500,"sleep_end_ref_ns":18604414500,"sleep_start_span_ns":9000,"sleep_end_span_ns":9000,"action_start_ref_ns":18104409000,"action_end_ref_ns":18355418000}
+ESP_TIME {"kind":"wait","name":"negative","requested_sleep_ns":600000000,"reference_ns":601403500,"monotonic_ns":601403188,"wall_ns":600900000,"expected_wall_shift_ns":-100000,"uncertainty_ns":2021000,"sleep_start_ref_ns":18605011000,"sleep_end_ref_ns":19206414500,"sleep_start_span_ns":10000,"sleep_end_span_ns":9000,"action_start_ref_ns":18706409000,"action_end_ref_ns":18957418000}
+ESP_TIME {"kind":"wait","name":"step_forward","requested_sleep_ns":600000000,"reference_ns":601400000,"monotonic_ns":601399750,"wall_ns":3601000000,"expected_wall_shift_ns":3000000000,"uncertainty_ns":2020000,"sleep_start_ref_ns":19207014500,"sleep_end_ref_ns":19808414500,"sleep_start_span_ns":9000,"sleep_end_span_ns":9000,"action_start_ref_ns":19308409000,"action_end_ref_ns":19308426000}
+ESP_TIME {"kind":"wait","name":"step_backward","requested_sleep_ns":600000000,"reference_ns":601393000,"monotonic_ns":601392938,"wall_ns":-2399000000,"expected_wall_shift_ns":-3000000000,"uncertainty_ns":2020000,"sleep_start_ref_ns":19809021500,"sleep_end_ref_ns":20410414500,"sleep_start_span_ns":9000,"sleep_end_span_ns":9000,"action_start_ref_ns":19910409000,"action_end_ref_ns":19910426000}
+ESP_TIME {"kind":"complete","schema":1,"reference_elapsed_ns":20410965000}
+nsh> [Kecho NXRS_STATUS_$?
+NXRS_STATUS_0
+nsh> 

@@ -1,0 +1,16 @@
+{
+  "repository": "https://github.com/espressif/qemu",
+  "revision": "7411393a2f61e6f0b05af00276d30780769e0839",
+  "archive_sha256": "ffa041a08d2eb964efbcc15e0b0fc3b5141344757f5ee22ab4e89f0c4083cf20",
+  "upstream_files": {
+    "hw/timer/esp_systimer.c": "d50ce0cec0d2fb727dffae7f5adf307e7f010b56119e8984da2c310b14d9da5a",
+    "include/hw/timer/esp_systimer.h": "1b30c21987d8968d762811541f5bf605b103d80a062b542358f25a0d1b1cad50",
+    "include/qemu/host-utils.h": "a14d6afd62d0037f77768a1c16990908c47a0e543191a857db53c363fd412da0"
+  },
+  "fixture_sha256": {
+    "esp_systimer.c": "d50ce0cec0d2fb727dffae7f5adf307e7f010b56119e8984da2c310b14d9da5a",
+    "esp_systimer.h": "1b30c21987d8968d762811541f5bf605b103d80a062b542358f25a0d1b1cad50",
+    "muldiv64.inc": "da5c8d2bf0fe60c6ae0baca24134a720ed8831145cde56e516fbae1a612b80c9"
+  },
+  "scope": "Pristine source and header plus exact CONFIG_INT128 muldiv64 fragment, retaining their original license notices. Host regression extracts native counter/flush/load functions, applies patch 0003, and injects only QEMU clock and unused device declarations. No network or installed QEMU required."
+}

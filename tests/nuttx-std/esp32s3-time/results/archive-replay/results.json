@@ -1,0 +1,33 @@
+[
+  {
+    "mode": "contract",
+    "success": true,
+    "command": [
+      "/workspace/scratch/bfefb08087ce/nxrs-time/target/time490-qemu/qemu-system-xtensa",
+      "-L",
+      "/workspace/scratch/bfefb08087ce/nxrs-time/target/time490-qemu",
+      "-machine",
+      "esp32s3",
+      "-smp",
+      "2",
+      "-display",
+      "none",
+      "-serial",
+      "stdio",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-snapshot",
+      "-drive",
+      "file=/workspace/scratch/bfefb08087ce/nxrs-time/target/time490-replay/contract/firmware/nuttx/nuttx.merged.bin,if=mtd,format=raw",
+      "-gdb",
+      "tcp:127.0.0.1:54011",
+      "-icount",
+      "shift=3,sleep=off"
+    ],
+    "image_sha256": "5d90f3d24141ec4cdffb63d7c84acee3dc6bbdc6435aee20bfa9c144d6450de8",
+    "uname": "\u001b[Kuname -a\r\nNuttX 13.1.1 4268617f28ad-nxrs Nov 29 2026 21:01:13 xtensa esp32s3-devkit\r\nnsh> "
+  }
+]

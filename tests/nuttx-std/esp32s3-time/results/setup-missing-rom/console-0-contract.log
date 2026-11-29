@@ -1,0 +1,2 @@
+Adding SPI flash device
+qemu-system-xtensa: Error: -bios argument not set, and ROM code binary not found (1)

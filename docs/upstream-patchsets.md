@@ -85,6 +85,7 @@ and retired investigation tools are not silently renumbered.
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
 | Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |
+| ESP32-S3 software clock input | 0153 | Supply scheduler-tick reads from the existing periodic SYSTIMER counter so the repaired software clock can run on this architecture |
 
 Patch 0090 bounds each RP2350 TRNG block's polling and health-rejection retries,
 including startup. Failure disables the source, clears partial output and keeps
@@ -137,6 +138,25 @@ This is a local correction for the pinned NuttX revision, not yet submitted
 upstream. Remove it after selecting an upstream implementation with equivalent
 behavior and passing these regressions without the patch. The source ledger
 records its exact preimages, postimages and patch hash.
+
+Patch `0153` supplies the ESP32-S3 periodic timer's `up_timer_gettick` and
+`up_timer_getmask` hooks through `ESP32S3_SYSTIMER_CLOCK`. It reuses the existing
+coherent 16 MHz counter read and converts to the scheduler tick units expected
+by software timekeeping. There is no new retained counter state, lock or
+allocation. `CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME` remain explicit opt-ins.
+
+The supported lifetime is a continuous, pre-wrap 52-bit SYSTIMER epoch, about
+8.9 years. This is also the existing monotonic reader's limit. Dividing that
+counter by an arbitrary scheduler-tick period does not preserve a power-of-two
+rollover; the full-width mask must not be interpreted as hardware rollover or
+reset recovery. Power-management restoration remains separate work.
+
+The [ESP32-S3 native regressions](../tests/host/test_esp32s3_timekeeping.py)
+compile the actual timer and repaired clock sources. The
+[public HAL witness](../tests/nuttx-std/esp32s3-time/README.md) uses a separate
+timer reference on ESP32-S3 QEMU and records its matched release cost. This
+patch is local to the pinned source, not yet submitted upstream. Remove it
+when an upstream timer supplies the same contract and passes these checks.
 
 ### CoreS3 board ownership
 
@@ -361,3 +381,25 @@ instead of the generic Wasm branch that retains allocations at thread exit.
 Its exact input/output blobs and generated diff are recorded in `std-patch.json`.
 SDK upgrades require review of these selectors and real-source patch application;
 host channel tests do not establish browser-thread or hardware qualification.
+
+## ESP32-S3 QEMU clock model
+
+The tracker emulator build uses Espressif QEMU revision
+`7411393a2f61e6f0b05af00276d30780769e0839` and the patches in
+[`upstream/qemu/patches/`](../upstream/qemu/patches/). Patches 0001 and 0002
+implement the existing core-1 run-stall and UART receive-timeout behavior.
+
+Patch 0003 preserves fractional 16 MHz SYSTIMER progress across counter reads.
+The original model rounds every elapsed interval down to whole ticks, then
+rebases to the current virtual time. Repeated reads therefore discard time;
+reads closer than one tick can prevent progress entirely. The correction
+subtracts overflow-safe absolute tick positions, preserving the oscillator
+phase without another retained field. Counter masking and existing load,
+enable, reset and alarm behavior remain unchanged.
+
+The [ESP32-S3 clock witness](../tests/nuttx-std/esp32s3-time/README.md) records
+the observed timing failures and unchanged-firmware controls. This is an
+emulator correction, with no firmware footprint. It does not qualify a
+physical oscillator or expand the native timer's supported lifecycle. Remove
+the local patch when the selected upstream model preserves fractional progress
+and passes the regression and target checks without it.

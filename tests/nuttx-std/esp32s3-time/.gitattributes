@@ -1,0 +1,3 @@
+# Raw console captures retain CRLF, terminal escapes and the final NSH prompt.
+results/**/*.log -text -whitespace
+results/qualification-parts/part-* -text

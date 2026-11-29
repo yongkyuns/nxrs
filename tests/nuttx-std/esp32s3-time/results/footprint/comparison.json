@@ -1,0 +1,3868 @@
+{
+  "schema": 1,
+  "before": {
+    "allocated_flash_bytes": 166334,
+    "resident_ram_bytes": 50152,
+    "image_file_bytes": 213204,
+    "image_layout_overhead_bytes": 46870,
+    "flash_sections": {
+      ".iram0.vectors": 1024,
+      ".iram0.text": 31324,
+      ".dram0.data": 7852,
+      ".flash.text": 109502,
+      ".flash.rodata": 16596,
+      ".rtc.data": 36
+    },
+    "ram_sections": {
+      ".iram0.vectors": 1024,
+      ".iram0.text": 31324,
+      ".iram0.text_end": 164,
+      ".dram0.bss": 6656,
+      ".noinit": 3072,
+      ".dram0.data": 7852,
+      ".rtc.data": 36,
+      ".rtc_reserved": 24
+    },
+    "object_sections": {
+      "Linker fill / unowned": {
+        ".iram0.vectors": 570,
+        ".iram0.text": 430,
+        ".iram0.text_end": 164,
+        ".dram0.bss": 52,
+        ".noinit": 0,
+        ".dram0.data": 47,
+        ".flash.text": 1526,
+        ".flash.rodata": 34,
+        ".rtc.data": 0,
+        ".rtc_reserved": 0
+      },
+      "esp32s3_start.o": {
+        ".iram0.text": 539,
+        ".noinit": 3072,
+        ".dram0.data": 419
+      },
+      "libapps.a(action.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 1043
+      },
+      "libapps.a(builtin.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 617,
+        ".flash.rodata": 108
+      },
+      "libapps.a(builtin_list.c.dev.shm.nxrs-time490-build.apps.builtin_1.o)": {
+        ".flash.rodata": 100
+      },
+      "libapps.a(dd_main.c.dev.shm.nxrs-time490-build.apps.system.dd_1.o)": {
+        ".flash.text": 1808
+      },
+      "libapps.a(exec_builtin.c.dev.shm.nxrs-time490-build.apps.builtin_1.o)": {
+        ".flash.text": 274
+      },
+      "libapps.a(import.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 92
+      },
+      "libapps.a(init.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 528
+      },
+      "libapps.a(nsh_alias.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 659,
+        ".flash.rodata": 15
+      },
+      "libapps.a(nsh_builtin.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 169
+      },
+      "libapps.a(nsh_command.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 1301,
+        ".flash.rodata": 908
+      },
+      "libapps.a(nsh_console.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 431
+      },
+      "libapps.a(nsh_consolemain.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 38
+      },
+      "libapps.a(nsh_dbgcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 529
+      },
+      "libapps.a(nsh_envcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 1170,
+        ".flash.rodata": 69
+      },
+      "libapps.a(nsh_fscmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 5220
+      },
+      "libapps.a(nsh_fsutils.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 968
+      },
+      "libapps.a(nsh_init.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 30
+      },
+      "libapps.a(nsh_main.c.dev.shm.nxrs-time490-build.apps.system.nsh_1.o)": {
+        ".flash.text": 58
+      },
+      "libapps.a(nsh_mmcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 24
+      },
+      "libapps.a(nsh_mntcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 539
+      },
+      "libapps.a(nsh_parse.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 3796,
+        ".flash.rodata": 505
+      },
+      "libapps.a(nsh_printf.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 242
+      },
+      "libapps.a(nsh_proccmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 2628,
+        ".flash.rodata": 76
+      },
+      "libapps.a(nsh_prompt.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".dram0.data": 32,
+        ".flash.text": 90
+      },
+      "libapps.a(nsh_script.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".dram0.bss": 1,
+        ".flash.text": 348
+      },
+      "libapps.a(nsh_session.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 283
+      },
+      "libapps.a(nsh_syscmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 388,
+        ".flash.rodata": 124
+      },
+      "libapps.a(nsh_system.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 44
+      },
+      "libapps.a(nsh_test.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 870
+      },
+      "libapps.a(nsh_timcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 428
+      },
+      "libapps.a(nsh_wait.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 307,
+        ".flash.rodata": 7
+      },
+      "libapps.a(nxrs_app_1.o)": {
+        ".dram0.bss": 38,
+        ".dram0.data": 84,
+        ".flash.text": 6545,
+        ".flash.rodata": 708
+      },
+      "libapps.a(parser.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 908,
+        ".flash.rodata": 25
+      },
+      "libapps.a(property_simple.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 43
+      },
+      "libapps.a(readline_common.c.dev.shm.nxrs-time490-build.apps.system.readline_1.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 901,
+        ".flash.rodata": 53
+      },
+      "libapps.a(readline_fd.c.dev.shm.nxrs-time490-build.apps.system.readline_1.o)": {
+        ".flash.text": 288
+      },
+      "libapps.a(service.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 1729,
+        ".flash.rodata": 72
+      },
+      "libapps.a(sh_main.c.dev.shm.nxrs-time490-build.apps.system.nsh_1.o)": {
+        ".flash.text": 17
+      },
+      "libarch.a(bootloader_banner_wrap.o)": {
+        ".iram0.text": 18
+      },
+      "libarch.a(bootloader_clock_init.o)": {
+        ".iram0.text": 196
+      },
+      "libarch.a(bootloader_common_loader.o)": {
+        ".iram0.text": 119
+      },
+      "libarch.a(bootloader_console.o)": {
+        ".iram0.text": 194
+      },
+      "libarch.a(bootloader_esp32s3.o)": {
+        ".iram0.text": 356
+      },
+      "libarch.a(bootloader_flash.o)": {
+        ".iram0.text": 1545,
+        ".dram0.data": 4
+      },
+      "libarch.a(bootloader_flash_config_esp32s3.o)": {
+        ".iram0.text": 530
+      },
+      "libarch.a(bootloader_init.o)": {
+        ".iram0.text": 296,
+        ".dram0.bss": 24,
+        ".dram0.data": 8
+      },
+      "libarch.a(bootloader_mem.o)": {
+        ".iram0.text": 8
+      },
+      "libarch.a(bootloader_random_esp32s3.o)": {
+        ".iram0.text": 721
+      },
+      "libarch.a(bootloader_soc.o)": {
+        ".iram0.text": 124
+      },
+      "libarch.a(brownout.o)": {
+        ".dram0.data": 5,
+        ".flash.text": 22
+      },
+      "libarch.a(brownout_hal.o)": {
+        ".iram0.text": 292
+      },
+      "libarch.a(cache_hal.o)": {
+        ".iram0.text": 557,
+        ".dram0.bss": 4
+      },
+      "libarch.a(cache_utils.o)": {
+        ".iram0.text": 92
+      },
+      "libarch.a(clk.o)": {
+        ".iram0.text": 708
+      },
+      "libarch.a(cpu_region_protect.o)": {
+        ".iram0.text": 50,
+        ".dram0.data": 20
+      },
+      "libarch.a(efuse_hal.o)": {
+        ".iram0.text": 198
+      },
+      "libarch.a(esp32s3_allocateheap.o)": {
+        ".flash.text": 30
+      },
+      "libarch.a(esp32s3_idle.o)": {
+        ".flash.text": 8
+      },
+      "libarch.a(esp32s3_libc_stubs.o)": {
+        ".flash.text": 738,
+        ".flash.rodata": 156
+      },
+      "libarch.a(esp32s3_lowputc.o)": {
+        ".dram0.data": 24,
+        ".flash.text": 1312
+      },
+      "libarch.a(esp32s3_region.o)": {
+        ".iram0.text": 56,
+        ".dram0.data": 20
+      },
+      "libarch.a(esp32s3_serial.o)": {
+        ".dram0.bss": 512,
+        ".dram0.data": 284,
+        ".flash.text": 968
+      },
+      "libarch.a(esp32s3_spi_timing.o)": {
+        ".iram0.text": 5
+      },
+      "libarch.a(esp32s3_timerisr.o)": {
+        ".flash.text": 390
+      },
+      "libarch.a(esp32s3_user.o)": {
+        ".iram0.text": 10
+      },
+      "libarch.a(esp32s3_wdt.o)": {
+        ".dram0.data": 56,
+        ".flash.text": 964,
+        ".flash.rodata": 12
+      },
+      "libarch.a(esp_app_desc.o)": {
+        ".iram0.text": 132,
+        ".dram0.bss": 10,
+        ".flash.rodata": 264
+      },
+      "libarch.a(esp_cache_msync.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 32
+      },
+      "libarch.a(esp_cache_utils.o)": {
+        ".iram0.text": 30
+      },
+      "libarch.a(esp_clk.o)": {
+        ".iram0.text": 269,
+        ".dram0.bss": 4,
+        ".dram0.data": 1,
+        ".rtc_reserved": 24
+      },
+      "libarch.a(esp_cpu_intr.o)": {
+        ".flash.text": 35,
+        ".flash.rodata": 512
+      },
+      "libarch.a(esp_flash_api.o)": {
+        ".iram0.text": 734,
+        ".dram0.data": 20
+      },
+      "libarch.a(esp_flash_spi_init.o)": {
+        ".iram0.text": 252,
+        ".dram0.bss": 4,
+        ".dram0.data": 84,
+        ".flash.rodata": 8
+      },
+      "libarch.a(esp_gpio.o)": {
+        ".flash.text": 550
+      },
+      "libarch.a(esp_gpio_reserve.o)": {
+        ".dram0.data": 8
+      },
+      "libarch.a(esp_irq.o)": {
+        ".iram0.text": 292,
+        ".dram0.bss": 856,
+        ".flash.text": 454
+      },
+      "libarch.a(esp_loader.o)": {
+        ".iram0.text": 940
+      },
+      "libarch.a(esp_mmu_map.o)": {
+        ".iram0.text": 94,
+        ".dram0.bss": 48,
+        ".flash.text": 94
+      },
+      "libarch.a(esp_rom_cache_esp32s2_esp32s3.o)": {
+        ".iram0.text": 75
+      },
+      "libarch.a(esp_rom_efuse.o)": {
+        ".flash.text": 62
+      },
+      "libarch.a(esp_rom_spiflash.o)": {
+        ".iram0.text": 250
+      },
+      "libarch.a(esp_rom_sys.o)": {
+        ".iram0.text": 54,
+        ".dram0.data": 4
+      },
+      "libarch.a(esp_timer_impl_common.o)": {
+        ".dram0.data": 16
+      },
+      "libarch.a(esp_timer_impl_systimer.o)": {
+        ".dram0.bss": 12,
+        ".flash.text": 168,
+        ".flash.rodata": 8
+      },
+      "libarch.a(esp_timer_init.o)": {
+        ".flash.text": 15,
+        ".flash.rodata": 8
+      },
+      "libarch.a(esp_xtensa_intr.o)": {
+        ".dram0.bss": 256,
+        ".flash.text": 63
+      },
+      "libarch.a(ext_mem_layout.o)": {
+        ".flash.rodata": 24
+      },
+      "libarch.a(flash_brownout_hook.o)": {
+        ".iram0.text": 43,
+        ".dram0.bss": 2
+      },
+      "libarch.a(flash_mmap.o)": {
+        ".iram0.text": 141
+      },
+      "libarch.a(flash_ops.o)": {
+        ".iram0.text": 77,
+        ".dram0.bss": 4,
+        ".dram0.data": 8,
+        ".flash.text": 88,
+        ".flash.rodata": 11
+      },
+      "libarch.a(gpio.o)": {
+        ".dram0.data": 36,
+        ".flash.text": 1019
+      },
+      "libarch.a(gpio_periph.o)": {
+        ".flash.rodata": 196
+      },
+      "libarch.a(heap_caps.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 66,
+        ".flash.rodata": 17
+      },
+      "libarch.a(init.o)": {
+        ".flash.text": 46
+      },
+      "libarch.a(intr_alloc.o)": {
+        ".iram0.text": 590,
+        ".dram0.bss": 26,
+        ".flash.text": 1478
+      },
+      "libarch.a(memspi_host_driver.o)": {
+        ".iram0.text": 584,
+        ".dram0.data": 176
+      },
+      "libarch.a(mmu_hal.o)": {
+        ".iram0.text": 227,
+        ".dram0.bss": 1
+      },
+      "libarch.a(mpu_hal.o)": {
+        ".iram0.text": 56
+      },
+      "libarch.a(mspi_timing_tuning.o)": {
+        ".iram0.text": 119,
+        ".dram0.data": 36
+      },
+      "libarch.a(os.o)": {
+        ".iram0.text": 181,
+        ".dram0.bss": 5,
+        ".flash.text": 22
+      },
+      "libarch.a(periph_ctrl.o)": {
+        ".iram0.text": 405,
+        ".dram0.bss": 16
+      },
+      "libarch.a(regi2c_ctrl.o)": {
+        ".iram0.text": 78,
+        ".dram0.bss": 4
+      },
+      "libarch.a(rtc_clk.o)": {
+        ".iram0.text": 2551,
+        ".dram0.bss": 12
+      },
+      "libarch.a(rtc_clk_init.o)": {
+        ".iram0.text": 290
+      },
+      "libarch.a(rtc_init.o)": {
+        ".dram0.data": 16
+      },
+      "libarch.a(rtc_io.o)": {
+        ".flash.text": 34
+      },
+      "libarch.a(rtc_io_periph.o)": {
+        ".flash.rodata": 49
+      },
+      "libarch.a(rtc_module.o)": {
+        ".iram0.text": 99,
+        ".dram0.data": 12
+      },
+      "libarch.a(rtc_time.o)": {
+        ".iram0.text": 872,
+        ".flash.rodata": 4
+      },
+      "libarch.a(sleep_gpio.o)": {
+        ".flash.text": 275,
+        ".flash.rodata": 8
+      },
+      "libarch.a(sleep_modes.o)": {
+        ".iram0.text": 50,
+        ".dram0.data": 112,
+        ".flash.text": 157,
+        ".flash.rodata": 36,
+        ".rtc.data": 36
+      },
+      "libarch.a(spi_flash_chip_boya.o)": {
+        ".iram0.text": 33,
+        ".dram0.data": 129
+      },
+      "libarch.a(spi_flash_chip_drivers.o)": {
+        ".iram0.text": 5,
+        ".dram0.data": 40
+      },
+      "libarch.a(spi_flash_chip_gd.o)": {
+        ".iram0.text": 245,
+        ".dram0.data": 127
+      },
+      "libarch.a(spi_flash_chip_generic.o)": {
+        ".iram0.text": 2586,
+        ".dram0.data": 196
+      },
+      "libarch.a(spi_flash_chip_issi.o)": {
+        ".iram0.text": 88,
+        ".dram0.data": 129
+      },
+      "libarch.a(spi_flash_chip_mxic.o)": {
+        ".iram0.text": 97,
+        ".dram0.data": 129
+      },
+      "libarch.a(spi_flash_chip_mxic_opi.o)": {
+        ".iram0.text": 1335,
+        ".dram0.data": 135
+      },
+      "libarch.a(spi_flash_chip_th.o)": {
+        ".iram0.text": 33,
+        ".dram0.data": 127
+      },
+      "libarch.a(spi_flash_chip_winbond.o)": {
+        ".iram0.text": 784,
+        ".dram0.data": 132
+      },
+      "libarch.a(spi_flash_encrypt_hal_iram.o)": {
+        ".iram0.text": 200
+      },
+      "libarch.a(spi_flash_hal.o)": {
+        ".flash.text": 482
+      },
+      "libarch.a(spi_flash_hal_gpspi.o)": {
+        ".iram0.text": 1710
+      },
+      "libarch.a(spi_flash_hal_iram.o)": {
+        ".iram0.text": 2965
+      },
+      "libarch.a(spi_flash_hpm_enable.o)": {
+        ".iram0.text": 7
+      },
+      "libarch.a(spi_flash_oct_flash_init.o)": {
+        ".iram0.text": 506,
+        ".dram0.bss": 8,
+        ".dram0.data": 164
+      },
+      "libarch.a(spi_flash_os_func_app.o)": {
+        ".iram0.text": 298,
+        ".dram0.data": 60
+      },
+      "libarch.a(spi_flash_os_func_noos.o)": {
+        ".iram0.text": 50,
+        ".dram0.data": 40
+      },
+      "libarch.a(startup.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 88,
+        ".flash.rodata": 4
+      },
+      "libarch.a(startup_funcs.o)": {
+        ".flash.text": 84,
+        ".flash.rodata": 24
+      },
+      "libarch.a(system_time.o)": {
+        ".flash.text": 37
+      },
+      "libarch.a(systimer.o)": {
+        ".flash.text": 30
+      },
+      "libarch.a(systimer_hal.o)": {
+        ".flash.text": 224
+      },
+      "libarch.a(touch_sens_hal.o)": {
+        ".dram0.data": 36
+      },
+      "libarch.a(util.o)": {
+        ".flash.text": 5
+      },
+      "libarch.a(xtensa_assert.o)": {
+        ".iram0.text": 214,
+        ".flash.rodata": 31
+      },
+      "libarch.a(xtensa_context.o)": {
+        ".iram0.text": 822,
+        ".dram0.data": 32
+      },
+      "libarch.a(xtensa_cpuinfo.o)": {
+        ".flash.text": 193
+      },
+      "libarch.a(xtensa_createstack.o)": {
+        ".flash.text": 78
+      },
+      "libarch.a(xtensa_debug.o)": {
+        ".dram0.bss": 80,
+        ".flash.text": 122,
+        ".flash.rodata": 21
+      },
+      "libarch.a(xtensa_exit.o)": {
+        ".flash.text": 37
+      },
+      "libarch.a(xtensa_getintstack.o)": {
+        ".flash.text": 12
+      },
+      "libarch.a(xtensa_initialize.o)": {
+        ".dram0.bss": 1,
+        ".flash.text": 31
+      },
+      "libarch.a(xtensa_initialstate.o)": {
+        ".flash.text": 118
+      },
+      "libarch.a(xtensa_intr.o)": {
+        ".iram0.text": 82,
+        ".flash.text": 90
+      },
+      "libarch.a(xtensa_irqdispatch.o)": {
+        ".iram0.text": 153
+      },
+      "libarch.a(xtensa_modifyreg32.o)": {
+        ".iram0.text": 33
+      },
+      "libarch.a(xtensa_nputs.o)": {
+        ".flash.text": 24
+      },
+      "libarch.a(xtensa_panic.o)": {
+        ".iram0.text": 65
+      },
+      "libarch.a(xtensa_registerdump.o)": {
+        ".flash.text": 258,
+        ".flash.rodata": 17
+      },
+      "libarch.a(xtensa_releasestack.o)": {
+        ".flash.text": 42
+      },
+      "libarch.a(xtensa_saveusercontext.o)": {
+        ".flash.text": 107
+      },
+      "libarch.a(xtensa_schedsigaction.o)": {
+        ".flash.text": 80
+      },
+      "libarch.a(xtensa_sigdeliver.o)": {
+        ".flash.text": 58
+      },
+      "libarch.a(xtensa_stackframe.o)": {
+        ".flash.text": 61
+      },
+      "libarch.a(xtensa_swint.o)": {
+        ".flash.text": 44
+      },
+      "libarch.a(xtensa_tcbinfo.o)": {
+        ".flash.rodata": 280
+      },
+      "libarch.a(xtensa_usestack.o)": {
+        ".flash.text": 48
+      },
+      "libbinfmt.a(binfmt_exec.o)": {
+        ".flash.text": 139
+      },
+      "libbinfmt.a(binfmt_execmodule.o)": {
+        ".flash.text": 317
+      },
+      "libbinfmt.a(binfmt_execsymtab.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 36
+      },
+      "libbinfmt.a(binfmt_globals.o)": {
+        ".dram0.bss": 4
+      },
+      "libbinfmt.a(binfmt_initialize.o)": {
+        ".flash.text": 8
+      },
+      "libbinfmt.a(binfmt_loadmodule.o)": {
+        ".flash.text": 78
+      },
+      "libbinfmt.a(binfmt_register.o)": {
+        ".flash.text": 26
+      },
+      "libbinfmt.a(binfmt_unloadmodule.o)": {
+        ".flash.text": 39
+      },
+      "libbinfmt.a(builtin.o)": {
+        ".dram0.data": 12,
+        ".flash.text": 73
+      },
+      "libboard.a(esp32s3_boot.o)": {
+        ".flash.text": 13
+      },
+      "libboard.a(esp32s3_bringup.o)": {
+        ".flash.text": 49
+      },
+      "libboard.a(etctmp.o)": {
+        ".dram0.data": 4,
+        ".flash.rodata": 1024
+      },
+      "libboards.a(boardctl.o)": {
+        ".flash.text": 82
+      },
+      "libc.a(lib_abort.o)": {
+        ".flash.text": 8
+      },
+      "libc.a(lib_access.o)": {
+        ".flash.text": 40
+      },
+      "libc.a(lib_asprintf.o)": {
+        ".flash.text": 82
+      },
+      "libc.a(lib_assert.o)": {
+        ".flash.text": 27
+      },
+      "libc.a(lib_basename.o)": {
+        ".flash.text": 71
+      },
+      "libc.a(lib_bsearch.o)": {
+        ".flash.text": 43
+      },
+      "libc.a(lib_bufferedoutstream.o)": {
+        ".flash.text": 156
+      },
+      "libc.a(lib_builtin_forindex.o)": {
+        ".flash.text": 34
+      },
+      "libc.a(lib_builtin_getname.o)": {
+        ".flash.text": 16
+      },
+      "libc.a(lib_builtin_isavail.o)": {
+        ".flash.text": 35
+      },
+      "libc.a(lib_calendar2utc.o)": {
+        ".flash.text": 88
+      },
+      "libc.a(lib_chdir.o)": {
+        ".flash.text": 136
+      },
+      "libc.a(lib_closedir.o)": {
+        ".flash.text": 52
+      },
+      "libc.a(lib_creat.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_cxx_initialize.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 52
+      },
+      "libc.a(lib_dayofweek.o)": {
+        ".flash.text": 98
+      },
+      "libc.a(lib_daysbeforemonth.o)": {
+        ".flash.text": 28,
+        ".flash.rodata": 26
+      },
+      "libc.a(lib_dirname.o)": {
+        ".flash.text": 100
+      },
+      "libc.a(lib_dprintf.o)": {
+        ".flash.text": 41
+      },
+      "libc.a(lib_dtoa_data.o)": {
+        ".flash.rodata": 272
+      },
+      "libc.a(lib_dtoa_engine.o)": {
+        ".flash.text": 608
+      },
+      "libc.a(lib_dumpbuffer.o)": {
+        ".flash.text": 18
+      },
+      "libc.a(lib_dumpvbuffer.o)": {
+        ".flash.text": 291
+      },
+      "libc.a(lib_errno.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 22
+      },
+      "libc.a(lib_exit.o)": {
+        ".dram0.data": 4,
+        ".flash.text": 32
+      },
+      "libc.a(lib_fflush.o)": {
+        ".flash.text": 64
+      },
+      "libc.a(lib_fnmatch.o)": {
+        ".flash.text": 320
+      },
+      "libc.a(lib_fprintf.o)": {
+        ".flash.text": 41
+      },
+      "libc.a(lib_fputc.o)": {
+        ".flash.text": 66
+      },
+      "libc.a(lib_fputs.o)": {
+        ".flash.text": 125
+      },
+      "libc.a(lib_fwrite.o)": {
+        ".flash.text": 56
+      },
+      "libc.a(lib_getcwd.o)": {
+        ".flash.text": 142
+      },
+      "libc.a(lib_gethostname.o)": {
+        ".dram0.bss": 33,
+        ".flash.text": 34
+      },
+      "libc.a(lib_getopt.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(lib_getopt_common.o)": {
+        ".flash.text": 638
+      },
+      "libc.a(lib_getoptargp.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_getoptindp.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_getoptoptp.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_getoptvars.o)": {
+        ".flash.text": 11
+      },
+      "libc.a(lib_gettimeofday.o)": {
+        ".flash.text": 48
+      },
+      "libc.a(lib_gmtime.o)": {
+        ".dram0.bss": 44,
+        ".flash.text": 34
+      },
+      "libc.a(lib_gmtimer.o)": {
+        ".flash.text": 437
+      },
+      "libc.a(lib_isatty.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_isleapyear.o)": {
+        ".flash.text": 86
+      },
+      "libc.a(lib_isxdigit.o)": {
+        ".flash.text": 30
+      },
+      "libc.a(lib_libfflush.o)": {
+        ".flash.text": 130
+      },
+      "libc.a(lib_libfilelock.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_libflushall.o)": {
+        ".flash.text": 78
+      },
+      "libc.a(lib_libfwrite.o)": {
+        ".flash.text": 247
+      },
+      "libc.a(lib_libgetstreams.o)": {
+        ".flash.text": 33
+      },
+      "libc.a(lib_libnoflush.o)": {
+        ".flash.text": 7
+      },
+      "libc.a(lib_libvsprintf.o)": {
+        ".flash.text": 2532,
+        ".flash.rodata": 7
+      },
+      "libc.a(lib_memoutstream.o)": {
+        ".flash.text": 147
+      },
+      "libc.a(lib_mutex.o)": {
+        ".flash.text": 166
+      },
+      "libc.a(lib_nanosleep.o)": {
+        ".flash.text": 40
+      },
+      "libc.a(lib_nulloutstream.o)": {
+        ".flash.text": 79
+      },
+      "libc.a(lib_opendir.o)": {
+        ".flash.text": 64
+      },
+      "libc.a(lib_posix_memalign.o)": {
+        ".flash.text": 23
+      },
+      "libc.a(lib_psa_destroy.o)": {
+        ".flash.text": 7
+      },
+      "libc.a(lib_psa_init.o)": {
+        ".flash.text": 64
+      },
+      "libc.a(lib_psa_setflags.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_psa_setschedparam.o)": {
+        ".flash.text": 12
+      },
+      "libc.a(lib_psa_setschedpolicy.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_psa_setsigmask.o)": {
+        ".flash.text": 15
+      },
+      "libc.a(lib_psa_setstacksize.o)": {
+        ".flash.text": 9
+      },
+      "libc.a(lib_psfa_addaction.o)": {
+        ".flash.text": 32
+      },
+      "libc.a(lib_psfa_adddup2.o)": {
+        ".flash.text": 36
+      },
+      "libc.a(lib_psfa_addopen.o)": {
+        ".flash.text": 70
+      },
+      "libc.a(lib_psfa_destroy.o)": {
+        ".flash.text": 27
+      },
+      "libc.a(lib_psfa_init.o)": {
+        ".flash.text": 11
+      },
+      "libc.a(lib_rawoutstream.o)": {
+        ".flash.text": 111
+      },
+      "libc.a(lib_rdflush_unlocked.o)": {
+        ".flash.text": 109
+      },
+      "libc.a(lib_readdir.o)": {
+        ".flash.text": 78
+      },
+      "libc.a(lib_realpath.o)": {
+        ".flash.text": 404
+      },
+      "libc.a(lib_setlogmask.o)": {
+        ".dram0.data": 1
+      },
+      "libc.a(lib_sleep.o)": {
+        ".flash.text": 58
+      },
+      "libc.a(lib_snprintf.o)": {
+        ".flash.text": 60
+      },
+      "libc.a(lib_sprintf.o)": {
+        ".flash.text": 54
+      },
+      "libc.a(lib_stdoutstream.o)": {
+        ".flash.text": 169
+      },
+      "libc.a(lib_strerror.o)": {
+        ".dram0.bss": 19,
+        ".flash.text": 42
+      },
+      "libc.a(lib_strerrorr.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(lib_strftime.o)": {
+        ".flash.text": 1275,
+        ".flash.rodata": 496
+      },
+      "libc.a(lib_syslog.o)": {
+        ".flash.text": 81
+      },
+      "libc.a(lib_syslograwstream.o)": {
+        ".flash.text": 456
+      },
+      "libc.a(lib_tcdrain.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_tcflush.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_tcgetattr.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_tcsetattr.o)": {
+        ".flash.text": 36
+      },
+      "libc.a(lib_tempbuffer.o)": {
+        ".dram0.data": 516,
+        ".flash.text": 152
+      },
+      "libc.a(lib_time.o)": {
+        ".flash.text": 38
+      },
+      "libc.a(lib_timegm.o)": {
+        ".flash.text": 446,
+        ".flash.rodata": 96
+      },
+      "libc.a(lib_times.o)": {
+        ".flash.text": 56
+      },
+      "libc.a(lib_truncate.o)": {
+        ".flash.text": 40
+      },
+      "libc.a(lib_ultoa_invert.o)": {
+        ".flash.text": 118
+      },
+      "libc.a(lib_umask.o)": {
+        ".flash.text": 11
+      },
+      "libc.a(lib_usleep.o)": {
+        ".flash.text": 66
+      },
+      "libc.a(lib_utsname.o)": {
+        ".dram0.data": 39,
+        ".flash.text": 94
+      },
+      "libc.a(lib_vasprintf.o)": {
+        ".flash.text": 122
+      },
+      "libc.a(lib_vdprintf.o)": {
+        ".flash.text": 55
+      },
+      "libc.a(lib_vfprintf.o)": {
+        ".flash.text": 46
+      },
+      "libc.a(lib_vsnprintf.o)": {
+        ".flash.text": 50
+      },
+      "libc.a(lib_xorshift128.o)": {
+        ".flash.text": 44
+      },
+      "libc.a(pthread_exit.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_getspecific.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(pthread_keycreate.o)": {
+        ".dram0.bss": 80,
+        ".dram0.data": 32,
+        ".flash.text": 180
+      },
+      "libc.a(pthread_keydelete.o)": {
+        ".flash.text": 32
+      },
+      "libc.a(pthread_kill.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_mutex.o)": {
+        ".flash.text": 117
+      },
+      "libc.a(pthread_mutex_destroy.o)": {
+        ".flash.text": 84
+      },
+      "libc.a(pthread_mutex_inconsistent.o)": {
+        ".flash.text": 44
+      },
+      "libc.a(pthread_mutex_init.o)": {
+        ".flash.text": 99
+      },
+      "libc.a(pthread_mutex_trylock.o)": {
+        ".flash.text": 91
+      },
+      "libc.a(pthread_mutex_unlock.o)": {
+        ".flash.text": 60
+      },
+      "libc.a(pthread_mutexattr_destroy.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_mutexattr_init.o)": {
+        ".flash.text": 30
+      },
+      "libc.a(pthread_mutexattr_settype.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_setspecific.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(sem_destroy.o)": {
+        ".flash.text": 44
+      },
+      "libc.a(sem_getvalue.o)": {
+        ".flash.text": 29
+      },
+      "libc.a(sem_init.o)": {
+        ".flash.text": 94
+      },
+      "libc.a(sem_post.o)": {
+        ".flash.text": 68
+      },
+      "libc.a(sem_setprotocol.o)": {
+        ".flash.text": 42
+      },
+      "libc.a(sem_trywait.o)": {
+        ".flash.text": 85
+      },
+      "libc.a(sem_wait.o)": {
+        ".flash.text": 105
+      },
+      "libc.a(sig_addset.o)": {
+        ".flash.text": 73
+      },
+      "libc.a(sig_andset.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(sig_delset.o)": {
+        ".flash.text": 35
+      },
+      "libc.a(sig_emptyset.o)": {
+        ".flash.text": 13
+      },
+      "libc.a(sig_fillset.o)": {
+        ".flash.text": 13
+      },
+      "libc.a(sig_isemptyset.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(sig_ismember.o)": {
+        ".flash.text": 30
+      },
+      "libc.a(sig_nandset.o)": {
+        ".flash.text": 31
+      },
+      "libc.a(sig_orset.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(sig_signal.o)": {
+        ".flash.text": 106
+      },
+      "libc.a(sig_xorset.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(task_getinfo.o)": {
+        ".flash.text": 14
+      },
+      "libc.a(task_getpid.o)": {
+        ".flash.text": 15
+      },
+      "libc.a(task_setcancelstate.o)": {
+        ".flash.text": 97
+      },
+      "libc.a(task_startup.o)": {
+        ".flash.text": 18
+      },
+      "libc.a(tls_cleanup.o)": {
+        ".flash.text": 81
+      },
+      "libc.a(tls_destruct.o)": {
+        ".flash.text": 100
+      },
+      "libc.a(tls_getinfo.o)": {
+        ".flash.text": 26
+      },
+      "libdrivers.a(dev_null.o)": {
+        ".flash.text": 61,
+        ".flash.rodata": 48
+      },
+      "libdrivers.a(dev_urandom.o)": {
+        ".dram0.bss": 16,
+        ".flash.text": 214,
+        ".flash.rodata": 48
+      },
+      "libdrivers.a(dev_zero.o)": {
+        ".flash.text": 73,
+        ".flash.rodata": 48
+      },
+      "libdrivers.a(drivers_initialize.o)": {
+        ".flash.text": 22
+      },
+      "libdrivers.a(mkrd.o)": {
+        ".flash.text": 46
+      },
+      "libdrivers.a(ramdisk.o)": {
+        ".flash.text": 383,
+        ".flash.rodata": 28
+      },
+      "libdrivers.a(serial.o)": {
+        ".flash.text": 3246,
+        ".flash.rodata": 49
+      },
+      "libdrivers.a(serial_io.o)": {
+        ".flash.text": 504
+      },
+      "libdrivers.a(syslog_channel.o)": {
+        ".flash.text": 99,
+        ".flash.rodata": 36
+      },
+      "libdrivers.a(syslog_flush.o)": {
+        ".iram0.text": 28
+      },
+      "libdrivers.a(syslog_initialize.o)": {
+        ".flash.text": 7
+      },
+      "libdrivers.a(syslog_write.o)": {
+        ".flash.text": 272
+      },
+      "libdrivers.a(vsyslog.o)": {
+        ".flash.text": 47
+      },
+      "libfs.a(fs_close.o)": {
+        ".flash.text": 111
+      },
+      "libfs.a(fs_dir.o)": {
+        ".dram0.data": 40,
+        ".flash.text": 871,
+        ".flash.rodata": 88
+      },
+      "libfs.a(fs_dup.o)": {
+        ".flash.text": 88
+      },
+      "libfs.a(fs_dup2.o)": {
+        ".flash.text": 24
+      },
+      "libfs.a(fs_fcntl.o)": {
+        ".flash.text": 568,
+        ".flash.rodata": 84
+      },
+      "libfs.a(fs_files.o)": {
+        ".flash.text": 1168
+      },
+      "libfs.a(fs_findblockdriver.o)": {
+        ".flash.text": 103
+      },
+      "libfs.a(fs_findmtddriver.o)": {
+        ".flash.text": 7
+      },
+      "libfs.a(fs_foreachinode.o)": {
+        ".flash.text": 172
+      },
+      "libfs.a(fs_foreachmountpoint.o)": {
+        ".flash.text": 173
+      },
+      "libfs.a(fs_fstat.o)": {
+        ".flash.text": 248
+      },
+      "libfs.a(fs_fsync.o)": {
+        ".flash.text": 63
+      },
+      "libfs.a(fs_gettype.o)": {
+        ".flash.text": 43
+      },
+      "libfs.a(fs_initialize.o)": {
+        ".dram0.data": 12,
+        ".flash.text": 36
+      },
+      "libfs.a(fs_inode.o)": {
+        ".dram0.data": 80,
+        ".flash.text": 134
+      },
+      "libfs.a(fs_inodeaddref.o)": {
+        ".flash.text": 27
+      },
+      "libfs.a(fs_inodefind.o)": {
+        ".flash.text": 45
+      },
+      "libfs.a(fs_inodefree.o)": {
+        ".flash.text": 23
+      },
+      "libfs.a(fs_inodegetpath.o)": {
+        ".flash.text": 81
+      },
+      "libfs.a(fs_inoderelease.o)": {
+        ".flash.text": 38
+      },
+      "libfs.a(fs_inoderemove.o)": {
+        ".flash.text": 126
+      },
+      "libfs.a(fs_inodereserve.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 288
+      },
+      "libfs.a(fs_inodesearch.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 635
+      },
+      "libfs.a(fs_ioctl.o)": {
+        ".flash.text": 569
+      },
+      "libfs.a(fs_lseek.o)": {
+        ".flash.text": 188
+      },
+      "libfs.a(fs_mkdir.o)": {
+        ".flash.text": 193
+      },
+      "libfs.a(fs_mount.o)": {
+        ".flash.text": 442,
+        ".flash.rodata": 32
+      },
+      "libfs.a(fs_munmap.o)": {
+        ".flash.text": 121
+      },
+      "libfs.a(fs_open.o)": {
+        ".flash.text": 529
+      },
+      "libfs.a(fs_poll.o)": {
+        ".flash.text": 604
+      },
+      "libfs.a(fs_procfs.o)": {
+        ".flash.text": 1283,
+        ".flash.rodata": 280
+      },
+      "libfs.a(fs_procfs_mount.o)": {
+        ".flash.text": 747,
+        ".flash.rodata": 61
+      },
+      "libfs.a(fs_procfscpuinfo.o)": {
+        ".flash.text": 152,
+        ".flash.rodata": 44
+      },
+      "libfs.a(fs_procfsmeminfo.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 496,
+        ".flash.rodata": 88
+      },
+      "libfs.a(fs_procfsproc.o)": {
+        ".flash.text": 2561,
+        ".flash.rodata": 256
+      },
+      "libfs.a(fs_procfstcbinfo.o)": {
+        ".flash.text": 225,
+        ".flash.rodata": 81
+      },
+      "libfs.a(fs_procfsuptime.o)": {
+        ".flash.text": 222,
+        ".flash.rodata": 44
+      },
+      "libfs.a(fs_procfsutil.o)": {
+        ".flash.text": 301
+      },
+      "libfs.a(fs_procfsversion.o)": {
+        ".flash.text": 226,
+        ".flash.rodata": 44
+      },
+      "libfs.a(fs_read.o)": {
+        ".flash.text": 290
+      },
+      "libfs.a(fs_registerblockdriver.o)": {
+        ".flash.text": 57
+      },
+      "libfs.a(fs_registerdriver.o)": {
+        ".flash.text": 77
+      },
+      "libfs.a(fs_rename.o)": {
+        ".flash.text": 734
+      },
+      "libfs.a(fs_rmdir.o)": {
+        ".flash.text": 165
+      },
+      "libfs.a(fs_romfs.o)": {
+        ".flash.text": 1709,
+        ".flash.rodata": 124
+      },
+      "libfs.a(fs_romfsutil.o)": {
+        ".flash.text": 1501
+      },
+      "libfs.a(fs_stat.o)": {
+        ".flash.text": 434
+      },
+      "libfs.a(fs_truncate.o)": {
+        ".flash.text": 128
+      },
+      "libfs.a(fs_uio.o)": {
+        ".flash.text": 202
+      },
+      "libfs.a(fs_umount2.o)": {
+        ".flash.text": 261
+      },
+      "libfs.a(fs_unlink.o)": {
+        ".flash.text": 248
+      },
+      "libfs.a(fs_write.o)": {
+        ".flash.text": 294
+      },
+      "libgcc.a(_fixunsdfdi.o)": {
+        ".flash.text": 121
+      },
+      "libmm.a(mm_calloc.o)": {
+        ".flash.text": 29
+      },
+      "libmm.a(mm_foreach.o)": {
+        ".flash.text": 62
+      },
+      "libmm.a(mm_free.o)": {
+        ".flash.text": 278
+      },
+      "libmm.a(mm_initialize.o)": {
+        ".flash.text": 288
+      },
+      "libmm.a(mm_lock.o)": {
+        ".flash.text": 107
+      },
+      "libmm.a(mm_mallinfo.o)": {
+        ".flash.text": 115
+      },
+      "libmm.a(mm_malloc.o)": {
+        ".flash.text": 323
+      },
+      "libmm.a(mm_malloc_size.o)": {
+        ".flash.text": 22
+      },
+      "libmm.a(mm_map.o)": {
+        ".flash.text": 198
+      },
+      "libmm.a(mm_memalign.o)": {
+        ".flash.text": 350
+      },
+      "libmm.a(mm_memdump.o)": {
+        ".flash.text": 538
+      },
+      "libmm.a(mm_realloc.o)": {
+        ".flash.text": 576
+      },
+      "libmm.a(mm_shrinkchunk.o)": {
+        ".flash.text": 246
+      },
+      "libmm.a(mm_zalloc.o)": {
+        ".flash.text": 26
+      },
+      "libmm.a(umm_calloc.o)": {
+        ".flash.text": 42
+      },
+      "libmm.a(umm_free.o)": {
+        ".flash.text": 18
+      },
+      "libmm.a(umm_globals.o)": {
+        ".dram0.bss": 4
+      },
+      "libmm.a(umm_initialize.o)": {
+        ".flash.text": 44
+      },
+      "libmm.a(umm_mallinfo.o)": {
+        ".flash.text": 18
+      },
+      "libmm.a(umm_malloc.o)": {
+        ".flash.text": 39
+      },
+      "libmm.a(umm_memalign.o)": {
+        ".flash.text": 42
+      },
+      "libmm.a(umm_realloc.o)": {
+        ".flash.text": 42
+      },
+      "libmm.a(umm_zalloc.o)": {
+        ".flash.text": 39
+      },
+      "libsched.a(assert.o)": {
+        ".iram0.text": 1196,
+        ".dram0.bss": 432,
+        ".flash.rodata": 112
+      },
+      "libsched.a(clock.o)": {
+        ".flash.text": 15
+      },
+      "libsched.a(clock_delay.o)": {
+        ".flash.text": 204
+      },
+      "libsched.a(clock_gettime.o)": {
+        ".flash.text": 167
+      },
+      "libsched.a(clock_initialize.o)": {
+        ".dram0.bss": 16,
+        ".flash.text": 168
+      },
+      "libsched.a(clock_notifier.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 63
+      },
+      "libsched.a(clock_realtime2absticks.o)": {
+        ".flash.text": 120
+      },
+      "libsched.a(clock_sched_ticks.o)": {
+        ".dram0.bss": 12,
+        ".flash.text": 63
+      },
+      "libsched.a(clock_settime.o)": {
+        ".flash.text": 138
+      },
+      "libsched.a(clock_systime_ticks.o)": {
+        ".flash.text": 70
+      },
+      "libsched.a(clock_systime_timespec.o)": {
+        ".flash.text": 10
+      },
+      "libsched.a(env_dup.o)": {
+        ".flash.text": 176
+      },
+      "libsched.a(env_findvar.o)": {
+        ".flash.text": 58
+      },
+      "libsched.a(env_foreach.o)": {
+        ".flash.text": 44
+      },
+      "libsched.a(env_getenv.o)": {
+        ".flash.text": 133
+      },
+      "libsched.a(env_getenvironptr.o)": {
+        ".flash.text": 15
+      },
+      "libsched.a(env_release.o)": {
+        ".flash.text": 49
+      },
+      "libsched.a(env_removevar.o)": {
+        ".flash.text": 112
+      },
+      "libsched.a(env_setenv.o)": {
+        ".flash.text": 272
+      },
+      "libsched.a(env_unsetenv.o)": {
+        ".flash.text": 106
+      },
+      "libsched.a(exit.o)": {
+        ".flash.text": 57
+      },
+      "libsched.a(group_childstatus.o)": {
+        ".dram0.bss": 260,
+        ".flash.text": 276
+      },
+      "libsched.a(group_create.o)": {
+        ".dram0.bss": 848,
+        ".flash.text": 190
+      },
+      "libsched.a(group_foreachchild.o)": {
+        ".flash.text": 38
+      },
+      "libsched.a(group_killchildren.o)": {
+        ".flash.text": 108
+      },
+      "libsched.a(group_leave.o)": {
+        ".flash.text": 202
+      },
+      "libsched.a(group_setupidlefiles.o)": {
+        ".flash.text": 46
+      },
+      "libsched.a(group_setuptaskfiles.o)": {
+        ".flash.text": 76
+      },
+      "libsched.a(group_signal.o)": {
+        ".flash.text": 239
+      },
+      "libsched.a(instrument.o)": {
+        ".flash.text": 5
+      },
+      "libsched.a(irq_attach.o)": {
+        ".flash.text": 60
+      },
+      "libsched.a(irq_dispatch.o)": {
+        ".iram0.text": 58
+      },
+      "libsched.a(irq_initialize.o)": {
+        ".dram0.bss": 16,
+        ".flash.text": 26
+      },
+      "libsched.a(irq_unexpectedisr.o)": {
+        ".flash.text": 20
+      },
+      "libsched.a(mq_initialize.o)": {
+        ".dram0.bss": 1104,
+        ".flash.text": 140
+      },
+      "libsched.a(mq_recover.o)": {
+        ".flash.text": 38
+      },
+      "libsched.a(mq_waitirq.o)": {
+        ".flash.text": 119
+      },
+      "libsched.a(msginternal.o)": {
+        ".dram0.bss": 8
+      },
+      "libsched.a(nx_bringup.o)": {
+        ".flash.text": 193,
+        ".flash.rodata": 8499
+      },
+      "libsched.a(nx_start.o)": {
+        ".dram0.bss": 356,
+        ".flash.text": 478,
+        ".flash.rodata": 10
+      },
+      "libsched.a(panic_notifier.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 59
+      },
+      "libsched.a(pthread_cancel.o)": {
+        ".flash.text": 76
+      },
+      "libsched.a(pthread_completejoin.o)": {
+        ".flash.text": 275
+      },
+      "libsched.a(pthread_exit.o)": {
+        ".flash.text": 69
+      },
+      "libsched.a(pthread_findjoininfo.o)": {
+        ".flash.text": 92
+      },
+      "libsched.a(pthread_join.o)": {
+        ".flash.text": 151
+      },
+      "libsched.a(pthread_release.o)": {
+        ".flash.text": 23
+      },
+      "libsched.a(reboot_notifier.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 120
+      },
+      "libsched.a(sched_addreadytorun.o)": {
+        ".flash.text": 176
+      },
+      "libsched.a(sched_foreach.o)": {
+        ".flash.text": 64
+      },
+      "libsched.a(sched_get_stackinfo.o)": {
+        ".iram0.text": 73
+      },
+      "libsched.a(sched_get_stateinfo.o)": {
+        ".flash.text": 95,
+        ".flash.rodata": 36
+      },
+      "libsched.a(sched_get_tls.o)": {
+        ".flash.text": 19
+      },
+      "libsched.a(sched_getcpu.o)": {
+        ".flash.text": 11
+      },
+      "libsched.a(sched_getfiles.o)": {
+        ".flash.text": 33
+      },
+      "libsched.a(sched_getparam.o)": {
+        ".flash.text": 103
+      },
+      "libsched.a(sched_getscheduler.o)": {
+        ".flash.text": 74
+      },
+      "libsched.a(sched_gettcb.o)": {
+        ".flash.text": 57
+      },
+      "libsched.a(sched_idletask.o)": {
+        ".flash.text": 20
+      },
+      "libsched.a(sched_lock.o)": {
+        ".iram0.text": 30
+      },
+      "libsched.a(sched_mergepending.o)": {
+        ".flash.text": 86
+      },
+      "libsched.a(sched_processtick.o)": {
+        ".flash.text": 50
+      },
+      "libsched.a(sched_releasetcb.o)": {
+        ".flash.text": 98
+      },
+      "libsched.a(sched_removeblocked.o)": {
+        ".flash.text": 85
+      },
+      "libsched.a(sched_removereadytorun.o)": {
+        ".flash.text": 105
+      },
+      "libsched.a(sched_reprioritize.o)": {
+        ".flash.text": 27
+      },
+      "libsched.a(sched_reprioritizertr.o)": {
+        ".flash.text": 44
+      },
+      "libsched.a(sched_roundrobin.o)": {
+        ".flash.text": 110
+      },
+      "libsched.a(sched_self.o)": {
+        ".flash.text": 10
+      },
+      "libsched.a(sched_setparam.o)": {
+        ".flash.text": 107
+      },
+      "libsched.a(sched_setpriority.o)": {
+        ".flash.text": 308
+      },
+      "libsched.a(sched_setscheduler.o)": {
+        ".flash.text": 114
+      },
+      "libsched.a(sched_sleep.o)": {
+        ".flash.text": 245
+      },
+      "libsched.a(sched_switchcontext.o)": {
+        ".flash.text": 5
+      },
+      "libsched.a(sched_sysinfo.o)": {
+        ".flash.text": 105
+      },
+      "libsched.a(sched_unlock.o)": {
+        ".iram0.text": 115
+      },
+      "libsched.a(sched_waitpid.o)": {
+        ".flash.text": 358
+      },
+      "libsched.a(sched_yield.o)": {
+        ".flash.text": 19
+      },
+      "libsched.a(sem_destroy.o)": {
+        ".flash.text": 51
+      },
+      "libsched.a(sem_holder.o)": {
+        ".flash.text": 398
+      },
+      "libsched.a(sem_initialize.o)": {
+        ".flash.text": 8
+      },
+      "libsched.a(sem_post.o)": {
+        ".flash.text": 286
+      },
+      "libsched.a(sem_recover.o)": {
+        ".flash.text": 123
+      },
+      "libsched.a(sem_reset.o)": {
+        ".flash.text": 116
+      },
+      "libsched.a(sem_rw.o)": {
+        ".flash.text": 319
+      },
+      "libsched.a(sem_setprotocol.o)": {
+        ".flash.text": 33
+      },
+      "libsched.a(sem_tickwait.o)": {
+        ".flash.text": 90
+      },
+      "libsched.a(sem_timeout.o)": {
+        ".flash.text": 28
+      },
+      "libsched.a(sem_trywait.o)": {
+        ".flash.text": 95
+      },
+      "libsched.a(sem_wait.o)": {
+        ".flash.text": 335
+      },
+      "libsched.a(sem_waitirq.o)": {
+        ".flash.text": 158
+      },
+      "libsched.a(sig_action.o)": {
+        ".flash.text": 486
+      },
+      "libsched.a(sig_allocpendingsigaction.o)": {
+        ".flash.text": 69
+      },
+      "libsched.a(sig_cleanup.o)": {
+        ".flash.text": 174
+      },
+      "libsched.a(sig_clockwait.o)": {
+        ".flash.text": 520
+      },
+      "libsched.a(sig_deliver.o)": {
+        ".flash.text": 314
+      },
+      "libsched.a(sig_dispatch.o)": {
+        ".flash.text": 906
+      },
+      "libsched.a(sig_findaction.o)": {
+        ".flash.text": 32
+      },
+      "libsched.a(sig_initialize.o)": {
+        ".dram0.bss": 1016,
+        ".flash.text": 251
+      },
+      "libsched.a(sig_kill.o)": {
+        ".flash.text": 128
+      },
+      "libsched.a(sig_lowest.o)": {
+        ".flash.text": 30
+      },
+      "libsched.a(sig_nanosleep.o)": {
+        ".flash.text": 34
+      },
+      "libsched.a(sig_pending.o)": {
+        ".flash.text": 78
+      },
+      "libsched.a(sig_ppoll.o)": {
+        ".flash.text": 152
+      },
+      "libsched.a(sig_procmask.o)": {
+        ".flash.text": 177
+      },
+      "libsched.a(sig_releasependingsigaction.o)": {
+        ".flash.text": 68
+      },
+      "libsched.a(sig_releasependingsignal.o)": {
+        ".flash.text": 68
+      },
+      "libsched.a(sig_removependingsignal.o)": {
+        ".flash.text": 104
+      },
+      "libsched.a(sig_tgkill.o)": {
+        ".flash.text": 126
+      },
+      "libsched.a(sig_timedwait.o)": {
+        ".flash.text": 196
+      },
+      "libsched.a(sig_unmaskpendingsignal.o)": {
+        ".flash.text": 125
+      },
+      "libsched.a(task_activate.o)": {
+        ".flash.text": 53
+      },
+      "libsched.a(task_argvstr.o)": {
+        ".flash.text": 128
+      },
+      "libsched.a(task_cancelpt.o)": {
+        ".flash.text": 48
+      },
+      "libsched.a(task_create.o)": {
+        ".flash.text": 85
+      },
+      "libsched.a(task_delete.o)": {
+        ".flash.text": 84
+      },
+      "libsched.a(task_exit.o)": {
+        ".flash.text": 76
+      },
+      "libsched.a(task_exithook.o)": {
+        ".flash.text": 160
+      },
+      "libsched.a(task_fork.o)": {
+        ".flash.text": 18
+      },
+      "libsched.a(task_getgroup.o)": {
+        ".flash.text": 16
+      },
+      "libsched.a(task_getpid.o)": {
+        ".flash.text": 18
+      },
+      "libsched.a(task_gettid.o)": {
+        ".flash.text": 26
+      },
+      "libsched.a(task_init.o)": {
+        ".flash.text": 245
+      },
+      "libsched.a(task_initinfo.o)": {
+        ".flash.text": 99
+      },
+      "libsched.a(task_join.o)": {
+        ".flash.text": 35
+      },
+      "libsched.a(task_posixspawn.o)": {
+        ".flash.text": 60
+      },
+      "libsched.a(task_recover.o)": {
+        ".flash.text": 30
+      },
+      "libsched.a(task_setup.o)": {
+        ".flash.text": 717,
+        ".flash.rodata": 9
+      },
+      "libsched.a(task_spawn.o)": {
+        ".flash.text": 195
+      },
+      "libsched.a(task_spawnparms.o)": {
+        ".flash.text": 321
+      },
+      "libsched.a(task_start.o)": {
+        ".flash.text": 68
+      },
+      "libsched.a(task_terminate.o)": {
+        ".flash.text": 84
+      },
+      "libsched.a(task_uninitinfo.o)": {
+        ".flash.text": 84
+      },
+      "libsched.a(timer_initialize.o)": {
+        ".dram0.bss": 336,
+        ".flash.text": 269
+      },
+      "libsched.a(timer_release.o)": {
+        ".flash.text": 193
+      },
+      "libsched.a(tls_initinfo.o)": {
+        ".flash.text": 52
+      },
+      "libsched.a(wd_cancel.o)": {
+        ".flash.text": 40
+      },
+      "libsched.a(wd_initialize.o)": {
+        ".dram0.data": 8
+      },
+      "libsched.a(wd_start.o)": {
+        ".flash.text": 162
+      },
+      "libxt_hal.a(interrupts--intlevel.o)": {
+        ".flash.rodata": 32
+      },
+      "xtensa_int_handlers.o": {
+        ".iram0.text": 685,
+        ".dram0.data": 4096
+      },
+      "xtensa_user_handler.o": {
+        ".iram0.text": 299
+      },
+      "xtensa_vectors.o": {
+        ".iram0.vectors": 92
+      },
+      "xtensa_window_vector.o": {
+        ".iram0.vectors": 362
+      }
+    },
+    "excluded_aliases": {
+      ".dram0.dummy": 16128,
+      ".flash.rodata_dummy": 196608
+    }
+  },
+  "after": {
+    "allocated_flash_bytes": 167510,
+    "resident_ram_bytes": 50184,
+    "image_file_bytes": 213204,
+    "image_layout_overhead_bytes": 45694,
+    "flash_sections": {
+      ".iram0.vectors": 1024,
+      ".iram0.text": 31324,
+      ".dram0.data": 7852,
+      ".flash.text": 110678,
+      ".flash.rodata": 16596,
+      ".rtc.data": 36
+    },
+    "ram_sections": {
+      ".iram0.vectors": 1024,
+      ".iram0.text": 31324,
+      ".iram0.text_end": 164,
+      ".dram0.bss": 6688,
+      ".noinit": 3072,
+      ".dram0.data": 7852,
+      ".rtc.data": 36,
+      ".rtc_reserved": 24
+    },
+    "object_sections": {
+      "Linker fill / unowned": {
+        ".iram0.vectors": 570,
+        ".iram0.text": 430,
+        ".iram0.text_end": 164,
+        ".dram0.bss": 56,
+        ".noinit": 0,
+        ".dram0.data": 47,
+        ".flash.text": 1535,
+        ".flash.rodata": 34,
+        ".rtc.data": 0,
+        ".rtc_reserved": 0
+      },
+      "esp32s3_start.o": {
+        ".iram0.text": 539,
+        ".noinit": 3072,
+        ".dram0.data": 419
+      },
+      "libapps.a(action.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 1043
+      },
+      "libapps.a(builtin.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 617,
+        ".flash.rodata": 108
+      },
+      "libapps.a(builtin_list.c.dev.shm.nxrs-time490-build.apps.builtin_1.o)": {
+        ".flash.rodata": 100
+      },
+      "libapps.a(dd_main.c.dev.shm.nxrs-time490-build.apps.system.dd_1.o)": {
+        ".flash.text": 1808
+      },
+      "libapps.a(exec_builtin.c.dev.shm.nxrs-time490-build.apps.builtin_1.o)": {
+        ".flash.text": 274
+      },
+      "libapps.a(import.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 92
+      },
+      "libapps.a(init.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 528
+      },
+      "libapps.a(nsh_alias.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 659,
+        ".flash.rodata": 15
+      },
+      "libapps.a(nsh_builtin.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 169
+      },
+      "libapps.a(nsh_command.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 1301,
+        ".flash.rodata": 908
+      },
+      "libapps.a(nsh_console.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 431
+      },
+      "libapps.a(nsh_consolemain.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 38
+      },
+      "libapps.a(nsh_dbgcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 529
+      },
+      "libapps.a(nsh_envcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 1170,
+        ".flash.rodata": 69
+      },
+      "libapps.a(nsh_fscmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 5216
+      },
+      "libapps.a(nsh_fsutils.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 968
+      },
+      "libapps.a(nsh_init.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 30
+      },
+      "libapps.a(nsh_main.c.dev.shm.nxrs-time490-build.apps.system.nsh_1.o)": {
+        ".flash.text": 58
+      },
+      "libapps.a(nsh_mmcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 24
+      },
+      "libapps.a(nsh_mntcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 539
+      },
+      "libapps.a(nsh_parse.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 3796,
+        ".flash.rodata": 505
+      },
+      "libapps.a(nsh_printf.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 242
+      },
+      "libapps.a(nsh_proccmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 2628,
+        ".flash.rodata": 76
+      },
+      "libapps.a(nsh_prompt.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".dram0.data": 32,
+        ".flash.text": 90
+      },
+      "libapps.a(nsh_script.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".dram0.bss": 1,
+        ".flash.text": 348
+      },
+      "libapps.a(nsh_session.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 283
+      },
+      "libapps.a(nsh_syscmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 388,
+        ".flash.rodata": 124
+      },
+      "libapps.a(nsh_system.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 44
+      },
+      "libapps.a(nsh_test.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 870
+      },
+      "libapps.a(nsh_timcmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 428
+      },
+      "libapps.a(nsh_wait.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+        ".flash.text": 307,
+        ".flash.rodata": 7
+      },
+      "libapps.a(nxrs_app_1.o)": {
+        ".dram0.bss": 38,
+        ".dram0.data": 84,
+        ".flash.text": 6603,
+        ".flash.rodata": 708
+      },
+      "libapps.a(parser.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 908,
+        ".flash.rodata": 25
+      },
+      "libapps.a(property_simple.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 43
+      },
+      "libapps.a(readline_common.c.dev.shm.nxrs-time490-build.apps.system.readline_1.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 901,
+        ".flash.rodata": 53
+      },
+      "libapps.a(readline_fd.c.dev.shm.nxrs-time490-build.apps.system.readline_1.o)": {
+        ".flash.text": 288
+      },
+      "libapps.a(service.c.dev.shm.nxrs-time490-build.apps.system.nxinit_1.o)": {
+        ".flash.text": 1729,
+        ".flash.rodata": 72
+      },
+      "libapps.a(sh_main.c.dev.shm.nxrs-time490-build.apps.system.nsh_1.o)": {
+        ".flash.text": 17
+      },
+      "libarch.a(bootloader_banner_wrap.o)": {
+        ".iram0.text": 18
+      },
+      "libarch.a(bootloader_clock_init.o)": {
+        ".iram0.text": 196
+      },
+      "libarch.a(bootloader_common_loader.o)": {
+        ".iram0.text": 119
+      },
+      "libarch.a(bootloader_console.o)": {
+        ".iram0.text": 194
+      },
+      "libarch.a(bootloader_esp32s3.o)": {
+        ".iram0.text": 356
+      },
+      "libarch.a(bootloader_flash.o)": {
+        ".iram0.text": 1545,
+        ".dram0.data": 4
+      },
+      "libarch.a(bootloader_flash_config_esp32s3.o)": {
+        ".iram0.text": 530
+      },
+      "libarch.a(bootloader_init.o)": {
+        ".iram0.text": 296,
+        ".dram0.bss": 24,
+        ".dram0.data": 8
+      },
+      "libarch.a(bootloader_mem.o)": {
+        ".iram0.text": 8
+      },
+      "libarch.a(bootloader_random_esp32s3.o)": {
+        ".iram0.text": 721
+      },
+      "libarch.a(bootloader_soc.o)": {
+        ".iram0.text": 124
+      },
+      "libarch.a(brownout.o)": {
+        ".dram0.data": 5,
+        ".flash.text": 22
+      },
+      "libarch.a(brownout_hal.o)": {
+        ".iram0.text": 292
+      },
+      "libarch.a(cache_hal.o)": {
+        ".iram0.text": 557,
+        ".dram0.bss": 4
+      },
+      "libarch.a(cache_utils.o)": {
+        ".iram0.text": 92
+      },
+      "libarch.a(clk.o)": {
+        ".iram0.text": 708
+      },
+      "libarch.a(cpu_region_protect.o)": {
+        ".iram0.text": 50,
+        ".dram0.data": 20
+      },
+      "libarch.a(efuse_hal.o)": {
+        ".iram0.text": 198
+      },
+      "libarch.a(esp32s3_allocateheap.o)": {
+        ".flash.text": 30
+      },
+      "libarch.a(esp32s3_idle.o)": {
+        ".flash.text": 8
+      },
+      "libarch.a(esp32s3_libc_stubs.o)": {
+        ".flash.text": 738,
+        ".flash.rodata": 156
+      },
+      "libarch.a(esp32s3_lowputc.o)": {
+        ".dram0.data": 24,
+        ".flash.text": 1312
+      },
+      "libarch.a(esp32s3_region.o)": {
+        ".iram0.text": 56,
+        ".dram0.data": 20
+      },
+      "libarch.a(esp32s3_serial.o)": {
+        ".dram0.bss": 512,
+        ".dram0.data": 284,
+        ".flash.text": 968
+      },
+      "libarch.a(esp32s3_spi_timing.o)": {
+        ".iram0.text": 5
+      },
+      "libarch.a(esp32s3_timerisr.o)": {
+        ".flash.text": 437
+      },
+      "libarch.a(esp32s3_user.o)": {
+        ".iram0.text": 10
+      },
+      "libarch.a(esp32s3_wdt.o)": {
+        ".dram0.data": 56,
+        ".flash.text": 964,
+        ".flash.rodata": 12
+      },
+      "libarch.a(esp_app_desc.o)": {
+        ".iram0.text": 132,
+        ".dram0.bss": 10,
+        ".flash.rodata": 264
+      },
+      "libarch.a(esp_cache_msync.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 32
+      },
+      "libarch.a(esp_cache_utils.o)": {
+        ".iram0.text": 30
+      },
+      "libarch.a(esp_clk.o)": {
+        ".iram0.text": 269,
+        ".dram0.bss": 4,
+        ".dram0.data": 1,
+        ".rtc_reserved": 24
+      },
+      "libarch.a(esp_cpu_intr.o)": {
+        ".flash.text": 35,
+        ".flash.rodata": 512
+      },
+      "libarch.a(esp_flash_api.o)": {
+        ".iram0.text": 734,
+        ".dram0.data": 20
+      },
+      "libarch.a(esp_flash_spi_init.o)": {
+        ".iram0.text": 252,
+        ".dram0.bss": 4,
+        ".dram0.data": 84,
+        ".flash.rodata": 8
+      },
+      "libarch.a(esp_gpio.o)": {
+        ".flash.text": 550
+      },
+      "libarch.a(esp_gpio_reserve.o)": {
+        ".dram0.data": 8
+      },
+      "libarch.a(esp_irq.o)": {
+        ".iram0.text": 292,
+        ".dram0.bss": 856,
+        ".flash.text": 454
+      },
+      "libarch.a(esp_loader.o)": {
+        ".iram0.text": 940
+      },
+      "libarch.a(esp_mmu_map.o)": {
+        ".iram0.text": 94,
+        ".dram0.bss": 48,
+        ".flash.text": 94
+      },
+      "libarch.a(esp_rom_cache_esp32s2_esp32s3.o)": {
+        ".iram0.text": 75
+      },
+      "libarch.a(esp_rom_efuse.o)": {
+        ".flash.text": 62
+      },
+      "libarch.a(esp_rom_spiflash.o)": {
+        ".iram0.text": 250
+      },
+      "libarch.a(esp_rom_sys.o)": {
+        ".iram0.text": 54,
+        ".dram0.data": 4
+      },
+      "libarch.a(esp_timer_impl_common.o)": {
+        ".dram0.data": 16
+      },
+      "libarch.a(esp_timer_impl_systimer.o)": {
+        ".dram0.bss": 12,
+        ".flash.text": 168,
+        ".flash.rodata": 8
+      },
+      "libarch.a(esp_timer_init.o)": {
+        ".flash.text": 15,
+        ".flash.rodata": 8
+      },
+      "libarch.a(esp_xtensa_intr.o)": {
+        ".dram0.bss": 256,
+        ".flash.text": 63
+      },
+      "libarch.a(ext_mem_layout.o)": {
+        ".flash.rodata": 24
+      },
+      "libarch.a(flash_brownout_hook.o)": {
+        ".iram0.text": 43,
+        ".dram0.bss": 2
+      },
+      "libarch.a(flash_mmap.o)": {
+        ".iram0.text": 141
+      },
+      "libarch.a(flash_ops.o)": {
+        ".iram0.text": 77,
+        ".dram0.bss": 4,
+        ".dram0.data": 8,
+        ".flash.text": 88,
+        ".flash.rodata": 11
+      },
+      "libarch.a(gpio.o)": {
+        ".dram0.data": 36,
+        ".flash.text": 1019
+      },
+      "libarch.a(gpio_periph.o)": {
+        ".flash.rodata": 196
+      },
+      "libarch.a(heap_caps.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 66,
+        ".flash.rodata": 17
+      },
+      "libarch.a(init.o)": {
+        ".flash.text": 46
+      },
+      "libarch.a(intr_alloc.o)": {
+        ".iram0.text": 590,
+        ".dram0.bss": 26,
+        ".flash.text": 1478
+      },
+      "libarch.a(memspi_host_driver.o)": {
+        ".iram0.text": 584,
+        ".dram0.data": 176
+      },
+      "libarch.a(mmu_hal.o)": {
+        ".iram0.text": 227,
+        ".dram0.bss": 1
+      },
+      "libarch.a(mpu_hal.o)": {
+        ".iram0.text": 56
+      },
+      "libarch.a(mspi_timing_tuning.o)": {
+        ".iram0.text": 119,
+        ".dram0.data": 36
+      },
+      "libarch.a(os.o)": {
+        ".iram0.text": 181,
+        ".dram0.bss": 5,
+        ".flash.text": 22
+      },
+      "libarch.a(periph_ctrl.o)": {
+        ".iram0.text": 405,
+        ".dram0.bss": 16
+      },
+      "libarch.a(regi2c_ctrl.o)": {
+        ".iram0.text": 78,
+        ".dram0.bss": 4
+      },
+      "libarch.a(rtc_clk.o)": {
+        ".iram0.text": 2551,
+        ".dram0.bss": 12
+      },
+      "libarch.a(rtc_clk_init.o)": {
+        ".iram0.text": 290
+      },
+      "libarch.a(rtc_init.o)": {
+        ".dram0.data": 16
+      },
+      "libarch.a(rtc_io.o)": {
+        ".flash.text": 34
+      },
+      "libarch.a(rtc_io_periph.o)": {
+        ".flash.rodata": 49
+      },
+      "libarch.a(rtc_module.o)": {
+        ".iram0.text": 99,
+        ".dram0.data": 12
+      },
+      "libarch.a(rtc_time.o)": {
+        ".iram0.text": 872,
+        ".flash.rodata": 4
+      },
+      "libarch.a(sleep_gpio.o)": {
+        ".flash.text": 275,
+        ".flash.rodata": 8
+      },
+      "libarch.a(sleep_modes.o)": {
+        ".iram0.text": 50,
+        ".dram0.data": 112,
+        ".flash.text": 157,
+        ".flash.rodata": 36,
+        ".rtc.data": 36
+      },
+      "libarch.a(spi_flash_chip_boya.o)": {
+        ".iram0.text": 33,
+        ".dram0.data": 129
+      },
+      "libarch.a(spi_flash_chip_drivers.o)": {
+        ".iram0.text": 5,
+        ".dram0.data": 40
+      },
+      "libarch.a(spi_flash_chip_gd.o)": {
+        ".iram0.text": 245,
+        ".dram0.data": 127
+      },
+      "libarch.a(spi_flash_chip_generic.o)": {
+        ".iram0.text": 2586,
+        ".dram0.data": 196
+      },
+      "libarch.a(spi_flash_chip_issi.o)": {
+        ".iram0.text": 88,
+        ".dram0.data": 129
+      },
+      "libarch.a(spi_flash_chip_mxic.o)": {
+        ".iram0.text": 97,
+        ".dram0.data": 129
+      },
+      "libarch.a(spi_flash_chip_mxic_opi.o)": {
+        ".iram0.text": 1335,
+        ".dram0.data": 135
+      },
+      "libarch.a(spi_flash_chip_th.o)": {
+        ".iram0.text": 33,
+        ".dram0.data": 127
+      },
+      "libarch.a(spi_flash_chip_winbond.o)": {
+        ".iram0.text": 784,
+        ".dram0.data": 132
+      },
+      "libarch.a(spi_flash_encrypt_hal_iram.o)": {
+        ".iram0.text": 200
+      },
+      "libarch.a(spi_flash_hal.o)": {
+        ".flash.text": 478
+      },
+      "libarch.a(spi_flash_hal_gpspi.o)": {
+        ".iram0.text": 1710
+      },
+      "libarch.a(spi_flash_hal_iram.o)": {
+        ".iram0.text": 2965
+      },
+      "libarch.a(spi_flash_hpm_enable.o)": {
+        ".iram0.text": 7
+      },
+      "libarch.a(spi_flash_oct_flash_init.o)": {
+        ".iram0.text": 506,
+        ".dram0.bss": 8,
+        ".dram0.data": 164
+      },
+      "libarch.a(spi_flash_os_func_app.o)": {
+        ".iram0.text": 298,
+        ".dram0.data": 60
+      },
+      "libarch.a(spi_flash_os_func_noos.o)": {
+        ".iram0.text": 50,
+        ".dram0.data": 40
+      },
+      "libarch.a(startup.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 88,
+        ".flash.rodata": 4
+      },
+      "libarch.a(startup_funcs.o)": {
+        ".flash.text": 84,
+        ".flash.rodata": 24
+      },
+      "libarch.a(system_time.o)": {
+        ".flash.text": 37
+      },
+      "libarch.a(systimer.o)": {
+        ".flash.text": 30
+      },
+      "libarch.a(systimer_hal.o)": {
+        ".flash.text": 224
+      },
+      "libarch.a(touch_sens_hal.o)": {
+        ".dram0.data": 36
+      },
+      "libarch.a(util.o)": {
+        ".flash.text": 5
+      },
+      "libarch.a(xtensa_assert.o)": {
+        ".iram0.text": 214,
+        ".flash.rodata": 31
+      },
+      "libarch.a(xtensa_context.o)": {
+        ".iram0.text": 822,
+        ".dram0.data": 32
+      },
+      "libarch.a(xtensa_cpuinfo.o)": {
+        ".flash.text": 193
+      },
+      "libarch.a(xtensa_createstack.o)": {
+        ".flash.text": 78
+      },
+      "libarch.a(xtensa_debug.o)": {
+        ".dram0.bss": 80,
+        ".flash.text": 122,
+        ".flash.rodata": 21
+      },
+      "libarch.a(xtensa_exit.o)": {
+        ".flash.text": 37
+      },
+      "libarch.a(xtensa_getintstack.o)": {
+        ".flash.text": 12
+      },
+      "libarch.a(xtensa_initialize.o)": {
+        ".dram0.bss": 1,
+        ".flash.text": 31
+      },
+      "libarch.a(xtensa_initialstate.o)": {
+        ".flash.text": 118
+      },
+      "libarch.a(xtensa_intr.o)": {
+        ".iram0.text": 82,
+        ".flash.text": 90
+      },
+      "libarch.a(xtensa_irqdispatch.o)": {
+        ".iram0.text": 153
+      },
+      "libarch.a(xtensa_modifyreg32.o)": {
+        ".iram0.text": 33
+      },
+      "libarch.a(xtensa_nputs.o)": {
+        ".flash.text": 24
+      },
+      "libarch.a(xtensa_panic.o)": {
+        ".iram0.text": 65
+      },
+      "libarch.a(xtensa_registerdump.o)": {
+        ".flash.text": 258,
+        ".flash.rodata": 17
+      },
+      "libarch.a(xtensa_releasestack.o)": {
+        ".flash.text": 42
+      },
+      "libarch.a(xtensa_saveusercontext.o)": {
+        ".flash.text": 107
+      },
+      "libarch.a(xtensa_schedsigaction.o)": {
+        ".flash.text": 80
+      },
+      "libarch.a(xtensa_sigdeliver.o)": {
+        ".flash.text": 58
+      },
+      "libarch.a(xtensa_stackframe.o)": {
+        ".flash.text": 61
+      },
+      "libarch.a(xtensa_swint.o)": {
+        ".flash.text": 44
+      },
+      "libarch.a(xtensa_tcbinfo.o)": {
+        ".flash.rodata": 280
+      },
+      "libarch.a(xtensa_usestack.o)": {
+        ".flash.text": 48
+      },
+      "libbinfmt.a(binfmt_exec.o)": {
+        ".flash.text": 139
+      },
+      "libbinfmt.a(binfmt_execmodule.o)": {
+        ".flash.text": 317
+      },
+      "libbinfmt.a(binfmt_execsymtab.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 36
+      },
+      "libbinfmt.a(binfmt_globals.o)": {
+        ".dram0.bss": 4
+      },
+      "libbinfmt.a(binfmt_initialize.o)": {
+        ".flash.text": 8
+      },
+      "libbinfmt.a(binfmt_loadmodule.o)": {
+        ".flash.text": 78
+      },
+      "libbinfmt.a(binfmt_register.o)": {
+        ".flash.text": 26
+      },
+      "libbinfmt.a(binfmt_unloadmodule.o)": {
+        ".flash.text": 39
+      },
+      "libbinfmt.a(builtin.o)": {
+        ".dram0.data": 12,
+        ".flash.text": 73
+      },
+      "libboard.a(esp32s3_boot.o)": {
+        ".flash.text": 13
+      },
+      "libboard.a(esp32s3_bringup.o)": {
+        ".flash.text": 49
+      },
+      "libboard.a(etctmp.o)": {
+        ".dram0.data": 4,
+        ".flash.rodata": 1024
+      },
+      "libboards.a(boardctl.o)": {
+        ".flash.text": 82
+      },
+      "libc.a(lib_abort.o)": {
+        ".flash.text": 8
+      },
+      "libc.a(lib_access.o)": {
+        ".flash.text": 40
+      },
+      "libc.a(lib_asprintf.o)": {
+        ".flash.text": 82
+      },
+      "libc.a(lib_assert.o)": {
+        ".flash.text": 27
+      },
+      "libc.a(lib_basename.o)": {
+        ".flash.text": 71
+      },
+      "libc.a(lib_bsearch.o)": {
+        ".flash.text": 43
+      },
+      "libc.a(lib_bufferedoutstream.o)": {
+        ".flash.text": 156
+      },
+      "libc.a(lib_builtin_forindex.o)": {
+        ".flash.text": 34
+      },
+      "libc.a(lib_builtin_getname.o)": {
+        ".flash.text": 16
+      },
+      "libc.a(lib_builtin_isavail.o)": {
+        ".flash.text": 35
+      },
+      "libc.a(lib_calendar2utc.o)": {
+        ".flash.text": 88
+      },
+      "libc.a(lib_chdir.o)": {
+        ".flash.text": 136
+      },
+      "libc.a(lib_closedir.o)": {
+        ".flash.text": 52
+      },
+      "libc.a(lib_creat.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_cxx_initialize.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 52
+      },
+      "libc.a(lib_dayofweek.o)": {
+        ".flash.text": 98
+      },
+      "libc.a(lib_daysbeforemonth.o)": {
+        ".flash.text": 28,
+        ".flash.rodata": 26
+      },
+      "libc.a(lib_dirname.o)": {
+        ".flash.text": 100
+      },
+      "libc.a(lib_dprintf.o)": {
+        ".flash.text": 41
+      },
+      "libc.a(lib_dtoa_data.o)": {
+        ".flash.rodata": 272
+      },
+      "libc.a(lib_dtoa_engine.o)": {
+        ".flash.text": 608
+      },
+      "libc.a(lib_dumpbuffer.o)": {
+        ".flash.text": 18
+      },
+      "libc.a(lib_dumpvbuffer.o)": {
+        ".flash.text": 291
+      },
+      "libc.a(lib_errno.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 22
+      },
+      "libc.a(lib_exit.o)": {
+        ".dram0.data": 4,
+        ".flash.text": 32
+      },
+      "libc.a(lib_fflush.o)": {
+        ".flash.text": 64
+      },
+      "libc.a(lib_fnmatch.o)": {
+        ".flash.text": 320
+      },
+      "libc.a(lib_fprintf.o)": {
+        ".flash.text": 41
+      },
+      "libc.a(lib_fputc.o)": {
+        ".flash.text": 66
+      },
+      "libc.a(lib_fputs.o)": {
+        ".flash.text": 125
+      },
+      "libc.a(lib_fwrite.o)": {
+        ".flash.text": 56
+      },
+      "libc.a(lib_getcwd.o)": {
+        ".flash.text": 142
+      },
+      "libc.a(lib_gethostname.o)": {
+        ".dram0.bss": 33,
+        ".flash.text": 34
+      },
+      "libc.a(lib_getopt.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(lib_getopt_common.o)": {
+        ".flash.text": 638
+      },
+      "libc.a(lib_getoptargp.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_getoptindp.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_getoptoptp.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_getoptvars.o)": {
+        ".flash.text": 11
+      },
+      "libc.a(lib_gettimeofday.o)": {
+        ".flash.text": 48
+      },
+      "libc.a(lib_gmtime.o)": {
+        ".dram0.bss": 44,
+        ".flash.text": 34
+      },
+      "libc.a(lib_gmtimer.o)": {
+        ".flash.text": 437
+      },
+      "libc.a(lib_isatty.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_isleapyear.o)": {
+        ".flash.text": 86
+      },
+      "libc.a(lib_isxdigit.o)": {
+        ".flash.text": 30
+      },
+      "libc.a(lib_libfflush.o)": {
+        ".flash.text": 130
+      },
+      "libc.a(lib_libfilelock.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_libflushall.o)": {
+        ".flash.text": 78
+      },
+      "libc.a(lib_libfwrite.o)": {
+        ".flash.text": 247
+      },
+      "libc.a(lib_libgetstreams.o)": {
+        ".flash.text": 33
+      },
+      "libc.a(lib_libnoflush.o)": {
+        ".flash.text": 7
+      },
+      "libc.a(lib_libvsprintf.o)": {
+        ".flash.text": 2532,
+        ".flash.rodata": 7
+      },
+      "libc.a(lib_memoutstream.o)": {
+        ".flash.text": 147
+      },
+      "libc.a(lib_mutex.o)": {
+        ".flash.text": 166
+      },
+      "libc.a(lib_nanosleep.o)": {
+        ".flash.text": 40
+      },
+      "libc.a(lib_nulloutstream.o)": {
+        ".flash.text": 79
+      },
+      "libc.a(lib_opendir.o)": {
+        ".flash.text": 64
+      },
+      "libc.a(lib_posix_memalign.o)": {
+        ".flash.text": 23
+      },
+      "libc.a(lib_psa_destroy.o)": {
+        ".flash.text": 7
+      },
+      "libc.a(lib_psa_init.o)": {
+        ".flash.text": 64
+      },
+      "libc.a(lib_psa_setflags.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_psa_setschedparam.o)": {
+        ".flash.text": 12
+      },
+      "libc.a(lib_psa_setschedpolicy.o)": {
+        ".flash.text": 10
+      },
+      "libc.a(lib_psa_setsigmask.o)": {
+        ".flash.text": 15
+      },
+      "libc.a(lib_psa_setstacksize.o)": {
+        ".flash.text": 9
+      },
+      "libc.a(lib_psfa_addaction.o)": {
+        ".flash.text": 32
+      },
+      "libc.a(lib_psfa_adddup2.o)": {
+        ".flash.text": 36
+      },
+      "libc.a(lib_psfa_addopen.o)": {
+        ".flash.text": 70
+      },
+      "libc.a(lib_psfa_destroy.o)": {
+        ".flash.text": 27
+      },
+      "libc.a(lib_psfa_init.o)": {
+        ".flash.text": 11
+      },
+      "libc.a(lib_rawoutstream.o)": {
+        ".flash.text": 111
+      },
+      "libc.a(lib_rdflush_unlocked.o)": {
+        ".flash.text": 109
+      },
+      "libc.a(lib_readdir.o)": {
+        ".flash.text": 78
+      },
+      "libc.a(lib_realpath.o)": {
+        ".flash.text": 404
+      },
+      "libc.a(lib_setlogmask.o)": {
+        ".dram0.data": 1
+      },
+      "libc.a(lib_sleep.o)": {
+        ".flash.text": 58
+      },
+      "libc.a(lib_snprintf.o)": {
+        ".flash.text": 60
+      },
+      "libc.a(lib_sprintf.o)": {
+        ".flash.text": 54
+      },
+      "libc.a(lib_stdoutstream.o)": {
+        ".flash.text": 169
+      },
+      "libc.a(lib_strerror.o)": {
+        ".dram0.bss": 19,
+        ".flash.text": 42
+      },
+      "libc.a(lib_strerrorr.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(lib_strftime.o)": {
+        ".flash.text": 1275,
+        ".flash.rodata": 496
+      },
+      "libc.a(lib_syslog.o)": {
+        ".flash.text": 81
+      },
+      "libc.a(lib_syslograwstream.o)": {
+        ".flash.text": 456
+      },
+      "libc.a(lib_tcdrain.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_tcflush.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_tcgetattr.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(lib_tcsetattr.o)": {
+        ".flash.text": 36
+      },
+      "libc.a(lib_tempbuffer.o)": {
+        ".dram0.data": 516,
+        ".flash.text": 152
+      },
+      "libc.a(lib_time.o)": {
+        ".flash.text": 38
+      },
+      "libc.a(lib_timegm.o)": {
+        ".flash.text": 446,
+        ".flash.rodata": 96
+      },
+      "libc.a(lib_times.o)": {
+        ".flash.text": 56
+      },
+      "libc.a(lib_truncate.o)": {
+        ".flash.text": 40
+      },
+      "libc.a(lib_ultoa_invert.o)": {
+        ".flash.text": 110
+      },
+      "libc.a(lib_umask.o)": {
+        ".flash.text": 11
+      },
+      "libc.a(lib_usleep.o)": {
+        ".flash.text": 66
+      },
+      "libc.a(lib_utsname.o)": {
+        ".dram0.data": 39,
+        ".flash.text": 94
+      },
+      "libc.a(lib_vasprintf.o)": {
+        ".flash.text": 122
+      },
+      "libc.a(lib_vdprintf.o)": {
+        ".flash.text": 55
+      },
+      "libc.a(lib_vfprintf.o)": {
+        ".flash.text": 46
+      },
+      "libc.a(lib_vsnprintf.o)": {
+        ".flash.text": 50
+      },
+      "libc.a(lib_xorshift128.o)": {
+        ".flash.text": 44
+      },
+      "libc.a(pthread_exit.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_getspecific.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(pthread_keycreate.o)": {
+        ".dram0.bss": 80,
+        ".dram0.data": 32,
+        ".flash.text": 180
+      },
+      "libc.a(pthread_keydelete.o)": {
+        ".flash.text": 32
+      },
+      "libc.a(pthread_kill.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_mutex.o)": {
+        ".flash.text": 117
+      },
+      "libc.a(pthread_mutex_destroy.o)": {
+        ".flash.text": 84
+      },
+      "libc.a(pthread_mutex_inconsistent.o)": {
+        ".flash.text": 44
+      },
+      "libc.a(pthread_mutex_init.o)": {
+        ".flash.text": 99
+      },
+      "libc.a(pthread_mutex_trylock.o)": {
+        ".flash.text": 91
+      },
+      "libc.a(pthread_mutex_unlock.o)": {
+        ".flash.text": 60
+      },
+      "libc.a(pthread_mutexattr_destroy.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_mutexattr_init.o)": {
+        ".flash.text": 30
+      },
+      "libc.a(pthread_mutexattr_settype.o)": {
+        ".flash.text": 24
+      },
+      "libc.a(pthread_setspecific.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(sem_destroy.o)": {
+        ".flash.text": 44
+      },
+      "libc.a(sem_getvalue.o)": {
+        ".flash.text": 29
+      },
+      "libc.a(sem_init.o)": {
+        ".flash.text": 94
+      },
+      "libc.a(sem_post.o)": {
+        ".flash.text": 68
+      },
+      "libc.a(sem_setprotocol.o)": {
+        ".flash.text": 42
+      },
+      "libc.a(sem_trywait.o)": {
+        ".flash.text": 85
+      },
+      "libc.a(sem_wait.o)": {
+        ".flash.text": 105
+      },
+      "libc.a(sig_addset.o)": {
+        ".flash.text": 73
+      },
+      "libc.a(sig_andset.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(sig_delset.o)": {
+        ".flash.text": 35
+      },
+      "libc.a(sig_emptyset.o)": {
+        ".flash.text": 13
+      },
+      "libc.a(sig_fillset.o)": {
+        ".flash.text": 13
+      },
+      "libc.a(sig_isemptyset.o)": {
+        ".flash.text": 20
+      },
+      "libc.a(sig_ismember.o)": {
+        ".flash.text": 30
+      },
+      "libc.a(sig_nandset.o)": {
+        ".flash.text": 31
+      },
+      "libc.a(sig_orset.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(sig_signal.o)": {
+        ".flash.text": 106
+      },
+      "libc.a(sig_xorset.o)": {
+        ".flash.text": 25
+      },
+      "libc.a(task_getinfo.o)": {
+        ".flash.text": 14
+      },
+      "libc.a(task_getpid.o)": {
+        ".flash.text": 15
+      },
+      "libc.a(task_setcancelstate.o)": {
+        ".flash.text": 97
+      },
+      "libc.a(task_startup.o)": {
+        ".flash.text": 18
+      },
+      "libc.a(tls_cleanup.o)": {
+        ".flash.text": 81
+      },
+      "libc.a(tls_destruct.o)": {
+        ".flash.text": 100
+      },
+      "libc.a(tls_getinfo.o)": {
+        ".flash.text": 26
+      },
+      "libdrivers.a(dev_null.o)": {
+        ".flash.text": 61,
+        ".flash.rodata": 48
+      },
+      "libdrivers.a(dev_urandom.o)": {
+        ".dram0.bss": 16,
+        ".flash.text": 214,
+        ".flash.rodata": 48
+      },
+      "libdrivers.a(dev_zero.o)": {
+        ".flash.text": 73,
+        ".flash.rodata": 48
+      },
+      "libdrivers.a(drivers_initialize.o)": {
+        ".flash.text": 22
+      },
+      "libdrivers.a(mkrd.o)": {
+        ".flash.text": 46
+      },
+      "libdrivers.a(ramdisk.o)": {
+        ".flash.text": 383,
+        ".flash.rodata": 28
+      },
+      "libdrivers.a(serial.o)": {
+        ".flash.text": 3246,
+        ".flash.rodata": 49
+      },
+      "libdrivers.a(serial_io.o)": {
+        ".flash.text": 504
+      },
+      "libdrivers.a(syslog_channel.o)": {
+        ".flash.text": 99,
+        ".flash.rodata": 36
+      },
+      "libdrivers.a(syslog_flush.o)": {
+        ".iram0.text": 28
+      },
+      "libdrivers.a(syslog_initialize.o)": {
+        ".flash.text": 7
+      },
+      "libdrivers.a(syslog_write.o)": {
+        ".flash.text": 272
+      },
+      "libdrivers.a(vsyslog.o)": {
+        ".flash.text": 47
+      },
+      "libfs.a(fs_close.o)": {
+        ".flash.text": 111
+      },
+      "libfs.a(fs_dir.o)": {
+        ".dram0.data": 40,
+        ".flash.text": 871,
+        ".flash.rodata": 88
+      },
+      "libfs.a(fs_dup.o)": {
+        ".flash.text": 88
+      },
+      "libfs.a(fs_dup2.o)": {
+        ".flash.text": 24
+      },
+      "libfs.a(fs_fcntl.o)": {
+        ".flash.text": 568,
+        ".flash.rodata": 84
+      },
+      "libfs.a(fs_files.o)": {
+        ".flash.text": 1168
+      },
+      "libfs.a(fs_findblockdriver.o)": {
+        ".flash.text": 103
+      },
+      "libfs.a(fs_findmtddriver.o)": {
+        ".flash.text": 7
+      },
+      "libfs.a(fs_foreachinode.o)": {
+        ".flash.text": 172
+      },
+      "libfs.a(fs_foreachmountpoint.o)": {
+        ".flash.text": 173
+      },
+      "libfs.a(fs_fstat.o)": {
+        ".flash.text": 248
+      },
+      "libfs.a(fs_fsync.o)": {
+        ".flash.text": 63
+      },
+      "libfs.a(fs_gettype.o)": {
+        ".flash.text": 43
+      },
+      "libfs.a(fs_initialize.o)": {
+        ".dram0.data": 12,
+        ".flash.text": 36
+      },
+      "libfs.a(fs_inode.o)": {
+        ".dram0.data": 80,
+        ".flash.text": 134
+      },
+      "libfs.a(fs_inodeaddref.o)": {
+        ".flash.text": 27
+      },
+      "libfs.a(fs_inodefind.o)": {
+        ".flash.text": 45
+      },
+      "libfs.a(fs_inodefree.o)": {
+        ".flash.text": 23
+      },
+      "libfs.a(fs_inodegetpath.o)": {
+        ".flash.text": 81
+      },
+      "libfs.a(fs_inoderelease.o)": {
+        ".flash.text": 38
+      },
+      "libfs.a(fs_inoderemove.o)": {
+        ".flash.text": 126
+      },
+      "libfs.a(fs_inodereserve.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 288
+      },
+      "libfs.a(fs_inodesearch.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 635
+      },
+      "libfs.a(fs_ioctl.o)": {
+        ".flash.text": 569
+      },
+      "libfs.a(fs_lseek.o)": {
+        ".flash.text": 188
+      },
+      "libfs.a(fs_mkdir.o)": {
+        ".flash.text": 193
+      },
+      "libfs.a(fs_mount.o)": {
+        ".flash.text": 442,
+        ".flash.rodata": 32
+      },
+      "libfs.a(fs_munmap.o)": {
+        ".flash.text": 121
+      },
+      "libfs.a(fs_open.o)": {
+        ".flash.text": 529
+      },
+      "libfs.a(fs_poll.o)": {
+        ".flash.text": 604
+      },
+      "libfs.a(fs_procfs.o)": {
+        ".flash.text": 1283,
+        ".flash.rodata": 280
+      },
+      "libfs.a(fs_procfs_mount.o)": {
+        ".flash.text": 747,
+        ".flash.rodata": 61
+      },
+      "libfs.a(fs_procfscpuinfo.o)": {
+        ".flash.text": 152,
+        ".flash.rodata": 44
+      },
+      "libfs.a(fs_procfsmeminfo.o)": {
+        ".dram0.bss": 4,
+        ".flash.text": 496,
+        ".flash.rodata": 88
+      },
+      "libfs.a(fs_procfsproc.o)": {
+        ".flash.text": 2561,
+        ".flash.rodata": 256
+      },
+      "libfs.a(fs_procfstcbinfo.o)": {
+        ".flash.text": 225,
+        ".flash.rodata": 81
+      },
+      "libfs.a(fs_procfsuptime.o)": {
+        ".flash.text": 222,
+        ".flash.rodata": 44
+      },
+      "libfs.a(fs_procfsutil.o)": {
+        ".flash.text": 301
+      },
+      "libfs.a(fs_procfsversion.o)": {
+        ".flash.text": 226,
+        ".flash.rodata": 44
+      },
+      "libfs.a(fs_read.o)": {
+        ".flash.text": 290
+      },
+      "libfs.a(fs_registerblockdriver.o)": {
+        ".flash.text": 57
+      },
+      "libfs.a(fs_registerdriver.o)": {
+        ".flash.text": 77
+      },
+      "libfs.a(fs_rename.o)": {
+        ".flash.text": 734
+      },
+      "libfs.a(fs_rmdir.o)": {
+        ".flash.text": 165
+      },
+      "libfs.a(fs_romfs.o)": {
+        ".flash.text": 1705,
+        ".flash.rodata": 124
+      },
+      "libfs.a(fs_romfsutil.o)": {
+        ".flash.text": 1501
+      },
+      "libfs.a(fs_stat.o)": {
+        ".flash.text": 434
+      },
+      "libfs.a(fs_truncate.o)": {
+        ".flash.text": 128
+      },
+      "libfs.a(fs_uio.o)": {
+        ".flash.text": 202
+      },
+      "libfs.a(fs_umount2.o)": {
+        ".flash.text": 261
+      },
+      "libfs.a(fs_unlink.o)": {
+        ".flash.text": 248
+      },
+      "libfs.a(fs_write.o)": {
+        ".flash.text": 294
+      },
+      "libgcc.a(_fixunsdfdi.o)": {
+        ".flash.text": 121
+      },
+      "libmm.a(mm_calloc.o)": {
+        ".flash.text": 29
+      },
+      "libmm.a(mm_foreach.o)": {
+        ".flash.text": 62
+      },
+      "libmm.a(mm_free.o)": {
+        ".flash.text": 278
+      },
+      "libmm.a(mm_initialize.o)": {
+        ".flash.text": 288
+      },
+      "libmm.a(mm_lock.o)": {
+        ".flash.text": 107
+      },
+      "libmm.a(mm_mallinfo.o)": {
+        ".flash.text": 115
+      },
+      "libmm.a(mm_malloc.o)": {
+        ".flash.text": 323
+      },
+      "libmm.a(mm_malloc_size.o)": {
+        ".flash.text": 22
+      },
+      "libmm.a(mm_map.o)": {
+        ".flash.text": 198
+      },
+      "libmm.a(mm_memalign.o)": {
+        ".flash.text": 350
+      },
+      "libmm.a(mm_memdump.o)": {
+        ".flash.text": 538
+      },
+      "libmm.a(mm_realloc.o)": {
+        ".flash.text": 576
+      },
+      "libmm.a(mm_shrinkchunk.o)": {
+        ".flash.text": 246
+      },
+      "libmm.a(mm_zalloc.o)": {
+        ".flash.text": 26
+      },
+      "libmm.a(umm_calloc.o)": {
+        ".flash.text": 42
+      },
+      "libmm.a(umm_free.o)": {
+        ".flash.text": 18
+      },
+      "libmm.a(umm_globals.o)": {
+        ".dram0.bss": 4
+      },
+      "libmm.a(umm_initialize.o)": {
+        ".flash.text": 44
+      },
+      "libmm.a(umm_mallinfo.o)": {
+        ".flash.text": 18
+      },
+      "libmm.a(umm_malloc.o)": {
+        ".flash.text": 39
+      },
+      "libmm.a(umm_memalign.o)": {
+        ".flash.text": 42
+      },
+      "libmm.a(umm_realloc.o)": {
+        ".flash.text": 42
+      },
+      "libmm.a(umm_zalloc.o)": {
+        ".flash.text": 39
+      },
+      "libsched.a(assert.o)": {
+        ".iram0.text": 1196,
+        ".dram0.bss": 432,
+        ".flash.rodata": 112
+      },
+      "libsched.a(clock.o)": {
+        ".flash.text": 15
+      },
+      "libsched.a(clock_delay.o)": {
+        ".flash.text": 204
+      },
+      "libsched.a(clock_gettime.o)": {
+        ".flash.text": 102
+      },
+      "libsched.a(clock_initialize.o)": {
+        ".flash.text": 60
+      },
+      "libsched.a(clock_notifier.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 59
+      },
+      "libsched.a(clock_sched_ticks.o)": {
+        ".dram0.bss": 12,
+        ".flash.text": 63
+      },
+      "libsched.a(clock_settime.o)": {
+        ".flash.text": 68
+      },
+      "libsched.a(clock_systime_ticks.o)": {
+        ".flash.text": 70
+      },
+      "libsched.a(clock_systime_timespec.o)": {
+        ".flash.text": 10
+      },
+      "libsched.a(clock_timekeeping.o)": {
+        ".dram0.bss": 44,
+        ".flash.text": 1304
+      },
+      "libsched.a(env_dup.o)": {
+        ".flash.text": 176
+      },
+      "libsched.a(env_findvar.o)": {
+        ".flash.text": 58
+      },
+      "libsched.a(env_foreach.o)": {
+        ".flash.text": 44
+      },
+      "libsched.a(env_getenv.o)": {
+        ".flash.text": 133
+      },
+      "libsched.a(env_getenvironptr.o)": {
+        ".flash.text": 15
+      },
+      "libsched.a(env_release.o)": {
+        ".flash.text": 49
+      },
+      "libsched.a(env_removevar.o)": {
+        ".flash.text": 112
+      },
+      "libsched.a(env_setenv.o)": {
+        ".flash.text": 272
+      },
+      "libsched.a(env_unsetenv.o)": {
+        ".flash.text": 106
+      },
+      "libsched.a(exit.o)": {
+        ".flash.text": 57
+      },
+      "libsched.a(group_childstatus.o)": {
+        ".dram0.bss": 260,
+        ".flash.text": 276
+      },
+      "libsched.a(group_create.o)": {
+        ".dram0.bss": 848,
+        ".flash.text": 190
+      },
+      "libsched.a(group_foreachchild.o)": {
+        ".flash.text": 38
+      },
+      "libsched.a(group_killchildren.o)": {
+        ".flash.text": 108
+      },
+      "libsched.a(group_leave.o)": {
+        ".flash.text": 202
+      },
+      "libsched.a(group_setupidlefiles.o)": {
+        ".flash.text": 46
+      },
+      "libsched.a(group_setuptaskfiles.o)": {
+        ".flash.text": 76
+      },
+      "libsched.a(group_signal.o)": {
+        ".flash.text": 239
+      },
+      "libsched.a(instrument.o)": {
+        ".flash.text": 5
+      },
+      "libsched.a(irq_attach.o)": {
+        ".flash.text": 60
+      },
+      "libsched.a(irq_dispatch.o)": {
+        ".iram0.text": 58
+      },
+      "libsched.a(irq_initialize.o)": {
+        ".dram0.bss": 16,
+        ".flash.text": 26
+      },
+      "libsched.a(irq_unexpectedisr.o)": {
+        ".flash.text": 20
+      },
+      "libsched.a(mq_initialize.o)": {
+        ".dram0.bss": 1104,
+        ".flash.text": 140
+      },
+      "libsched.a(mq_recover.o)": {
+        ".flash.text": 38
+      },
+      "libsched.a(mq_waitirq.o)": {
+        ".flash.text": 119
+      },
+      "libsched.a(msginternal.o)": {
+        ".dram0.bss": 8
+      },
+      "libsched.a(nx_bringup.o)": {
+        ".flash.text": 193,
+        ".flash.rodata": 8499
+      },
+      "libsched.a(nx_start.o)": {
+        ".dram0.bss": 356,
+        ".flash.text": 478,
+        ".flash.rodata": 10
+      },
+      "libsched.a(panic_notifier.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 59
+      },
+      "libsched.a(pthread_cancel.o)": {
+        ".flash.text": 76
+      },
+      "libsched.a(pthread_completejoin.o)": {
+        ".flash.text": 275
+      },
+      "libsched.a(pthread_exit.o)": {
+        ".flash.text": 69
+      },
+      "libsched.a(pthread_findjoininfo.o)": {
+        ".flash.text": 92
+      },
+      "libsched.a(pthread_join.o)": {
+        ".flash.text": 151
+      },
+      "libsched.a(pthread_release.o)": {
+        ".flash.text": 23
+      },
+      "libsched.a(reboot_notifier.o)": {
+        ".dram0.bss": 8,
+        ".flash.text": 120
+      },
+      "libsched.a(sched_addreadytorun.o)": {
+        ".flash.text": 176
+      },
+      "libsched.a(sched_foreach.o)": {
+        ".flash.text": 64
+      },
+      "libsched.a(sched_get_stackinfo.o)": {
+        ".iram0.text": 73
+      },
+      "libsched.a(sched_get_stateinfo.o)": {
+        ".flash.text": 95,
+        ".flash.rodata": 36
+      },
+      "libsched.a(sched_get_tls.o)": {
+        ".flash.text": 19
+      },
+      "libsched.a(sched_getcpu.o)": {
+        ".flash.text": 11
+      },
+      "libsched.a(sched_getfiles.o)": {
+        ".flash.text": 33
+      },
+      "libsched.a(sched_getparam.o)": {
+        ".flash.text": 103
+      },
+      "libsched.a(sched_getscheduler.o)": {
+        ".flash.text": 74
+      },
+      "libsched.a(sched_gettcb.o)": {
+        ".flash.text": 57
+      },
+      "libsched.a(sched_idletask.o)": {
+        ".flash.text": 20
+      },
+      "libsched.a(sched_lock.o)": {
+        ".iram0.text": 30
+      },
+      "libsched.a(sched_mergepending.o)": {
+        ".flash.text": 86
+      },
+      "libsched.a(sched_processtick.o)": {
+        ".flash.text": 55
+      },
+      "libsched.a(sched_releasetcb.o)": {
+        ".flash.text": 98
+      },
+      "libsched.a(sched_removeblocked.o)": {
+        ".flash.text": 85
+      },
+      "libsched.a(sched_removereadytorun.o)": {
+        ".flash.text": 105
+      },
+      "libsched.a(sched_reprioritize.o)": {
+        ".flash.text": 27
+      },
+      "libsched.a(sched_reprioritizertr.o)": {
+        ".flash.text": 44
+      },
+      "libsched.a(sched_roundrobin.o)": {
+        ".flash.text": 110
+      },
+      "libsched.a(sched_self.o)": {
+        ".flash.text": 10
+      },
+      "libsched.a(sched_setparam.o)": {
+        ".flash.text": 107
+      },
+      "libsched.a(sched_setpriority.o)": {
+        ".flash.text": 308
+      },
+      "libsched.a(sched_setscheduler.o)": {
+        ".flash.text": 114
+      },
+      "libsched.a(sched_sleep.o)": {
+        ".flash.text": 245
+      },
+      "libsched.a(sched_switchcontext.o)": {
+        ".flash.text": 5
+      },
+      "libsched.a(sched_sysinfo.o)": {
+        ".flash.text": 105
+      },
+      "libsched.a(sched_unlock.o)": {
+        ".iram0.text": 115
+      },
+      "libsched.a(sched_waitpid.o)": {
+        ".flash.text": 358
+      },
+      "libsched.a(sched_yield.o)": {
+        ".flash.text": 19
+      },
+      "libsched.a(sem_destroy.o)": {
+        ".flash.text": 51
+      },
+      "libsched.a(sem_holder.o)": {
+        ".flash.text": 398
+      },
+      "libsched.a(sem_initialize.o)": {
+        ".flash.text": 8
+      },
+      "libsched.a(sem_post.o)": {
+        ".flash.text": 286
+      },
+      "libsched.a(sem_recover.o)": {
+        ".flash.text": 123
+      },
+      "libsched.a(sem_reset.o)": {
+        ".flash.text": 116
+      },
+      "libsched.a(sem_rw.o)": {
+        ".flash.text": 319
+      },
+      "libsched.a(sem_setprotocol.o)": {
+        ".flash.text": 33
+      },
+      "libsched.a(sem_tickwait.o)": {
+        ".flash.text": 90
+      },
+      "libsched.a(sem_timeout.o)": {
+        ".flash.text": 28
+      },
+      "libsched.a(sem_trywait.o)": {
+        ".flash.text": 95
+      },
+      "libsched.a(sem_wait.o)": {
+        ".flash.text": 335
+      },
+      "libsched.a(sem_waitirq.o)": {
+        ".flash.text": 158
+      },
+      "libsched.a(sig_action.o)": {
+        ".flash.text": 486
+      },
+      "libsched.a(sig_allocpendingsigaction.o)": {
+        ".flash.text": 69
+      },
+      "libsched.a(sig_cleanup.o)": {
+        ".flash.text": 174
+      },
+      "libsched.a(sig_clockwait.o)": {
+        ".flash.text": 660
+      },
+      "libsched.a(sig_deliver.o)": {
+        ".flash.text": 314
+      },
+      "libsched.a(sig_dispatch.o)": {
+        ".flash.text": 902
+      },
+      "libsched.a(sig_findaction.o)": {
+        ".flash.text": 32
+      },
+      "libsched.a(sig_initialize.o)": {
+        ".dram0.bss": 1016,
+        ".flash.text": 251
+      },
+      "libsched.a(sig_kill.o)": {
+        ".flash.text": 128
+      },
+      "libsched.a(sig_lowest.o)": {
+        ".flash.text": 30
+      },
+      "libsched.a(sig_nanosleep.o)": {
+        ".flash.text": 34
+      },
+      "libsched.a(sig_pending.o)": {
+        ".flash.text": 78
+      },
+      "libsched.a(sig_ppoll.o)": {
+        ".flash.text": 152
+      },
+      "libsched.a(sig_procmask.o)": {
+        ".flash.text": 177
+      },
+      "libsched.a(sig_releasependingsigaction.o)": {
+        ".flash.text": 68
+      },
+      "libsched.a(sig_releasependingsignal.o)": {
+        ".flash.text": 68
+      },
+      "libsched.a(sig_removependingsignal.o)": {
+        ".flash.text": 104
+      },
+      "libsched.a(sig_tgkill.o)": {
+        ".flash.text": 126
+      },
+      "libsched.a(sig_timedwait.o)": {
+        ".flash.text": 196
+      },
+      "libsched.a(sig_unmaskpendingsignal.o)": {
+        ".flash.text": 125
+      },
+      "libsched.a(task_activate.o)": {
+        ".flash.text": 53
+      },
+      "libsched.a(task_argvstr.o)": {
+        ".flash.text": 128
+      },
+      "libsched.a(task_cancelpt.o)": {
+        ".flash.text": 48
+      },
+      "libsched.a(task_create.o)": {
+        ".flash.text": 85
+      },
+      "libsched.a(task_delete.o)": {
+        ".flash.text": 84
+      },
+      "libsched.a(task_exit.o)": {
+        ".flash.text": 76
+      },
+      "libsched.a(task_exithook.o)": {
+        ".flash.text": 164
+      },
+      "libsched.a(task_fork.o)": {
+        ".flash.text": 18
+      },
+      "libsched.a(task_getgroup.o)": {
+        ".flash.text": 16
+      },
+      "libsched.a(task_getpid.o)": {
+        ".flash.text": 18
+      },
+      "libsched.a(task_gettid.o)": {
+        ".flash.text": 26
+      },
+      "libsched.a(task_init.o)": {
+        ".flash.text": 245
+      },
+      "libsched.a(task_initinfo.o)": {
+        ".flash.text": 99
+      },
+      "libsched.a(task_join.o)": {
+        ".flash.text": 35
+      },
+      "libsched.a(task_posixspawn.o)": {
+        ".flash.text": 60
+      },
+      "libsched.a(task_recover.o)": {
+        ".flash.text": 30
+      },
+      "libsched.a(task_setup.o)": {
+        ".flash.text": 717,
+        ".flash.rodata": 9
+      },
+      "libsched.a(task_spawn.o)": {
+        ".flash.text": 195
+      },
+      "libsched.a(task_spawnparms.o)": {
+        ".flash.text": 321
+      },
+      "libsched.a(task_start.o)": {
+        ".flash.text": 68
+      },
+      "libsched.a(task_terminate.o)": {
+        ".flash.text": 84
+      },
+      "libsched.a(task_uninitinfo.o)": {
+        ".flash.text": 84
+      },
+      "libsched.a(timer_initialize.o)": {
+        ".dram0.bss": 336,
+        ".flash.text": 269
+      },
+      "libsched.a(timer_release.o)": {
+        ".flash.text": 193
+      },
+      "libsched.a(tls_initinfo.o)": {
+        ".flash.text": 52
+      },
+      "libsched.a(wd_cancel.o)": {
+        ".flash.text": 40
+      },
+      "libsched.a(wd_initialize.o)": {
+        ".dram0.data": 8
+      },
+      "libsched.a(wd_start.o)": {
+        ".flash.text": 162
+      },
+      "libxt_hal.a(interrupts--intlevel.o)": {
+        ".flash.rodata": 32
+      },
+      "xtensa_int_handlers.o": {
+        ".iram0.text": 685,
+        ".dram0.data": 4096
+      },
+      "xtensa_user_handler.o": {
+        ".iram0.text": 299
+      },
+      "xtensa_vectors.o": {
+        ".iram0.vectors": 92
+      },
+      "xtensa_window_vector.o": {
+        ".iram0.vectors": 362
+      }
+    },
+    "excluded_aliases": {
+      ".dram0.dummy": 16128,
+      ".flash.rodata_dummy": 196608
+    }
+  },
+  "delta": {
+    "allocated_flash_bytes": 1176,
+    "resident_ram_bytes": 32,
+    "image_file_bytes": 0,
+    "image_layout_overhead_bytes": -1176
+  },
+  "changed_prepared_input_keys": [
+    "configuration",
+    "profile_input_fingerprint"
+  ],
+  "native_configuration_delta": {
+    "CLOCK_ADJTIME": [
+      null,
+      "y"
+    ],
+    "CLOCK_ADJTIME_PERIOD_MS": [
+      null,
+      "970"
+    ],
+    "CLOCK_ADJTIME_SLEWLIMIT_PPM": [
+      null,
+      "20000"
+    ],
+    "CLOCK_TIMEKEEPING": [
+      null,
+      "y"
+    ]
+  },
+  "retained_source_snapshots_identical": true,
+  "object_deltas": {
+    "Linker fill / unowned": {
+      "sections": {
+        ".dram0.bss": 4,
+        ".flash.text": 9
+      },
+      "flash_bytes": 9,
+      "ram_bytes": 4
+    },
+    "libapps.a(nsh_fscmds.c.dev.shm.nxrs-time490-build.apps.nshlib_1.o)": {
+      "sections": {
+        ".flash.text": -4
+      },
+      "flash_bytes": -4,
+      "ram_bytes": 0
+    },
+    "libapps.a(nxrs_app_1.o)": {
+      "sections": {
+        ".flash.text": 58
+      },
+      "flash_bytes": 58,
+      "ram_bytes": 0
+    },
+    "libarch.a(esp32s3_timerisr.o)": {
+      "sections": {
+        ".flash.text": 47
+      },
+      "flash_bytes": 47,
+      "ram_bytes": 0
+    },
+    "libarch.a(spi_flash_hal.o)": {
+      "sections": {
+        ".flash.text": -4
+      },
+      "flash_bytes": -4,
+      "ram_bytes": 0
+    },
+    "libc.a(lib_ultoa_invert.o)": {
+      "sections": {
+        ".flash.text": -8
+      },
+      "flash_bytes": -8,
+      "ram_bytes": 0
+    },
+    "libfs.a(fs_romfs.o)": {
+      "sections": {
+        ".flash.text": -4
+      },
+      "flash_bytes": -4,
+      "ram_bytes": 0
+    },
+    "libsched.a(clock_gettime.o)": {
+      "sections": {
+        ".flash.text": -65
+      },
+      "flash_bytes": -65,
+      "ram_bytes": 0
+    },
+    "libsched.a(clock_initialize.o)": {
+      "sections": {
+        ".dram0.bss": -16,
+        ".flash.text": -108
+      },
+      "flash_bytes": -108,
+      "ram_bytes": -16
+    },
+    "libsched.a(clock_notifier.o)": {
+      "sections": {
+        ".flash.text": -4
+      },
+      "flash_bytes": -4,
+      "ram_bytes": 0
+    },
+    "libsched.a(clock_realtime2absticks.o)": {
+      "sections": {
+        ".flash.text": -120
+      },
+      "flash_bytes": -120,
+      "ram_bytes": 0
+    },
+    "libsched.a(clock_settime.o)": {
+      "sections": {
+        ".flash.text": -70
+      },
+      "flash_bytes": -70,
+      "ram_bytes": 0
+    },
+    "libsched.a(clock_timekeeping.o)": {
+      "sections": {
+        ".dram0.bss": 44,
+        ".flash.text": 1304
+      },
+      "flash_bytes": 1304,
+      "ram_bytes": 44
+    },
+    "libsched.a(sched_processtick.o)": {
+      "sections": {
+        ".flash.text": 5
+      },
+      "flash_bytes": 5,
+      "ram_bytes": 0
+    },
+    "libsched.a(sig_clockwait.o)": {
+      "sections": {
+        ".flash.text": 140
+      },
+      "flash_bytes": 140,
+      "ram_bytes": 0
+    },
+    "libsched.a(sig_dispatch.o)": {
+      "sections": {
+        ".flash.text": -4
+      },
+      "flash_bytes": -4,
+      "ram_bytes": 0
+    },
+    "libsched.a(task_exithook.o)": {
+      "sections": {
+        ".flash.text": 4
+      },
+      "flash_bytes": 4,
+      "ram_bytes": 0
+    }
+  },
+  "inputs": {
+    "step": {
+      "retention_sha256": "c753666159dc32c1c68c060a7ca2eaf599b677bbd1be626268aff8923ddd5fd6",
+      "elf_sha256": "a0c1e4e09216f2284b7949141db4754cf47fff0d1644c41b0e40b174e3dfa63c",
+      "image_sha256": "287cbf4a55c9ed596cf6db633ddbe2f3fd1e58245716c7859c471010b7c065a2",
+      "merged_image_sha256": "03ed6d97e23884ab83996a2dd9dd5271659c32eb85526fddb2fa21a225b20304",
+      "normal_receipt_sha256": "fabcf7dab412519c095a37096dbeaa2271c6ba46494c180b7259b4b63e2a9919"
+    },
+    "slew": {
+      "retention_sha256": "6636e9fa18c3a8f42d24dd04ad407ab9daf85436b4d31a8e87f8b243e5d492e9",
+      "elf_sha256": "c64afe32611eaf1c1a5fbbd1ab6ce4ca0bc55b4b4a4029bcccd11f08250a49c3",
+      "image_sha256": "dd2c2b5e287ca34c1466e83d5ef60aa10ce8d2d04f4a084af26683af45ef2800",
+      "merged_image_sha256": "17212d562ce0c36851dc3feb4483e2e960959d0337e225176d04cea9c7a043fd",
+      "normal_receipt_sha256": "1ccb90e95e26fabfd0bc97089148c8f5f764a85212936f613624c1b13261bb3f"
+    }
+  },
+  "accounting_source_sha256": "458a17edc4cd46040a9d2417866e5e4aa57ceee047924cd6700f26868f63c047",
+  "limits": [
+    "Minimal identical consumer; not Motion Tracker or a separately removable feature cost.",
+    "Allocated physical ranges counted once; dummy aliases and ELF debug bytes excluded.",
+    "Resident static RAM includes IRAM code and initialized data; no heap or stack peak measured.",
+    "Map ownership is retained object/range attribution; LTO/inlining prevents exact source budgets.",
+    "SDK/cache inputs are compared by normal-receipt identities, not restored from this bundle."
+  ]
+}

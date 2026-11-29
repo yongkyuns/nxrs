@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "reviewed_utc": "2026-11-29T13:14:40.242098+00:00",
+  "reviewer": "product_integration independent read-only review",
+  "repository_head": "a4576b3be23f26e527e0529fb9a9e923b580b132",
+  "verdict": "no_blocking_findings",
+  "source_revision": "7411393a2f61e6f0b05af00276d30780769e0839",
+  "receipt_sha256": "dbd37cf57709f38f78c5c04e4a1b26def808d3144bbe4a592fb4ea9cc594ffbb",
+  "build_inputs_sha256": "223299cfb8490e3684a1664e7d594add25bb5a103323e9dbdb999acf1cdc5155",
+  "binary_sha256": "64ec426e749b4eb500caf16a68e4f9750b050f95b629dc0527867e3c52737b3b",
+  "source_and_test_sha256": {
+    "tools/build-tracker-qemu.sh": "ef66528cbff4395e068b9003e9a3046918156284e5a383aa8e2331cd14d84b65",
+    "tests/host/test_qemu_systimer.py": "0d41f69bc4329c8bd49197129b5471ac011d8239253ed2a8b2b73a5f6986ac6f",
+    "tests/host/qemu_systimer.c": "348d599c79ad922f8a71447c01bfc0d2652103456a466beceefba99c8557e6a2",
+    "tests/host/qemu_systimer/SOURCE.json": "da633d92d3999c2df6a426e325d99f3abb0253884b8a41b6fed1cb2c5d242db3",
+    "tests/host/qemu_systimer/esp_systimer.c": "d50ce0cec0d2fb727dffae7f5adf307e7f010b56119e8984da2c310b14d9da5a",
+    "tests/host/qemu_systimer/esp_systimer.h": "1b30c21987d8968d762811541f5bf605b103d80a062b542358f25a0d1b1cad50",
+    "tests/host/qemu_systimer/muldiv64.inc": "da5c8d2bf0fe60c6ae0baca24134a720ed8831145cde56e516fbae1a612b80c9",
+    "upstream/qemu/patches/0001-esp32s3-system-core1-runstall.patch": "b15599d00caf7ac5df1c7de8f8718c1271c3c543617161d4dc92312be5574c79",
+    "upstream/qemu/patches/0002-esp32-uart-arm-rx-timeout-after-data.patch": "6955724b5f2d5fb90ab31d326adcd2e00e965d6f3b3e796a0bdc79cea8b3f771",
+    "upstream/qemu/patches/0003-esp-systimer-preserve-fractional-ticks.patch": "271d3381790a5a4a783f95e7a8c9353facec1b7437327294600f13cb1a413e88"
+  },
+  "reconstructed_postimage_sha256": {
+    "hw/timer/esp_systimer.c": "1a0881dd615e265190d14d7e0d9fddad0e5ee82343842180f1bf7f252f344f24",
+    "include/hw/timer/esp_systimer.h": "1b30c21987d8968d762811541f5bf605b103d80a062b542358f25a0d1b1cad50",
+    "include/qemu/host-utils.h": "a14d6afd62d0037f77768a1c16990908c47a0e543191a857db53c363fd412da0",
+    "hw/xtensa/esp32s3.c": "93defe9bb94a5e1f3683ea07cad0cc0aedd466fcb3e847c1a87e552e1b42b9b8",
+    "hw/xtensa/esp32s3_clk.c": "e13e2496358f27be7559b71af87a17cfbf1174dde3305e9a59662f7bdc7bef34",
+    "include/hw/xtensa/esp32s3_clk.h": "c04be88f552b981240e280d79a3b7a628cf51b920b018ba68af7c89875fdaa2a",
+    "hw/char/esp32_uart.c": "633c2f14d1ff2c8a367905f674d87c0f52568b2d440d70df411ab8474a27f64b",
+    "pythondeps.toml": "667ad20f0ade82833e6e4a667f76f6fa11c52df7c79bf6a6ac558bea8e736022"
+  },
+  "checks": {
+    "receipt_inputs_match_final_receipt": true,
+    "all_receipt_output_hashes_and_sizes_match": true,
+    "all_current_and_retained_patch_hashes_match": true,
+    "all_source_archives_environment_runtime_library_and_build_tool_hashes_match": true,
+    "fresh_archive_plus_current_patches_matches_all_retained_postimage_hashes": true,
+    "installed_and_build_directory_binaries_match": true,
+    "compiled_config_uses_int128_matching_host_fixture": true,
+    "host_fixture_original_source_and_header_byte_match_pinned_archive": true,
+    "host_muldiv64_function_byte_matches_pinned_config_int128_implementation": true
+  },
+  "host_regression": {
+    "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/host -p test_qemu_systimer.py -v",
+    "result": "3 test groups passed with UBSan",
+    "original_negative_controls": "subtick and six-second partition cases rejected as counter mismatches",
+    "patched_cases": [
+      "coarse",
+      "subtick",
+      "partition",
+      "load",
+      "wrap",
+      "large"
+    ]
+  },
+  "review_notes": [
+    "Absolute tick-position differences telescope across arbitrary read partitions with no new device state.",
+    "muldiv64 avoids multiplication overflow for monotonically increasing nonnegative QEMU int64 nanoseconds.",
+    "The current loaded counter value remains an offset on the free-running global 16 MHz tick phase; flush/load publication and 52-bit mask remain unchanged.",
+    "Existing counter-stop/reset model limitations and alarm scheduling remain outside this patch; no physical oscillator, sleep/reset or long-uptime target qualification claim.",
+    "No new target run or emulator rebuild was performed by this reviewer; source reconstruction, retained build record and output identity were independently checked."
+  ]
+}

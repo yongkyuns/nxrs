@@ -1,0 +1,70 @@
+{
+  "scope": "Focused checks already executed against the retained pair and a temporary copy; original retained builds were not modified.",
+  "evidence_source": "/workspace/scratch/bfefb08087ce/nxrs-time/tests/nuttx-std/esp32s3-time/evidence.py",
+  "evidence_source_sha256": "aa1915cb73b7edc2b133675b4d9d218558606e8be5c69fdfcef15eed3e0a9e28",
+  "comparison_sha256": "fdbab2241ba6f370e205568e63413ef890f9703dfec84f4cf14ae12b43d87e85",
+  "retained_inputs": {
+    "step": {
+      "retention_sha256": "c753666159dc32c1c68c060a7ca2eaf599b677bbd1be626268aff8923ddd5fd6",
+      "elf_sha256": "a0c1e4e09216f2284b7949141db4754cf47fff0d1644c41b0e40b174e3dfa63c",
+      "image_sha256": "287cbf4a55c9ed596cf6db633ddbe2f3fd1e58245716c7859c471010b7c065a2",
+      "merged_image_sha256": "03ed6d97e23884ab83996a2dd9dd5271659c32eb85526fddb2fa21a225b20304",
+      "normal_receipt_sha256": "fabcf7dab412519c095a37096dbeaa2271c6ba46494c180b7259b4b63e2a9919"
+    },
+    "slew": {
+      "retention_sha256": "6636e9fa18c3a8f42d24dd04ad407ab9daf85436b4d31a8e87f8b243e5d492e9",
+      "elf_sha256": "c64afe32611eaf1c1a5fbbd1ab6ce4ca0bc55b4b4a4029bcccd11f08250a49c3",
+      "image_sha256": "dd2c2b5e287ca34c1466e83d5ef60aa10ce8d2d04f4a084af26683af45ef2800",
+      "merged_image_sha256": "17212d562ce0c36851dc3feb4483e2e960959d0337e225176d04cea9c7a043fd",
+      "normal_receipt_sha256": "1ccb90e95e26fabfd0bc97089148c8f5f764a85212936f613624c1b13261bb3f"
+    }
+  },
+  "checks": [
+    {
+      "case": "actual_step_to_slew_pair",
+      "input": "time490-retained/step and time490-retained/slew",
+      "mutation": null,
+      "result": "accepted",
+      "delta": {
+        "allocated_flash_bytes": 1176,
+        "resident_ram_bytes": 32,
+        "image_file_bytes": 0,
+        "image_layout_overhead_bytes": -1176
+      },
+      "verified": [
+        "retention checksum inventory",
+        "relocated normal binary receipts",
+        "retained normal cache input/output hashes",
+        "raw ABI objects, vectors and reports",
+        "identical source snapshots and native compile context",
+        "effective step-to-slew configuration",
+        "ELF/map sections and object totals"
+      ]
+    },
+    {
+      "case": "same_image_twice",
+      "input": "time490-retained/step for both before and after",
+      "mutation": null,
+      "result": "rejected",
+      "reason": "expected disabled-to-enabled pair for CLOCK_TIMEKEEPING"
+    },
+    {
+      "case": "missing_checksum_inventory",
+      "input": "temporary copy of time490-retained/step",
+      "mutation": "Replace SHA256SUMS with an empty file; restore after check.",
+      "result": "rejected",
+      "reason": "retained checksum inventory differs from manifest"
+    },
+    {
+      "case": "resealed_source_mutation",
+      "input": "temporary copy of time490-retained/step",
+      "mutation": "Append one newline to source/upstream/nuttx/patches/0153-esp32s3-systimer-timekeeping.patch; recompute its retention.json file hash and SHA256SUMS, including the manifest hash. Keep the normal build-input fingerprint unchanged.",
+      "result": "rejected",
+      "reason": "prepared source input mismatch: upstream/nuttx/patches/0153-esp32s3-systimer-timekeeping.patch:bytes"
+    }
+  ],
+  "limits": [
+    "These checks exercise the stated evidence gates; they are not a general artifact-format security test.",
+    "Snapshots preserve selected outputs and sources, not SDK or Cargo cache contents."
+  ]
+}
