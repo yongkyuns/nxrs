@@ -34,6 +34,14 @@ events and freshness.
 Clock synchronization requires a qualified association with the device clock
 and an admitted UTC source independent of host aiding.
 
+When a profile wires PPS, a UTC report can also carry `PpsTime`. The HAL
+requires consecutive locked TIM-TP messages and GPIO edges, then matches the
+whole-second navigation epoch to the most recent edge. `timestamp_us` shares
+the IMU device clock. `local_instant()` projects that edge onto Rust `Instant`
+using a bracketed read of the same monotonic clock. Its returned bound covers
+conversion. Source admission also needs a bound for the receiver and the GPIO
+interrupt timestamp. Use the stamp within the same continuous boot epoch.
+
 ## Receiver ownership
 
 The NuttX provider owns a nonblocking UART. The CoreS3 profile declares a UART

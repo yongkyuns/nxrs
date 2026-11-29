@@ -2,8 +2,10 @@
 #![cfg_attr(target_os = "none", no_std)]
 #![deny(unsafe_code)]
 mod api;
+#[cfg(not(target_os = "none"))]
+mod clock;
 pub use api::{
-    Constellation, Device, DeviceError, Event, FixQuality, GnssFix, SatelliteReport,
+    Constellation, Device, DeviceError, Event, FixQuality, GnssFix, PpsTime, SatelliteReport,
     SatelliteSignal, SatelliteStatus, Session, TimeReport,
 };
 pub use messaging::{DeliveryError, Rejected};

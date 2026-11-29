@@ -34,8 +34,8 @@ pub struct GnssFix {
 /// Resolved receiver UTC, independent of a usable position fix.
 ///
 /// This is time at the receiver's solution epoch, not at callback delivery.
-/// Valid receiver time can come from retained state or host aiding; this report
-/// does not establish an independent time source or a local clock correlation.
+/// Valid receiver time can come from retained state or host aiding. The caller
+/// must establish time-source provenance before using it for synchronization.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeReport {
     /// Whole Unix seconds, rounded down before the normalized fraction.
@@ -45,6 +45,16 @@ pub struct TimeReport {
     /// Receiver accuracy estimate in nanoseconds, not a guaranteed error bound.
     /// It excludes transport, buffering and local timestamp uncertainty.
     pub time_accuracy_ns: u32,
+    /// Association with a qualified whole-second pulse, when available.
+    pub pps: Option<PpsTime>,
+}
+
+/// UTC label and device-clock timestamp of one matched GNSS pulse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PpsTime {
+    pub unix_seconds: i64,
+    /// Microseconds on the same monotonic device clock as the sensor streams.
+    pub timestamp_us: u64,
 }
 
 /// Receiver estimates and satellite usage at the solution epoch.

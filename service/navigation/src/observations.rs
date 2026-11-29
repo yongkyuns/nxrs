@@ -902,6 +902,7 @@ mod tests {
             unix_seconds: 1_704_585_600,
             nanoseconds: 750_000_000,
             time_accuracy_ns: 77,
+            pps: None,
         };
         let (sender, inbox) = messaging::bounded(1);
         let mut deliver = sink(sender, Input::Gnss, Some);
@@ -1038,6 +1039,7 @@ mod tests {
             unix_seconds: 1_704_585_600,
             nanoseconds: 0,
             time_accuracy_ns: 77,
+            pps: None,
         });
         for (event, expected) in [
             (time, Reading::Waiting),
