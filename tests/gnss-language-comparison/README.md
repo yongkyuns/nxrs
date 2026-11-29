@@ -6,6 +6,8 @@ PR #523 and makes no HAL or service changes.
 
 See [RESULTS.md](RESULTS.md) for the recorded qualified measurement, its exact
 source revision, complete evidence artifact and reproducible byte attribution.
+The follow-up [COST-CONTROLS.md](COST-CONTROLS.md) separates source changes that
+retain std, narrower native filesystem APIs, and the existing lean panic policy.
 
 | Control | Language | Included behavior |
 | --- | --- | --- |
