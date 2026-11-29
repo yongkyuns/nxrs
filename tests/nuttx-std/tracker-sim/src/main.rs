@@ -121,6 +121,12 @@ fn devices() -> io::Result<()> {
         .map_err(error)?;
     println!("TRACKER_GNSS_READY");
     match fix_rx.recv_timeout(Duration::from_secs(4)).map_err(error)? {
+        gnss::Event::Time(time) => {
+            assert_eq!((time.unix_seconds, time.nanoseconds), (1_767_225_601, 0));
+        }
+        event => return Err(error(event)),
+    }
+    match fix_rx.recv_timeout(Duration::from_secs(4)).map_err(error)? {
         gnss::Event::Fix(fix) => assert!((fix.latitude_deg - 48.1173).abs() < 1e-5),
         event => return Err(error(event)),
     }

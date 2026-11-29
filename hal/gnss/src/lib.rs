@@ -4,7 +4,7 @@
 mod api;
 pub use api::{
     Constellation, Device, DeviceError, Event, FixQuality, GnssFix, SatelliteReport,
-    SatelliteSignal, SatelliteStatus, Session,
+    SatelliteSignal, SatelliteStatus, Session, TimeReport,
 };
 pub use messaging::{DeliveryError, Rejected};
 #[cfg(not(platform = "nuttx"))]

@@ -74,6 +74,22 @@ pub struct Measurement {
     pub quality: Option<FixQuality>,
 }
 
+/// Receiver-reported UTC, independent of position validity.
+///
+/// This has no host time association and does not establish an independently
+/// verified clock source; receiver time can also come from aiding or holdover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeReport {
+    /// Receiver epoch in milliseconds; used to suppress repeated time reports.
+    pub epoch_ms: u64,
+    /// Whole Unix seconds, rounded down. Leap seconds are not represented.
+    pub unix_seconds: i64,
+    /// Nanoseconds after `unix_seconds`, always less than one billion.
+    pub nanoseconds: u32,
+    /// Receiver accuracy estimate in nanoseconds, not an absolute error bound.
+    pub time_accuracy_ns: u32,
+}
+
 /// Time of week of the next pulse. The receiver can use either time grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimePulse {
@@ -83,6 +99,7 @@ pub enum TimePulse {
 
 pub enum Report<'a> {
     Fix(Measurement),
+    Time(TimeReport),
     /// A checked report, available while searching for a fix as well.
     Satellites(SatelliteReport<'a>),
     /// None invalidates the timing association, for example on loss of lock.

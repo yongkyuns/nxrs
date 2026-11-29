@@ -2633,6 +2633,7 @@ dependencies = [
 name = "nxrs-ubx-driver"
 version = "0.1.0"
 dependencies = [
+ "kinavis-kernel",
  "kinavis-ubx",
  "nxrs-peripheral",
 ]
