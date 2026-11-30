@@ -18,187 +18,6 @@ env:
   RUSTUP_TOOLCHAIN: 1.100.0
 
 jobs:
-  # Temporary for GNSS orbit assistance: remove after retaining the paired CatM measurements.
-  aiding-footprint:
-    name: GNSS aiding production footprint
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.repository == 'yongkyuns/nxrs' &&
-      github.event.pull_request.head.repo.full_name == 'yongkyuns/nxrs' &&
-      github.head_ref == 'codex/gnss-aiding-integrated'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          submodules: true
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: 1.100.0
-      - name: Prepare the existing pinned build environment
-        run: |
-          bash .github/scripts/install-ubuntu-packages.sh \
-            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
-            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 libslirp-dev libfdt-dev \
-            ninja-build cmake netcat-openbsd pkg-config
-          python3 -m venv target/qemu-venv
-          target/qemu-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
-          echo "$GITHUB_WORKSPACE/target/qemu-venv/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: target/qemu-tools/*.tar.xz
-          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
-      - name: Install and verify pinned compiler archives
-        run: bash tools/install-qemu-tools.sh
-      - name: Build baseline and candidate at identical paths
-        shell: bash
-        run: |
-          set -euo pipefail
-          footprint_baseline=33135690a096974ad1d6121109f61628cc9715b1
-          footprint_candidate=$(git rev-parse HEAD)
-          footprint_out=target/aiding-footprint
-          mkdir -p target/aiding-evidence
-          git diff --binary "$footprint_baseline" "$footprint_candidate" > target/aiding-evidence/source.diff
-          footprint_command=(cargo nxrs build --app motion-tracker \
-            --profile m5stack-cores3-stamp-catm --trace-only-backtrace --panic-immediate-abort \
-            --out "$footprint_out" --clean)
-          for footprint_case in baseline candidate; do
-            footprint_revision=$footprint_baseline
-            if [[ $footprint_case == candidate ]]; then footprint_revision=$footprint_candidate; fi
-            git checkout --detach "$footprint_revision"
-            git submodule update --init
-            footprint_evidence=target/aiding-evidence/$footprint_case
-            mkdir -p "$footprint_evidence/nuttx"
-            git show -s --format='commit=%H%ntree=%T%nparents=%P' HEAD > "$footprint_evidence/source.txt"
-            git ls-tree -r HEAD > "$footprint_evidence/source-tree.txt"
-            git submodule status > "$footprint_evidence/submodules.txt"
-            pwd > "$footprint_evidence/checkout-path.txt"
-            printf '%s\n' 'cargo nxrs fetch tls' > "$footprint_evidence/commands.txt"
-            printf '%q ' "${footprint_command[@]}" >> "$footprint_evidence/commands.txt"
-            printf '\n' >> "$footprint_evidence/commands.txt"
-            cargo nxrs fetch tls
-            "${footprint_command[@]}" 2>&1 | tee "$footprint_evidence/build.log"
-            git diff --exit-code
-            git diff --cached --exit-code
-            cp "$footprint_out/nuttx/"{nuttx,nuttx.bin,nuttx.map,.config} "$footprint_evidence/nuttx/"
-            cp "$footprint_out/"*.json "$footprint_out/"*.jsonl "$footprint_out/"*.txt \
-              "$footprint_out/"*.config "$footprint_out/"*.sha256 "$footprint_evidence/"
-            cp -a "$footprint_out/configuration" "$footprint_evidence/configuration"
-            (
-              source target/qemu-tools/environment.sh
-              xtensa-esp32s3-elf-readelf -W -h -S "$footprint_out/nuttx/nuttx" > "$footprint_evidence/sections.txt"
-              xtensa-esp32s3-elf-nm -S --size-sort --demangle "$footprint_out/nuttx/nuttx" > "$footprint_evidence/symbols-demangled.txt"
-              python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py "$footprint_out/nuttx/nuttx" \
-                | tee "$footprint_evidence/windowed-stack.txt"
-            )
-          done
-      - name: Compare matched sections and image sizes
-        shell: bash
-        run: |
-          set -euo pipefail
-          PYTHONPATH=tests python3 - <<'PY' | tee target/aiding-evidence/comparison.txt >> "$GITHUB_STEP_SUMMARY"
-          import hashlib
-          import json
-          from pathlib import Path
-          from rtos_harness.images import esp_idf_section_accounting, parse_sections
-
-          root = Path('target/aiding-evidence')
-          before, after = (root / name for name in ('baseline', 'candidate'))
-          for name in ('checkout-path.txt', 'commands.txt', 'submodules.txt', 'resolved.config',
-                       'native-context.json', 'kconfig-requests.json', 'downloads.sha256', 'std-patch.json', 'std-source.json',
-                       'xtensa-esp32s3-nuttx.json', 'xtensa-bare-target.json', 'board-source.json',
-                       'nuttx-patches.json', 'nuttx-apps-patches.json', 'esp-hal-patches.json'):
-              assert (before / name).read_bytes() == (after / name).read_bytes(), f'unmatched input: {name}'
-          profiles = [json.loads((path / 'resolved-profile.json').read_text()) for path in (before, after)]
-          profile_inputs = [{key: value for key, value in profile.items()
-                             if key not in ('raw_fingerprint', 'dependencies')} for profile in profiles]
-          assert profile_inputs[0] == profile_inputs[1], 'unmatched resolved profile semantics'
-          sources = [{item['path']: item['sha256'] for item in profile['dependencies']} for profile in profiles]
-          assert sources[0].keys() == sources[1].keys(), 'unmatched profile source inventory'
-
-          selections = [json.loads((path / 'provider-selection.json').read_text()) for path in (before, after)]
-          selected_inputs = []
-          generated_inputs = []
-          for path, selection in zip((before, after), selections):
-              selected = {key: value for key, value in selection.items()
-                          if key not in ('configuration', 'native-resources', 'resolved-composition')}
-              # Keep complete provider, package and feature selection. These
-              # two identities incorporate source hashes or produced archives.
-              selected['resolved-composition'] = {
-                  key: value for key, value in selection['resolved-composition'].items()
-                  if key != 'input-fingerprint'}
-              selected['native-resources'] = [
-                  {**{key: value for key, value in item.items() if key not in ('archive', 'sha256')},
-                   'archive': Path(item['archive']).name}
-                  for item in selection['native-resources']]
-              selected_inputs.append(selected)
-
-              receipt_name = Path(selection['configuration']).name
-              receipt = (path / 'configuration' / receipt_name).read_bytes()
-              assert hashlib.sha256(receipt).hexdigest() == Path(receipt_name).stem, 'changed configuration receipt'
-              configuration = json.loads(receipt)
-              generated = {}
-              for package, capabilities in configuration.items():
-                  generated[package] = {}
-                  for capability, record in capabilities.items():
-                      output = record['output']
-                      if output is not None:
-                          contents = (path / 'configuration' / record['identity'] / output['file']).read_bytes()
-                          assert hashlib.sha256(contents).hexdigest() == output['sha256'], 'changed generated configuration'
-                      generated[package][capability] = output
-              generated_inputs.append(generated)
-          assert selected_inputs[0] == selected_inputs[1], 'unmatched provider or package selection'
-          assert generated_inputs[0] == generated_inputs[1], 'unmatched generated configuration inputs'
-
-          source_changes = {name: {'baseline': sources[0][name], 'candidate': sources[1][name]}
-                            for name in sorted(sources[0]) if sources[0][name] != sources[1][name]}
-          archives = [{item['package']: item for item in selection['native-resources']} for selection in selections]
-          archive_changes = {name: {'baseline': archives[0][name], 'candidate': archives[1][name]}
-                             for name in sorted(archives[0]) if archives[0][name] != archives[1][name]}
-          print('Source-derived identities and archive outputs (raw receipts retained):')
-          print(json.dumps({'profile_fingerprints': [profile['raw_fingerprint'] for profile in profiles],
-                            'profile_source_changes': source_changes,
-                            'configuration_receipts': [selection['configuration'] for selection in selections],
-                            'native_archive_changes': archive_changes}, indent=2))
-          provenance = lambda path: [line for line in (path / 'provenance.txt').read_text().splitlines()
-                                     if not line.startswith('nxrs=')]
-          assert provenance(before) == provenance(after), 'unmatched build provenance'
-          measurements = []
-          for path in (before, after):
-              abi = json.loads((path / 'abi-report.json').read_text())
-              assert not abi['errors'], f'ABI failure: {path.name}'
-              sections = parse_sections((path / 'sections.txt').read_text())
-              totals = esp_idf_section_accounting(sections)
-              totals['unpadded_image_bytes'] = (path / 'nuttx/nuttx.bin').stat().st_size
-              totals['sections'] = sections
-              (path / 'measurements.json').write_text(json.dumps(totals, indent=2) + '\n')
-              measurements.append(totals)
-          print('| CatM metric | Baseline (B) | Candidate (B) | Change (B) |')
-          print('| --- | ---: | ---: | ---: |')
-          for label, key in [('Linked flash', 'loadbearing_flash_bytes'),
-                             ('Static RAM', 'resident_ram_bytes'), ('Unpadded image', 'unpadded_image_bytes')]:
-              old, new = (measurement[key] for measurement in measurements)
-              print(f'| {label} | {old:,} | {new:,} | {new - old:+,} |')
-          print('\n| Allocated section | Baseline (B) | Candidate (B) | Change (B) |')
-          print('| --- | ---: | ---: | ---: |')
-          sections = [{s['name']: s['size'] for s in m['sections'] if 'A' in s['flags']} for m in measurements]
-          for name in sorted(sections[0].keys() | sections[1].keys()):
-              old, new = (section.get(name, 0) for section in sections)
-              if old != new:
-                  print(f'| {name} | {old:,} | {new:,} | {new - old:+,} |')
-          PY
-          cat target/aiding-evidence/comparison.txt
-      - name: Retain paired CatM build evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: aiding-footprint-comparison
-          include-hidden-files: true
-          path: target/aiding-evidence/
-
-
   esp32s3:
     name: Xtensa firmware execution (qualification)
     runs-on: ubuntu-24.04
@@ -295,8 +114,9 @@ jobs:
           export PYTHONPATH=tests
           python3 -m rtos_harness.footprint_budget target/nuttx-qemu/tracker \
             --linked-flash 470016 --image 540672 --static-ram 61440 | tee -a "$GITHUB_STEP_SUMMARY"
+          # Whole aiding stack allocation: tests/gnss-aiding-integration/RESULTS.md.
           python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
-            --linked-flash 786432 --image 835584 --static-ram 104448 | tee -a "$GITHUB_STEP_SUMMARY"
+            --linked-flash 802816 --image 835584 --static-ram 104448 | tee -a "$GITHUB_STEP_SUMMARY"
           python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-upload-sim/nuttx/nuttx
       - name: Verify live reports and TLS recovery after explicit and silent PPP loss
         run: |
@@ -317,8 +137,9 @@ jobs:
           source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-coexist-sim/nuttx/nuttx
           # The coexistence build includes BLE map rendering and cellular summaries.
+          # Fixed aiding allocation and retained evidence: tests/gnss-aiding-integration/RESULTS.md.
           PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-coexist-sim \
-            --linked-flash 737280 --image 786432 --static-ram 151552 | tee -a "$GITHUB_STEP_SUMMARY"
+            --linked-flash 786432 --image 851968 --static-ram 151552 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         id: tracker-python
         with:
