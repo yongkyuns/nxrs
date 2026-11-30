@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: gnss-aiding-offline-qualification
@@ -87,30 +88,78 @@ jobs:
           key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
       - name: Install and verify pinned native compiler archives
         run: bash tools/install-qemu-tools.sh
-      - name: Build the pinned tracker emulator and one fresh target image
+      - name: Verify retained firmware and rebuild the pinned tracker emulator
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           offline_evidence=target/gnss-aiding-offline-evidence
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15348843992 > "$offline_evidence/compiled-artifact.json"
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15348843992/zip > target/gnss-aiding-offline-compiled.zip
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          evidence = Path('target/gnss-aiding-offline-evidence')
+          compiled = evidence / 'compiled'
+          source = 'c75951273643014d4e3a7d78a43d03364b6f670a'
+          digest = 'ba73285e74cf8bce5687cb4d7e6bf5394e61a6155952a2c05c54565c678b00c8'
+          metadata = json.loads((evidence / 'compiled-artifact.json').read_text())
+          assert metadata['id'] == 15348843992 and metadata['name'] == 'gnss-aiding-offline-cache'
+          assert not metadata['expired'] and metadata['digest'] == 'sha256:' + digest
+          assert metadata['workflow_run']['id'] == 46358279921
+          assert metadata['workflow_run']['head_sha'] == source
+          archive = Path('target/gnss-aiding-offline-compiled.zip')
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
+          with zipfile.ZipFile(archive) as files:
+              assert all(not PurePosixPath(name).is_absolute() and '..' not in PurePosixPath(name).parts
+                         for name in files.namelist()), 'invalid artifact member path'
+              files.extractall(compiled)
+          identity = dict(line.split('=', 1) for line in (compiled / 'source.txt').read_text().splitlines())
+          assert identity['commit'] == source
+          assert identity['tree'] == subprocess.check_output(['git', 'rev-parse', source + '^{tree}'], text=True).strip()
+          assert (compiled / 'source-after.status').read_text() == ''
+          assert (compiled / 'product-source.txt').read_bytes() == (evidence / 'product-source.txt').read_bytes()
+          changes = subprocess.check_output(['git', 'diff', '--name-only', source, 'HEAD'], text=True).splitlines()
+          allowed = {'.github/workflows/gnss-aiding-offline.yml',
+                     'tests/nuttx-std/tracker-sim/offline_aiding.py',
+                     'tests/nuttx-std/tracker-sim/test_offline_aiding.py',
+                     'tests/nuttx-std/tracker-sim/README.md'}
+          assert set(changes) <= allowed, f'native/profile/product source changed: {changes}'
+          hashes = {
+              'nuttx': '9c51eae99a8407fd6e7d2b0f0337d8f86f98832122eff035b5ac9d7d615da3bc',
+              'nuttx.map': 'a9a841c01b142d3c3e61ddcdbd983d69be4f2e36fc07cff1938a36e43bf2d342',
+              'nuttx.bin': 'f6700d75ccfc74f5f8e97b4793e8d18ecf2eec499fb11a77db008435506362df',
+              'nuttx.merged.bin': '6fa9f7371967cdfc9ebc1a2fad5778fada32ff97b546f38e5ffaaea43a4aead6',
+          }
+          for name, expected in hashes.items():
+              assert hashlib.sha256((compiled / 'nuttx' / name).read_bytes()).hexdigest() == expected, name
+          assert not json.loads((compiled / 'abi-report.json').read_text())['errors']
+          assert 'PASS:' in (compiled / 'windowed-stack.txt').read_text()
+          replay = dict(line.split('=', 1) for line in (evidence / 'source.txt').read_text().splitlines())
+          (evidence / 'firmware-replay.json').write_text(json.dumps({
+              'compiled_source': identity, 'replay_source': replay, 'host_only_changes': changes,
+              'compiled_run': 46358279921, 'compiled_artifact': 15348843992,
+              'compiled_archive_sha256': digest, 'firmware_sha256': hashes,
+              'emulator': 'rebuilt from the same pinned source; old and new hashes are retained separately',
+          }, indent=2) + '\n')
+          print('PASS: exact compiled firmware verified; only host oracle, guide and workflow may differ')
+          PY
+          mkdir -p target/tracker-aiding-offline/nuttx
+          cp "$offline_evidence/compiled/nuttx/"{nuttx,nuttx.map,nuttx.bin,nuttx.merged.bin,.config} \
+            target/tracker-aiding-offline/nuttx/
+          cp "$offline_evidence/compiled/abi-report.json" target/tracker-aiding-offline/
           source target/qemu-tools/environment.sh
           bash tools/build-tracker-qemu.sh 2>&1 | tee "$offline_evidence/emulator-build.log"
           target/tracker-qemu/qemu-system-xtensa --version > "$offline_evidence/emulator-version.txt"
           sha256sum target/tracker-qemu/qemu-system-xtensa target/tracker-qemu/esp32s3_rev0_rom.bin \
             > "$offline_evidence/emulator.sha256"
-          # The staged PPS wrapper includes the unchanged shared initializer.
-          export NXRS_TARGET_C_FLAGS="-I$GITHUB_WORKSPACE/tests/nuttx-std/tracker-sim"
-          printf '%s\n' "$NXRS_TARGET_C_FLAGS" > "$offline_evidence/target-c-flags.txt"
-          offline_build=(cargo nxrs build --app motion-tracker \
-            --profile esp32s3-qemu-tracker-aiding-offline --features probe \
-            --trace-only-backtrace --panic-immediate-abort --abi-profile active \
-            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-            --target-c-source tests/nuttx-std/tracker-sim/offline_pps.c \
-            --out target/tracker-aiding-offline --clean)
-          printf '%s\n' 'cargo nxrs fetch tls' > "$offline_evidence/commands.txt"
-          printf '%q ' "${offline_build[@]}" >> "$offline_evidence/commands.txt"
-          printf '\n' >> "$offline_evidence/commands.txt"
-          cargo nxrs fetch tls 2>&1 | tee "$offline_evidence/tls-fetch.log"
-          "${offline_build[@]}" 2>&1 | tee "$offline_evidence/build.log"
+          printf '%s\n' 'replay verified firmware from run46358279921/artifact15348843992' \
+            'bash tools/build-tracker-qemu.sh' > "$offline_evidence/commands.txt"
       - name: Check target ABI and windowed stack contract
         shell: bash
         run: |

@@ -432,7 +432,11 @@ NuttX scheduling and device-read timing still affect when tasks observe samples.
 ## Offline predicted assistance with the product clock
 
 The dedicated [offline workflow](../../../.github/workflows/gnss-aiding-offline.yml)
-builds one fresh Motion Tracker image from its pinned integrated product commit.
+replays a verified Motion Tracker image compiled from its pinned product commit.
+It verifies the original artifact and ELF/map/image hashes, retains compiled and
+replay source identities separately, and permits only host oracle, guide and
+workflow changes since that build. It rebuilds the same pinned emulator and
+retains both emulator hashes without claiming an identical execution environment.
 It leaves the ordinary coexistence and memory profiles unchanged. Its profile
 adds the normal NuttX time binding and a synthetic 1 Hz GPIO lower half; the real
 GPIO upper half timestamps each edge. The UART model sends real TIM-TP reports
@@ -481,6 +485,20 @@ ELF, map, image, native configuration, ABI report, stack contract check, source
 identity, helper compiler flags, hashes and execution logs. A timeout or failed
 early-restart timing gate is a failed witness and must not be presented as a
 passing product result.
+
+The strict timing gate rejected [run 46358279921](https://github.com/yongkyuns/nxrs/actions/runs/46358279921)
+at fixture `c7595127` over product `6604ec8c`. Native compilation, ABI and stack
+checks, autonomous operation before PPS, and exact qualified cached delivery
+passed. The first edge was at 45,508,915 µs; the restart opened at 48,511,296 µs
+and its acknowledged no-aid observation was at 50,513,876 µs. The observation's
+age was **5,004,961 µs**, beyond the original five-second limit. The failed
+[artifact 15348843992](https://github.com/yongkyuns/nxrs/actions/runs/46358279921/artifacts/15348843992)
+is retained with ZIP SHA-256
+`ba73285e74cf8bce5687cb4d7e6bf5394e61a6155952a2c05c54565c678b00c8`.
+The second launch now ends at 25 reports instead of 26 to remove 500 ms from
+its tail. All 18 initial unqualified reports, qualified delivery checks, three
+restart reports, native acknowledgment and the original expiry gate remain.
+The changed sequence requires a new passing target run.
 
 The cache uses temporary storage across tracker restarts. This fixture does not
 qualify reboot retention, a trusted cold-boot RTC, physical PPS accuracy, orbit

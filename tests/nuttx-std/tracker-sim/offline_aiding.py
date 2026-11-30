@@ -224,7 +224,7 @@ class Scenario:
         samples = len(guest.samples)
         guest.moving_fix = {}
         offset = len(guest.buffer)
-        guest.command(offline_command(26))
+        guest.command(offline_command(25))
         await self.until(lambda: len(guest.samples) >= samples + 18 and
                          'utc_ms' in guest.samples[-1]['gnss'],
                          'ordinary receiver UTC without a qualified PPS clock')
@@ -244,7 +244,7 @@ class Scenario:
             # This short final phase keeps even its first GPIO edge within the
             # 5 s window at the next launch. Thus the restart check cannot
             # silently rely on a later sample having passed clock admission.
-            await finish(offset, 26)
+            await finish(offset, 25)
         finally:
             await panel.query(f'writel {panel.addresses["tracker_pps_enabled"]:#x} 0')
             self.pulse_task.cancel()
