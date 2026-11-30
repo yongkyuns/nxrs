@@ -21,7 +21,9 @@ jobs:
   esp32s3:
     name: Xtensa firmware execution (qualification)
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # Setup/build/prior stages take ~27 min; 12 aiding cases allow 120 s each.
+    # Leave room for the complete matrix, artifact upload and runner variation.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
