@@ -1,17 +1,15 @@
 # GNSS aiding integration: resources and qualification
 
-The current production candidate, `6604ec8c`, adds **46,440 bytes of linked flash**
+The measured production candidate `6604ec8c` added **46,440 bytes of linked flash**
 and uses **7,232 fewer bytes of static RAM** than main at `33135690`. The
 maximum-size live-payload fixture passes with three TLS contexts after a TLS
 memory reduction recovered 16,640 bytes before the body allocation. Its smallest
 held observations leave 6,232 bytes free and a 4,456-byte largest free block.
 The remaining margin is tight.
 
-This report distinguishes production section sizes, runtime heap observations,
-touched stack, and physical qualification. It retains the initial allocation
-failure and earlier controlled build so the final result can be audited.
-[PR #529](https://github.com/yongkyuns/nxrs/pull/529) remains a draft. Physical
-receiver, board memory, timing and TTFF qualification remain outstanding.
+The [physical cold-start fixture](ttff/README.md) records the receiver and
+TTFF qualification. The measurements below identify the tested revisions and
+retain the initial allocation failure and earlier controlled build for review.
 
 ## Current production footprint
 
@@ -630,14 +628,19 @@ rerun.
 
 The [target workflow](../../.github/workflows/nuttx-qemu.yml) assigns fixed
 flash and image budgets to the complete aiding feature. The upload linked-flash
-allocation increases by 16 KiB. The coexistence allocations increase by 48 KiB
+allocation increases by 16 KiB. In the upload build at `04fc6e16`, the
+`.flash.text` end crosses `0xb0000` by 2,864 B. This moves the aligned
+`.flash.rodata` image offset to `0xc0000` and adds one 64 KiB page to the
+packaged-image budget. The [CI image](https://github.com/yongkyuns/nxrs/actions/runs/46424334285/job/141867293683)
+measured 885,288 B of packaged image, 802,368 B of linked flash, and 94,140 B of
+static RAM. The coexistence allocations increase by 48 KiB
 of linked flash and 64 KiB of image space; the image allowance accounts for
 packaging alignment as well as linked content.
 
 | Fixture metric | Allocated limit (B) | Limit (KiB) | Margin against pre-recovery reference (B) |
 | --- | ---: | ---: | ---: |
 | Upload linked flash | 802,816 | 784 | 12,380 |
-| Upload image | 835,584 | 816 | 16,848 |
+| Upload image | 901,120 | 880 | 82,384 |
 | Upload static RAM | 104,448 | 102 | 2,884 |
 | Coexistence linked flash | 786,432 | 768 | 19,640 |
 | Coexistence image | 851,968 | 832 | 11,240 |

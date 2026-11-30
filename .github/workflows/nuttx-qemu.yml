@@ -116,9 +116,10 @@ jobs:
           export PYTHONPATH=tests
           python3 -m rtos_harness.footprint_budget target/nuttx-qemu/tracker \
             --linked-flash 470016 --image 540672 --static-ram 61440 | tee -a "$GITHUB_STEP_SUMMARY"
-          # Whole aiding stack allocation: tests/gnss-aiding-integration/RESULTS.md.
+          # The packager rounds the flash rodata offset up to a 64 KiB boundary.
+          # Linked flash retains its separate limit. See the qualification report.
           python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
-            --linked-flash 802816 --image 835584 --static-ram 104448 | tee -a "$GITHUB_STEP_SUMMARY"
+            --linked-flash 802816 --image 901120 --static-ram 104448 | tee -a "$GITHUB_STEP_SUMMARY"
           python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-upload-sim/nuttx/nuttx
       - name: Verify live reports and TLS recovery after explicit and silent PPP loss
         run: |
