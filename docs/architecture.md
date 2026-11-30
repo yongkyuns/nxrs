@@ -211,10 +211,9 @@ owns system wall-clock writes and gradual correction. [`hal/rtc`](../hal/rtc/src
 owns direct access to the hardware clock. A product that sets the clock must
 coordinate these writes with any other clock writer.
 
-The [clock qualification fixture](../tests/nuttx-std/time-sync/README.md) drives
-correction with synthetic UTC observations. Introduce shared synchronization
-policy when products need a common contract for selecting real UTC sources
-and managing uncertainty.
+Motion Tracker owns UTC source admission and correction policy in its existing
+event loop. The [clock qualification fixture](../tests/nuttx-std/time-sync/README.md)
+drives the same controller with synthetic UTC observations.
 
 The GNSS HAL delivers receiver UTC independently of position. Navigation
 preserves the original receipt instant for consumers. Admission to clock

@@ -1,6 +1,6 @@
 # Optimized time-controller consumer
 
-This consumer measures the fixture's single-source `Controller<C, 1>` with
+This consumer measures Motion Tracker's single-source `Controller<C, 1>` with
 the NuttX time HAL. The baseline retains `std` clock reads and a wait. The
 enabled variant adds controller construction, seeding, observation, polling and
 suspend/resume. Runtime observations and returned status cross `black_box`

@@ -1,4 +1,4 @@
-use crate::{communications, screen, tracker, usb, ReportOptions};
+use crate::{clock, communications, screen, tracker, usb, ReportOptions};
 use battery::Device as _;
 use communications::{CellularConfig, Collector, Communications, Pairing, Telemetry};
 use maps::Zoom;
@@ -137,6 +137,7 @@ impl Options {
 enum Event {
     SensorChanged,
     LinksUpdated,
+    ClockSample(clock::Sample),
     Touch { event: touch::Event, missed: bool },
 }
 
@@ -252,6 +253,9 @@ fn track(
         });
     let mut view = BleView::default();
     let mut required = Ok(());
+    let mut clock = clock::open();
+    let mut clock_source = clock.is_some().then(clock::GnssSource::default);
+    let mut gnss_event = sensor_event(gnss_capture, move |event| gnss_publisher.record(event));
     for result in [
         sensors.start_imu_with(
             0,
@@ -264,7 +268,10 @@ fn track(
         sensors.start_gnss_with(
             composition::gnss::primary_gnss(),
             events.clone(),
-            sensor_event(gnss_capture, move |event| gnss_publisher.record(event)),
+            move |event| {
+                let sample = clock_source.as_mut().and_then(|source| source.record(&event));
+                gnss_event(event).or_else(|| sample.map(Event::ClockSample))
+            },
         ),
     ] {
         if let Err(fault) = result {
@@ -335,6 +342,9 @@ fn track(
         }
         loop {
             let now = Instant::now();
+            if let Some(clock) = &mut clock {
+                clock.poll_due(now);
+            }
             let finishing = options.reports.frames == Some(reports);
             let report_due = !finishing && now >= next;
             let plot_due = screen
@@ -424,11 +434,12 @@ fn track(
                 if !console_timed_out {
                     let _ = writeln!(
                         io::stderr().lock(),
-                        "motion-tracker: {reports} frames, interval={} ms, IMU 1 {}, IMU 2 {}, GNSS {}",
+                        "motion-tracker: {reports} frames, interval={} ms, IMU 1 {}, IMU 2 {}, GNSS {}, UTC {:?}",
                         interval.as_millis(),
                         tracker::reading_status(&snapshot.imu[0]),
                         if secondary_present { tracker::reading_status(&snapshot.imu[1]) } else { "unavailable" },
                         tracker::reading_status(&snapshot.gnss),
+                        clock.as_ref().map(clock::Clock::state),
                     );
                 }
                 // Preserve a failing status for bring-up scripts.
@@ -452,12 +463,21 @@ fn track(
             let wake = screen
                 .as_ref()
                 .map_or(wake, |screen| wake.min(screen.deadline()));
+            let wake = clock
+                .as_ref()
+                .and_then(clock::Clock::deadline)
+                .map_or(wake, |deadline| wake.min(deadline));
             match inbox.wait(Some(wake.saturating_duration_since(Instant::now()))) {
                 Ok(Event::LinksUpdated) => {
                     links_changed = true;
                     redraw = true;
                 }
                 Ok(Event::SensorChanged) => redraw = true,
+                Ok(Event::ClockSample(sample)) => {
+                    if let Some(clock) = &mut clock {
+                        clock.observe(sample);
+                    }
+                }
                 Ok(Event::Touch { event, missed }) => {
                     match screen
                         .as_mut()
@@ -495,6 +515,7 @@ fn track(
 
     // Give blocking cleanup the full watchdog budget; a stuck join gets no feeds.
     let refresh_watchdog = crate::health::progress(&mut timer);
+    let stop_clock = clock.as_mut().map(clock::Clock::stop);
     // Ask sensor and touch workers to stop before waiting for either join.
     let mut sensor_failed = false;
     let mut report = |fault| {
@@ -520,6 +541,7 @@ fn track(
     *quiescent = sensors.is_quiescent() && touch_finished;
     for (operation, failed) in [
         ("refresh watchdog before cleanup", refresh_watchdog.is_err()),
+        ("stop clock correction", failed(stop_clock)),
         ("stop touch", failed(stop_touch)),
         ("join touch", failed(join_touch)),
         ("stop communications", failed(stop_links)),

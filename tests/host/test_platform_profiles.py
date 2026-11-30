@@ -150,7 +150,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
                                 ("imu", "gnss", "console", "display", "touch", "settings",
-                                 "ble", "tls", "battery", "execution", "boot", "watchdog"), "nuttx",
+                                 "ble", "tls", "battery", "execution", "boot", "watchdog", "time"), "nuttx",
                             ),
                             "cores3-imu-qualification": cores3,
                             "cores3-protected-qualification": cores3,

@@ -2281,6 +2281,7 @@ dependencies = [
  "nxrs-settings",
  "nxrs-telemetry-service",
  "nxrs-text",
+ "nxrs-time",
  "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",

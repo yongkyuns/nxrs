@@ -32,6 +32,8 @@ def sources():
              ROOT / f"tests/profiles/{PROFILE}.toml",
              ROOT / "tests/profiles/mps2-an521-mock.toml", SUPPORT, *HELPERS]
     paths += sorted(HERE.glob("*.py")) + sorted((HERE / "src").rglob("*.rs"))
+    controller = ROOT / "app/motion-tracker/src/clock/controller"
+    paths += sorted(controller.glob("*.rs"))
     hal = ROOT / "hal/time"
     paths += [hal / "Cargo.toml"]
     paths += sorted((hal / "src").rglob("*.rs"))

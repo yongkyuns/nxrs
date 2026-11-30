@@ -1,7 +1,7 @@
 # System wall-clock qualification
 
-This fixture exercises `hal/time` through its public Rust API. Its synchronous
-[fixture controller](CONTROLLER.md) drives corrections from synthetic UTC
+This fixture exercises `hal/time` through its public Rust API and drives
+Motion Tracker's [clock controller](CONTROLLER.md) with synthetic UTC
 observations. Ordinary wall-clock and monotonic reads use `SystemTime` and
 `Instant`. Fixture native code observes the independent APB timer and applies
 the QEMU SysTick constructor correction.
@@ -10,7 +10,7 @@ The explicit `mps2-an521-time-sync` qualification profile binds `time` to NuttX.
 Both image variants use the same software timekeeping configuration, public
 adjustment API, 100 microsecond scheduler tick, release settings and toolchain.
 The fixture's `controller` Cargo feature includes the wall-clock HAL, the
-fixture controller, and their target contract checks. With that feature disabled,
+tracker controller and their target contract checks. With that feature disabled,
 the same Rust entry and observation loop form a `std` baseline.
 
 ## Build and capture
