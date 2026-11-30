@@ -22,7 +22,7 @@ ORBIT_CASES = ('live', 'predicted', 'artifact-malformed', 'artifact-truncated',
                'artifact-oversize', 'artifact-format', 'artifact-loss')
 CASES = ('valid', 'unavailable', 'wrong-pin', 'truncated', 'delayed', 'receiver-utc', 'ppp-loss') + ORBIT_CASES
 ARTIFACT_FORMAT = b'MGA1'
-ARTIFACT_LIMIT = 64 * 1024  # Receiver admission bound, not a provider maximum.
+ARTIFACT_LIMIT = 44 * 1024  # Motion Tracker app bound; generic wire/receiver bound remains 64 KiB.
 CACHE_PATH = '/aiding/cache'
 
 

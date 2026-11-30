@@ -272,15 +272,26 @@ worker. Each poll performs at most one transport operation and reads at most
 complete `Artifact` and a fresh `TimeAid` to the same HAL API.
 
 The wire envelope is versioned as `NXA1` and checks the echoed format, product
-and body length before allocating. A payload is at most the lesser of the
-receiver's advertised bound and 64 KiB. One allocation moves from the download
-or cache to the receiver owner; Busy admission returns it unchanged. There is
-no payload queue, second full-size copy, new permanent worker or new dial stack.
-The previous aiding completion must be consumed before another submission.
+and body length before allocating. The reusable APIs admit at most the lesser
+of the receiver's advertised bound and 64 KiB. Motion Tracker further shares
+a fixed 64 KiB data-storage budget between one artifact and the 512-sample BLE
+export queue. Its download and cache limit subtracts the queue's actual sample
+storage from that budget, even before BLE connects. A 40-byte capture sample
+leaves 44 KiB for an artifact. The bound stays fixed through cache reuse, Busy
+admission and receiver injection. Export continues to allocate its queue when
+requested. Allocator metadata, TLS/network state and filesystem
+storage or buffering for the optional cache are additional memory costs.
+
+An older cache or source response above the app's bound is rejected; the app
+does not truncate data or reduce the requested prediction horizon. One payload
+allocation moves from the download or cache to the receiver owner; Busy admission
+returns it unchanged. There is no payload queue, second full-size copy, new
+permanent worker or new dial stack. The previous aiding completion must be
+consumed before another submission.
 
 Orbit acquisition has a 45-second deadline, distinct from the 12-second
 time-only exchange. Cellular use permits at most two started source dials per
-GNSS session, each with at most 64 KiB of assistance body. TLS and network
+GNSS session, each within the app's advertised body limit. TLS and network
 overhead are additional. Incomplete downloads are discarded on link generation
 change, timeout or cancellation. Complete downloads already awaiting admission
 and admitted GNSS work retain their original lifetimes. Receiver UTC does not

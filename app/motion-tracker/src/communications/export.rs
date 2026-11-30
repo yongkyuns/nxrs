@@ -16,6 +16,8 @@ pub const REQUEST_LEN: usize = REQUEST_PREFIX.len() + 1;
 // Roughly 2.5 seconds at two 100 Hz IMUs and 2 Hz GNSS. Retain samples
 // while connection-level backpressure clears and the exporter catches up.
 const QUEUE: usize = 512;
+// Sample storage only; allocator metadata is outside the shared app budget.
+pub(super) const QUEUE_BYTES: usize = QUEUE * size_of::<Sample>();
 const BATCH: usize = 16;
 const RECORD_HEADER: usize = 13;
 const IMU_BYTES: usize = RECORD_HEADER + 24;

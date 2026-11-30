@@ -10,6 +10,10 @@ pub(super) const EXCHANGE_LIMIT: Duration = Duration::from_secs(12);
 pub(super) const ARTIFACT_EXCHANGE_LIMIT: Duration = Duration::from_secs(45);
 pub(super) const RETRY: Duration = Duration::from_secs(30);
 const METERED_ATTEMPT_LIMIT: u8 = 2;
+// Keep artifact and full-rate export storage within one fixed app budget.
+// The bound follows an artifact through cache, Busy admission and injection.
+const STORAGE_BUDGET: usize = 64 * 1024;
+const ARTIFACT_STORAGE_BYTES: usize = STORAGE_BUDGET - super::export::QUEUE_BYTES;
 // Coarse-initialization policy, not a measurement of oscillator accuracy.
 const SOURCE_ERROR_LIMIT: Duration = EXCHANGE_LIMIT;
 const HINT_AGE: Duration = EXCHANGE_LIMIT;
@@ -86,7 +90,10 @@ impl Aiding {
                 } {
                     return None;
                 }
-                let max_bytes = support.max_bytes.min(MAX_ARTIFACT_BYTES);
+                let max_bytes = support
+                    .max_bytes
+                    .min(MAX_ARTIFACT_BYTES)
+                    .min(ARTIFACT_STORAGE_BYTES);
                 let request = ArtifactRequest {
                     format: support.format,
                     product: config.product,
@@ -437,6 +444,40 @@ mod tests {
         assert_eq!(next.client.artifacts[0].1.observed_at_us, 800_000);
         assert_eq!(next.query_at(), Some(now + RETRY));
         assert_eq!(next.artifact_request().unwrap().product, Product::Predicted);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn older_over_budget_cache_requests_same_horizon_with_the_app_bound() {
+        let now = Instant::now();
+        let folder = std::env::temp_dir()
+            .join(format!("nxrs-tracker-aiding-budget-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("prediction");
+        let mut aiding = orbit(now, Product::Predicted);
+        let orbits = aiding.orbits.as_mut().unwrap();
+        orbits.request.max_bytes = ARTIFACT_STORAGE_BYTES;
+        orbits.request.horizon_days = 14;
+        orbits.cache = Some(ArtifactCache::new(&path, ARTIFACT_STORAGE_BYTES).unwrap());
+        let expected = orbits.request;
+        let old = Artifact {
+            format: expected.format,
+            product: expected.product,
+            data: vec![0x5a; ARTIFACT_STORAGE_BYTES + 1].into_boxed_slice(),
+        };
+        let mut previous = ArtifactCache::new(&path, MAX_ARTIFACT_BYTES).unwrap();
+        previous.save(&old).unwrap();
+
+        aiding.service(now, true);
+        assert_eq!(aiding.artifact_request(), Some(expected));
+        assert_eq!(aiding.query_at(), Some(now));
+        assert!(aiding.client.artifacts.is_empty());
+        assert!(aiding.orbits.as_ref().unwrap().cached.is_none());
+        let old_request = ArtifactRequest {
+            max_bytes: MAX_ARTIFACT_BYTES,
+            ..expected
+        };
+        assert_eq!(previous.load(&old_request).unwrap().data, old.data);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
