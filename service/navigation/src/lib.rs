@@ -8,6 +8,7 @@
 //! to show that a service does not require a thread.
 #![forbid(unsafe_code)]
 
+pub mod aiding;
 mod control;
 mod fusion;
 mod gnss;

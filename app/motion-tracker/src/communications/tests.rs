@@ -86,6 +86,7 @@ fn telemetry() -> (
             readings,
             capture,
             interval: Duration::from_millis(500),
+            aiding: None,
         }),
         capture_publishers,
     )
@@ -104,7 +105,7 @@ fn test_config() -> Config {
         },
         pair_on_start: false,
         cellular: None,
-        tile_relay: None,
+        relays: Relays::default(),
         names: Names::default(),
     }
 }

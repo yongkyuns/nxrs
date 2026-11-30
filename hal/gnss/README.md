@@ -85,3 +85,152 @@ resource as released. Drop requests cancellation without a hidden join.
 Product builds derive the catalogue's additive `ubx` Cargo feature from the
 profile. Direct Cargo qualification must enable it explicitly. Unbound builds
 keep the named primary accessor and return `Unsupported` on acquisition.
+
+## Optional aiding
+
+An active session can transfer one `AidingHandle` through `Session::aiding()`.
+The portable handle reports supported hint and artifact types and admits at most one request,
+including its retained completion. Receivers without this capability return
+`None`; ordinary acquisition is unchanged. Navigation exposes the same handle
+through `ObservationService::take_gnss_aiding()` and `GnssHandle::take_aiding()`.
+Applications and services use these APIs without selecting a chip protocol.
+
+The seed API accepts two inputs in `gnss::aiding`:
+
+| Input | Required interpretation |
+| --- | --- |
+| `TimeAid` | Unix UTC milliseconds at `observed_at_us`, an error bound including source and receipt error, maximum age, and a clock-drift bound in ppm. |
+| `PositionAid` | WGS84 latitude/longitude and **ellipsoid** altitude, a conservative 3D standard deviation in metres, maximum age, and a maximum displacement speed including vertical motion. |
+
+Stamp observations with `gnss::monotonic_us()` in the current boot. Do not reuse
+these stamps across a reboot or an unaccounted suspend. Time advances from that
+observation and its uncertainty grows with drift. Position uncertainty grows
+with elapsed time and the supplied speed bound; zero speed explicitly asserts
+stationary operation through the allowed age. Provider confidence radii need a
+documented conversion to the position contract. The existing 2D `GnssFix` is
+insufficient to supply ellipsoid altitude; do not silently substitute zero.
+
+The caller supplies validated estimates. The HAL does not acquire network
+time, infer a position, persist hints, or add another clock service. Navigation's
+`aiding::TimeSample` converts a causally fresh external UTC sample and local
+request/response timing into a `TimeAid`. Motion Tracker uses this helper with
+its [pinned relay source](../../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay).
+Source selection, provenance, and independence remain caller responsibilities.
+In particular, delivery of a hint is not a new independent time or position
+observation, and `Event::AidingReady` does not refresh navigation measurements.
+
+```rust,ignore
+use gnss::aiding::{Aid, AidingHandle, SubmitError, TimeAid};
+
+fn seed_time(
+    aiding: &mut AidingHandle,
+    sample: TimeAid, // Supplied by a validated source with an honest error bound.
+) -> Result<(), SubmitError> {
+    aiding.try_submit(Aid::Time(sample))
+}
+
+// Take the handle once from session.aiding() and keep it in the coordinator,
+// including when seed_time returns Busy or rejects an input. Reconcile it on
+// AidingReady, other wakes, and a bounded caller deadline. Reading a completion
+// frees the slot for the next hint.
+if let Some(result) = aiding.try_completion() {
+    // Handle the result for this handle's one pending request.
+}
+```
+
+`try_submit` never waits for slot capacity. `Busy` means no admission; a request
+that was admitted keeps its result until `try_completion` consumes it. Invalid,
+expired, or unsupported inputs are rejected explicitly. A stop closes admission
+and retires unfinished work; a handle from an old session cannot submit into a
+replacement session. Dropping the handle alone does not cancel an admitted
+request. Session stop/join remains the lifecycle boundary.
+
+There is no request ID: the handle's one pending operation identifies its result.
+The caller keeps any source/request context alongside that handle. Session
+replacement creates separate ownership and completion state, so a late result
+from an old handle cannot complete a request on the new one.
+
+### Opaque assistance artifacts
+
+The same handle accepts a complete `Artifact` through
+`try_submit_artifact(artifact, current_time)`. An artifact carries an opaque
+four-byte `FormatId`, a `Product`, and one owned `Box<[u8]>`. `Live` and
+`Predicted` describe the assistance content; retrieval from storage does not
+turn a live product into a predicted product. The HAL forwards the bytes and
+format unchanged. Receiver-specific parsing, date selection, encoding, and
+delivery remain below HAL in the receiver driver.
+
+`Capabilities::artifact` describes one supported format, its supported products,
+and a receiver admission limit in bytes. This limit is not a statement about
+a service's maximum response size. Download providers, URLs, credentials,
+cache policy, and source provenance stay with callers and their provider
+adapters. The HAL has no format registry or network request descriptor.
+
+Supply a fresh `TimeAid` even for stored artifacts. The HAL checks its age at
+submission and again when the owner claims the request; the receiver can apply
+stricter validity requirements. A stored initial-time record does not become
+current merely because the artifact is submitted again. Artifact compatibility
+or transport completion does not establish absolute orbit validity, freshness,
+coverage completeness, or improved navigation.
+
+Every immediate admission failure returns `(SubmitError, Artifact)` with the
+original payload allocation. Accepted submissions move that allocation through
+the existing mailbox without copying it. Seeds and artifacts share one slot,
+including the retained completion, so neither can overtake the other. The
+receiver validates the entire artifact before sending its first byte. Once
+admitted, the result uses the existing `try_completion` and session stop/join
+rules; the payload is released by the existing owner/receiver lifecycle.
+
+Seeds retain their one-second delivery budget. Artifacts have a thirty-second
+delivery budget; these are operation deadlines, not orbital validity periods.
+`Progress::WaitingUntil` lets a driver pace records using the existing poll wait.
+The owner disables write readiness during that wait and wakes at the earlier of
+the requested time and the transaction deadline. `Progress::WritingUntil` keeps
+write readiness enabled while also waking at a driver's earlier write deadline,
+so a quiet, unwritable UART cannot postpone a frame timeout. NAV and PPS processing, stop,
+and the existing partial-write fault/quarantine rules continue to apply.
+
+`AidingReady` is a best-effort notification through the existing bounded sink;
+the completion itself is retained outside that queue. A coordinator must include
+a bounded pending-request deadline in its existing wait and reconcile before
+waiting again. This also covers callbacks that filter nonmeasurement events.
+Optional rejection, expiry, or delivery timeout leaves acquisition running.
+An actual UART failure or a truncated outbound frame can make the shared stream
+unsafe and therefore follows the existing terminal-fault/quarantine path.
+
+The M9 driver encodes `UBX-MGA-INI-TIME_UTC` and `UBX-MGA-INI-POS_LLH` into a
+fixed 32-byte command buffer. Its existing UART owner advances nonblocking writes while
+continuing NAV and PPS parsing. It checks freshness again at encoding, accounts
+for clock drift, motion, encoding precision, and a conservative delivery window,
+including earlier queued writes, and freezes a frame after its first byte is
+written. The model assumes sole ownership of an unthrottled 8N1 UART at the
+configured actual baud. The one-second transaction
+budget deliberately makes this **coarse initialization**, not precision time
+transfer. A physical UART timing qualification is still required to validate the
+assumed transmit scheduling and serialization bound.
+
+MGA replies identify a message subtype, not a unique submission. This first M9
+implementation therefore reports a complete write as `Outcome::Unconfirmed` and
+does not enable or depend on MGA acknowledgements. It cannot falsely confirm a
+new seed using a delayed reply from an older session. The generic result contract
+also permits `Accepted`, `Rejected`, `TimedOut`, and `Cancelled` for adapters that
+can establish those outcomes. None implies a TTFF or navigation-accuracy gain.
+
+There is no additional worker, timer thread, or mailbox allocation per request.
+An artifact transfers the caller's existing bounded payload allocation. The
+session uses its existing cancellation pipe for commands and adds one bounded
+mailbox with a retained result. Write readiness is requested only while a frame
+needs transmission; the normal wait also observes the transaction deadline.
+The mailbox holds one state: empty, queued, active, or complete. The owner uses
+the receiver's existing progress state, an operation deadline, and one combined
+wake deadline; a slot retry is
+needed only when claiming a queued request or publishing a completed result.
+The shared wake and mailbox allocate bounded state at session setup even if
+the caller does not use aiding. These heap objects are separate from linked
+flash/static-RAM size. Old handles retain completion memory, not pipe descriptors,
+after the session is dropped.
+
+Follow-up scope is tracked in [GNSS aiding #491](https://github.com/yongkyuns/nxrs/issues/491):
+additional connectivity providers and cache policy, then receiver
+prediction/retention. Clock-source integration must coordinate with
+[time synchronization #490](https://github.com/yongkyuns/nxrs/issues/490).

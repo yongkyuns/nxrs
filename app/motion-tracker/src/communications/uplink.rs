@@ -39,6 +39,11 @@ struct Exchange {
 }
 
 impl Signals {
+    fn receive(&self) -> (Status, u32, Option<TcpStream>) {
+        let mut exchange = self.exchange.lock().unwrap();
+        (exchange.status, exchange.generation, exchange.socket.take())
+    }
+
     fn link_changed(&self, status: Status) {
         let retired = {
             let mut exchange = self.exchange.lock().unwrap();
@@ -112,13 +117,8 @@ impl Modem {
         })
     }
 
-    pub fn status(&self) -> Status {
-        self.link.status()
-    }
-
-    pub fn receive(&self) -> (u32, Option<TcpStream>) {
-        let mut exchange = self.signals.exchange.lock().unwrap();
-        (exchange.generation, exchange.socket.take())
+    pub fn receive(&self) -> (Status, u32, Option<TcpStream>) {
+        self.signals.receive()
     }
 
     pub fn request_socket(&self, generation: u32) {
@@ -216,5 +216,38 @@ fn dial(collector: Endpoint, signals: &Signals, product: &str) {
                 retry.later();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn route_generation_retains_loss_even_when_online_recovers_before_observation() {
+        let signals = Signals {
+            link_worker: thread::current(),
+            dial_worker: OnceLock::new(),
+            stopping: AtomicBool::new(false),
+            exchange: Mutex::new(Exchange {
+                status: Status::Connecting,
+                generation: 0,
+                requested: false,
+                socket: None,
+            }),
+        };
+        let online = Status::Online {
+            address: std::net::Ipv4Addr::new(192, 0, 2, 2),
+        };
+        signals.link_changed(online);
+        let before = signals.receive();
+        signals.link_changed(Status::Retrying(cellular::Error::LinkLost));
+        signals.link_changed(online);
+        let after = signals.receive();
+        assert_eq!(before.0, after.0);
+        assert_eq!(after.1, before.1 + 1);
+        signals.link_changed(online);
+        let repeated = signals.receive();
+        assert_eq!((repeated.0, repeated.1), (after.0, after.1));
     }
 }

@@ -1,6 +1,8 @@
 use crate::{clock, communications, screen, tracker, usb, ReportOptions};
 use battery::Device as _;
-use communications::{CellularConfig, Collector, Communications, Pairing, Telemetry};
+use communications::{
+    AidingConfig, CellularConfig, Collector, Communications, Pairing, Relays, Telemetry,
+};
 use maps::Zoom;
 use messaging::bounded;
 use navigation::observations::{
@@ -19,7 +21,8 @@ struct Options {
     ble: bool,
     battery: bool,
     cellular: Option<CellularConfig>,
-    tile_relay: Option<Endpoint>,
+    relays: Relays,
+    aiding: Option<AidingConfig>,
     zoom: Option<Zoom>,
 }
 
@@ -30,7 +33,8 @@ impl Options {
             ble: false,
             battery: false,
             cellular: None,
-            tile_relay: None,
+            relays: Relays::default(),
+            aiding: None,
             zoom: None,
         };
         let mut apn = None;
@@ -39,6 +43,11 @@ impl Options {
         let mut report_interval = None;
         let mut tile_relay = None;
         let mut tile_pin = None;
+        let mut time_relay = None;
+        let mut time_pin = None;
+        let mut aiding_product = None;
+        let mut aiding_days = None;
+        let mut aiding_cache = None;
         while let Some(arg) = args.next() {
             if options.reports.parse(&arg, &mut args)? {
                 continue;
@@ -66,6 +75,27 @@ impl Options {
                 }
                 "--map-relay" => tile_relay = Some(value(&mut args)?),
                 "--map-pin" => tile_pin = Some(value(&mut args)?),
+                "--time-relay" | "--aiding-relay" => time_relay = Some(value(&mut args)?),
+                "--time-pin" | "--aiding-pin" => time_pin = Some(value(&mut args)?),
+                "--aiding" => {
+                    aiding_product = Some(match value(&mut args)?.as_str() {
+                        "live" => gnss::aiding::Product::Live,
+                        "predicted" => gnss::aiding::Product::Predicted,
+                        _ => return Err(io::ErrorKind::InvalidInput.into()),
+                    })
+                }
+                "--aiding-days" => {
+                    aiding_days = Some(
+                        value(&mut args)?
+                            .parse::<u8>()
+                            .ok()
+                            .filter(|days| (1..=u8::MAX).contains(days))
+                            .ok_or(io::ErrorKind::InvalidInput)?,
+                    )
+                }
+                "--aiding-cache" => {
+                    aiding_cache = Some(std::path::PathBuf::from(value(&mut args)?))
+                }
                 "--map-zoom" => {
                     options.zoom = Some(
                         value(&mut args)?
@@ -97,9 +127,11 @@ impl Options {
                 ));
             }
         };
-        options.tile_relay = match (tile_relay, tile_pin) {
+        options.relays.map = match (tile_relay, tile_pin) {
             (None, None) => None,
-            (Some(address), Some(pin)) if !cellular::LINK_AVAILABLE && apn.is_none() => {
+            (Some(address), Some(pin))
+                if communications::DIRECT_RELAY_AVAILABLE && apn.is_none() =>
+            {
                 Some(Endpoint::parse(&address, &pin)?)
             }
             (Some(_), Some(_)) => {
@@ -115,14 +147,46 @@ impl Options {
                 ))
             }
         };
+        options.relays.time = match (time_relay, time_pin) {
+            (None, None) => None,
+            (Some(address), Some(pin))
+                if communications::DIRECT_RELAY_AVAILABLE || apn.is_some() =>
+            {
+                Some(Endpoint::parse(&address, &pin)?)
+            }
+            (Some(_), Some(_)) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--time-relay requires --cellular-apn on a cellular profile",
+                ));
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--time-relay and --time-pin require each other",
+                ));
+            }
+        };
         options.cellular = apn.map(|apn| CellularConfig { apn, collector });
+        options.aiding = match aiding_product {
+            Some(product) if (options.relays.time.is_some() || options.relays.map.is_some())
+                && (product == gnss::aiding::Product::Predicted || (aiding_days.is_none() && aiding_cache.is_none())) => Some(AidingConfig {
+                    product,
+                    days: if product == gnss::aiding::Product::Predicted { aiding_days.unwrap_or(7) } else { 0 },
+                    cache: aiding_cache,
+                }),
+            None if aiding_days.is_none() && aiding_cache.is_none() => None,
+            _ => return Err(io::Error::new(io::ErrorKind::InvalidInput,
+                "--aiding needs a pinned relay; --aiding-days and --aiding-cache require predicted assistance")),
+        };
         if options.battery
             && (options.reports.interval.is_some()
                 || options.reports.frames.is_some()
                 || options.reports.usb_stream
                 || options.ble
                 || options.cellular.is_some()
-                || options.tile_relay.is_some()
+                || options.relays.map.is_some()
+                || options.relays.time.is_some()
                 || options.zoom.is_some())
         {
             return Err(io::Error::new(
@@ -158,7 +222,7 @@ fn sensor_event(
     }
 }
 
-pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
+pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--time-relay IPv4:PORT --time-pin SHA256] [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> io::Result<()> {
     let options = Options::parse(args)?;
@@ -234,23 +298,7 @@ fn track(
     ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
     let mut gnss_publisher = gnss.expect("GNSS publication configured");
     let mut sensors = ObservationService::with_reader(display_readings);
-    let mut telemetry = Some(Telemetry {
-        readings,
-        capture,
-        interval,
-    });
     *quiescent = false;
-    let start_links = options.ble || options.cellular.is_some() || options.tile_relay.is_some();
-    let link_config = communications::config(options.ble, options.cellular, options.tile_relay);
-    let mut communications = start_links
-        .then(|| Communications::start(link_config.clone(), &mut telemetry, notify_links.clone()))
-        .and_then(|result| match result {
-            Ok(links) => Some(links),
-            Err(error) => {
-                log::warn!("motion-tracker communications unavailable: {error}");
-                None
-            }
-        });
     let mut view = BleView::default();
     let mut required = Ok(());
     let mut clock = clock::open();
@@ -269,7 +317,9 @@ fn track(
             composition::gnss::primary_gnss(),
             events.clone(),
             move |event| {
-                let sample = clock_source.as_mut().and_then(|source| source.record(&event));
+                let sample = clock_source
+                    .as_mut()
+                    .and_then(|source| source.record(&event));
                 gnss_event(event).or_else(|| sample.map(Event::ClockSample))
             },
         ),
@@ -298,6 +348,27 @@ fn track(
         drop(secondary_capture);
         drop(secondary_publisher);
     }
+    let mut telemetry = Some(Telemetry::new(
+        readings,
+        capture,
+        interval,
+        sensors.take_gnss_aiding(),
+        options.aiding,
+    ));
+    let start_links = options.ble
+        || options.cellular.is_some()
+        || options.relays.map.is_some()
+        || options.relays.time.is_some();
+    let link_config = communications::config(options.ble, options.cellular, options.relays);
+    let mut communications = start_links
+        .then(|| Communications::start(link_config.clone(), &mut telemetry, notify_links.clone()))
+        .and_then(|result| match result {
+            Ok(links) => Some(links),
+            Err(error) => {
+                log::warn!("motion-tracker communications unavailable: {error}");
+                None
+            }
+        });
     let mut missed = false;
     let mut touch = screen
         .is_some()
@@ -608,7 +679,74 @@ mod tests {
         }
         let options = parse(&args).unwrap();
         assert!(options.cellular.is_none());
-        assert_eq!(options.tile_relay.unwrap().pin, [0xab; 32]);
+        assert_eq!(options.relays.map.unwrap().pin, [0xab; 32]);
+    }
+
+    #[test]
+    fn time_relay_is_explicit_and_can_use_cellular_without_a_collector() {
+        let parse = |args: &[&str]| Options::parse(args.iter().map(ToString::to_string));
+        let pin = "ab".repeat(32);
+        assert!(parse(&["--time-relay", "192.0.2.3:8444"]).is_err());
+        assert!(parse(&["--time-pin", &pin]).is_err());
+        let args = ["--time-relay", "192.0.2.3:8444", "--time-pin", &pin];
+        let options = parse(&[&args[..], &["--cellular-apn", "example"]].concat()).unwrap();
+        assert_eq!(options.relays.time.unwrap().pin, [0xab; 32]);
+        assert!(options.relays.map.is_none());
+        assert!(options.cellular.unwrap().collector.is_none());
+        assert_eq!(parse(&args).is_ok(), !cellular::LINK_AVAILABLE);
+        assert!(parse(&[&args[..], &["--battery"]].concat()).is_err());
+        let modem_only = parse(&["--cellular-apn", "example"]).unwrap();
+        assert!(modem_only.relays.time.is_none());
+        assert!(modem_only.relays.map.is_none());
+    }
+
+    #[test]
+    fn aiding_product_and_optional_cache_are_explicit_and_receiver_independent() {
+        let pin = "ab".repeat(32);
+        let parse = |args: &[&str]| Options::parse(args.iter().map(ToString::to_string));
+        let relay = [
+            "--cellular-apn",
+            "example",
+            "--aiding-relay",
+            "192.0.2.3:1234",
+            "--aiding-pin",
+            &pin,
+        ];
+        let predicted = parse(
+            &[
+                &relay[..],
+                &[
+                    "--aiding",
+                    "predicted",
+                    "--aiding-days",
+                    "7",
+                    "--aiding-cache",
+                    "prediction.bin",
+                ],
+            ]
+            .concat(),
+        )
+        .unwrap();
+        let config = predicted.aiding.unwrap();
+        assert_eq!(config.product, gnss::aiding::Product::Predicted);
+        assert_eq!(config.days, 7);
+        assert_eq!(
+            config.cache.unwrap(),
+            std::path::PathBuf::from("prediction.bin")
+        );
+        let live = parse(&[&relay[..], &["--aiding", "live"]].concat()).unwrap();
+        assert_eq!(live.aiding.unwrap().days, 0);
+        for suffix in [
+            vec!["--aiding", "live", "--aiding-cache", "prediction.bin"],
+            vec!["--aiding", "live", "--aiding-days", "7"],
+            vec!["--aiding", "predicted", "--aiding-days", "0"],
+            vec!["--aiding", "predicted", "--aiding-days", "256"],
+            vec!["--aiding", "unknown"],
+        ] {
+            assert!(parse(&[&relay[..], &suffix[..]].concat()).is_err());
+        }
+        assert!(parse(&["--aiding", "live"]).is_err());
+        assert!(parse(&["--aiding-cache", "prediction.bin"]).is_err());
     }
 
     #[test]
