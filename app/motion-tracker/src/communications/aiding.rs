@@ -34,13 +34,13 @@ struct Orbits {
     request: ArtifactRequest,
     cache: Option<ArtifactCache>,
     load_cache: bool,
-    cached: Option<Artifact>,
+    // The one unsubmitted allocation, whether loaded or downloaded.
+    payload: Option<Artifact>,
 }
 
 enum State {
     Source(Instant),
     Ready(TimeAid),
-    ReadyArtifact(Artifact, TimeAid),
     Pending,
     // No further source work. An unsubmitted cache may still await local UTC.
     Done,
@@ -101,7 +101,7 @@ impl Aiding {
                         .cache
                         .and_then(|path| ArtifactCache::new(path, max_bytes).ok()),
                     load_cache: true,
-                    cached: None,
+                    payload: None,
                 })
             }
             None if capabilities.time => None,
@@ -128,11 +128,8 @@ impl<C: Client> Aiding<C> {
     }
 
     pub fn next_service(&self, poll: Instant, local_time: Option<TimeAid>) -> Option<Instant> {
-        (matches!(
-            self.state,
-            State::Ready(_) | State::ReadyArtifact(..) | State::Pending
-        ) || self.can_use_cache(local_time))
-        .then_some(poll)
+        (matches!(self.state, State::Ready(_) | State::Pending) || self.can_use_cache(local_time))
+            .then_some(poll)
     }
 
     fn can_use_cache(&self, local_time: Option<TimeAid>) -> bool {
@@ -140,14 +137,14 @@ impl<C: Client> Aiding<C> {
             && self
                 .orbits
                 .as_ref()
-                .is_some_and(|orbits| orbits.cached.is_some())
+                .is_some_and(|orbits| orbits.payload.is_some())
             && local_time.is_some_and(|time| time.at(gnss::monotonic_us()).is_ok())
     }
 
     pub fn artifact_request(&self) -> Option<ArtifactRequest> {
         self.orbits
             .as_ref()
-            .filter(|orbits| orbits.cached.is_none())
+            .filter(|orbits| orbits.payload.is_none())
             .map(|orbits| orbits.request)
     }
 
@@ -179,12 +176,10 @@ impl<C: Client> Aiding<C> {
             self.unavailable(now);
             return;
         };
-        self.state = match self.orbits.as_mut() {
-            Some(orbits) => match orbits.cached.take() {
-                Some(artifact) => State::ReadyArtifact(artifact, aid),
-                None => self.retry(now),
-            },
-            None => State::Ready(aid),
+        self.state = if self.orbits.as_ref().is_some_and(|orbits| orbits.payload.is_none()) {
+            self.retry(now)
+        } else {
+            State::Ready(aid)
         };
     }
 
@@ -217,13 +212,15 @@ impl<C: Client> Aiding<C> {
             // Persistence is optional. Its failure must not discard a usable download.
             let _ = cache.save(&artifact);
         }
-        self.state = State::ReadyArtifact(artifact, time);
+        orbits.load_cache = false;
+        orbits.payload = Some(artifact);
+        self.state = State::Ready(time);
     }
 
     pub fn service(&mut self, now: Instant, receiver_has_time: bool, local_time: Option<TimeAid>) {
         if let Some(orbits) = &mut self.orbits {
             if std::mem::take(&mut orbits.load_cache) {
-                orbits.cached = orbits
+                orbits.payload = orbits
                     .cache
                     .as_ref()
                     .and_then(|cache| cache.load(&orbits.request).ok());
@@ -235,39 +232,10 @@ impl<C: Client> Aiding<C> {
             return;
         }
         if self.can_use_cache(local_time) {
-            let artifact = self.orbits.as_mut().unwrap().cached.take().unwrap();
-            match self.client.submit_artifact(artifact, local_time.unwrap()) {
-                Ok(()) => self.state = State::Pending,
-                Err((SubmitError::Busy | SubmitError::Expired, artifact)) => {
-                    // Keep the allocation, but consult the current clock
-                    // reference again on retry. A revoked/expired reference
-                    // cannot become a retained network response.
-                    self.orbits.as_mut().unwrap().cached = Some(artifact);
-                }
-                Err((error, _)) => self.complete(Err(error), now),
-            }
+            self.submit(local_time.unwrap(), true, now);
         }
-        match &mut self.state {
-            State::Ready(aid) => match self.client.submit(*aid) {
-                Ok(()) => self.state = State::Pending,
-                // Keep the original receipt stamp and uncertainty while busy.
-                Err(SubmitError::Busy) => {}
-                Err(error) => self.complete(Err(error), now),
-            },
-            State::ReadyArtifact(..) => {
-                let State::ReadyArtifact(artifact, time) =
-                    std::mem::replace(&mut self.state, State::Done)
-                else {
-                    unreachable!()
-                };
-                match self.client.submit_artifact(artifact, time) {
-                    Ok(()) => self.state = State::Pending,
-                    Err((SubmitError::Busy, artifact)) => {
-                        self.state = State::ReadyArtifact(artifact, time)
-                    }
-                    Err((error, _)) => self.complete(Err(error), now),
-                }
-            }
+        match self.state {
+            State::Ready(time) => self.submit(time, false, now),
             State::Pending => {
                 if let Some(result) = self.client.completion() {
                     self.complete(result, now);
@@ -277,6 +245,30 @@ impl<C: Client> Aiding<C> {
                 }
             }
             State::Source(_) | State::Done => {}
+        }
+    }
+
+    // Local hints are requalified on every retry. Network hints retain their
+    // receipt stamp; an expired network hint discards its payload and retries.
+    fn submit(&mut self, time: TimeAid, local: bool, now: Instant) {
+        let result = if let Some(orbits) = &mut self.orbits {
+            let artifact = orbits.payload.take().expect("ready orbital assistance");
+            match self.client.submit_artifact(artifact, time) {
+                Err((error, artifact))
+                    if error == SubmitError::Busy || (local && error == SubmitError::Expired) =>
+                {
+                    orbits.payload = Some(artifact);
+                    return;
+                }
+                result => result.map_err(|(error, _)| error),
+            }
+        } else {
+            self.client.submit(time)
+        };
+        match result {
+            Ok(()) => self.state = State::Pending,
+            Err(SubmitError::Busy) => {}
+            Err(error) => self.complete(Err(error), now),
         }
     }
 
@@ -385,7 +377,7 @@ mod tests {
             },
             cache: None,
             load_cache: true,
-            cached: None,
+            payload: None,
         });
         aiding
     }
@@ -524,7 +516,7 @@ mod tests {
         assert_eq!(aiding.client.artifacts[1].1, renewed);
         // A reference can expire between the app check and HAL admission.
         // Expired admission returned the allocation; no receiver work began.
-        assert!(aiding.orbits.as_ref().unwrap().cached.is_some());
+        assert!(aiding.orbits.as_ref().unwrap().payload.is_some());
         let latest = TimeAid {
             observed_at_us: gnss::monotonic_us(),
             ..local
@@ -560,7 +552,7 @@ mod tests {
         assert!(aiding.client.artifacts.is_empty());
 
         let mut cached = orbit(now, Product::Predicted);
-        cached.orbits.as_mut().unwrap().cached =
+        cached.orbits.as_mut().unwrap().payload =
             Some(downloaded(cached.artifact_request().unwrap()).artifact);
         for _ in 0..2 {
             cached.source_started(true);
@@ -569,7 +561,7 @@ mod tests {
         // No service wake remains after the final rejected time response.
         assert!(cached.query_at(None).is_none());
         assert!(cached.next_service(now, None).is_none());
-        assert!(cached.orbits.as_ref().unwrap().cached.is_some());
+        assert!(cached.orbits.as_ref().unwrap().payload.is_some());
         // Spending the network budget does not retire a later local source.
         cached.orbits.as_mut().unwrap().load_cache = false;
         let local = TimeAid {

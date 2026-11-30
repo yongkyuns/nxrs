@@ -74,12 +74,6 @@ impl Query {
         }
     }
 
-    fn unavailable(self) -> Reply {
-        match self {
-            Self::Artifact(_) => Reply::Artifact(None),
-            _ => Reply::Time(None),
-        }
-    }
 }
 
 pub(super) struct ReceivedTime {
@@ -91,8 +85,9 @@ pub(super) struct ReceivedTime {
 pub(super) enum Reply {
     Tile(Response),
     TimeStarted,
-    Time(Option<ReceivedTime>),
-    Artifact(Option<DownloadedArtifact>),
+    Time(ReceivedTime),
+    Artifact(DownloadedArtifact),
+    AidingUnavailable,
 }
 
 impl<'a> Requests<'a> {
@@ -217,7 +212,7 @@ impl<'a> Requests<'a> {
                     {
                         return match self.start_relay(*endpoint, query, now) {
                             Ok(()) => Some(Reply::TimeStarted),
-                            Err(_) => Some(query.unavailable()),
+                            Err(_) => Some(Reply::AidingUnavailable),
                         };
                     }
                 }
@@ -249,16 +244,16 @@ impl<'a> Requests<'a> {
         }
         match result {
             Ok(None) => None,
-            Ok(Some(reply @ (Reply::Time(_) | Reply::TimeStarted | Reply::Artifact(_)))) => {
+            Ok(Some(
+                reply @ (Reply::Time(_) | Reply::TimeStarted | Reply::Artifact(_) | Reply::AidingUnavailable),
+            )) => {
                 self.active = None;
                 Some(reply)
             }
             Err(_) if matches!(self.active, Some(Transfer::Relay(_, query, _)) if query.is_aiding()) =>
             {
-                let Some(Transfer::Relay(_, query, _)) = self.active.take() else {
-                    unreachable!()
-                };
-                Some(query.unavailable())
+                self.active = None;
+                Some(Reply::AidingUnavailable)
             }
             Ok(Some(reply @ Reply::Tile(Response::Tile(_)))) => {
                 self.active = None;
@@ -527,7 +522,7 @@ mod tests {
             assert!(requests.retire_aiding());
             assert!(!requests.retire_aiding());
         } else {
-            assert!(matches!(result, Some(Reply::Time(None))));
+            assert!(matches!(result, Some(Reply::AidingUnavailable)));
             assert!(requests.dial.is_none());
             assert!(!requests.retire_aiding());
         }
@@ -561,7 +556,7 @@ mod tests {
                 Query::Time | Query::Artifact(_) => {
                     assert!(matches!(
                         result,
-                        Some(Reply::Time(None) | Reply::Artifact(None))
+                        Some(Reply::AidingUnavailable)
                     ));
                     Some(now + RETRY)
                 }
@@ -586,7 +581,7 @@ mod tests {
         );
         assert!(matches!(
             requests.service(|| unreachable!(), true, None, Some(now), deadline),
-            Some(Reply::Time(None))
+            Some(Reply::AidingUnavailable)
         ));
         let retry = Some(deadline + RETRY);
         assert!(requests
@@ -625,7 +620,7 @@ mod tests {
         ));
         assert!(matches!(
             requests.service(|| unreachable!(), false, None, Some(now), now),
-            Some(Reply::Artifact(None))
+            Some(Reply::AidingUnavailable)
         ));
     }
 

@@ -60,7 +60,7 @@ impl Exchange {
         if let Reading::Artifact(download) = &mut self.reading {
             return download
                 .poll(stream, stamp)
-                .map(|reply| reply.map(|reply| Reply::Artifact(Some(reply))));
+                .map(|reply| reply.map(Reply::Artifact));
         }
         if self.written < self.request.len() {
             if let Reading::Time { started_us, .. } = &mut self.reading {
@@ -104,8 +104,8 @@ impl Exchange {
                 if &bytes[..4] != TIME_MAGIC {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                let sample = match bytes[4] {
-                    0 => Some(ReceivedTime {
+                let reply = match bytes[4] {
+                    0 => Reply::Time(ReceivedTime {
                         sample: TimeSample {
                             unix_time_ms: i64::from_be_bytes(bytes[5..13].try_into().unwrap()),
                             uncertainty: Duration::from_millis(u64::from(u32::from_be_bytes(
@@ -115,10 +115,10 @@ impl Exchange {
                         started_us: started_us.unwrap(),
                         received_us,
                     }),
-                    1 if bytes[5..].iter().all(|byte| *byte == 0) => None,
+                    1 if bytes[5..].iter().all(|byte| *byte == 0) => Reply::AidingUnavailable,
                     _ => return Err(io::ErrorKind::InvalidData.into()),
                 };
-                Ok(Some(Reply::Time(sample)))
+                Ok(Some(reply))
             }
         }
     }
@@ -213,7 +213,7 @@ mod tests {
             Err(io::ErrorKind::Interrupted.into()),
         ]);
         let mut exchange = Exchange::new(Query::Time).unwrap();
-        let Reply::Time(Some(time)) = finish(&mut exchange, &mut stream).unwrap() else {
+        let Reply::Time(time) = finish(&mut exchange, &mut stream).unwrap() else {
             panic!("expected time");
         };
         assert_eq!(stream.output, b"NXT1\0\0\0\0\0\0\0\0\0");
@@ -232,7 +232,7 @@ mod tests {
                 &mut Exchange::new(Query::Time).unwrap(),
                 &mut stream(unavailable.clone())
             ),
-            Ok(Reply::Time(None))
+            Ok(Reply::AidingUnavailable)
         ));
         let mut wrong_magic = reply();
         wrong_magic[0] = b'X';

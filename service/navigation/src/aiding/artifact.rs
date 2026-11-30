@@ -92,15 +92,18 @@ pub struct DownloadedArtifact {
 pub struct ArtifactDownload {
     request: ArtifactRequest,
     encoded: [u8; ARTIFACT_REQUEST_BYTES],
-    written: usize,
-    flushed: bool,
     header: [u8; ARTIFACT_HEADER_BYTES],
-    header_read: usize,
-    body: Option<Vec<u8>>,
-    body_read: usize,
-    time: Option<TimeSample>,
+    offset: usize,
     started_us: Option<u64>,
-    terminal: bool,
+    stage: Stage,
+}
+
+enum Stage {
+    Request,
+    Flush,
+    Header,
+    Body { data: Vec<u8>, time: TimeSample },
+    Done,
 }
 
 impl ArtifactDownload {
@@ -108,15 +111,10 @@ impl ArtifactDownload {
         Ok(Self {
             encoded: request.encode()?,
             request,
-            written: 0,
-            flushed: false,
             header: [0; ARTIFACT_HEADER_BYTES],
-            header_read: 0,
-            body: None,
-            body_read: 0,
-            time: None,
+            offset: 0,
             started_us: None,
-            terminal: false,
+            stage: Stage::Request,
         })
     }
 
@@ -126,13 +124,12 @@ impl ArtifactDownload {
         stream: &mut (impl Read + Write),
         mut stamp: impl FnMut() -> u64,
     ) -> io::Result<Option<DownloadedArtifact>> {
-        if self.terminal {
+        if matches!(self.stage, Stage::Done) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let result = self.step(stream, &mut stamp);
         if !matches!(&result, Ok(None)) {
-            self.terminal = true;
-            self.body = None;
+            self.stage = Stage::Done;
         }
         result
     }
@@ -142,55 +139,64 @@ impl ArtifactDownload {
         stream: &mut (impl Read + Write),
         stamp: &mut impl FnMut() -> u64,
     ) -> io::Result<Option<DownloadedArtifact>> {
-        if self.written < self.encoded.len() {
-            // TLS may emit ciphertext before returning WouldBlock.
-            self.started_us.get_or_insert_with(&mut *stamp);
-            match stream.write(&self.encoded[self.written..]) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(count) => self.written += count,
+        match &mut self.stage {
+            Stage::Request => {
+                // TLS may emit ciphertext before returning WouldBlock.
+                self.started_us.get_or_insert_with(&mut *stamp);
+                match stream.write(&self.encoded[self.offset..]) {
+                    Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                    Ok(count) => self.offset += count,
+                    Err(error) if retry(&error) => {}
+                    Err(error) => return Err(error),
+                }
+                if self.offset == self.encoded.len() {
+                    self.offset = 0;
+                    self.stage = Stage::Flush;
+                }
+            }
+            Stage::Flush => match stream.flush() {
+                Ok(()) => self.stage = Stage::Header,
                 Err(error) if retry(&error) => {}
                 Err(error) => return Err(error),
-            }
-            return Ok(None);
-        }
-        if !self.flushed {
-            match stream.flush() {
-                Ok(()) => self.flushed = true,
-                Err(error) if retry(&error) => {}
-                Err(error) => return Err(error),
-            }
-            return Ok(None);
-        }
-        if self.header_read < self.header.len() {
-            self.header_read += read_once(stream, &mut self.header[self.header_read..])?;
-            if self.header_read == self.header.len() {
-                let (time, length) = self.request.decode_header(&self.header)?;
-                let mut body = Vec::new();
-                body.try_reserve_exact(length)
-                    .map_err(|_| io::ErrorKind::OutOfMemory)?;
-                body.resize(length, 0);
-                self.body = Some(body);
-                self.time = Some(time);
-            }
-            return Ok(None);
-        }
-        let body = self.body.as_mut().unwrap();
-        let end = body.len().min(self.body_read + 1024);
-        self.body_read += read_once(stream, &mut body[self.body_read..end])?;
-        if self.body_read != body.len() {
-            return Ok(None);
-        }
-        Ok(Some(DownloadedArtifact {
-            artifact: Artifact {
-                format: self.request.format,
-                product: self.request.product,
-                data: self.body.take().unwrap().into_boxed_slice(),
             },
-            time: self.time.unwrap(),
-            started_us: self.started_us.unwrap(),
-            received_us: stamp(),
-        }))
+            Stage::Header => {
+                self.offset += read_once(stream, &mut self.header[self.offset..])?;
+                if self.offset == self.header.len() {
+                    let (time, length) = self.request.decode_header(&self.header)?;
+                    let data = allocate_body(length)?;
+                    self.offset = 0;
+                    self.stage = Stage::Body { data, time };
+                }
+            }
+            Stage::Body { data, time } => {
+                let end = data.len().min(self.offset + 1024);
+                self.offset += read_once(stream, &mut data[self.offset..end])?;
+                if self.offset == data.len() {
+                    return Ok(Some(DownloadedArtifact {
+                        artifact: Artifact {
+                            format: self.request.format,
+                            product: self.request.product,
+                            data: std::mem::take(data).into_boxed_slice(),
+                        },
+                        time: *time,
+                        started_us: self.started_us.unwrap(),
+                        received_us: stamp(),
+                    }));
+                }
+            }
+            Stage::Done => return Err(io::ErrorKind::InvalidInput.into()),
+        }
+        Ok(None)
     }
+}
+
+// Both readers have checked their length bounds before allocating.
+fn allocate_body(length: usize) -> io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    data.try_reserve_exact(length)
+        .map_err(|_| io::ErrorKind::OutOfMemory)?;
+    data.resize(length, 0);
+    Ok(data)
 }
 
 fn retry(error: &io::Error) -> bool {
@@ -300,10 +306,7 @@ impl ArtifactCache {
         if length == 0 || length > self.max_bytes.min(request.max_bytes) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let mut data = Vec::new();
-        data.try_reserve_exact(length)
-            .map_err(|_| io::ErrorKind::OutOfMemory)?;
-        data.resize(length, 0);
+        let mut data = allocate_body(length)?;
         file.read_exact(&mut data)?;
         if file.read(&mut [0; 1])? != 0
             || crc32(header[..14].iter().chain(data.iter()).copied())

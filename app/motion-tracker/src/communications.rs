@@ -675,23 +675,22 @@ fn serve(
             }
             Some(Reply::Time(sample)) => {
                 if let Some(seed) = aiding.as_mut() {
-                    match sample {
-                        Some(sample) => seed.offer(
-                            sample.sample,
-                            sample.started_us,
-                            sample.received_us,
-                            Instant::now(),
-                        ),
-                        None => seed.unavailable(Instant::now()),
-                    }
+                    seed.offer(
+                        sample.sample,
+                        sample.started_us,
+                        sample.received_us,
+                        Instant::now(),
+                    );
                 }
             }
             Some(Reply::Artifact(downloaded)) => {
                 if let Some(seed) = aiding.as_mut() {
-                    match downloaded {
-                        Some(downloaded) => seed.offer_artifact(downloaded, Instant::now()),
-                        None => seed.unavailable(Instant::now()),
-                    }
+                    seed.offer_artifact(downloaded, Instant::now());
+                }
+            }
+            Some(Reply::AidingUnavailable) => {
+                if let Some(seed) = aiding.as_mut() {
+                    seed.unavailable(Instant::now());
                 }
             }
             _ => {}
