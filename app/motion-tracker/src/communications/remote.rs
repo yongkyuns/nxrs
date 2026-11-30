@@ -8,7 +8,7 @@ use super::{
     aiding::{ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT},
     Endpoint, Names,
 };
-use navigation::aiding::{ArtifactRequest, DownloadedArtifact, TimeSample};
+use navigation::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
     io,
     net::{SocketAddr, TcpStream},
@@ -76,17 +76,10 @@ impl Query {
 
 }
 
-pub(super) struct ReceivedTime {
-    pub sample: TimeSample,
-    pub started_us: u64,
-    pub received_us: u64,
-}
-
 pub(super) enum Reply {
     Tile(Response),
     TimeStarted,
-    Time(ReceivedTime),
-    Artifact(DownloadedArtifact),
+    Aiding(DownloadedAssistance),
     AidingUnavailable,
 }
 
@@ -245,7 +238,7 @@ impl<'a> Requests<'a> {
         match result {
             Ok(None) => None,
             Ok(Some(
-                reply @ (Reply::Time(_) | Reply::TimeStarted | Reply::Artifact(_) | Reply::AidingUnavailable),
+                reply @ (Reply::Aiding(_) | Reply::TimeStarted | Reply::AidingUnavailable),
             )) => {
                 self.active = None;
                 Some(reply)

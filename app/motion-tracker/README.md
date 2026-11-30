@@ -315,8 +315,8 @@ deadline; without a relay, the cache is reconsidered on the next tracker start.
 The reusable APIs also accept another caller's qualified local or phone time.
 
 The reusable APIs are `navigation::aiding::ArtifactRequest`,
-`ArtifactDownload`, `DownloadedArtifact`, `ArtifactCache` and
-`gnss::aiding::AidingHandle::try_submit_artifact`. The downloader steps a
+`AssistanceDownload`, `AssistanceReply`, `DownloadedAssistance`, `ArtifactCache` and
+`gnss::aiding::AidingHandle::try_submit_artifact`. The shared time/orbit downloader steps a
 caller-authenticated `Read + Write` stream; it does not open a socket or own a
 worker. Each poll performs at most one transport operation and reads at most
 1024 body bytes. Applications can use another source by supplying a compatible

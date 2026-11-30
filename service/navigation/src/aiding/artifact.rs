@@ -11,6 +11,8 @@ pub const ARTIFACT_HEADER_BYTES: usize = 26;
 /// An admission limit, not a provider response-size or orbit-coverage guarantee.
 pub const MAX_ARTIFACT_BYTES: usize = 64 * 1024;
 const MAGIC: &[u8; 4] = b"NXA1";
+const TIME_MAGIC: &[u8; 4] = b"NXT1";
+const TIME_HEADER_BYTES: usize = 17;
 const CACHE_HEADER_BYTES: usize = 18;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,31 +68,32 @@ impl ArtifactRequest {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok((
-            TimeSample {
-                unix_time_ms: i64::from_be_bytes(bytes[10..18].try_into().unwrap()),
-                uncertainty: Duration::from_millis(u64::from(u32::from_be_bytes(
-                    bytes[18..22].try_into().unwrap(),
-                ))),
-            },
+            decode_time(&bytes[10..22]),
             length,
         ))
     }
 }
 
 /// A complete source acquisition, distinct from a receiver delivery result.
-pub struct DownloadedArtifact {
-    pub artifact: Artifact,
+pub struct DownloadedAssistance {
+    /// None for a time-only reply.
+    pub artifact: Option<Artifact>,
     pub time: TimeSample,
     pub started_us: u64,
     pub received_us: u64,
+}
+
+pub enum AssistanceReply {
+    Available(DownloadedAssistance),
+    Unavailable,
 }
 
 /// One request and bounded reply; the caller owns authentication, deadline,
 /// retries and stream lifetime. Drop this operation and its stream to cancel.
 /// Each poll performs at most one transport operation and reads at most 1024
 /// body bytes. Successful acquisition makes no receiver-acceptance claim.
-pub struct ArtifactDownload {
-    request: ArtifactRequest,
+pub struct AssistanceDownload {
+    request: Option<ArtifactRequest>,
     encoded: [u8; ARTIFACT_REQUEST_BYTES],
     header: [u8; ARTIFACT_HEADER_BYTES],
     offset: usize,
@@ -106,10 +109,15 @@ enum Stage {
     Done,
 }
 
-impl ArtifactDownload {
-    pub fn new(request: ArtifactRequest) -> io::Result<Self> {
+impl AssistanceDownload {
+    /// None requests UTC only; Some requests UTC and the selected orbit product.
+    pub fn new(request: Option<ArtifactRequest>) -> io::Result<Self> {
+        let encoded = match request {
+            Some(request) => request.encode()?,
+            None => *b"NXT1\0\0\0\0\0\0\0\0\0",
+        };
         Ok(Self {
-            encoded: request.encode()?,
+            encoded,
             request,
             header: [0; ARTIFACT_HEADER_BYTES],
             offset: 0,
@@ -123,10 +131,7 @@ impl ArtifactDownload {
         &mut self,
         stream: &mut (impl Read + Write),
         mut stamp: impl FnMut() -> u64,
-    ) -> io::Result<Option<DownloadedArtifact>> {
-        if matches!(self.stage, Stage::Done) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
+    ) -> io::Result<Option<AssistanceReply>> {
         let result = self.step(stream, &mut stamp);
         if !matches!(&result, Ok(None)) {
             self.stage = Stage::Done;
@@ -138,7 +143,7 @@ impl ArtifactDownload {
         &mut self,
         stream: &mut (impl Read + Write),
         stamp: &mut impl FnMut() -> u64,
-    ) -> io::Result<Option<DownloadedArtifact>> {
+    ) -> io::Result<Option<AssistanceReply>> {
         match &mut self.stage {
             Stage::Request => {
                 // TLS may emit ciphertext before returning WouldBlock.
@@ -160,33 +165,68 @@ impl ArtifactDownload {
                 Err(error) => return Err(error),
             },
             Stage::Header => {
-                self.offset += read_once(stream, &mut self.header[self.offset..])?;
-                if self.offset == self.header.len() {
-                    let (time, length) = self.request.decode_header(&self.header)?;
-                    let data = allocate_body(length)?;
-                    self.offset = 0;
-                    self.stage = Stage::Body { data, time };
+                let length = if self.request.is_some() {
+                    ARTIFACT_HEADER_BYTES
+                } else {
+                    TIME_HEADER_BYTES
+                };
+                self.offset += read_once(stream, &mut self.header[self.offset..length])?;
+                if self.offset == length {
+                    if let Some(request) = self.request {
+                        let (time, length) = request.decode_header(&self.header)?;
+                        let data = allocate_body(length)?;
+                        self.offset = 0;
+                        self.stage = Stage::Body { data, time };
+                    } else {
+                        let bytes = &self.header[..TIME_HEADER_BYTES];
+                        if &bytes[..4] != TIME_MAGIC {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                        return Ok(Some(match bytes[4] {
+                            0 => AssistanceReply::Available(DownloadedAssistance {
+                                artifact: None,
+                                time: decode_time(&bytes[5..17]),
+                                started_us: self.started_us.unwrap(),
+                                received_us: stamp(),
+                            }),
+                            1 if bytes[5..].iter().all(|byte| *byte == 0) => {
+                                AssistanceReply::Unavailable
+                            }
+                            _ => return Err(io::ErrorKind::InvalidData.into()),
+                        }));
+                    }
                 }
             }
             Stage::Body { data, time } => {
                 let end = data.len().min(self.offset + 1024);
                 self.offset += read_once(stream, &mut data[self.offset..end])?;
                 if self.offset == data.len() {
-                    return Ok(Some(DownloadedArtifact {
-                        artifact: Artifact {
-                            format: self.request.format,
-                            product: self.request.product,
+                    let request = self.request.expect("orbital response");
+                    return Ok(Some(AssistanceReply::Available(DownloadedAssistance {
+                        artifact: Some(Artifact {
+                            format: request.format,
+                            product: request.product,
                             data: std::mem::take(data).into_boxed_slice(),
-                        },
+                        }),
                         time: *time,
                         started_us: self.started_us.unwrap(),
                         received_us: stamp(),
-                    }));
+                    })));
                 }
             }
             Stage::Done => return Err(io::ErrorKind::InvalidInput.into()),
         }
         Ok(None)
+    }
+}
+
+// The shared twelve-byte UTC field follows each protocol's validated prefix.
+fn decode_time(bytes: &[u8]) -> TimeSample {
+    TimeSample {
+        unix_time_ms: i64::from_be_bytes(bytes[..8].try_into().unwrap()),
+        uncertainty: Duration::from_millis(u64::from(u32::from_be_bytes(
+            bytes[8..12].try_into().unwrap(),
+        ))),
     }
 }
 

@@ -81,13 +81,16 @@ impl Write for Stream {
     }
 }
 
-fn finish(download: &mut ArtifactDownload, stream: &mut Stream) -> io::Result<DownloadedArtifact> {
+fn finish(download: &mut AssistanceDownload, stream: &mut Stream) -> io::Result<DownloadedAssistance> {
     for tick in 0..5000 {
         let before = stream.operations;
         let result = download.poll(stream, || 100 + tick * 10);
         assert!(stream.operations - before <= 1);
         if let Some(result) = result? {
-            return Ok(result);
+            return match result {
+                AssistanceReply::Available(received) => Ok(received),
+                AssistanceReply::Unavailable => Err(io::ErrorKind::NotFound.into()),
+            };
         }
     }
     panic!("bounded download did not finish")
@@ -111,7 +114,7 @@ fn request_wire_and_product_limits_are_explicit() {
             max_bytes,
             ..request(product)
         };
-        assert!(ArtifactDownload::new(invalid).is_err());
+        assert!(AssistanceDownload::new(Some(invalid)).is_err());
     }
     assert!(ArtifactRequest {
         max_bytes: MAX_ARTIFACT_BYTES,
@@ -142,12 +145,13 @@ fn opaque_live_and_predicted_downloads_survive_fragmented_transport() {
                 .reads
                 .extend([io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted]);
             stream.block_flush = true;
-            let mut download = ArtifactDownload::new(query).unwrap();
+            let mut download = AssistanceDownload::new(Some(query)).unwrap();
             let received = finish(&mut download, &mut stream).unwrap();
             assert_eq!(stream.output, query.encode().unwrap());
-            assert_eq!(received.artifact.format, query.format);
-            assert_eq!(received.artifact.product, product);
-            assert_eq!(&*received.artifact.data, body);
+            let artifact = received.artifact.as_ref().unwrap();
+            assert_eq!(artifact.format, query.format);
+            assert_eq!(artifact.product, product);
+            assert_eq!(&*artifact.data, body);
             assert_eq!(received.started_us, 100);
             assert!(received.received_us > received.started_us);
             assert_eq!(received.time.unix_time_ms, 1_700_000_000_123);
@@ -181,7 +185,7 @@ fn invalid_headers_fail_before_any_body_read() {
     headers.push(unavailable);
     for bytes in headers {
         let mut stream = Stream::new(bytes, 4096);
-        let mut download = ArtifactDownload::new(query).unwrap();
+        let mut download = AssistanceDownload::new(Some(query)).unwrap();
         assert!(finish(&mut download, &mut stream).is_err());
         assert_eq!(stream.input.position(), ARTIFACT_HEADER_BYTES as u64);
         let count = stream.operations;
@@ -196,13 +200,13 @@ fn truncated_header_body_and_write_zero_are_terminal() {
     let good = response(query, b"opaque bytes");
     for cut in [0, 1, 25, 26, 27, good.len() - 1] {
         let mut stream = Stream::new(good[..cut].to_vec(), 3);
-        let mut download = ArtifactDownload::new(query).unwrap();
+        let mut download = AssistanceDownload::new(Some(query)).unwrap();
         assert!(
             matches!(finish(&mut download, &mut stream), Err(error) if error.kind() == io::ErrorKind::UnexpectedEof)
         );
     }
     let mut stream = Stream::new(good, 0);
-    let mut download = ArtifactDownload::new(query).unwrap();
+    let mut download = AssistanceDownload::new(Some(query)).unwrap();
     assert!(
         matches!(download.poll(&mut stream, || 100), Err(error) if error.kind() == io::ErrorKind::WriteZero)
     );
@@ -232,15 +236,16 @@ impl Drop for Directory {
 fn predicted_download_can_be_saved_and_reloaded_without_format_knowledge() {
     let query = request(Product::Predicted);
     let mut stream = Stream::new(response(query, b"opaque predicted package"), 2);
-    let received = finish(&mut ArtifactDownload::new(query).unwrap(), &mut stream).unwrap();
+    let received = finish(&mut AssistanceDownload::new(Some(query)).unwrap(), &mut stream).unwrap();
     let directory = Directory::new();
     let path = directory.0.join("orbits");
     let mut cache = ArtifactCache::new(&path, 4096).unwrap();
-    cache.save(&received.artifact).unwrap();
+    let artifact = received.artifact.unwrap();
+    cache.save(&artifact).unwrap();
     let restored = cache.load(&query).unwrap();
     assert_eq!(restored.format, query.format);
     assert_eq!(restored.product, Product::Predicted);
-    assert_eq!(restored.data, received.artifact.data);
+    assert_eq!(restored.data, artifact.data);
     assert!(!directory.0.join("orbits.part").exists());
     assert_eq!(crc32(b"123456789".iter().copied()), 0xcbf4_3926);
 }

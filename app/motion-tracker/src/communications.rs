@@ -673,19 +673,9 @@ fn serve(
                     notify();
                 }
             }
-            Some(Reply::Time(sample)) => {
+            Some(Reply::Aiding(downloaded)) => {
                 if let Some(seed) = aiding.as_mut() {
-                    seed.offer(
-                        sample.sample,
-                        sample.started_us,
-                        sample.received_us,
-                        Instant::now(),
-                    );
-                }
-            }
-            Some(Reply::Artifact(downloaded)) => {
-                if let Some(seed) = aiding.as_mut() {
-                    seed.offer_artifact(downloaded, Instant::now());
+                    seed.offer(downloaded, Instant::now());
                 }
             }
             Some(Reply::AidingUnavailable) => {

@@ -1,124 +1,61 @@
 //! One bounded request and reply over an already authenticated relay stream.
-use super::{Query, ReceivedTime, Receiver, Reply};
+use super::{Key, Query, Receiver, Reply};
 use maps::wire::REQUEST_BYTES;
-use navigation::aiding::{ArtifactDownload, TimeSample};
+use navigation::aiding::{AssistanceDownload, AssistanceReply};
 use std::io::{self, Read, Write};
-use std::time::Duration;
 
-const TIME_MAGIC: &[u8; 4] = b"NXT1";
-const TIME_REPLY_BYTES: usize = 17;
-
-pub(super) struct Exchange {
-    request: [u8; REQUEST_BYTES],
-    written: usize,
-    reading: Reading,
-}
-
-enum Reading {
-    Tile(super::Key, Receiver),
-    Artifact(ArtifactDownload),
-    Time {
-        bytes: [u8; TIME_REPLY_BYTES],
-        received: usize,
-        started_us: Option<u64>,
+pub(super) enum Exchange {
+    Tile {
+        request: [u8; REQUEST_BYTES],
+        written: usize,
+        key: Key,
+        receiver: Receiver,
     },
+    Aiding(AssistanceDownload),
 }
 
 impl Exchange {
     pub fn new(query: Query) -> io::Result<Self> {
-        let (request, reading) = match query {
-            Query::Tile(key) => (key.request(), Reading::Tile(key, Receiver::default())),
-            Query::Time => {
-                let mut request = [0; REQUEST_BYTES];
-                request[..4].copy_from_slice(TIME_MAGIC);
-                (
-                    request,
-                    Reading::Time {
-                        bytes: [0; TIME_REPLY_BYTES],
-                        received: 0,
-                        started_us: None,
-                    },
-                )
-            }
-            Query::Artifact(request) => (
-                [0; REQUEST_BYTES],
-                Reading::Artifact(ArtifactDownload::new(request)?),
-            ),
-        };
-        Ok(Self {
-            request,
-            written: 0,
-            reading,
+        Ok(match query {
+            Query::Tile(key) => Self::Tile {
+                request: key.request(),
+                written: 0,
+                key,
+                receiver: Receiver::default(),
+            },
+            Query::Time => Self::Aiding(AssistanceDownload::new(None)?),
+            Query::Artifact(request) => Self::Aiding(AssistanceDownload::new(Some(request))?),
         })
     }
 
     pub fn poll(
         &mut self,
         stream: &mut (impl Read + Write),
-        mut stamp: impl FnMut() -> u64,
+        stamp: impl FnMut() -> u64,
     ) -> io::Result<Option<Reply>> {
-        if let Reading::Artifact(download) = &mut self.reading {
-            return download
-                .poll(stream, stamp)
-                .map(|reply| reply.map(Reply::Artifact));
-        }
-        if self.written < self.request.len() {
-            if let Reading::Time { started_us, .. } = &mut self.reading {
-                // A TLS write can send ciphertext before returning WouldBlock.
-                // Keep the stamp from the first attempt, not its eventual success.
-                started_us.get_or_insert_with(&mut stamp);
-            }
-            match stream.write(&self.request[self.written..]) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(count) => self.written += count,
-                Err(error) if retry(&error) => {}
-                Err(error) => return Err(error),
-            }
-            return Ok(None);
-        }
-        match stream.flush() {
-            Ok(()) => {}
-            Err(error) if retry(&error) => return Ok(None),
-            Err(error) => return Err(error),
-        }
-        match &mut self.reading {
-            Reading::Artifact(_) => unreachable!(),
-            Reading::Tile(key, receiver) => receiver
-                .poll(stream, Some(*key))
-                .map(|r| r.map(Reply::Tile)),
-            Reading::Time {
-                bytes,
-                received,
-                started_us,
-            } => {
-                *received += match stream.read(&mut bytes[*received..]) {
-                    Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-                    Ok(count) => count,
-                    Err(error) if retry(&error) => 0,
-                    Err(error) => return Err(error),
-                };
-                if *received != bytes.len() {
+        match self {
+            Self::Aiding(download) => download.poll(stream, stamp).map(|reply| {
+                reply.map(|reply| match reply {
+                    AssistanceReply::Available(download) => Reply::Aiding(download),
+                    AssistanceReply::Unavailable => Reply::AidingUnavailable,
+                })
+            }),
+            Self::Tile { request, written, key, receiver } => {
+                if *written < request.len() {
+                    match stream.write(&request[*written..]) {
+                        Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                        Ok(count) => *written += count,
+                        Err(error) if retry(&error) => {}
+                        Err(error) => return Err(error),
+                    }
                     return Ok(None);
                 }
-                let received_us = stamp();
-                if &bytes[..4] != TIME_MAGIC {
-                    return Err(io::ErrorKind::InvalidData.into());
+                match stream.flush() {
+                    Ok(()) => {}
+                    Err(error) if retry(&error) => return Ok(None),
+                    Err(error) => return Err(error),
                 }
-                let reply = match bytes[4] {
-                    0 => Reply::Time(ReceivedTime {
-                        sample: TimeSample {
-                            unix_time_ms: i64::from_be_bytes(bytes[5..13].try_into().unwrap()),
-                            uncertainty: Duration::from_millis(u64::from(u32::from_be_bytes(
-                                bytes[13..17].try_into().unwrap(),
-                            ))),
-                        },
-                        started_us: started_us.unwrap(),
-                        received_us,
-                    }),
-                    1 if bytes[5..].iter().all(|byte| *byte == 0) => Reply::AidingUnavailable,
-                    _ => return Err(io::ErrorKind::InvalidData.into()),
-                };
-                Ok(Some(reply))
+                receiver.poll(stream, Some(*key)).map(|r| r.map(Reply::Tile))
             }
         }
     }
@@ -134,7 +71,7 @@ fn retry(error: &io::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::VecDeque;
+    use std::{collections::VecDeque, time::Duration};
 
     struct Stream {
         input: io::Cursor<Vec<u8>>,
@@ -213,14 +150,15 @@ mod tests {
             Err(io::ErrorKind::Interrupted.into()),
         ]);
         let mut exchange = Exchange::new(Query::Time).unwrap();
-        let Reply::Time(time) = finish(&mut exchange, &mut stream).unwrap() else {
+        let Reply::Aiding(time) = finish(&mut exchange, &mut stream).unwrap() else {
             panic!("expected time");
         };
         assert_eq!(stream.output, b"NXT1\0\0\0\0\0\0\0\0\0");
         assert_eq!(time.started_us, 100);
         assert!(time.received_us > time.started_us);
-        assert_eq!(time.sample.unix_time_ms, 1_800_000_000_000);
-        assert_eq!(time.sample.uncertainty, Duration::from_millis(11));
+        assert!(time.artifact.is_none());
+        assert_eq!(time.time.unix_time_ms, 1_800_000_000_000);
+        assert_eq!(time.time.uncertainty, Duration::from_millis(11));
     }
 
     #[test]

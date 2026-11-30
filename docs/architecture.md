@@ -188,7 +188,7 @@ time or feed the receiver's telemetry clock back as independent evidence. The
 [Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
 defines the wire format, policy bounds and current connectivity scope.
 The same owner can acquire live or predicted satellite assistance through
-navigation's bounded `ArtifactDownload`, optionally save predicted bytes through
+navigation's bounded `AssistanceDownload`, optionally save predicted bytes through
 `ArtifactCache`, and move the complete artifact into the same GNSS request slot.
 The advertised format identifier stays opaque above HAL. Provider URLs,
 credentials and product mapping belong to the relay's source adapter; receiver

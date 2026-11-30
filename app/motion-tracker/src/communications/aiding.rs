@@ -1,7 +1,7 @@
 //! Optional assistance for the lifetime of the active GNSS session.
 use gnss::aiding::{Aid, Artifact, Outcome, Product, SubmitError, TimeAid};
 use navigation::aiding::{
-    ArtifactCache, ArtifactRequest, DownloadedArtifact, TimeSample, MAX_ARTIFACT_BYTES,
+    ArtifactCache, ArtifactRequest, DownloadedAssistance, TimeSample, MAX_ARTIFACT_BYTES,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -168,53 +168,44 @@ impl<C: Client> Aiding<C> {
         }
     }
 
-    pub fn offer(&mut self, sample: TimeSample, start_us: u64, received_us: u64, now: Instant) {
+    pub fn offer(&mut self, downloaded: DownloadedAssistance, now: Instant) {
         if !matches!(self.state, State::Source(_)) {
             return;
         }
-        let Some(aid) = time_aid(sample, start_us, received_us, EXCHANGE_LIMIT) else {
+        let limit = if downloaded.artifact.is_some() {
+            ARTIFACT_EXCHANGE_LIMIT
+        } else {
+            EXCHANGE_LIMIT
+        };
+        let Some(time) = time_aid(downloaded.time, downloaded.started_us, downloaded.received_us, limit)
+        else {
             self.unavailable(now);
             return;
         };
+        if let Some(artifact) = downloaded.artifact {
+            let Some(orbits) = &mut self.orbits else {
+                return;
+            };
+            if artifact.format != orbits.request.format
+                || artifact.product != orbits.request.product
+                || artifact.data.is_empty()
+                || artifact.data.len() > orbits.request.max_bytes
+            {
+                self.unavailable(now);
+                return;
+            }
+            if let Some(cache) = &mut orbits.cache {
+                // Persistence is optional; a usable download must survive cache I/O failure.
+                let _ = cache.save(&artifact);
+            }
+            orbits.load_cache = false;
+            orbits.payload = Some(artifact);
+        }
         self.state = if self.orbits.as_ref().is_some_and(|orbits| orbits.payload.is_none()) {
             self.retry(now)
         } else {
-            State::Ready(aid)
+            State::Ready(time)
         };
-    }
-
-    pub fn offer_artifact(&mut self, downloaded: DownloadedArtifact, now: Instant) {
-        if !matches!(self.state, State::Source(_)) {
-            return;
-        }
-        let Some(orbits) = self.orbits.as_mut() else {
-            return;
-        };
-        let artifact = downloaded.artifact;
-        if artifact.format != orbits.request.format
-            || artifact.product != orbits.request.product
-            || artifact.data.is_empty()
-            || artifact.data.len() > orbits.request.max_bytes
-        {
-            self.unavailable(now);
-            return;
-        }
-        let Some(time) = time_aid(
-            downloaded.time,
-            downloaded.started_us,
-            downloaded.received_us,
-            ARTIFACT_EXCHANGE_LIMIT,
-        ) else {
-            self.unavailable(now);
-            return;
-        };
-        if let Some(cache) = &mut orbits.cache {
-            // Persistence is optional. Its failure must not discard a usable download.
-            let _ = cache.save(&artifact);
-        }
-        orbits.load_cache = false;
-        orbits.payload = Some(artifact);
-        self.state = State::Ready(time);
     }
 
     pub fn service(&mut self, now: Instant, receiver_has_time: bool, local_time: Option<TimeAid>) {
@@ -382,13 +373,22 @@ mod tests {
         aiding
     }
 
-    fn downloaded(request: ArtifactRequest) -> DownloadedArtifact {
-        DownloadedArtifact {
-            artifact: Artifact {
+    fn offer_time(aiding: &mut Aiding<Receiver>, sample: TimeSample, started_us: u64, received_us: u64, now: Instant) {
+        aiding.offer(DownloadedAssistance {
+            artifact: None,
+            time: sample,
+            started_us,
+            received_us,
+        }, now);
+    }
+
+    fn downloaded(request: ArtifactRequest) -> DownloadedAssistance {
+        DownloadedAssistance {
+            artifact: Some(Artifact {
                 format: request.format,
                 product: request.product,
                 data: vec![1, 2, 3, 4].into_boxed_slice(),
-            },
+            }),
             time: sample(),
             started_us: 10_000,
             received_us: 20_000,
@@ -402,7 +402,7 @@ mod tests {
             let mut aiding = orbit(now, product);
             aiding.service(now, true, None);
             let request = aiding.artifact_request().unwrap();
-            aiding.offer_artifact(downloaded(request), now);
+            aiding.offer(downloaded(request), now);
             aiding
                 .client
                 .admission
@@ -429,7 +429,7 @@ mod tests {
         let path = folder.join("prediction");
         let mut first = orbit(now, Product::Predicted);
         first.orbits.as_mut().unwrap().cache = Some(ArtifactCache::new(&path, 128).unwrap());
-        first.offer_artifact(downloaded(first.artifact_request().unwrap()), now);
+        first.offer(downloaded(first.artifact_request().unwrap()), now);
         let mut next = orbit(now, Product::Predicted);
         next.orbits.as_mut().unwrap().cache = Some(ArtifactCache::new(&path, 128).unwrap());
         next.service(now, true, None);
@@ -438,7 +438,7 @@ mod tests {
             None,
             "cached bytes need only a fresh time source"
         );
-        next.offer(sample(), 700_000, 800_000, now);
+        offer_time(&mut next, sample(), 700_000, 800_000, now);
         next.client.admission.push_back(Err(SubmitError::Expired));
         next.service(now, true, None);
         assert_eq!(next.client.artifacts[0].0, [1, 2, 3, 4]);
@@ -459,7 +459,7 @@ mod tests {
         let mut aiding = orbit(now, Product::Predicted);
         let mut cache = ArtifactCache::new(&path, 128).unwrap();
         cache
-            .save(&downloaded(aiding.artifact_request().unwrap()).artifact)
+            .save(downloaded(aiding.artifact_request().unwrap()).artifact.as_ref().unwrap())
             .unwrap();
         aiding.orbits.as_mut().unwrap().cache = Some(cache);
 
@@ -543,7 +543,7 @@ mod tests {
         aiding.source_started(true);
         let mut reply = downloaded(aiding.artifact_request().unwrap());
         reply.received_us = reply.started_us + 45_000_001;
-        aiding.offer_artifact(reply, now);
+        aiding.offer(reply, now);
         assert_eq!(aiding.query_at(None), Some(now + RETRY));
         aiding.source_started(true);
         aiding.source_restarted(now + RETRY);
@@ -553,10 +553,10 @@ mod tests {
 
         let mut cached = orbit(now, Product::Predicted);
         cached.orbits.as_mut().unwrap().payload =
-            Some(downloaded(cached.artifact_request().unwrap()).artifact);
+            downloaded(cached.artifact_request().unwrap()).artifact;
         for _ in 0..2 {
             cached.source_started(true);
-            cached.offer(sample(), 2, 1, now);
+            offer_time(&mut cached, sample(), 2, 1, now);
         }
         // No service wake remains after the final rejected time response.
         assert!(cached.query_at(None).is_none());
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(seed.query_at(None), Some(now + RETRY));
         seed.source_started(true);
         assert_eq!(seed.query_at(None), Some(now + RETRY));
-        seed.offer(sample(), 100_000, 200_000, now + RETRY);
+        offer_time(&mut seed, sample(), 100_000, 200_000, now + RETRY);
         seed.client
             .admission
             .extend([Err(SubmitError::Busy), Ok(())]);
@@ -611,13 +611,13 @@ mod tests {
             for attempt in 1..=2 {
                 seed.source_started(true);
                 if invalid_reply {
-                    seed.offer(sample(), 2, 1, now);
+                    offer_time(&mut seed, sample(), 2, 1, now);
                 } else {
                     seed.unavailable(now);
                 }
                 assert_eq!(seed.query_at(None), (attempt < 2).then_some(now + RETRY));
             }
-            seed.offer(sample(), 0, 1_000, now + RETRY);
+            offer_time(&mut seed, sample(), 0, 1_000, now + RETRY);
             assert!(seed.client.offered.is_empty());
             assert_eq!(seed.next_service(now, None), None);
         }
@@ -646,7 +646,7 @@ mod tests {
 
         let mut seed = seed(now);
         seed.source_started(true);
-        seed.offer(sample(), 0, 1_000, now);
+        offer_time(&mut seed, sample(), 0, 1_000, now);
         seed.source_restarted(now);
         assert_eq!(seed.next_service(now, None), Some(now));
         seed.client.admission.push_back(Ok(()));
@@ -666,7 +666,7 @@ mod tests {
         seed.client
             .admission
             .extend([Err(SubmitError::Busy), Ok(())]);
-        seed.offer(sample(), 100_000, 200_000, now);
+        offer_time(&mut seed, sample(), 100_000, 200_000, now);
         seed.service(now, false, None);
         seed.service(now + Duration::from_secs(1), false, None);
         assert_eq!(seed.client.offered.len(), 2);
@@ -700,7 +700,7 @@ mod tests {
                 seed.unavailable(now);
                 seed.source_started(metered);
                 seed.client.admission.push_back(Ok(()));
-                seed.offer(sample(), 0, 1_000, now);
+                offer_time(&mut seed, sample(), 0, 1_000, now);
                 seed.service(now, false, None);
                 seed.client.result = Some(result);
                 seed.service(now, false, None);
@@ -714,7 +714,7 @@ mod tests {
         ] {
             let mut seed = seed(now);
             seed.client.admission.push_back(Err(error));
-            seed.offer(sample(), 0, 1_000, now);
+            offer_time(&mut seed, sample(), 0, 1_000, now);
             seed.service(now, false, None);
             assert_eq!(seed.query_at(None), None);
             assert_eq!(seed.next_service(now, None), None);
@@ -739,7 +739,7 @@ mod tests {
             (sample(), 0, 12_000_001),
             (sample(), 2, 1),
         ] {
-            seed.offer(sample, start, receipt, now);
+            offer_time(&mut seed, sample, start, receipt, now);
             assert_eq!(seed.query_at(None), Some(now + RETRY));
             assert!(seed.client.offered.is_empty());
         }
@@ -754,13 +754,13 @@ mod tests {
             seed.unavailable(now);
             seed.source_started(true);
             if ready {
-                seed.offer(sample(), 0, 1_000, now);
+                offer_time(&mut seed, sample(), 0, 1_000, now);
             }
             seed.service(now, true, None);
             assert_eq!(seed.query_at(None), None);
             assert_eq!(seed.next_service(now, None), None);
             assert!(seed.client.offered.is_empty());
-            seed.offer(sample(), 1_000, 2_000, now);
+            offer_time(&mut seed, sample(), 1_000, 2_000, now);
             seed.unavailable(now);
             seed.source_restarted(now);
             seed.service(now + RETRY, false, None);
@@ -775,10 +775,10 @@ mod tests {
         let now = Instant::now();
         let mut seed = seed(now);
         seed.client.admission.push_back(Ok(()));
-        seed.offer(sample(), 0, 1_000, now);
+        offer_time(&mut seed, sample(), 0, 1_000, now);
         seed.service(now, false, None);
         seed.service(now, true, None);
-        seed.offer(sample(), 1_000, 2_000, now);
+        offer_time(&mut seed, sample(), 1_000, 2_000, now);
         seed.unavailable(now);
         assert_eq!(seed.query_at(None), None);
         assert_eq!(seed.next_service(now, None), Some(now));
