@@ -428,3 +428,54 @@ Samples with repeated timestamps retain their source order and share a due time.
 The fixture accepts finalized recordings marked incomplete and preserves their
 missing intervals. It rejects empty archives and requires a valid footer.
 NuttX scheduling and device-read timing still affect when tasks observe samples.
+
+## Offline predicted assistance with the product clock
+
+The dedicated [offline workflow](../../../.github/workflows/gnss-aiding-offline.yml)
+builds one fresh Motion Tracker image from its pinned integrated product commit.
+It leaves the ordinary coexistence and memory profiles unchanged. Its profile
+adds the normal NuttX time binding and a synthetic 1 Hz GPIO lower half; the real
+GPIO upper half timestamps each edge. The UART model sends real TIM-TP reports
+and matching valid NAV-PVT fixes through the existing receiver, PPS matcher and
+Motion Tracker clock controller. The fixture cannot set system time or publish
+an application clock reference.
+
+The three target launches establish separate conditions:
+
+1. Populate the cache once through pinned TLS while PPS is disabled.
+2. Launch with only `--aiding predicted --aiding-cache /aiding/cache`. Ordinary
+   NAV UTC must produce no aiding. Two consecutive PPS associations and a
+   matching valid fix then admit the current controller reference; the receiver
+   must observe a newly encoded time frame and the exact selected ANO bytes.
+   Both the provider query count and modem command count must stay unchanged.
+3. Restart the tracker in the same boot with PPS disabled and ordinary NAV UTC
+   present. Native realtime must survive, but no cache injection is admitted.
+   The first observations must occur before the preceding reference's original
+   five-second expiry, so expiration cannot explain this lifecycle check.
+
+The target build compiles `offline_pps.c` **instead of** `dashboard_init.c`:
+
+```sh
+cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-aiding-offline \
+  --features probe --trace-only-backtrace --panic-immediate-abort --abi-profile active \
+  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --target-c-source tests/nuttx-std/tracker-sim/offline_pps.c \
+  --out target/tracker-aiding-offline
+target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/offline_aiding.py \
+  target/tracker-aiding-offline/nuttx/nuttx.merged.bin \
+  --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+  --network-qemu target/tracker-qemu/qemu-system-xtensa \
+  --log target/tracker-aiding-offline/offline.log
+```
+
+Use the workflow's pinned compiler, emulator and Python dependencies for target
+execution. Portable model/oracle controls run with `python3 -m unittest discover
+-s tests/nuttx-std/tracker-sim -p test_offline_aiding.py -v`. CI retains the exact
+ELF, map, image, native configuration, ABI report, stack contract check, source
+identity, hashes and execution logs. A timeout or failed early-restart timing
+gate is a failed witness and must not be presented as a passing product result.
+
+The cache uses temporary storage across tracker restarts. This fixture does not
+qualify reboot retention, a trusted cold-boot RTC, physical PPS accuracy, orbit
+quality, or physical time to first fix. Its synthetic payload only qualifies
+selection and delivery of the expected protocol bytes.
