@@ -9,7 +9,7 @@ permissions:
 
 concurrency:
   group: gnss-aiding-offline-qualification
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   RUSTUP_TOOLCHAIN: 1.100.0
@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          offline_base=3ee96460d8b237876dca68a53f268a1ed707e936
+          offline_base=6604ec8c0d0d26ebccf62b2f2f416b26752f59de
           offline_evidence=target/gnss-aiding-offline-evidence
           mkdir -p "$offline_evidence"
           git merge-base --is-ancestor "$offline_base" HEAD

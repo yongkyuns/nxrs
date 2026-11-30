@@ -33,6 +33,10 @@ time_t tls_platform_time(time_t *output);
 #define PSA_WANT_ALG_ECDH 1
 #define PSA_WANT_ALG_GCM 1
 #define PSA_WANT_KEY_TYPE_AES 1
+/* GCM uses forward AES for both directions; no ECB/CBC/key-wrap is enabled. */
+#define MBEDTLS_BLOCK_CIPHER_NO_DECRYPT
+/* Compute rotated table values while keeping the remaining lookup table in RAM. */
+#define MBEDTLS_AES_FEWER_TABLES
 #define PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_DERIVE 1
 #define PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_BASIC 1
 #define PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_GENERATE 1

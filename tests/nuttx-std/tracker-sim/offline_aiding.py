@@ -103,6 +103,22 @@ def check_restart_lifetime(last_edge, opened, observed, realtime, last_pulse):
     assert realtime >= last_pulse, 'native realtime did not survive tracker restart'
 
 
+async def native_monotonic(panel, timeout=2):
+    """Request one native read after the caller's observation, then await its ack."""
+    await panel.query(f'writel {panel.addresses["tracker_pps_clock_state"]:#x} 1')
+
+    async def acknowledged():
+        while True:
+            state = await panel.word('tracker_pps_clock_state')
+            if state == 2:
+                # Native keeps both words immutable until another request.
+                return struct.unpack('<Q', await panel.read('tracker_pps_clock_us', 8))[0]
+            assert state == 1, f'native monotonic observation failed: state={state}'
+            await asyncio.sleep(0.005)
+
+    return await asyncio.wait_for(acknowledged(), timeout)
+
+
 class Scenario:
     def __init__(self, links, source, pin):
         self.links, self.source, self.pin = links, source, pin
@@ -248,9 +264,12 @@ class Scenario:
         await self.until(lambda: len(guest.samples) >= samples + 3 and
                          'utc_ms' in guest.samples[-1]['gnss'],
                          'restarted tracker with ordinary receiver UTC')
+        assert len(receiver.aiding_frames) == start, 'restarted controller reused previous qualification'
         opened = await self.value64(panel, 'tracker_pps_open_us')
         realtime = await self.value64(panel, 'tracker_pps_open_realtime')
-        observed = guest.samples[-1]['imu'][0]['received_ms'] * 1000
+        # Legacy received_ms may be a FIFO capture timestamp. An acknowledged
+        # native read proves this no-aid observation itself precedes expiry.
+        observed = await native_monotonic(panel)
         check_restart_lifetime(first_edge, opened, observed, realtime, self.last_pulse)
         print('offline clock evidence: ' + json.dumps({
             'first_edge_us': first_edge, 'restart_open_us': opened,

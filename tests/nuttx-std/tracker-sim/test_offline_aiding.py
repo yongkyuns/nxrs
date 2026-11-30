@@ -1,12 +1,14 @@
+import asyncio
+from collections import deque
+from datetime import datetime, timezone
 import shlex
 import struct
-from datetime import datetime, timezone
 from types import SimpleNamespace
 import unittest
 
 from offline_aiding import (GPS_EPOCH_S, PULSE_UTC_S, SOURCE_ACCURACY_NS, WEEK_S,
                             PulseNeoM9n, check_cached_frames, check_restart_lifetime,
-                            offline_command)
+                            native_monotonic, offline_command)
 from sensors import ubx
 from time_aiding import CACHE_PATH, orbital_fixture
 
@@ -104,10 +106,12 @@ class OfflineOracleTests(unittest.TestCase):
 
     def test_restart_oracle_requires_young_reference_and_retained_realtime(self):
         check_restart_lifetime(10_000_000, 10_500_000, 12_000_000, PULSE_UTC_S + 1, PULSE_UTC_S)
+        check_restart_lifetime(10_000_000, 10_500_000, 14_999_999, PULSE_UTC_S + 1, PULSE_UTC_S)
         for values in (
             (10_000_000, 9_500_000, 12_000_000, PULSE_UTC_S + 1, PULSE_UTC_S),
             (10_000_000, 12_500_000, 12_000_000, PULSE_UTC_S + 1, PULSE_UTC_S),
             (10_000_000, 10_500_000, 15_000_000, PULSE_UTC_S + 1, PULSE_UTC_S),
+            (10_000_000, 10_500_000, 15_100_000, PULSE_UTC_S + 1, PULSE_UTC_S),
             (10_000_000, 10_500_000, 12_000_000, 0, PULSE_UTC_S),
         ):
             with self.subTest(values=values), self.assertRaises(AssertionError):
@@ -119,6 +123,51 @@ class OfflineOracleTests(unittest.TestCase):
         self.assertEqual(args[args.index('--aiding-cache') + 1], CACHE_PATH)
         self.assertTrue({'--ble', '--cellular-apn', '--collector', '--time-relay', '--time-pin',
                          '--aiding-relay', '--map-relay'}.isdisjoint(args))
+
+
+class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
+    class Panel:
+        addresses = {'tracker_pps_clock_state': 0x1000}
+
+        def __init__(self, states):
+            self.states = deque(states)
+            self.commands = []
+            self.reads = 0
+            self.state = None
+
+        async def query(self, command):
+            self.commands.append(command)
+
+        async def word(self, symbol):
+            assert symbol == 'tracker_pps_clock_state'
+            assert self.commands == ['writel 0x1000 1']
+            self.state = self.states[0]
+            if len(self.states) > 1:
+                self.states.popleft()
+            return self.state
+
+        async def read(self, symbol, length):
+            assert (symbol, length, self.state) == ('tracker_pps_clock_us', 8, 2)
+            self.reads += 1
+            return struct.pack('<Q', 0x100000002)
+
+    async def test_waits_for_acknowledgment_before_reading_both_timestamp_words(self):
+        panel = self.Panel([1, 1, 2])
+        self.assertEqual(await native_monotonic(panel), 0x100000002)
+        self.assertEqual(panel.reads, 1)
+
+    async def test_native_read_failure_never_uses_stale_snapshot(self):
+        for state in (0, 3):
+            panel = self.Panel([1, state])
+            with self.subTest(state=state), self.assertRaises(AssertionError):
+                await native_monotonic(panel)
+            self.assertEqual(panel.reads, 0)
+
+    async def test_missing_acknowledgment_times_out_without_reading(self):
+        panel = self.Panel([1])
+        with self.assertRaises(asyncio.TimeoutError):
+            await native_monotonic(panel, timeout=0.02)
+        self.assertEqual(panel.reads, 0)
 
 
 if __name__ == '__main__':

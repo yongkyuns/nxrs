@@ -450,8 +450,11 @@ The three target launches establish separate conditions:
    Both the provider query count and modem command count must stay unchanged.
 3. Restart the tracker in the same boot with PPS disabled and ordinary NAV UTC
    present. Native realtime must survive, but no cache injection is admitted.
-   The first observations must occur before the preceding reference's original
-   five-second expiry, so expiration cannot explain this lifecycle check.
+   After three reports without aiding, a requested native monotonic snapshot
+   must still precede the reference's original five-second expiry. The existing
+   watchdog acknowledges the read and holds both timestamp words unchanged
+   until another request. FIFO capture timestamps cannot satisfy this gate,
+   so expiration cannot explain the lifecycle check.
 
 The target build compiles `offline_pps.c` **instead of** `dashboard_init.c`.
 Its wrapper includes the unchanged shared initializer, so the staged helper

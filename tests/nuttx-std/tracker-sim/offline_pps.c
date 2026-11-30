@@ -22,7 +22,7 @@
 
 /* QTest only controls whether the synthetic receiver emits an edge. It never
  * sets realtime, supplies an application clock reference, or changes trust.
- * Every snapshot is published by the sequence word after its other fields.
+ * Every edge snapshot is published by the sequence word after its other fields.
  */
 volatile uint32_t tracker_pps_enabled;
 volatile uint32_t tracker_pps_tick;
@@ -30,6 +30,13 @@ volatile uint32_t tracker_pps_sequence;
 volatile uint32_t tracker_pps_edge_us[2];
 volatile uint32_t tracker_pps_open_us[2];
 volatile uint32_t tracker_pps_open_realtime[2];
+/* A test-only monotonic read: 1=requested, 2=ready, 3=failed. The host has one
+ * outstanding request. After publishing ready, the native writer leaves both
+ * timestamp words unchanged until another request, so reading a 64-bit value
+ * from the 32-bit target is coherent. This never sets clock or application trust.
+ */
+volatile uint32_t tracker_pps_clock_state;
+volatile uint32_t tracker_pps_clock_us[2];
 
 static struct wdog_s g_timer;
 static pin_interrupt_t g_callback;
@@ -74,6 +81,21 @@ static void pps_tick(wdparm_t arg)
       store64(tracker_pps_edge_us, (uint64_t)dev->int_time.tv_sec * 1000000 +
                                  dev->int_time.tv_nsec / 1000);
       __atomic_store_n(&tracker_pps_sequence, dev->int_count, __ATOMIC_RELEASE);
+    }
+
+  if (__atomic_load_n(&tracker_pps_clock_state, __ATOMIC_ACQUIRE) == 1)
+    {
+      struct timespec now;
+      if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
+        {
+          __atomic_store_n(&tracker_pps_clock_state, 3, __ATOMIC_RELEASE);
+        }
+      else
+        {
+          store64(tracker_pps_clock_us, (uint64_t)now.tv_sec * 1000000 +
+                                       now.tv_nsec / 1000);
+          __atomic_store_n(&tracker_pps_clock_state, 2, __ATOMIC_RELEASE);
+        }
     }
 
   /* This ISR is the only writer; publishing needs no read/modify/write loop. */
