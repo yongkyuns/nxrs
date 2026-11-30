@@ -97,6 +97,9 @@ jobs:
           target/tracker-qemu/qemu-system-xtensa --version > "$offline_evidence/emulator-version.txt"
           sha256sum target/tracker-qemu/qemu-system-xtensa target/tracker-qemu/esp32s3_rev0_rom.bin \
             > "$offline_evidence/emulator.sha256"
+          # The staged PPS wrapper includes the unchanged shared initializer.
+          export NXRS_TARGET_C_FLAGS="-I$GITHUB_WORKSPACE/tests/nuttx-std/tracker-sim"
+          printf '%s\n' "$NXRS_TARGET_C_FLAGS" > "$offline_evidence/target-c-flags.txt"
           offline_build=(cargo nxrs build --app motion-tracker \
             --profile esp32s3-qemu-tracker-aiding-offline --features probe \
             --trace-only-backtrace --panic-immediate-abort --abi-profile active \

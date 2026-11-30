@@ -453,9 +453,12 @@ The three target launches establish separate conditions:
    The first observations must occur before the preceding reference's original
    five-second expiry, so expiration cannot explain this lifecycle check.
 
-The target build compiles `offline_pps.c` **instead of** `dashboard_init.c`:
+The target build compiles `offline_pps.c` **instead of** `dashboard_init.c`.
+Its wrapper includes the unchanged shared initializer, so the staged helper
+needs the original source directory in `NXRS_TARGET_C_FLAGS`:
 
 ```sh
+NXRS_TARGET_C_FLAGS="-I$(pwd)/tests/nuttx-std/tracker-sim" \
 cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-aiding-offline \
   --features probe --trace-only-backtrace --panic-immediate-abort --abi-profile active \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
@@ -472,8 +475,9 @@ Use the workflow's pinned compiler, emulator and Python dependencies for target
 execution. Portable model/oracle controls run with `python3 -m unittest discover
 -s tests/nuttx-std/tracker-sim -p test_offline_aiding.py -v`. CI retains the exact
 ELF, map, image, native configuration, ABI report, stack contract check, source
-identity, hashes and execution logs. A timeout or failed early-restart timing
-gate is a failed witness and must not be presented as a passing product result.
+identity, helper compiler flags, hashes and execution logs. A timeout or failed
+early-restart timing gate is a failed witness and must not be presented as a
+passing product result.
 
 The cache uses temporary storage across tracker restarts. This fixture does not
 qualify reboot retention, a trusted cold-boot RTC, physical PPS accuracy, orbit
