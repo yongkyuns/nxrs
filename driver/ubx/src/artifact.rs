@@ -1,153 +1,7 @@
-//! M9 GPS assistance profile. Orbital bytes stay opaque and owned by this driver.
-use crate::{aiding, ubx, DriverError, AIDING_FORMAT, MAX_AIDING_BYTES};
-use peripheral::gnss::aiding::{Aid, Artifact, Outcome, Product, Progress, SubmitError, TimeAid};
-use std::{
-    io::Write,
-    ops::Range,
-    time::{Duration, Instant},
-};
-
-// The u-blox host guide's "Flow control" section warns against overrunning
-// receiver input: https://support.thingstream.io/hc/en-gb/articles/19691577215004
-// Twenty milliseconds after estimated 8N1 drain is our conservative policy,
-// not a vendor-guaranteed acceptance interval. Hardware qualification remains
-// necessary. The owner sleeps until this wake and keeps reading NAV/TIM traffic.
-const FRAME_PAUSE: Duration = Duration::from_millis(20);
-const FRAME_WRITE_BUDGET: Duration = Duration::from_secs(1);
-
-pub(super) struct Transfer {
-    data: Box<[u8]>,
-    time: TimeAid,
-    initial: ubx::Command,
-    // Empty only for the locally generated initial time frame.
-    frame: Range<usize>,
-    written: usize,
-    deadline: Instant,
-    frame_deadline: Instant,
-    wait_until: Option<Instant>,
-    // MGA-ANO's date bytes: year since 2000, month, day. None means live.
-    date: Option<[u8; 3]>,
-}
-
-impl Transfer {
-    pub(super) fn new(
-        artifact: Artifact,
-        time: TimeAid,
-        now_us: u64,
-        deadline: Instant,
-    ) -> Result<Self, SubmitError> {
-        if artifact.format != AIDING_FORMAT {
-            return Err(SubmitError::Unsupported);
-        }
-        if artifact.data.is_empty() || artifact.data.len() > MAX_AIDING_BYTES {
-            return Err(SubmitError::InvalidInput);
-        }
-        let now = Instant::now();
-        if deadline <= now {
-            return Err(SubmitError::Expired);
-        }
-        let date = match artifact.product {
-            Product::Live => None,
-            Product::Predicted => Some(current_day(time, now_us, Duration::ZERO)?),
-        };
-        // Scan the complete, bounded immutable allocation before any write.
-        // A valid prefix must never hide a truncated or unsupported suffix.
-        validate(&artifact.data, artifact.product, date)?;
-        let initial = aiding::encode(Aid::Time(time), now_us, Duration::ZERO)?;
-        Ok(Self {
-            data: artifact.data,
-            time,
-            initial,
-            frame: 0..0,
-            written: 0,
-            deadline,
-            frame_deadline: (now + FRAME_WRITE_BUDGET).min(deadline),
-            wait_until: None,
-            date,
-        })
-    }
-
-    pub(super) fn deadline(&self) -> Instant {
-        self.frame_deadline
-    }
-
-    pub(super) fn partial(&self) -> bool {
-        self.written != 0 && self.written < self.bytes().len()
-    }
-
-    fn bytes(&self) -> &[u8] {
-        if self.frame.is_empty() {
-            &self.initial
-        } else {
-            &self.data[self.frame.clone()]
-        }
-    }
-
-    pub(super) fn advance(
-        &mut self,
-        io: &mut impl Write,
-        queued_until: &mut Option<Instant>,
-        baud: u32,
-        now: Instant,
-        now_us: u64,
-    ) -> Result<Progress, DriverError> {
-        if let Some(until) = self.wait_until {
-            if now < until {
-                return Ok(Progress::WaitingUntil(until));
-            }
-            self.wait_until = None;
-        }
-        if self.written == 0 {
-            let backlog =
-                queued_until.map_or(Duration::ZERO, |until| until.saturating_duration_since(now));
-            let transport = self
-                .frame_deadline
-                .duration_since(now)
-                .saturating_add(backlog)
-                .saturating_add(aiding::wire_time(self.bytes().len(), baud));
-            if let Some(selected) = self.date {
-                match current_day(self.time, now_us, transport) {
-                    Ok(date) if date == selected => {}
-                    Ok(_) => return Ok(Progress::Complete(Err(SubmitError::Expired))),
-                    Err(error) => return Ok(Progress::Complete(Err(error))),
-                }
-            }
-            if self.frame.is_empty() {
-                // Captured INI-TIME_UTC is never replayed. Rebuild the current
-                // estimate until its first byte is accepted, then keep it fixed.
-                self.initial = match aiding::encode(Aid::Time(self.time), now_us, transport) {
-                    Ok(initial) => initial,
-                    Err(error) => return Ok(Progress::Complete(Err(error))),
-                };
-            }
-        }
-        let bytes = if self.frame.is_empty() {
-            &*self.initial
-        } else {
-            &self.data[self.frame.clone()]
-        };
-        if !aiding::write_frame(io, bytes, &mut self.written, queued_until, baud, now)? {
-            return Ok(Progress::WritingUntil(self.frame_deadline));
-        }
-        let Some(next) = next_selected(&self.data, self.frame.end, self.date) else {
-            // MGA ACK prefixes cannot distinguish delayed replies for the same
-            // record/SV from this transaction. A complete write is unconfirmed.
-            return Ok(Progress::Complete(Ok(Outcome::Unconfirmed)));
-        };
-        self.frame = next;
-        self.written = 0;
-        let until = queued_until
-            .unwrap_or(now)
-            .checked_add(FRAME_PAUSE)
-            .ok_or(DriverError::Io)?;
-        self.wait_until = Some(until);
-        self.frame_deadline = until
-            .checked_add(FRAME_WRITE_BUDGET)
-            .ok_or(DriverError::Io)?
-            .min(self.deadline);
-        Ok(Progress::WaitingUntil(until))
-    }
-}
+//! M9 GPS assistance profile: validate and select opaque orbital records.
+use crate::{aiding, ubx};
+use peripheral::gnss::aiding::{Product, SubmitError, TimeAid};
+use std::{ops::Range, time::Duration};
 
 enum Kind {
     InitialTime,
@@ -157,7 +11,11 @@ enum Kind {
     Predicted { sv: u8, date: [u8; 3] },
 }
 
-fn validate(data: &[u8], product: Product, date: Option<[u8; 3]>) -> Result<(), SubmitError> {
+pub(super) fn validate(
+    data: &[u8],
+    product: Product,
+    date: Option<[u8; 3]>,
+) -> Result<(), SubmitError> {
     let (mut orbital, mut almanac, mut support) = (0u32, 0u32, 0u8);
     let mut offset = 0;
     while offset < data.len() {
@@ -261,7 +119,11 @@ fn kind(frame: &[u8], product: Product) -> Result<Kind, SubmitError> {
 
 // The allocation was completely validated before ownership entered Transfer.
 // Walk it without allocating a frame index or copying orbital payloads.
-fn next_selected(data: &[u8], mut offset: usize, date: Option<[u8; 3]>) -> Option<Range<usize>> {
+pub(super) fn next_selected(
+    data: &[u8],
+    mut offset: usize,
+    date: Option<[u8; 3]>,
+) -> Option<Range<usize>> {
     while offset < data.len() {
         let end =
             offset + usize::from(u16::from_le_bytes([data[offset + 4], data[offset + 5]])) + 8;
@@ -277,7 +139,11 @@ fn next_selected(data: &[u8], mut offset: usize, date: Option<[u8; 3]>) -> Optio
     None
 }
 
-fn current_day(time: TimeAid, now_us: u64, transport: Duration) -> Result<[u8; 3], SubmitError> {
+pub(super) fn current_day(
+    time: TimeAid,
+    now_us: u64,
+    transport: Duration,
+) -> Result<[u8; 3], SubmitError> {
     let latest_us = aiding::ceil_micros(transport)
         .and_then(|delay| now_us.checked_add(delay))
         .ok_or(SubmitError::InvalidInput)?;

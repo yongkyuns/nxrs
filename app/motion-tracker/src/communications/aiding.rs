@@ -172,13 +172,20 @@ impl<C: Client> Aiding<C> {
         if !matches!(self.state, State::Source(_)) {
             return;
         }
+        if downloaded.artifact.is_some() && self.orbits.is_none() {
+            return;
+        }
         let limit = if downloaded.artifact.is_some() {
             ARTIFACT_EXCHANGE_LIMIT
         } else {
             EXCHANGE_LIMIT
         };
-        let Some(time) = time_aid(downloaded.time, downloaded.started_us, downloaded.received_us, limit)
-        else {
+        let Some(time) = time_aid(
+            downloaded.time,
+            downloaded.started_us,
+            downloaded.received_us,
+            limit,
+        ) else {
             self.unavailable(now);
             return;
         };
@@ -201,7 +208,11 @@ impl<C: Client> Aiding<C> {
             orbits.load_cache = false;
             orbits.payload = Some(artifact);
         }
-        self.state = if self.orbits.as_ref().is_some_and(|orbits| orbits.payload.is_none()) {
+        self.state = if self
+            .orbits
+            .as_ref()
+            .is_some_and(|orbits| orbits.payload.is_none())
+        {
             self.retry(now)
         } else {
             State::Ready(time)
@@ -373,13 +384,22 @@ mod tests {
         aiding
     }
 
-    fn offer_time(aiding: &mut Aiding<Receiver>, sample: TimeSample, started_us: u64, received_us: u64, now: Instant) {
-        aiding.offer(DownloadedAssistance {
-            artifact: None,
-            time: sample,
-            started_us,
-            received_us,
-        }, now);
+    fn offer_time(
+        aiding: &mut Aiding<Receiver>,
+        sample: TimeSample,
+        started_us: u64,
+        received_us: u64,
+        now: Instant,
+    ) {
+        aiding.offer(
+            DownloadedAssistance {
+                artifact: None,
+                time: sample,
+                started_us,
+                received_us,
+            },
+            now,
+        );
     }
 
     fn downloaded(request: ArtifactRequest) -> DownloadedAssistance {
@@ -439,8 +459,13 @@ mod tests {
             "cached bytes need only a fresh time source"
         );
         offer_time(&mut next, sample(), 700_000, 800_000, now);
-        next.client.admission.push_back(Err(SubmitError::Expired));
+        next.client
+            .admission
+            .extend([Err(SubmitError::Busy), Err(SubmitError::Expired)]);
         next.service(now, true, None);
+        next.service(now, true, None);
+        assert_eq!(next.client.artifacts.len(), 2);
+        assert_eq!(next.client.artifacts[0], next.client.artifacts[1]);
         assert_eq!(next.client.artifacts[0].0, [1, 2, 3, 4]);
         assert_eq!(next.client.artifacts[0].1.observed_at_us, 800_000);
         assert_eq!(next.query_at(None), Some(now + RETRY));

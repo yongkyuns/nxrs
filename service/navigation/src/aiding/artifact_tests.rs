@@ -165,6 +165,39 @@ fn opaque_live_and_predicted_downloads_survive_fragmented_transport() {
 }
 
 #[test]
+fn time_only_download_shares_the_bounded_transport_and_terminal_contract() {
+    let mut response = b"NXT1\0".to_vec();
+    response.extend_from_slice(&1_700_000_000_123i64.to_be_bytes());
+    response.extend_from_slice(&26u32.to_be_bytes());
+    for chunk in [1, 7, 1024] {
+        let mut stream = Stream::new(response.clone(), chunk);
+        stream.writes.push_back(io::ErrorKind::WouldBlock);
+        stream.reads.push_back(io::ErrorKind::Interrupted);
+        stream.block_flush = true;
+        let mut download = AssistanceDownload::new(None).unwrap();
+        let received = finish(&mut download, &mut stream).unwrap();
+        assert!(received.artifact.is_none());
+        assert_eq!(received.time.unix_time_ms, 1_700_000_000_123);
+        assert_eq!(received.time.uncertainty, Duration::from_millis(26));
+        assert_eq!(received.started_us, 100);
+        assert!(received.received_us > received.started_us);
+        assert_eq!(stream.output, b"NXT1\0\0\0\0\0\0\0\0\0");
+        let operations = stream.operations;
+        assert!(download.poll(&mut stream, || unreachable!()).is_err());
+        assert_eq!(stream.operations, operations);
+    }
+
+    let mut unavailable = b"NXT1\x01".to_vec();
+    unavailable.extend([0; 12]);
+    let mut stream = Stream::new(unavailable, 17);
+    let mut download = AssistanceDownload::new(None).unwrap();
+    assert!(matches!(finish(&mut download, &mut stream), Err(error) if error.kind() == io::ErrorKind::NotFound));
+    let operations = stream.operations;
+    assert!(download.poll(&mut stream, || unreachable!()).is_err());
+    assert_eq!(stream.operations, operations);
+}
+
+#[test]
 fn invalid_headers_fail_before_any_body_read() {
     let query = request(Product::Live);
     let good = response(query, b"opaque");

@@ -40,7 +40,12 @@ impl Exchange {
                     AssistanceReply::Unavailable => Reply::AidingUnavailable,
                 })
             }),
-            Self::Tile { request, written, key, receiver } => {
+            Self::Tile {
+                request,
+                written,
+                key,
+                receiver,
+            } => {
                 if *written < request.len() {
                     match stream.write(&request[*written..]) {
                         Ok(0) => return Err(io::ErrorKind::WriteZero.into()),

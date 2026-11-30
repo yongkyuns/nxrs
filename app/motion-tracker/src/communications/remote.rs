@@ -73,7 +73,6 @@ impl Query {
             _ => EXCHANGE_LIMIT,
         }
     }
-
 }
 
 pub(super) enum Reply {
