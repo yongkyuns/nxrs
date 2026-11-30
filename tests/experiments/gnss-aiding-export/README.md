@@ -66,4 +66,26 @@ acceptance, clock precision, TTFF, energy and physical UART latency remain outsi
 this experiment. QEMU file-hash identity and successful runtime checks do not
 validate the simulator ROM's separate inherited boot-integrity warning.
 
-Measured results will be recorded after the remote jobs complete.
+## Qualification status
+
+The dedicated [workflow 46411327099](https://github.com/yongkyuns/nxrs/actions/runs/46411327099)
+uses qualification commit `373721aeae262cb7d6726bcf1ab8cf50d6e8700f`, tree
+`20de52cb996dec9f66acb4e86f5a2c289f765866`, with the exact product commit above as
+a merge parent. Both target jobs were admitted on 2026-11-30 but remained queued
+with no runner assigned at this status update. No target result or release-cost
+claim follows from their submission.
+
+The exact product's regular [remote host job](https://github.com/yongkyuns/nxrs/actions/runs/46410368392/job/141819398678)
+passed all 60 Motion Tracker app tests, including the older-cache regression,
+and the 89-package architecture audit. The qualification branch's corresponding
+[host job](https://github.com/yongkyuns/nxrs/actions/runs/46411326919/job/141822706445)
+also passed. Local integration checks passed the nine new experiment host tests,
+20 existing aiding host tests and shell/Python syntax checks; the aiding EOF
+witness skipped because local OpenBSD `nc` is absent. The separate existing
+export host suite could not import local `bumble`. The remote runtime job
+installs both dependencies and requires those complete suites.
+
+The product candidate is published on `codex/gnss-aiding-export-coexistence`.
+PR #523 remains draft at its previously qualified `e54f1fc6` head pending the
+target results. Measured before/after behavior, achieved rates, memory observations
+and production cost will be recorded only after the remote jobs complete.
