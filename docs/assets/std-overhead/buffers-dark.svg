@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="284" viewBox="0 0 640 284" role="img" aria-label="Occupied heap above baseline, bytes">
+<rect width="640" height="284" rx="12" fill="#111a23"/>
+<g font-family="system-ui, sans-serif">
+<text x="22.0" y="26" text-anchor="start" font-size="18" fill="#f0f5fa">Occupied heap above baseline, bytes</text>
+<rect x="447.0" y="15" width="15.0" height="13" rx="3" fill="#65aaf2"/>
+<text x="468.0" y="27" text-anchor="start" font-size="17" fill="#f0f5fa">C/POSIX</text>
+<rect x="550.0" y="15" width="15.0" height="13" rx="3" fill="#ffae74"/>
+<text x="571.0" y="27" text-anchor="start" font-size="17" fill="#f0f5fa">Rust</text>
+<path d="M22.0 40V254" stroke="#354757"/>
+<text x="22.0" y="276" text-anchor="start" font-size="15" fill="#b1bfcb">0</text>
+<path d="M202.7 40V254" stroke="#354757"/>
+<text x="202.7" y="276" text-anchor="middle" font-size="15" fill="#b1bfcb">200</text>
+<path d="M383.3 40V254" stroke="#354757"/>
+<text x="383.3" y="276" text-anchor="middle" font-size="15" fill="#b1bfcb">400</text>
+<path d="M564.0 40V254" stroke="#354757"/>
+<text x="564.0" y="276" text-anchor="middle" font-size="15" fill="#b1bfcb">600</text>
+<text x="26.0" y="59" text-anchor="start" font-size="18" fill="#f0f5fa">One live buffer</text>
+<rect x="22.0" y="66" width="122.8" height="13" rx="3" fill="#65aaf2"/>
+<text x="151.8" y="78" text-anchor="start" font-size="16" fill="#f0f5fa">136</text>
+<rect x="22.0" y="83" width="122.8" height="13" rx="3" fill="#ffae74"/>
+<text x="151.8" y="95" text-anchor="start" font-size="16" fill="#f0f5fa">136</text>
+<text x="26.0" y="127" text-anchor="start" font-size="18" fill="#f0f5fa">Four live buffers</text>
+<rect x="22.0" y="134" width="491.4" height="13" rx="3" fill="#65aaf2"/>
+<text x="520.4" y="146" text-anchor="start" font-size="16" fill="#f0f5fa">544</text>
+<rect x="22.0" y="151" width="491.4" height="13" rx="3" fill="#ffae74"/>
+<text x="520.4" y="163" text-anchor="start" font-size="16" fill="#f0f5fa">544</text>
+<text x="26.0" y="195" text-anchor="start" font-size="18" fill="#f0f5fa">After release</text>
+<rect x="22.0" y="202" width="0.0" height="13" rx="3" fill="#65aaf2"/>
+<text x="29.0" y="214" text-anchor="start" font-size="16" fill="#f0f5fa">0</text>
+<rect x="22.0" y="219" width="0.0" height="13" rx="3" fill="#ffae74"/>
+<text x="29.0" y="231" text-anchor="start" font-size="16" fill="#f0f5fa">0</text>
+</g>
+</svg>

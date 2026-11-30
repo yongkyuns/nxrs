@@ -1,6 +1,6 @@
 # Bounded Rust channels on NuttX
 
-This assessment explains the implementation, timing and storage costs of the positive-capacity std channel used by NXRS's single-inbox services. It distinguishes guarantees established by the queue design from behavior observed in host tests and on physical boards.
+This assessment explains the implementation, timing and storage costs of the positive-capacity std channel used by NXRS's single-inbox services. It distinguishes guarantees established by the queue design from behavior observed in host tests and on physical boards. [The std qualification article](rust-std-overhead.md#threads-queues-and-clocks) puts these results in the context of other std APIs.
 
 ## Scope and evaluation setup
 

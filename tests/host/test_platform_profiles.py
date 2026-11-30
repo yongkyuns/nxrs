@@ -166,6 +166,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "esp32s3-mpsc": {},
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
+                            "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
                             "pico2w-pulse": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},

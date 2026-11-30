@@ -1,6 +1,9 @@
 # Rust std memory and image size
 
-This report assesses two costs of using Rust on NuttX: the RAM needed for ordinary std workers and inboxes, and the linked image size of a matched C/Rust application. The studies use different firmware and workloads. Their results are reported separately and cannot be combined into a single “Rust overhead” figure. A fresh native C control also separates NuttX/Zephyr resource costs from equal stack and payload budgets.
+This reference retains the detailed WROOM worker and inbox measurements,
+native C RTOS resource control, and the matched packet image comparison. Start
+with [Rust std costs on NuttX](rust-std-overhead.md) for per-API examples,
+interpretation and current NXRS guidance.
 
 <a id="matched-work-not-just-matching-names"></a>
 

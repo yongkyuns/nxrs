@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="352" viewBox="0 0 640 352" role="img" aria-label="Added linked bytes">
+<rect width="640" height="352" rx="12" fill="#111a23"/>
+<g font-family="system-ui, sans-serif">
+<text x="22.0" y="26" text-anchor="start" font-size="18" fill="#f0f5fa">Added linked bytes</text>
+<rect x="447.0" y="15" width="15.0" height="13" rx="3" fill="#65aaf2"/>
+<text x="468.0" y="27" text-anchor="start" font-size="17" fill="#f0f5fa">C/POSIX</text>
+<rect x="550.0" y="15" width="15.0" height="13" rx="3" fill="#ffae74"/>
+<text x="571.0" y="27" text-anchor="start" font-size="17" fill="#f0f5fa">Rust</text>
+<path d="M22.0 40V322" stroke="#354757"/>
+<text x="22.0" y="344" text-anchor="start" font-size="15" fill="#b1bfcb">0</text>
+<path d="M189.0 40V322" stroke="#354757"/>
+<text x="189.0" y="344" text-anchor="middle" font-size="15" fill="#b1bfcb">1,000</text>
+<path d="M355.9 40V322" stroke="#354757"/>
+<text x="355.9" y="344" text-anchor="middle" font-size="15" fill="#b1bfcb">2,000</text>
+<path d="M522.9 40V322" stroke="#354757"/>
+<text x="522.9" y="344" text-anchor="middle" font-size="15" fill="#b1bfcb">3,000</text>
+<text x="26.0" y="59" text-anchor="start" font-size="18" fill="#f0f5fa">First integer site</text>
+<rect x="22.0" y="66" width="14.0" height="13" rx="3" fill="#65aaf2"/>
+<text x="43.0" y="78" text-anchor="start" font-size="16" fill="#f0f5fa">84</text>
+<rect x="22.0" y="83" width="206.4" height="13" rx="3" fill="#ffae74"/>
+<text x="235.4" y="95" text-anchor="start" font-size="16" fill="#f0f5fa">1,236</text>
+<text x="26.0" y="127" text-anchor="start" font-size="18" fill="#f0f5fa">Second site</text>
+<rect x="22.0" y="134" width="14.0" height="13" rx="3" fill="#65aaf2"/>
+<text x="43.0" y="146" text-anchor="start" font-size="16" fill="#f0f5fa">84</text>
+<rect x="22.0" y="151" width="26.7" height="13" rx="3" fill="#ffae74"/>
+<text x="55.7" y="163" text-anchor="start" font-size="16" fill="#f0f5fa">160</text>
+<text x="26.0" y="195" text-anchor="start" font-size="18" fill="#f0f5fa">Owned text</text>
+<rect x="22.0" y="202" width="15.4" height="13" rx="3" fill="#65aaf2"/>
+<text x="44.4" y="214" text-anchor="start" font-size="16" fill="#f0f5fa">92</text>
+<rect x="22.0" y="219" width="220.4" height="13" rx="3" fill="#ffae74"/>
+<text x="249.4" y="231" text-anchor="start" font-size="16" fill="#f0f5fa">1,320</text>
+<text x="26.0" y="263" text-anchor="start" font-size="18" fill="#f0f5fa">First stdout write</text>
+<rect x="22.0" y="270" width="14.0" height="13" rx="3" fill="#65aaf2"/>
+<text x="43.0" y="282" text-anchor="start" font-size="16" fill="#f0f5fa">84</text>
+<rect x="22.0" y="287" width="501.6" height="13" rx="3" fill="#ffae74"/>
+<text x="530.6" y="299" text-anchor="start" font-size="16" fill="#f0f5fa">3,004</text>
+</g>
+</svg>

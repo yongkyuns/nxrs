@@ -1,0 +1,37 @@
+--- a/lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs
++++ b/lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs
+@@ -1166,13 +1166,11 @@
+                 // If no access mode is set, check if any creation flags are set
+                 // to provide a more descriptive error message
+                 if self.create || self.create_new || self.truncate {
+-                    Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
++                    Err(io::const_error!(                        io::ErrorKind::InvalidInput,
+                         "creating or truncating a file requires write or append access",
+                     ))
+                 } else {
+-                    Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
++                    Err(io::const_error!(                        io::ErrorKind::InvalidInput,
+                         "must specify at least one of read, write, or append access",
+                     ))
+                 }
+@@ -1185,16 +1183,14 @@
+             (true, false) => {}
+             (false, false) => {
+                 if self.truncate || self.create || self.create_new {
+-                    return Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
++                    return Err(io::const_error!(                        io::ErrorKind::InvalidInput,
+                         "creating or truncating a file requires write or append access",
+                     ));
+                 }
+             }
+             (_, true) => {
+                 if self.truncate && !self.create_new {
+-                    return Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
++                    return Err(io::const_error!(                        io::ErrorKind::InvalidInput,
+                         "append and truncate cannot both be enabled",
+                     ));
+                 }

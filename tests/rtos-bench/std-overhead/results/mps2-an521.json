@@ -1,0 +1,1964 @@
+{
+  "schema": "nxrs-std-overhead-v2",
+  "date": "2026-11-29",
+  "profile": "mps2-an521-std-overhead",
+  "runtime_kind": "nuttx-qemu-mps2-an521",
+  "native_revisions": {
+    "nuttx": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "nuttx-apps": "3c772ea35b9245972e18999828f7b533e6fc57cc"
+  },
+  "native_patch_receipt_sha256": {
+    "nuttx-patches.json": "c463bf51123c098b1c28dbe37337fcb1ad5c3789fd32d0e961f81d85caff0505",
+    "nuttx-apps-patches.json": "2b68e5966a76b1a6aa3c83697cca72792ef79202ad61761dc52804d13598ed67"
+  },
+  "gcc_version": "arm-none-eabi-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119",
+  "rust_version": "rustc 1.102.0-nightly (6c709eb42 2026-11-25)",
+  "llvm_version": "LLVM version: 23.1.6",
+  "qemu_version": "QEMU emulator version 11.1.2",
+  "matched_kernel_config_sha256": {
+    "base": "fe01dcfc83eb4875a11749f9577eb80fdbb76c77b825ba9127722a2830743efa",
+    "float-printf": "1559ae16d9b5e3cfd293ee3d31ea8b76b0db4065d01ad07722ad6e24ed51b5fa",
+    "loopback": "be5b5367b6dc014aef49c46d11f8ee00efe5ce6b9ddd2e4c33977fee4ae7c91d"
+  },
+  "physical_timing_qualified": false,
+  "fresh_boots": 82,
+  "heap_phases": [
+    "before",
+    "live",
+    "after"
+  ],
+  "source_sha256": {
+    "tests/nuttx-std/run.py": "914464cb98f5b19e43cc6a5b0fe654cb130ed814b11c772d1739b06288ae5a3e",
+    "tests/nuttx-std/udp/check-abi.py": "df86dfcf6d94116588f27ac456e4819146fc91e808a50362ef05620ab71c3e74",
+    "tests/profiles/mps2-an521-std-overhead.toml": "749f8fe687d21f2f3244f0e5708438f4c84b654ea96d5d5b9740a7bfec8ac521",
+    "tests/rtos-bench/build.py": "d140a1ad7b9478b52b34df30072c17e47917f33b12997399f056ec5d5c04c2c1",
+    "tests/rtos-bench/footprint.py": "ce8ca68f9eca5d44c3c910eb499b289595ee20d224d8e422c63bdf0bc9e489a8",
+    "tests/rtos-bench/std-overhead/c/channel.c": "f5104e4c1afe91d8dbc924b7c70ff6b19ed9257487d4b57c8053d703c9f50751",
+    "tests/rtos-bench/std-overhead/c/clock.c": "63f64c20e505ce5e52420977d85c4d19060699fff35b473b21809bd886bdcf8f",
+    "tests/rtos-bench/std-overhead/c/empty.c": "e17a8decfdd6c6ca4a0ea1e3048d4af399dd339f2279af271a008e2e8587b399",
+    "tests/rtos-bench/std-overhead/c/error-kind.c": "d29e61ef750ac84532014a0cae71a48a9e762b9c36a223f9df75f949e9b57d61",
+    "tests/rtos-bench/std-overhead/c/error-owned.c": "2c5130b03b2d17f74aab6832fb1f158d93f9b909a4b29689e739350f8c4d1623",
+    "tests/rtos-bench/std-overhead/c/fmt-debug.c": "e5acfaadc8ab3c4cad48c9fabe5af0dd26e7d2a154d6d8de0b305cdd0a920d74",
+    "tests/rtos-bench/std-overhead/c/fmt-fixed.c": "4e29b6a1c5a88f218d580424a9b666fa54b3542b9ca183053849bcf20ae2e7fb",
+    "tests/rtos-bench/std-overhead/c/fmt-float.c": "fab609f4600f543dece81c576ba4024be7bf6d55234b3d4e911d8952d8036b38",
+    "tests/rtos-bench/std-overhead/c/fmt-owned.c": "bd610a970be267fa2fb0c0f67ee74d02fbb4195072487ffca0192033cf438e3d",
+    "tests/rtos-bench/std-overhead/c/fmt-stdout.c": "c439d4820ad7a4e6dc5f1d3f490f8bd43252168c09eb7d2b859d543ab8fd6c2f",
+    "tests/rtos-bench/std-overhead/c/fmt-two-sites.c": "f457ca5ba537da8e50b43f6f9dea1641a6ec0f08dd20d9ec4782b3d872388f97",
+    "tests/rtos-bench/std-overhead/c/fs-file.c": "d5fec044986954e423aca962bb4bca59002c257499b7a98aae48027e62d4a582",
+    "tests/rtos-bench/std-overhead/c/fs-read.c": "c9ae1787183bb3b20017d454aa1778a1421fe4f3a8c51e1d4ce1966736f37d38",
+    "tests/rtos-bench/std-overhead/c/fs-replace.c": "99a519aeb40b92ac2ebe0c3fd8124eb09ba2d0817b86bb38e65d883e3a0649e5",
+    "tests/rtos-bench/std-overhead/c/mutex.c": "9da34c024238ef72c313c9be83138a36291609322f6826062ab34b9bf0c4135f",
+    "tests/rtos-bench/std-overhead/c/observe.c": "68e2b6f1462a78727f7689dc73f48341d79f66f128b0ce917239294092c35ed2",
+    "tests/rtos-bench/std-overhead/c/observe.h": "a39c722e0de920a9f0f8786b6f18f8fdc0a7390a46032f237f4dbd551c07c44a",
+    "tests/rtos-bench/std-overhead/c/panic.c": "96d9701916c65aacd778c08b343e8a99c983812e22482245415b2c998bf085e3",
+    "tests/rtos-bench/std-overhead/c/tcp.c": "cd97d4f46a82ce177db78b79f5839439088d27275824b7a9c4061a273dd419b4",
+    "tests/rtos-bench/std-overhead/c/thread.c": "71942dea6eb5685ed15492f61f211376f610b6fcd88de7aa02bf406545b7c363",
+    "tests/rtos-bench/std-overhead/c/udp.c": "c01d55123fd577dcdb8b95fcc991e6b34b27e4add61664e890dd4fbb69254a19",
+    "tests/rtos-bench/std-overhead/c/vec-reserved.c": "87730c921555bb601f3a476d21d858e7f5a2ea83bed1d685796841abdf187912",
+    "tests/rtos-bench/std-overhead/run.py": "64634312e31461281a98af373b44e1bc05edb7d5870ec7ae21c526c8eb439aec",
+    "tests/rtos-bench/std-overhead/rust/Cargo.lock": "4fdd00f072f5df66b63662a48bbb3b178c17f80e37f716d26c02082491f1f7f1",
+    "tests/rtos-bench/std-overhead/rust/Cargo.toml": "4a06b1610cf23314cf0a17bfb2871b8da7e8a7f6a80050262d7449f8b36a0994",
+    "tests/rtos-bench/std-overhead/rust/src/bin/channel.rs": "bc74b0a18e579928b909e8b5b20fab9be1d60db59363c4fea2170f337a2ee36a",
+    "tests/rtos-bench/std-overhead/rust/src/bin/clock.rs": "9df80142e9cf97a23c198d711664ce944f3fa2405a4c479f4ac2a3f72800b0fe",
+    "tests/rtos-bench/std-overhead/rust/src/bin/empty.rs": "d1b6e050072181b17ccc1cda136272ac999c6d9687eb0adcad1e735c976ac058",
+    "tests/rtos-bench/std-overhead/rust/src/bin/error-kind.rs": "51884bd7a10d0559c3aa801ce3bec58fca19c520b00d951f8c02187ed3fbd3d1",
+    "tests/rtos-bench/std-overhead/rust/src/bin/error-owned.rs": "38f9dfb516fc63166ed7c55cdfde7af7d31d1403d59362a59683e6bbf7d1b28e",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fmt-debug.rs": "2f607213062e90c547051d2f584a6e1c01e35eb97cc551dfd0ebc051014d8f4a",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fmt-fixed.rs": "47f2a3226ee2111f922ee7473a2c8a0449a4f2fe58be41820d0fa9ed789ac620",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fmt-float.rs": "09e239647939926470ae83146a92124e7960914c67fcd059f27abd2a169ead78",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fmt-owned.rs": "cd78c816941b8e79249bb5eab06573c2bbdcf1858bae634bc3fc982b04217627",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fmt-stdout.rs": "90e49fa3f89af2212978d18f6e716915d7dd19c60a7155fd1f6fb173bb7701d1",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fmt-two-sites.rs": "008c9f7261f9b66ae10cf07a46d4f88a4e3c1043d94fc95d530c84c56706ee76",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fs-file.rs": "c5a4ae068f2266120a0b67868a5eb3c4de842cee49ad81ac009d7cdaf8687872",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fs-read.rs": "0063d9466dc27c7954aa41638409459557b4c7669593d7ac2ef4c4c5ddabbe45",
+    "tests/rtos-bench/std-overhead/rust/src/bin/fs-replace.rs": "762c3076e84e2eefc64790f8843ac6d4ce5903ff4ca014e9b8e078e64bae69d5",
+    "tests/rtos-bench/std-overhead/rust/src/bin/mutex.rs": "e47f4eb01173d3da7c885215d50b757ba34ad6b8c4ed87cf4742cfcf96c6195b",
+    "tests/rtos-bench/std-overhead/rust/src/bin/panic.rs": "7ad51c3cfbbf884c545eccb50edcbcf06bfef7cea84a4e223de2a10ac90ac242",
+    "tests/rtos-bench/std-overhead/rust/src/bin/tcp.rs": "81c598cec9b8c3616abbc072ad4b687816b06e5ef3cc8386ad6251b452fb748b",
+    "tests/rtos-bench/std-overhead/rust/src/bin/thread.rs": "5b524e485b321e12eb14e69e0087c9d63578da52a6d94f4ecd6774cad185bb24",
+    "tests/rtos-bench/std-overhead/rust/src/bin/udp.rs": "331f1ca26fea7463ac11c7c447c4432b30aa75db6d34f4ef29aa74620f8cb05c",
+    "tests/rtos-bench/std-overhead/rust/src/bin/vec-reserved.rs": "6124501c4d82bc07facff17654e952f523047ba5898aa6a0b4e1d161a03e0dbe",
+    "tests/rtos-bench/std-overhead/rust/src/lib.rs": "a7c2298f4a92b648ad91a28c2fd025d67a22927500b89b63440617a06d2fa8b7"
+  },
+  "cases": [
+    {
+      "case": "empty",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "c66016f97398fc99fe1c39eaec54f6241e1d565f30956528993cf4f01fe3e900",
+        "rust": "79470b7e6247717e36b2dc8813fd339596b42434ac53e92c048856c496ed914b"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118260,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 127696,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-fixed",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "d104bcb029ca468068e0582cc81a7c7a0f7f1220f2020c5da4173dbda591a13f",
+        "rust": "527e78a7384125bd5940162022740f6616274530fae9c00a16f063717a194caa"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118344,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128932,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-two-sites",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "53f0ee899fcf3f7fcbaa2029891f7595bad7772e7a1d35b770df4218e9161d8a",
+        "rust": "784e976641360ae5c9f50232fd53c694b9e8b4b9a1c8c830799fc4a9363919b7"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118428,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129092,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-owned",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "8e3e2d2e5f2396d4f712f4b0294ffb479d905a61f110cc939810c632b9a06cde",
+        "rust": "f3386953ca01fd29c2e846de780525a7706807a2825a25691f040b4bf970cf6d"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118352,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129016,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-stdout",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "e42c242280f8bd9f7ee457bee8a02d9db3e2654cc31dd79b7fb586820e19eaea",
+        "rust": "79d2931717914ea0912df558f00ce7d26d44b20232391b9192c9cdf478e534d3"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118344,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 130700,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-debug",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "6dd4e1110425b0cc56dfe2b4366cfb85be031b6ffdf77c9214ff84ecbad033fa",
+        "rust": "77d631bdd5c5dea6fee1e98bfb37c47849c357127c5d4d35458de3bc17c0138b"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118448,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 130712,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-float",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": true,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "bc53f823fdd6126e44dc59c5221b844c1ec1a92ff230337257120f37bfeb1f5f",
+        "rust": "b0768fd461d27229dfc0c7035bb8e24b61e9284bade27a7f3b9af48cdf6c4d3b"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 120384,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 139276,
+          "data_bytes": 1304,
+          "bss_bytes": 9448
+        }
+      }
+    },
+    {
+      "case": "fs-file",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "0aaac65ca8a199ac2fbd08b3bae18d31419e84939b4c517c5eedb687a5a4ea8f",
+        "rust": "79e9dabbbbefbe7f0861754d8a082b31fe946c0ab243f7be042e0f75927be6dc"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118464,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128544,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fs-read",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "7cb51c01c2dd70a8980694484814dba25b7605549d651f871bfb854b6f965fc6",
+        "rust": "85bb7dd8286151a14502a9df1c87fe4074f26b551f786532267bca9f71462ac2"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118852,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129432,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fs-replace",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "4a16c876fb7f4339a9573dbafe111b0a2caaada62961cd23b903c6a866f9b854",
+        "rust": "a631c8aded3ebfd823e43b6f43e184b92c6b7ee2ee992d4c0813a53de8d2ae76"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118792,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 135776,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "vec-reserved",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "92ee1755040541e07342b1e6f7905947b2b27fece6c849a0120f6932c58ffcd2",
+        "rust": "3f90f3d201d798773617caf6dc6860aee42777d8c9fe03f6bbc776421a4524ca"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118404,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128584,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "clock",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "31fb311489e9e97b3f02f9098679df70721dca84c29487cdb99603179f347547",
+        "rust": "5a0a850a42ca94375c601a92cd4392c7b926312e73735f3ccd7b809f3efefd3f"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118344,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128068,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "thread",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "9150e18c225275140568ceb6ab363851357a2e10cdee2a0c538aa11603004d45",
+        "rust": "00808807200b349dfbd8f89c9509966b55946a4fb1c2c44376cc6ba0ce10f2e6"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 119104,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 131704,
+          "data_bytes": 1316,
+          "bss_bytes": 9452
+        }
+      }
+    },
+    {
+      "case": "mutex",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "8671e4be8741ad97ee5b274f7231545c6b02b667de77d40946f5406c5a9a7d4e",
+        "rust": "4589796ac56f4edeb82652cf9c1510b74f728fd2135ae4351691a72a60a83b94"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 119268,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128240,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "channel",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "9148cb35ca9f05e73fc95a650cccec72857e3ba13d5c43a4286e7b510764d9eb",
+        "rust": "151cbaf359ec165e1ab580e979beb2e8f4bba6a6c367ca0b6e27e4fa9ac04e81"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 121764,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129108,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "error-kind",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "8ee8ec0c82e7972a5581d68cf1ef9b68ac472bc9100b81002328fed21e3e3b0b",
+        "rust": "be50314797cf360e5ce29acfbcea846730631d10660ce1a2f8775741a0f9cba1"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118312,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 127820,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "error-owned",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "5dfda35caeeb2b73d9f41d64b85cfc409e540cf2e50321fc88590e4976c8a96c",
+        "rust": "0aceacdcdafa5a45e531b45671e5ef3b9213c951aa8fb9e45ad8570df868069f"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118368,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 133352,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "panic",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "47fb17a59eb9905b58f7a83852f8b95f2ebae6089935ae1f3a76574bab5e403e",
+        "rust": "af95ff024c07f26ec15a2d6475774493c833c0e741009336e86e057bf5943e1d"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          },
+          {
+            "mode": "fault",
+            "outcome": "c-abort",
+            "status": 1,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          },
+          {
+            "mode": "fault",
+            "outcome": "kernel-hard-fault",
+            "status": null,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118264,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128260,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "udp",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": true,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": {
+        "sha256": "f91492fcb7b5fc91c6d7b0896877165b6dc8d570910e7255a31efad6368440d0",
+        "observations": 45
+      },
+      "image_sha256": {
+        "c": "08d7ebc8d2e27a63d344927d926233a1a9b6f30a0b3f9448471f4ad5bb7c7a6d",
+        "rust": "0d46fde4ca03b6bed9f53d57dba958164d5e56ad6e6ce58f2bb3aae961c7a380"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 152956,
+          "data_bytes": 1648,
+          "bss_bytes": 18312
+        },
+        "rust_std": {
+          "text_bytes": 162412,
+          "data_bytes": 1760,
+          "bss_bytes": 18348
+        }
+      }
+    },
+    {
+      "case": "tcp",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": true,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": {
+        "sha256": "4940266838b2900d4a9dd06f54b9588c1c9faf6a3fe6181c1dd33a07406ddb58",
+        "observations": 45
+      },
+      "image_sha256": {
+        "c": "2dd77f5f3408de0879aecd4f061bfb5fd7b6388cc48f58aee19ce6f789160819",
+        "rust": "16364514747482395d14f237bb972704f401df3d92d47beff31929f0df7f90da"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 153824,
+          "data_bytes": 1648,
+          "bss_bytes": 18312
+        },
+        "rust_std": {
+          "text_bytes": 163976,
+          "data_bytes": 1760,
+          "bss_bytes": 18348
+        }
+      }
+    },
+    {
+      "case": "fmt-fixed",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "6879af4dc91312b0700f0428f7a2f90ddbaedcffc3686a68d3592d7841ae54a1",
+        "rust": "e20bb8c24db48765dbe7b9b94ba600b4815932ec71f5f9470a269773c5056f1b"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29016,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29016,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118508,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129128,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-owned",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "d2a4a4520a4acc94fdc873a0888e23800401ded49f3172940390a5e95f8aadea",
+        "rust": "c5be7463b7c8c47fac85b5101503650d4846f99884491e67ac18a1a7bb6860f4"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29032,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29040,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118516,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129180,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fmt-stdout",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "e0bfc5e2894f7ca9726d13003a6aea9e9c8328f7b793a29536e662e1f5d4273c",
+        "rust": "7981bb1bd2cfe2f0a514f1a1ffa7f1f2a08924e5328e9d2ca742ba77ab8b40d6"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              30120
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118508,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 130856,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fs-file",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "f03ff65746c591abbf759f1008124bbd1b9193c893836e911fbf749f45073143",
+        "rust": "a194cf53f118c9b65900186b8e6e26c35eeb4df5f9b1ca2ff1e9c2c9510e43b8"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29712,
+              29744,
+              29712
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29712,
+              29744,
+              29712
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118628,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128716,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fs-read",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "3efb7fcc82d75893a3c3fce0129f1ffb51eba8f471a413bf6480d061066a24e5",
+        "rust": "a4dcb8f1c21e9cf9dff01c15dc32083f7a6da8d94c7e6c0319ca6c1c10de6dfb"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29712,
+              29728,
+              29712
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29712,
+              29728,
+              29712
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 119016,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129604,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "fs-replace",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        2,
+        2,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "63fb8b77f3f413c168e9dfe11930da41557357d9fecb04f86e6fa01d7c11a006",
+        "rust": "2cb630c048faa31d60a3d009af63f7f278edccedebf257e7e0545f8bb686455d"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29808,
+              29816,
+              29808,
+              29808
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29808,
+              29816,
+              29808,
+              29808
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118948,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 135940,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "vec-reserved",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2,
+        0,
+        1,
+        2,
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "9d97718e59de71d17d37a20d61e2ed844ec26a38146708fcbff8913cc5d70460",
+        "rust": "87d5d64190ed8aff3cec39cea832c1c89f7deac1a7d7eb1418eec8e9d08d8118"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29152,
+              29016,
+              29016,
+              29152,
+              29016,
+              29016,
+              29152,
+              29016
+            ]
+          },
+          {
+            "mode": "four-live",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29560,
+              29016,
+              29016,
+              29560,
+              29016,
+              29016,
+              29560,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29152,
+              29016,
+              29016,
+              29152,
+              29016,
+              29016,
+              29152,
+              29016
+            ]
+          },
+          {
+            "mode": "four-live",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29560,
+              29016,
+              29016,
+              29560,
+              29016,
+              29016,
+              29560,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118568,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 128748,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "thread",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "ff594779a266383f8e2b0a9451fd689282c32f77560b13ded5a2e51094a33f3d",
+        "rust": "1a61b5cd79eb23d3cfd6964acbe6bddbe813b1e805dbe5ff733523f47e64ad6a"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29032
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 119268,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 131860,
+          "data_bytes": 1316,
+          "bss_bytes": 9452
+        }
+      }
+    },
+    {
+      "case": "channel",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "f292415d295eb0e1596dc56408007968225693ae79b026946076d956d0b39124",
+        "rust": "20838a17110fb05c348bf787ad919a9d859bb4ae9823cdbc08cdc397a78d1571"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29328,
+              29120
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29152,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 121908,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129264,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "error-kind",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "b5d19d2d3ce0faaa21e471d96d4b5f1e9c732105e6581025e3ccc181f35cd699",
+        "rust": "4a319eec6b3870bb4b8cb9769f0b0c2efc1a849b53b34178188e93ac94ebc5fa"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29016,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29016,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118476,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 127984,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "error-owned",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "9247211efc1f15b5fdcf2632bb75b0a629aa011166a183ec41879bb87aa55ff1",
+        "rust": "233bc5bb8fbbedd024daaa1df0ba9b7d07898537db271b025a72e1e20d69ca04"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29040,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29080,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118532,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 133516,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    },
+    {
+      "case": "udp",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": true,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": {
+        "sha256": "72d4b178a2c64669abacb9ff01b59be893fb27d670cf484f39c1862469047dd7",
+        "observations": 45
+      },
+      "image_sha256": {
+        "c": "f5778d1706448b4ddcf15f414a40850b9a34a6ff8fe123aeb6eaff1659833b7f",
+        "rust": "c91ba9236175a8ff336245e3ff82b84054fc4ebf771d577138ea4166dd66959d"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29112,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29112,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 153120,
+          "data_bytes": 1648,
+          "bss_bytes": 18312
+        },
+        "rust_std": {
+          "text_bytes": 162576,
+          "data_bytes": 1760,
+          "bss_bytes": 18348
+        }
+      }
+    },
+    {
+      "case": "tcp",
+      "observation_build": true,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": true,
+      "c_float_printf": false,
+      "heap_phases": [
+        0,
+        1,
+        2
+      ],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": {
+        "sha256": "008ad20ab2a3ea6b994bee7ba8d7ec7f8663e4694e05914d0e372acd70bbc568",
+        "observations": 45
+      },
+      "image_sha256": {
+        "c": "f74d4056c4393ea45b407743e34e95bed84251b35fc2242fb15a623f2b5ff620",
+        "rust": "acd8d943c710eadf48e5c9031eb5552f5667b06b7a0ed49d21fcefb1ca0c966f"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29248,
+              29016
+            ]
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": [
+              29016,
+              29248,
+              29016
+            ]
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 154004,
+          "data_bytes": 1648,
+          "bss_bytes": 18312
+        },
+        "rust_std": {
+          "text_bytes": 164148,
+          "data_bytes": 1760,
+          "bss_bytes": 18348
+        }
+      }
+    },
+    {
+      "case": "panic",
+      "observation_build": false,
+      "rust_panic_policy": "trace-only",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "b564a864db82f5b1179ba098c1d923ce990598959bc401122f9c2e46aee55019",
+        "rust": "c2d9ffbff10e2f190f4f44d1371ad99faed033508c13b767bae5f30c91ae7eda"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          },
+          {
+            "mode": "fault",
+            "outcome": "c-abort",
+            "status": 1,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          },
+          {
+            "mode": "fault",
+            "outcome": "reported-panic",
+            "status": 1,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118280,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 160520,
+          "data_bytes": 1316,
+          "bss_bytes": 9488
+        }
+      }
+    },
+    {
+      "case": "panic",
+      "observation_build": false,
+      "rust_panic_policy": "diagnostics",
+      "network_enabled": false,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "26e6ba914fb1b5f692e84f3da3c871be692f565f7f850256da4b5be73301c2b1",
+        "rust": "1990aa61474ad66213713d878356c439153f5adbb3034c163e8406c8f0b0ff9c"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          },
+          {
+            "mode": "fault",
+            "outcome": "c-abort",
+            "status": 1,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          },
+          {
+            "mode": "fault",
+            "outcome": "reported-panic",
+            "status": 1,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 118300,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 277504,
+          "data_bytes": 2816,
+          "bss_bytes": 9488
+        }
+      }
+    },
+    {
+      "case": "empty",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": true,
+      "c_float_printf": false,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "11a8b5e2594609bb131eca38cc3de73c3174584ddb74c6e077a0cbe5b8f978f5",
+        "rust": "dafc88794a7f549336155cbeac32c34c19224d6f5cf8e60dd5a41d98a9cec849"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 151824,
+          "data_bytes": 1648,
+          "bss_bytes": 18312
+        },
+        "rust_std": {
+          "text_bytes": 161228,
+          "data_bytes": 1760,
+          "bss_bytes": 18348
+        }
+      }
+    },
+    {
+      "case": "empty",
+      "observation_build": false,
+      "rust_panic_policy": "immediate-abort",
+      "network_enabled": false,
+      "c_float_printf": true,
+      "heap_phases": [],
+      "std_patch_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+      "socket_abi": null,
+      "image_sha256": {
+        "c": "603fb82417a7bffe0491b752a653a048cfcc477c12a0a58f8eba0f41712d1eab",
+        "rust": "f6daa4fb017a1adeb3add84bec8a902d6b0ed9481cc84b5daae0c79fb9022c7c"
+      },
+      "runs": {
+        "c": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ],
+        "rust": [
+          {
+            "mode": "normal",
+            "outcome": "returned",
+            "status": 0,
+            "heap_used_bytes": []
+          }
+        ]
+      },
+      "sections": {
+        "c": {
+          "text_bytes": 120296,
+          "data_bytes": 1192,
+          "bss_bytes": 9408
+        },
+        "rust_std": {
+          "text_bytes": 129752,
+          "data_bytes": 1300,
+          "bss_bytes": 9444
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="284" viewBox="0 0 640 284" role="img" aria-label="Added linked bytes over immediate abort">
+<rect width="640" height="284" rx="12" fill="#ffffff"/>
+<g font-family="system-ui, sans-serif">
+<text x="22.0" y="26" text-anchor="start" font-size="18" fill="#142331">Added linked bytes over immediate abort</text>
+<path d="M22.0 40V254" stroke="#dce5ed"/>
+<text x="22.0" y="276" text-anchor="start" font-size="15" fill="#475569">0</text>
+<path d="M189.0 40V254" stroke="#dce5ed"/>
+<text x="189.0" y="276" text-anchor="middle" font-size="15" fill="#475569">50,000</text>
+<path d="M355.9 40V254" stroke="#dce5ed"/>
+<text x="355.9" y="276" text-anchor="middle" font-size="15" fill="#475569">100,000</text>
+<path d="M522.9 40V254" stroke="#dce5ed"/>
+<text x="522.9" y="276" text-anchor="middle" font-size="15" fill="#475569">150,000</text>
+<text x="26.0" y="59" text-anchor="start" font-size="18" fill="#142331">Immediate abort</text>
+<rect x="22.0" y="66" width="0.0" height="13" rx="3" fill="#ad4c19"/>
+<text x="29.0" y="78" text-anchor="start" font-size="16" fill="#142331">0</text>
+<text x="26.0" y="127" text-anchor="start" font-size="18" fill="#142331">Address-only backtrace</text>
+<rect x="22.0" y="134" width="107.8" height="13" rx="3" fill="#ad4c19"/>
+<text x="136.8" y="146" text-anchor="start" font-size="16" fill="#142331">32,276</text>
+<text x="26.0" y="195" text-anchor="start" font-size="18" fill="#142331">Full diagnostics</text>
+<rect x="22.0" y="202" width="503.4" height="13" rx="3" fill="#ad4c19"/>
+<text x="532.4" y="214" text-anchor="start" font-size="16" fill="#142331">150,760</text>
+</g>
+</svg>

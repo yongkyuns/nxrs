@@ -9,8 +9,7 @@ Choose the question first. Each report states its tested setup, assumptions and 
 | Your question | Start with | What you can take from it |
 | --- | --- | --- |
 | How do delivery, RAM and deadlines compare? | [RTOS comparison results](../../docs/rtos-comparison.md) | Zephyr delivery measurements and the RAM and deadline tradeoff with Embassy |
-| Why does the std channel behave this way? | [Bounded channels](../../docs/std-channel-performance.md) | Queue ownership, waiting, target implementation and where time goes |
-| How much RAM and flash will my application need? | [Memory and image size](../../docs/rust-std-footprint.md) | Ordinary std worker/inbox measurements and a usable accounting model |
+| What does Rust std add to the firmware? | [Rust std costs on NuttX](../../docs/rust-std-overhead.md) | Paired C/POSIX and Rust examples for startup, formatting, files, heap, threads, sockets and failure |
 | Is my code allocating or retaining memory? | [Rust allocation probes](../../docs/memory-qualification.md) and [NuttX heap/stack checks](../../docs/nuttx-memory-qualification.md) | Construction, first-use, steady-state and teardown observations |
 | Does it still make progress and recover under load? | [Evaluation method](../../docs/rtos-characterization.md) | Workload, overload, recovery and portability experiments |
 | Why does camera video or detection slow down? | [Camera performance report](../../docs/camera-pico-performance.md) | Separate preprocessing, numerical execution, detection cadence and receiver FPS |

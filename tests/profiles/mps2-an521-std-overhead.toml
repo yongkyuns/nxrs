@@ -1,0 +1,19 @@
+# Fixed Cortex-M33 NuttX image for direct C/Rust std comparisons.
+board = "mps2-an521:nsh"
+target = "thumbv8m.main-nuttx-eabi"
+crossdev = "arm-none-eabi-"
+machine = "ARM"
+image = "nuttx"
+# QEMU is started by the fixture after both images are built. The native
+# cross-compiler path is also supported on macOS for this board.
+requires-qemu = false
+
+[kconfig]
+enable = ["DEBUG_CUSTOMOPT", "DEBUG_LINK_MAP", "FS_TMPFS"]
+disable = ["ARCH_FPU", "SMP", "DEBUG_SCHED", "DEBUG_SCHED_ERROR", "DISABLE_PTHREAD"]
+set = ['DEBUG_OPTLEVEL="-Os"', "PTHREAD_STACK_DEFAULT=4096"]
+require = [
+  "CONFIG_BUILD_FLAT=y", "CONFIG_ARCH_BOARD_MPS2_AN521=y", "CONFIG_FS_TMPFS=y",
+  "CONFIG_DEBUG_OPTLEVEL=\"-Os\"", "CONFIG_PTHREAD_STACK_DEFAULT=4096",
+]
+forbid-regex = "^CONFIG_(ARCH_FPU|SMP|DEBUG_SCHED|DEBUG_SCHED_ERROR|DISABLE_PTHREAD)=y$"
