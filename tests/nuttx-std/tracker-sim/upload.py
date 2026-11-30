@@ -58,7 +58,12 @@ class Receive(socketserver.BaseRequestHandler):
                 self.server.events.put((connection, 'secure', None))
                 with secure.makefile('rb') as stream:
                     for raw in iter(stream.readline, b''):
-                        assert len(raw) <= CELLULAR_FRAME_BYTES and raw.endswith(b'\n'), raw
+                        assert len(raw) <= CELLULAR_FRAME_BYTES, raw
+                        if not raw.endswith(b'\n'):
+                            # EOF during a write may retire an incomplete frame.
+                            # Never admit it or join it to the next TLS stream.
+                            self.server.events.put((connection, 'partial', len(raw)))
+                            return
                         sample = json.loads(raw)
                         if sample.get('kind') == 'syslog':
                             assert set(sample) == {'v', 'kind', 'seq', 'lost', 'hex'}, sample
@@ -87,6 +92,11 @@ class Receive(socketserver.BaseRequestHandler):
                             return
         except (ssl.SSLError, OSError) as error:
             self.server.events.put((connection, 'closed', str(error)))
+        except (AssertionError, ValueError, KeyError, TypeError) as error:
+            # The request runs on a separate thread; surface protocol violations
+            # to the qualification loop instead of losing them in a traceback.
+            self.server.events.put((connection, 'invalid', repr(error)))
+            raise
 
 
 @contextmanager
@@ -290,6 +300,7 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin, r
                         redial_at_usb = len(usb)
         while not server.events.empty():
             connection, event, value = server.events.get_nowait()
+            assert event != 'invalid', value
             if event == 'secure':
                 secure_connections.add(connection)
             elif event == 'closed':

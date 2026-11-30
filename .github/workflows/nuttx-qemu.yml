@@ -21,7 +21,7 @@ jobs:
   esp32s3:
     name: Xtensa firmware execution (qualification)
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -124,6 +124,21 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --log target/tracker-upload-sim/upload.log
+      - name: Qualify production RAM syslog over authenticated PPP/TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_ram_syslog.py -v
+          cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-ram-syslog \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-ram-syslog 2>&1 | tee target/tracker-ram-syslog-build.log
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-ram-syslog/nuttx/nuttx
+          python3 tests/nuttx-std/tracker-sim/ram_syslog.py \
+            target/tracker-ram-syslog/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --log target/tracker-ram-syslog/upload.log
       - name: Build the Motion Tracker BLE export fixture
         shell: bash
         run: |
@@ -194,6 +209,17 @@ jobs:
             target/tracker-upload-sim/binaries.sha256
             target/tracker-upload-sim/abi-report.json
             target/tracker-upload-sim/provenance.txt
+            target/tracker-ram-syslog-build.log
+            target/tracker-ram-syslog/*upload*.log
+            target/tracker-ram-syslog/*.collector.ndjson
+            target/tracker-ram-syslog/nuttx/nuttx
+            target/tracker-ram-syslog/nuttx/nuttx.merged.bin
+            target/tracker-ram-syslog/nuttx/nuttx.map
+            target/tracker-ram-syslog/resolved.config
+            target/tracker-ram-syslog/resolved-profile.json
+            target/tracker-ram-syslog/binaries.sha256
+            target/tracker-ram-syslog/abi-report.json
+            target/tracker-ram-syslog/provenance.txt
             target/tracker-coexist-build.log
             target/tracker-coexist-sim/nuttx/nuttx
             target/tracker-coexist-sim/nuttx/nuttx.map
