@@ -111,6 +111,8 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin,
                 assert event != 'invalid', value
                 if event == 'secure':
                     secure.add(connection)
+                elif event == 'partial':
+                    assert not reject, 'a wrong pin let partial application bytes reach the collector'
                 elif event in ('frame', 'syslog'):
                     _, sample = value
                     capture.write(json.dumps({'connection': connection, 'record': sample}) + '\n')

@@ -223,6 +223,43 @@ fn bounded_errors() {
     }
 }
 
+fn settings_errors() {
+    for (cause, expected) in [
+        (
+            settings::Error::Unsupported,
+            "save tracker settings: Unsupported",
+        ),
+        (
+            settings::Error::InvalidInput,
+            "save tracker settings: InvalidInput",
+        ),
+        (
+            settings::Error::BufferTooSmall,
+            "save tracker settings: BufferTooSmall",
+        ),
+        (settings::Error::Full, "save tracker settings: Full"),
+        (settings::Error::Io, "save tracker settings: Io"),
+    ] {
+        let error = Error::SettingsSave(cause);
+        let Error::SettingsSave(actual) = &error else {
+            unreachable!()
+        };
+        assert_eq!(*actual, cause);
+        // The HAL cause remains typed; it does not implement std::error::Error.
+        assert!(error.source().is_none());
+        let mut output = Text::<128>::new();
+        write!(output, "{error}").unwrap();
+        assert_eq!(output.bytes(), expected.as_bytes());
+        let mut full = Text::<1>::new();
+        assert!(write!(full, "{error}").is_err());
+    }
+    // Adding a settings-specific variant must preserve the existing I/O source.
+    let original = io::Error::from_raw_os_error(28);
+    let error = Error::from(original);
+    let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(source.raw_os_error(), Some(28));
+}
+
 #[derive(Debug)]
 struct Original {
     tag: u32,
@@ -385,6 +422,8 @@ fn main() {
     measured("watchdog-repeat", health::scenarios);
     measured("typed-errors-first", bounded_errors);
     measured("typed-errors-repeat", bounded_errors);
+    measured("settings-errors-first", settings_errors);
+    measured("settings-errors-repeat", settings_errors);
     retained_sources();
     measured("collector-reset-first", collector_recovery);
     measured("collector-reset-repeat", collector_recovery);

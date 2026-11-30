@@ -16,6 +16,7 @@ pub(super) enum Error {
     TouchStop(touch::Error),
     TouchJoin(touch::Error),
     CommunicationsStop(io::Error),
+    SettingsSave(settings::Error),
 }
 
 impl From<io::Error> for Error {
@@ -41,6 +42,7 @@ impl fmt::Display for Error {
             Self::TouchStop(error) => write!(output, "stop touch: {error:?}"),
             Self::TouchJoin(error) => write!(output, "join touch: {error:?}"),
             Self::CommunicationsStop(error) => write!(output, "stop communications: {error}"),
+            Self::SettingsSave(error) => write!(output, "save tracker settings: {error:?}"),
         }
     }
 }

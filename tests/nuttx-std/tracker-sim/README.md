@@ -211,8 +211,10 @@ BMI270 configuration marker and a Rust TLS-online diagnostic on the same
 authenticated connection alongside live IMU/GNSS summaries. None may appear
 on the console. The peer then explicitly terminates PPP and requires a fresh
 Rust diagnostic and advancing sensor summaries on the replacement TLS
-connection. A fresh boot using an incorrect pin must deliver no summaries
-or logs. USB reports and a clean shell exit remain independent checks.
+connection. A fresh boot using an incorrect pin must deliver no application
+bytes, including an incomplete frame. Collector protocol errors reach the test
+owner, including valid JSON that is not an object. USB reports and a clean
+shell exit remain independent checks.
 
 The oracle only joins adjacent chunks within one connection. Native overwrite
 loss remains unknown; seeing the markers does not prove a complete log stream.

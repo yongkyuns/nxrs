@@ -65,6 +65,7 @@ class Receive(socketserver.BaseRequestHandler):
                             self.server.events.put((connection, 'partial', len(raw)))
                             return
                         sample = json.loads(raw)
+                        assert isinstance(sample, dict), sample
                         if sample.get('kind') == 'syslog':
                             assert set(sample) == {'v', 'kind', 'seq', 'lost', 'hex'}, sample
                             assert sample['v'] == 1 and sample['lost'] is None, sample
@@ -305,6 +306,8 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin, r
                 secure_connections.add(connection)
             elif event == 'closed':
                 collector_closures.append((connection, value))
+            elif event == 'partial':
+                assert not reject, 'a wrong pin let partial application bytes reach the collector'
             elif event == 'syslog':
                 assert not reject, 'a wrong pin let diagnostics reach the collector'
             elif event == 'frame':

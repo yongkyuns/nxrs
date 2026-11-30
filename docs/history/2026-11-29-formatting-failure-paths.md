@@ -491,6 +491,59 @@ byte overwrite, counter wrap, empty reads and concurrent access. These are
 behavioral witnesses, not target IRQ or latency measurements. The deterministic
 iOS queue test requires the ordinary macOS CI environment.
 
+## Settings-save and qualification follow-up
+
+The next first-use audit found another allocating fault wrapper in
+`motion-tracker::preferences`: an explicit settings failure used
+`io::Error::other(format!(...))`. The settings HAL already supplies a small
+typed cause. Returning the existing app error with `SettingsSave(settings::Error)`
+retains that cause and the same diagnostic wording without constructing or
+boxing a string. Default fallback, unsupported storage, explicit-only writes
+and unchanged-value write suppression are preserved.
+
+The [settings policy witness](../../tests/host/test_tracker_settings.py) compiles
+the actual app function, interval codec and error types with injected storage.
+The original function fails 16 first/repeated error windows, each making three
+allocations and three deallocations. The final function passes all 50 policy
+windows with zero Rust allocator calls; two controls retain the previous
+allocating expression. The app's 26 library tests and 12 fault allocation
+windows also pass. Native flash operations and real logger output remain
+outside this host witness.
+
+The [follow-up results](../../tests/logging/startup-fault-results.json) compare
+the complete product against the frozen RAM syslog build at `217ed63b`.
+Intervening qualification commit `4fe64398` changes no selected production
+source. The same compiler, native inputs, profile and output path produce:
+
+| Complete product metric | Before bytes | After bytes | Change |
+| --- | ---: | ---: | ---: |
+| Loaded firmware sections | 906,304 | 906,120 | -184 |
+| Static resident RAM, including IRAM | 165,292 | 165,292 | 0 |
+| Packaged image | 1,007,976 | 1,008,008 | +32 |
+
+Flash code shrinks by 216 bytes and read-only data grows by 32 bytes. Alignment
+accounts for the different packaged-image change. The selected tracker,
+communications, logger and raw-backtrace entry frames are unchanged, as are
+the 272-byte communications allocation request and 20-byte native reader
+request. These are linked costs and attributed requests, not runtime heap
+peaks, stack high water or latency measurements.
+
+The broad build snapshot includes app integration tests. One such file had
+only unrelated formatting restored after the build; its exact captured bytes,
+final host-tested bytes and diff are retained separately. Target compiler
+dependencies exclude that fixture. Both changed runtime files and all consumed
+native/build inputs match the measured candidate; the evidence does not claim
+that every current test-source byte equals the earlier build snapshot.
+
+The [physical dropout procedure](../../tests/nuttx-std/tracker-hardware/README.md)
+now looks for cellular transitions in retained RAM-syslog telemetry, not on
+USB. The existing BLE bench polls summaries and does not request diagnostics.
+Sensor continuity and TLS recovery can pass while PPP remains inconclusive;
+missing or ambiguous `Retrying(LinkLost)` / `Online` evidence cannot establish
+a PPP transition time. The tracing procedure also checks the completed
+diagnostic configuration before concurrent shell commands. No physical-device
+execution or deadline qualification is claimed by this follow-up.
+
 ## Remaining production qualification
 
 The covered checks qualify fault construction, propagation, configured console

@@ -68,6 +68,16 @@ These host controls do not establish native interrupt duration or physical
 telemetry latency. The full-product build and device qualification are separate
 gates recorded with the measurements.
 
+The [settings failure follow-up](../../docs/history/2026-11-29-formatting-failure-paths.md#settings-save-and-qualification-follow-up)
+checks the actual app policy and typed error with injected storage, including
+first/repeated allocation windows and the original allocating expression as a
+control. Its [complete-product results](startup-fault-results.json) keep native
+flash operations and physical timing outside the host claim.
+
+```sh
+python -m unittest discover -s tests/host -p test_tracker_settings.py -v
+```
+
 ### Separate archive fixture
 
 The headless QEMU qualification starts a separate archive task at boot. Rust

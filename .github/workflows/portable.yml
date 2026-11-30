@@ -142,6 +142,8 @@ jobs:
           cargo test --locked -p nxrs-telemetry-service --lib publication::tests
       - name: Portable applications, mocks and actual native adapters
         run: cargo test --locked
+      - name: Tracker settings failure allocation and policy controls
+        run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
       - name: Build frontend and support
         run: cargo test --locked -p nxrs-build-support -p nxrs-detector-build-support -p nxrs-build
       - name: Matter gateway protocol and lifecycle

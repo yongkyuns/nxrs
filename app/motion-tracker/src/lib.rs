@@ -47,7 +47,7 @@ impl ReportOptions {
     }
 }
 
-fn preferences(requested: Option<Interval>) -> io::Result<Interval> {
+fn preferences(requested: Option<Interval>) -> Result<Interval, error::Error> {
     let result = settings::open().and_then(|mut store| match requested {
         Some(interval) => {
             // Only the explicit settings command writes flash.
@@ -65,9 +65,7 @@ fn preferences(requested: Option<Interval>) -> io::Result<Interval> {
             log::warn!("motion-tracker settings: {error:?}, using defaults");
             Ok(Interval::DEFAULT)
         }
-        Err(error) => Err(io::Error::other(format!(
-            "save tracker settings: {error:?}"
-        ))),
+        Err(error) => Err(error::Error::SettingsSave(error)),
     }
 }
 

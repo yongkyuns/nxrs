@@ -9,6 +9,12 @@ cargo nxrs build --app motion-tracker \
   --out target/cores3-trace
 ```
 
+Before running concurrent shell commands, check the completed build's
+`target/cores3-trace/resolved.config` for `# CONFIG_NSH_DISABLEBG is not set`,
+`CONFIG_SYSTEM_TRACE_CAPTURE=y`, `CONFIG_FS_PROCFS=y` and
+`CONFIG_STACK_COLORATION=y`. The frontend requires background jobs for this
+diagnostic profile; the ordinary production profile disables them.
+
 Capture starts only when requested. Save the USB console output to a text
 file and run a bounded workload from the NuttX shell.
 
