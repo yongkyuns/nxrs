@@ -226,14 +226,19 @@ impl<C: Client> Aiding<C> {
             self.state = State::Done;
             return;
         }
-        match std::mem::replace(&mut self.state, State::Done) {
-            State::Ready(aid) => match self.client.submit(aid) {
+        match &mut self.state {
+            State::Ready(aid) => match self.client.submit(*aid) {
                 Ok(()) => self.state = State::Pending,
                 // Keep the original receipt stamp and uncertainty while busy.
-                Err(SubmitError::Busy) => self.state = State::Ready(aid),
+                Err(SubmitError::Busy) => {}
                 Err(error) => self.complete(Err(error), now),
             },
-            State::ReadyArtifact(artifact, time) => {
+            State::ReadyArtifact(..) => {
+                let State::ReadyArtifact(artifact, time) =
+                    std::mem::replace(&mut self.state, State::Done)
+                else {
+                    unreachable!()
+                };
                 match self.client.submit_artifact(artifact, time) {
                     Ok(()) => self.state = State::Pending,
                     Err((SubmitError::Busy, artifact)) => {
@@ -248,11 +253,9 @@ impl<C: Client> Aiding<C> {
                     if receiver_has_time && self.orbits.is_none() {
                         self.state = State::Done;
                     }
-                } else {
-                    self.state = State::Pending;
                 }
             }
-            state => self.state = state,
+            State::Source(_) | State::Done => {}
         }
         if matches!(self.state, State::Done) {
             if let Some(orbits) = &mut self.orbits {

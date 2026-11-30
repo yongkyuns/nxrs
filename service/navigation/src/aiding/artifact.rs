@@ -120,6 +120,7 @@ impl ArtifactDownload {
         })
     }
 
+    #[inline(never)]
     pub fn poll(
         &mut self,
         stream: &mut (impl Read + Write),
@@ -238,6 +239,7 @@ impl ArtifactCache {
     /// Publish only after a complete write and file sync. A failed replacement
     /// preserves the old record. Rename/sync semantics depend on the filesystem;
     /// this does not claim power-loss durability or secure storage.
+    #[inline(never)]
     pub fn save(&mut self, artifact: &Artifact) -> io::Result<()> {
         if artifact.product != Product::Predicted
             || artifact.data.is_empty()
@@ -279,6 +281,7 @@ impl ArtifactCache {
         result
     }
 
+    #[inline(never)]
     pub fn load(&self, request: &ArtifactRequest) -> io::Result<Artifact> {
         request.encode()?;
         if request.product != Product::Predicted {
