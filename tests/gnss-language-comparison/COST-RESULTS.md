@@ -12,6 +12,29 @@ These conclusions come from 16 complete target images, rather than estimates
 from source or object-file sizes. No production firmware, HAL or std patch was
 changed by this experiment.
 
+## Completed production follow-up
+
+The subsequent [matched production release pair](../experiments/gnss-std-production/RESULTS.md)
+measures the complete PR523/PR505 stacked product under immediate abort:
+805,656 to 827,864 linked bytes, a **22,208-byte aiding increment**, plus 48
+static-RAM bytes and 464 firmware-file bytes. The earlier production pair's
+increment was 22,564 bytes. Each pair is internally matched; their differing
+output paths prevent treating their absolute cross-run difference as an
+isolated panic-only saving.
+
+Both new product images already retain the same 3,038-byte Unicode tables and
+independent string-error constructor calls from argument validation, endpoint
+parsing and shutdown. The proposed OpenOptions specialization therefore cannot
+remove those shared dependencies from this product. The production gate
+declined the candidate before a patch build or adoption; its remaining local
+size effect is unmeasured. The 8,836-byte native-file fixture saving is not a
+production forecast.
+
+This result does not remove the isolated 9,336-byte baseline difference or the
+11,928-byte excess feature increment documented below. It does not establish
+negligible std overhead across NXRS. The original measurements and their
+qualification scope remain unchanged.
+
 ## Measurement identity and qualification
 
 - Measured source: [`ffca835a5a4df82768fcf231beb945fc2ba61eb9`](https://github.com/yongkyuns/nxrs/commit/ffca835a5a4df82768fcf231beb945fc2ba61eb9).
@@ -246,13 +269,15 @@ support a blanket claim that ordinary std adds negligible flash, RAM and CPU
 cost compared with C. The measured linked-flash cost is material even under
 the lean policy; CPU equivalence remains unmeasured.
 
-The useful next experiment is inside std/backend reachability, while preserving
-the ordinary application API. Fixed valid file options should ideally specialize
+The proposed std/backend reachability experiment preserves the ordinary
+application API. Fixed valid file options should ideally specialize
 without retaining invalid-option custom-error vtables and Unicode formatting.
 A candidate separates pure flag classification from allocation of an invalid
 option's error, while preserving path validation order and observable error
 semantics. This is a hypothesis requiring a separate controlled source patch,
-not an already measured saving. Simply replacing custom errors with static ones
+not an already measured saving. The completed production gate above declines
+that candidate for the current product because independent roots retain its
+proposed shared dependencies. Simply replacing custom errors with static ones
 changes `get_ref`, `into_inner` and downcast behavior.
 
 The second target is startup/cleanup retention: examine the raw-OS error
@@ -268,10 +293,10 @@ POSIX wrappers. Improvements should be demonstrated with std-preserving target
 controls before being claimed for NXRS.
 
 The original production aiding growth is a separate comparison with a different
-shared dependency graph. Neither the panic-policy saving nor the native-file
-saving can be directly subtracted from it. A production before/after rebuild
-and physical timing measurements are subsequent qualification steps after a
-candidate optimization exists.
+shared dependency graph. Neither the isolated panic-policy saving nor the
+native-file saving can be directly subtracted from it. The completed production
+rebuild and its retain/drop decision are linked above. Physical timing remains
+separate qualification work; no std patch was built or adopted by that gate.
 
 ## Reproduce the retained calculations
 

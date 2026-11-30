@@ -2,10 +2,11 @@
 
 **Status: prepared, not compiled, not measured, not adopted.** The draft lives
 only in this experiment; the active SDK, production source and std patch set
-are unchanged.
-The production measurement gate must pass before considering a candidate build.
-Other production `Error::new` callers can retain the same StringError and Unicode
-dependencies; this candidate does not remove those independent roots.
+are unchanged. The completed [production gate](../RESULTS.md) declined this
+candidate: independent `Error::new` callers retain the same StringError and
+Unicode dependencies in both release images. No patch build was justified by
+that mechanism. This remains an unmeasured research draft; its residual local
+code-generation effect is unknown.
 
 ## Source and scope
 

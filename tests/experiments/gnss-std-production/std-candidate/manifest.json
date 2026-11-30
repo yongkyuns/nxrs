@@ -1,5 +1,6 @@
 {
   "status": "review-only, uncompiled and unmeasured",
+  "production_gate": "Declined: independent release product callers retain the proposed shared StringError and Unicode dependencies. Residual patch effect remains unmeasured.",
   "sdk": "1.100.0.0",
   "rust_revision": "860c29730837cf4d09ed05567438603730388d2a",
   "files": {

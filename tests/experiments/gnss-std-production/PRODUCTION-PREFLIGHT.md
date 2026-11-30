@@ -1,5 +1,9 @@
 # Production std retention preflight
 
+This is the earlier-policy preflight. The completed
+[immediate-abort production follow-up](RESULTS.md) confirms the independent
+roots and records the decision to decline the candidate for production.
+
 ## Decision supported by the existing evidence
 
 An OpenOptions-only change does **not remove a unique string-error/Unicode root

@@ -1,0 +1,345 @@
+{
+  "schema_version": 1,
+  "status": "matched",
+  "scope": "Immutable PR523 stack before/after orbit aiding, using the unchanged CatM product profile with explicit immediate abort. This is not current-main integration. The earlier retained-panic pair is a separate policy measurement. This run establishes linked-image retention, target ABI and the static windowed-stack guard; runtime behavior under the new panic setting, heap/stack use, CPU time and physical timing remain unqualified. Named symbols and references are retention evidence, not causal attribution or projected patch savings.",
+  "command": [
+    "cargo",
+    "nxrs",
+    "build",
+    "--app",
+    "motion-tracker",
+    "--profile",
+    "m5stack-cores3-stamp-catm",
+    "--trace-only-backtrace",
+    "--panic-immediate-abort",
+    "--out",
+    "target/gnss-std-production-build",
+    "--clean"
+  ],
+  "matched_input_sha256": {
+    "checkout-path.txt": "9bf43a8847c6e4b5dc8fc3d92cdb103be49be9dbadad7e68b618d990a8985661",
+    "commands.txt": "c076a6882acbee6ad88c2a6cf76854b6efbcbcedbffcfa194a88701473b4a631",
+    "submodules.txt": "8535a42dbc6528035c5348d770282ef0dcdfb686388ec99805f3a0f9b64ad559",
+    "resolved.config": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7",
+    "resolved-profile.json": "244cca7e695cd9174387ee627943cd16da087707dd50894c7b40218875665919",
+    "provider-selection.json": "8877a7a2918be65ff5f2d3b89849c9827035360bcd4fbbca218421e0bf662ee9",
+    "native-context.json": "803ae1f173a845b1a36c2a8cbae8e4689e8aa52034a2d277a3e314153725fd9e",
+    "kconfig-requests.json": "5523bf964efb3c3e1ed8aa1ac4e0e53df98f281ad0e3b79067cc5b54d55eb184",
+    "downloads.sha256": "5c6a63a9a8a375f6cca60fb2bdb8b56714a511e337633f308960ef5151aa25a5",
+    "std-patch.json": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+    "std-source.json": "762d84bfa6eee57347746377966ede1e658a2294275aeb49def33a07a51356c9",
+    "xtensa-esp32s3-nuttx.json": "8e46a41a346d46f6af2810883104ba02c6ae8c3c909842479992cdd31ce2c6de",
+    "xtensa-bare-target.json": "4a7c781e4e2cbe0f68f03975891de7ba21e5c2a97bb0708522f285df77e6ecc5",
+    "board-source.json": "e07b5e1842f90639fcab2bdd4e7c4addfcc1be30a0672f1ead37b7d1b032a328",
+    "nuttx-patches.json": "65f762d70750a834b6a063536b13ad240f1c970c7726ca2f4b31f467be300958",
+    "nuttx-apps-patches.json": "b7ba86fa4249d39e2ac3862261b16f24cd490dfd265275bc34e99e046f46531c",
+    "esp-hal-patches.json": "3c1d25e9f02655bd3c88e52413ce936d38665ada18746bb425c091b2d60d0659"
+  },
+  "source_diff_sha256": "b975984b03a6b57184d13c5d6ea395954f8d73801d0cd27fba90820a5a2dc37d",
+  "measurements": {
+    "baseline": {
+      "source": {
+        "commit": "ddc455aac1baeb3e993d7c8e16b7034806af356c",
+        "tree": "8a023e0d806e6a486e723a273ddd4e9845b51681",
+        "parents": "37ce3d8f4e7c109d0d08dd6009e964fa970e3b51"
+      },
+      "metrics": {
+        "loadbearing_flash_bytes": 805656,
+        "resident_ram_bytes": 160220,
+        "unpadded_image_bytes": 919808
+      },
+      "allocated_sections": [
+        {
+          "name": ".iram0.vectors",
+          "type": "PROGBITS",
+          "address": 1077362688,
+          "offset": 4096,
+          "size": 1024,
+          "flags": "AX"
+        },
+        {
+          "name": ".iram0.text",
+          "type": "PROGBITS",
+          "address": 1077363712,
+          "offset": 5120,
+          "size": 58732,
+          "flags": "AX"
+        },
+        {
+          "name": ".iram0.text_end",
+          "type": "NOBITS",
+          "address": 1077422444,
+          "offset": 88428,
+          "size": 148,
+          "flags": "WA"
+        },
+        {
+          "name": ".dram0.dummy",
+          "type": "NOBITS",
+          "address": 1070104576,
+          "offset": 925696,
+          "size": 43520,
+          "flags": "WA"
+        },
+        {
+          "name": ".dram0.bss",
+          "type": "NOBITS",
+          "address": 1070148096,
+          "offset": 925696,
+          "size": 76520,
+          "flags": "WA"
+        },
+        {
+          "name": ".noinit",
+          "type": "NOBITS",
+          "address": 1070224624,
+          "offset": 925696,
+          "size": 3072,
+          "flags": "WA"
+        },
+        {
+          "name": ".dram0.data",
+          "type": "PROGBITS",
+          "address": 1070227696,
+          "offset": 65776,
+          "size": 20664,
+          "flags": "WA"
+        },
+        {
+          "name": ".flash.text",
+          "type": "PROGBITS",
+          "address": 1107361792,
+          "offset": 131072,
+          "size": 657360,
+          "flags": "AX"
+        },
+        {
+          "name": ".flash.rodata_dummy",
+          "type": "NOBITS",
+          "address": 1006632992,
+          "offset": 925728,
+          "size": 786432,
+          "flags": "WA"
+        },
+        {
+          "name": ".flash.rodata",
+          "type": "PROGBITS",
+          "address": 1007484928,
+          "offset": 851968,
+          "size": 67840,
+          "flags": "WA"
+        },
+        {
+          "name": ".rtc.data",
+          "type": "PROGBITS",
+          "address": 1342177280,
+          "offset": 921600,
+          "size": 36,
+          "flags": "WA"
+        },
+        {
+          "name": ".rtc_reserved",
+          "type": "NOBITS",
+          "address": 1611661288,
+          "offset": 925672,
+          "size": 24,
+          "flags": "WA"
+        }
+      ],
+      "excluded_dummy_padding": [
+        {
+          "name": ".dram0.dummy",
+          "size": 43520
+        },
+        {
+          "name": ".flash.rodata_dummy",
+          "size": 786432
+        }
+      ],
+      "excluded_iram_aliases": [],
+      "cargo_profile": {
+        "opt_level": "s",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "artifact_sha256": {
+        "nuttx/nuttx": "554e4cdf72a0b2f8f2d95bdd99388964cbeb1918de0bedbf96c7162408eef145",
+        "nuttx/nuttx.bin": "a020d86a7db2f383acb94cff1b961d0c8909f174ef8133a2de7bd7d4050fcb0e",
+        "nuttx/nuttx.map": "e88f9507d95515d23ac728147d85e725d27449b50c9940bff56c30786a18249f",
+        "nuttx/.config": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7",
+        "sections.txt": "92c74921fbc870b9c43459f86109eb102db13c701ccb2a3c81ba4f7e05533aec",
+        "symbols-demangled.txt": "50d2a0c6e5c1d248261f0255ac4d447309b2fc88a1dcb0749c9a7be1feca7ad9",
+        "disassembly.txt": "fe6a993e30cccc2133875700905068033231cfa39fc15b7e86366289b4e7420d",
+        "rust-relocations.txt": "ffd20d3cd7acb1d29314c7f41a6d5a0f326018ddfa4d98f4f9118323f9e7b16f",
+        "windowed-stack.txt": "1a0c0383841d7d315eb0b8611792d31e45a46441c2595ffab6b247f47c327a6a",
+        "source.txt": "ac5e2d7460b31bfa9ff00be2fe42fa4c4fd317a6fa0c0128c0a28c3daf118695",
+        "source-tree.txt": "b1e5217c461a089988b5f40257fff020cfb2b00c65a7c1bc4f3018aa0057cc1e",
+        "source-before.status": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source-after.status": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "abi-report.json": "606a8e6609c18f9af9bd632f423243587e9d353af1b5ef80507bf821c0783af8",
+        "cargo-messages.jsonl": "b7f1d93c154b5a646e62f24c12e78715d2e293a96abf36e2942ae1ed3dae5535",
+        "provenance.txt": "e5ab5a47c9fef0d1993614fc029f81efb6ee264306270bf661fc101edbded75c",
+        "binaries.sha256": "98e9ffeb0003d26424fca9e78c046be520521bc4e6e91a844bc96fc2796d9ee5"
+      },
+      "metric_deltas": {
+        "loadbearing_flash_bytes": 0,
+        "resident_ram_bytes": 0,
+        "unpadded_image_bytes": 0
+      }
+    },
+    "candidate": {
+      "source": {
+        "commit": "e2f6adc72df5044b6c2219feeff1be28158ff146",
+        "tree": "e166b482d2744ab0b666411d3c8e5bea204263f4",
+        "parents": "ddc455aac1baeb3e993d7c8e16b7034806af356c"
+      },
+      "metrics": {
+        "loadbearing_flash_bytes": 827864,
+        "resident_ram_bytes": 160268,
+        "unpadded_image_bytes": 920272
+      },
+      "allocated_sections": [
+        {
+          "name": ".iram0.vectors",
+          "type": "PROGBITS",
+          "address": 1077362688,
+          "offset": 4096,
+          "size": 1024,
+          "flags": "AX"
+        },
+        {
+          "name": ".iram0.text",
+          "type": "PROGBITS",
+          "address": 1077363712,
+          "offset": 5120,
+          "size": 58732,
+          "flags": "AX"
+        },
+        {
+          "name": ".iram0.text_end",
+          "type": "NOBITS",
+          "address": 1077422444,
+          "offset": 88428,
+          "size": 148,
+          "flags": "WA"
+        },
+        {
+          "name": ".dram0.dummy",
+          "type": "NOBITS",
+          "address": 1070104576,
+          "offset": 925696,
+          "size": 43520,
+          "flags": "WA"
+        },
+        {
+          "name": ".dram0.bss",
+          "type": "NOBITS",
+          "address": 1070148096,
+          "offset": 925696,
+          "size": 76520,
+          "flags": "WA"
+        },
+        {
+          "name": ".noinit",
+          "type": "NOBITS",
+          "address": 1070224624,
+          "offset": 925696,
+          "size": 3072,
+          "flags": "WA"
+        },
+        {
+          "name": ".dram0.data",
+          "type": "PROGBITS",
+          "address": 1070227696,
+          "offset": 65776,
+          "size": 20712,
+          "flags": "WA"
+        },
+        {
+          "name": ".flash.text",
+          "type": "PROGBITS",
+          "address": 1107361792,
+          "offset": 131072,
+          "size": 679056,
+          "flags": "AX"
+        },
+        {
+          "name": ".flash.rodata_dummy",
+          "type": "NOBITS",
+          "address": 1006632992,
+          "offset": 925728,
+          "size": 786432,
+          "flags": "WA"
+        },
+        {
+          "name": ".flash.rodata",
+          "type": "PROGBITS",
+          "address": 1007484928,
+          "offset": 851968,
+          "size": 68304,
+          "flags": "WA"
+        },
+        {
+          "name": ".rtc.data",
+          "type": "PROGBITS",
+          "address": 1342177280,
+          "offset": 921600,
+          "size": 36,
+          "flags": "WA"
+        },
+        {
+          "name": ".rtc_reserved",
+          "type": "NOBITS",
+          "address": 1611661288,
+          "offset": 925672,
+          "size": 24,
+          "flags": "WA"
+        }
+      ],
+      "excluded_dummy_padding": [
+        {
+          "name": ".dram0.dummy",
+          "size": 43520
+        },
+        {
+          "name": ".flash.rodata_dummy",
+          "size": 786432
+        }
+      ],
+      "excluded_iram_aliases": [],
+      "cargo_profile": {
+        "opt_level": "s",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "artifact_sha256": {
+        "nuttx/nuttx": "3e1810383fe4cc3add4495a6556e368981ea5455f84ea30ae26caffc3d59147d",
+        "nuttx/nuttx.bin": "9a623a8dfd9a5dfad86c038707c32ff47f911e2a79927891382284890f11f2b3",
+        "nuttx/nuttx.map": "652e0a114cc584dc313949dd9fbd20874de30ba45a6e2af4771f5010a1ca913a",
+        "nuttx/.config": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7",
+        "sections.txt": "8df390d587ebee363eb24249da35c5a69462a1e8141047058dbee91ac5f9da2a",
+        "symbols-demangled.txt": "3cdfe4f807acd18363dda684af07f60f9e1672684cee1df3dcd9360113e864fa",
+        "disassembly.txt": "b4740322eb4a700a895066a0151a6d0a9a38ab356959d4256c483309d160a432",
+        "rust-relocations.txt": "cbd2f164e63d1cffc52d22abb56541e863c485d10d9ed1a6d6b616515e870467",
+        "windowed-stack.txt": "1a0c0383841d7d315eb0b8611792d31e45a46441c2595ffab6b247f47c327a6a",
+        "source.txt": "05274cd44a0b7849f4c369f2bbd2ce4014efa244340bd52d30a470f8e0b1e143",
+        "source-tree.txt": "c22c5b0a081d5d1edd49c34868abfeef42dd81c8a6473b0c58c40d470b660980",
+        "source-before.status": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "source-after.status": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "abi-report.json": "1c2f4186545ad9945f9589d7957ccea7967882fdf64e2e9081d4693943e4b7e3",
+        "cargo-messages.jsonl": "7139ef78e726e9d65e3402452a30ac8124abb37bb8a06373a0aeb62ad67e1b5b",
+        "provenance.txt": "f8589662011299c6e50a83269a173558135df430061c6bc4afd4387ccbedd847",
+        "binaries.sha256": "0ecfa5e1d06aed81d33a6f7a4ba615e53d33c442536ad9d30ac17a2dce4e3212"
+      },
+      "metric_deltas": {
+        "loadbearing_flash_bytes": 22208,
+        "resident_ram_bytes": 48,
+        "unpadded_image_bytes": 464
+      }
+    }
+  }
+}

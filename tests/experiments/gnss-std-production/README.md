@@ -1,5 +1,9 @@
 # GNSS aiding: production std cost gate
 
+The completed [production results and decision](RESULTS.md) report a
+22,208-byte release aiding increment and decline the OpenOptions candidate:
+independent product callers retain its proposed shared formatting dependencies.
+
 This experiment checks whether the filesystem dependency found in the isolated
 Rust/C comparison is a useful optimization target in the complete product.
 It changes no application, HAL, receiver, active std patch, or product profile.

@@ -1,0 +1,3059 @@
+{
+  "schema_version": 1,
+  "method": "Read-only production std retention audit of existing Xtensa ELF/map evidence.\n\nNo compiler or target execution. Exact selected names identify ELF ranges; map\ncoverage and relocation-anchored final instructions establish retained callers.\nThe selected bytes locate shared code, not a counterfactual saving.\n",
+  "audit_script_sha256": "bf6424f2c7c4542d17477f3bd1ee4261c16d2892855e587f3ca7e08e534c56b5",
+  "attribution_script_sha256": "d18a334aca178c9a60a81c2046088ceb973da6ad44fccef5095baee292e619c4",
+  "selected_exact_names": {
+    "string_error": [
+      "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause",
+      "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description",
+      "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide",
+      "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id",
+      "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt",
+      "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt",
+      "core::ptr::drop_glue::<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError>"
+    ],
+    "custom_owner_and_constructors": [
+      "<core::io::error::Error>::new::<&str>",
+      "<core::io::error::Error>::new::<alloc::string::String>",
+      "<core::io::error::Error>::new::<cellular::Error>",
+      "alloc::io::error::custom_owner_from_box",
+      "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>",
+      "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>"
+    ],
+    "unicode_lookup": [
+      "core::unicode::unicode_data::cf::lookup_slow",
+      "core::unicode::unicode_data::cn_planes_0_3::lookup_slow",
+      "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow",
+      "core::unicode::unicode_data::grapheme_extend::lookup_slow"
+    ],
+    "char_debug": [
+      "<char>::escape_debug_ext",
+      "<char>::is_assigned"
+    ],
+    "str_debug": [
+      "<str as core::fmt::Debug>::fmt"
+    ],
+    "open_options": [
+      "<std::fs::OpenOptions>::_open",
+      "<std::sys::fs::unix::File>::open::{closure#0}"
+    ]
+  },
+  "known_independent_exact_caller_names": [
+    "<nxrs_motion_tracker::communications::Communications>::stop",
+    "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse",
+    "<nxrs_motion_tracker::communications::uplink::Modem>::stop",
+    "motion_tracker::main"
+  ],
+  "cases": {
+    "baseline": {
+      "directory": "/workspace/scratch/a32ff9ba6d67/gnss-std-production-evidence/baseline",
+      "provenance": {
+        "provenance.txt": "deployment=motion-tracker-m5stack-cores3-stamp-catm\nnxrs=ddc455aac1baeb3e993d7c8e16b7034806af356c\nnxrs_dirty=no\nnuttx=4268617f28ad0ed7e900a081ea1b33c9347458b3\napps=3c772ea35b9245972e18999828f7b533e6fc57cc\napp_package=nxrs-motion-tracker\napp_bin=motion-tracker\nplatform=m5stack-cores3-stamp-catm\nplatform_profile=platform/cores3/profiles/m5stack-cores3-stamp-catm.toml\nprovider_selection=provider-selection.json\napp_command=motion_tracker\nabi_profile=active\nnuttx_build_mode=flat\nsize_optimized=1\ntrace_only_backtrace=1\npanic_immediate_abort=1\ntarget=xtensa-esp32s3-nuttx\nboard=esp32s3-m5-cores3:nsh\nmutex_policy=inherit\ntarget_c_source=/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/toolchain/lib/rustlib/src/rust/library/std/src/sys/sync/mpmc/nuttx/ffi/lock.c\n1aa166b28f4c01f6bfb21a8733ec2ab22960438f84f7236c0033b7898729ba8c  /home/runner/work/nxrs/nxrs/target/gnss-std-production-build/toolchain/lib/rustlib/src/rust/library/std/src/sys/sync/mpmc/nuttx/ffi/lock.c\nrustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)\nbinary: rustc\ncommit-hash: 860c29730837cf4d09ed05567438603730388d2a\ncommit-date: 2026-11-16\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0-nightly\nLLVM version: 23.1.2\nxtensa-esp-elf-gcc (crosstool-NG esp-16.2.0_20261109) 16.2.0\n",
+        "source.txt": "commit=ddc455aac1baeb3e993d7c8e16b7034806af356c\ntree=8a023e0d806e6a486e723a273ddd4e9845b51681\nparents=37ce3d8f4e7c109d0d08dd6009e964fa970e3b51\n"
+      },
+      "inputs_sha256": {
+        "nuttx/nuttx": "554e4cdf72a0b2f8f2d95bdd99388964cbeb1918de0bedbf96c7162408eef145",
+        "nuttx/nuttx.map": "e88f9507d95515d23ac728147d85e725d27449b50c9940bff56c30786a18249f",
+        "symbols-demangled.txt": "50d2a0c6e5c1d248261f0255ac4d447309b2fc88a1dcb0749c9a7be1feca7ad9",
+        "rust-relocations.txt": "ffd20d3cd7acb1d29314c7f41a6d5a0f326018ddfa4d98f4f9118323f9e7b16f",
+        "provenance.txt": "e5ab5a47c9fef0d1993614fc029f81efb6ee264306270bf661fc101edbded75c",
+        "source.txt": "ac5e2d7460b31bfa9ff00be2fe42fa4c4fd317a6fa0c0128c0a28c3daf118695",
+        "std-source.json": "762d84bfa6eee57347746377966ede1e658a2294275aeb49def33a07a51356c9",
+        "std-patch.json": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+        "resolved-profile.json": "244cca7e695cd9174387ee627943cd16da087707dd50894c7b40218875665919",
+        "resolved.config": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7"
+      },
+      "allocated_payload_bytes": 805656,
+      "reconciled_map_sections": {
+        ".flash.text": 657360,
+        ".flash.rodata": 67840
+      },
+      "selected_groups": {
+        "string_error": {
+          "function_ranges": [
+            {
+              "address": 1107584896,
+              "size": 1133,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs0_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBd_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB12_6marker4SyncNtB1z_4SendEL_EINtNtB12_7convert4FromNtNtBf_6string6StringE4fromNtB5_11StringErrorNtNtB12_3fmt5Debug3fmt"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt"
+            },
+            {
+              "address": 1107586080,
+              "size": 19,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4fromNtB4_11StringErrorNtNtB11_3fmt7Display3fmt"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt"
+            },
+            {
+              "address": 1107586100,
+              "size": 24,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idBe_"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id"
+            },
+            {
+              "address": 1107808868,
+              "size": 10,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description"
+            },
+            {
+              "address": 1108008956,
+              "size": 7,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_5causeBe_"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause"
+            },
+            {
+              "address": 1108012872,
+              "size": 5,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7provideCseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide"
+            }
+          ],
+          "body_bytes": 1198,
+          "exact_name_map_text_bytes": 1198,
+          "exact_name_map_literal_bytes": 120,
+          "text_inputs": [
+            {
+              "name": ".text._RNvXs0_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBd_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB12_6marker4SyncNtB1z_4SendEL_EINtNtB12_7convert4FromNtNtBf_6string6StringE4fromNtB5_11StringErrorNtNtB12_3fmt5Debug3fmt",
+              "address": 1107584896,
+              "size": 1133
+            },
+            {
+              "name": ".text._RNvXs_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4fromNtB4_11StringErrorNtNtB11_3fmt7Display3fmt",
+              "address": 1107586080,
+              "size": 19
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idBe_",
+              "address": 1107586100,
+              "size": 24
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCseTczVloyWDb_3std",
+              "address": 1107808868,
+              "size": 10
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_5causeBe_",
+              "address": 1108008956,
+              "size": 7
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7provideCseTczVloyWDb_3std",
+              "address": 1108012872,
+              "size": 5
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvXs0_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBd_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB12_6marker4SyncNtB1z_4SendEL_EINtNtB12_7convert4FromNtNtBf_6string6StringE4fromNtB5_11StringErrorNtNtB12_3fmt5Debug3fmt",
+              "address": 1107366460,
+              "size": 112
+            },
+            {
+              "name": ".literal._RNvXs_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4fromNtB4_11StringErrorNtNtB11_3fmt7Display3fmt",
+              "address": 1107366572,
+              "size": 4
+            },
+            {
+              "name": ".literal._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idBe_",
+              "address": 1107366576,
+              "size": 4
+            },
+            {
+              "name": ".literal._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCseTczVloyWDb_3std",
+              "address": 1107619332,
+              "size": 0
+            }
+          ]
+        },
+        "custom_owner_and_constructors": {
+          "function_ranges": [
+            {
+              "address": 1107584320,
+              "size": 39,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box"
+            },
+            {
+              "address": 1107584360,
+              "size": 28,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB1h_6marker4SyncNtB1O_4SendEL_EB8_"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>"
+            },
+            {
+              "address": 1107584388,
+              "size": 22,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCsfuOBsvGKIwA_4core2io5error6CustomEB8_"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>"
+            },
+            {
+              "address": 1107646196,
+              "size": 49,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<alloc::string::String>"
+              ],
+              "identity": "<core::io::error::Error>::new::<alloc::string::String>"
+            },
+            {
+              "address": 1107669480,
+              "size": 62,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<cellular::Error>"
+              ],
+              "identity": "<core::io::error::Error>::new::<cellular::Error>"
+            },
+            {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            }
+          ],
+          "body_bytes": 257,
+          "exact_name_map_text_bytes": 257,
+          "exact_name_map_literal_bytes": 40,
+          "text_inputs": [
+            {
+              "name": ".text._RNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box",
+              "address": 1107584320,
+              "size": 39
+            },
+            {
+              "name": ".text._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB1h_6marker4SyncNtB1O_4SendEL_EB8_",
+              "address": 1107584360,
+              "size": 28
+            },
+            {
+              "name": ".text._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCsfuOBsvGKIwA_4core2io5error6CustomEB8_",
+              "address": 1107584388,
+              "size": 22
+            },
+            {
+              "name": ".text._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation",
+              "address": 1107646196,
+              "size": 49
+            },
+            {
+              "name": ".text._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107669480,
+              "size": 62
+            },
+            {
+              "name": ".text._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std",
+              "address": 1107808808,
+              "size": 57
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box",
+              "address": 1107366420,
+              "size": 8
+            },
+            {
+              "name": ".literal._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB1h_6marker4SyncNtB1O_4SendEL_EB8_",
+              "address": 1107366428,
+              "size": 0
+            },
+            {
+              "name": ".literal._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCsfuOBsvGKIwA_4core2io5error6CustomEB8_",
+              "address": 1107366428,
+              "size": 0
+            },
+            {
+              "name": ".literal._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation",
+              "address": 1107614752,
+              "size": 8
+            },
+            {
+              "name": ".literal._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107615464,
+              "size": 12
+            },
+            {
+              "name": ".literal._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std",
+              "address": 1107619320,
+              "size": 12
+            }
+          ]
+        },
+        "unicode_lookup": {
+          "function_ranges": [
+            {
+              "address": 1107606364,
+              "size": 149,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend11lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::grapheme_extend::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::grapheme_extend::lookup_slow"
+            },
+            {
+              "address": 1107606516,
+              "size": 148,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow"
+            },
+            {
+              "address": 1107606664,
+              "size": 148,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf11lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::cf::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::cf::lookup_slow"
+            },
+            {
+              "address": 1107606812,
+              "size": 149,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_311lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::cn_planes_0_3::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::cn_planes_0_3::lookup_slow"
+            }
+          ],
+          "body_bytes": 594,
+          "exact_name_map_text_bytes": 594,
+          "exact_name_map_literal_bytes": 32,
+          "text_inputs": [
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend11lookup_slow",
+              "address": 1107606364,
+              "size": 149
+            },
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow",
+              "address": 1107606516,
+              "size": 148
+            },
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf11lookup_slow",
+              "address": 1107606664,
+              "size": 148
+            },
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_311lookup_slow",
+              "address": 1107606812,
+              "size": 149
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend11lookup_slow",
+              "address": 1107367476,
+              "size": 8
+            },
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow",
+              "address": 1107367484,
+              "size": 8
+            },
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf11lookup_slow",
+              "address": 1107367492,
+              "size": 8
+            },
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_311lookup_slow",
+              "address": 1107367500,
+              "size": 8
+            }
+          ]
+        },
+        "char_debug": {
+          "function_ranges": [],
+          "body_bytes": 0,
+          "exact_name_map_text_bytes": 0,
+          "exact_name_map_literal_bytes": 0,
+          "text_inputs": [],
+          "literal_inputs": []
+        },
+        "str_debug": {
+          "function_ranges": [],
+          "body_bytes": 0,
+          "exact_name_map_text_bytes": 0,
+          "exact_name_map_literal_bytes": 0,
+          "text_inputs": [],
+          "literal_inputs": []
+        },
+        "open_options": {
+          "function_ranges": [
+            {
+              "address": 1107809152,
+              "size": 127,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMsj_NtCseTczVloyWDb_3std2fsNtB5_11OpenOptions5__open"
+              ],
+              "names": [
+                "<std::fs::OpenOptions>::_open"
+              ],
+              "identity": "<std::fs::OpenOptions>::_open"
+            },
+            {
+              "address": 1107809280,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            }
+          ],
+          "body_bytes": 594,
+          "exact_name_map_text_bytes": 594,
+          "exact_name_map_literal_bytes": 48,
+          "text_inputs": [
+            {
+              "name": ".text._RNvMsj_NtCseTczVloyWDb_3std2fsNtB5_11OpenOptions5__open",
+              "address": 1107809152,
+              "size": 127
+            },
+            {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107809280,
+              "size": 467
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvMsj_NtCseTczVloyWDb_3std2fsNtB5_11OpenOptions5__open",
+              "address": 1107619372,
+              "size": 16
+            },
+            {
+              "name": ".literal._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107619388,
+              "size": 32
+            }
+          ]
+        }
+      },
+      "unicode_tables": [
+        {
+          "name": "core::unicode::unicode_data::cf::OFFSETS",
+          "address": 1007533684,
+          "size": 43,
+          "sha256": "82d89f0cae9e1677b744f18fc7b0363c260bbdb881c935d545a5e9f11a63f943",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf7OFFSETS",
+            "address": 1007533684,
+            "size": 43
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::cf::SHORT_OFFSET_RUNS",
+          "address": 1007535444,
+          "size": 44,
+          "sha256": "3e15e36e072ef4bfa31caf5d61ad7b2832fc78ab99b1811c0505c6c7547f22d4",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf17SHORT_OFFSET_RUNS",
+            "address": 1007535444,
+            "size": 44
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::cn_planes_0_3::OFFSETS",
+          "address": 1007531409,
+          "size": 1461,
+          "sha256": "cbf90e49fdc4f2127e4ba3327dc069965ab0136abe67964dc98f81c230571f66",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_37OFFSETS",
+            "address": 1007531409,
+            "size": 1461
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::cn_planes_0_3::SHORT_OFFSET_RUNS",
+          "address": 1007535024,
+          "size": 240,
+          "sha256": "5012b241239e4883b864b100d967bce6ea0f3ea03eaeac61954eba8e87f6f4ac",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_317SHORT_OFFSET_RUNS",
+            "address": 1007535024,
+            "size": 240
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::default_ignorable_code_point::OFFSETS",
+          "address": 1007533649,
+          "size": 35,
+          "sha256": "c3324fea57919748b4ee27ef54eebe971b08761d8a0169c178fcb14097a7e320",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point7OFFSETS",
+            "address": 1007533649,
+            "size": 35
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::default_ignorable_code_point::SHORT_OFFSET_RUNS",
+          "address": 1007535396,
+          "size": 48,
+          "sha256": "4a4d0bad37a935debd440a65383bc54643aa91e3add2e8a1ee399ee759e5cb6c",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point17SHORT_OFFSET_RUNS",
+            "address": 1007535396,
+            "size": 48
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::grapheme_extend::OFFSETS",
+          "address": 1007532870,
+          "size": 779,
+          "sha256": "ca4ced884c905a614ce84c01c672af909068b8db0e9641114ca875ab7f597bb2",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend7OFFSETS",
+            "address": 1007532870,
+            "size": 779
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::grapheme_extend::SHORT_OFFSET_RUNS",
+          "address": 1007535264,
+          "size": 132,
+          "sha256": "0909ab8b1fe7d1d382815f2b8eea48942c6ad36b375d678acf092d572f38a0fe",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend17SHORT_OFFSET_RUNS",
+            "address": 1007535264,
+            "size": 132
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::white_space::WHITESPACE_MAP",
+          "address": 1007541240,
+          "size": 256,
+          "sha256": "2479482c1d14bb27cb07be6eb893aaf994aa096f8318804b68a8d18b0a23ff3f",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data11white_space14WHITESPACE_MAP",
+            "address": 1007541240,
+            "size": 256
+          }
+        }
+      ],
+      "unicode_table_bytes": 3038,
+      "unicode_table_payload_sha256": "d4866f6fc742f0abf6850f51cfa54fa4ab566fafe985110a212a65fb6afb34c7",
+      "constructor_call_evidence": {
+        "calls": [
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107577749,
+            "call_address": 1107577752,
+            "instructions_hex": "813131e00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 2417,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107579094,
+            "call_address": 1107579097,
+            "instructions_hex": "81e12fe00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 3762,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107579178,
+            "call_address": 1107579181,
+            "instructions_hex": "81cc2fe00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 3846,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107579686,
+            "call_address": 1107579689,
+            "instructions_hex": "814d2fe00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 4354,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107579707,
+            "call_address": 1107579710,
+            "instructions_hex": "81482fe00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 4375,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107646196,
+              "size": 49,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<alloc::string::String>"
+              ],
+              "identity": "<core::io::error::Error>::new::<alloc::string::String>"
+            },
+            "load_address": 1107580191,
+            "call_address": 1107580194,
+            "instructions_hex": "81e42ee00800",
+            "literal_address": 1107366064,
+            "literal_word_hex": "f4560542",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 4859,
+            "relocation_literal_offset": 168,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107580489,
+            "call_address": 1107580492,
+            "instructions_hex": "81842ee00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5157,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107580530,
+            "call_address": 1107580533,
+            "instructions_hex": "817a2ee00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5198,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107580588,
+            "call_address": 1107580591,
+            "instructions_hex": "816c2ee00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5256,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107581248,
+            "call_address": 1107581251,
+            "instructions_hex": "81c72de00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5916,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107581724,
+            "call_address": 1107581727,
+            "instructions_hex": "81502de00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 6392,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575332,
+              "size": 6747,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107581912,
+            "call_address": 1107581915,
+            "instructions_hex": "81212de00800",
+            "literal_address": 1107365980,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575332,
+              "size": 6747
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365916,
+              "size": 296
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 6580,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107704716,
+              "size": 340,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+            },
+            "target": {
+              "address": 1107669480,
+              "size": 62,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<cellular::Error>"
+              ],
+              "identity": "<core::io::error::Error>::new::<cellular::Error>"
+            },
+            "load_address": 1107704802,
+            "call_address": 1107704805,
+            "instructions_hex": "81b0a8e00800",
+            "literal_address": 1107615396,
+            "literal_word_hex": "e8b10542",
+            "text_map_input": {
+              "name": ".text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107704716,
+              "size": 340
+            },
+            "literal_map_input": {
+              "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB1c_14Communications5startNCNvNtB1e_7runtime5tracks_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuNtNtNtB33_2io5error5ErrorEEs_0INtNtNtB33_3ops8function6FnOnceuE9call_once6vtableB1e_",
+              "address": 1107615296,
+              "size": 168
+            },
+            "relocation_section": ".rela.text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+            "relocation_offset": 86,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          },
+          {
+            "caller": {
+              "address": 1107704716,
+              "size": 340,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107704986,
+            "call_address": 1107704989,
+            "instructions_hex": "8140a9e00800",
+            "literal_address": 1107616156,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107704716,
+              "size": 340
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107616152,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+            "relocation_offset": 270,
+            "relocation_literal_offset": 24,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107731280,
+              "size": 811,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107731645,
+            "call_address": 1107731648,
+            "instructions_hex": "81378fe00800",
+            "literal_address": 1107616156,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+              "address": 1107731280,
+              "size": 811
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107616152,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+            "relocation_offset": 365,
+            "relocation_literal_offset": 8,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107731280,
+              "size": 811,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107731859,
+            "call_address": 1107731862,
+            "instructions_hex": "81028fe00800",
+            "literal_address": 1107616156,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+              "address": 1107731280,
+              "size": 811
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107616152,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+            "relocation_offset": 579,
+            "relocation_literal_offset": 8,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107781268,
+              "size": 310,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB5_14Communications4stop"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::Communications>::stop"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::Communications>::stop"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107781522,
+            "call_address": 1107781525,
+            "instructions_hex": "81825ee00800",
+            "literal_address": 1107616156,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB5_14Communications4stop",
+              "address": 1107781268,
+              "size": 310
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107616152,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB5_14Communications4stop",
+            "relocation_offset": 254,
+            "relocation_literal_offset": 28,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107809280,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107809417,
+            "call_address": 1107809420,
+            "instructions_hex": "814443e00800",
+            "literal_address": 1107616156,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107809280,
+              "size": 467
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107616152,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+            "relocation_offset": 137,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          },
+          {
+            "caller": {
+              "address": 1107809280,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107809500,
+            "call_address": 1107809503,
+            "instructions_hex": "813043e00800",
+            "literal_address": 1107616156,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107809280,
+              "size": 467
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107616152,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+            "relocation_offset": 220,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          },
+          {
+            "caller": {
+              "address": 1107809280,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            },
+            "target": {
+              "address": 1107808808,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107809709,
+            "call_address": 1107809712,
+            "instructions_hex": "81fb42e00800",
+            "literal_address": 1107616156,
+            "literal_word_hex": "28d20742",
+            "text_map_input": {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107809280,
+              "size": 467
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107616152,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+            "relocation_offset": 429,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          }
+        ],
+        "examined_reference_sites": 40,
+        "nonadjacent_or_unrecognized_sites": 20,
+        "limits": "Only relocation-anchored adjacent L32R/CALLX8 pairs with matching registers and a final mapped literal equal to the target ELF address are proven. Other sites are not claimed as calls. These are static sites, not execution counts."
+      }
+    },
+    "candidate": {
+      "directory": "/workspace/scratch/a32ff9ba6d67/gnss-std-production-evidence/candidate",
+      "provenance": {
+        "provenance.txt": "deployment=motion-tracker-m5stack-cores3-stamp-catm\nnxrs=e2f6adc72df5044b6c2219feeff1be28158ff146\nnxrs_dirty=no\nnuttx=4268617f28ad0ed7e900a081ea1b33c9347458b3\napps=3c772ea35b9245972e18999828f7b533e6fc57cc\napp_package=nxrs-motion-tracker\napp_bin=motion-tracker\nplatform=m5stack-cores3-stamp-catm\nplatform_profile=platform/cores3/profiles/m5stack-cores3-stamp-catm.toml\nprovider_selection=provider-selection.json\napp_command=motion_tracker\nabi_profile=active\nnuttx_build_mode=flat\nsize_optimized=1\ntrace_only_backtrace=1\npanic_immediate_abort=1\ntarget=xtensa-esp32s3-nuttx\nboard=esp32s3-m5-cores3:nsh\nmutex_policy=inherit\ntarget_c_source=/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/toolchain/lib/rustlib/src/rust/library/std/src/sys/sync/mpmc/nuttx/ffi/lock.c\n1aa166b28f4c01f6bfb21a8733ec2ab22960438f84f7236c0033b7898729ba8c  /home/runner/work/nxrs/nxrs/target/gnss-std-production-build/toolchain/lib/rustlib/src/rust/library/std/src/sys/sync/mpmc/nuttx/ffi/lock.c\nrustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)\nbinary: rustc\ncommit-hash: 860c29730837cf4d09ed05567438603730388d2a\ncommit-date: 2026-11-16\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0-nightly\nLLVM version: 23.1.2\nxtensa-esp-elf-gcc (crosstool-NG esp-16.2.0_20261109) 16.2.0\n",
+        "source.txt": "commit=e2f6adc72df5044b6c2219feeff1be28158ff146\ntree=e166b482d2744ab0b666411d3c8e5bea204263f4\nparents=ddc455aac1baeb3e993d7c8e16b7034806af356c\n"
+      },
+      "inputs_sha256": {
+        "nuttx/nuttx": "3e1810383fe4cc3add4495a6556e368981ea5455f84ea30ae26caffc3d59147d",
+        "nuttx/nuttx.map": "652e0a114cc584dc313949dd9fbd20874de30ba45a6e2af4771f5010a1ca913a",
+        "symbols-demangled.txt": "3cdfe4f807acd18363dda684af07f60f9e1672684cee1df3dcd9360113e864fa",
+        "rust-relocations.txt": "cbd2f164e63d1cffc52d22abb56541e863c485d10d9ed1a6d6b616515e870467",
+        "provenance.txt": "f8589662011299c6e50a83269a173558135df430061c6bc4afd4387ccbedd847",
+        "source.txt": "05274cd44a0b7849f4c369f2bbd2ce4014efa244340bd52d30a470f8e0b1e143",
+        "std-source.json": "762d84bfa6eee57347746377966ede1e658a2294275aeb49def33a07a51356c9",
+        "std-patch.json": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+        "resolved-profile.json": "244cca7e695cd9174387ee627943cd16da087707dd50894c7b40218875665919",
+        "resolved.config": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7"
+      },
+      "allocated_payload_bytes": 827864,
+      "reconciled_map_sections": {
+        ".flash.text": 679056,
+        ".flash.rodata": 68304
+      },
+      "selected_groups": {
+        "string_error": {
+          "function_ranges": [
+            {
+              "address": 1107586252,
+              "size": 1133,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs0_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBd_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB12_6marker4SyncNtB1z_4SendEL_EINtNtB12_7convert4FromNtNtBf_6string6StringE4fromNtB5_11StringErrorNtNtB12_3fmt5Debug3fmt"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Debug>::fmt"
+            },
+            {
+              "address": 1107587528,
+              "size": 19,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvXs_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4fromNtB4_11StringErrorNtNtB11_3fmt7Display3fmt"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::fmt::Display>::fmt"
+            },
+            {
+              "address": 1107587548,
+              "size": 24,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idBe_"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::type_id"
+            },
+            {
+              "address": 1107829984,
+              "size": 10,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::description"
+            },
+            {
+              "address": 1108030624,
+              "size": 7,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_5causeBe_"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::cause"
+            },
+            {
+              "address": 1108034568,
+              "size": 5,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7provideCseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide"
+              ],
+              "identity": "<<alloc::boxed::Box<dyn core::error::Error + core::marker::Sync + core::marker::Send> as core::convert::From<alloc::string::String>>::from::StringError as core::error::Error>::provide"
+            }
+          ],
+          "body_bytes": 1198,
+          "exact_name_map_text_bytes": 1198,
+          "exact_name_map_literal_bytes": 120,
+          "text_inputs": [
+            {
+              "name": ".text._RNvXs0_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBd_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB12_6marker4SyncNtB1z_4SendEL_EINtNtB12_7convert4FromNtNtBf_6string6StringE4fromNtB5_11StringErrorNtNtB12_3fmt5Debug3fmt",
+              "address": 1107586252,
+              "size": 1133
+            },
+            {
+              "name": ".text._RNvXs_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4fromNtB4_11StringErrorNtNtB11_3fmt7Display3fmt",
+              "address": 1107587528,
+              "size": 19
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idBe_",
+              "address": 1107587548,
+              "size": 24
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCseTczVloyWDb_3std",
+              "address": 1107829984,
+              "size": 10
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_5causeBe_",
+              "address": 1108030624,
+              "size": 7
+            },
+            {
+              "name": ".text._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7provideCseTczVloyWDb_3std",
+              "address": 1108034568,
+              "size": 5
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvXs0_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBd_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB12_6marker4SyncNtB1z_4SendEL_EINtNtB12_7convert4FromNtNtBf_6string6StringE4fromNtB5_11StringErrorNtNtB12_3fmt5Debug3fmt",
+              "address": 1107366548,
+              "size": 112
+            },
+            {
+              "name": ".literal._RNvXs_NvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4fromNtB4_11StringErrorNtNtB11_3fmt7Display3fmt",
+              "address": 1107366668,
+              "size": 4
+            },
+            {
+              "name": ".literal._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_7type_idBe_",
+              "address": 1107366672,
+              "size": 4
+            },
+            {
+              "name": ".literal._RNvYNtNvXsf_NtNtCsluw7og74ejx_5alloc5boxed7convertINtBc_3BoxDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB11_6marker4SyncNtB1y_4SendEL_EINtNtB11_7convert4FromNtNtBe_6string6StringE4from11StringErrorBX_11descriptionCseTczVloyWDb_3std",
+              "address": 1107618724,
+              "size": 0
+            }
+          ]
+        },
+        "custom_owner_and_constructors": {
+          "function_ranges": [
+            {
+              "address": 1107585676,
+              "size": 39,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box"
+            },
+            {
+              "address": 1107585716,
+              "size": 28,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB1h_6marker4SyncNtB1O_4SendEL_EB8_"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box::drop_box_raw::<dyn core::error::Error + core::marker::Sync + core::marker::Send>"
+            },
+            {
+              "address": 1107585744,
+              "size": 22,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCsfuOBsvGKIwA_4core2io5error6CustomEB8_"
+              ],
+              "names": [
+                "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>"
+              ],
+              "identity": "alloc::io::error::custom_owner_from_box::drop_box_raw::<core::io::error::Custom>"
+            },
+            {
+              "address": 1107648804,
+              "size": 49,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<alloc::string::String>"
+              ],
+              "identity": "<core::io::error::Error>::new::<alloc::string::String>"
+            },
+            {
+              "address": 1107674700,
+              "size": 62,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<cellular::Error>"
+              ],
+              "identity": "<core::io::error::Error>::new::<cellular::Error>"
+            },
+            {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            }
+          ],
+          "body_bytes": 257,
+          "exact_name_map_text_bytes": 257,
+          "exact_name_map_literal_bytes": 40,
+          "text_inputs": [
+            {
+              "name": ".text._RNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box",
+              "address": 1107585676,
+              "size": 39
+            },
+            {
+              "name": ".text._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB1h_6marker4SyncNtB1O_4SendEL_EB8_",
+              "address": 1107585716,
+              "size": 28
+            },
+            {
+              "name": ".text._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCsfuOBsvGKIwA_4core2io5error6CustomEB8_",
+              "address": 1107585744,
+              "size": 22
+            },
+            {
+              "name": ".text._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation",
+              "address": 1107648804,
+              "size": 49
+            },
+            {
+              "name": ".text._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107674700,
+              "size": 62
+            },
+            {
+              "name": ".text._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std",
+              "address": 1107829924,
+              "size": 57
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box",
+              "address": 1107366508,
+              "size": 8
+            },
+            {
+              "name": ".literal._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawDNtNtCsfuOBsvGKIwA_4core5error5ErrorNtNtB1h_6marker4SyncNtB1O_4SendEL_EB8_",
+              "address": 1107366516,
+              "size": 0
+            },
+            {
+              "name": ".literal._RINvNvNtNtCsluw7og74ejx_5alloc2io5error21custom_owner_from_box12drop_box_rawNtNtNtCsfuOBsvGKIwA_4core2io5error6CustomEB8_",
+              "address": 1107366516,
+              "size": 0
+            },
+            {
+              "name": ".literal._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation",
+              "address": 1107613932,
+              "size": 8
+            },
+            {
+              "name": ".literal._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107614680,
+              "size": 12
+            },
+            {
+              "name": ".literal._RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std",
+              "address": 1107618712,
+              "size": 12
+            }
+          ]
+        },
+        "unicode_lookup": {
+          "function_ranges": [
+            {
+              "address": 1107607840,
+              "size": 149,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend11lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::grapheme_extend::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::grapheme_extend::lookup_slow"
+            },
+            {
+              "address": 1107607992,
+              "size": 148,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::default_ignorable_code_point::lookup_slow"
+            },
+            {
+              "address": 1107608140,
+              "size": 148,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf11lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::cf::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::cf::lookup_slow"
+            },
+            {
+              "address": 1107608288,
+              "size": 149,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_311lookup_slow"
+              ],
+              "names": [
+                "core::unicode::unicode_data::cn_planes_0_3::lookup_slow"
+              ],
+              "identity": "core::unicode::unicode_data::cn_planes_0_3::lookup_slow"
+            }
+          ],
+          "body_bytes": 594,
+          "exact_name_map_text_bytes": 594,
+          "exact_name_map_literal_bytes": 32,
+          "text_inputs": [
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend11lookup_slow",
+              "address": 1107607840,
+              "size": 149
+            },
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow",
+              "address": 1107607992,
+              "size": 148
+            },
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf11lookup_slow",
+              "address": 1107608140,
+              "size": 148
+            },
+            {
+              "name": ".text._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_311lookup_slow",
+              "address": 1107608288,
+              "size": 149
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend11lookup_slow",
+              "address": 1107367568,
+              "size": 8
+            },
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point11lookup_slow",
+              "address": 1107367576,
+              "size": 8
+            },
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf11lookup_slow",
+              "address": 1107367584,
+              "size": 8
+            },
+            {
+              "name": ".literal._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_311lookup_slow",
+              "address": 1107367592,
+              "size": 8
+            }
+          ]
+        },
+        "char_debug": {
+          "function_ranges": [],
+          "body_bytes": 0,
+          "exact_name_map_text_bytes": 0,
+          "exact_name_map_literal_bytes": 0,
+          "text_inputs": [],
+          "literal_inputs": []
+        },
+        "str_debug": {
+          "function_ranges": [],
+          "body_bytes": 0,
+          "exact_name_map_text_bytes": 0,
+          "exact_name_map_literal_bytes": 0,
+          "text_inputs": [],
+          "literal_inputs": []
+        },
+        "open_options": {
+          "function_ranges": [
+            {
+              "address": 1107830268,
+              "size": 127,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMsj_NtCseTczVloyWDb_3std2fsNtB5_11OpenOptions5__open"
+              ],
+              "names": [
+                "<std::fs::OpenOptions>::_open"
+              ],
+              "identity": "<std::fs::OpenOptions>::_open"
+            },
+            {
+              "address": 1107830396,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            }
+          ],
+          "body_bytes": 594,
+          "exact_name_map_text_bytes": 594,
+          "exact_name_map_literal_bytes": 44,
+          "text_inputs": [
+            {
+              "name": ".text._RNvMsj_NtCseTczVloyWDb_3std2fsNtB5_11OpenOptions5__open",
+              "address": 1107830268,
+              "size": 127
+            },
+            {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107830396,
+              "size": 467
+            }
+          ],
+          "literal_inputs": [
+            {
+              "name": ".literal._RNvMsj_NtCseTczVloyWDb_3std2fsNtB5_11OpenOptions5__open",
+              "address": 1107618760,
+              "size": 16
+            },
+            {
+              "name": ".literal._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107618776,
+              "size": 28
+            }
+          ]
+        }
+      },
+      "unicode_tables": [
+        {
+          "name": "core::unicode::unicode_data::cf::OFFSETS",
+          "address": 1007534032,
+          "size": 43,
+          "sha256": "82d89f0cae9e1677b744f18fc7b0363c260bbdb881c935d545a5e9f11a63f943",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf7OFFSETS",
+            "address": 1007534032,
+            "size": 43
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::cf::SHORT_OFFSET_RUNS",
+          "address": 1007535792,
+          "size": 44,
+          "sha256": "3e15e36e072ef4bfa31caf5d61ad7b2832fc78ab99b1811c0505c6c7547f22d4",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data2cf17SHORT_OFFSET_RUNS",
+            "address": 1007535792,
+            "size": 44
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::cn_planes_0_3::OFFSETS",
+          "address": 1007531757,
+          "size": 1461,
+          "sha256": "cbf90e49fdc4f2127e4ba3327dc069965ab0136abe67964dc98f81c230571f66",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_37OFFSETS",
+            "address": 1007531757,
+            "size": 1461
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::cn_planes_0_3::SHORT_OFFSET_RUNS",
+          "address": 1007535372,
+          "size": 240,
+          "sha256": "5012b241239e4883b864b100d967bce6ea0f3ea03eaeac61954eba8e87f6f4ac",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data13cn_planes_0_317SHORT_OFFSET_RUNS",
+            "address": 1007535372,
+            "size": 240
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::default_ignorable_code_point::OFFSETS",
+          "address": 1007533997,
+          "size": 35,
+          "sha256": "c3324fea57919748b4ee27ef54eebe971b08761d8a0169c178fcb14097a7e320",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point7OFFSETS",
+            "address": 1007533997,
+            "size": 35
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::default_ignorable_code_point::SHORT_OFFSET_RUNS",
+          "address": 1007535744,
+          "size": 48,
+          "sha256": "4a4d0bad37a935debd440a65383bc54643aa91e3add2e8a1ee399ee759e5cb6c",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data28default_ignorable_code_point17SHORT_OFFSET_RUNS",
+            "address": 1007535744,
+            "size": 48
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::grapheme_extend::OFFSETS",
+          "address": 1007533218,
+          "size": 779,
+          "sha256": "ca4ced884c905a614ce84c01c672af909068b8db0e9641114ca875ab7f597bb2",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend7OFFSETS",
+            "address": 1007533218,
+            "size": 779
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::grapheme_extend::SHORT_OFFSET_RUNS",
+          "address": 1007535612,
+          "size": 132,
+          "sha256": "0909ab8b1fe7d1d382815f2b8eea48942c6ad36b375d678acf092d572f38a0fe",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data15grapheme_extend17SHORT_OFFSET_RUNS",
+            "address": 1007535612,
+            "size": 132
+          }
+        },
+        {
+          "name": "core::unicode::unicode_data::white_space::WHITESPACE_MAP",
+          "address": 1007541704,
+          "size": 256,
+          "sha256": "2479482c1d14bb27cb07be6eb893aaf994aa096f8318804b68a8d18b0a23ff3f",
+          "map_input": {
+            "name": ".rodata._RNvNtNtNtCsfuOBsvGKIwA_4core7unicode12unicode_data11white_space14WHITESPACE_MAP",
+            "address": 1007541704,
+            "size": 256
+          }
+        }
+      ],
+      "unicode_table_bytes": 3038,
+      "unicode_table_payload_sha256": "d4866f6fc742f0abf6850f51cfa54fa4ab566fafe985110a212a65fb6afb34c7",
+      "constructor_call_evidence": {
+        "calls": [
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107577814,
+            "call_address": 1107577817,
+            "instructions_hex": "812f31e00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 2286,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107580087,
+            "call_address": 1107580090,
+            "instructions_hex": "81f72ee00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 4559,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107580241,
+            "call_address": 1107580244,
+            "instructions_hex": "81d02ee00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 4713,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107580692,
+            "call_address": 1107580695,
+            "instructions_hex": "81602ee00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5164,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107580715,
+            "call_address": 1107580718,
+            "instructions_hex": "815a2ee00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5187,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107648804,
+              "size": 49,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtNtB7_6string6StringECsfdIWHiCiAkB_10navigation"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<alloc::string::String>"
+              ],
+              "identity": "<core::io::error::Error>::new::<alloc::string::String>"
+            },
+            "load_address": 1107581368,
+            "call_address": 1107581371,
+            "instructions_hex": "81d32de00800",
+            "literal_address": 1107366148,
+            "literal_word_hex": "24610542",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5840,
+            "relocation_literal_offset": 200,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107581506,
+            "call_address": 1107581509,
+            "instructions_hex": "81942de00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 5978,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107581563,
+            "call_address": 1107581566,
+            "instructions_hex": "81862de00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 6035,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107581625,
+            "call_address": 1107581628,
+            "instructions_hex": "81762de00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 6097,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107582141,
+            "call_address": 1107582144,
+            "instructions_hex": "81f52ce00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 6613,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107582521,
+            "call_address": 1107582524,
+            "instructions_hex": "81962ce00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 6993,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107583088,
+            "call_address": 1107583091,
+            "instructions_hex": "81092ce00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 7560,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107575528,
+              "size": 7882,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvCs9ObZRz1hVR4_14motion_tracker4main"
+              ],
+              "names": [
+                "motion_tracker::main"
+              ],
+              "identity": "motion_tracker::main"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107583261,
+            "call_address": 1107583264,
+            "instructions_hex": "81dd2be00800",
+            "literal_address": 1107366036,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107575528,
+              "size": 7882
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+              "address": 1107365972,
+              "size": 324
+            },
+            "relocation_section": ".rela.text._RNvCs9ObZRz1hVR4_14motion_tracker4main",
+            "relocation_offset": 7733,
+            "relocation_literal_offset": 84,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107720968,
+              "size": 340,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+            },
+            "target": {
+              "address": 1107674700,
+              "size": 62,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newNtCskmUkknNXzKF_8cellular5ErrorECsaZXeczigC1Y_19nxrs_motion_tracker"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<cellular::Error>"
+              ],
+              "identity": "<core::io::error::Error>::new::<cellular::Error>"
+            },
+            "load_address": 1107721054,
+            "call_address": 1107721057,
+            "instructions_hex": "810d98e00800",
+            "literal_address": 1107614612,
+            "literal_word_hex": "4cc60542",
+            "text_map_input": {
+              "name": ".text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107720968,
+              "size": 340
+            },
+            "literal_map_input": {
+              "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB1c_14Communications5startNCNvNtB1e_7runtime5tracks_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuNtNtNtB33_2io5error5ErrorEEs_0INtNtNtB33_3ops8function6FnOnceuE9call_once6vtableB1e_",
+              "address": 1107614512,
+              "size": 168
+            },
+            "relocation_section": ".rela.text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+            "relocation_offset": 86,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          },
+          {
+            "caller": {
+              "address": 1107720968,
+              "size": 340,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Modem>::stop"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107721238,
+            "call_address": 1107721241,
+            "instructions_hex": "81ba98e00800",
+            "literal_address": 1107615488,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107720968,
+              "size": 340
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107615484,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+            "relocation_offset": 270,
+            "relocation_literal_offset": 24,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107749120,
+              "size": 811,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107749485,
+            "call_address": 1107749488,
+            "instructions_hex": "81247de00800",
+            "literal_address": 1107615488,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+              "address": 1107749120,
+              "size": 811
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107615484,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+            "relocation_offset": 365,
+            "relocation_literal_offset": 8,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107749120,
+              "size": 811,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::uplink::Endpoint>::parse"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107749699,
+            "call_address": 1107749702,
+            "instructions_hex": "81ef7ce00800",
+            "literal_address": 1107615488,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+              "address": 1107749120,
+              "size": 811
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107615484,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB2_8Endpoint5parse",
+            "relocation_offset": 579,
+            "relocation_literal_offset": 8,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107799708,
+              "size": 310,
+              "section": ".flash.text",
+              "raw": [
+                "_RNvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB5_14Communications4stop"
+              ],
+              "names": [
+                "<nxrs_motion_tracker::communications::Communications>::stop"
+              ],
+              "identity": "<nxrs_motion_tracker::communications::Communications>::stop"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107799962,
+            "call_address": 1107799965,
+            "instructions_hex": "81d94be00800",
+            "literal_address": 1107615488,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB5_14Communications4stop",
+              "address": 1107799708,
+              "size": 310
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107615484,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB5_14Communications4stop",
+            "relocation_offset": 254,
+            "relocation_literal_offset": 28,
+            "known_nonfilesystem_string_root": true
+          },
+          {
+            "caller": {
+              "address": 1107830396,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107830533,
+            "call_address": 1107830536,
+            "instructions_hex": "81fe2de00800",
+            "literal_address": 1107615488,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107830396,
+              "size": 467
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107615484,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+            "relocation_offset": 137,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          },
+          {
+            "caller": {
+              "address": 1107830396,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107830616,
+            "call_address": 1107830619,
+            "instructions_hex": "81ea2de00800",
+            "literal_address": 1107615488,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107830396,
+              "size": 467
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107615484,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+            "relocation_offset": 220,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          },
+          {
+            "caller": {
+              "address": 1107830396,
+              "size": 467,
+              "section": ".flash.text",
+              "raw": [
+                "_RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_"
+              ],
+              "names": [
+                "<std::sys::fs::unix::File>::open::{closure#0}"
+              ],
+              "identity": "<std::sys::fs::unix::File>::open::{closure#0}"
+            },
+            "target": {
+              "address": 1107829924,
+              "size": 57,
+              "section": ".flash.text",
+              "raw": [
+                "_RINvMNtNtCsluw7og74ejx_5alloc2io5errorNtNtNtCsfuOBsvGKIwA_4core2io5error5Error3newReECseTczVloyWDb_3std"
+              ],
+              "names": [
+                "<core::io::error::Error>::new::<&str>"
+              ],
+              "identity": "<core::io::error::Error>::new::<&str>"
+            },
+            "load_address": 1107830825,
+            "call_address": 1107830828,
+            "instructions_hex": "81b52de00800",
+            "literal_address": 1107615488,
+            "literal_word_hex": "a4240842",
+            "text_map_input": {
+              "name": ".text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107830396,
+              "size": 467
+            },
+            "literal_map_input": {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6uplinkNtB5_5Modem4stop",
+              "address": 1107615484,
+              "size": 8
+            },
+            "relocation_section": ".rela.text._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+            "relocation_offset": 429,
+            "relocation_literal_offset": 4,
+            "known_nonfilesystem_string_root": false
+          }
+        ],
+        "examined_reference_sites": 41,
+        "nonadjacent_or_unrecognized_sites": 20,
+        "limits": "Only relocation-anchored adjacent L32R/CALLX8 pairs with matching registers and a final mapped literal equal to the target ELF address are proven. Other sites are not claimed as calls. These are static sites, not execution counts."
+      }
+    }
+  }
+}
