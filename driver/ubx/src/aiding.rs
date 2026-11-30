@@ -25,16 +25,21 @@ pub(super) struct Aiding {
 }
 
 struct Transfer {
-    aid: Aid,
+    source: Source,
     initial: ubx::Command,
-    orbits: Option<Orbits>,
     written: usize,
     deadline: Instant,
     frame_deadline: Instant,
     wait_until: Option<Instant>,
 }
 
+enum Source {
+    Seed(Aid),
+    Artifact(Orbits),
+}
+
 struct Orbits {
+    time: TimeAid,
     data: Box<[u8]>,
     // Empty until the locally generated time frame is completely written.
     frame: Range<usize>,
@@ -42,9 +47,21 @@ struct Orbits {
     date: Option<[u8; 3]>,
 }
 
-impl Orbits {
-    fn bytes(&self) -> Option<&[u8]> {
-        (!self.frame.is_empty()).then(|| &self.data[self.frame.clone()])
+impl Source {
+    fn aid(&self) -> Aid {
+        match self {
+            Self::Seed(aid) => *aid,
+            Self::Artifact(orbits) => Aid::Time(orbits.time),
+        }
+    }
+
+    fn orbital_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Artifact(orbits) if !orbits.frame.is_empty() => {
+                Some(&orbits.data[orbits.frame.clone()])
+            }
+            _ => None,
+        }
     }
 }
 
@@ -70,7 +87,7 @@ impl Aiding {
         if deadline <= Instant::now() {
             return Err(SubmitError::Expired);
         }
-        self.pending = Some(Transfer::new(aid, None, now_us, deadline, deadline)?);
+        self.pending = Some(Transfer::new(Source::Seed(aid), now_us, deadline, deadline)?);
         Ok(())
     }
 
@@ -99,13 +116,13 @@ impl Aiding {
         // Validate the entire immutable allocation before the first UART write.
         artifact::validate(&artifact.data, artifact.product, date)?;
         let orbits = Orbits {
+            time,
             data: artifact.data,
             frame: 0..0,
             date,
         };
         self.pending = Some(Transfer::new(
-            Aid::Time(time),
-            Some(orbits),
+            Source::Artifact(orbits),
             now_us,
             deadline,
             (now + FRAME_WRITE_BUDGET).min(deadline),
@@ -156,16 +173,14 @@ impl Aiding {
 
 impl Transfer {
     fn new(
-        aid: Aid,
-        orbits: Option<Orbits>,
+        source: Source,
         now_us: u64,
         deadline: Instant,
         frame_deadline: Instant,
     ) -> Result<Self, SubmitError> {
         Ok(Self {
-            aid,
-            initial: encode(aid, now_us, Duration::ZERO)?,
-            orbits,
+            initial: encode(source.aid(), now_us, Duration::ZERO)?,
+            source,
             written: 0,
             deadline,
             frame_deadline,
@@ -174,11 +189,7 @@ impl Transfer {
     }
 
     fn partial(&self) -> bool {
-        let bytes = self
-            .orbits
-            .as_ref()
-            .and_then(Orbits::bytes)
-            .unwrap_or(&*self.initial);
+        let bytes = self.source.orbital_bytes().unwrap_or(&*self.initial);
         self.written != 0 && self.written < bytes.len()
     }
 
@@ -197,7 +208,7 @@ impl Transfer {
             self.wait_until = None;
         }
         if self.written == 0 {
-            let orbital = self.orbits.as_ref().and_then(Orbits::bytes);
+            let orbital = self.source.orbital_bytes();
             let length = orbital.map_or(self.initial.len(), |bytes| bytes.len());
             let backlog =
                 queued_until.map_or(Duration::ZERO, |until| until.saturating_duration_since(now));
@@ -206,37 +217,33 @@ impl Transfer {
                 .duration_since(now)
                 .saturating_add(backlog)
                 .saturating_add(wire_time(length, baud));
-            if let (Aid::Time(time), Some(date)) =
-                (self.aid, self.orbits.as_ref().and_then(|orbits| orbits.date))
-            {
-                match artifact::current_day(time, now_us, transport) {
-                    Ok(selected) if date == selected => {}
-                    Ok(_) => return Ok(Progress::Complete(Err(SubmitError::Expired))),
-                    Err(error) => return Ok(Progress::Complete(Err(error))),
+            if let Source::Artifact(orbits) = &self.source {
+                if let Some(date) = orbits.date {
+                    match artifact::current_day(orbits.time, now_us, transport) {
+                        Ok(selected) if date == selected => {}
+                        Ok(_) => return Ok(Progress::Complete(Err(SubmitError::Expired))),
+                        Err(error) => return Ok(Progress::Complete(Err(error))),
+                    }
                 }
             }
             // Regenerate local seeds until the first successful write.
             // A partially accepted frame must retain its exact bytes.
             if orbital.is_none() {
-                self.initial = match encode(self.aid, now_us, transport) {
+                self.initial = match encode(self.source.aid(), now_us, transport) {
                     Ok(initial) => initial,
                     Err(error) => return Ok(Progress::Complete(Err(error))),
                 };
             }
         }
-        let bytes = self
-            .orbits
-            .as_ref()
-            .and_then(Orbits::bytes)
-            .unwrap_or(&*self.initial);
+        let bytes = self.source.orbital_bytes().unwrap_or(&*self.initial);
         if !write_frame(io, bytes, &mut self.written, queued_until, baud, now)? {
-            return Ok(if self.orbits.is_some() {
+            return Ok(if matches!(self.source, Source::Artifact(_)) {
                 Progress::WritingUntil(self.frame_deadline)
             } else {
                 Progress::Writing
             });
         }
-        if let Some(orbits) = &mut self.orbits {
+        if let Source::Artifact(orbits) = &mut self.source {
             if let Some(next) = artifact::next_selected(&orbits.data, orbits.frame.end, orbits.date) {
                 orbits.frame = next;
                 self.written = 0;
