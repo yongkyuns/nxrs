@@ -29,6 +29,14 @@ maximum-size responses in another boot, and a header declaring 65,537 bytes.
 Successful live sessions have one warm cycle followed by two checked recovery
 cycles; interrupted sessions have one warm and one checked recovery cycle.
 
+Maximum live sessions run for 90 seconds. Their UART observation allows the
+existing 45-second acquisition plus 30-second receiver transaction budgets.
+The full three-session boot is bounded at 320 seconds. The maximum-artifact
+seed accuracy ceiling is 48 seconds, preserving the small fixture's three-second
+margin above its exchange budget. Independent source-interval containment and
+the nominal seed-center offset below two seconds remain unchanged; a larger
+ceiling does not claim greater UTC precision.
+
 Before the response header is sent, the host requests a native heap snapshot.
 It then sends a bounded first chunk and holds the rest until the target shows
 the payload allocation. Both BLE and collector must continue delivering with
@@ -58,9 +66,19 @@ evidence because the native snapshots are not an allocation trace.
 
 The branch-scoped [workflow](../../../.github/workflows/gnss-aiding-memory.yml)
 runs [run.sh](run.sh) in GitHub Actions. It installs the pinned tools, builds the
-ordinary tracker with its existing fixture sources, runs the ABI/stack/image
-gates and host fixtures, and invokes [qualify.py](qualify.py). Firmware and
-emulator execution stay in that remote qualification environment.
+ordinary tracker with its existing fixture sources or verifies a retained image,
+runs the appropriate gates and host fixtures, and invokes [qualify.py](qualify.py).
+Firmware and emulator execution stay in that remote qualification environment.
+
+The first image was built from `d452d521a30fe231a0e1cb575bc7ac0e4aec89d7` in
+[workflow 46347669019](https://github.com/yongkyuns/nxrs/actions/runs/46347669019).
+It passed ABI, stack-code and footprint gates, but its target run ended at the
+inherited ten-second UART observation window. Host `sendall` had queued the
+large response while the target was still receiving it. The replay uses exactly
+that ELF/map/merged image, with pinned SHA-256 checks and a source comparison
+that permits only host-fixture/workflow changes. The original unpadded-image
+footprint receipt is reused after image verification because the archive did
+not retain the separate unpadded binary. This is not a new production build.
 
 The workflow retains source and input identities, the complete fixture diff,
 build receipts, matching ELF/map/image, host tests, raw console output and

@@ -15,6 +15,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tests/nuttx-std/tracker-sim'))
@@ -109,8 +110,16 @@ class HeldSource(ArtifactSource):
                 # The original small loss fixture sends its partial body in
                 # one call. At 64 KiB that would exceed the firmware TLS record
                 # bound. Retain the relay's <=1024-byte write contract here.
+                query = source.queries[-1]
+                assert query['connection'] == connection
                 for offset in range(0, len(packet), 1024):
-                    secure.sendall(packet[offset:offset + 1024])
+                    chunk = packet[offset:offset + 1024]
+                    secure.sendall(chunk)
+                    now = time.monotonic_ns()
+                    query.setdefault('first_completed_write_ns', now)
+                    query['last_completed_write_ns'] = now
+                    query['completed_plaintext_write_bytes'] = (
+                        query.get('completed_plaintext_write_bytes', 0) + len(chunk))
                     if hold and offset == 0:
                         source.first_chunk_sent.set()
                         assert source.body_release.wait(8), 'allocated-body probe did not finish'
@@ -119,9 +128,16 @@ class HeldSource(ArtifactSource):
 
 
 class MemoryScenario(Scenario):
+    # The original 10 s post-sendall wait did not include the still-buffered
+    # 64 KiB TCP response. Observe the existing 45 s download + 30 s injection
+    # budgets. Keep source-interval containment and center <2 s unchanged.
+    artifact_completion_timeout = 45 + 30
+    artifact_max_accuracy_ns = (45 + 3) * 1_000_000_000
+
     def __init__(self, links, source, pin, observations):
         super().__init__(links, source, pin)
         self.observations = observations
+        self.artifact_frames = 180 if source.case == 'live' else 60
 
     async def observe_hold(self, guest, panel, result, console_offset):
         from coexist import check_stack_headroom
@@ -211,13 +227,15 @@ class MemoryScenario(Scenario):
                 # has verified complete [1, 7] receiver restoration.
                 guest.gnss.writes.clear()
                 result = {'case': case, 'cycle': cycle + 1,
-                          'body_bytes': len(self.source.body),
+                          'fixture_body_bytes': len(self.source.body),
                           'advertised_body_bytes': ARTIFACT_LIMIT + int(case == 'artifact-oversize'),
-                          'body_bytes_sent': (0 if case == 'artifact-oversize' else
-                                              ARTIFACT_LIMIT // 2 if case == 'artifact-loss' else ARTIFACT_LIMIT),
+                          'planned_body_bytes': (0 if case == 'artifact-oversize' else
+                                                 ARTIFACT_LIMIT // 2 if case == 'artifact-loss' else ARTIFACT_LIMIT),
                           'body_sha256': hashlib.sha256(self.source.body).hexdigest()}
                 self.observations.append(result)
                 console_offset = len(guest.buffer)
+                before_seeds, before_orbits = len(guest.gnss.time_aids), len(guest.gnss.orbit_aids)
+                started_ns = time.monotonic_ns()
                 if case != 'live':
                     await start_stack_monitor(guest)
                 observer = (asyncio.create_task(self.observe_hold(guest, panel, result, console_offset))
@@ -238,6 +256,28 @@ class MemoryScenario(Scenario):
                         observer.cancel()
                     if observer is not None:
                         await asyncio.gather(observer, return_exceptions=True)
+                    # Record successes and failures. Completed host TLS writes
+                    # only prove bytes were queued, not consumed by the target.
+                    result['session_observed_seconds'] = (time.monotonic_ns() - started_ns) / 1e9
+                    result['queries'] = [dict(query) for query in self.source.queries]
+                    result['completed_host_tls_body_bytes'] = (
+                        max(0, result['queries'][0].get('completed_plaintext_write_bytes', 0) - 26)
+                        if result['queries'] else 0)
+                    seeds = guest.gnss.time_aids[before_seeds:]
+                    orbits = guest.gnss.orbit_aids[before_orbits:]
+                    result['uart_seed_count'], result['uart_orbit_count'] = len(seeds), len(orbits)
+                    result['uart_time_seeds'] = [
+                        {key: value.hex() if isinstance(value, bytes) else value for key, value in row.items()}
+                        for row in seeds]
+                    result['uart_orbits'] = [
+                        {key: value.hex() if isinstance(value, bytes) else value for key, value in row.items()}
+                        for row in orbits]
+                    if result['queries'] and orbits:
+                        query = result['queries'][0]
+                        result['source_sample_to_last_orbit_seconds'] = (
+                            orbits[-1]['received_ns'] - query['sampled_ns']) / 1e9
+                        result['host_last_write_to_last_orbit_seconds'] = (
+                            orbits[-1]['received_ns'] - query['last_completed_write_ns']) / 1e9
                 offset = len(guest.buffer)
                 guest.command('stackmonitor_stop')
                 await wait_until(lambda: guest.buffer[offset:].count(b'Stack Monitor: Stopped:') >= 2,
@@ -267,7 +307,7 @@ def main():
     parser.add_argument('--network-qemu', default='qemu-system-xtensa')
     parser.add_argument('--qemu-data')
     parser.add_argument('--nm', default='xtensa-esp32s3-elf-nm')
-    parser.add_argument('--timeout', default=140, type=float)
+    parser.add_argument('--timeout', default=320, type=float)
     parser.add_argument('--log', type=Path, default=Path('target/gnss-aiding-memory-evidence/memory.log'))
     args = parser.parse_args()
     args.wall_clock = True

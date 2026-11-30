@@ -5,6 +5,7 @@ import threading
 import unittest
 
 import qualify
+from time_aiding import check_seed
 
 
 class Wire:
@@ -90,6 +91,24 @@ class MaximumFixtureTests(unittest.TestCase):
         source, packet = self.exercise_source('live')
         self.assertEqual(packet[26:], source.body)
         self.assertIsNotNone(source.queries[0]['sent_ns'])
+        query = source.queries[0]
+        self.assertEqual(query['completed_plaintext_write_bytes'], len(packet))
+        self.assertLessEqual(query['first_completed_write_ns'], query['last_completed_write_ns'])
+        self.assertLessEqual(query['last_completed_write_ns'], query['sent_ns'])
+
+    def test_failed_send_reports_only_completed_writes_not_planned_payload(self):
+        class FailingWire(Wire):
+            def sendall(self, packet):
+                if self.sent:
+                    raise OSError('injected peer closure')
+                super().sendall(packet)
+
+        source = qualify.HeldSource('live')
+        source.unblock()
+        with self.assertRaisesRegex(OSError, 'peer closure'):
+            source.reply(FailingWire(), io.BytesIO(request()), 1)
+        self.assertEqual(source.queries[0]['completed_plaintext_write_bytes'], 1024)
+        self.assertIsNone(source.queries[0]['sent_ns'])
 
     def test_loss_prefix_uses_bounded_tls_records_and_preserves_unavailable_retry(self):
         source, packet = self.exercise_source('artifact-loss')
@@ -102,6 +121,8 @@ class MaximumFixtureTests(unittest.TestCase):
         self.assertEqual(reply[4], 1)
         self.assertEqual(reply[10:], bytes(16))
         self.assertEqual(len(source.queries), 2)
+        self.assertEqual(source.queries[0]['completed_plaintext_write_bytes'], len(packet))
+        self.assertEqual(source.queries[1]['completed_plaintext_write_bytes'], len(reply))
 
     def test_over_limit_sends_header_only_and_never_waits_for_memory_probe(self):
         source, wire = qualify.HeldSource('artifact-oversize'), Wire()
@@ -112,6 +133,25 @@ class MaximumFixtureTests(unittest.TestCase):
         self.assertEqual(int.from_bytes(packet[22:26], 'big'), 65_537)
         self.assertFalse(source.before_header.is_set())
         self.assertFalse(source.first_chunk_sent.is_set())
+
+
+class SeedIntervalTests(unittest.TestCase):
+    def test_long_valid_exchange_requires_explicit_artifact_accuracy_ceiling(self):
+        query = {'unix_ms': 1_800_000_000_000, 'sampled_ns': 100_000_000}
+        aid = {'unix_ns': 1_800_000_000_500_000_000,
+               'received_ns': 25_100_000_000, 'accuracy_ns': 26_000_000_000}
+        with self.assertRaises(AssertionError):
+            check_seed(aid, query)
+        check_seed(aid, query, max_accuracy_ns=qualify.MemoryScenario.artifact_max_accuracy_ns)
+        for changed in ({'accuracy_ns': 24_000_000_000},
+                        {'accuracy_ns': 48_000_000_000},
+                        {'unix_ns': 1_800_000_003_000_000_000},
+                        {'unix_ns': 1_799_999_999_999_000_000},
+                        {'unix_ns': 0},
+                        {'received_ns': 99_999_999}):
+            with self.subTest(changed=changed), self.assertRaises(AssertionError):
+                check_seed({**aid, **changed}, query,
+                           max_accuracy_ns=qualify.MemoryScenario.artifact_max_accuracy_ns)
 
 
 VALUES = (400_000, 100_000, 300_000, 120_000, 100_000, 40, 5)
