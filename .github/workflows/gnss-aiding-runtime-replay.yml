@@ -1,0 +1,68 @@
+name: GNSS aiding ordinary runtime replay
+
+on:
+  push:
+    branches: [codex/gnss-aiding-runtime-replay]
+    paths:
+      - .github/workflows/gnss-aiding-runtime-replay.yml
+      - tests/experiments/gnss-aiding-runtime-replay/**
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gnss-aiding-runtime-replay
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: Complete ordinary aiding with retained firmware
+    if: github.repository == 'yongkyuns/nxrs'
+    runs-on: ubuntu-24.04
+    # Twelve unchanged 120-second case watchdogs allow 24 minutes; retain
+    # eleven more minutes for artifact retrieval, tools and the host emulator.
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Retrieve the original artifact and execution receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=target/gnss-aiding-runtime-replay-evidence
+          mkdir -p "$out"
+          gh api repos/yongkyuns/nxrs/actions/runs/46357881159 > "$out/original-run.json"
+          gh api repos/yongkyuns/nxrs/actions/runs/46357881159/jobs > "$out/original-jobs.json"
+          gh api repos/yongkyuns/nxrs/actions/jobs/141646233220/logs > "$out/original-job.log"
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15350642575 > "$out/original-artifact.json"
+          gh api repos/yongkyuns/nxrs/git/commits/79caecfe76b19652be7c8de6740814c461a6b223 > "$out/compiled-source.json"
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15350642575/zip > "$out/original-artifact.zip"
+      - name: Prepare the pinned replay environment
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh \
+            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
+            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 \
+            libslirp-dev libfdt-dev ninja-build cmake netcat-openbsd pkg-config
+          python3 -m venv target/tracker-peer
+          target/tracker-peer/bin/pip install bumble==0.0.236 pillow==13.0.0 zxing-cpp==3.0.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - name: Install and verify pinned inspection tools
+        run: bash tools/install-qemu-tools.sh
+      - name: Verify retained firmware and complete the full aiding matrix
+        run: bash tests/experiments/gnss-aiding-runtime-replay/run.sh
+      - name: Retain original and completed execution evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gnss-aiding-ordinary-runtime-replay
+          include-hidden-files: true
+          path: target/gnss-aiding-runtime-replay-evidence/
