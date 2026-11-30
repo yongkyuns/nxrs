@@ -15,6 +15,9 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef CONFIG_BLUETOOTH_UART_SHIM
+#  include <malloc.h>
+#endif
 #ifdef CONFIG_RAMLOG_SYSLOG
 #  include <syslog.h>
 #endif
@@ -203,6 +206,30 @@ volatile uint32_t tracker_touch_reads;
 volatile uint32_t tracker_model_error;
 volatile uint32_t tracker_panel_work_us;
 volatile uint32_t tracker_panel_busy_rows;
+/* One host-requested native heap snapshot from the existing touch task.
+ * mallinfo takes the allocator lock and drains deferred frees; these are
+ * instrumented observations, never production latency measurements.
+ */
+volatile uint32_t tracker_heap_request;
+volatile uint32_t tracker_heap_ack;
+volatile uint32_t tracker_heap_values[7];
+
+static void sample_heap(void)
+{
+  uint32_t request = __atomic_load_n(&tracker_heap_request, __ATOMIC_ACQUIRE);
+  if (request != __atomic_load_n(&tracker_heap_ack, __ATOMIC_RELAXED))
+    {
+      struct mallinfo heap = mallinfo();
+      tracker_heap_values[0] = heap.arena;
+      tracker_heap_values[1] = heap.uordblks;
+      tracker_heap_values[2] = heap.fordblks;
+      tracker_heap_values[3] = heap.usmblks; /* Lifetime maximum, not this sample. */
+      tracker_heap_values[4] = heap.mxordblk;
+      tracker_heap_values[5] = heap.aordblks;
+      tracker_heap_values[6] = heap.ordblks;
+      __atomic_store_n(&tracker_heap_ack, request, __ATOMIC_RELEASE);
+    }
+}
 static unsigned int g_color_count;
 static unsigned int g_column, g_last_column, g_page, g_last_page;
 static unsigned int g_x, g_y;
@@ -553,6 +580,7 @@ static int model_read(int address, uint8_t reg, uint8_t *data, size_t size)
   if (address == 0x38 && reg == 1 && size >= 8)
     {
 #ifdef CONFIG_BLUETOOTH_UART_SHIM
+      sample_heap();
       uint32_t touch = tracker_touch_input;
       unsigned int event = touch >> 30;
       data[1] = event == 0 || event == 2;
