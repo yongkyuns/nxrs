@@ -1,0 +1,738 @@
+{
+  "complete": true,
+  "observations": [
+    {
+      "case": "live",
+      "cycle": 1,
+      "fixture_body_bytes": 65536,
+      "advertised_body_bytes": 65536,
+      "planned_body_bytes": 65536,
+      "body_sha256": "a97fa48dc45fb4b2d8d640f9b225295065b1c5a353aaf4ecf56129cffebac7e0",
+      "before_header": {
+        "total": 289512,
+        "used": 211056,
+        "free": 78456,
+        "maxused": 215664,
+        "maxfree": 78416,
+        "nused": 303,
+        "nfree": 3
+      },
+      "last_allocation_probe": {
+        "total": 289512,
+        "used": 276600,
+        "free": 12912,
+        "maxused": 276976,
+        "maxfree": 12872,
+        "nused": 304,
+        "nfree": 3
+      },
+      "held_body": {
+        "total": 289512,
+        "used": 276600,
+        "free": 12912,
+        "maxused": 277680,
+        "maxfree": 12872,
+        "nused": 304,
+        "nfree": 3
+      },
+      "native_used_delta": 65544,
+      "ble_reports_while_held": 1,
+      "collector_reports_while_held": 1,
+      "passed_existing_oracle": true,
+      "query_count": 1,
+      "configuration_writes": [
+        1,
+        7
+      ],
+      "session_observed_seconds": 93.431542193,
+      "queries": [
+        {
+          "connection": 2,
+          "protocol": "NXA1",
+          "sampled_ns": 296541283811,
+          "unix_ms": 1800000007521,
+          "sent_ns": 297590833121,
+          "partial_ns": null,
+          "first_completed_write_ns": 296566404643,
+          "last_completed_write_ns": 297590831803,
+          "completed_plaintext_write_bytes": 65562
+        }
+      ],
+      "completed_host_tls_body_bytes": 65536,
+      "uart_seed_count": 1,
+      "uart_orbit_count": 8,
+      "uart_time_seeds": [
+        {
+          "unix_ns": 1800000007540000000,
+          "accuracy_ns": 16794451668,
+          "received_ns": 311367022486,
+          "frame": "b5621340180010000080eb07010f0800070000bf2f2010000000d45e5a2fe510"
+        }
+      ],
+      "uart_orbits": [
+        {
+          "kind": "live",
+          "sv": 1,
+          "iodc": 257,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311396269596,
+          "frame": "b562130044000100010000000000010160540000000000000000000000000000000000000000000000000000000060540102030405060708090a0b0c0d0e0f101112131415161718191a2289"
+        },
+        {
+          "kind": "live",
+          "sv": 2,
+          "iodc": 258,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311437060631,
+          "frame": "b5621300440001000200000000000201605400000000000000000000000000000000000000000000000000000000605402030405060708090a0b0c0d0e0f101112131415161718191a1b3e66"
+        },
+        {
+          "kind": "live",
+          "sv": 3,
+          "iodc": 259,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311477869424,
+          "frame": "b56213004400010003000000000003016054000000000000000000000000000000000000000000000000000000006054030405060708090a0b0c0d0e0f101112131415161718191a1b1c5a43"
+        },
+        {
+          "kind": "live",
+          "sv": 4,
+          "iodc": 260,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311519029089,
+          "frame": "b562130044000100040000000000040160540000000000000000000000000000000000000000000000000000000060540405060708090a0b0c0d0e0f101112131415161718191a1b1c1d7620"
+        },
+        {
+          "kind": "live",
+          "sv": 5,
+          "iodc": 261,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311559840297,
+          "frame": "b5621300440001000500000000000501605400000000000000000000000000000000000000000000000000000000605405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e92fd"
+        },
+        {
+          "kind": "live",
+          "sv": 6,
+          "iodc": 262,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311600864619,
+          "frame": "b56213004400010006000000000006016054000000000000000000000000000000000000000000000000000000006054060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1faeda"
+        },
+        {
+          "kind": "live",
+          "sv": 7,
+          "iodc": 263,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311641865229,
+          "frame": "b562130044000100070000000000070160540000000000000000000000000000000000000000000000000000000060540708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20cab7"
+        },
+        {
+          "kind": "live",
+          "sv": 8,
+          "iodc": 264,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 311682883401,
+          "frame": "b5621300440001000800000000000801605400000000000000000000000000000000000000000000000000000000605408090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021e694"
+        }
+      ],
+      "source_sample_to_last_orbit_seconds": 15.14159959,
+      "host_last_write_to_last_orbit_seconds": 14.092051598,
+      "after_teardown": {
+        "Umem": {
+          "total": 289512,
+          "used": 37432,
+          "free": 252080,
+          "maxused": 277680,
+          "maxfree": 130592,
+          "nused": 96,
+          "nfree": 13
+        }
+      }
+    },
+    {
+      "case": "live",
+      "cycle": 2,
+      "fixture_body_bytes": 65536,
+      "advertised_body_bytes": 65536,
+      "planned_body_bytes": 65536,
+      "body_sha256": "a97fa48dc45fb4b2d8d640f9b225295065b1c5a353aaf4ecf56129cffebac7e0",
+      "before_header": {
+        "total": 289512,
+        "used": 210112,
+        "free": 79400,
+        "maxused": 277680,
+        "maxfree": 77664,
+        "nused": 302,
+        "nfree": 7
+      },
+      "last_allocation_probe": {
+        "total": 289512,
+        "used": 275656,
+        "free": 13856,
+        "maxused": 277680,
+        "maxfree": 12120,
+        "nused": 303,
+        "nfree": 7
+      },
+      "held_body": {
+        "total": 289512,
+        "used": 275656,
+        "free": 13856,
+        "maxused": 277680,
+        "maxfree": 12120,
+        "nused": 303,
+        "nfree": 7
+      },
+      "native_used_delta": 65544,
+      "ble_reports_while_held": 1,
+      "collector_reports_while_held": 1,
+      "passed_existing_oracle": true,
+      "query_count": 1,
+      "configuration_writes": [
+        1,
+        7
+      ],
+      "session_observed_seconds": 93.363100422,
+      "queries": [
+        {
+          "connection": 4,
+          "protocol": "NXA1",
+          "sampled_ns": 387387182274,
+          "unix_ms": 1800000003679,
+          "sent_ns": 388435599971,
+          "partial_ns": null,
+          "first_completed_write_ns": 387412252220,
+          "last_completed_write_ns": 388435598819,
+          "completed_plaintext_write_bytes": 65562
+        }
+      ],
+      "completed_host_tls_body_bytes": 65536,
+      "uart_seed_count": 1,
+      "uart_orbit_count": 8,
+      "uart_time_seeds": [
+        {
+          "unix_ns": 1800000003694000000,
+          "accuracy_ns": 17082735668,
+          "received_ns": 402248409300,
+          "frame": "b5621340180010000080eb07010f0800030080995d29110000003472ee045014"
+        }
+      ],
+      "uart_orbits": [
+        {
+          "kind": "live",
+          "sv": 1,
+          "iodc": 257,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402277856135,
+          "frame": "b562130044000100010000000000010160540000000000000000000000000000000000000000000000000000000060540102030405060708090a0b0c0d0e0f101112131415161718191a2289"
+        },
+        {
+          "kind": "live",
+          "sv": 2,
+          "iodc": 258,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402318945308,
+          "frame": "b5621300440001000200000000000201605400000000000000000000000000000000000000000000000000000000605402030405060708090a0b0c0d0e0f101112131415161718191a1b3e66"
+        },
+        {
+          "kind": "live",
+          "sv": 3,
+          "iodc": 259,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402359862344,
+          "frame": "b56213004400010003000000000003016054000000000000000000000000000000000000000000000000000000006054030405060708090a0b0c0d0e0f101112131415161718191a1b1c5a43"
+        },
+        {
+          "kind": "live",
+          "sv": 4,
+          "iodc": 260,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402400936885,
+          "frame": "b562130044000100040000000000040160540000000000000000000000000000000000000000000000000000000060540405060708090a0b0c0d0e0f101112131415161718191a1b1c1d7620"
+        },
+        {
+          "kind": "live",
+          "sv": 5,
+          "iodc": 261,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402441829136,
+          "frame": "b5621300440001000500000000000501605400000000000000000000000000000000000000000000000000000000605405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e92fd"
+        },
+        {
+          "kind": "live",
+          "sv": 6,
+          "iodc": 262,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402482879491,
+          "frame": "b56213004400010006000000000006016054000000000000000000000000000000000000000000000000000000006054060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1faeda"
+        },
+        {
+          "kind": "live",
+          "sv": 7,
+          "iodc": 263,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402523850060,
+          "frame": "b562130044000100070000000000070160540000000000000000000000000000000000000000000000000000000060540708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20cab7"
+        },
+        {
+          "kind": "live",
+          "sv": 8,
+          "iodc": 264,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 402564861238,
+          "frame": "b5621300440001000800000000000801605400000000000000000000000000000000000000000000000000000000605408090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021e694"
+        }
+      ],
+      "source_sample_to_last_orbit_seconds": 15.177678964,
+      "host_last_write_to_last_orbit_seconds": 14.129262419,
+      "after_teardown": {
+        "Umem": {
+          "total": 289512,
+          "used": 37432,
+          "free": 252080,
+          "maxused": 277680,
+          "maxfree": 130592,
+          "nused": 96,
+          "nfree": 13
+        }
+      }
+    },
+    {
+      "case": "live",
+      "cycle": 3,
+      "fixture_body_bytes": 65536,
+      "advertised_body_bytes": 65536,
+      "planned_body_bytes": 65536,
+      "body_sha256": "a97fa48dc45fb4b2d8d640f9b225295065b1c5a353aaf4ecf56129cffebac7e0",
+      "before_header": {
+        "total": 289512,
+        "used": 210112,
+        "free": 79400,
+        "maxused": 277680,
+        "maxfree": 77664,
+        "nused": 302,
+        "nfree": 7
+      },
+      "last_allocation_probe": {
+        "total": 289512,
+        "used": 275656,
+        "free": 13856,
+        "maxused": 277680,
+        "maxfree": 12120,
+        "nused": 303,
+        "nfree": 7
+      },
+      "held_body": {
+        "total": 289512,
+        "used": 275656,
+        "free": 13856,
+        "maxused": 277680,
+        "maxfree": 12120,
+        "nused": 303,
+        "nfree": 7
+      },
+      "native_used_delta": 65544,
+      "ble_reports_while_held": 1,
+      "collector_reports_while_held": 1,
+      "passed_existing_oracle": true,
+      "query_count": 1,
+      "configuration_writes": [
+        1,
+        7
+      ],
+      "session_observed_seconds": 93.374380515,
+      "queries": [
+        {
+          "connection": 6,
+          "protocol": "NXA1",
+          "sampled_ns": 482042542342,
+          "unix_ms": 1800000003693,
+          "sent_ns": 483081996186,
+          "partial_ns": null,
+          "first_completed_write_ns": 482057338365,
+          "last_completed_write_ns": 483081995745,
+          "completed_plaintext_write_bytes": 65562
+        }
+      ],
+      "completed_host_tls_body_bytes": 65536,
+      "uart_seed_count": 1,
+      "uart_orbit_count": 8,
+      "uart_time_seeds": [
+        {
+          "unix_ns": 1800000003708000000,
+          "accuracy_ns": 17037690668,
+          "received_ns": 496857498407,
+          "frame": "b5621340180010000080eb07010f080003000039332a110000002c1d3f0239da"
+        }
+      ],
+      "uart_orbits": [
+        {
+          "kind": "live",
+          "sv": 1,
+          "iodc": 257,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 496887112524,
+          "frame": "b562130044000100010000000000010160540000000000000000000000000000000000000000000000000000000060540102030405060708090a0b0c0d0e0f101112131415161718191a2289"
+        },
+        {
+          "kind": "live",
+          "sv": 2,
+          "iodc": 258,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 496927876725,
+          "frame": "b5621300440001000200000000000201605400000000000000000000000000000000000000000000000000000000605402030405060708090a0b0c0d0e0f101112131415161718191a1b3e66"
+        },
+        {
+          "kind": "live",
+          "sv": 3,
+          "iodc": 259,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 496968889633,
+          "frame": "b56213004400010003000000000003016054000000000000000000000000000000000000000000000000000000006054030405060708090a0b0c0d0e0f101112131415161718191a1b1c5a43"
+        },
+        {
+          "kind": "live",
+          "sv": 4,
+          "iodc": 260,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 497010088428,
+          "frame": "b562130044000100040000000000040160540000000000000000000000000000000000000000000000000000000060540405060708090a0b0c0d0e0f101112131415161718191a1b1c1d7620"
+        },
+        {
+          "kind": "live",
+          "sv": 5,
+          "iodc": 261,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 497051171173,
+          "frame": "b5621300440001000500000000000501605400000000000000000000000000000000000000000000000000000000605405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e92fd"
+        },
+        {
+          "kind": "live",
+          "sv": 6,
+          "iodc": 262,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 497092103585,
+          "frame": "b56213004400010006000000000006016054000000000000000000000000000000000000000000000000000000006054060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1faeda"
+        },
+        {
+          "kind": "live",
+          "sv": 7,
+          "iodc": 263,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 497132948266,
+          "frame": "b562130044000100070000000000070160540000000000000000000000000000000000000000000000000000000060540708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20cab7"
+        },
+        {
+          "kind": "live",
+          "sv": 8,
+          "iodc": 264,
+          "toc_s": 345600,
+          "toe_s": 345600,
+          "received_ns": 497173849797,
+          "frame": "b5621300440001000800000000000801605400000000000000000000000000000000000000000000000000000000605408090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021e694"
+        }
+      ],
+      "source_sample_to_last_orbit_seconds": 15.131307455,
+      "host_last_write_to_last_orbit_seconds": 14.091854052,
+      "after_teardown": {
+        "Umem": {
+          "total": 289512,
+          "used": 37432,
+          "free": 252080,
+          "maxused": 277680,
+          "maxfree": 130592,
+          "nused": 96,
+          "nfree": 13
+        }
+      },
+      "recovery": [
+        {
+          "app": "maximum aiding live",
+          "heap": "Umem",
+          "cycles": 2,
+          "baseline_used": 32464,
+          "warm_used": 37432,
+          "first_use_used_delta": 4968,
+          "baseline_maxfree": 256704,
+          "warm_maxfree": 130592,
+          "first_use_maxfree_delta": -126112,
+          "max_checked_used": 37432,
+          "min_checked_maxfree": 130592,
+          "stable_after_warmup": true
+        }
+      ]
+    },
+    {
+      "case": "artifact-loss",
+      "cycle": 1,
+      "fixture_body_bytes": 65536,
+      "advertised_body_bytes": 65536,
+      "planned_body_bytes": 32768,
+      "body_sha256": "a97fa48dc45fb4b2d8d640f9b225295065b1c5a353aaf4ecf56129cffebac7e0",
+      "before_header": {
+        "total": 289512,
+        "used": 211056,
+        "free": 78456,
+        "maxused": 215664,
+        "maxfree": 78416,
+        "nused": 303,
+        "nfree": 3
+      },
+      "last_allocation_probe": {
+        "total": 289512,
+        "used": 276600,
+        "free": 12912,
+        "maxused": 276976,
+        "maxfree": 12872,
+        "nused": 304,
+        "nfree": 3
+      },
+      "held_body": {
+        "total": 289512,
+        "used": 276600,
+        "free": 12912,
+        "maxused": 277680,
+        "maxfree": 12872,
+        "nused": 304,
+        "nfree": 3
+      },
+      "native_used_delta": 65544,
+      "ble_reports_while_held": 1,
+      "collector_reports_while_held": 1,
+      "passed_existing_oracle": true,
+      "query_count": 2,
+      "configuration_writes": [
+        1,
+        7
+      ],
+      "session_observed_seconds": 63.438719246,
+      "queries": [
+        {
+          "connection": 2,
+          "protocol": "NXA1",
+          "sampled_ns": 580767558754,
+          "unix_ms": 1800000007522,
+          "sent_ns": 582706782000,
+          "partial_ns": 581809954424,
+          "first_completed_write_ns": 580782366616,
+          "last_completed_write_ns": 581809951112,
+          "completed_plaintext_write_bytes": 32794
+        },
+        {
+          "connection": 4,
+          "protocol": "NXA1",
+          "sampled_ns": 613306600857,
+          "unix_ms": 1800000040061,
+          "sent_ns": 613306645813,
+          "partial_ns": null,
+          "first_completed_write_ns": 613306644338,
+          "last_completed_write_ns": 613306644338,
+          "completed_plaintext_write_bytes": 26
+        }
+      ],
+      "completed_host_tls_body_bytes": 32768,
+      "uart_seed_count": 0,
+      "uart_orbit_count": 0,
+      "uart_time_seeds": [],
+      "uart_orbits": [],
+      "after_teardown": {
+        "Umem": {
+          "total": 289512,
+          "used": 37432,
+          "free": 252080,
+          "maxused": 277680,
+          "maxfree": 130592,
+          "nused": 96,
+          "nfree": 13
+        }
+      }
+    },
+    {
+      "case": "artifact-loss",
+      "cycle": 2,
+      "fixture_body_bytes": 65536,
+      "advertised_body_bytes": 65536,
+      "planned_body_bytes": 32768,
+      "body_sha256": "a97fa48dc45fb4b2d8d640f9b225295065b1c5a353aaf4ecf56129cffebac7e0",
+      "before_header": {
+        "total": 289512,
+        "used": 210112,
+        "free": 79400,
+        "maxused": 277680,
+        "maxfree": 77664,
+        "nused": 302,
+        "nfree": 7
+      },
+      "last_allocation_probe": {
+        "total": 289512,
+        "used": 275656,
+        "free": 13856,
+        "maxused": 277680,
+        "maxfree": 12120,
+        "nused": 303,
+        "nfree": 7
+      },
+      "held_body": {
+        "total": 289512,
+        "used": 275656,
+        "free": 13856,
+        "maxused": 277680,
+        "maxfree": 12120,
+        "nused": 303,
+        "nfree": 7
+      },
+      "native_used_delta": 65544,
+      "ble_reports_while_held": 1,
+      "collector_reports_while_held": 1,
+      "passed_existing_oracle": true,
+      "query_count": 2,
+      "configuration_writes": [
+        1,
+        7
+      ],
+      "session_observed_seconds": 63.364498377,
+      "queries": [
+        {
+          "connection": 6,
+          "protocol": "NXA1",
+          "sampled_ns": 641485100096,
+          "unix_ms": 1800000003693,
+          "sent_ns": 643333094963,
+          "partial_ns": 642528418606,
+          "first_completed_write_ns": 641499856891,
+          "last_completed_write_ns": 642528416489,
+          "completed_plaintext_write_bytes": 32794
+        },
+        {
+          "connection": 8,
+          "protocol": "NXA1",
+          "sampled_ns": 673925905624,
+          "unix_ms": 1800000036134,
+          "sent_ns": 673925952676,
+          "partial_ns": null,
+          "first_completed_write_ns": 673925951361,
+          "last_completed_write_ns": 673925951361,
+          "completed_plaintext_write_bytes": 26
+        }
+      ],
+      "completed_host_tls_body_bytes": 32768,
+      "uart_seed_count": 0,
+      "uart_orbit_count": 0,
+      "uart_time_seeds": [],
+      "uart_orbits": [],
+      "after_teardown": {
+        "Umem": {
+          "total": 289512,
+          "used": 37432,
+          "free": 252080,
+          "maxused": 277680,
+          "maxfree": 130592,
+          "nused": 96,
+          "nfree": 13
+        }
+      },
+      "recovery": [
+        {
+          "app": "maximum aiding artifact-loss",
+          "heap": "Umem",
+          "cycles": 1,
+          "baseline_used": 32464,
+          "warm_used": 37432,
+          "first_use_used_delta": 4968,
+          "baseline_maxfree": 256704,
+          "warm_maxfree": 130592,
+          "first_use_maxfree_delta": -126112,
+          "max_checked_used": 37432,
+          "min_checked_maxfree": 130592,
+          "stable_after_warmup": true
+        }
+      ]
+    },
+    {
+      "case": "artifact-oversize",
+      "cycle": 1,
+      "fixture_body_bytes": 65536,
+      "advertised_body_bytes": 65537,
+      "planned_body_bytes": 0,
+      "body_sha256": "a97fa48dc45fb4b2d8d640f9b225295065b1c5a353aaf4ecf56129cffebac7e0",
+      "passed_existing_oracle": true,
+      "query_count": 1,
+      "configuration_writes": [
+        1,
+        7
+      ],
+      "session_observed_seconds": 33.439245695,
+      "queries": [
+        {
+          "connection": 2,
+          "protocol": "NXA1",
+          "sampled_ns": 710088480149,
+          "unix_ms": 1800000007540,
+          "sent_ns": 710088578823,
+          "partial_ns": null,
+          "first_completed_write_ns": 710088576681,
+          "last_completed_write_ns": 710088576681,
+          "completed_plaintext_write_bytes": 26
+        }
+      ],
+      "completed_host_tls_body_bytes": 0,
+      "uart_seed_count": 0,
+      "uart_orbit_count": 0,
+      "uart_time_seeds": [],
+      "uart_orbits": [],
+      "after_teardown": {
+        "Umem": {
+          "total": 289512,
+          "used": 37432,
+          "free": 252080,
+          "maxused": 215664,
+          "maxfree": 130592,
+          "nused": 96,
+          "nfree": 13
+        }
+      },
+      "before_start": {
+        "Umem": {
+          "total": 289512,
+          "used": 32464,
+          "free": 257048,
+          "maxused": 32848,
+          "maxfree": 256704,
+          "nused": 78,
+          "nfree": 2
+        }
+      }
+    }
+  ],
+  "limits": [
+    "instrumented touch-task mallinfo snapshots",
+    "maxused is cumulative native lifetime high-water",
+    "held samples are not a whole-lifecycle peak bound",
+    "synthetic 64 KiB admission/scan stress, not provider orbital truth",
+    "oversize no-allocation ordering is source/host evidence, not a transient native trace",
+    "QEMU does not qualify physical timing or receiver use"
+  ]
+}

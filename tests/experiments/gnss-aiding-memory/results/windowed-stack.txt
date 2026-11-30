@@ -1,0 +1,1 @@
+PASS: linked windowed Rust functions use no arithmetic stack-pointer updates

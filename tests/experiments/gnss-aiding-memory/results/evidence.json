@@ -1,0 +1,45 @@
+{
+  "product_commit": "e54f1fc6abc2959056d0f47c40fc16470fc2688a",
+  "compiled_fixture_commit": "d452d521a30fe231a0e1cb575bc7ac0e4aec89d7",
+  "compiled_fixture_tree": "d2f3ef5f2eeb81452b97fab38f46d7d75027b017",
+  "replay_fixture_commit": "d56e14f3a87d8812a1e9380e95aeef4591e164ff",
+  "replay_fixture_tree": "cd8e6a564b74262d91626481164401aadd5f4f1b",
+  "attempts": [
+    {
+      "run_id": 46347669019,
+      "job_id": 141613690751,
+      "artifact_id": 15345436400,
+      "result": "inherited 10-second UART observation timed out",
+      "zip_bytes": 4766785,
+      "zip_sha256": "b788288ffa0d58b444e0bbe7a22534f0738648ad2938b31d58612bfd7f1abce6"
+    },
+    {
+      "run_id": 46349851089,
+      "job_id": 141620626189,
+      "artifact_id": 15345948592,
+      "result": "success",
+      "zip_bytes": 4375604,
+      "zip_sha256": "078c678d7e0f1d4296b627d43575e7b3639c6fa93f5fc19634e272ca375a9e44"
+    }
+  ],
+  "firmware_sha256": {
+    "nuttx/nuttx": "be56103729c004cd228b0c350b92d89ca485e9b9c77af6172f018acf99eae5eb",
+    "nuttx/nuttx.map": "900a117373c1afdb4f13e1faa77c1e6026915260b0af2dd57a4b3390533d3720",
+    "nuttx/nuttx.merged.bin": "df6f07bdbe15a3df3de95c3486a91b788dd0afc7b004d02a6b8349ffb9afccce"
+  },
+  "native_fixture_sha256": "85cce74b4f23bd1dec4c951776e0bb1c6bd417b0395ae63c1da4688945649788",
+  "retained_files_sha256": {
+    "first-attempt.json": "3dc9c16d29271b9e449ce25fc24b5e6085f024250a3a7210866800177cb93743",
+    "replay.json": "55334dec82bc6b468fedd2b1ea08fc65a035832b386fb0e8a1cf7eca5e37fc79",
+    "replay-runner.log": "3255d1cc6e55d7b7a3d546a42ccb144fb627a32503683f9aadae291b4956e8cf",
+    "experiment-host-tests.log": "b2725c9abcaf8ca8cec96bd4333a17df6ea5060bf40bc1ca02a674d35b59353d",
+    "aiding-fixture-host-tests.log": "c28f051e3a80112b3437aad440e8b6b7bbbe245e0e5eaf2f2bf90e63bdc1329f",
+    "fixture-footprint.txt": "0ccec52220e2ac410b011d2b6d4c6cb2c0b17ca5e5b7067313131e0a19c0327c",
+    "windowed-stack.txt": "1a0c0383841d7d315eb0b8611792d31e45a46441c2595ffab6b247f47c327a6a",
+    "architecture.log": "94e684d347d27321bdfae8b6c0f3ee3527e279bbb89151bae030c639a721b4fc",
+    "firmware.sha256": "0eccc830c2c3666a9edacd094a978e740d9dd94a07712c6d2c6608dbead92fae",
+    "fixture-inputs.sha256": "d1702cea44c0a04236b5b06d5ab2dd1e5fec27485edc65264c71a3e202c7673c"
+  },
+  "source_after_status_bytes": 0,
+  "qualification_scope": "Instrumented remote QEMU; BLE dashboard, collector and aiding TLS; synthetic maximum live body; no simultaneous full-rate export or maximum predicted cache qualification."
+}

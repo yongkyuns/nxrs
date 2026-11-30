@@ -1,0 +1,3 @@
+PASS gnss-aiding-memory-image Linked flash: 677,900 / 737,280 B (+59,380 B remaining)
+PASS gnss-aiding-memory-image Packaged image: 709,792 / 786,432 B (+76,640 B remaining)
+PASS gnss-aiding-memory-image Static RAM: 148,348 / 151,552 B (+3,204 B remaining)

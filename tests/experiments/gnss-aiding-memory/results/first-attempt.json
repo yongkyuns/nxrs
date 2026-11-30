@@ -1,0 +1,52 @@
+{
+  "complete": false,
+  "observations": [
+    {
+      "case": "live",
+      "cycle": 1,
+      "body_bytes": 65536,
+      "advertised_body_bytes": 65536,
+      "body_bytes_sent": 65536,
+      "body_sha256": "a97fa48dc45fb4b2d8d640f9b225295065b1c5a353aaf4ecf56129cffebac7e0",
+      "before_header": {
+        "total": 289512,
+        "used": 211072,
+        "free": 78440,
+        "maxused": 215680,
+        "maxfree": 77464,
+        "nused": 303,
+        "nfree": 4
+      },
+      "last_allocation_probe": {
+        "total": 289512,
+        "used": 276616,
+        "free": 12896,
+        "maxused": 276992,
+        "maxfree": 11920,
+        "nused": 304,
+        "nfree": 4
+      },
+      "held_body": {
+        "total": 289512,
+        "used": 276616,
+        "free": 12896,
+        "maxused": 277712,
+        "maxfree": 11920,
+        "nused": 304,
+        "nfree": 4
+      },
+      "native_used_delta": 65544,
+      "ble_reports_while_held": 1,
+      "collector_reports_while_held": 1
+    }
+  ],
+  "limits": [
+    "instrumented touch-task mallinfo snapshots",
+    "maxused is cumulative native lifetime high-water",
+    "held samples are not a whole-lifecycle peak bound",
+    "synthetic 64 KiB admission/scan stress, not provider orbital truth",
+    "oversize no-allocation ordering is source/host evidence, not a transient native trace",
+    "QEMU does not qualify physical timing or receiver use"
+  ],
+  "failure": "TimeoutError('complete selected orbital frames on the UART')"
+}

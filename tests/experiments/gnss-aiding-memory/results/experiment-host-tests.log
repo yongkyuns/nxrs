@@ -1,0 +1,15 @@
+test_exact_boundary_contains_valid_frames_and_unique_selected_satellites (test_qualify.MaximumFixtureTests.test_exact_boundary_contains_valid_frames_and_unique_selected_satellites) ... ok
+test_failed_send_reports_only_completed_writes_not_planned_payload (test_qualify.MaximumFixtureTests.test_failed_send_reports_only_completed_writes_not_planned_payload) ... ok
+test_loss_prefix_uses_bounded_tls_records_and_preserves_unavailable_retry (test_qualify.MaximumFixtureTests.test_loss_prefix_uses_bounded_tls_records_and_preserves_unavailable_retry) ... ok
+test_maximum_delivery_holds_before_header_and_after_first_bounded_chunk (test_qualify.MaximumFixtureTests.test_maximum_delivery_holds_before_header_and_after_first_bounded_chunk) ... ok
+test_over_limit_sends_header_only_and_never_waits_for_memory_probe (test_qualify.MaximumFixtureTests.test_over_limit_sends_header_only_and_never_waits_for_memory_probe) ... ok
+test_inconsistent_or_truncated_native_snapshot_fails (test_qualify.NativeSnapshotTests.test_inconsistent_or_truncated_native_snapshot_fails) ... ok
+test_lifetime_max_is_not_mistaken_for_instantaneous_allocation (test_qualify.NativeSnapshotTests.test_lifetime_max_is_not_mistaken_for_instantaneous_allocation) ... ok
+test_pending_or_changed_generation_is_not_accepted (test_qualify.NativeSnapshotTests.test_pending_or_changed_generation_is_not_accepted) ... ok
+test_snapshot_waits_for_acknowledged_generation (test_qualify.NativeSnapshotTests.test_snapshot_waits_for_acknowledged_generation) ... ok
+test_long_valid_exchange_requires_explicit_artifact_accuracy_ceiling (test_qualify.SeedIntervalTests.test_long_valid_exchange_requires_explicit_artifact_accuracy_ceiling) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.033s
+
+OK
