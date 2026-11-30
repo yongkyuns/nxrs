@@ -282,14 +282,37 @@ the public cache API returns the error to callers that require persistence.
 No filesystem is mounted or flash area provisioned by the app.
 
 On a later GNSS session, a readable cache replaces the orbit download. The app
-requests a fresh, small `NXT1` time sample and submits that time with the cached
-bytes. If the receiver rejects them as stale or inapplicable, the next bounded
-attempt downloads new data. The driver selects the current predicted epoch;
-stored initialization timestamps are never replayed. The reusable cache and HAL
-APIs also accept a caller's qualified local or phone time, so cached injection
-itself has no network dependency. This app currently obtains that time from the
-pinned relay; its telemetry clock and an unqualified RTC counter are not trusted
-as an external time source.
+first uses a currently qualified reference from its existing clock owner when
+one is available. Otherwise a configured relay supplies a fresh, small `NXT1`
+time sample. The driver selects the current predicted epoch; stored
+initialization timestamps are never replayed. If the receiver rejects the bytes
+as stale or inapplicable, the next bounded network attempt downloads new data.
+
+Cache-only operation needs no relay, modem or BLE connection:
+
+```text
+motion_tracker --aiding predicted --aiding-cache CACHE_PATH
+```
+
+The clock owner currently qualifies UTC from GNSS PPS and a matching usable
+capture-time fix. It exports the original reference and its uncertainty with a
+five-second maximum age, including conservative clock-correlation and drift
+bounds. The communications owner rechecks that age before each cache admission.
+Busy admission, or a hint expiring before admission, returns the same allocation
+and consults the latest reference on retry; it does not preserve a revoked hint
+or renew its expiry. Spending the network-attempt budget still permits a later
+qualified local reference to submit an unconsumed cache. A valid local
+reference suppresses a redundant network time request. Cache-only operation
+uses the existing communications worker and does not initialize TLS.
+
+Clock qualification is scoped to the active tracker lifetime. Restart, suspend,
+an unqualified wall-clock/RTC value, or receiver UTC without PPS and a matching
+fix cannot authorize cached injection. With no qualifying source, ordinary
+navigation continues without sending the cached bytes. This therefore does not
+yet provide cold-start cached assistance from a retained RTC. A transaction
+that expires after receiver admission is bounded by the existing receiver
+deadline; without a relay, the cache is reconsidered on the next tracker start.
+The reusable APIs also accept another caller's qualified local or phone time.
 
 The reusable APIs are `navigation::aiding::ArtifactRequest`,
 `ArtifactDownload`, `DownloadedArtifact`, `ArtifactCache` and

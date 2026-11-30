@@ -195,7 +195,11 @@ credentials and product mapping belong to the relay's source adapter; receiver
 validation, date selection, framing and pacing belong to the chip driver. The
 existing GNSS owner continues NAV/PPS acquisition throughout injection. Cache
 reuse requires fresh time separately and never assigns orbital validity from
-download time. This extends the existing source and receiver owners without a
+download time. Motion Tracker can hand off its clock owner's currently
+qualified reference through the existing communications control state; the
+original five-second expiry survives that handoff and Busy admission. Clock
+quality is not retained across tracker restart, and wall-clock state alone
+does not admit cached injection. This extends the existing source and receiver owners without a
 provider registry, new permanent worker or payload queue. See the
 [runtime assistance contract](../app/motion-tracker/README.md#live-and-predicted-satellite-assistance).
 Motion Tracker's single entry point requires a primary IMU and GNSS. The

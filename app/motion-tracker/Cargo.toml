@@ -21,7 +21,7 @@ path = "src/main.rs"
 probe = ["nxrs-telemetry-service/probe"]
 
 [dependencies]
-log = { version = "0.4", features = ["release_max_level_info"] }
+log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }
 nxrs-composition = { path = "../../platform", features = ["imu", "gnss", "battery"] }
 nxrs-battery = { path = "../../hal/battery" }

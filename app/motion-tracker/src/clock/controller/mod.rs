@@ -241,6 +241,26 @@ impl<C: Control, const N: usize> Controller<C, N> {
         self.reconcile(reading, pending)
     }
 
+    /// Return the original trusted source only after a current clock readback.
+    /// This neither creates source evidence from wall time nor renews its age.
+    pub(super) fn aiding_reference(&mut self) -> Result<Option<Observation>, Error> {
+        self.poll()?;
+        Ok(self.qualified_reference())
+    }
+
+    fn qualified_reference(&self) -> Option<Observation> {
+        if !self.status.initialized
+            || !matches!(self.status.state, State::Synchronized | State::Holdover)
+            || self.status.error_bound? > self.policy.accuracy
+        {
+            return None;
+        }
+        self.observations
+            .get(self.status.source?)
+            .copied()
+            .flatten()
+    }
+
     /// Invalidate observations even when cancellation fails. The caller must
     /// handle that failure before sleeping. Drop does not perform this work.
     pub fn suspend(&mut self) -> Result<(), Error> {

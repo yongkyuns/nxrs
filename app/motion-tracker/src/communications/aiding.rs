@@ -42,6 +42,7 @@ enum State {
     Ready(TimeAid),
     ReadyArtifact(Artifact, TimeAid),
     Pending,
+    // No further source work. An unsubmitted cache may still await local UTC.
     Done,
 }
 
@@ -116,19 +117,31 @@ impl Aiding {
 }
 
 impl<C: Client> Aiding<C> {
-    pub fn query_at(&self) -> Option<Instant> {
+    pub fn query_at(&self, local_time: Option<TimeAid>) -> Option<Instant> {
+        if self.can_use_cache(local_time) {
+            return None;
+        }
         match self.state {
             State::Source(at) => Some(at),
             _ => None,
         }
     }
 
-    pub fn next_service(&self, poll: Instant) -> Option<Instant> {
-        matches!(
+    pub fn next_service(&self, poll: Instant, local_time: Option<TimeAid>) -> Option<Instant> {
+        (matches!(
             self.state,
             State::Ready(_) | State::ReadyArtifact(..) | State::Pending
-        )
+        ) || self.can_use_cache(local_time))
         .then_some(poll)
+    }
+
+    fn can_use_cache(&self, local_time: Option<TimeAid>) -> bool {
+        matches!(self.state, State::Source(_) | State::Done)
+            && self
+                .orbits
+                .as_ref()
+                .is_some_and(|orbits| orbits.cached.is_some())
+            && local_time.is_some_and(|time| time.at(gnss::monotonic_us()).is_ok())
     }
 
     pub fn artifact_request(&self) -> Option<ArtifactRequest> {
@@ -155,11 +168,6 @@ impl<C: Client> Aiding<C> {
     pub fn unavailable(&mut self, now: Instant) {
         if matches!(self.state, State::Source(_)) {
             self.state = self.retry(now);
-            if matches!(self.state, State::Done) {
-                if let Some(orbits) = &mut self.orbits {
-                    orbits.cached = None;
-                }
-            }
         }
     }
 
@@ -212,7 +220,7 @@ impl<C: Client> Aiding<C> {
         self.state = State::ReadyArtifact(artifact, time);
     }
 
-    pub fn service(&mut self, now: Instant, receiver_has_time: bool) {
+    pub fn service(&mut self, now: Instant, receiver_has_time: bool, local_time: Option<TimeAid>) {
         if let Some(orbits) = &mut self.orbits {
             if std::mem::take(&mut orbits.load_cache) {
                 orbits.cached = orbits
@@ -225,6 +233,19 @@ impl<C: Client> Aiding<C> {
         if receiver_has_time && self.orbits.is_none() && !matches!(self.state, State::Pending) {
             self.state = State::Done;
             return;
+        }
+        if self.can_use_cache(local_time) {
+            let artifact = self.orbits.as_mut().unwrap().cached.take().unwrap();
+            match self.client.submit_artifact(artifact, local_time.unwrap()) {
+                Ok(()) => self.state = State::Pending,
+                Err((SubmitError::Busy | SubmitError::Expired, artifact)) => {
+                    // Keep the allocation, but consult the current clock
+                    // reference again on retry. A revoked/expired reference
+                    // cannot become a retained network response.
+                    self.orbits.as_mut().unwrap().cached = Some(artifact);
+                }
+                Err((error, _)) => self.complete(Err(error), now),
+            }
         }
         match &mut self.state {
             State::Ready(aid) => match self.client.submit(*aid) {
@@ -256,11 +277,6 @@ impl<C: Client> Aiding<C> {
                 }
             }
             State::Source(_) | State::Done => {}
-        }
-        if matches!(self.state, State::Done) {
-            if let Some(orbits) = &mut self.orbits {
-                orbits.cached = None;
-            }
         }
     }
 
@@ -392,23 +408,23 @@ mod tests {
         let now = Instant::now();
         for product in [Product::Live, Product::Predicted] {
             let mut aiding = orbit(now, product);
-            aiding.service(now, true);
+            aiding.service(now, true, None);
             let request = aiding.artifact_request().unwrap();
             aiding.offer_artifact(downloaded(request), now);
             aiding
                 .client
                 .admission
                 .extend([Err(SubmitError::Busy), Ok(())]);
-            aiding.service(now, true);
-            aiding.service(now + Duration::from_secs(1), true);
+            aiding.service(now, true, None);
+            aiding.service(now + Duration::from_secs(1), true, None);
             assert_eq!(aiding.client.artifacts.len(), 2);
             assert_eq!(aiding.client.artifacts[0], aiding.client.artifacts[1]);
             assert_eq!(aiding.client.artifacts[1].1.observed_at_us, 20_000);
             assert!(aiding.client.offered.is_empty());
             aiding.client.result = Some(Ok(Outcome::Unconfirmed));
-            aiding.service(now, true);
-            assert!(aiding.query_at().is_none());
-            assert!(aiding.next_service(now).is_none());
+            aiding.service(now, true, None);
+            assert!(aiding.query_at(None).is_none());
+            assert!(aiding.next_service(now, None).is_none());
         }
     }
 
@@ -424,7 +440,7 @@ mod tests {
         first.offer_artifact(downloaded(first.artifact_request().unwrap()), now);
         let mut next = orbit(now, Product::Predicted);
         next.orbits.as_mut().unwrap().cache = Some(ArtifactCache::new(&path, 128).unwrap());
-        next.service(now, true);
+        next.service(now, true, None);
         assert_eq!(
             next.artifact_request(),
             None,
@@ -432,11 +448,99 @@ mod tests {
         );
         next.offer(sample(), 700_000, 800_000, now);
         next.client.admission.push_back(Err(SubmitError::Expired));
-        next.service(now, true);
+        next.service(now, true, None);
         assert_eq!(next.client.artifacts[0].0, [1, 2, 3, 4]);
         assert_eq!(next.client.artifacts[0].1.observed_at_us, 800_000);
-        assert_eq!(next.query_at(), Some(now + RETRY));
+        assert_eq!(next.query_at(None), Some(now + RETRY));
         assert_eq!(next.artifact_request().unwrap().product, Product::Predicted);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn cached_prediction_needs_current_qualified_time_and_busy_rechecks_it() {
+        let now = Instant::now();
+        let origin = gnss::monotonic_us();
+        let folder =
+            std::env::temp_dir().join(format!("nxrs-tracker-local-aiding-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("prediction");
+        let mut aiding = orbit(now, Product::Predicted);
+        let mut cache = ArtifactCache::new(&path, 128).unwrap();
+        cache
+            .save(&downloaded(aiding.artifact_request().unwrap()).artifact)
+            .unwrap();
+        aiding.orbits.as_mut().unwrap().cache = Some(cache);
+
+        // Loading a valid cache does not make an unknown clock trustworthy.
+        aiding.service(now, true, None);
+        assert!(aiding.client.artifacts.is_empty());
+        assert_eq!(aiding.query_at(None), Some(now));
+        assert_eq!(aiding.next_service(now, None), None);
+        let local = TimeAid {
+            unix_time_ms: sample().unix_time_ms,
+            observed_at_us: gnss::monotonic_us(),
+            uncertainty: Duration::from_millis(4),
+            max_age: Duration::from_secs(5),
+            drift_ppm: 101,
+        };
+        aiding
+            .client
+            .admission
+            .extend([Err(SubmitError::Busy), Err(SubmitError::Expired), Ok(())]);
+        aiding.service(now, true, Some(local));
+        assert_eq!(
+            aiding.query_at(Some(local)),
+            None,
+            "no redundant time query"
+        );
+        assert_eq!(aiding.next_service(now, Some(local)), Some(now));
+
+        let expired = TimeAid {
+            observed_at_us: origin,
+            max_age: Duration::from_nanos(1),
+            ..local
+        };
+        assert_eq!(expired.at(gnss::monotonic_us()), Err(SubmitError::Expired));
+        for unavailable in [
+            None,
+            Some(expired),
+            Some(TimeAid {
+                observed_at_us: u64::MAX,
+                ..local
+            }),
+        ] {
+            aiding.service(now, true, unavailable);
+            assert_eq!(aiding.client.artifacts.len(), 1);
+            assert_eq!(aiding.next_service(now, unavailable), None);
+            assert_eq!(aiding.query_at(unavailable), Some(now));
+        }
+
+        let renewed = TimeAid {
+            observed_at_us: gnss::monotonic_us(),
+            ..local
+        };
+        aiding.service(now, true, Some(renewed));
+        assert_eq!(aiding.client.artifacts.len(), 2);
+        assert_eq!(aiding.client.artifacts[1].1, renewed);
+        // A reference can expire between the app check and HAL admission.
+        // Expired admission returned the allocation; no receiver work began.
+        assert!(aiding.orbits.as_ref().unwrap().cached.is_some());
+        let latest = TimeAid {
+            observed_at_us: gnss::monotonic_us(),
+            ..local
+        };
+        aiding.service(now, true, Some(latest));
+        assert_eq!(aiding.client.artifacts.len(), 3);
+        assert_eq!(aiding.client.artifacts[2].1, latest);
+        assert_eq!(
+            aiding.client.artifacts[0].2, aiding.client.artifacts[2].2,
+            "busy and expired admission must return the same cache allocation"
+        );
+        assert_eq!(aiding.metered_attempts, 0);
+        assert_eq!(aiding.query_at(None), None);
+        aiding.client.result = Some(Ok(Outcome::Unconfirmed));
+        aiding.service(now, true, None);
+        assert_eq!(aiding.next_service(now, None), None);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -448,11 +552,11 @@ mod tests {
         let mut reply = downloaded(aiding.artifact_request().unwrap());
         reply.received_us = reply.started_us + 45_000_001;
         aiding.offer_artifact(reply, now);
-        assert_eq!(aiding.query_at(), Some(now + RETRY));
+        assert_eq!(aiding.query_at(None), Some(now + RETRY));
         aiding.source_started(true);
         aiding.source_restarted(now + RETRY);
-        aiding.service(now + RETRY, true);
-        assert!(aiding.query_at().is_none());
+        aiding.service(now + RETRY, true, None);
+        assert!(aiding.query_at(None).is_none());
         assert!(aiding.client.artifacts.is_empty());
 
         let mut cached = orbit(now, Product::Predicted);
@@ -463,9 +567,23 @@ mod tests {
             cached.offer(sample(), 2, 1, now);
         }
         // No service wake remains after the final rejected time response.
-        assert!(cached.query_at().is_none());
-        assert!(cached.next_service(now).is_none());
-        assert!(cached.orbits.as_ref().unwrap().cached.is_none());
+        assert!(cached.query_at(None).is_none());
+        assert!(cached.next_service(now, None).is_none());
+        assert!(cached.orbits.as_ref().unwrap().cached.is_some());
+        // Spending the network budget does not retire a later local source.
+        cached.orbits.as_mut().unwrap().load_cache = false;
+        let local = TimeAid {
+            unix_time_ms: sample().unix_time_ms,
+            observed_at_us: gnss::monotonic_us(),
+            uncertainty: Duration::from_millis(4),
+            max_age: Duration::from_secs(5),
+            drift_ppm: 101,
+        };
+        cached.client.admission.push_back(Ok(()));
+        cached.service(now, true, Some(local));
+        assert_eq!(cached.client.artifacts.len(), 1);
+        assert_eq!(cached.metered_attempts, 2);
+        assert_eq!(cached.query_at(Some(local)), None);
     }
 
     #[test]
@@ -474,23 +592,23 @@ mod tests {
         let mut seed = seed(now);
         seed.source_started(true);
         seed.unavailable(now);
-        assert_eq!(seed.query_at(), Some(now + RETRY));
+        assert_eq!(seed.query_at(None), Some(now + RETRY));
         seed.source_started(true);
-        assert_eq!(seed.query_at(), Some(now + RETRY));
+        assert_eq!(seed.query_at(None), Some(now + RETRY));
         seed.offer(sample(), 100_000, 200_000, now + RETRY);
         seed.client
             .admission
             .extend([Err(SubmitError::Busy), Ok(())]);
-        seed.service(now + RETRY, false);
-        seed.service(now + RETRY, false);
+        seed.service(now + RETRY, false, None);
+        seed.service(now + RETRY, false, None);
         assert_eq!(seed.client.offered.len(), 2);
         assert_eq!(seed.client.offered[0], seed.client.offered[1]);
-        assert_eq!(seed.query_at(), None);
+        assert_eq!(seed.query_at(None), None);
         seed.client.result = Some(Ok(Outcome::Unconfirmed));
-        seed.service(now + RETRY, false);
-        assert_eq!(seed.next_service(now), None);
+        seed.service(now + RETRY, false, None);
+        assert_eq!(seed.next_service(now, None), None);
         seed.unavailable(now + 2 * RETRY);
-        assert_eq!(seed.query_at(), None);
+        assert_eq!(seed.query_at(None), None);
     }
 
     #[test]
@@ -505,17 +623,17 @@ mod tests {
                 } else {
                     seed.unavailable(now);
                 }
-                assert_eq!(seed.query_at(), (attempt < 2).then_some(now + RETRY));
+                assert_eq!(seed.query_at(None), (attempt < 2).then_some(now + RETRY));
             }
             seed.offer(sample(), 0, 1_000, now + RETRY);
             assert!(seed.client.offered.is_empty());
-            assert_eq!(seed.next_service(now), None);
+            assert_eq!(seed.next_service(now, None), None);
         }
         let mut seed = seed(now);
         for _ in 0..3 {
             seed.source_started(false);
             seed.unavailable(now);
-            assert_eq!(seed.query_at(), Some(now + RETRY));
+            assert_eq!(seed.query_at(None), Some(now + RETRY));
         }
     }
 
@@ -524,29 +642,29 @@ mod tests {
         let now = Instant::now();
         let mut source = seed(now);
         source.source_restarted(now);
-        assert_eq!(source.query_at(), Some(now));
+        assert_eq!(source.query_at(None), Some(now));
         source.source_started(true);
         source.source_restarted(now);
-        assert_eq!(source.query_at(), Some(now + RETRY));
+        assert_eq!(source.query_at(None), Some(now + RETRY));
         source.source_started(true);
         source.source_restarted(now + RETRY);
-        assert_eq!(source.query_at(), None);
+        assert_eq!(source.query_at(None), None);
         source.source_restarted(now + 2 * RETRY);
-        assert_eq!(source.query_at(), None);
+        assert_eq!(source.query_at(None), None);
 
         let mut seed = seed(now);
         seed.source_started(true);
         seed.offer(sample(), 0, 1_000, now);
         seed.source_restarted(now);
-        assert_eq!(seed.next_service(now), Some(now));
+        assert_eq!(seed.next_service(now, None), Some(now));
         seed.client.admission.push_back(Ok(()));
-        seed.service(now, false);
+        seed.service(now, false, None);
         seed.source_restarted(now);
-        assert_eq!(seed.next_service(now), Some(now));
+        assert_eq!(seed.next_service(now, None), Some(now));
         seed.client.result = Some(Ok(Outcome::Unconfirmed));
-        seed.service(now, false);
+        seed.service(now, false, None);
         assert_eq!(seed.client.offered.len(), 1);
-        assert_eq!(seed.query_at(), None);
+        assert_eq!(seed.query_at(None), None);
     }
 
     #[test]
@@ -557,21 +675,21 @@ mod tests {
             .admission
             .extend([Err(SubmitError::Busy), Ok(())]);
         seed.offer(sample(), 100_000, 200_000, now);
-        seed.service(now, false);
-        seed.service(now + Duration::from_secs(1), false);
+        seed.service(now, false, None);
+        seed.service(now + Duration::from_secs(1), false, None);
         assert_eq!(seed.client.offered.len(), 2);
         assert_eq!(seed.client.offered[0], seed.client.offered[1]);
         assert_eq!(seed.client.offered[1].observed_at_us, 200_000);
         let poll = now + Duration::from_secs(2);
-        assert_eq!(seed.next_service(poll), Some(poll));
-        assert_eq!(seed.query_at(), None);
-        seed.service(poll, false);
-        assert_eq!(seed.next_service(poll), Some(poll));
+        assert_eq!(seed.next_service(poll, None), Some(poll));
+        assert_eq!(seed.query_at(None), None);
+        seed.service(poll, false, None);
+        assert_eq!(seed.next_service(poll, None), Some(poll));
         seed.client.result = Some(Ok(Outcome::Unconfirmed));
-        seed.service(poll, false);
-        assert_eq!(seed.next_service(poll), None);
-        assert_eq!(seed.query_at(), None);
-        seed.service(poll + Duration::from_secs(60), false);
+        seed.service(poll, false, None);
+        assert_eq!(seed.next_service(poll, None), None);
+        assert_eq!(seed.query_at(None), None);
+        seed.service(poll + Duration::from_secs(60), false, None);
         assert_eq!(seed.client.offered.len(), 2);
     }
 
@@ -591,10 +709,10 @@ mod tests {
                 seed.source_started(metered);
                 seed.client.admission.push_back(Ok(()));
                 seed.offer(sample(), 0, 1_000, now);
-                seed.service(now, false);
+                seed.service(now, false, None);
                 seed.client.result = Some(result);
-                seed.service(now, false);
-                assert_eq!(seed.query_at(), (!metered).then_some(now + RETRY));
+                seed.service(now, false, None);
+                assert_eq!(seed.query_at(None), (!metered).then_some(now + RETRY));
             }
         }
         for error in [
@@ -605,9 +723,9 @@ mod tests {
             let mut seed = seed(now);
             seed.client.admission.push_back(Err(error));
             seed.offer(sample(), 0, 1_000, now);
-            seed.service(now, false);
-            assert_eq!(seed.query_at(), None);
-            assert_eq!(seed.next_service(now), None);
+            seed.service(now, false, None);
+            assert_eq!(seed.query_at(None), None);
+            assert_eq!(seed.next_service(now, None), None);
         }
     }
 
@@ -616,7 +734,7 @@ mod tests {
         let now = Instant::now();
         let mut seed = seed(now);
         seed.unavailable(now);
-        assert_eq!(seed.query_at(), Some(now + RETRY));
+        assert_eq!(seed.query_at(None), Some(now + RETRY));
         for (sample, start, receipt) in [
             (
                 TimeSample {
@@ -630,7 +748,7 @@ mod tests {
             (sample(), 2, 1),
         ] {
             seed.offer(sample, start, receipt, now);
-            assert_eq!(seed.query_at(), Some(now + RETRY));
+            assert_eq!(seed.query_at(None), Some(now + RETRY));
             assert!(seed.client.offered.is_empty());
         }
     }
@@ -646,16 +764,16 @@ mod tests {
             if ready {
                 seed.offer(sample(), 0, 1_000, now);
             }
-            seed.service(now, true);
-            assert_eq!(seed.query_at(), None);
-            assert_eq!(seed.next_service(now), None);
+            seed.service(now, true, None);
+            assert_eq!(seed.query_at(None), None);
+            assert_eq!(seed.next_service(now, None), None);
             assert!(seed.client.offered.is_empty());
             seed.offer(sample(), 1_000, 2_000, now);
             seed.unavailable(now);
             seed.source_restarted(now);
-            seed.service(now + RETRY, false);
-            assert_eq!(seed.query_at(), None);
-            assert_eq!(seed.next_service(now), None);
+            seed.service(now + RETRY, false, None);
+            assert_eq!(seed.query_at(None), None);
+            assert_eq!(seed.next_service(now, None), None);
             assert!(seed.client.offered.is_empty());
         }
     }
@@ -666,17 +784,17 @@ mod tests {
         let mut seed = seed(now);
         seed.client.admission.push_back(Ok(()));
         seed.offer(sample(), 0, 1_000, now);
-        seed.service(now, false);
-        seed.service(now, true);
+        seed.service(now, false, None);
+        seed.service(now, true, None);
         seed.offer(sample(), 1_000, 2_000, now);
         seed.unavailable(now);
-        assert_eq!(seed.query_at(), None);
-        assert_eq!(seed.next_service(now), Some(now));
+        assert_eq!(seed.query_at(None), None);
+        assert_eq!(seed.next_service(now, None), Some(now));
         seed.client.result = Some(Ok(Outcome::TimedOut));
-        seed.service(now, true);
+        seed.service(now, true, None);
         assert!(seed.client.result.is_none());
-        assert_eq!(seed.query_at(), None);
-        assert_eq!(seed.next_service(now), None);
+        assert_eq!(seed.query_at(None), None);
+        assert_eq!(seed.next_service(now, None), None);
         assert_eq!(seed.client.offered.len(), 1);
     }
 }

@@ -25,7 +25,7 @@ jobs:
       github.event_name == 'pull_request' &&
       github.repository == 'yongkyuns/nxrs' &&
       github.event.pull_request.head.repo.full_name == 'yongkyuns/nxrs' &&
-      github.head_ref == 'codex/gnss-aiding-orbits'
+      github.head_ref == 'codex/gnss-aiding-integrated'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -56,13 +56,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          footprint_baseline=ddc455aac1baeb3e993d7c8e16b7034806af356c
+          footprint_baseline=33135690a096974ad1d6121109f61628cc9715b1
           footprint_candidate=$(git rev-parse HEAD)
           footprint_out=target/aiding-footprint
           mkdir -p target/aiding-evidence
           git diff --binary "$footprint_baseline" "$footprint_candidate" > target/aiding-evidence/source.diff
           footprint_command=(cargo nxrs build --app motion-tracker \
-            --profile m5stack-cores3-stamp-catm --out "$footprint_out" --clean)
+            --profile m5stack-cores3-stamp-catm --trace-only-backtrace --panic-immediate-abort \
+            --out "$footprint_out" --clean)
           for footprint_case in baseline candidate; do
             footprint_revision=$footprint_baseline
             if [[ $footprint_case == candidate ]]; then footprint_revision=$footprint_candidate; fi
@@ -84,6 +85,7 @@ jobs:
             cp "$footprint_out/nuttx/"{nuttx,nuttx.bin,nuttx.map,.config} "$footprint_evidence/nuttx/"
             cp "$footprint_out/"*.json "$footprint_out/"*.jsonl "$footprint_out/"*.txt \
               "$footprint_out/"*.config "$footprint_out/"*.sha256 "$footprint_evidence/"
+            cp -a "$footprint_out/configuration" "$footprint_evidence/configuration"
             (
               source target/qemu-tools/environment.sh
               xtensa-esp32s3-elf-readelf -W -h -S "$footprint_out/nuttx/nuttx" > "$footprint_evidence/sections.txt"
@@ -97,6 +99,7 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=tests python3 - <<'PY' | tee target/aiding-evidence/comparison.txt >> "$GITHUB_STEP_SUMMARY"
+          import hashlib
           import json
           from pathlib import Path
           from rtos_harness.images import esp_idf_section_accounting, parse_sections
@@ -104,8 +107,61 @@ jobs:
           root = Path('target/aiding-evidence')
           before, after = (root / name for name in ('baseline', 'candidate'))
           for name in ('checkout-path.txt', 'commands.txt', 'submodules.txt', 'resolved.config',
-                       'downloads.sha256', 'std-patch.json', 'xtensa-esp32s3-nuttx.json'):
+                       'native-context.json', 'kconfig-requests.json', 'downloads.sha256', 'std-patch.json', 'std-source.json',
+                       'xtensa-esp32s3-nuttx.json', 'xtensa-bare-target.json', 'board-source.json',
+                       'nuttx-patches.json', 'nuttx-apps-patches.json', 'esp-hal-patches.json'):
               assert (before / name).read_bytes() == (after / name).read_bytes(), f'unmatched input: {name}'
+          profiles = [json.loads((path / 'resolved-profile.json').read_text()) for path in (before, after)]
+          profile_inputs = [{key: value for key, value in profile.items()
+                             if key not in ('raw_fingerprint', 'dependencies')} for profile in profiles]
+          assert profile_inputs[0] == profile_inputs[1], 'unmatched resolved profile semantics'
+          sources = [{item['path']: item['sha256'] for item in profile['dependencies']} for profile in profiles]
+          assert sources[0].keys() == sources[1].keys(), 'unmatched profile source inventory'
+
+          selections = [json.loads((path / 'provider-selection.json').read_text()) for path in (before, after)]
+          selected_inputs = []
+          generated_inputs = []
+          for path, selection in zip((before, after), selections):
+              selected = {key: value for key, value in selection.items()
+                          if key not in ('configuration', 'native-resources', 'resolved-composition')}
+              # Keep complete provider, package and feature selection. These
+              # two identities incorporate source hashes or produced archives.
+              selected['resolved-composition'] = {
+                  key: value for key, value in selection['resolved-composition'].items()
+                  if key != 'input-fingerprint'}
+              selected['native-resources'] = [
+                  {**{key: value for key, value in item.items() if key not in ('archive', 'sha256')},
+                   'archive': Path(item['archive']).name}
+                  for item in selection['native-resources']]
+              selected_inputs.append(selected)
+
+              receipt_name = Path(selection['configuration']).name
+              receipt = (path / 'configuration' / receipt_name).read_bytes()
+              assert hashlib.sha256(receipt).hexdigest() == Path(receipt_name).stem, 'changed configuration receipt'
+              configuration = json.loads(receipt)
+              generated = {}
+              for package, capabilities in configuration.items():
+                  generated[package] = {}
+                  for capability, record in capabilities.items():
+                      output = record['output']
+                      if output is not None:
+                          contents = (path / 'configuration' / record['identity'] / output['file']).read_bytes()
+                          assert hashlib.sha256(contents).hexdigest() == output['sha256'], 'changed generated configuration'
+                      generated[package][capability] = output
+              generated_inputs.append(generated)
+          assert selected_inputs[0] == selected_inputs[1], 'unmatched provider or package selection'
+          assert generated_inputs[0] == generated_inputs[1], 'unmatched generated configuration inputs'
+
+          source_changes = {name: {'baseline': sources[0][name], 'candidate': sources[1][name]}
+                            for name in sorted(sources[0]) if sources[0][name] != sources[1][name]}
+          archives = [{item['package']: item for item in selection['native-resources']} for selection in selections]
+          archive_changes = {name: {'baseline': archives[0][name], 'candidate': archives[1][name]}
+                             for name in sorted(archives[0]) if archives[0][name] != archives[1][name]}
+          print('Source-derived identities and archive outputs (raw receipts retained):')
+          print(json.dumps({'profile_fingerprints': [profile['raw_fingerprint'] for profile in profiles],
+                            'profile_source_changes': source_changes,
+                            'configuration_receipts': [selection['configuration'] for selection in selections],
+                            'native_archive_changes': archive_changes}, indent=2))
           provenance = lambda path: [line for line in (path / 'provenance.txt').read_text().splitlines()
                                      if not line.startswith('nxrs=')]
           assert provenance(before) == provenance(after), 'unmatched build provenance'

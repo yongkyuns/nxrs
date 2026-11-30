@@ -169,7 +169,8 @@ impl Options {
         };
         options.cellular = apn.map(|apn| CellularConfig { apn, collector });
         options.aiding = match aiding_product {
-            Some(product) if (options.relays.time.is_some() || options.relays.map.is_some())
+            Some(product) if (options.relays.time.is_some() || options.relays.map.is_some()
+                || (product == gnss::aiding::Product::Predicted && aiding_cache.is_some()))
                 && (product == gnss::aiding::Product::Predicted || (aiding_days.is_none() && aiding_cache.is_none())) => Some(AidingConfig {
                     product,
                     days: if product == gnss::aiding::Product::Predicted { aiding_days.unwrap_or(7) } else { 0 },
@@ -177,7 +178,7 @@ impl Options {
                 }),
             None if aiding_days.is_none() && aiding_cache.is_none() => None,
             _ => return Err(io::Error::new(io::ErrorKind::InvalidInput,
-                "--aiding needs a pinned relay; --aiding-days and --aiding-cache require predicted assistance")),
+                "--aiding needs a pinned relay or predicted cache; --aiding-days and --aiding-cache require predicted assistance")),
         };
         if options.battery
             && (options.reports.interval.is_some()
@@ -187,6 +188,7 @@ impl Options {
                 || options.cellular.is_some()
                 || options.relays.map.is_some()
                 || options.relays.time.is_some()
+                || options.aiding.is_some()
                 || options.zoom.is_some())
         {
             return Err(io::Error::new(
@@ -348,6 +350,11 @@ fn track(
         drop(secondary_capture);
         drop(secondary_publisher);
     }
+    let start_links = options.ble
+        || options.cellular.is_some()
+        || options.relays.map.is_some()
+        || options.relays.time.is_some()
+        || options.aiding.is_some();
     let mut telemetry = Some(Telemetry::new(
         readings,
         capture,
@@ -355,10 +362,6 @@ fn track(
         sensors.take_gnss_aiding(),
         options.aiding,
     ));
-    let start_links = options.ble
-        || options.cellular.is_some()
-        || options.relays.map.is_some()
-        || options.relays.time.is_some();
     let link_config = communications::config(options.ble, options.cellular, options.relays);
     let mut communications = start_links
         .then(|| Communications::start(link_config.clone(), &mut telemetry, notify_links.clone()))
@@ -414,7 +417,13 @@ fn track(
         loop {
             let now = Instant::now();
             if let Some(clock) = &mut clock {
-                clock.poll_due(now);
+                if clock.deadline().is_some_and(|deadline| now >= deadline) {
+                    if let Some(links) = &communications {
+                        links.aiding_time(clock.aiding_time());
+                    } else {
+                        clock.poll_due(now);
+                    }
+                }
             }
             let finishing = options.reports.frames == Some(reports);
             let report_due = !finishing && now >= next;
@@ -547,6 +556,9 @@ fn track(
                 Ok(Event::ClockSample(sample)) => {
                     if let Some(clock) = &mut clock {
                         clock.observe(sample);
+                        if let Some(links) = &communications {
+                            links.aiding_time(clock.aiding_time());
+                        }
                     }
                 }
                 Ok(Event::Touch { event, missed }) => {
@@ -565,6 +577,9 @@ fn track(
                                 },
                             ) {
                                 log::warn!("motion-tracker pairing: {error}");
+                            }
+                            if let (Some(clock), Some(links)) = (&mut clock, &communications) {
+                                links.aiding_time(clock.aiding_time());
                             }
                         }
                         Some(Action::CancelPairing) => {
@@ -586,6 +601,9 @@ fn track(
 
     // Give blocking cleanup the full watchdog budget; a stuck join gets no feeds.
     let refresh_watchdog = crate::health::progress(&mut timer);
+    if let Some(links) = &communications {
+        links.aiding_time(None);
+    }
     let stop_clock = clock.as_mut().map(clock::Clock::stop);
     // Ask sensor and touch workers to stop before waiting for either join.
     let mut sensor_failed = false;
@@ -747,6 +765,18 @@ mod tests {
         }
         assert!(parse(&["--aiding", "live"]).is_err());
         assert!(parse(&["--aiding-cache", "prediction.bin"]).is_err());
+        assert!(parse(&["--aiding", "predicted"]).is_err());
+        let cached = ["--aiding", "predicted", "--aiding-cache", "prediction.bin"];
+        let offline = parse(&cached).unwrap();
+        assert!(offline.relays.time.is_none());
+        assert!(offline.relays.map.is_none());
+        assert!(offline.cellular.is_none());
+        assert!(!offline.ble);
+        assert_eq!(
+            offline.aiding.unwrap().product,
+            gnss::aiding::Product::Predicted
+        );
+        assert!(parse(&[&["--battery"][..], &cached].concat()).is_err());
     }
 
     #[test]

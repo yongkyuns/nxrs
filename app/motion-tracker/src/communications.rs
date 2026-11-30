@@ -121,6 +121,9 @@ struct Shared {
     view: BleView,
     tile_request: Option<Key>,
     tile: Option<Tile>,
+    // A qualified reference from the app's existing clock owner. Its original
+    // monotonic expiry survives this handoff and is checked before submission.
+    aiding_time: Option<gnss::aiding::TimeAid>,
     // Ownership handoff only: populated before spawn and after the worker exits.
     // The running worker reads its endpoint outside this control-state mutex.
     telemetry: Option<Telemetry>,
@@ -314,6 +317,17 @@ impl Communications {
             .map_or(previous, |shared| shared.view)
     }
 
+    pub fn aiding_time(&self, time: Option<gnss::aiding::TimeAid>) {
+        let Some(task) = self.task.as_ref().filter(|task| !task.is_finished()) else {
+            return;
+        };
+        let mut shared = self.shared.lock().unwrap();
+        if shared.aiding_time != time {
+            shared.aiding_time = time;
+            task.thread().unpark();
+        }
+    }
+
     pub fn map(&self, wanted: Option<Key>) -> Option<Tile> {
         let task = self.task.as_ref().filter(|task| !task.is_finished())?;
         let Ok(mut shared) = self.shared.try_lock() else {
@@ -476,7 +490,7 @@ fn serve(
     let mut reported_failure = false;
 
     loop {
-        let (pair, tile) = {
+        let (pair, tile, local_time) = {
             let mut inbox = shared.lock().unwrap();
             if inbox.stopping {
                 break;
@@ -484,7 +498,11 @@ fn serve(
             let tile = inbox
                 .tile_request
                 .filter(|key| inbox.tile.as_ref().is_none_or(|tile| tile.key != *key));
-            (inbox.pairing.take().or(command.take()), tile)
+            (
+                inbox.pairing.take().or(command.take()),
+                tile,
+                inbox.aiding_time,
+            )
         };
         capture.retire();
         let now = Instant::now();
@@ -620,17 +638,26 @@ fn serve(
         if let Some(seed) = aiding.as_mut() {
             // Receiver UTC retires time-only initialization; orbital assistance
             // remains useful once the receiver knows time.
-            seed.service(Instant::now(), capture_view.clock().is_some());
+            seed.service(Instant::now(), capture_view.clock().is_some(), local_time);
         }
         requests.artifact(aiding.as_ref().and_then(Aiding::artifact_request));
+        let time_at = aiding
+            .as_ref()
+            .and_then(|seed| seed.query_at(local_time))
+            .filter(|_| time_route_online);
+        if time_at.is_none() && requests.retire_aiding() {
+            // A qualified local reference can retire an in-flight time query
+            // while cache admission is busy. Its spent dial still counts if
+            // that reference later expires before receiver admission.
+            if let Some(seed) = aiding.as_mut() {
+                seed.unavailable(Instant::now());
+            }
+        }
         match requests.service(
             || tls_identity(&identity),
             view.link == BleStatus::Connected,
             phone_tile,
-            aiding
-                .as_ref()
-                .and_then(Aiding::query_at)
-                .filter(|_| time_route_online),
+            time_at,
             Instant::now(),
         ) {
             Some(Reply::TimeStarted) => {
@@ -691,14 +718,14 @@ fn serve(
             view.link == BleStatus::Connected,
             aiding
                 .as_ref()
-                .and_then(Aiding::query_at)
+                .and_then(|seed| seed.query_at(local_time))
                 .filter(|_| time_route_online),
         ) {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
         if let Some(deadline) = aiding
             .as_ref()
-            .and_then(|seed| seed.next_service(Instant::now() + ACTIVE_POLL))
+            .and_then(|seed| seed.next_service(Instant::now() + ACTIVE_POLL, local_time))
         {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
