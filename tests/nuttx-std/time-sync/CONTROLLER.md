@@ -1,16 +1,16 @@
-# Time synchronization controller
+# Clock qualification controller
 
-`nxrs-time-sync-service` supplies a synchronous UTC discipline owner. Import the
-library as `time_sync`, give it one [`time::Control`](../../hal/time/README.md),
-and deliver observations from already admitted sources. It selects a usable
-reference, seeds an unknown clock, requests bounded smooth corrections, and
-reports measured quality. The caller drives it from an existing execution owner.
-There is no worker, queue, socket, timer executor or heap allocation in the service.
+Motion Tracker's private controller owns UTC discipline using one
+[`time::Control`](../../../hal/time/README.md) handle. The qualification fixture
+compiles the same source as `time_sync` and supplies synthetic observations.
+It selects a usable reference, seeds an unknown clock, requests bounded smooth
+corrections, and reports measured quality. The caller drives it synchronously
+with one retained observation per source.
 
 Read clocks and wait with Rust std. The distinction between system-clock control,
 source acquisition and retained hardware time is defined in the
-[architecture](../../docs/architecture.md#time-synchronization-ownership) and
-[HAL architecture](../../docs/hal-platform-architecture.md).
+[architecture](../../../docs/architecture.md#time-synchronization-ownership) and
+[HAL architecture](../../../docs/hal-platform-architecture.md).
 
 ## Compose one owner
 
@@ -64,11 +64,10 @@ transport delay. A statistical standard deviation is not an absolute bound.
 
 Delivery time is not automatically the measurement epoch. Do not reinterpret
 numeric GNSS ticks as an opaque std `Instant`, or label an old exchange with a
-new post-wake epoch. [GNSS receiver time](../../hal/gnss/README.md#receiver-time)
-provides UTC and its callback receipt instant. Establish source provenance
-and a bound on the UTC-to-device clock association before admitting it.
-Receiver accuracy is an estimate. A time value previously supplied as aiding
-does not independently verify the clock that supplied it.
+new post-wake epoch. [GNSS receiver time](../../../hal/gnss/README.md#receiver-time)
+provides UTC and, on profiles with a wired PPS input, can associate it with a
+local `Instant`. Source admission still requires trusted UTC provenance and an
+error bound that covers the receiver, GPIO capture, and clock conversion.
 
 `observe` rejects a wrong source/epoch, pre-construction or pre-resume data,
 future timestamps, observations at or beyond `max_holdover`, non-increasing source
@@ -170,21 +169,22 @@ validity, retention completion and board sleep behavior remain separate gates.
 
 ## Evidence and current integration
 
-From the repository root, `cargo test -p nxrs-time -p nxrs-time-sync-service`
-runs the host contracts using fake controls without changing the host clock.
-The [NuttX integration fixture](../../tests/nuttx-std/time-sync/README.md)
-uses the production APIs, controlled MPS2-AN521/QEMU timing and a same-profile
-image comparison. Its synthetic observations test discipline; they do not
-qualify an external UTC source.
+From the repository root, run the host tests with fake controls:
+
+```sh
+cargo test --locked -p nxrs-time
+cargo test --locked --manifest-path tests/nuttx-std/time-sync/Cargo.toml --features controller --lib
+```
+
+The [NuttX integration fixture](README.md) exercises the HAL with controlled
+MPS2-AN521/QEMU timing and a same-profile image comparison.
 
 The retained dense-read captures predate the duration-arithmetic simplification;
 replay them at their documented source revision. The separate
-[release footprint consumer](../../tests/nuttx-std/time-sync/footprint/README.md)
+[release footprint consumer](footprint/README.md)
 compares the original and simplified implementations with matched release
 settings and checks seed, slew readback, and suspend/resume on the target model.
 
-No product selects this service yet. GNSS time reporting independent of position
-is available; its physical timing and provenance admission, bounded NTP sampling,
-physical RTC retention and application sleep integration remain tracked in
-[case #490](https://github.com/yongkyuns/nxrs/issues/490). Motion Tracker's existing
-historical capture-to-UTC mapping is unchanged.
+Physical GNSS timing qualification, bounded NTP sampling, RTC retention and
+application sleep integration are tracked in
+[case #490](https://github.com/yongkyuns/nxrs/issues/490).

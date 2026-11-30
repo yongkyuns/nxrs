@@ -205,11 +205,15 @@ and the difference between linked and measured runtime memory.
 
 ### Time synchronization ownership
 
-The [time synchronization controller](../service/time-sync/README.md) owns UTC
-source selection, uncertainty, and clock correction. The application supplies
-trusted UTC observations paired with `Instant` and drives the controller from an
-existing execution owner. The controller holds one wall-clock control handle and
-one observation per source, with no worker or heap allocation.
+Use `std::time::Instant` for deadlines and elapsed time, `std::time::SystemTime`
+for wall-clock reads, and std wait facilities. [`hal/time`](../hal/time/README.md)
+owns system wall-clock writes and gradual correction. [`hal/rtc`](../hal/rtc/src/lib.rs)
+owns direct access to the hardware clock. A product that sets the clock must
+coordinate these writes with any other clock writer.
+
+Motion Tracker owns UTC source admission and correction policy in its existing
+event loop. The [clock qualification fixture](../tests/nuttx-std/time-sync/README.md)
+drives the same controller with synthetic UTC observations.
 
 The GNSS HAL delivers receiver UTC independently of position. Navigation
 preserves the original receipt instant for consumers. Admission to clock

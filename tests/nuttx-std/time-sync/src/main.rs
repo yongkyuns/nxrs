@@ -1,4 +1,4 @@
-//! Target-only integration witness for the production time controller.
+//! Target-only integration witness for std clocks and the wall-clock HAL.
 #[cfg(not(target_os = "nuttx"))]
 fn main() {
     eprintln!("time_sync requires its isolated NuttX QEMU image");

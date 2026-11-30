@@ -1,7 +1,5 @@
-//! Caller-driven UTC discipline. Sources supply UTC at a local `Instant` with
-//! an assumed absolute error bound. This owner alone controls the wall clock;
-//! reads, waits, source acquisition and product scheduling stay with Rust std
-//! and the caller. See the crate README for lifecycle and trust requirements.
+//! Caller-driven UTC discipline for Motion Tracker. Sources supply UTC at a
+//! local `Instant` with an assumed absolute error bound.
 #![forbid(unsafe_code)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -98,6 +96,7 @@ pub enum State {
 /// `poll` to obtain current quality. A due `refresh_at` requests source work;
 /// the caller owns acquisition backoff and must not busy-poll that deadline.
 #[derive(Clone, Copy, Debug)]
+#[allow(dead_code, reason = "clock qualification reads the full status")]
 pub struct Status {
     pub initialized: bool,
     pub state: State,
@@ -119,6 +118,7 @@ pub enum Error {
     InvalidSource,
     WrongEpoch,
     Suspended,
+    #[allow(dead_code, reason = "clock qualification exercises resume")]
     NotSuspended,
     Future,
     Stale,
@@ -126,7 +126,9 @@ pub enum Error {
     Uncertain,
     OutOfRange,
     Conflict,
-    StepRequired { offset_us: i64 },
+    StepRequired {
+        offset_us: i64,
+    },
     Backend(time::Error),
 }
 
@@ -255,6 +257,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
     /// Start a new source epoch after the board/OS has restored clock accounting.
     /// This does not restore an RTC, establish elapsed sleep time or authorize a
     /// step. After reset, construct a new controller instead of persisting Instant.
+    #[allow(dead_code, reason = "clock qualification exercises resume")]
     pub fn resume(&mut self) -> Result<Epoch, Error> {
         if !self.suspended {
             return Err(Error::NotSuspended);

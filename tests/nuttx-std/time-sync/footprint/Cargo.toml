@@ -13,7 +13,7 @@ controller = ["dep:time", "dep:time-sync"]
 
 [dependencies]
 time = { package = "nxrs-time", path = "../../../../hal/time", optional = true }
-time-sync = { package = "nxrs-time-sync-service", path = "../../../../service/time-sync", optional = true }
+time-sync = { package = "nxrs-time-sync-contract", path = "..", features = ["controller"], optional = true }
 
 [package.metadata.nxrs]
 qualification-only = true

@@ -2282,7 +2282,6 @@ dependencies = [
  "nxrs-telemetry-service",
  "nxrs-text",
  "nxrs-time",
- "nxrs-time-sync-service",
  "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",
@@ -2579,13 +2578,6 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
-]
-
-[[package]]
-name = "nxrs-time-sync-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-time",
 ]
 
 [[package]]

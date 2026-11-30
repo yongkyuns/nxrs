@@ -79,14 +79,9 @@ time, so it must be coordinated with the wall-clock owner. A successful
 `time::Control::set` may cause NuttX to update hardware RTC state, but does not
 confirm that retention write.
 
-The [time synchronization controller](../../service/time-sync/README.md) owns
-source selection, uncertainty, correction policy and lifecycle invalidation.
-It accepts correlated UTC/`Instant` observations and is driven by its caller;
-the HAL owns no source protocol or polling cadence. The OS/BSP remains
-responsible for RTC retention and restoring clock accounting after sleep.
-
-See the [time synchronization fixture](../../tests/nuttx-std/time-sync/README.md)
-for the current host and target evidence. This slice does not activate a
-product, supply GNSS timestamp correlation or an NTP client, or qualify physical
-RTC retention and deep sleep. Earlier clock-control and time-adjustment evidence
-remains scoped to its recorded configurations.
+The caller decides when to correct the clock and how to establish trusted UTC.
+The OS/BSP owns RTC retention and restoring clock accounting after sleep.
+The [time synchronization fixture](../../tests/nuttx-std/time-sync/README.md)
+uses synthetic UTC observations to exercise these controls. GNSS timestamp
+correlation, NTP source integration, physical RTC retention and deep sleep
+require separate qualification.

@@ -2,7 +2,10 @@ use gnss::PpsTime;
 use navigation::observations::{Measurement, Observation};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use time::Control;
-use time_sync::{Controller, InitialSeed, Policy, Source, State};
+
+mod controller;
+
+use controller::{Controller, InitialSeed, Policy, Source, State};
 
 static INITIAL_SEED: InitialSeed = InitialSeed::new();
 
@@ -100,7 +103,7 @@ impl<C: Control> Clock<C> {
         // Receiver accuracy is an estimate. Budget additional error for the
         // electrical edge, task-independent capture and clock correlation.
         let uncertainty = sample.accuracy + conversion + Duration::from_millis(2);
-        let _ = self.0.observe(time_sync::Observation {
+        let _ = self.0.observe(controller::Observation {
             source: 0,
             epoch: self.0.epoch(),
             at,
@@ -109,7 +112,7 @@ impl<C: Control> Clock<C> {
         });
     }
 
-    pub fn stop(&mut self) -> Result<(), time_sync::Error> {
+    pub fn stop(&mut self) -> Result<(), controller::Error> {
         self.0.suspend()
     }
 }
