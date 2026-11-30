@@ -22,7 +22,7 @@ ORBIT_CASES = ('live', 'predicted', 'artifact-malformed', 'artifact-truncated',
                'artifact-oversize', 'artifact-format', 'artifact-loss')
 CASES = ('valid', 'unavailable', 'wrong-pin', 'truncated', 'delayed', 'receiver-utc', 'ppp-loss') + ORBIT_CASES
 ARTIFACT_FORMAT = b'MGA1'
-ARTIFACT_LIMIT = 64 * 1024  # Receiver admission bound, not a provider maximum.
+ARTIFACT_LIMIT = 44 * 1024  # Motion Tracker app bound; generic wire/receiver bound remains 64 KiB.
 CACHE_PATH = '/aiding/cache'
 
 
@@ -102,8 +102,10 @@ class TimeSource:
 class ArtifactSource(TimeSource):
     """One typed artifact reply, or a fresh NXT1 sample for the cached run."""
 
-    def __init__(self, case):
+    def __init__(self, case, *, artifact_limit=ARTIFACT_LIMIT):
         super().__init__(case)
+        assert 0 < artifact_limit <= 64 * 1024, 'invalid expected artifact request bound'
+        self.artifact_limit = artifact_limit
         self.predicted = case == 'predicted'
         self.body, self.records = orbital_fixture(self.predicted)
         self.finish = threading.Event()
@@ -114,7 +116,7 @@ class ArtifactSource(TimeSource):
             assert self.predicted and self.utc_offset_ms != 0, 'unexpected time-only fallback'
             return super().reply(secure, io.BytesIO(request), connection)
         expected = (b'NXA1' + ARTIFACT_FORMAT + bytes((int(self.predicted), 7 if self.predicted else 0))
-                    + ARTIFACT_LIMIT.to_bytes(3, 'big'))
+                    + self.artifact_limit.to_bytes(3, 'big'))
         assert request == expected, 'invalid NXA1 format/product/horizon/bound'
         query = {'connection': connection, 'protocol': 'NXA1', 'sampled_ns': None,
                  'unix_ms': None, 'sent_ns': None, 'partial_ns': None}
@@ -131,7 +133,7 @@ class ArtifactSource(TimeSource):
             body = body[:-1] + bytes((body[-1] ^ 1,))
         if self.case == 'artifact-format':
             format_id = b'BAD1'
-        length = ARTIFACT_LIMIT + 1 if self.case == 'artifact-oversize' else len(body)
+        length = self.artifact_limit + 1 if self.case == 'artifact-oversize' else len(body)
         if self.case == 'artifact-loss' and number > 1:
             body, length, status = b'', 0, 1
         packet = struct.pack('>4sB4sBqII', b'NXA1', status, format_id, int(self.predicted),
@@ -534,6 +536,8 @@ def main():
     parser.add_argument('--qemu-data')
     parser.add_argument('--nm', default='xtensa-esp32s3-elf-nm')
     parser.add_argument('--case', nargs='+', choices=CASES, default=['valid'])
+    parser.add_argument('--artifact-limit', type=int, default=ARTIFACT_LIMIT,
+                        help='exact expected Motion Tracker NXA1 request bound')
     parser.add_argument('--timeout', default=120, type=float)
     parser.add_argument('--log', type=Path, default=Path('target/tracker-coexist-sim/time-aiding.log'))
     args = parser.parse_args()
@@ -542,7 +546,8 @@ def main():
     log_base = args.log
     for case in args.case:
         args.log = log_base.with_name(f'{log_base.stem}-{case}{log_base.suffix}')
-        source = ArtifactSource(case) if case in ORBIT_CASES else TimeSource(case)
+        source = (ArtifactSource(case, artifact_limit=args.artifact_limit)
+                  if case in ORBIT_CASES else TimeSource(case))
         with tempfile.TemporaryDirectory(prefix='nxrs-time-aiding-', dir='/tmp') as folder:
             directory = Path(folder)
             with collector(directory, close_first=False, idle_timeout=30, handler=TimeReceive) as (server, pin):

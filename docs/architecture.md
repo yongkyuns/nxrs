@@ -171,6 +171,12 @@ defines the wire format, policy bounds and current connectivity scope.
 The same owner can acquire live or predicted satellite assistance through
 navigation's bounded `ArtifactDownload`, optionally save predicted bytes through
 `ArtifactCache`, and move the complete artifact into the same GNSS request slot.
+The app shares a fixed 64 KiB data-storage budget between one artifact and the
+existing 512-sample BLE export queue. It subtracts the queue's type-derived
+storage from both download and cache admission bounds throughout the artifact's
+lifetime. Allocator metadata, TLS/network state and cache filesystem storage
+remain separate costs; the reusable 64 KiB navigation bound and receiver
+capabilities are unchanged.
 The advertised format identifier stays opaque above HAL. Provider URLs,
 credentials and product mapping belong to the relay's source adapter; receiver
 validation, date selection, framing and pacing belong to the chip driver. The

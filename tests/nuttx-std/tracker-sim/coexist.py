@@ -349,7 +349,7 @@ class Scenario:
         assert await panel.pairing_key() == key
         print('PASS: the tracker offers its pairing code again after disconnect', flush=True)
 
-    async def export_window(self, guest, stream, minimum, previous, disconnected):
+    async def export_window(self, guest, stream, minimum, previous, disconnected, *, admitted=None):
         version = 3 if previous is None else 1
         link = guest.ble_link
         if version == 3:
@@ -414,6 +414,10 @@ class Scenario:
                         assert tick >= latest[index][1]
                     latest[index] = (seq, tick)
                     count[index] += 1
+                if admitted is not None:
+                    # A fixture may clear this event to observe another batch.
+                    # Signal only after the normal independent checks pass.
+                    admitted.set()
                 if fault is None or count[0] < fault[0]:
                     continue
                 _, action = fault

@@ -332,9 +332,9 @@ class TimeFixtureTests(unittest.TestCase):
 
 class ArtifactFixtureTests(unittest.TestCase):
     def request(self, predicted=False):
-        # Independent fixed NXA1 request vector: format MGA1, 64-KiB bound.
-        return bytes.fromhex('4e5841314d4741310107010000' if predicted else
-                             '4e5841314d4741310000010000')
+        # Independent fixed NXA1 request vector: format MGA1, 44-KiB app bound.
+        return bytes.fromhex('4e5841314d474131010700b000' if predicted else
+                             '4e5841314d474131000000b000')
 
     def test_live_and_predicted_fragments_keep_exact_frames_and_no_ack(self):
         for predicted, size, count in ((False, 336, 4), (True, 1208, 14)):
@@ -418,7 +418,7 @@ class ArtifactFixtureTests(unittest.TestCase):
 
     def test_artifact_request_requires_exact_format_product_horizon_and_bound(self):
         valid = self.request()
-        invalid = [valid[:-1], b'', REQUEST]
+        invalid = [valid[:-1], b'', REQUEST, bytes.fromhex('4e5841314d4741310000010000')]
         for offset in (0, 4, 8, 9, 10, 12):
             changed = bytearray(valid)
             changed[offset] ^= 1
