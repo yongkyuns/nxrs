@@ -1,0 +1,314 @@
+name: GNSS aiding RAM candidate production footprint
+
+on:
+  push:
+    branches: [codex/gnss-aiding-ram-footprint]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gnss-aiding-ram-footprint-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.0
+  AIDING_PRODUCT_SHA: 6604ec8c0d0d26ebccf62b2f2f416b26752f59de
+  AIDING_PRODUCT_TREE: 2c89f9915f60d12889b237c53c7e63f45febb520
+
+jobs:
+  footprint:
+    name: Candidate CatM build against retained controls
+    if: github.repository == 'yongkyuns/nxrs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Require an explicit product revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $AIDING_PRODUCT_SHA =~ ^[0-9a-f]{40}$ ]]
+          [[ $AIDING_PRODUCT_TREE =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.AIDING_PRODUCT_SHA }}
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: true
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.100.0
+      - name: Record product and qualification source identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$AIDING_PRODUCT_SHA" ]]
+          [[ $(git rev-parse 'HEAD^{tree}') == "$AIDING_PRODUCT_TREE" ]]
+          mkdir -p target/aiding-ram-evidence/candidate/nuttx
+          git diff --exit-code
+          git diff --cached --exit-code
+          git show -s --format='commit=%H%ntree=%T%nparents=%P' HEAD > target/aiding-ram-evidence/candidate/source.txt
+          git ls-tree -r HEAD > target/aiding-ram-evidence/candidate/source-tree.txt
+          git diff --binary 33135690a096974ad1d6121109f61628cc9715b1 HEAD > target/aiding-ram-evidence/main-to-candidate.diff
+          git diff --binary 3ee96460d8b237876dca68a53f268a1ed707e936 HEAD > target/aiding-ram-evidence/integrated-to-candidate.diff
+          # Reuse the same accounting, SDK source, compiler pins and native record limits.
+          git diff --exit-code 33135690a096974ad1d6121109f61628cc9715b1 HEAD -- \
+            tests/rtos_harness/images.py tools/install-qemu-tools.sh \
+            upstream/mbedtls/source.json hal/tls/src/sdk/ffi/mbedtls_config.h
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          record = {name: os.environ[name] for name in (
+              'GITHUB_REPOSITORY', 'GITHUB_REF', 'GITHUB_SHA', 'GITHUB_RUN_ID',
+              'GITHUB_RUN_ATTEMPT', 'GITHUB_WORKFLOW_REF', 'GITHUB_WORKFLOW_SHA',
+              'AIDING_PRODUCT_SHA', 'AIDING_PRODUCT_TREE')}
+          Path('target/aiding-ram-evidence/qualification-source.json').write_text(
+              json.dumps(record, indent=2) + '\n')
+          PY
+      - name: Download and verify the retained production controls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence=target/aiding-ram-evidence
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15348265091 > "$evidence/retained-artifact.json"
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15348265091/zip > "$evidence/retained-artifact.zip"
+          gh api "repos/yongkyuns/nxrs/contents/.github/workflows/gnss-aiding-ram-footprint.yml?ref=$GITHUB_WORKFLOW_SHA" > "$evidence/qualification-workflow.json"
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import subprocess
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          root = Path('target/aiding-ram-evidence')
+          metadata = json.loads((root / 'retained-artifact.json').read_text())
+          digest = '26c1a813f0479ff9433ce8733c759e56335637f5aee1e111cef37542c4da6b92'
+          assert metadata['id'] == 15348265091 and metadata['name'] == 'aiding-footprint-comparison'
+          assert not metadata['expired']
+          assert metadata['digest'] == 'sha256:' + digest
+          assert metadata['workflow_run']['id'] == 46352413353
+          assert metadata['workflow_run']['head_sha'] == '3ee96460d8b237876dca68a53f268a1ed707e936'
+          archive = root / 'retained-artifact.zip'
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest, 'retained archive digest mismatch'
+          with zipfile.ZipFile(archive) as files:
+              assert all(not PurePosixPath(name).is_absolute() and '..' not in PurePosixPath(name).parts
+                         for name in files.namelist()), 'invalid artifact member path'
+              files.extractall(root / 'retained')
+          expected = {
+              'baseline': {
+                  'commit': '33135690a096974ad1d6121109f61628cc9715b1',
+                  'tree': '0dd9ce3fb894dc5b90f2fd2a449293c67d9b19b5',
+                  'source_ref': '33135690a096974ad1d6121109f61628cc9715b1',
+                  'nuttx': 'dfb17f2aff0593c85bf848923140d7e1cdec9e6863911977a9473bd9973894f0',
+                  'nuttx.bin': '1977bd7eb5d270c8b3b0fd366d813bcae9a3b7b14667d7409d1b2f794846d554',
+                  'nuttx.map': 'ec0a1a75c881e96309e8135b8d538d5b338aa128713aff5c1418c2cd0414f19d',
+              },
+              'candidate': {
+                  'commit': 'ac394a4357dc0bb831fe7e84181ac44df37834c1',
+                  'tree': '6da1f1f4c0396ce184dafacfa1a3dae2441076f2',
+                  'source_ref': '3ee96460d8b237876dca68a53f268a1ed707e936',
+                  'nuttx': 'c341135c04c249b642ddbb2bdfe3b0514db5f8e73aef68386d952f9a93dd6087',
+                  'nuttx.bin': '1c0e0715ffde96147476f877c5a050692ac78fe402407822e6bd5e3703404317',
+                  'nuttx.map': '42d5ed6c12af0c7e57cf85caaf2fc7153acb855428eccf7f26a47fdc1a032278',
+              },
+          }
+          for name, known in expected.items():
+              path = root / 'retained' / name
+              source = dict(line.split('=', 1) for line in (path / 'source.txt').read_text().splitlines())
+              assert source['commit'] == known['commit'] and source['tree'] == known['tree'], name
+              tree = subprocess.check_output(['git', 'rev-parse', known['source_ref'] + '^{tree}'], text=True).strip()
+              assert tree == known['tree'], name
+              manifest = subprocess.check_output(['git', 'ls-tree', '-r', known['source_ref']])
+              assert manifest == (path / 'source-tree.txt').read_bytes(), name
+              for filename in ('nuttx', 'nuttx.bin', 'nuttx.map'):
+                  actual = hashlib.sha256((path / 'nuttx' / filename).read_bytes()).hexdigest()
+                  assert actual == known[filename], f'retained binary digest mismatch: {name}/{filename}'
+          workflow = json.loads((root / 'qualification-workflow.json').read_text())
+          assert workflow['encoding'] == 'base64'
+          content = base64.b64decode(workflow['content'])
+          assert hashlib.sha1(b'blob ' + str(len(content)).encode() + b'\0' + content).hexdigest() == workflow['sha']
+          (root / 'qualification-workflow.yml').write_bytes(content)
+          print('Verified retained main and integrated sources, archive, ELFs, images and maps.')
+          PY
+      - name: Prepare the existing pinned build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/scripts/install-ubuntu-packages.sh \
+            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
+            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 libslirp-dev libfdt-dev \
+            ninja-build cmake netcat-openbsd pkg-config
+          python3 -m venv target/qemu-venv
+          target/qemu-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          echo "$GITHUB_WORKSPACE/target/qemu-venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - name: Install and verify pinned compiler archives
+        run: bash tools/install-qemu-tools.sh
+      - name: Build only the pinned production candidate at the original path
+        shell: bash
+        run: |
+          set -euo pipefail
+          footprint_out=target/aiding-footprint
+          evidence=target/aiding-ram-evidence/candidate
+          footprint_command=(cargo nxrs build --app motion-tracker \
+            --profile m5stack-cores3-stamp-catm --trace-only-backtrace --panic-immediate-abort \
+            --out "$footprint_out" --clean)
+          git submodule status > "$evidence/submodules.txt"
+          pwd > "$evidence/checkout-path.txt"
+          printf '%s\n' 'cargo nxrs fetch tls' > "$evidence/commands.txt"
+          printf '%q ' "${footprint_command[@]}" >> "$evidence/commands.txt"
+          printf '\n' >> "$evidence/commands.txt"
+          cmp target/aiding-ram-evidence/retained/baseline/checkout-path.txt "$evidence/checkout-path.txt"
+          cmp target/aiding-ram-evidence/retained/baseline/commands.txt "$evidence/commands.txt"
+          cargo nxrs fetch tls
+          "${footprint_command[@]}" 2>&1 | tee "$evidence/build.log"
+          git diff --exit-code
+          git diff --cached --exit-code
+          [[ $(git rev-parse HEAD) == "$AIDING_PRODUCT_SHA" ]]
+          cp "$footprint_out/nuttx/"{nuttx,nuttx.bin,nuttx.map,.config} "$evidence/nuttx/"
+          sha256sum "$evidence/nuttx/"{nuttx,nuttx.bin,nuttx.map} > "$evidence/retained-binaries.sha256"
+          cp "$footprint_out/"*.json "$footprint_out/"*.jsonl "$footprint_out/"*.txt \
+            "$footprint_out/"*.config "$footprint_out/"*.sha256 "$evidence/"
+          cp -a "$footprint_out/configuration" "$evidence/configuration"
+          cp -a "$footprint_out/native-resources" "$evidence/native-resources"
+          mkdir -p "$evidence/tls"
+          cp hal/tls/src/sdk/ffi/{crypto_config.h,mbedtls_config.h} \
+            hal/tls/src/sdk/connection.rs upstream/mbedtls/source.json "$evidence/tls/"
+          cp tests/rtos_harness/images.py "$evidence/section-accounting.py"
+          sha256sum "$evidence/tls/"* > "$evidence/tls-inputs.sha256"
+          source target/qemu-tools/environment.sh
+          xtensa-esp32s3-elf-readelf -W -h -S "$footprint_out/nuttx/nuttx" > "$evidence/sections.txt"
+          xtensa-esp32s3-elf-nm -S --size-sort --demangle "$footprint_out/nuttx/nuttx" > "$evidence/symbols-demangled.txt"
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py "$footprint_out/nuttx/nuttx" \
+            | tee "$evidence/windowed-stack.txt"
+          for prior in baseline candidate; do
+            retained="target/aiding-ram-evidence/retained/$prior"
+            xtensa-esp32s3-elf-readelf -W -h -S "$retained/nuttx/nuttx" > "$retained/sections-rechecked.txt"
+            cmp "$retained/sections.txt" "$retained/sections-rechecked.txt"
+          done
+      - name: Require matched inputs and report both production deltas
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tests python3 - <<'PY' | tee target/aiding-ram-evidence/comparison.txt >> "$GITHUB_STEP_SUMMARY"
+          import hashlib
+          import json
+          from pathlib import Path
+          from rtos_harness.images import esp_idf_section_accounting, parse_sections
+
+          root = Path('target/aiding-ram-evidence')
+          paths = [root / 'retained/baseline', root / 'retained/candidate', root / 'candidate']
+          labels = ['Main (331356)', 'Integrated (3ee96460)', 'RAM candidate']
+          receipts = ('checkout-path.txt', 'commands.txt', 'submodules.txt', 'resolved.config',
+                      'native-context.json', 'kconfig-requests.json', 'downloads.sha256',
+                      'std-patch.json', 'std-source.json', 'xtensa-esp32s3-nuttx.json',
+                      'xtensa-bare-target.json', 'board-source.json', 'nuttx-patches.json',
+                      'nuttx-apps-patches.json', 'esp-hal-patches.json')
+          for name in receipts:
+              contents = [(path / name).read_bytes() for path in paths]
+              assert contents[0] == contents[1] == contents[2], f'unmatched input: {name}'
+          profiles = [json.loads((path / 'resolved-profile.json').read_text()) for path in paths]
+          semantics = [{key: value for key, value in profile.items()
+                        if key not in ('raw_fingerprint', 'dependencies')} for profile in profiles]
+          assert semantics[0] == semantics[1] == semantics[2], 'unmatched resolved profile semantics'
+          sources = [{item['path']: item['sha256'] for item in profile['dependencies']} for profile in profiles]
+          assert sources[0].keys() == sources[1].keys() == sources[2].keys(), 'unmatched profile source inventory'
+          # The RAM treatment changes implementation sources, not profiles or manifests.
+          assert sources[1] == sources[2], 'profile inputs changed since the integrated control'
+
+          selections = [json.loads((path / 'provider-selection.json').read_text()) for path in paths]
+          selected_inputs, generated_inputs = [], []
+          for path, selection in zip(paths, selections):
+              selected = {key: value for key, value in selection.items()
+                          if key not in ('configuration', 'native-resources', 'resolved-composition')}
+              selected['resolved-composition'] = {
+                  key: value for key, value in selection['resolved-composition'].items()
+                  if key != 'input-fingerprint'}
+              selected['native-resources'] = [
+                  {**{key: value for key, value in item.items() if key not in ('archive', 'sha256')},
+                   'archive': Path(item['archive']).name}
+                  for item in selection['native-resources']]
+              selected_inputs.append(selected)
+              receipt_name = Path(selection['configuration']).name
+              receipt = (path / 'configuration' / receipt_name).read_bytes()
+              assert hashlib.sha256(receipt).hexdigest() == Path(receipt_name).stem, 'changed configuration receipt'
+              configuration = json.loads(receipt)
+              generated = {}
+              for package, capabilities in configuration.items():
+                  generated[package] = {}
+                  for capability, record in capabilities.items():
+                      output = record['output']
+                      if output is not None:
+                          contents = (path / 'configuration' / record['identity'] / output['file']).read_bytes()
+                          assert hashlib.sha256(contents).hexdigest() == output['sha256'], 'changed generated configuration'
+                      generated[package][capability] = output
+              generated_inputs.append(generated)
+          assert selected_inputs[0] == selected_inputs[1] == selected_inputs[2], 'unmatched provider or package selection'
+          assert generated_inputs[0] == generated_inputs[1] == generated_inputs[2], 'unmatched generated configuration inputs'
+          provenance = [[line for line in (path / 'provenance.txt').read_text().splitlines()
+                         if not line.startswith('nxrs=')] for path in paths]
+          assert provenance[0] == provenance[1] == provenance[2], 'unmatched build provenance'
+          archives = [{item['package']: item for item in selection['native-resources']} for selection in selections]
+          changed_archives = {name: [archives[1][name], archives[2][name]] for name in archives[1]
+                              if archives[1][name] != archives[2][name]}
+          tls_package = 'nxrs-tls v0.1.0 (/home/runner/work/nxrs/nxrs/hal/tls)'
+          assert changed_archives.keys() == {tls_package}, 'unexpected native archive change since integrated control'
+          treatment = {
+              'profile_fingerprints': [profile['raw_fingerprint'] for profile in profiles],
+              'configuration_receipts': [selection['configuration'] for selection in selections],
+              'profile_source_changes_from_main': {
+                  name: [sources[0][name], sources[2][name]]
+                  for name in sources[0] if sources[0][name] != sources[2][name]},
+              'native_archive_changes_since_integration': changed_archives,
+          }
+          (root / 'source-treatment.json').write_text(json.dumps(treatment, indent=2) + '\n')
+          print('Matched all 15 input receipts, profile/provider/package/feature selections, generated configuration and toolchain provenance.')
+          print('Source-derived identities and the changed TLS native archive are retained in source-treatment.json.')
+          measurements = []
+          for path in paths:
+              abi = json.loads((path / 'abi-report.json').read_text())
+              assert not abi['errors'], f'ABI failure: {path}'
+              sections = parse_sections((path / 'sections.txt').read_text())
+              totals = esp_idf_section_accounting(sections)
+              totals['unpadded_image_bytes'] = (path / 'nuttx/nuttx.bin').stat().st_size
+              totals['sections'] = sections
+              (path / 'measurements-rechecked.json').write_text(json.dumps(totals, indent=2) + '\n')
+              measurements.append(totals)
+          metrics = [('Linked flash', 'loadbearing_flash_bytes'), ('Static RAM', 'resident_ram_bytes'),
+                     ('Unpadded image', 'unpadded_image_bytes')]
+          assert [measurements[0][key] for _, key in metrics] == [874700, 161140, 985312], 'retained main totals changed'
+          assert [measurements[1][key] for _, key in metrics] == [922276, 161332, 986152], 'retained integrated totals changed'
+          print('\n| Production metric | Main 331356 (B) | Integrated 3ee (B) | RAM candidate (B) | Change from main (B) | Change from integration (B) |')
+          print('| --- | ---: | ---: | ---: | ---: | ---: |')
+          for label, key in metrics:
+              old, integrated, new = (measurement[key] for measurement in measurements)
+              print(f'| {label} | {old:,} | {integrated:,} | {new:,} | {new-old:+,} | {new-integrated:+,} |')
+          print('\n| Allocated section | Main (B) | Integrated (B) | RAM candidate (B) | Change from main (B) | Change from integration (B) |')
+          print('| --- | ---: | ---: | ---: | ---: | ---: |')
+          sections = [{s['name']: s['size'] for s in m['sections'] if 'A' in s['flags']} for m in measurements]
+          for name in sorted(set().union(*(section.keys() for section in sections))):
+              old, integrated, new = (section.get(name, 0) for section in sections)
+              if len({old, integrated, new}) != 1:
+                  print(f'| {name} | {old:,} | {integrated:,} | {new:,} | {new-old:+,} | {new-integrated:+,} |')
+          result = {label: measurement for label, measurement in zip(labels, measurements)}
+          (root / 'measurements.json').write_text(json.dumps(result, indent=2) + '\n')
+          print('\nThis job measures production binaries. Maximum-payload heap, concurrent TLS throughput, recovery and physical qualification remain separate.')
+          PY
+          cat target/aiding-ram-evidence/comparison.txt
+      - name: Retain complete production measurement evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gnss-aiding-ram-production-footprint
+          include-hidden-files: true
+          if-no-files-found: error
+          path: target/aiding-ram-evidence/
+
