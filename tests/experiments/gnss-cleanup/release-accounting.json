@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "scope": "Read-only final ELF/map accounting; named bytes include inlined library code and are not causal Rust/std overhead.",
+  "calculation_sha256": "7f37a0631e6032207460239c2bd3e89b8d7bea8a572d8c780fd322ee94d7f7c7",
+  "parser_sha256": "d18a334aca178c9a60a81c2046088ceb973da6ad44fccef5095baee292e619c4",
+  "cases": {
+    "baseline": {
+      "linked_flash": 827864,
+      "ledger": {
+        "flash_function_bodies": 651305,
+        "flash_text_outside_function_ranges": 4117,
+        "flash_literals": 17876,
+        "flash_text_padding": 5758,
+        "flash_rodata": 68304,
+        "other_allocated_progbits": 80504
+      },
+      "allocated_progbits": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 58732,
+        ".dram0.data": 20712,
+        ".flash.text": 679056,
+        ".flash.rodata": 68304,
+        ".rtc.data": 36
+      },
+      "source": "commit=e2f6adc72df5044b6c2219feeff1be28158ff146\ntree=e166b482d2744ab0b666411d3c8e5bea204263f4\nparents=ddc455aac1baeb3e993d7c8e16b7034806af356c\n",
+      "inputs_sha256": {
+        "nuttx/nuttx": "53805d0c8c02b5526ad3a250a97e19235abb96cfdc36399ada23f10ba632cbea",
+        "nuttx/nuttx.map": "652e0a114cc584dc313949dd9fbd20874de30ba45a6e2af4771f5010a1ca913a",
+        "symbols-demangled.txt": "3cdfe4f807acd18363dda684af07f60f9e1672684cee1df3dcd9360113e864fa",
+        "source.txt": "05274cd44a0b7849f4c369f2bbd2ce4014efa244340bd52d30a470f8e0b1e143"
+      }
+    },
+    "candidate": {
+      "linked_flash": 823040,
+      "ledger": {
+        "flash_function_bodies": 646432,
+        "flash_text_outside_function_ranges": 4117,
+        "flash_literals": 17900,
+        "flash_text_padding": 5767,
+        "flash_rodata": 68320,
+        "other_allocated_progbits": 80504
+      },
+      "allocated_progbits": {
+        ".iram0.vectors": 1024,
+        ".iram0.text": 58732,
+        ".dram0.data": 20712,
+        ".flash.text": 674216,
+        ".flash.rodata": 68320,
+        ".rtc.data": 36
+      },
+      "source": "commit=e54f1fc6abc2959056d0f47c40fc16470fc2688a\ntree=041a7a2bae6489423313d3b83889ae3057937bb5\nparents=e2f6adc72df5044b6c2219feeff1be28158ff146\n",
+      "inputs_sha256": {
+        "nuttx/nuttx": "c29c89cd4a07b1db3770a65da3425b25509b30b84a47441bd38570aa32b01707",
+        "nuttx/nuttx.map": "86db8b219a7b6a798a6444a285c66b01c772361686b5c0aa5c264b3e148f4b09",
+        "symbols-demangled.txt": "5cd07f1ea5a5ba6f3142a23ee938ee4ad5d38fb2853a3bac1f458cbd42a49ff1",
+        "source.txt": "121fbf2522c8c8c11d012f96555df29ac44e1f9b5e9779f916eb9a4adea2262c"
+      }
+    }
+  },
+  "linked_flash_delta": -4824,
+  "ledger_delta": {
+    "flash_function_bodies": -4873,
+    "flash_literals": 24,
+    "flash_rodata": 16,
+    "flash_text_outside_function_ranges": 0,
+    "flash_text_padding": 9,
+    "other_allocated_progbits": 0
+  },
+  "changed_function_identities": [
+    {
+      "name": "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>",
+      "before": 45494,
+      "after": 38149,
+      "delta": -7345,
+      "delta_by_section": {
+        ".flash.text": -7345
+      },
+      "before_ranges": [
+        {
+          "address": 1107675472,
+          "size": 45494,
+          "section": ".flash.text",
+          "raw": [
+            "_RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_"
+          ],
+          "names": [
+            "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>"
+          ],
+          "identity": "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>"
+        }
+      ],
+      "after_ranges": [
+        {
+          "address": 1107676976,
+          "size": 38149,
+          "section": ".flash.text",
+          "raw": [
+            "_RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_"
+          ],
+          "names": [
+            "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>"
+          ],
+          "identity": "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>"
+        }
+      ]
+    },
+    {
+      "name": "<navigation::aiding::artifact::ArtifactDownload>::poll::<tls::sdk::connection::Connection, acquisition::platform::nuttx::ffi::monotonic_us>",
+      "before": 0,
+      "after": 1051,
+      "delta": 1051,
+      "delta_by_section": {
+        ".flash.text": 1051
+      },
+      "before_ranges": [],
+      "after_ranges": [
+        {
+          "address": 1107726512,
+          "size": 1051,
+          "section": ".flash.text",
+          "raw": [
+            "_RINvMs_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_16ArtifactDownload4pollNtNtNtCs3nJ1H1Q1eMf_3tls3sdk10connection10ConnectionNvNtNtNtCsd9boVKAirUG_11acquisition8platform5nuttx3ffi12monotonic_usECsaZXeczigC1Y_19nxrs_motion_tracker"
+          ],
+          "names": [
+            "<navigation::aiding::artifact::ArtifactDownload>::poll::<tls::sdk::connection::Connection, acquisition::platform::nuttx::ffi::monotonic_us>"
+          ],
+          "identity": "<navigation::aiding::artifact::ArtifactDownload>::poll::<tls::sdk::connection::Connection, acquisition::platform::nuttx::ffi::monotonic_us>"
+        }
+      ]
+    },
+    {
+      "name": "<navigation::aiding::artifact::ArtifactCache>::save",
+      "before": 0,
+      "after": 735,
+      "delta": 735,
+      "delta_by_section": {
+        ".flash.text": 735
+      },
+      "before_ranges": [],
+      "after_ranges": [
+        {
+          "address": 1107649936,
+          "size": 735,
+          "section": ".flash.text",
+          "raw": [
+            "_RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4save"
+          ],
+          "names": [
+            "<navigation::aiding::artifact::ArtifactCache>::save"
+          ],
+          "identity": "<navigation::aiding::artifact::ArtifactCache>::save"
+        }
+      ]
+    },
+    {
+      "name": "<navigation::aiding::artifact::ArtifactCache>::load",
+      "before": 0,
+      "after": 649,
+      "delta": 649,
+      "delta_by_section": {
+        ".flash.text": 649
+      },
+      "before_ranges": [],
+      "after_ranges": [
+        {
+          "address": 1107649132,
+          "size": 649,
+          "section": ".flash.text",
+          "raw": [
+            "_RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4load"
+          ],
+          "names": [
+            "<navigation::aiding::artifact::ArtifactCache>::load"
+          ],
+          "identity": "<navigation::aiding::artifact::ArtifactCache>::load"
+        }
+      ]
+    },
+    {
+      "name": "std::fs::remove_file::<&std::path::PathBuf>",
+      "before": 0,
+      "after": 22,
+      "delta": 22,
+      "delta_by_section": {
+        ".flash.text": 22
+      },
+      "before_ranges": [],
+      "after_ranges": [
+        {
+          "address": 1107648948,
+          "size": 22,
+          "section": ".flash.text",
+          "raw": [
+            "_RINvNtCseTczVloyWDb_3std2fs11remove_fileRNtNtB4_4path7PathBufECsfdIWHiCiAkB_10navigation"
+          ],
+          "names": [
+            "std::fs::remove_file::<&std::path::PathBuf>"
+          ],
+          "identity": "std::fs::remove_file::<&std::path::PathBuf>"
+        }
+      ]
+    },
+    {
+      "name": "<alloc::vec::Vec<u8>>::try_reserve_exact",
+      "before": 0,
+      "after": 19,
+      "delta": 19,
+      "delta_by_section": {
+        ".flash.text": 19
+      },
+      "before_ranges": [],
+      "after_ranges": [
+        {
+          "address": 1107585340,
+          "size": 19,
+          "section": ".flash.text",
+          "raw": [
+            "_RNvMs_NtCsluw7og74ejx_5alloc3vecINtB4_3VechE17try_reserve_exactB6_"
+          ],
+          "names": [
+            "<alloc::vec::Vec<u8>>::try_reserve_exact"
+          ],
+          "identity": "<alloc::vec::Vec<u8>>::try_reserve_exact"
+        }
+      ]
+    },
+    {
+      "name": "esp32s3_bt_controller_init",
+      "before": 538,
+      "after": 534,
+      "delta": -4,
+      "delta_by_section": {
+        ".flash.text": -4
+      },
+      "before_ranges": [
+        {
+          "address": 1107574012,
+          "size": 538,
+          "section": ".flash.text",
+          "raw": [
+            "esp32s3_bt_controller_init"
+          ],
+          "names": [
+            "esp32s3_bt_controller_init"
+          ],
+          "identity": "esp32s3_bt_controller_init"
+        }
+      ],
+      "after_ranges": [
+        {
+          "address": 1107574008,
+          "size": 534,
+          "section": ".flash.text",
+          "raw": [
+            "esp32s3_bt_controller_init"
+          ],
+          "names": [
+            "esp32s3_bt_controller_init"
+          ],
+          "identity": "esp32s3_bt_controller_init"
+        }
+      ]
+    }
+  ]
+}

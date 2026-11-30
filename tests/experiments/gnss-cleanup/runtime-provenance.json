@@ -1,0 +1,85 @@
+{
+  "status": "verified",
+  "matched_input_sha256": {
+    "submodules.txt": "8535a42dbc6528035c5348d770282ef0dcdfb686388ec99805f3a0f9b64ad559",
+    "resolved.config": "7eacbc65012305a234742f8808501d84330fca3fa03fdfca3c89c4d056ba821a",
+    "resolved-profile.json": "62eb5590e5c615ae11b1d4ccc77bfc2d805da78c31798142e315c33cac714998",
+    "provider-selection.json": "f058314e691d1761fe0ac880aead03539e30d63ab3e321fa9137684396ab7d7e",
+    "native-context.json": "6667942bac22c88d5470092816968aab9db6971c40c7587082c6b4684decf6e3",
+    "kconfig-requests.json": "46953db9a707a46e24611ccf0db7baa969d8b90e7298378f7168581703325dac",
+    "downloads.sha256": "5c6a63a9a8a375f6cca60fb2bdb8b56714a511e337633f308960ef5151aa25a5",
+    "std-patch.json": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+    "std-source.json": "a8a16b6ec03c42fd433475e0579c96a491c46921d06c0e0f9ca684458d51a18c",
+    "xtensa-esp32s3-nuttx.json": "7aac9c8c3bb3d26f24d392bb8edd88993002688dc999faf238712bdca5f1cf6f",
+    "xtensa-bare-target.json": "4a7c781e4e2cbe0f68f03975891de7ba21e5c2a97bb0708522f285df77e6ecc5",
+    "nuttx-patches.json": "65f762d70750a834b6a063536b13ad240f1c970c7726ca2f4b31f467be300958",
+    "nuttx-apps-patches.json": "b7ba86fa4249d39e2ac3862261b16f24cd490dfd265275bc34e99e046f46531c",
+    "esp-hal-patches.json": "3c1d25e9f02655bd3c88e52413ce936d38665ada18746bb425c091b2d60d0659",
+    "fixture-inputs.sha256": "770941b428f87fce2fdbcbff86057ac2b6ab84dbe91dfa806273103f19ef4c28"
+  },
+  "non_source_provenance_equal": true,
+  "cases": {
+    "baseline": {
+      "firmware_sha256": {
+        "nuttx": "7154aa5ef7499ebfd3dbd0ca8e0073f0c45707194d45b413f62b9526a1f2c027",
+        "nuttx.map": "334fb5f35dcb9f9dfb4cb05cc8399b597360a264aba3f736acefe40849f2bd54",
+        "nuttx.merged.bin": "412851f550bb3225273e4cfe1fd4b6808a72a4a3509414f429471c50ac61dae1"
+      },
+      "verified_frontend_receipts": {
+        "nuttx/nuttx": "7154aa5ef7499ebfd3dbd0ca8e0073f0c45707194d45b413f62b9526a1f2c027",
+        "nuttx/nuttx.merged.bin": "412851f550bb3225273e4cfe1fd4b6808a72a4a3509414f429471c50ac61dae1",
+        "resolved.config": "7eacbc65012305a234742f8808501d84330fca3fa03fdfca3c89c4d056ba821a",
+        "kconfig-requests.json": "46953db9a707a46e24611ccf0db7baa969d8b90e7298378f7168581703325dac",
+        "native-context.json": "6667942bac22c88d5470092816968aab9db6971c40c7587082c6b4684decf6e3",
+        "provider-selection.json": "f058314e691d1761fe0ac880aead03539e30d63ab3e321fa9137684396ab7d7e",
+        "xtensa-esp32s3-nuttx.json": "7aac9c8c3bb3d26f24d392bb8edd88993002688dc999faf238712bdca5f1cf6f"
+      },
+      "abi_checks": {
+        "compatible": 134,
+        "known-unsupported-SIG_IGN": 1
+      },
+      "cargo_profile": {
+        "opt_level": "s",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "features": [
+        "probe"
+      ],
+      "footprint": "PASS cleanup-runtime-image Linked flash: 682,096 / 737,280 B (+55,184 B remaining)\nPASS cleanup-runtime-image Packaged image: 709,776 / 786,432 B (+76,656 B remaining)\nPASS cleanup-runtime-image Static RAM: 148,316 / 151,552 B (+3,236 B remaining)\n"
+    },
+    "candidate": {
+      "firmware_sha256": {
+        "nuttx": "f3eb3080ac781af8d8905500f2011e6a8735005de101fd161e7640a4181a42b5",
+        "nuttx.map": "389e50c026937e3ed6140641243f6665c5c0de66c4f7db0403b0497969f560e0",
+        "nuttx.merged.bin": "f74cc9a9138825dcc1a30f2ef63c5d7059550d1697710d88e4bc8fe11ed3c4d4"
+      },
+      "verified_frontend_receipts": {
+        "nuttx/nuttx": "f3eb3080ac781af8d8905500f2011e6a8735005de101fd161e7640a4181a42b5",
+        "nuttx/nuttx.merged.bin": "f74cc9a9138825dcc1a30f2ef63c5d7059550d1697710d88e4bc8fe11ed3c4d4",
+        "resolved.config": "7eacbc65012305a234742f8808501d84330fca3fa03fdfca3c89c4d056ba821a",
+        "kconfig-requests.json": "46953db9a707a46e24611ccf0db7baa969d8b90e7298378f7168581703325dac",
+        "native-context.json": "6667942bac22c88d5470092816968aab9db6971c40c7587082c6b4684decf6e3",
+        "provider-selection.json": "f058314e691d1761fe0ac880aead03539e30d63ab3e321fa9137684396ab7d7e",
+        "xtensa-esp32s3-nuttx.json": "7aac9c8c3bb3d26f24d392bb8edd88993002688dc999faf238712bdca5f1cf6f"
+      },
+      "abi_checks": {
+        "compatible": 134,
+        "known-unsupported-SIG_IGN": 1
+      },
+      "cargo_profile": {
+        "opt_level": "s",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "features": [
+        "probe"
+      ],
+      "footprint": "PASS cleanup-runtime-image Linked flash: 677,800 / 737,280 B (+59,480 B remaining)\nPASS cleanup-runtime-image Packaged image: 709,792 / 786,432 B (+76,640 B remaining)\nPASS cleanup-runtime-image Static RAM: 148,316 / 151,552 B (+3,236 B remaining)\n"
+    }
+  }
+}

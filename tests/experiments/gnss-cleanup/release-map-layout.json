@@ -1,0 +1,1234 @@
+{
+  "scope": "Read-only retained link-map and ELF/bin layout inspection; compiler names locate bytes and do not isolate causal library/language costs.",
+  "sections": {
+    ".flash.text": {
+      "total_delta": -4840,
+      "fill": {
+        "baseline": 5758,
+        "candidate": 5767
+      },
+      "fill_delta": 9,
+      "changes": [
+        {
+          "name": ".text._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 45494,
+          "after": 38149,
+          "delta": -7345,
+          "before_entries": [
+            {
+              "name": ".text._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+              "address": 1107675472,
+              "size": 45494,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".text._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+              "address": 1107676976,
+              "size": 38149,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".text._RINvMs_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_16ArtifactDownload4pollNtNtNtCs3nJ1H1Q1eMf_3tls3sdk10connection10ConnectionNvNtNtNtCsd9boVKAirUG_11acquisition8platform5nuttx3ffi12monotonic_usECsaZXeczigC1Y_19nxrs_motion_tracker",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 1051,
+          "delta": 1051,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".text._RINvMs_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_16ArtifactDownload4pollNtNtNtCs3nJ1H1Q1eMf_3tls3sdk10connection10ConnectionNvNtNtNtCsd9boVKAirUG_11acquisition8platform5nuttx3ffi12monotonic_usECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107726512,
+              "size": 1051,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".text._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4save",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 735,
+          "delta": 735,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".text._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4save",
+              "address": 1107649936,
+              "size": 735,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".text._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4load",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 649,
+          "delta": 649,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".text._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4load",
+              "address": 1107649132,
+              "size": 649,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".literal._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 756,
+          "after": 684,
+          "delta": -72,
+          "before_entries": [
+            {
+              "name": ".literal._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+              "address": 1107614728,
+              "size": 756,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 988
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+              "address": 1107614824,
+              "size": 684,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 896
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4load",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 44,
+          "delta": 44,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".literal._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4load",
+              "address": 1107613968,
+              "size": 44,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 64
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4save",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 44,
+          "delta": 44,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".literal._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4save",
+              "address": 1107614020,
+              "size": 44,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 80
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_key_derivation_input_internal",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 32,
+          "after": 8,
+          "delta": -24,
+          "before_entries": [
+            {
+              "name": ".literal.psa_key_derivation_input_internal",
+              "address": 1107879772,
+              "size": 32,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 80
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_key_derivation_input_internal",
+              "address": 1107619880,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 80
+            }
+          ]
+        },
+        {
+          "name": ".text._RINvNtCseTczVloyWDb_3std2fs11remove_fileRNtNtB4_4path7PathBufECsfdIWHiCiAkB_10navigation",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 22,
+          "delta": 22,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".text._RINvNtCseTczVloyWDb_3std2fs11remove_fileRNtNtB4_4path7PathBufECsfdIWHiCiAkB_10navigation",
+              "address": 1107648948,
+              "size": 22,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".text._RNvMs_NtCsluw7og74ejx_5alloc3vecINtB4_3VechE17try_reserve_exactB6_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 19,
+          "delta": 19,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".text._RNvMs_NtCsluw7og74ejx_5alloc3vecINtB4_3VechE17try_reserve_exactB6_",
+              "address": 1107585340,
+              "size": 19,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".literal._RINvMs_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_16ArtifactDownload4pollNtNtNtCs3nJ1H1Q1eMf_3tls3sdk10connection10ConnectionNvNtNtNtCsd9boVKAirUG_11acquisition8platform5nuttx3ffi12monotonic_usECsaZXeczigC1Y_19nxrs_motion_tracker",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 12,
+          "delta": 12,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".literal._RINvMs_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_16ArtifactDownload4pollNtNtNtCs3nJ1H1Q1eMf_3tls3sdk10connection10ConnectionNvNtNtNtCsd9boVKAirUG_11acquisition8platform5nuttx3ffi12monotonic_usECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107616068,
+              "size": 12,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 84
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_key_derivation_output_bytes",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 16,
+          "delta": 12,
+          "before_entries": [
+            {
+              "name": ".literal.psa_key_derivation_output_bytes",
+              "address": 1107879812,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 64
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_key_derivation_output_bytes",
+              "address": 1107619896,
+              "size": 16,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 64
+            }
+          ]
+        },
+        {
+          "name": ".literal._RINvNtCseTczVloyWDb_3std2fs11remove_fileRNtNtB4_4path7PathBufECsfdIWHiCiAkB_10navigation",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 8,
+          "delta": 8,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".literal._RINvNtCseTczVloyWDb_3std2fs11remove_fileRNtNtB4_4path7PathBufECsfdIWHiCiAkB_10navigation",
+              "address": 1107613952,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueINtNtB4_6result6ResultNtNtNtCsluw7og74ejx_5alloc3ffi5c_str7CStringNtBZ_8NulErrorEECseTczVloyWDb_3std",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 0,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueINtNtB4_6result6ResultNtNtNtCsluw7og74ejx_5alloc3ffi5c_str7CStringNtBZ_8NulErrorEECseTczVloyWDb_3std",
+              "address": 1107618812,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueINtNtB4_6result6ResultNtNtNtCsluw7og74ejx_5alloc3ffi5c_str7CStringNtBZ_8NulErrorEECseTczVloyWDb_3std",
+              "address": 1107618856,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ]
+        },
+        {
+          "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueNtNtCsd9boVKAirUG_11acquisition9readiness6CancelECsaZXeczigC1Y_19nxrs_motion_tracker",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 8,
+          "after": 4,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueNtNtCsd9boVKAirUG_11acquisition9readiness6CancelECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107613968,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueNtNtCsd9boVKAirUG_11acquisition9readiness6CancelECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1107614076,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ]
+        },
+        {
+          "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueNtNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6remote5RelayEBH_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueNtNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6remote5RelayEBH_",
+              "address": 1107615508,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 20
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RINvNtCsfuOBsvGKIwA_4core3ptr9drop_glueNtNtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6remote5RelayEBH_",
+              "address": 1107615532,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 20
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 28,
+          "after": 24,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107618776,
+              "size": 28,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 36
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RNCNvMsi_NtNtNtCseTczVloyWDb_3std3sys2fs4unixNtB7_4File4open0Bd_",
+              "address": 1107618824,
+              "size": 24,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 36
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMCsd9boVKAirUG_11acquisitionINtB19_6WorkerNtNtB19_9readiness6CancelNtCsgXNwaWbUwHL_5touch5ErrorE5startNCINvNtNtB2f_8platform5nuttx4openNCNCNvNtCsaZXeczigC1Y_19nxrs_motion_tracker7runtime5tracks5_00Es0_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuB2d_EEs_0INtNtNtB4v_3ops8function6FnOnceuE9call_once6vtableB3r_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 20,
+          "after": 16,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMCsd9boVKAirUG_11acquisitionINtB19_6WorkerNtNtB19_9readiness6CancelNtCsgXNwaWbUwHL_5touch5ErrorE5startNCINvNtNtB2f_8platform5nuttx4openNCNCNvNtCsaZXeczigC1Y_19nxrs_motion_tracker7runtime5tracks5_00Es0_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuB2d_EEs_0INtNtNtB4v_3ops8function6FnOnceuE9call_once6vtableB3r_",
+              "address": 1107613992,
+              "size": 20,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 64
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMCsd9boVKAirUG_11acquisitionINtB19_6WorkerNtNtB19_9readiness6CancelNtCsgXNwaWbUwHL_5touch5ErrorE5startNCINvNtNtB2f_8platform5nuttx4openNCNCNvNtCsaZXeczigC1Y_19nxrs_motion_tracker7runtime5tracks5_00Es0_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuB2d_EEs_0INtNtNtB4v_3ops8function6FnOnceuE9call_once6vtableB3r_",
+              "address": 1107614096,
+              "size": 16,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 64
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB1c_14Communications5startNCNvNtB1e_7runtime5tracks_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuNtNtNtB33_2io5error5ErrorEEs_0INtNtNtB33_3ops8function6FnOnceuE9call_once6vtableB1e_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 168,
+          "after": 164,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB1c_14Communications5startNCNvNtB1e_7runtime5tracks_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuNtNtNtB33_2io5error5ErrorEEs_0INtNtNtB33_3ops8function6FnOnceuE9call_once6vtableB1e_",
+              "address": 1107614512,
+              "size": 168,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 244
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RNSNvYNCINvNtNtCseTczVloyWDb_3std6thread9lifecycle15spawn_uncheckedNCINvMs0_NtCsaZXeczigC1Y_19nxrs_motion_tracker14communicationsNtB1c_14Communications5startNCNvNtB1e_7runtime5tracks_0E0INtNtCsfuOBsvGKIwA_4core6result6ResultuNtNtNtB33_2io5error5ErrorEEs_0INtNtNtB33_3ops8function6FnOnceuE9call_once6vtableB1e_",
+              "address": 1107614612,
+              "size": 164,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 244
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6exportNtB5_7Capture6enable",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6exportNtB5_7Capture6enable",
+              "address": 1107615796,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 24
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RNvMs1_NtNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications6exportNtB5_7Capture6enable",
+              "address": 1107615824,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 24
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNvMs4_NtNtCsluw7og74ejx_5alloc11collections9vec_dequeINtB5_8VecDequehE17try_reserve_exactCs5GiINlqiSV3_3ble",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 8,
+          "after": 4,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal._RNvMs4_NtNtCsluw7og74ejx_5alloc11collections9vec_dequeINtB5_8VecDequehE17try_reserve_exactCs5GiINlqiSV3_3ble",
+              "address": 1107366708,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 16
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal._RNvMs4_NtNtCsluw7og74ejx_5alloc11collections9vec_dequeINtB5_8VecDequehE17try_reserve_exactCs5GiINlqiSV3_3ble",
+              "address": 1107366708,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 16
+            }
+          ]
+        },
+        {
+          "name": ".literal._RNvMs_NtCsluw7og74ejx_5alloc3vecINtB4_3VechE17try_reserve_exactB6_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".literal._RNvMs_NtCsluw7og74ejx_5alloc3vecINtB4_3VechE17try_reserve_exactB6_",
+              "address": 1107366488,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".literal.bt_receive",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libwireless.a(bt_hcicore.o)",
+          "before": 24,
+          "after": 28,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.bt_receive",
+              "address": 1107882952,
+              "size": 24,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libwireless.a(bt_hcicore.o)",
+              "before_relaxing": 52
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.bt_receive",
+              "address": 1107882728,
+              "size": 28,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libwireless.a(bt_hcicore.o)",
+              "before_relaxing": 52
+            }
+          ]
+        },
+        {
+          "name": ".literal.convert_raw_to_der_single_int",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.convert_raw_to_der_single_int",
+              "address": 1107879856,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 12
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.convert_raw_to_der_single_int",
+              "address": 1107879604,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 12
+            }
+          ]
+        },
+        {
+          "name": ".literal.esp32s3_bt_controller_init",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libarch.a(esp32s3_ble_adapter.o)",
+          "before": 60,
+          "after": 56,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.esp32s3_bt_controller_init",
+              "address": 1107365856,
+              "size": 60,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libarch.a(esp32s3_ble_adapter.o)",
+              "before_relaxing": 196
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.esp32s3_bt_controller_init",
+              "address": 1107365856,
+              "size": 56,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libarch.a(esp32s3_ble_adapter.o)",
+              "before_relaxing": 196
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_ecdsa_der_to_raw",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_ecdsa_der_to_raw",
+              "address": 1107879860,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 16
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_ecdsa_der_to_raw",
+              "address": 1107879612,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 16
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_psa_hash_finish",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 8,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_psa_hash_finish",
+              "address": 1107879960,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 24
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_psa_hash_finish",
+              "address": 1107879720,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 24
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_psa_verify_hash_start",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 0,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_psa_verify_hash_start",
+              "address": 1107619828,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 32
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_psa_verify_hash_start",
+              "address": 1107619864,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 32
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_ssl_tls13_compute_handshake_transform",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 8,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_compute_handshake_transform",
+              "address": 1107880220,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 76
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_compute_handshake_transform",
+              "address": 1107879992,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 76
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_ssl_tls13_evolve_secret",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 8,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_evolve_secret",
+              "address": 1107880192,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 48
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_evolve_secret",
+              "address": 1107879960,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 48
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_ssl_tls13_handshake_client_step",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 28,
+          "after": 24,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_handshake_client_step",
+              "address": 1107619580,
+              "size": 28,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 196
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_handshake_client_step",
+              "address": 1107619620,
+              "size": 24,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 196
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_ssl_tls13_hkdf_expand_label",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 8,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_hkdf_expand_label",
+              "address": 1107880172,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 40
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_hkdf_expand_label",
+              "address": 1107879936,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 40
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_ssl_tls13_write_finished_message",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_write_finished_message",
+              "address": 1107619620,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 20
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_ssl_tls13_write_finished_message",
+              "address": 1107619652,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 20
+            }
+          ]
+        },
+        {
+          "name": ".literal.mbedtls_x509_crt_parse_der_internal",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 16,
+          "after": 20,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.mbedtls_x509_crt_parse_der_internal",
+              "address": 1107619644,
+              "size": 16,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 108
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.mbedtls_x509_crt_parse_der_internal",
+              "address": 1107619680,
+              "size": 20,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 108
+            }
+          ]
+        },
+        {
+          "name": ".literal.ps_callback",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nsh_proccmds.c.home.runner.work.nxrs.nxrs.target.gnss-std-production-build.apps.nshlib_1.o)",
+          "before": 64,
+          "after": 68,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.ps_callback",
+              "address": 1107881952,
+              "size": 64,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nsh_proccmds.c.home.runner.work.nxrs.nxrs.target.gnss-std-production-build.apps.nshlib_1.o)",
+              "before_relaxing": 224
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.ps_callback",
+              "address": 1107881728,
+              "size": 68,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nsh_proccmds.c.home.runner.work.nxrs.nxrs.target.gnss-std-production-build.apps.nshlib_1.o)",
+              "before_relaxing": 224
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_aead_setup$isra$0",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 8,
+          "after": 12,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.psa_aead_setup$isra$0",
+              "address": 1107879932,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 28
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_aead_setup$isra$0",
+              "address": 1107879688,
+              "size": 12,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 28
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_crypto_local_input_alloc",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 0,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.psa_crypto_local_input_alloc",
+              "address": 1107619848,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_crypto_local_input_alloc",
+              "address": 1107619880,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_crypto_local_output_free",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 0,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.psa_crypto_local_output_free",
+              "address": 1107879768,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_crypto_local_output_free",
+              "address": 1107619880,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_get_and_lock_key_slot",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.psa_get_and_lock_key_slot",
+              "address": 1107879856,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_get_and_lock_key_slot",
+              "address": 1107884248,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_import_key",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 0,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.psa_import_key",
+              "address": 1107619852,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 28
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_import_key",
+              "address": 1107619880,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 28
+            }
+          ]
+        },
+        {
+          "name": ".literal.psa_verify_hash_start",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 0,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.psa_verify_hash_start",
+              "address": 1107879764,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 32
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.psa_verify_hash_start",
+              "address": 1107619880,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 32
+            }
+          ]
+        },
+        {
+          "name": ".literal.ssl_tls13_create_verify_structure",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 8,
+          "after": 4,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.ssl_tls13_create_verify_structure",
+              "address": 1107619608,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 12
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.ssl_tls13_create_verify_structure",
+              "address": 1107619644,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 12
+            }
+          ]
+        },
+        {
+          "name": ".literal.tcp_close_eventhandler",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libnet.a(tcp_close.o)",
+          "before": 12,
+          "after": 8,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.tcp_close_eventhandler",
+              "address": 1107882700,
+              "size": 12,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libnet.a(tcp_close.o)",
+              "before_relaxing": 16
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.tcp_close_eventhandler",
+              "address": 1107882480,
+              "size": 8,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libnet.a(tcp_close.o)",
+              "before_relaxing": 16
+            }
+          ]
+        },
+        {
+          "name": ".literal.unlikely._RINvMNtNtNtCseTczVloyWDb_3std3sys4sync8once_boxINtB3_7OnceBoxNtNtNtNtNtB7_3pal4unix4sync5mutex5MutexE10initializeNCNvMNtNtB5_5mutex7pthreadNtB1S_5Mutex3get0EB9_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 20,
+          "after": 24,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.unlikely._RINvMNtNtNtCseTczVloyWDb_3std3sys4sync8once_boxINtB3_7OnceBoxNtNtNtNtNtB7_3pal4unix4sync5mutex5MutexE10initializeNCNvMNtNtB5_5mutex7pthreadNtB1S_5Mutex3get0EB9_",
+              "address": 1107618724,
+              "size": 20,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 36
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.unlikely._RINvMNtNtNtCseTczVloyWDb_3std3sys4sync8once_boxINtB3_7OnceBoxNtNtNtNtNtB7_3pal4unix4sync5mutex5MutexE10initializeNCNvMNtNtB5_5mutex7pthreadNtB1S_5Mutex3get0EB9_",
+              "address": 1107618768,
+              "size": 24,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 36
+            }
+          ]
+        },
+        {
+          "name": ".literal.x509_crt_check_san",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 4,
+          "after": 0,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.x509_crt_check_san",
+              "address": 1107619632,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.x509_crt_check_san",
+              "address": 1107619668,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 8
+            }
+          ]
+        },
+        {
+          "name": ".literal.x509_crt_verify_restartable_ca_cb$constprop$0",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 20,
+          "after": 16,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".literal.x509_crt_verify_restartable_ca_cb$constprop$0",
+              "address": 1107619660,
+              "size": 20,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 124
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.x509_crt_verify_restartable_ca_cb$constprop$0",
+              "address": 1107619700,
+              "size": 16,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 124
+            }
+          ]
+        },
+        {
+          "name": ".literal.x509_profile_check_key",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 4,
+          "delta": 4,
+          "before_entries": [
+            {
+              "name": ".literal.x509_profile_check_key",
+              "address": 1107619636,
+              "size": 0,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 20
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".literal.x509_profile_check_key",
+              "address": 1107619668,
+              "size": 4,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+              "before_relaxing": 20
+            }
+          ]
+        },
+        {
+          "name": ".text.esp32s3_bt_controller_init",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libarch.a(esp32s3_ble_adapter.o)",
+          "before": 538,
+          "after": 534,
+          "delta": -4,
+          "before_entries": [
+            {
+              "name": ".text.esp32s3_bt_controller_init",
+              "address": 1107574012,
+              "size": 538,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libarch.a(esp32s3_ble_adapter.o)",
+              "before_relaxing": 586
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".text.esp32s3_bt_controller_init",
+              "address": 1107574008,
+              "size": 534,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libarch.a(esp32s3_ble_adapter.o)",
+              "before_relaxing": 586
+            }
+          ]
+        }
+      ]
+    },
+    ".flash.rodata": {
+      "total_delta": 16,
+      "fill": {
+        "baseline": 185,
+        "candidate": 181
+      },
+      "fill_delta": -4,
+      "changes": [
+        {
+          "name": ".rodata._RINvMs_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_16ArtifactDownload4pollNtNtNtCs3nJ1H1Q1eMf_3tls3sdk10connection10ConnectionNvNtNtNtCsd9boVKAirUG_11acquisition8platform5nuttx3ffi12monotonic_usECsaZXeczigC1Y_19nxrs_motion_tracker",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 32,
+          "delta": 32,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".rodata._RINvMs_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_16ArtifactDownload4pollNtNtNtCs3nJ1H1Q1eMf_3tls3sdk10connection10ConnectionNvNtNtNtCsd9boVKAirUG_11acquisition8platform5nuttx3ffi12monotonic_usECsaZXeczigC1Y_19nxrs_motion_tracker",
+              "address": 1007520300,
+              "size": 32,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".rodata._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 220,
+          "after": 192,
+          "delta": -28,
+          "before_entries": [
+            {
+              "name": ".rodata._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+              "address": 1007520024,
+              "size": 220,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ],
+          "after_entries": [
+            {
+              "name": ".rodata._RINvNtCsaZXeczigC1Y_19nxrs_motion_tracker14communications5serveNCNvNtB4_7runtime5tracks_0EB4_",
+              "address": 1007520040,
+              "size": 192,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        },
+        {
+          "name": ".rodata._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4save",
+          "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)",
+          "before": 0,
+          "after": 16,
+          "delta": 16,
+          "before_entries": [],
+          "after_entries": [
+            {
+              "name": ".rodata._RNvMs0_NtNtCsfdIWHiCiAkB_10navigation6aiding8artifactNtB5_13ArtifactCache4save",
+              "address": 1007519872,
+              "size": 16,
+              "object": "/home/runner/work/nxrs/nxrs/target/gnss-std-production-build/nuttx/staging/libapps.a(nxrs_app_1.o)"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "binary_layout": {
+    "baseline": {
+      ".flash.text": {
+        "address": 1107361792,
+        "elf_offset": 131072,
+        "size": 679056,
+        "binary_offset": 131072,
+        "binary_end": 810128,
+        "full_section_bytes_match_binary": true
+      },
+      ".flash.rodata": {
+        "address": 1007484928,
+        "elf_offset": 851968,
+        "size": 68304,
+        "binary_offset": 851968,
+        "binary_end": 920272,
+        "full_section_bytes_match_binary": true
+      },
+      "text_to_rodata_gap": 41840,
+      "binary_size": 920272,
+      "rodata_at_end": true
+    },
+    "candidate": {
+      ".flash.text": {
+        "address": 1107361792,
+        "elf_offset": 131072,
+        "size": 674216,
+        "binary_offset": 131072,
+        "binary_end": 805288,
+        "full_section_bytes_match_binary": true
+      },
+      ".flash.rodata": {
+        "address": 1007484928,
+        "elf_offset": 851968,
+        "size": 68320,
+        "binary_offset": 851968,
+        "binary_end": 920288,
+        "full_section_bytes_match_binary": true
+      },
+      "text_to_rodata_gap": 46680,
+      "binary_size": 920288,
+      "rodata_at_end": true
+    }
+  }
+}

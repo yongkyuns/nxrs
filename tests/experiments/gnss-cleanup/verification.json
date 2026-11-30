@@ -1,0 +1,49 @@
+{
+  "measurement_commit": "f3114409b4036b304a9931db9d7beb7acb91c11a",
+  "measurement_tree": "1f438f21c828b889d5068c0ce55e9fe9fe864b97",
+  "production_baseline": "e2f6adc72df5044b6c2219feeff1be28158ff146",
+  "production_candidate": "e54f1fc6abc2959056d0f47c40fc16470fc2688a",
+  "production_diff": {
+    "files": 2,
+    "additions": 13,
+    "deletions": 7
+  },
+  "workflow_run": 46339923330,
+  "release_job": 141588909727,
+  "release_artifact": {
+    "id": 15341442638,
+    "entries": 123,
+    "bytes": 16542634,
+    "sha256": "2d07431fa11ad571e5504dc732ee432c22db24a9848de4d4bb308c0efa169906"
+  },
+  "release_report_sha256": "b248c2e8d4d5f8e746898e6cd7786749d0520eda8772811db7266372e26b573f",
+  "release_accounting_sha256": "314ab8e0eb4a625d653abd3bd9dcd9259541ca73bc7d2d98ac151f693c0d38d9",
+  "runtime_job": 141588909408,
+  "runtime_status": "success",
+  "previous_release_run": 46332751316,
+  "previous_release_artifact_sha256": "d33422dd2c15a8cae2a1b4f1a33843ebee7986ecc81a29ea4a7018a421a8e9f1",
+  "previous_to_current_baseline_matched_records": 22,
+  "metrics": {
+    "before_aiding_linked_flash": 805656,
+    "before_cleanup_linked_flash": 827864,
+    "after_cleanup_linked_flash": 823040,
+    "linked_flash_change": -4824,
+    "remaining_aiding_increment": 17384,
+    "increment_reduction_percent": 21.721902017291068,
+    "static_ram_before_and_after": 160268,
+    "image_length_before": 920272,
+    "image_length_after": 920288
+  },
+  "runtime_artifact": {
+    "id": 15342806607,
+    "entries": 134,
+    "bytes": 9579625,
+    "sha256": "e57e9ac585e9229e7100c99a7c99641ee0f31b39ae6dd8be42373a071a6214e3"
+  },
+  "runtime_report_sha256": "e7935c9530da227ca59d1ee34a9bde214f8cee0370dfd1fe357f3aace271ca65",
+  "runtime_matched_input_count": 15,
+  "runtime_verified_frontend_receipts_per_image": 7,
+  "adopted_pr": 523,
+  "adopted_head": "e54f1fc6abc2959056d0f47c40fc16470fc2688a",
+  "adoption_scope": "Existing draft stack; exact source passed isolated release and runtime jobs. Normal PR workflows may run after branch advancement; no merge requested."
+}

@@ -1,0 +1,623 @@
+{
+  "passed": true,
+  "baseline": {
+    "revision": "e2f6adc72df5044b6c2219feeff1be28158ff146",
+    "tree": "e166b482d2744ab0b666411d3c8e5bea204263f4",
+    "semantic": [
+      {
+        "case": "valid",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 1,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 1
+      },
+      {
+        "case": "unavailable",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "wrong-pin",
+        "query_protocols": [],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "truncated",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "delayed",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "receiver-utc",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "ppp-loss",
+        "query_protocols": [
+          "NXT1",
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "live",
+        "query_protocols": [
+          "NXA1"
+        ],
+        "time_seed_count": 1,
+        "orbital_frames": [
+          "b562130044000100010000000000010160540000000000000000000000000000000000000000000000000000000060540102030405060708090a0b0c0d0e0f101112131415161718191a2289",
+          "b562130044000100070000000000070160540000000000000000000000000000000000000000000000000000000060540708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20cab7",
+          "b56213004400010010000000000010016054000000000000000000000000000000000000000000000000000000006054101112131415161718191a1b1c1d1e1f20212223242526272829c67c",
+          "b56213004400010020000000000020016054000000000000000000000000000000000000000000000000000000006054202122232425262728292a2b2c2d2e2f30313233343536373839864c"
+        ],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 5
+      },
+      {
+        "case": "predicted",
+        "query_protocols": [
+          "NXA1",
+          "NXT1"
+        ],
+        "time_seed_count": 2,
+        "orbital_frames": [
+          "b56213204c00000001001b010f000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4000000000cb7b",
+          "b56213204c00000020001b010f00202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f00000000aa51",
+          "b56213204c00000001001b01100012131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051000000000ce1",
+          "b56213204c00000020001b0110003132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7000000000ebb7"
+        ],
+        "source_corpus_sha256": "77263b2a01467145ff7e7cf025c068b89f5df098a20903b6b7c4442942eb8105",
+        "configuration_writes": [
+          1,
+          7,
+          1,
+          7
+        ],
+        "uart_frame_count": 6
+      },
+      {
+        "case": "artifact-malformed",
+        "query_protocols": [
+          "NXA1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "artifact-truncated",
+        "query_protocols": [
+          "NXA1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "artifact-loss",
+        "query_protocols": [
+          "NXA1",
+          "NXA1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      }
+    ],
+    "semantic_sha256": "693102b8847692dab612704721a06fc67690d9d11f52711d41eb7abc2fde0ba2",
+    "aiding_stack": {
+      "motion_tracker": {
+        "tid": 8,
+        "free": 3400,
+        "capacity": 15672,
+        "used": 12272,
+        "free_percent": 21.694742215416028
+      },
+      "imu-acquire": {
+        "tid": 11,
+        "free": 1568,
+        "capacity": 3360,
+        "used": 1792,
+        "free_percent": 46.666666666666664
+      },
+      "gnss-acquire": {
+        "tid": 10,
+        "free": 1080,
+        "capacity": 4376,
+        "used": 3296,
+        "free_percent": 24.680073126142595
+      },
+      "tracker-links": {
+        "tid": 12,
+        "free": 11748,
+        "capacity": 23328,
+        "used": 11580,
+        "free_percent": 50.36008230452675
+      },
+      "touch": {
+        "tid": 13,
+        "free": 1136,
+        "capacity": 2336,
+        "used": 1200,
+        "free_percent": 48.63013698630137
+      },
+      "cellular": {
+        "tid": 14,
+        "free": 3432,
+        "capacity": 15128,
+        "used": 11696,
+        "free_percent": 22.686409307244844
+      },
+      "tracker-collector": {
+        "tid": 15,
+        "free": 2112,
+        "capacity": 3872,
+        "used": 1760,
+        "free_percent": 54.54545454545455
+      }
+    },
+    "export_stack": {
+      "motion_tracker": {
+        "tid": 8,
+        "free": 3964,
+        "capacity": 15864,
+        "used": 11900,
+        "free_percent": 24.987392839132628
+      },
+      "imu-acquire": {
+        "tid": 9,
+        "free": 1672,
+        "capacity": 3352,
+        "used": 1680,
+        "free_percent": 49.88066825775656
+      },
+      "gnss-acquire": {
+        "tid": 10,
+        "free": 1088,
+        "capacity": 4384,
+        "used": 3296,
+        "free_percent": 24.817518248175183
+      },
+      "tracker-links": {
+        "tid": 12,
+        "free": 11740,
+        "capacity": 23320,
+        "used": 11580,
+        "free_percent": 50.343053173241856
+      },
+      "touch": {
+        "tid": 13,
+        "free": 1128,
+        "capacity": 2328,
+        "used": 1200,
+        "free_percent": 48.45360824742268
+      },
+      "cellular": {
+        "tid": 14,
+        "free": 3472,
+        "capacity": 15136,
+        "used": 11664,
+        "free_percent": 22.938689217758984
+      },
+      "tracker-collector": {
+        "tid": 15,
+        "free": 2472,
+        "capacity": 3864,
+        "used": 1392,
+        "free_percent": 63.975155279503106
+      }
+    },
+    "export_capture_high_water": 282,
+    "export_max_service_gap_us": 29000,
+    "heap_free_after_three_cycles": 252112,
+    "largest_free_block": 129576,
+    "aiding_scenario_host_seconds": {
+      "valid": 33.558832496,
+      "unavailable": 33.558487728,
+      "wrong-pin": 33.561301643,
+      "truncated": 33.544011402,
+      "delayed": 33.556870568,
+      "receiver-utc": 33.561348701,
+      "ppp-loss": 93.568735232,
+      "live": 33.558956373,
+      "predicted": 66.8741156,
+      "artifact-malformed": 33.573608179,
+      "artifact-truncated": 33.561343244,
+      "artifact-loss": 63.596252715
+    }
+  },
+  "candidate": {
+    "revision": "e54f1fc6abc2959056d0f47c40fc16470fc2688a",
+    "tree": "041a7a2bae6489423313d3b83889ae3057937bb5",
+    "semantic": [
+      {
+        "case": "valid",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 1,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 1
+      },
+      {
+        "case": "unavailable",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "wrong-pin",
+        "query_protocols": [],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "truncated",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "delayed",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "receiver-utc",
+        "query_protocols": [
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "ppp-loss",
+        "query_protocols": [
+          "NXT1",
+          "NXT1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": null,
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "live",
+        "query_protocols": [
+          "NXA1"
+        ],
+        "time_seed_count": 1,
+        "orbital_frames": [
+          "b562130044000100010000000000010160540000000000000000000000000000000000000000000000000000000060540102030405060708090a0b0c0d0e0f101112131415161718191a2289",
+          "b562130044000100070000000000070160540000000000000000000000000000000000000000000000000000000060540708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20cab7",
+          "b56213004400010010000000000010016054000000000000000000000000000000000000000000000000000000006054101112131415161718191a1b1c1d1e1f20212223242526272829c67c",
+          "b56213004400010020000000000020016054000000000000000000000000000000000000000000000000000000006054202122232425262728292a2b2c2d2e2f30313233343536373839864c"
+        ],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 5
+      },
+      {
+        "case": "predicted",
+        "query_protocols": [
+          "NXA1",
+          "NXT1"
+        ],
+        "time_seed_count": 2,
+        "orbital_frames": [
+          "b56213204c00000001001b010f000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4000000000cb7b",
+          "b56213204c00000020001b010f00202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f00000000aa51",
+          "b56213204c00000001001b01100012131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051000000000ce1",
+          "b56213204c00000020001b0110003132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7000000000ebb7"
+        ],
+        "source_corpus_sha256": "77263b2a01467145ff7e7cf025c068b89f5df098a20903b6b7c4442942eb8105",
+        "configuration_writes": [
+          1,
+          7,
+          1,
+          7
+        ],
+        "uart_frame_count": 6
+      },
+      {
+        "case": "artifact-malformed",
+        "query_protocols": [
+          "NXA1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "artifact-truncated",
+        "query_protocols": [
+          "NXA1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      },
+      {
+        "case": "artifact-loss",
+        "query_protocols": [
+          "NXA1",
+          "NXA1"
+        ],
+        "time_seed_count": 0,
+        "orbital_frames": [],
+        "source_corpus_sha256": "84601c550f288cae3194fb57ce4ad503479cf114872e737047752e62cb390705",
+        "configuration_writes": [
+          1,
+          7
+        ],
+        "uart_frame_count": 0
+      }
+    ],
+    "semantic_sha256": "693102b8847692dab612704721a06fc67690d9d11f52711d41eb7abc2fde0ba2",
+    "aiding_stack": {
+      "motion_tracker": {
+        "tid": 8,
+        "free": 3448,
+        "capacity": 15720,
+        "used": 12272,
+        "free_percent": 21.93384223918575
+      },
+      "imu-acquire": {
+        "tid": 9,
+        "free": 1552,
+        "capacity": 3360,
+        "used": 1808,
+        "free_percent": 46.19047619047619
+      },
+      "gnss-acquire": {
+        "tid": 10,
+        "free": 1064,
+        "capacity": 4376,
+        "used": 3312,
+        "free_percent": 24.314442413162705
+      },
+      "tracker-links": {
+        "tid": 12,
+        "free": 11908,
+        "capacity": 23328,
+        "used": 11420,
+        "free_percent": 51.04595336076817
+      },
+      "touch": {
+        "tid": 29,
+        "free": 1128,
+        "capacity": 2328,
+        "used": 1200,
+        "free_percent": 48.45360824742268
+      },
+      "cellular": {
+        "tid": 14,
+        "free": 3464,
+        "capacity": 15128,
+        "used": 11664,
+        "free_percent": 22.897937599153888
+      },
+      "tracker-collector": {
+        "tid": 15,
+        "free": 2224,
+        "capacity": 3872,
+        "used": 1648,
+        "free_percent": 57.43801652892562
+      }
+    },
+    "export_stack": {
+      "motion_tracker": {
+        "tid": 8,
+        "free": 3720,
+        "capacity": 15864,
+        "used": 12144,
+        "free_percent": 23.449319213313164
+      },
+      "imu-acquire": {
+        "tid": 11,
+        "free": 1576,
+        "capacity": 3352,
+        "used": 1776,
+        "free_percent": 47.01670644391408
+      },
+      "gnss-acquire": {
+        "tid": 10,
+        "free": 1072,
+        "capacity": 4384,
+        "used": 3312,
+        "free_percent": 24.452554744525546
+      },
+      "tracker-links": {
+        "tid": 12,
+        "free": 11900,
+        "capacity": 23320,
+        "used": 11420,
+        "free_percent": 51.02915951972556
+      },
+      "touch": {
+        "tid": 13,
+        "free": 1128,
+        "capacity": 2328,
+        "used": 1200,
+        "free_percent": 48.45360824742268
+      },
+      "cellular": {
+        "tid": 14,
+        "free": 3472,
+        "capacity": 15136,
+        "used": 11664,
+        "free_percent": 22.938689217758984
+      },
+      "tracker-collector": {
+        "tid": 15,
+        "free": 2440,
+        "capacity": 3864,
+        "used": 1424,
+        "free_percent": 63.14699792960663
+      }
+    },
+    "export_capture_high_water": 296,
+    "export_max_service_gap_us": 29000,
+    "heap_free_after_three_cycles": 252112,
+    "largest_free_block": 114472,
+    "aiding_scenario_host_seconds": {
+      "valid": 33.572001073,
+      "unavailable": 33.566017097,
+      "wrong-pin": 33.544587342,
+      "truncated": 33.580420947,
+      "delayed": 33.565706208,
+      "receiver-utc": 33.565796117,
+      "ppp-loss": 93.598837863,
+      "live": 33.565331007,
+      "predicted": 66.857315428,
+      "artifact-malformed": 33.532729635,
+      "artifact-truncated": 33.564170493,
+      "artifact-loss": 63.635267739
+    }
+  },
+  "scope": "Existing 12-case / 13-session aiding corpus, plus existing full-rate export and memory safeguards.",
+  "clock_comparison": "Exact orbital bytes/order/counters; each dynamic UTC seed must pass the original independent interval oracle. Clock-dependent seed bytes are not expected to match.",
+  "instrumentation": "Existing probe feature, stack coloration/monitor/256-byte guard, existing heap recovery. Separate from uninstrumented production footprint.",
+  "timing_scope": "QEMU wall-clock continuity and service gaps. No CPU-cycle, physical UART latency, TTFF, energy or physical heap/stack qualification."
+}
