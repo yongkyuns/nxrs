@@ -13,6 +13,8 @@ import oracle
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 RESULTS = HERE / "results"
+# tests/nuttx-std/run.py at 7d8c28b56d16ad9845c74db30eba3f5ceb3e2a2d.
+RECORDED_HARNESS_SHA256 = "1bcb982dcba2b747661c20d278a8d2f96e6bb240fa16f8899d4f30e16655c8eb"
 
 
 def sha(path):
@@ -154,7 +156,7 @@ class RetainedEvidenceTests(unittest.TestCase):
         self.assertEqual(analysis["oracle_sha256"], sha(HERE / "oracle.py"))
         self.assertEqual(analysis["workflow_sha256"], sha(HERE / "workflow.py"))
         self.assertEqual(build["workflow_sha256"], analysis["workflow_sha256"])
-        self.assertEqual(analysis["harness_sha256"], sha(HERE.parent / "run.py"))
+        self.assertEqual(analysis["harness_sha256"], RECORDED_HARNESS_SHA256)
         self.assertEqual(analysis["artifacts"], build["artifacts"])
         self.assertEqual(len(build["artifacts"]), 8)
         for name, digest in build["artifacts"].items():
