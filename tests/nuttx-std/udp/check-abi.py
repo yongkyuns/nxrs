@@ -14,6 +14,11 @@ import subprocess
 
 
 EXPECTED_LIBC = {
+    'thumbv8m.main-nuttx-eabi': (
+        '0.2.191',
+        '65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a',
+        'arm-none-eabi-',
+    ),
     'riscv32imac-unknown-nuttx-elf': (
         '0.2.191',
         '65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a',
@@ -46,8 +51,8 @@ def fields():
         for member in members:
             rows.append((f'{name}.{member}', f'offsetof(struct {name}, {member})',
                          f'offset_of!(libc::{name}, {member})', 'exact'))
-    for name in ('AF_INET', 'SOCK_DGRAM', 'SOL_SOCKET', 'SO_RCVTIMEO', 'SO_ERROR',
-                 'FIONBIO', 'FIOCLEX', 'F_DUPFD_CLOEXEC', 'EAGAIN', 'EWOULDBLOCK',
+    for name in ('AF_INET', 'SOCK_DGRAM', 'SOCK_STREAM', 'SHUT_WR', 'SOL_SOCKET', 'SO_RCVTIMEO', 'SO_ERROR',
+                 'FIONBIO', 'FIOCLEX', 'F_DUPFD_CLOEXEC', 'SO_REUSEADDR', 'EAGAIN', 'EWOULDBLOCK',
                  'EINTR', 'ETIMEDOUT', 'EINVAL', 'EADDRINUSE'):
         rows.append((name, name, f'libc::{name}', 'exact'))
     return rows
@@ -68,7 +73,7 @@ def compare(native, rust):
         checks.append(dict(name=name, native=c, rust=r, rule=rule, compatible=valid))
     errors = [row['name'] for row in checks if not row['compatible']]
     return dict(checks=checks, errors=errors, socket_abi_compatible=not errors,
-                scope='listed IPv4 UDP, timeout, address storage and descriptor observations; not all std::net')
+                scope='listed IPv4 socket, timeout, address storage and descriptor observations; not all std::net')
 
 
 def private_libc_source(proof):

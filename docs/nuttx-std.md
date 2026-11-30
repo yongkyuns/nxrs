@@ -4,6 +4,8 @@ NXRS lets firmware use an ordinary Rust `main()`, threads, channels, files and s
 
 This integration is broader than compiling Rust syntax for an MCU. Runtime initialization, native ABI layouts, scheduling, thread cleanup and resource lifetime must all agree with NuttX. The references below separate how that integration works from the original bring-up runs.
 
+See [Rust std costs on NuttX](rust-std-overhead.md) for paired API measurements and application tradeoffs.
+
 ## Choose your next step
 
 | I need to… | Read |

@@ -44,6 +44,7 @@ def verify(text, status, mode):
 
 
 def qemu_command(image, debug_port, esp32_image=None, arm_mps2=False):
+    debugger = [] if debug_port is None else ['-gdb', f'tcp:127.0.0.1:{debug_port}']
     if esp32_image is not None:
         # This pinned machine initializes two hardware cores; -smp 1 leaves its
         # second ROM address space uninitialized. NuttX itself has SMP disabled.
@@ -52,16 +53,16 @@ def qemu_command(image, debug_port, esp32_image=None, arm_mps2=False):
                 '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
                 '-nic', 'none', '-no-reboot', '-snapshot',
                 '-drive', f'file={esp32_image.resolve()},if=mtd,format=raw',
-                '-gdb', f'tcp:127.0.0.1:{debug_port}']
+                *debugger]
     if arm_mps2:
         return ['qemu-system-arm', '-M', 'mps2-an521',
                 '-display', 'none', '-serial', 'stdio', '-monitor', 'none',
                 '-nic', 'none', '-no-reboot', '-kernel', str(image.resolve()),
-                '-gdb', f'tcp:127.0.0.1:{debug_port}']
+                *debugger]
     return ['qemu-system-riscv32', '-semihosting', '-M', 'virt,aclint=on',
             '-cpu', 'rv32', '-smp', '1', '-m', '128M', '-bios', 'none',
             '-kernel', str(image.resolve()), '-nographic',
-            '-gdb', f'tcp:127.0.0.1:{debug_port}']
+            *debugger]
 
 
 def self_test():
@@ -113,20 +114,23 @@ def run(image, output, esp32_image=None, arm_mps2=False):
     run_cases(image, output, cases, verify, esp32_image, arm_mps2)
 
 
-def run_cases(image, output, cases, verifier, esp32_image=None, arm_mps2=False):
+def run_cases(image, output, cases, verifier, esp32_image=None, arm_mps2=False, *, setup=(), debug=True, terminal_case=None):
     output.mkdir(parents=True, exist_ok=True)
     results = []
     for index, (mode, invocation) in enumerate(cases):
-        with socket.socket() as reserved:
-            reserved.bind(('127.0.0.1', 0))
-            debug_port = reserved.getsockname()[1]
+        debug_port = None
+        if debug:
+            with socket.socket() as reserved:
+                reserved.bind(('127.0.0.1', 0))
+                debug_port = reserved.getsockname()[1]
         command = qemu_command(image, debug_port, esp32_image, arm_mps2)
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT)
         transcript = bytearray()
-        def read_prompt(timeout=60):
+        def read_prompt(timeout=60, terminal_marker=None):
             start = len(transcript)
             deadline = time.monotonic() + timeout
+            terminal_seen = False
             while time.monotonic() < deadline:
                 if process.poll() is not None:
                     raise AssertionError(f'QEMU exited unexpectedly: {process.returncode}')
@@ -138,8 +142,15 @@ def run_cases(image, output, cases, verifier, esp32_image=None, arm_mps2=False):
                     transcript.extend(chunk)
                     if prompt_ready(transcript[start:]):
                         return transcript[start:].decode(errors='replace')
+                    if terminal_marker and not terminal_seen and terminal_marker in transcript[start:]:
+                        # Collect the fault log and allow a short window for a
+                        # returning shell before classifying the fault as terminal.
+                        terminal_seen = True
+                        deadline = min(deadline, time.monotonic() + 1)
+            if terminal_seen:
+                return transcript[start:].decode(errors='replace')
             raise TimeoutError('NuttX console deadline exceeded')
-        def send(command):
+        def send(command, terminal_marker=None):
             data = (command + '\n').encode()
             if arm_mps2:
                 # The CMSDK UART RX path used by QEMU's MPS2 model can lose
@@ -155,15 +166,21 @@ def run_cases(image, output, cases, verifier, esp32_image=None, arm_mps2=False):
             else:
                 process.stdin.write(data)
                 process.stdin.flush()
-            return read_prompt()
+            return read_prompt(terminal_marker=terminal_marker)
         result = dict(mode=mode, success=False, command=command,
                       image_sha256=hashlib.sha256((esp32_image or image).read_bytes()).hexdigest())
         try:
             read_prompt()
             verify_identity(send)
             result['uname'] = send('uname -a')
-            text = send(invocation)
-            status = send('echo NXRS_STATUS_$?')
+            for preparation in setup:
+                send(preparation)
+                status = send('echo NXRS_STATUS_$?')
+                if re.findall(r'^NXRS_STATUS_(\d+)\s*$', status, re.M) != ['0']:
+                    raise ValueError(f'failed NuttX setup command: {preparation}')
+            marker = terminal_case[1] if terminal_case and mode == terminal_case[0] else None
+            text = send(invocation, marker)
+            status = send('echo NXRS_STATUS_$?') if not marker or prompt_ready(text.encode()) else ''
             verifier(text, status, mode)
             result['success'] = True
             print(f'PASS: NuttX fresh boot {index + 1}: {mode}', flush=True)
@@ -171,6 +188,8 @@ def run_cases(image, output, cases, verifier, esp32_image=None, arm_mps2=False):
             result['error'] = str(error)
             # Preserve the failed state before terminating the kernel. Diagnostic
             # failure cannot turn the original failed execution into a pass.
+            if not debug:
+                raise
             try:
                 if esp32_image is None:
                     script = (Path(__file__).parents[1] / 'host' / 'debug-nuttx-tasks.gdb'
@@ -182,9 +201,9 @@ def run_cases(image, output, cases, verifier, esp32_image=None, arm_mps2=False):
                     debugger = ['xtensa-esp32s3-elf-gdb', '--batch', '-q', str(image.resolve()),
                                 '-ex', f'target remote 127.0.0.1:{debug_port}',
                                 '-ex', 'info registers', '-ex', 'bt']
-                debug = subprocess.run(debugger, stdout=subprocess.PIPE,
+                diagnostic = subprocess.run(debugger, stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, timeout=15)
-                (output / f'debug-{index}-{mode}.log').write_bytes(debug.stdout)
+                (output / f'debug-{index}-{mode}.log').write_bytes(diagnostic.stdout)
             except (OSError, subprocess.SubprocessError) as diagnostic_error:
                 result['diagnostic_error'] = str(diagnostic_error)
             raise

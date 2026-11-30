@@ -14,7 +14,7 @@ Use Rust’s standard library for threads, memory, files, and sockets. The recip
 | IP communication | `std::net` | Network interface, addresses, and socket support |
 | Owned data | `Vec`, `String`, `Box`, collections | Capacity and allocation budget |
 
-API availability follows the selected target and NuttX configuration. The [Rust integration reference](../../docs/nuttx-std.md) lists the integration details and tests. Rust's [standard-library documentation](https://doc.rust-lang.org/std/) describes the APIs themselves.
+API availability follows the selected target and NuttX configuration. The [Rust integration reference](../../docs/nuttx-std.md) lists the integration details and tests. Rust's [standard-library documentation](https://doc.rust-lang.org/std/) describes the APIs themselves. Compare their linked, live-memory and failure costs in [Rust std costs on NuttX](../../docs/rust-std-overhead.md).
 
 ## Threads and events
 
