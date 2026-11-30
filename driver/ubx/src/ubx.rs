@@ -334,7 +334,7 @@ fn initial_message(payload: &[u8]) -> Command {
     out
 }
 
-fn utc_date(unix_days: u64) -> Result<(u16, u8, u8), DriverError> {
+pub(super) fn utc_date(unix_days: u64) -> Result<(u16, u8, u8), DriverError> {
     // Gregorian 400-year eras, with March as month zero, avoid a calendar
     // dependency and handle the century exceptions (including year 2100).
     // Every representable U2 year needs fewer than 24 million Unix days, so

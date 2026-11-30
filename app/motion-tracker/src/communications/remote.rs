@@ -1,12 +1,15 @@
-//! Share one pinned relay connection between time initialization and map tiles.
+//! Share one pinned relay connection between GNSS assistance and map tiles.
 mod exchange;
 mod tiles;
 
 use exchange::Exchange;
 pub use tiles::{Key, Receiver, Response, Tile, Zoom, SIDE};
 
-use super::{aiding::EXCHANGE_LIMIT, Endpoint};
-use navigation::aiding::TimeSample;
+use super::{
+    aiding::{ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT},
+    Endpoint,
+};
+use navigation::aiding::{ArtifactRequest, DownloadedArtifact, TimeSample};
 use std::{
     io,
     net::{SocketAddr, TcpStream},
@@ -30,7 +33,7 @@ impl Relays {
     fn endpoint(&self, query: Query) -> Option<&Endpoint> {
         match query {
             Query::Tile(_) => self.map.as_ref().filter(|_| DIRECT_RELAY_AVAILABLE),
-            Query::Time => self.time.as_ref().or(self.map.as_ref()),
+            Query::Time | Query::Artifact(_) => self.time.as_ref().or(self.map.as_ref()),
         }
     }
 }
@@ -43,6 +46,7 @@ pub struct Requests<'a> {
     next: Instant,
     throttle: Instant,
     try_ip: bool,
+    artifact: Option<ArtifactRequest>,
 }
 
 enum Transfer<'a> {
@@ -54,6 +58,27 @@ enum Transfer<'a> {
 enum Query {
     Tile(Key),
     Time,
+    Artifact(ArtifactRequest),
+}
+
+impl Query {
+    fn is_aiding(self) -> bool {
+        matches!(self, Self::Time | Self::Artifact(_))
+    }
+
+    fn limit(self) -> Duration {
+        match self {
+            Self::Artifact(_) => ARTIFACT_EXCHANGE_LIMIT,
+            _ => EXCHANGE_LIMIT,
+        }
+    }
+
+    fn unavailable(self) -> Reply {
+        match self {
+            Self::Artifact(_) => Reply::Artifact(None),
+            _ => Reply::Time(None),
+        }
+    }
 }
 
 pub(super) struct ReceivedTime {
@@ -66,6 +91,7 @@ pub(super) enum Reply {
     Tile(Response),
     TimeStarted,
     Time(Option<ReceivedTime>),
+    Artifact(Option<DownloadedArtifact>),
 }
 
 impl<'a> Requests<'a> {
@@ -78,13 +104,19 @@ impl<'a> Requests<'a> {
             next: now,
             throttle: now,
             try_ip: false,
+            artifact: None,
         }
+    }
+
+    /// Choose the next assistance query; a cached artifact only needs fresh time.
+    pub fn artifact(&mut self, request: Option<ArtifactRequest>) {
+        self.artifact = request;
     }
 
     pub fn select(&mut self, key: Option<Key>, now: Instant) {
         if key != self.key {
             self.key = key;
-            if !matches!(self.active, Some(Transfer::Relay(_, Query::Time, _))) {
+            if !matches!(self.active, Some(Transfer::Relay(_, query, _)) if query.is_aiding()) {
                 self.active = None;
             }
             self.try_ip = false;
@@ -100,8 +132,8 @@ impl<'a> Requests<'a> {
         }
     }
 
-    pub fn retire_time(&mut self) -> bool {
-        if matches!(self.active, Some(Transfer::Relay(_, Query::Time, _))) {
+    pub fn retire_aiding(&mut self) -> bool {
+        if matches!(self.active, Some(Transfer::Relay(_, query, _)) if query.is_aiding()) {
             self.active = None;
             true
         } else {
@@ -141,7 +173,7 @@ impl<'a> Requests<'a> {
         now: Instant,
     ) -> Option<Reply> {
         if time_at.is_none() {
-            self.retire_time();
+            self.retire_aiding();
         }
         if !matches!(self.active, Some(Transfer::Relay(_, _, Relay::Dial))) {
             if let Some(dial) = &mut self.dial {
@@ -164,10 +196,10 @@ impl<'a> Requests<'a> {
                 _ => return None,
             },
             Some(Transfer::Relay(deadline, query, relay))
-                if (matches!(query, Query::Time) || DIRECT_RELAY_AVAILABLE) && now < *deadline =>
+                if (query.is_aiding() || DIRECT_RELAY_AVAILABLE) && now < *deadline =>
             {
                 let result = relay.poll(*query, &self.relays, &mut self.dial, identity);
-                if matches!(query, Query::Time) && Instant::now() >= *deadline {
+                if query.is_aiding() && Instant::now() >= *deadline {
                     Err(io::ErrorKind::TimedOut.into())
                 } else {
                     result
@@ -176,14 +208,13 @@ impl<'a> Requests<'a> {
             Some(Transfer::Relay(..)) => Err(io::ErrorKind::TimedOut.into()),
             None => {
                 if time_at.is_some_and(|at| now >= at) {
-                    if let Some(endpoint) = self
-                        .relays
-                        .endpoint(Query::Time)
-                        .filter(|_| self.dial.is_none())
+                    let query = self.artifact.map_or(Query::Time, Query::Artifact);
+                    if let Some(endpoint) =
+                        self.relays.endpoint(query).filter(|_| self.dial.is_none())
                     {
-                        return match self.start_relay(*endpoint, Query::Time, now) {
+                        return match self.start_relay(*endpoint, query, now) {
                             Ok(()) => Some(Reply::TimeStarted),
-                            Err(_) => Some(Reply::Time(None)),
+                            Err(_) => Some(query.unavailable()),
                         };
                     }
                 }
@@ -215,13 +246,16 @@ impl<'a> Requests<'a> {
         }
         match result {
             Ok(None) => None,
-            Ok(Some(reply @ (Reply::Time(_) | Reply::TimeStarted))) => {
+            Ok(Some(reply @ (Reply::Time(_) | Reply::TimeStarted | Reply::Artifact(_)))) => {
                 self.active = None;
                 Some(reply)
             }
-            Err(_) if matches!(self.active, Some(Transfer::Relay(_, Query::Time, _))) => {
-                self.active = None;
-                Some(Reply::Time(None))
+            Err(_) if matches!(self.active, Some(Transfer::Relay(_, query, _)) if query.is_aiding()) =>
+            {
+                let Some(Transfer::Relay(_, query, _)) = self.active.take() else {
+                    unreachable!()
+                };
+                Some(query.unavailable())
             }
             Ok(Some(reply @ Reply::Tile(Response::Tile(_)))) => {
                 self.active = None;
@@ -241,7 +275,7 @@ impl<'a> Requests<'a> {
 
     fn start_relay(&mut self, endpoint: Endpoint, query: Query, now: Instant) -> io::Result<()> {
         self.dial = Some(Dial::start(endpoint)?);
-        self.active = Some(Transfer::Relay(now + EXCHANGE_LIMIT, query, Relay::Dial));
+        self.active = Some(Transfer::Relay(now + query.limit(), query, Relay::Dial));
         Ok(())
     }
 }
@@ -319,11 +353,11 @@ impl<'a> Relay<'a> {
                 if let Some(socket) = result? {
                     let endpoint = relays.endpoint(query).unwrap();
                     let connection = identity()?
-                        .connect_pinned(socket, endpoint.pin, EXCHANGE_LIMIT)
+                        .connect_pinned(socket, endpoint.pin, query.limit())
                         .map_err(|_| io::ErrorKind::PermissionDenied)?;
                     *self = Self::Request {
                         connection,
-                        exchange: Exchange::new(query),
+                        exchange: Exchange::new(query)?,
                         ready: false,
                     };
                 }
@@ -374,6 +408,15 @@ mod tests {
         }
     }
 
+    fn artifact() -> ArtifactRequest {
+        ArtifactRequest {
+            format: gnss::aiding::FormatId(*b"TST2"),
+            product: gnss::aiding::Product::Live,
+            horizon_days: 0,
+            max_bytes: 128,
+        }
+    }
+
     #[test]
     fn time_schedules_before_a_fix_without_a_map_or_phone() {
         let now = Instant::now();
@@ -410,6 +453,10 @@ mod tests {
             time: Some(time),
         };
         assert_eq!(relays.endpoint(Query::Time).unwrap().pin, time.pin);
+        assert_eq!(
+            relays.endpoint(Query::Artifact(artifact())).unwrap().pin,
+            time.pin
+        );
         assert_eq!(
             relays
                 .endpoint(Query::Tile(key()))
@@ -456,18 +503,18 @@ mod tests {
         if tls::Identity::SUPPORTS_PINNED_CLIENT {
             assert!(matches!(result, Some(Reply::TimeStarted)));
             assert!(requests.dial.is_some());
-            assert!(requests.retire_time());
-            assert!(!requests.retire_time());
+            assert!(requests.retire_aiding());
+            assert!(!requests.retire_aiding());
         } else {
             assert!(matches!(result, Some(Reply::Time(None))));
             assert!(requests.dial.is_none());
-            assert!(!requests.retire_time());
+            assert!(!requests.retire_aiding());
         }
     }
 
     #[test]
     fn failed_dial_releases_its_slot_and_schedules_retry_without_external_work() {
-        for query in [Query::Tile(key()), Query::Time] {
+        for query in [Query::Tile(key()), Query::Time, Query::Artifact(artifact())] {
             if matches!(query, Query::Tile(_)) && !DIRECT_RELAY_AVAILABLE {
                 continue;
             }
@@ -490,8 +537,11 @@ mod tests {
                     assert!(result.is_none());
                     None
                 }
-                Query::Time => {
-                    assert!(matches!(result, Some(Reply::Time(None))));
+                Query::Time | Query::Artifact(_) => {
+                    assert!(matches!(
+                        result,
+                        Some(Reply::Time(None) | Reply::Artifact(None))
+                    ));
                     Some(now + RETRY)
                 }
             };
@@ -529,6 +579,36 @@ mod tests {
     }
 
     #[test]
+    fn artifact_uses_its_own_deadline_and_route_loss_retires_it_without_losing_the_dial() {
+        let now = Instant::now();
+        let mut requests = Requests::new(relays(), now);
+        requests.artifact(Some(artifact()));
+        requests.active = Some(Transfer::Relay(
+            now + ARTIFACT_EXCHANGE_LIMIT,
+            Query::Artifact(artifact()),
+            Relay::Dial,
+        ));
+        requests.select(Some(key()), now);
+        assert!(matches!(
+            requests.active,
+            Some(Transfer::Relay(_, Query::Artifact(_), _))
+        ));
+        assert_eq!(Query::Artifact(artifact()).limit(), ARTIFACT_EXCHANGE_LIMIT);
+        assert_eq!(requests.next_service(now, false, Some(now)), Some(now));
+        assert!(requests.retire_aiding());
+        assert!(requests.active.is_none());
+        requests.active = Some(Transfer::Relay(
+            now,
+            Query::Artifact(artifact()),
+            Relay::Dial,
+        ));
+        assert!(matches!(
+            requests.service(|| unreachable!(), false, None, Some(now), now),
+            Some(Reply::Artifact(None))
+        ));
+    }
+
+    #[test]
     fn retired_time_source_releases_the_slot_without_publishing_a_time_reply() {
         let now = Instant::now();
         let mut requests = Requests::new(relays(), now);
@@ -550,7 +630,7 @@ mod tests {
             .is_none());
         assert!(requests.dial.is_some());
         assert_eq!(requests.phone_request(), Some(key()));
-        assert!(!requests.retire_time());
+        assert!(!requests.retire_aiding());
         assert_eq!(requests.phone_request(), Some(key()));
         let reply = Response::Tile(Tile::blank_for_test(key()));
         assert!(
@@ -585,7 +665,7 @@ mod tests {
             Query::Tile(key()),
             Relay::Dial,
         ));
-        assert!(!requests.retire_time());
+        assert!(!requests.retire_aiding());
         assert!(matches!(
             requests.active,
             Some(Transfer::Relay(_, Query::Tile(_), _))
@@ -600,10 +680,10 @@ mod tests {
             Query::Time,
             Relay::Dial,
         ));
-        assert!(requests.retire_time());
+        assert!(requests.retire_aiding());
         assert!(requests.active.is_none());
         assert!(requests.dial.is_some());
-        assert!(!requests.retire_time());
+        assert!(!requests.retire_aiding());
         let poll = now + Duration::from_millis(15);
         assert_eq!(requests.next_service(poll, false, None), Some(poll));
         finish.send(()).unwrap();

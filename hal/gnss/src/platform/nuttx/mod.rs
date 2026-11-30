@@ -333,12 +333,13 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
         let delivery = (sink, Retained(self));
         let (reader, writer) = events::pipe().map_err(|_| DeviceError::Io)?;
         let wake = Arc::new(CommandPipe { reader, writer });
-        let (aiding, mut control) = if capabilities.time || capabilities.position {
-            let (client, owner) = crate::aiding::channel(capabilities, wake.clone());
-            (Some(client), Some(owner))
-        } else {
-            (None, None)
-        };
+        let (aiding, mut control) =
+            if capabilities.time || capabilities.position || capabilities.artifact.is_some() {
+                let (client, owner) = crate::aiding::channel(capabilities, wake.clone());
+                (Some(client), Some(owner))
+            } else {
+                (None, None)
+            };
         let stopping = control.as_ref().map(crate::aiding::Owner::stop_handle);
         let cancel = CommandWake(wake.clone());
         let worker = session::start(self.stack_bytes, cancel, delivery, move |stop, emit| {

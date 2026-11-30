@@ -13,8 +13,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from sensors import NeoM9n, time_initialization, ubx
-from time_aiding import REQUEST, SOURCE_ERROR_MS, SOURCE_UTC_MS, Scenario, TimeReceive, TimeSource, check_seed, check_unseeded, tracker_command, write_tcp_trace
+from sensors import NeoM9n, orbital_record, time_initialization, ubx
+from time_aiding import (ARTIFACT_FORMAT, ARTIFACT_LIMIT, CACHE_PATH, REQUEST, SOURCE_ERROR_MS,
+                        SOURCE_UTC_MS, ArtifactSource, Scenario, TimeReceive, TimeSource,
+                        check_seed, check_unseeded, orbital_fixture, tracker_command, write_tcp_trace)
 from upload import MAC, ROUTER_MAC, TcpStamp, collector, forward_command
 from run import frame
 
@@ -224,10 +226,11 @@ class TimeFixtureTests(unittest.TestCase):
         config = Path(__file__).resolve().parents[2] / 'profiles/esp32s3-qemu-tracker-coexist.conf'
         limits = dict(line.split('=', 1) for line in config.read_text().splitlines()
                       if line.startswith('CONFIG_'))
-        command = tracker_command(180, 65535, '0' * 64, '1' * 64)
         # NSH counts argv[0] too; the input also needs newline and NUL space.
-        self.assertLessEqual(len(command.split()), int(limits['CONFIG_NSH_MAXARGUMENTS']))
-        self.assertLessEqual(len(command.encode()) + 2, int(limits['CONFIG_LINE_MAX']))
+        for product, cache in ((None, None), ('live', None), ('predicted', CACHE_PATH)):
+            command = tracker_command(180, 65535, '0' * 64, '1' * 64, product, cache)
+            self.assertLessEqual(len(command.split()), int(limits['CONFIG_NSH_MAXARGUMENTS']))
+            self.assertLessEqual(len(command.encode()) + 2, int(limits['CONFIG_LINE_MAX']))
 
     def test_reply_modes_use_one_fixed_packet_and_a_controlled_clock(self):
         for case, length, status in [('valid', 17, 0), ('unavailable', 17, 1), ('truncated', 9, 0)]:
@@ -325,6 +328,139 @@ class TimeFixtureTests(unittest.TestCase):
                 if not request:
                     self.assertFalse(any(event == 'invalid' for _, event, _ in events))
                 self.assertEqual(source.queries, [])
+
+
+class ArtifactFixtureTests(unittest.TestCase):
+    def request(self, predicted=False):
+        # Independent fixed NXA1 request vector: format MGA1, 64-KiB bound.
+        return bytes.fromhex('4e5841314d4741310107010000' if predicted else
+                             '4e5841314d4741310000010000')
+
+    def test_live_and_predicted_fragments_keep_exact_frames_and_no_ack(self):
+        for predicted, size, count in ((False, 336, 4), (True, 1208, 14)):
+            body, records = orbital_fixture(predicted)
+            self.assertEqual(len(body), size)
+            wire = Wire()
+            receiver = NeoM9n(wire)
+            for byte in body:
+                receiver.receive(bytes([byte]))
+            self.assertEqual(receiver.buffer, b'')
+            self.assertEqual(len(receiver.time_aids), 1)
+            self.assertEqual(len(receiver.orbit_aids), count)
+            self.assertEqual(b''.join(receiver.aiding_frames), body)
+            self.assertEqual([record['frame'] for record in receiver.orbit_aids],
+                             [packet for selected in records.values() for packet in selected])
+            self.assertEqual(wire.sent, [])
+            if not predicted:
+                self.assertEqual([record['sv'] for record in receiver.orbit_aids], [1, 7, 16, 32])
+                self.assertEqual(receiver.orbit_aids[-1]['iodc'], 288)
+                self.assertEqual(receiver.orbit_aids[-1]['toe_s'], 345_600)
+                self.assertEqual(receiver.orbit_aids[-1]['toc_s'], 345_600)
+
+    def test_orbital_allowlist_rejects_wrong_version_system_date_and_checksum(self):
+        _, live = orbital_fixture(False)
+        _, predicted = orbital_fixture(True)
+        for identifier, packet, changes in (
+            (0, live[0][0], ((0, 2), (1, 1), (2, 0), (2, 33))),
+            (0x20, predicted[0][0], ((0, 1), (1, 1), (2, 0), (3, 6), (5, 0),
+                                    (6, 32), (7, 1), (72, 1))),
+        ):
+            for offset, value in changes:
+                payload = bytearray(packet[6:-2])
+                payload[offset] = value
+                receiver = NeoM9n(Wire())
+                with self.subTest(identifier=identifier, offset=offset, value=value):
+                    with self.assertRaises((AssertionError, ValueError)):
+                        receiver.receive(ubx(0x13, identifier, payload))
+                    self.assertEqual(receiver.aiding_frames, [])
+            with self.assertRaisesRegex(AssertionError, 'checksum'):
+                NeoM9n(Wire()).receive(packet[:-1] + bytes((packet[-1] ^ 1,)))
+        with self.assertRaises(AssertionError):
+            NeoM9n(Wire()).receive(ubx(0x13, 0x21, bytes(76)))
+
+    def test_predicted_oracle_distinguishes_same_satellites_on_successive_dates(self):
+        _, records = orbital_fixture(True)
+        first = [orbital_record(0x20, packet[6:-2]) for packet in records[0]]
+        next_day = [orbital_record(0x20, packet[6:-2]) for packet in records[1]]
+        self.assertEqual([record['sv'] for record in first], [1, 32])
+        self.assertEqual([record['sv'] for record in next_day], [1, 32])
+        self.assertEqual({record['date'] for record in first}, {'2027-01-15'})
+        self.assertEqual({record['date'] for record in next_day}, {'2027-01-16'})
+        self.assertTrue(all(old != new for old, new in zip(records[0], records[1])))
+
+    def test_artifact_reply_envelopes_retain_each_negative_case(self):
+        for case in ('live', 'predicted', 'artifact-malformed', 'artifact-truncated',
+                     'artifact-oversize', 'artifact-format'):
+            with self.subTest(case=case):
+                source = ArtifactSource(case)
+                source.release.set()
+                wire = Wire()
+                source.reply(wire, io.BytesIO(self.request(source.predicted)), 8)
+                self.assertTrue(all(len(chunk) <= 1024 for chunk in wire.sent))
+                packet = b''.join(wire.sent)
+                magic, status, format_id, product, utc, error, length = struct.unpack('>4sB4sBqII', packet[:26])
+                self.assertEqual((magic, status, product), (b'NXA1', 0, int(source.predicted)))
+                self.assertEqual((utc, error), (source.queries[0]['unix_ms'], SOURCE_ERROR_MS))
+                self.assertEqual(format_id, b'BAD1' if case == 'artifact-format' else ARTIFACT_FORMAT)
+                self.assertEqual(length, ARTIFACT_LIMIT + 1 if case == 'artifact-oversize' else len(source.body))
+                if case == 'artifact-truncated':
+                    self.assertEqual(packet[26:], source.body[:-13])
+                    self.assertLess(len(packet) - 26, length)
+                elif case == 'artifact-oversize':
+                    self.assertEqual(len(packet), 26)
+                elif case == 'artifact-malformed':
+                    self.assertEqual(packet[26:-1], source.body[:-1])
+                    self.assertNotEqual(packet[-1], source.body[-1])
+                    with self.assertRaisesRegex(AssertionError, 'checksum'):
+                        NeoM9n(Wire()).receive(packet[26:])
+                else:
+                    self.assertEqual(packet[26:], source.body)
+
+    def test_artifact_request_requires_exact_format_product_horizon_and_bound(self):
+        valid = self.request()
+        invalid = [valid[:-1], b'', REQUEST]
+        for offset in (0, 4, 8, 9, 10, 12):
+            changed = bytearray(valid)
+            changed[offset] ^= 1
+            invalid.append(bytes(changed))
+        for request in invalid:
+            source = ArtifactSource('live')
+            source.release.set()
+            wire = Wire()
+            with self.assertRaises(AssertionError):
+                source.reply(wire, io.BytesIO(request), 1)
+            self.assertEqual(source.queries, [])
+            self.assertEqual(wire.sent, [])
+
+    def test_cached_run_permits_only_a_new_time_sample_after_advancing_the_day(self):
+        source = ArtifactSource('predicted')
+        source.release.set()
+        with self.assertRaisesRegex(AssertionError, 'time-only fallback'):
+            source.reply(Wire(), io.BytesIO(REQUEST), 1)
+        source.reply(Wire(), io.BytesIO(self.request(True)), 1)
+        source.utc_offset_ms = 86_400_000
+        wire = Wire()
+        source.reply(wire, io.BytesIO(REQUEST), 2)
+        packet, = wire.sent
+        self.assertEqual(len(packet), 17)
+        self.assertEqual([query['protocol'] for query in source.queries], ['NXA1', 'NXT1'])
+        self.assertGreaterEqual(source.queries[1]['unix_ms'] - source.queries[0]['unix_ms'], 86_400_000)
+        self.assertEqual(struct.unpack('>4sBqI', packet),
+                         (b'NXT1', 0, source.queries[1]['unix_ms'], SOURCE_ERROR_MS))
+
+    def test_source_loss_stops_mid_body_and_second_attempt_is_unavailable(self):
+        source = ArtifactSource('artifact-loss')
+        source.release.set()
+        source.finish.set()
+        first, second = Wire(), Wire()
+        source.reply(first, io.BytesIO(self.request()), 1)
+        source.reply(second, io.BytesIO(self.request()), 2)
+        partial, = first.sent
+        unavailable, = second.sent
+        self.assertEqual(len(partial), 26 + len(source.body) // 2)
+        self.assertEqual(partial[26:], source.body[:len(source.body) // 2])
+        self.assertIsNotNone(source.queries[0]['partial_ns'])
+        self.assertEqual(unavailable, b'NXA1\1MGA1\0' + bytes(16))
 
 
 if __name__ == '__main__':

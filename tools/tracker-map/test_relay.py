@@ -4,11 +4,38 @@ import unittest
 from unittest.mock import patch
 
 import relay
+import tracker_aiding_packet
 import tracker_time_packet
 from tracker_tile_packet import BODY_BYTES, REQUEST
 
 
 class RelayDispatchTests(unittest.TestCase):
+    def test_live_and_predicted_queries_use_provider_without_map_fetch(self):
+        def fetch(*_):
+            self.fail("assistance query must not fetch a map")
+
+        calls = []
+
+        class Provider:
+            def fetch(self, query):
+                calls.append(query)
+                return b"opaque provider body"
+
+        for product, horizon in ((0, 0), (1, 3)):
+            query = b"NXA1MGA1" + bytes((product, horizon)) + b"\x00\x10\x00"
+            with patch.object(relay, "aiding_reply", side_effect=lambda query, source, error:
+                              tracker_aiding_packet.reply(query, source, error, lambda: 123_000_000)):
+                packet = relay.reply(query, fetch, 25, Provider())
+            self.assertEqual(packet[4], 0)
+            self.assertEqual(packet[26:], b"opaque provider body")
+            self.assertEqual(calls[-1].product, product)
+            self.assertEqual(calls[-1].horizon_days, horizon)
+
+    def test_unconfigured_assistance_is_explicitly_unavailable(self):
+        query = b"NXA1MGA1\x01\x03\x00\x10\x00"
+        self.assertEqual(relay.reply(query, lambda *_: self.fail("map fetch"), 25),
+                         b"NXA1\x01MGA1\x01" + bytes(16))
+
     def test_time_query_samples_after_dispatch_without_fetching_a_map(self):
         def fetch(*_):
             self.fail("time query must not perform a tile fetch")

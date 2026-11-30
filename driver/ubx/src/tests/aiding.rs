@@ -6,6 +6,8 @@ use peripheral::gnss::{
 };
 use std::collections::{BTreeMap, VecDeque};
 
+mod artifact;
+
 struct Stream {
     input: VecDeque<u8>,
     pending: Vec<u8>,
@@ -14,6 +16,7 @@ struct Stream {
     max_write: usize,
     blocked: bool,
     writes: usize,
+    write_addresses: Vec<usize>,
 }
 
 impl Default for Stream {
@@ -33,6 +36,7 @@ impl Default for Stream {
             max_write: usize::MAX,
             blocked: false,
             writes: 0,
+            write_addresses: Vec::new(),
         }
     }
 }
@@ -53,6 +57,7 @@ impl Read for Stream {
 impl Write for Stream {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.writes += 1;
+        self.write_addresses.push(bytes.as_ptr() as usize);
         if self.blocked {
             return Err(ErrorKind::WouldBlock.into());
         }
@@ -557,7 +562,9 @@ fn queued_earlier_writes_widen_accuracy_and_preserve_delivery_freshness() {
 #[test]
 fn aiding_state_remains_inline_and_bounded() {
     let state = std::mem::size_of::<crate::aiding::Aiding>();
-    assert!(state <= 176, "aiding state grew to {state} bytes");
+    // One inline transaction state and one moved Box for artifact bytes. No
+    // second payload buffer or per-frame index is retained by the driver.
+    assert!(state <= 256, "aiding state grew to {state} bytes");
     println!(
         "aiding state: {state} bytes; receiver with zero-sized transport: {} bytes",
         std::mem::size_of::<Driver<()>>()

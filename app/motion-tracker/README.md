@@ -196,7 +196,7 @@ attempt limit rather than a byte quota.
 
 The stock CoreS3 profile still leaves Wi-Fi disabled. A phone source needs explicit framing and a supported
 clock-quality contract; it cannot infer accuracy from the phone's wall clock.
-Position and satellite assistance remain tracked in [#491](https://github.com/yongkyuns/nxrs/issues/491).
+Other position/time sources remain tracked in [#491](https://github.com/yongkyuns/nxrs/issues/491).
 
 #### Time protocol
 
@@ -214,6 +214,86 @@ UTC; it performs no map fetch for this operation. Read one 17-byte response:
 An unavailable response contains zero UTC and error fields. A fresh connection
 provides request correspondence, so this protocol needs no request counter.
 Unsupported framing, incomplete replies and timeouts produce no hint.
+
+### Live and predicted satellite assistance
+
+The same communications owner can download an opaque receiver-compatible
+assistance package and transfer it through the GNSS session's existing aiding
+handle. The receiver advertises its preferred format, supported products and
+maximum size. Application and navigation code forward that format identifier
+without interpreting satellite messages or naming a receiver vendor.
+
+Choose the assistance product explicitly:
+
+```text
+motion_tracker --aiding-relay IPV4:8444 --aiding-pin SHA256 --aiding live
+motion_tracker --aiding-relay IPV4:8444 --aiding-pin SHA256 --aiding predicted --aiding-days 7 --aiding-cache CACHE_PATH
+```
+
+Add `--cellular-apn YOUR_APN` on a cellular profile. The aiding endpoint options
+are aliases for `--time-relay` and `--time-pin`; there is one endpoint and one
+shared relay request slot. A configured map relay is also an endpoint fallback
+on profiles where direct map access is available. No provider credential or
+provider URL belongs in the device command. Configure the
+[relay's source adapter](../../tools/tracker-map/README.md) separately.
+
+`live` downloads current assistance and injects it immediately. `predicted`
+downloads assistance for future days; its default requested horizon is seven
+days. The generic request accepts 1–255 days, while each provider can support a
+smaller set. The first provider supports 1, 3, 7 and 14 days. An unsupported
+request returns unavailable instead of silently choosing another horizon.
+Product and storage policy are separate: a cached live ephemeris is not
+predicted assistance. This implementation caches only the predicted product.
+
+An explicit `--aiding-cache` path enables one bounded record on an already
+mounted writable filesystem. A complete download is written through a temporary
+file and rename. The record includes format, product, length and an integrity
+check, with no inferred orbital expiry. File timestamps and download time are
+not validity evidence. Cache I/O failure leaves immediate injection available;
+the public cache API returns the error to callers that require persistence.
+No filesystem is mounted or flash area provisioned by the app.
+
+On a later GNSS session, a readable cache replaces the orbit download. The app
+requests a fresh, small `NXT1` time sample and submits that time with the cached
+bytes. If the receiver rejects them as stale or inapplicable, the next bounded
+attempt downloads new data. The driver selects the current predicted epoch;
+stored initialization timestamps are never replayed. The reusable cache and HAL
+APIs also accept a caller's qualified local or phone time, so cached injection
+itself has no network dependency. This app currently obtains that time from the
+pinned relay; its telemetry clock and an unqualified RTC counter are not trusted
+as an external time source.
+
+The reusable APIs are `navigation::aiding::ArtifactRequest`,
+`ArtifactDownload`, `DownloadedArtifact`, `ArtifactCache` and
+`gnss::aiding::AidingHandle::try_submit_artifact`. The downloader steps a
+caller-authenticated `Read + Write` stream; it does not open a socket or own a
+worker. Each poll performs at most one transport operation and reads at most
+1024 body bytes. Applications can use another source by supplying a compatible
+complete `Artifact` and a fresh `TimeAid` to the same HAL API.
+
+The wire envelope is versioned as `NXA1` and checks the echoed format, product
+and body length before allocating. A payload is at most the lesser of the
+receiver's advertised bound and 64 KiB. One allocation moves from the download
+or cache to the receiver owner; Busy admission returns it unchanged. There is
+no payload queue, second full-size copy, new permanent worker or new dial stack.
+The previous aiding completion must be consumed before another submission.
+
+Orbit acquisition has a 45-second deadline, distinct from the 12-second
+time-only exchange. Cellular use permits at most two started source dials per
+GNSS session, each with at most 64 KiB of assistance body. TLS and network
+overhead are additional. Incomplete downloads are discarded on link generation
+change, timeout or cancellation. Complete downloads already awaiting admission
+and admitted GNSS work retain their original lifetimes. Receiver UTC does not
+retire orbit assistance. Failed aiding leaves normal navigation running.
+
+The first receiver implementation is the
+[M9 GPS MGA1 adapter](../../driver/ubx/README.md). It validates the complete
+artifact before writing, regenerates current initialization time, selects
+predicted records by date, and interleaves bounded writes with normal NAV/PPS
+reads on the existing receiver owner. Its completion is `Unconfirmed`: full
+transport delivery does not prove receiver acceptance or a faster fix. A fresh
+provisioned service response and physical receiver timing remain separate
+qualification from the controlled software fixtures.
 
 ### Tile protocol
 

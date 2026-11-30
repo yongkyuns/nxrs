@@ -1,6 +1,9 @@
 //! Production static ownership with fake task-context UART/protocol operations.
 use super::physical::{Instance, Serial};
-use crate::aiding::{Aid, Capabilities, Outcome, SubmitError, TimeAid};
+use crate::aiding::{
+    Aid, Artifact, ArtifactCapabilities, Capabilities, FormatId, Outcome, Product, SubmitError,
+    TimeAid,
+};
 use crate::{Device, DeviceError, Session};
 use peripheral::gnss::aiding::Progress;
 use peripheral::gnss::{Error, Measurement, Receiver, Report};
@@ -16,10 +19,14 @@ static FAIL_CONFIG: AtomicBool = AtomicBool::new(false);
 static FAIL_READ: AtomicBool = AtomicBool::new(false);
 static FAIL_RESTORE: AtomicBool = AtomicBool::new(false);
 static HOLD_AID: AtomicBool = AtomicBool::new(false);
+static ARTIFACT_WAITING: AtomicBool = AtomicBool::new(false);
+static ARTIFACT_CANCELLED: AtomicBool = AtomicBool::new(false);
+const ARTIFACT_FORMAT: FormatId = FormatId(*b"PHY2");
 struct Source {
     io: Serial,
     epoch: u64,
     aiding: bool,
+    artifacts: bool,
     pending: bool,
 }
 impl AsRef<Serial> for Source {
@@ -37,6 +44,12 @@ impl Receiver for Source {
         Capabilities {
             time: self.aiding,
             position: false,
+            artifact: self.artifacts.then_some(ArtifactCapabilities {
+                format: ARTIFACT_FORMAT,
+                live: true,
+                predicted: true,
+                max_bytes: 8,
+            }),
         }
     }
     fn begin_aiding(&mut self, aid: Aid, now_us: u64, _: Instant) -> Result<(), SubmitError> {
@@ -44,16 +57,41 @@ impl Receiver for Source {
         self.pending = true;
         Ok(())
     }
-    fn advance_aiding(&mut self, _: Instant, _: u64) -> Result<Progress, Error> {
+    fn begin_artifact(
+        &mut self,
+        artifact: Artifact,
+        time: TimeAid,
+        now_us: u64,
+        _: Instant,
+    ) -> Result<(), SubmitError> {
+        time.at(now_us)?;
+        assert_eq!(artifact.format, ARTIFACT_FORMAT);
+        assert_eq!(&*artifact.data, &[9, 2, 7]);
+        self.pending = true;
+        Ok(())
+    }
+    fn advance_aiding(&mut self, now: Instant, _: u64) -> Result<Progress, Error> {
         if HOLD_AID.load(Ordering::Acquire) {
-            Ok(Progress::AwaitingAck)
+            if self.artifacts {
+                ARTIFACT_WAITING.store(true, Ordering::Release);
+                Ok(Progress::WaitingUntil(now + Duration::from_secs(60)))
+            } else {
+                Ok(Progress::AwaitingAck)
+            }
         } else {
             assert!(self.pending);
             self.pending = false;
-            Ok(Progress::Complete(Ok(Outcome::Accepted)))
+            Ok(Progress::Complete(Ok(if self.artifacts {
+                Outcome::Unconfirmed
+            } else {
+                Outcome::Accepted
+            })))
         }
     }
     fn cancel_aiding(&mut self) -> Result<(), Error> {
+        if self.artifacts && self.pending {
+            ARTIFACT_CANCELLED.store(true, Ordering::Release);
+        }
         self.pending = false;
         Ok(())
     }
@@ -101,6 +139,7 @@ fn instance(id: &'static str) -> &'static Instance<Source> {
             io,
             epoch: 0,
             aiding: false,
+            artifacts: false,
             pending: false,
         },
     )))
@@ -115,6 +154,22 @@ fn aiding_instance() -> &'static Instance<Source> {
             io,
             epoch: 0,
             aiding: true,
+            artifacts: false,
+            pending: false,
+        },
+    )))
+}
+fn artifact_instance() -> &'static Instance<Source> {
+    Box::leak(Box::new(Instance::new(
+        "artifact-only",
+        "/dev/null",
+        38400,
+        65536,
+        |io| Source {
+            io,
+            epoch: 0,
+            aiding: false,
+            artifacts: true,
             pending: false,
         },
     )))
@@ -247,7 +302,8 @@ fn aiding_result_survives_full_sink_while_fixes_continue_and_reopen_is_isolated(
         handle.capabilities(),
         Capabilities {
             time: true,
-            position: false
+            position: false,
+            artifact: None,
         }
     );
     handle.try_submit(time_hint()).unwrap();
@@ -287,4 +343,77 @@ fn stop_cancels_an_admitted_hint_without_terminating_the_receiver_as_failed() {
     assert_eq!(handle.try_completion(), Some(Ok(Outcome::Cancelled)));
     HOLD_AID.store(false, Ordering::Release);
     device.open(|_| Ok(())).unwrap().join().unwrap();
+}
+
+#[test]
+fn artifact_only_receiver_retains_results_and_stop_cancels_a_paced_transfer() {
+    let _lock = SERIAL.lock().unwrap();
+    let device = artifact_instance();
+    let fixes = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let produced = fixes.clone();
+    let (ready, received) = std::sync::mpsc::sync_channel(1);
+    let mut session = device
+        .open(move |event| {
+            match event {
+                crate::Event::Fix(_) => {
+                    produced.fetch_add(1, Ordering::Relaxed);
+                }
+                crate::Event::AidingReady => {
+                    let _ = ready.try_send(());
+                }
+                crate::Event::Failed(error) => {
+                    panic!("artifact is not a receiver fault: {error:?}")
+                }
+                _ => {}
+            }
+            Err(crate::Rejected {
+                value: event,
+                error: crate::DeliveryError::Full,
+            })
+        })
+        .unwrap();
+    let mut handle = session.aiding().unwrap();
+    let capabilities = handle.capabilities();
+    assert!(!capabilities.time && !capabilities.position);
+    assert_eq!(capabilities.artifact.unwrap().format, ARTIFACT_FORMAT);
+    let artifact = || Artifact {
+        format: ARTIFACT_FORMAT,
+        product: Product::Predicted,
+        data: vec![9, 2, 7].into_boxed_slice(),
+    };
+    let time = || match time_hint() {
+        Aid::Time(time) => time,
+        _ => unreachable!(),
+    };
+    handle.try_submit_artifact(artifact(), time()).unwrap();
+    received.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::Unconfirmed)));
+
+    HOLD_AID.store(true, Ordering::Release);
+    ARTIFACT_WAITING.store(false, Ordering::Release);
+    ARTIFACT_CANCELLED.store(false, Ordering::Release);
+    handle.try_submit_artifact(artifact(), time()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !ARTIFACT_WAITING.load(Ordering::Acquire) {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let before = fixes.load(Ordering::Relaxed);
+    while fixes.load(Ordering::Relaxed) == before {
+        assert!(Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    session.request_stop().unwrap();
+    session.join().unwrap();
+    assert!(ARTIFACT_CANCELLED.load(Ordering::Acquire));
+    assert_eq!(handle.try_completion(), Some(Ok(Outcome::Cancelled)));
+    let rejected = artifact();
+    let pointer = rejected.data.as_ptr();
+    let (error, returned) = handle.try_submit_artifact(rejected, time()).unwrap_err();
+    assert_eq!(error, SubmitError::Stopped);
+    assert_eq!(returned.data.as_ptr(), pointer);
+    HOLD_AID.store(false, Ordering::Release);
+    let mut reopened = device.open(|_| Ok(())).unwrap();
+    assert!(reopened.aiding().is_some());
+    reopened.join().unwrap();
 }

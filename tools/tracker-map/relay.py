@@ -1,4 +1,4 @@
-"""Serve a visible map tile or an explicitly bounded UTC sample over pinned TLS."""
+"""Serve map tiles, qualified UTC and configured GNSS assistance over pinned TLS."""
 
 import argparse
 from io import BytesIO
@@ -10,6 +10,7 @@ import struct
 from PIL import Image, ImageFilter
 from requests import RequestException
 from requests_cache import CachedSession
+from tracker_aiding_packet import AssistNow, MAGIC as AIDING_MAGIC, reply as aiding_reply
 from tracker_tile_packet import MAGIC, REQUEST, SIDE, pack
 from tracker_time_packet import (
     REQUEST as TIME_REQUEST,
@@ -52,7 +53,9 @@ def raster(png):
         )
 
 
-def reply(request, fetch, utc_error_ms=None):
+def reply(request, fetch, utc_error_ms=None, aiding=None):
+    if request[:4] == AIDING_MAGIC:
+        return aiding_reply(request, aiding, utc_error_ms)
     if request[:4] == TIME_REQUEST[:4]:
         return time_reply(request, utc_error_ms)
     magic, zoom, x, y = REQUEST.unpack(request)
@@ -89,7 +92,15 @@ def main():
         "--utc-error-ms", type=clock_error_ms,
         help="asserted absolute host UTC clock error; omit when unknown (time unavailable)",
     )
+    parser.add_argument(
+        "--assistnow-credentials", type=Path,
+        help="explicit provisioned ZTP JSON for this receiver; omit to disable assistance",
+    )
     args = parser.parse_args()
+    try:
+        aiding = AssistNow.from_file(args.assistnow_credentials) if args.assistnow_credentials else None
+    except ValueError as error:
+        parser.error(str(error))
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -107,7 +118,7 @@ def main():
                     with context.wrap_socket(conn, server_side=True) as peer:
                         with peer.makefile("rb") as incoming:
                             request = incoming.read(REQUEST.size)
-                        packet = reply(request, fetch, args.utc_error_ms)
+                        packet = reply(request, fetch, args.utc_error_ms, aiding)
                         # Each TLS write fits the firmware's input record buffer.
                         for offset in range(0, len(packet), 1024):
                             peer.sendall(packet[offset:offset + 1024])

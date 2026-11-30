@@ -8,13 +8,14 @@ mod remote;
 mod uplink;
 mod wire;
 
+pub(super) use aiding::Config as AidingConfig;
 pub(super) use export::Capture;
 pub(super) use remote::{Key, Relays, Tile, Zoom, DIRECT_RELAY_AVAILABLE, SIDE};
 pub(super) use uplink::{Collector, Config as CellularConfig, Endpoint};
 pub(super) use wire::write_usb;
 
 use crate::tracker::Snapshot;
-use aiding::TimeSeed;
+use aiding::Aiding;
 use navigation::observations::FixedReader;
 use remote::{Reply, Response};
 use std::cell::OnceCell;
@@ -74,7 +75,7 @@ pub(super) struct Telemetry {
 
 struct Inputs {
     readings: FixedReader<2>,
-    time: Option<TimeSeed>,
+    time: Option<Aiding>,
 }
 
 impl Telemetry {
@@ -83,12 +84,15 @@ impl Telemetry {
         aiding: Option<gnss::AidingHandle>,
         capture: Arc<Capture>,
         interval: Duration,
+        config: Option<AidingConfig>,
     ) -> Self {
+        let requested = config.is_some();
+        let time = aiding.and_then(|client| Aiding::new(client, Instant::now(), config));
+        if requested && time.is_none() {
+            log::warn!("motion-tracker aiding unavailable");
+        }
         Self {
-            inputs: Arc::new(Mutex::new(Inputs {
-                readings,
-                time: aiding.and_then(|client| TimeSeed::new(client, Instant::now())),
-            })),
+            inputs: Arc::new(Mutex::new(Inputs { readings, time })),
             capture,
             interval,
         }
@@ -299,7 +303,7 @@ fn serve(
         let time_route_online = match incoming.as_ref() {
             Some((status, _, _)) => {
                 let online = matches!(status, cellular::Status::Online { .. });
-                if (link_changed || !online) && requests.retire_time() {
+                if (link_changed || !online) && requests.retire_aiding() {
                     if let Some(seed) = time.as_mut() {
                         seed.unavailable(now);
                     }
@@ -417,16 +421,17 @@ fn serve(
             }
         }
         if let Some(seed) = time.as_mut() {
-            // A latched receiver UTC observation ends startup assistance. It
-            // is only an admission gate here, never an external time source.
+            // This observation retires time-only initialization; orbit assistance
+            // remains useful after receiver UTC is available.
             seed.service(Instant::now(), telemetry.capture.clock().is_some());
         }
+        requests.artifact(time.as_ref().and_then(Aiding::artifact_request));
         match requests.service(
             || tls_identity(&identity),
             view.link == LinkStatus::Connected,
             phone_tile,
             time.as_ref()
-                .and_then(TimeSeed::query_at)
+                .and_then(Aiding::query_at)
                 .filter(|_| time_route_online),
             Instant::now(),
         ) {
@@ -456,6 +461,14 @@ fn serve(
                     }
                 }
             }
+            Some(Reply::Artifact(downloaded)) => {
+                if let Some(seed) = time.as_mut() {
+                    match downloaded {
+                        Some(downloaded) => seed.offer_artifact(downloaded, Instant::now()),
+                        None => seed.unavailable(Instant::now()),
+                    }
+                }
+            }
             _ => {}
         }
         let mut wake = reporting.then_some(next_report);
@@ -474,7 +487,7 @@ fn serve(
             Instant::now() + ACTIVE_POLL,
             view.link == LinkStatus::Connected,
             time.as_ref()
-                .and_then(TimeSeed::query_at)
+                .and_then(Aiding::query_at)
                 .filter(|_| time_route_online),
         ) {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
