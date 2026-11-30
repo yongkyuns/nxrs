@@ -1,14 +1,31 @@
-//! M9 GPS assistance profile: validate and select opaque orbital records.
+//! M9 assistance profile: validate and select opaque orbital records.
 use crate::{aiding, ubx};
 use peripheral::gnss::aiding::{Product, SubmitError, TimeAid};
 use std::{ops::Range, time::Duration};
 
 enum Kind {
     InitialTime,
-    Ephemeris(u8),
-    Almanac(u8),
+    Ephemeris(Satellite),
+    Almanac(Satellite),
     Support(u8),
-    Predicted { sv: u8, date: [u8; 3] },
+    Predicted { sv: Satellite, date: [u8; 3] },
+}
+
+struct Satellite {
+    constellation: usize,
+    id: u8,
+}
+
+impl Satellite {
+    fn mark(self, seen: &mut [u64; 5]) -> Result<(), SubmitError> {
+        let mask = &mut seen[self.constellation];
+        let bit = 1 << (self.id - 1);
+        if *mask & bit != 0 {
+            return Err(SubmitError::InvalidInput);
+        }
+        *mask |= bit;
+        Ok(())
+    }
 }
 
 pub(super) fn validate(
@@ -16,14 +33,14 @@ pub(super) fn validate(
     product: Product,
     date: Option<[u8; 3]>,
 ) -> Result<(), SubmitError> {
-    let (mut orbital, mut almanac, mut support) = (0u32, 0u32, 0u8);
+    let (mut orbital, mut almanac, mut support) = ([0; 5], [0; 5], 0u8);
     let mut offset = 0;
     while offset < data.len() {
         let frame = checked_frame(data, offset)?;
         match kind(frame, product)? {
             Kind::InitialTime => {}
-            Kind::Ephemeris(sv) => unique_sv(&mut orbital, sv)?,
-            Kind::Almanac(sv) => unique_sv(&mut almanac, sv)?,
+            Kind::Ephemeris(sv) => sv.mark(&mut orbital)?,
+            Kind::Almanac(sv) => sv.mark(&mut almanac)?,
             Kind::Support(kind) => {
                 let bit = 1 << kind;
                 if support & bit != 0 {
@@ -32,27 +49,18 @@ pub(super) fn validate(
                 support |= bit;
             }
             Kind::Predicted { sv, date: record } if Some(record) == date => {
-                unique_sv(&mut orbital, sv)?;
+                sv.mark(&mut orbital)?;
             }
             Kind::Predicted { .. } => {}
         }
         offset += frame.len();
     }
-    if orbital == 0 {
+    if orbital == [0; 5] {
         return Err(match product {
             Product::Live => SubmitError::InvalidInput,
             Product::Predicted => SubmitError::Expired,
         });
     }
-    Ok(())
-}
-
-fn unique_sv(seen: &mut u32, sv: u8) -> Result<(), SubmitError> {
-    let bit = 1 << (sv - 1);
-    if *seen & bit != 0 {
-        return Err(SubmitError::InvalidInput);
-    }
-    *seen |= bit;
     Ok(())
 }
 
@@ -70,51 +78,82 @@ fn checked_frame(data: &[u8], offset: usize) -> Result<&[u8], SubmitError> {
     Ok(frame)
 }
 
-// UBX-21022436 R02, 3.13.2 (ANO), 3.13.8 (GPS), 3.13.9.3 (INI-TIME_UTC):
-// https://content.u-blox.com/sites/default/files/u-blox-M9-SPG-4.04_InterfaceDescription_UBX-21022436.pdf
+// Layouts and satellite identifiers from UBX-21022436 R02, sections 1.5.3 and 3.13.
 fn kind(frame: &[u8], product: Product) -> Result<Kind, SubmitError> {
-    if frame[2] != 0x13 {
-        return Err(SubmitError::Unsupported);
-    }
     let payload = &frame[6..frame.len() - 2];
     if payload.len() < 2 {
         return Err(SubmitError::InvalidInput);
     }
-    if payload[1] != 0 {
+    if frame[2] != 0x13 || payload[1] != 0 {
         return Err(SubmitError::Unsupported);
     }
-    let (length, sv) = match (frame[3], payload[0], product) {
-        (0x40, 0x10, _) => (24, false),
-        (0, 1, Product::Live) => (68, true),
-        (0, 2, _) => (36, true),
-        (0, 4, Product::Live) => (40, false),
-        (0, 5, Product::Live) => (20, false),
-        (0, 6, Product::Live) => (16, false),
-        (0x20, 0, Product::Predicted) => (76, true),
+    let id = frame[3];
+    let subtype = payload[0];
+    let length = match (id, subtype, product) {
+        (0x40, 0x10, _) => return sized(payload, 24, Kind::InitialTime),
+        (0, 4, Product::Live) => return sized(payload, 40, Kind::Support(4)),
+        (0, 5, Product::Live) => return sized(payload, 20, Kind::Support(5)),
+        (0, 6, Product::Live) => return sized(payload, 16, Kind::Support(6)),
+        (0x20, 0, Product::Predicted) => 76,
+        (0, 2, Product::Predicted) => 36,
+        (_, 1 | 2, Product::Live) => {
+            let (ephemeris, almanac) = match id {
+                0 => (68, 36), // GPS
+                2 => (76, 32), // Galileo
+                3 => (88, 40), // BeiDou D1/D2
+                5 => (68, 36), // QZSS
+                6 => (48, 36), // GLONASS
+                _ => return Err(SubmitError::Unsupported),
+            };
+            if subtype == 1 {
+                ephemeris
+            } else {
+                almanac
+            }
+        }
         _ => return Err(SubmitError::Unsupported),
     };
-    if payload.len() != length || (sv && !(1..=32).contains(&payload[2])) {
+    if payload.len() != length {
         return Err(SubmitError::InvalidInput);
     }
-    Ok(match (frame[3], payload[0]) {
-        (0x40, _) => Kind::InitialTime,
-        (0, 1) => Kind::Ephemeris(payload[2]),
-        (0, 2) => Kind::Almanac(payload[2]),
-        (0, kind) => Kind::Support(kind),
+    let (constellation, max_sv) = match id {
+        0 | 0x20 => (0, 32),
+        2 => (1, 36),
+        3 if subtype == 1 => (2, 37), // M9 uses the D1/D2 layout through B37.
+        3 => (2, 63),
+        5 => (3, 10),
+        6 => (4, 32),
+        _ => return Err(SubmitError::Unsupported),
+    };
+    let sv = Satellite {
+        constellation,
+        id: payload[2],
+    };
+    if !(1..=max_sv).contains(&sv.id) {
+        return Err(SubmitError::InvalidInput);
+    }
+    match subtype {
+        1 => Ok(Kind::Ephemeris(sv)),
+        2 => Ok(Kind::Almanac(sv)),
         _ => {
             if payload[3] != 0 {
-                return Err(SubmitError::Unsupported); // Only GPS in this profile.
+                return Err(SubmitError::Unsupported); // Daily MGA-ANO remains GPS.
             }
             let date = [payload[4], payload[5], payload[6]];
             if !valid_date(2000 + u16::from(date[0]), date[1], date[2]) {
                 return Err(SubmitError::InvalidInput);
             }
-            Kind::Predicted {
-                sv: payload[2],
-                date,
-            }
+            Ok(Kind::Predicted { sv, date })
         }
-    })
+    }
+}
+
+fn sized(payload: &[u8], length: usize, kind: Kind) -> Result<Kind, SubmitError> {
+    if payload.len() == length {
+        Ok(kind)
+    } else {
+        Err(SubmitError::InvalidInput)
+    }
 }
 
 // The allocation was completely validated before ownership entered Transfer.

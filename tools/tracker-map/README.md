@@ -35,10 +35,10 @@ device-specific file outside the repository. Missing provider configuration,
 unsupported formats/products, missing entitlements and failed downloads all
 produce an explicit unavailable reply without credential-bearing diagnostics.
 
-Only the AssistNow adapter interprets format `MGA1`. It requests `gnss=gps`
-with `data=ulorb_l1` for live data, or `data=uporb_1`, `uporb_3`, `uporb_7`
-or `uporb_14` for predicted data. These are the product choices documented
-by the [AssistNow API 1.0.4](https://assistnowapi.services.u-blox.com/).
+The AssistNow adapter requests live orbits (`ulorb_l1`) for GPS, Galileo,
+GLONASS, BeiDou, and QZSS and includes almanac (`ualm`) when provisioned.
+For predictions it requests GPS with `uporb_1`, `uporb_3`, `uporb_7`, or
+`uporb_14`. See the [AssistNow API 1.0.4](https://assistnowapi.services.u-blox.com/).
 Other nonzero prediction horizons remain valid on the generic wire but this
 provider returns unavailable for them; it does not silently round a horizon.
 

@@ -22,7 +22,7 @@ def credentials():
     return {
         "chipcode": "test-only-not-a-credential/+==",
         "serviceUrl": aiding.ENDPOINT,
-        "allowedData": ["ulorb_l1", "uporb_1", "uporb_3", "uporb_7", "uporb_14"],
+        "allowedData": ["ulorb_l1", "ualm", "uporb_1", "uporb_3", "uporb_7", "uporb_14"],
     }
 
 
@@ -138,12 +138,22 @@ class AssistNowTests(unittest.TestCase):
                 parsed = urlsplit(outgoing.full_url)
                 self.assertEqual(parsed.scheme + "://" + parsed.netloc + parsed.path, aiding.ENDPOINT)
                 self.assertEqual(parse_qs(parsed.query), {
-                    "chipcode": [credentials()["chipcode"]], "gnss": ["gps"], "data": [name],
+                    "chipcode": [credentials()["chipcode"]],
+                    "gnss": ["gps,gal,glo,bds,qzss" if product == 0 else "gps"],
+                    "data": ["ulorb_l1,ualm" if product == 0 else name],
                 })
                 self.assertEqual(outgoing.get_header("Accept-encoding"), "identity")
                 self.assertEqual(timeout, 2.5)
                 self.assertTrue(response.closed)
                 self.assertLessEqual(max(response.read_sizes), 1024)
+
+    def test_live_orbits_still_work_without_almanac_entitlement(self):
+        provisioned = {**credentials(), "allowedData": ["ulorb_l1"]}
+        opener = Opener(Response(b"live"))
+        provider = aiding.AssistNow(provisioned, opener=opener)
+        self.assertEqual(aiding.reply(request(), provider, 25)[26:], b"live")
+        outgoing, _ = opener.calls[0]
+        self.assertEqual(parse_qs(urlsplit(outgoing.full_url).query)["data"], ["ulorb_l1"])
 
     def test_unsupported_format_horizon_and_entitlement_do_not_make_requests(self):
         opener = Opener(error=AssertionError("network must not be attempted"))

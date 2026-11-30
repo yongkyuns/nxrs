@@ -40,7 +40,7 @@ pub use peripheral::gnss::Error as DriverError;
 /// M9N receiver type exported for the board binding.
 pub type NeoM9n<T> = Driver<T>;
 
-/// M9 GPS assistance: live MGA-GPS records or daily predicted MGA-ANO records.
+/// M9 assistance: live ephemeris/almanac or daily GPS MGA-ANO predictions.
 /// This identifies the driver's restricted input profile, not every UBX frame.
 pub const AIDING_FORMAT: peripheral::gnss::aiding::FormatId =
     peripheral::gnss::aiding::FormatId(*b"MGA1");

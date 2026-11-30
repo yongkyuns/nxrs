@@ -1,4 +1,4 @@
-# M9 GPS assistance
+# M9 assistance
 
 The NEO-M9N adapter accepts opaque `MGA1` artifacts through the generic receiver
 contract. Network requests, credentials, storage, and cache policy belong to the
@@ -8,7 +8,7 @@ read path; no additional worker or message queue is created.
 
 ## Input profile
 
-`AIDING_FORMAT` identifies this restricted GPS profile. `MAX_AIDING_BYTES` is a
+`AIDING_FORMAT` identifies the M9 assistance profile. `MAX_AIDING_BYTES` is a
 64 KiB admission limit chosen for this implementation, not a bound promised by
 the service. The complete allocation must contain consecutive UBX frames with
 valid lengths and checksums. All supported message versions are zero.
@@ -17,6 +17,10 @@ valid lengths and checksums. All supported message versions are zero.
 | --- | --- | --- | --- |
 | MGA-GPS-EPH | `01` | 68 | Live |
 | MGA-GPS-ALM | `02` | 36 | Live, predicted |
+| MGA-GAL-EPH / ALM | `01` / `02` | 76 / 32 | Live |
+| MGA-BDS-EPH / ALM | `01` / `02` | 88 / 40 | Live |
+| MGA-QZSS-EPH / ALM | `01` / `02` | 68 / 36 | Live |
+| MGA-GLO-EPH / ALM | `01` / `02` | 48 / 36 | Live |
 | MGA-GPS-HEALTH | `04` | 40 | Live |
 | MGA-GPS-UTC | `05` | 20 | Live |
 | MGA-GPS-IONO | `06` | 16 | Live |
@@ -24,8 +28,9 @@ valid lengths and checksums. All supported message versions are zero.
 | MGA-INI-TIME_UTC | `10` | 24 | Both; validated structurally and skipped |
 
 The layouts are specified in [UBX-21022436 R02](https://content.u-blox.com/sites/default/files/u-blox-M9-SPG-4.04_InterfaceDescription_UBX-21022436.pdf),
-sections 3.13.2, 3.13.8 and 3.13.9.3. GPS satellite IDs must be 1–32. ANO dates
-must be valid Gregorian dates, with the encoded year relative to 2000.
+sections 1.5.3 and 3.13. BeiDou live ephemeris uses the D1/D2 layout for
+satellite IDs 1–37. ANO dates must be valid Gregorian dates, with the encoded
+year relative to 2000.
 
 Live input requires at least one ephemeris record. The driver does not derive an
 absolute ephemeris epoch or expiry from download time, `toe`, `toc`, or the fit
@@ -44,11 +49,11 @@ frame starts, including uncertainty and its possible delivery interval. Date
 selection rounds uncertainty outward to milliseconds and includes a further
 millisecond for encoding; it uses checked UTC millisecond arithmetic.
 
-This profile rejects duplicate live ephemerides for a satellite and duplicate
+This profile rejects duplicate live ephemerides per constellation and satellite,
+and duplicate
 predictions for a satellite on the selected day. It also rejects duplicate
-almanacs per satellite and duplicate live support records per type. It sends
-every admitted selected frame, in input order, without requiring all 32 GPS
-satellites. Configuration, flash, other constellations, unsupported message
+almanacs per constellation and satellite and duplicate live support records per type. It sends
+every admitted selected frame, in input order. Configuration, flash, unsupported message
 types/versions, and malformed or truncated input are rejected before any bytes
 are written.
 

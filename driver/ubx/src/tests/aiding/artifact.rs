@@ -143,6 +143,63 @@ fn historical_live_frames_stream_without_copy_and_replace_captured_time() {
 }
 
 #[test]
+fn live_ephemeris_and_almanac_share_satellite_ids_only_within_each_constellation() {
+    let record = |id, subtype, sv, size| {
+        let mut payload = vec![0; size];
+        payload[..3].copy_from_slice(&[subtype, 0, sv]);
+        frame(0x13, id, &payload)
+    };
+    let mut frames = Vec::new();
+    // Wire IDs and payload lengths from the M9 interface specification.
+    for (id, eph_len, alm_len) in [
+        (0, 68, 36),
+        (2, 76, 32),
+        (3, 88, 40),
+        (5, 68, 36),
+        (6, 48, 36),
+    ] {
+        frames.push(record(id, 1, 10, eph_len));
+        frames.push(record(id, 2, 10, alm_len));
+    }
+    frames.push(record(3, 1, 37, 88)); // Above the old GPS mask's 32-bit limit.
+    let data = frames.concat();
+    let mut driver = Driver::new(Stream::default());
+    let now = Instant::now();
+    driver
+        .begin_artifact(
+            artifact(Product::Live, data.clone()),
+            time(),
+            1_000_000,
+            now + Duration::from_secs(30),
+        )
+        .unwrap();
+    assert_eq!(
+        finish(&mut driver, now, 1_000_000),
+        Progress::Complete(Ok(Outcome::Unconfirmed))
+    );
+    assert_eq!(&driver.io().sent[1..], frames);
+    for invalid in [
+        [data.clone(), frames[2].clone()].concat(), // Duplicate Galileo ephemeris.
+        [data.clone(), frames[3].clone()].concat(), // Duplicate Galileo almanac.
+        [data.clone(), record(3, 1, 38, 88)].concat(), // M9 D1/D2 limit.
+        [data, record(5, 2, 11, 36)].concat(),      // Outside QZSS numbering.
+        frames[3].clone(), // An almanac alone cannot satisfy a live orbit request.
+    ] {
+        let writes = driver.io().writes;
+        assert_eq!(
+            driver.begin_artifact(
+                artifact(Product::Live, invalid),
+                time(),
+                1_000_000,
+                now + Duration::from_secs(30),
+            ),
+            Err(SubmitError::InvalidInput)
+        );
+        assert_eq!(driver.io().writes, writes);
+    }
+}
+
+#[test]
 fn all_current_day_predicted_records_and_optional_almanac_are_sent_in_order() {
     let first = today(2);
     let second = today(31);

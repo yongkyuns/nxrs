@@ -350,7 +350,7 @@ and admitted GNSS work retain their original lifetimes. Receiver UTC does not
 retire orbit assistance. Failed aiding leaves normal navigation running.
 
 The first receiver implementation is the
-[M9 GPS MGA1 adapter](../../driver/ubx/README.md). It validates the complete
+[M9 MGA1 adapter](../../driver/ubx/README.md). It validates the complete
 artifact before writing, regenerates current initialization time, selects
 predicted records by date, and interleaves bounded writes with normal NAV/PPS
 reads on the existing receiver owner. Its completion is `Unconfirmed`: full

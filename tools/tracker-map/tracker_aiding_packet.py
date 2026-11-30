@@ -79,7 +79,7 @@ def _header(headers, name):
 
 
 class AssistNow:
-    """One provisioned device's GPS live/predicted source; no registration/retry.
+    """One provisioned device's live/predicted source; no registration/retry.
 
     The operator explicitly supplies ZTP JSON with chipcode, serviceUrl and
     allowedData. Only the documented HTTPS endpoint is accepted. Socket timeout
@@ -122,14 +122,17 @@ class AssistNow:
             raise ValueError("unsupported assistance request")
         if query.product == 0 and query.horizon_days == 0:
             product = "ulorb_l1"
+            gnss = "gps,gal,glo,bds,qzss"
         elif query.product == 1 and query.horizon_days in (1, 3, 7, 14):
             product = f"uporb_{query.horizon_days}"
+            gnss = "gps"
         else:
             raise ValueError("unsupported assistance product or horizon")
         if product not in self._allowed:
             raise ValueError("assistance product not provisioned")
+        data = f"{product},ualm" if query.product == 0 and "ualm" in self._allowed else product
         request = Request(
-            ENDPOINT + "?" + urlencode({"chipcode": self._chipcode, "gnss": "gps", "data": product}),
+            ENDPOINT + "?" + urlencode({"chipcode": self._chipcode, "gnss": gnss, "data": data}),
             headers={"Accept": "application/octet-stream", "Accept-Encoding": "identity"},
         )
         deadline = time.monotonic() + FETCH_BUDGET_SECONDS
