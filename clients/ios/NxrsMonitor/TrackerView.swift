@@ -11,6 +11,7 @@ struct TrackerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var tracker = TrackerBluetooth()
     @State private var key = ""
+    @State private var aidingRelay = ""
     @State private var showScanner = false
     @State private var scannerUnavailable = false
     @State private var mode = MotionGraph.Quantity.acceleration
@@ -40,8 +41,10 @@ struct TrackerView: View {
                         }
                         SecureField("Pairing key from tracker", text: $key)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("GNSS relay IPv4:port (optional)", text: $aidingRelay)
+                            .keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
                         Button("Connect") {
-                            tracker.start(key: key)
+                            tracker.start(key: key, aidingRelay: aidingRelay)
                             key = ""
                         }.disabled(key.isEmpty)
                     }
@@ -148,7 +151,7 @@ struct TrackerView: View {
                 PairingScanner { key in
                     showScanner = false
                     if let key {
-                        tracker.start(key: key)
+                        tracker.start(key: key, aidingRelay: aidingRelay)
                     } else {
                         scannerUnavailable = true
                     }

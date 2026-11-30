@@ -141,7 +141,10 @@ impl<const IMUS: usize> Observations<IMUS> {
                 }
             }
             Input::Gnss(
-                gnss::Event::Time(_) | gnss::Event::Satellites(_) | gnss::Event::InvalidFrame,
+                gnss::Event::Time(_)
+                | gnss::Event::Satellites(_)
+                | gnss::Event::InvalidFrame
+                | gnss::Event::AidingReady,
             ) => {}
             Input::Imu(index, imu::Event::Failed(error)) => {
                 return self
@@ -333,7 +336,10 @@ impl<const IMUS: usize, const READERS: usize> GnssPublisher<IMUS, READERS> {
             gnss::Event::Failed(error) if self.faults.gnss_failed() => {
                 Err(SensorFault::Gnss(error))
             }
-            gnss::Event::Time(_) | gnss::Event::Failed(_) | gnss::Event::InvalidFrame => Ok(None),
+            gnss::Event::Time(_)
+            | gnss::Event::Failed(_)
+            | gnss::Event::InvalidFrame
+            | gnss::Event::AidingReady => Ok(None),
         }
     }
 }
@@ -671,6 +677,12 @@ impl<const IMUS: usize, Mode> ObservationService<IMUS, Mode> {
         }
     }
 
+    /// Take the active receiver's independent aiding client once. Optional
+    /// assistance failure does not become an observation or sensor fault.
+    pub fn take_gnss_aiding(&mut self) -> Option<gnss::AidingHandle> {
+        self.gnss.as_mut()?.aiding()
+    }
+
     /// Reconcile terminal results before publishing a snapshot, including
     /// faults whose notification could not be admitted to the inbox.
     pub fn reap_finished(&mut self, mut report: impl FnMut(SensorFault)) {
@@ -947,6 +959,26 @@ mod tests {
         assert_eq!(readings.satellites(now), Reading::Fault);
     }
 
+    #[test]
+    fn aiding_completion_does_not_create_or_refresh_an_observation() {
+        let now = Instant::now();
+        let observation = Observation {
+            input: Input::Gnss(gnss::Event::AidingReady),
+            received: now,
+        };
+        let mut values = Observations::<0>::new(Duration::ZERO, Some(Duration::from_secs(1)));
+        assert_eq!(values.observe(&observation), None);
+        assert_eq!(values.snapshot(now).gnss, Some(Reading::Waiting));
+        let (publishers, [mut reader]) =
+            publication::<0, 1>(Duration::ZERO, Some(Duration::from_secs(1)));
+        let mut writer = publishers.gnss.unwrap();
+        assert!(matches!(writer.record(&observation), Ok(None)));
+        assert_eq!(reader.snapshot(now).gnss, Some(Reading::Waiting));
+        values.gnss_failed();
+        assert_eq!(values.observe(&observation), None);
+        assert_eq!(values.snapshot(now).gnss, Some(Reading::Fault));
+    }
+
     struct TestImu(Arc<AtomicBool>, Arc<AtomicUsize>);
 
     impl imu::Session for TestImu {
@@ -1044,11 +1076,13 @@ mod tests {
         for (event, expected) in [
             (time, Reading::Waiting),
             (gnss::Event::NoFix, Reading::Stale),
+            (gnss::Event::AidingReady, Reading::Stale),
             (gnss::Event::Fix(fix), Reading::Live(fix)),
             (gnss::Event::NoFix, Reading::Stale),
             (time, Reading::Stale),
             (gnss::Event::Fix(recovered), Reading::Live(recovered)),
             (gnss::Event::Failed(gnss::DeviceError::Io), Reading::Fault),
+            (gnss::Event::AidingReady, Reading::Fault),
             (gnss::Event::NoFix, Reading::Fault),
             (time, Reading::Fault),
         ] {

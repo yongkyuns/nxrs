@@ -196,6 +196,7 @@ with its existing production code.
 
 ```sh
 cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+  --features probe \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
   --out target/tracker-coexist-sim
@@ -203,6 +204,11 @@ target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
   target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
   --qemu /path/to/patched/qemu-system-xtensa --network-qemu qemu-system-xtensa
 ```
+
+The explicit `probe` feature exposes telemetry capture and pooled messaging
+instrumentation hooks for qualification. The BLE export high-water and
+service-gap measurements checked here are part of the normal telemetry path,
+including their `Info` log. Native diagnostics remain controlled by the profile.
 
 The simulated phone scans the dashboard QR code, authenticates and receives
 its first BLE record while a cellular TCP payload is held. It keeps that
@@ -311,6 +317,42 @@ map configuration and the PPP listener receives no map traffic. The BLE
 client supplies both tiles during full-rate export. The test checks the
 panel on both sides of the boundary and requires consecutive sample
 sequences throughout the transfers.
+
+### Cellular GNSS time aiding
+
+Use the same coexistence image for the external UTC source. The fixture shares
+one forwarded TCP destination between collector NDJSON and NXT1 time replies on
+separate authenticated TLS connections. It holds the time reply until BLE and
+the collector both deliver live IMU reports, exercising three simultaneous TLS
+contexts with the existing pool and stack limits.
+
+```sh
+target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_time_aiding.py
+target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/time_aiding.py \
+  target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+  --qemu /path/to/patched/qemu-system-xtensa --network-qemu qemu-system-xtensa \
+  --case valid unavailable wrong-pin truncated delayed receiver-utc ppp-loss \
+  --timeout 120
+```
+
+Every case uses wall-clock pacing and keeps NAV-PVT traffic flowing with an
+invalid fix and no receiver UTC until the controlled source phase ends. The M9
+model independently decodes MGA-INI-TIME_UTC framing, checksum, calendar,
+reference flags and accuracy on the actual GNSS UART. It sends no MGA ACK.
+The valid case checks that the encoded estimate and uncertainty enclose the
+controlled source's time interval, and that the injection creates neither a fix
+nor a telemetry clock anchor. Normal NAV-PVT fixes then resume on BLE and the
+collector. This qualifies transport and encoding, not physical clock accuracy,
+receiver acceptance, TTFF or energy savings.
+
+The failure cases require no UART seed after pin rejection, unavailable or
+truncated replies, exchange expiry, receiver UTC retirement or PPP loss. The PPP
+case allows one remaining attempt after recovery and observes beyond the next
+30-second retry interval to check that the two-attempt cellular budget stays
+exhausted. BLE must keep delivering through the outage and the collector must
+recover. Each case checks normal teardown and GNSS configuration restoration.
+The valid case also checks the existing stack-headroom guard. Logs and failure
+register sidecars sit beside the matching coexistence image.
 
 ### Failure registers and matching firmware
 

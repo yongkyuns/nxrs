@@ -334,6 +334,45 @@ impl Modem<'_> {
         }
     }
 
+    fn receive_packet(
+        &mut self,
+        tun: &mut File,
+        packet: &[u8],
+        ppp: &mut PPPoS<'_>,
+        outgoing: &mut [u8],
+        tx: &mut [u8],
+    ) -> Result<(), Error> {
+        let deadline = Instant::now() + COMMAND;
+        loop {
+            if self.cancelled() {
+                return Err(Error::LinkLost);
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Timeout);
+            }
+            match tun.write(packet) {
+                Ok(written) if written == packet.len() => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => (),
+                _ => return Err(Error::Io),
+            }
+            // TUN retains a response until we read it. Send that packet before
+            // retrying the complete input, which remains borrowed from rx.
+            match tun.read(outgoing) {
+                Ok(0) => return Err(Error::LinkLost),
+                Ok(count) => {
+                    let count = ppp.send(&outgoing[..count], tx).map_err(|_| Error::Io)?;
+                    self.write(&tx[..count], deadline)?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    self.wait(None, Some(tun), deadline)?;
+                }
+                Err(_) => return Err(Error::Io),
+            }
+        }
+    }
+
     fn network(&mut self, shared: &Shared, online: &mut bool) -> Result<(), Error> {
         let mut tun = ffi::open("/dev/tun").map_err(io_error)?;
         let interface = ffi::Interface::create(&tun).map_err(io_error)?;
@@ -404,12 +443,13 @@ impl Modem<'_> {
                                 self.write(&tx[..count], Instant::now() + COMMAND)?
                             }
                             PPPoSAction::Received(range) if *online => {
-                                match tun.write(&rx[range.clone()]) {
-                                    Ok(written) if written == range.len() => (),
-                                    // TUN is packet-oriented. Drop on backpressure.
-                                    Err(error) if retry(&error) => (),
-                                    _ => return Err(Error::Io),
-                                }
+                                self.receive_packet(
+                                    &mut tun,
+                                    &rx[range],
+                                    &mut ppp,
+                                    &mut packet,
+                                    &mut tx,
+                                )?;
                             }
                             PPPoSAction::EchoReply(id) if *online && id == echo_id => {
                                 unanswered = 0;

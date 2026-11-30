@@ -137,6 +137,92 @@ fn check(c: &mut TestController, read: Reading) -> Result<Status, Error> {
 }
 
 #[test]
+fn aiding_reference_requires_readback_and_keeps_original_source_epoch() {
+    let mut c = controller(InitialTime::Unknown);
+    c.policy.refresh_interval = Duration::from_secs(3);
+    c.policy.max_holdover = Duration::from_secs(5);
+    let at = c.minimum_at;
+    let sample = observation(&c, 0, at, utc());
+    assert!(c.qualified_reference().is_none());
+    feed(&mut c, sample, reading(at, UNIX_EPOCH)).unwrap();
+    assert!(c.qualified_reference().is_none());
+    for elapsed in [
+        Duration::ZERO,
+        Duration::from_secs(3),
+        Duration::from_secs(4),
+    ] {
+        check(&mut c, reading(at + elapsed, utc() + elapsed)).unwrap();
+        let reference = c.qualified_reference().unwrap();
+        assert_eq!(reference.at, sample.at);
+        assert_eq!(reference.utc, sample.utc);
+        assert_eq!(reference.uncertainty, sample.uncertainty);
+        assert_eq!(reference.epoch, sample.epoch);
+    }
+    check(
+        &mut c,
+        reading(at + Duration::from_secs(5), utc() + Duration::from_secs(5)),
+    )
+    .unwrap();
+    assert!(c.qualified_reference().is_none());
+}
+
+#[test]
+fn aiding_reference_rechecks_backend_and_never_uses_old_synchronized_status() {
+    let mut c = controller(InitialTime::Preserve);
+    let at = c.minimum_at;
+    let sample = observation(&c, 0, at, utc());
+    feed(&mut c, sample, reading(at, utc())).unwrap();
+    assert!(c.qualified_reference().is_some());
+    c.control.fail = true;
+    assert_eq!(
+        c.aiding_reference().unwrap_err(),
+        Error::Backend(time::Error::Io)
+    );
+    assert_eq!(c.last_status().state, State::Fault);
+    assert!(c.qualified_reference().is_none());
+}
+
+#[test]
+fn aiding_reference_is_unavailable_during_correction_conflict_or_new_lifetime() {
+    let mut c = controller(InitialTime::Preserve);
+    let at = c.minimum_at;
+    let sample = observation(&c, 0, at, utc());
+    feed(
+        &mut c,
+        sample,
+        reading(at, utc() - Duration::from_millis(5)),
+    )
+    .unwrap();
+    assert_eq!(c.last_status().state, State::Adjusting);
+    assert!(c.qualified_reference().is_none());
+    assert!(check(&mut c, reading(at, utc() - Duration::from_secs(1))).is_err());
+    assert_eq!(c.last_status().state, State::StepRequired);
+    assert!(c.qualified_reference().is_none());
+    let conflicting = observation(&c, 2, at, utc() + Duration::from_secs(1));
+    assert_eq!(
+        feed(&mut c, conflicting, reading(at, utc())).unwrap_err(),
+        Error::Conflict
+    );
+    assert!(c.qualified_reference().is_none());
+    c.suspend().unwrap();
+    assert_eq!(c.aiding_reference().unwrap_err(), Error::Suspended);
+    c.resume().unwrap();
+    assert!(c.aiding_reference().unwrap().is_none());
+    assert_eq!(c.observe(sample).unwrap_err(), Error::WrongEpoch);
+
+    static SEED: InitialSeed = InitialSeed::new();
+    assert!(SEED.claim());
+    let mut restarted = Controller::new_with_seed(
+        Fake::new(Some(500)),
+        policy(),
+        [Source { priority: 0 }],
+        &SEED,
+    )
+    .unwrap();
+    assert!(restarted.aiding_reference().unwrap().is_none());
+}
+
+#[test]
 fn seed_is_once_and_requires_an_independent_readback() {
     let mut c = controller(InitialTime::Unknown);
     let at = c.minimum_at;

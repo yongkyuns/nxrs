@@ -19,6 +19,11 @@ import subprocess
 import time
 
 
+# Match only a complete NSH prompt and its known erase-line suffix.
+# Leave the retained console and native evidence byte-for-byte unchanged.
+NSH_PROMPT = re.compile(rb"(?:^|\n)nsh>[ \t]*(?:\x1b\[K)?[ \t\r\n]*\Z")
+
+
 def evidence(console):
     text = console.decode("utf-8", errors="strict")
     if "NXRS_TIMING_WITNESS FAIL" in text or "NXRS_TIMING_WITNESS PASS rounds=4" not in text:
@@ -149,7 +154,7 @@ def run(args):
                     process.stdin.flush()
                     time.sleep(0.01)
                 sent = True
-            if sent and b"NXRS_TIMING_WITNESS " in console and console.rstrip().endswith(b"nsh>"):
+            if sent and b"NXRS_TIMING_WITNESS " in console and NSH_PROMPT.search(console) is not None:
                 break
         else:
             raise TimeoutError("QEMU timing qualification exceeded its deadline")

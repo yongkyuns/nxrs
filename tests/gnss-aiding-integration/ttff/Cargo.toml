@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "nxrs-gnss-ttff"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+kinavis-ubx = { version = "=0.1.1", default-features = false, features = ["libm"] }
+peripheral = { package = "nxrs-peripheral", path = "../../../driver/peripheral" }
+ubx = { package = "nxrs-ubx-driver", path = "../../../driver/ubx" }
+
+[package.metadata.nxrs]
+qualification-only = true
+
+[package.metadata.nxrs.firmware]
+command = "gnss_ttff"
+priority = 100
+stack-size = 16384
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+panic = "abort"

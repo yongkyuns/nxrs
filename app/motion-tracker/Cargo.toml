@@ -5,6 +5,7 @@ edition.workspace = true
 
 [package.metadata.nxrs]
 required-capabilities = ["imu", "gnss"]
+diagnostic-features = ["probe"]
 
 [package.metadata.nxrs.firmware]
 bin = "motion-tracker"
@@ -15,6 +16,9 @@ stack-size = 16384
 [[bin]]
 name = "motion-tracker"
 path = "src/main.rs"
+
+[features]
+probe = ["nxrs-telemetry-service/probe"]
 
 [dependencies]
 log = "0.4"

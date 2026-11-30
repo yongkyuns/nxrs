@@ -117,7 +117,7 @@ telemetry from the tracker.
 
 For operation without a phone, run the pinned IPv4 relay on a private,
 unmetered Wi-Fi network. The tracker uses the OS default route. A
-cellular-capable profile rejects direct relay configuration because that
+cellular-capable profile rejects direct map relay configuration because that
 route could use PPP. The stock CoreS3 profile leaves Wi-Fi disabled. Use
 the paired phone for maps on the Stamp profile.
 
@@ -138,6 +138,225 @@ motion_tracker --map-relay IPV4:8444 --map-pin SHA256
 When the phone is paired and connected, the tracker tries it first. It
 uses the configured IP relay if the phone is absent, reports a fetch error,
 or runs past the 25-second tile deadline.
+
+### GNSS time aiding through the relay
+
+An explicitly configured pinned relay can provide an external UTC hint before the
+receiver has a fix. Motion Tracker checks the receiver's time-aiding capability
+and uses the same communications task and one temporary dial slot for time and
+map requests. A time request does not need a map key or an open viewport.
+
+Enable time replies only when the relay deployment can supply an absolute host
+clock error bound. For example, if that bound is 100 ms:
+
+```sh
+python3 tools/tracker-map/relay.py --bind RELAY_IPV4 --cert cert.pem --key key.pem --utc-error-ms 100
+```
+
+The relay samples its UTC clock after receiving the query and adds 1 ms for
+timestamp quantization. `--utc-error-ms` is an operator assertion; the relay does
+not establish clock synchronization or infer accuracy from `time.time_ns()`.
+Omitting the option returns an explicit unavailable result. Map replies continue
+to work. Configure a time endpoint independently of maps:
+
+```text
+motion_tracker --time-relay IPV4:8444 --time-pin SHA256
+```
+
+On a cellular profile, supply the APN as well. The time source waits for the
+existing modem session to report an online route; it does not start another modem
+session. A collector is optional, and its address and pin are never inferred as
+time-service configuration:
+
+```text
+motion_tracker --cellular-apn YOUR_APN --time-relay IPV4:8444 --time-pin SHA256
+```
+
+The endpoint uses the OS default route. Configuring it alongside an APN explicitly
+permits these bounded time exchanges over that connection. Without cellular,
+existing `--map-relay` and `--map-pin` settings remain the fallback time endpoint
+when no explicit time endpoint is supplied. A time-only endpoint never serves as
+a map fallback, and direct map requests remain disabled on cellular profiles.
+
+Each fresh authenticated connection carries one query and one response. The
+device timestamps the query write and complete reply on its own monotonic clock.
+Navigation's `aiding::TimeSample` converts that causal exchange into `TimeAid`,
+adding the full exchange delay, local timestamp error and drift allowance to the
+source error. It makes no assumption about symmetric network delays. A Busy
+admission retry preserves the original receipt timestamp and uncertainty.
+
+The current coarse-initialization policy allows a 12-second exchange, at most
+12 seconds of advertised source error, and a 12-second hint lifetime. It assumes
+at most 1 ms of elapsed-timestamp error and 1,000 ppm of additional local clock
+error per measured interval. These are conservative policy bounds, not measured
+physical clock accuracy. Failed or unavailable acquisition retries at the existing
+30-second relay backoff. Cellular acquisition permits at most two started TCP
+dials during the active GNSS session. A failed connection, authentication error,
+unavailable reply or link loss still spends its attempt. The final admitted
+exchange can finish and deliver a hint. Restarting communications does not refill
+the allowance; a new GNSS session starts a new allowance. Unmetered retries retain
+the existing backoff without this attempt cap.
+
+PPP loss retires the active time transfer, including a loss that recovers before
+the communications task observes the intermediate state. An unfinished dial is
+reaped after its bounded connect returns, without blocking the communications
+loop. No time request is scheduled while the route is offline. A complete fresh
+hint already awaiting receiver admission and an admitted receiver command keep
+their original lifetimes across link loss. Further time requests stop when the receiver reports
+UTC or completes the first seed. An obsolete network query releases the shared
+relay slot; already-admitted receiver work still has its completion reconciled.
+This startup gate does not treat receiver UTC as independent clock evidence.
+The retained HAL result remains distinguishable from a successful source query.
+
+The receiver owns delivery and its result. The M9 reports a complete write as
+`Unconfirmed`, which does not prove receiver use or a faster fix. Aiding does not
+set device UTC, change the telemetry clock anchor, or refresh observation health.
+Source failure leaves autonomous acquisition running. System-clock discipline
+continues under [device-time synchronization #490](https://github.com/yongkyuns/nxrs/issues/490).
+
+The source shares the existing relay request slot and temporary 8 KiB TCP-dial
+stack. Enabling it on a cellular profile makes that stack and one additional
+socket/TLS context reachable alongside BLE and the collector. It adds no permanent
+worker or per-source queue. The stack reservation does not include the TLS heap,
+kernel socket buffers or task bookkeeping. The request and reply carry 30 bytes
+in total; carrier traffic also includes TLS, TCP and PPP overhead, so this is an
+attempt limit rather than a byte quota.
+
+The same pinned relay works over an existing Wi-Fi or cellular IP route.
+The stock CoreS3 profile leaves Wi-Fi disabled. To use the paired iPhone's
+connection instead, enter the relay's IPv4 address and port in the iPhone
+tracker pairing screen and add `--aiding-via-phone` on the tracker:
+
+```text
+motion_tracker --aiding-via-phone --time-relay IPV4:8444 --time-pin SHA256 --aiding live
+```
+
+The phone forwards bytes to the configured endpoint over the authenticated BLE
+session. The tracker still checks the relay certificate pin and uses the same
+request, response, timeout, and receiver-admission logic. UTC comes from the configured relay. A phone disconnect retires the exchange.
+Phone routing also uses the two-attempt session budget because its network may be metered. Sensor export
+and tiles keep their existing framing, and older peers continue to pair without
+phone aiding. `--aiding-via-phone` applies to aiding only. A configured cellular collector continues to use PPP.
+
+#### Time protocol
+
+Write the 13-byte query `NXT1` followed by nine zero bytes. The query has a distinct
+magic and the same length as a map request. The relay validates it before sampling
+UTC; it performs no map fetch for this operation. Read one 17-byte response:
+
+| Bytes | Meaning |
+| --- | --- |
+| 0–3 | `NXT1` |
+| 4 | Status: zero is available, one is unavailable |
+| 5–12 | Signed big-endian Unix UTC milliseconds |
+| 13–16 | Unsigned big-endian absolute error in milliseconds, including timestamp quantization |
+
+An unavailable response contains zero UTC and error fields. A fresh connection
+provides request correspondence, so this protocol needs no request counter.
+Unsupported framing, incomplete replies and timeouts produce no hint.
+
+### Live and predicted satellite assistance
+
+The same communications owner can download an opaque receiver-compatible
+assistance package and transfer it through the GNSS session's existing aiding
+handle. The receiver advertises its preferred format, supported products and
+maximum size. Application and navigation code forward that format identifier
+without interpreting satellite messages or naming a receiver vendor.
+
+Choose the assistance product explicitly:
+
+```text
+motion_tracker --aiding-relay IPV4:8444 --aiding-pin SHA256 --aiding live
+motion_tracker --aiding-relay IPV4:8444 --aiding-pin SHA256 --aiding predicted --aiding-days 7 --aiding-cache CACHE_PATH
+```
+
+Add `--cellular-apn YOUR_APN` on a cellular profile. The aiding endpoint options
+are aliases for `--time-relay` and `--time-pin`; there is one endpoint and one
+shared relay request slot. A configured map relay is also an endpoint fallback
+on profiles where direct map access is available. No provider credential or
+provider URL belongs in the device command. Configure the
+[relay's source adapter](../../tools/tracker-map/README.md) separately.
+
+`live` downloads current assistance and injects it immediately. `predicted`
+downloads assistance for future days; its default requested horizon is seven
+days. The generic request accepts 1–255 days, while each provider can support a
+smaller set. The first provider supports 1, 3, 7 and 14 days. An unsupported
+request returns unavailable instead of silently choosing another horizon.
+Product and storage policy are separate: a cached live ephemeris is not
+predicted assistance. This implementation caches only the predicted product.
+
+An explicit `--aiding-cache` path enables one bounded record on an already
+mounted writable filesystem. A complete download is written through a temporary
+file and rename. The record includes format, product, length and an integrity
+check, with no inferred orbital expiry. File timestamps and download time are
+not validity evidence. Cache I/O failure leaves immediate injection available;
+the public cache API returns the error to callers that require persistence.
+No filesystem is mounted or flash area provisioned by the app.
+
+On a later GNSS session, a readable cache replaces the orbit download. The app
+first uses a currently qualified reference from its existing clock owner when
+one is available. Otherwise a configured relay supplies a fresh, small `NXT1`
+time sample. The driver selects the current predicted epoch; stored
+initialization timestamps are never replayed. If the receiver rejects the bytes
+as stale or inapplicable, the next bounded network attempt downloads new data.
+
+Cache-only operation needs no relay, modem or BLE connection:
+
+```text
+motion_tracker --aiding predicted --aiding-cache CACHE_PATH
+```
+
+The clock owner currently qualifies UTC from GNSS PPS and a matching usable
+capture-time fix. It exports the original reference and its uncertainty with a
+five-second maximum age, including conservative clock-correlation and drift
+bounds. The communications owner rechecks that age before each cache admission.
+Busy admission, or a hint expiring before admission, returns the same allocation
+and consults the latest reference on retry; it does not preserve a revoked hint
+or renew its expiry. Spending the network-attempt budget still permits a later
+qualified local reference to submit an unconsumed cache. A valid local
+reference suppresses a redundant network time request. Cache-only operation
+uses the existing communications worker and does not initialize TLS.
+
+Clock qualification is scoped to the active tracker lifetime. Restart, suspend,
+an unqualified wall-clock/RTC value, or receiver UTC without PPS and a matching
+fix cannot authorize cached injection. With no qualifying source, ordinary
+navigation continues without sending the cached bytes. This therefore does not
+yet provide cold-start cached assistance from a retained RTC. A transaction
+that expires after receiver admission is bounded by the existing receiver
+deadline; without a relay, the cache is reconsidered on the next tracker start.
+The reusable APIs also accept another caller's qualified local or phone time.
+
+The reusable APIs are `navigation::aiding::ArtifactRequest`,
+`AssistanceDownload`, `AssistanceReply`, `DownloadedAssistance`, `ArtifactCache` and
+`gnss::aiding::AidingHandle::try_submit_artifact`. The shared time/orbit downloader steps a
+caller-authenticated `Read + Write` stream; it does not open a socket or own a
+worker. Each poll performs at most one transport operation and reads at most
+1024 body bytes. Applications can use another source by supplying a compatible
+complete `Artifact` and a fresh `TimeAid` to the same HAL API.
+
+The wire envelope is versioned as `NXA1` and checks the echoed format, product
+and body length before allocating. A payload is at most the lesser of the
+receiver's advertised bound and 64 KiB. One allocation moves from the download
+or cache to the receiver owner; Busy admission returns it unchanged. There is
+no payload queue, second full-size copy, new permanent worker or new dial stack.
+The previous aiding completion must be consumed before another submission.
+
+Orbit acquisition has a 45-second deadline, distinct from the 12-second
+time-only exchange. Cellular use permits at most two started source dials per
+GNSS session, each with at most 64 KiB of assistance body. TLS and network
+overhead are additional. Incomplete downloads are discarded on link generation
+change, timeout or cancellation. Complete downloads already awaiting admission
+and admitted GNSS work retain their original lifetimes. Receiver UTC does not
+retire orbit assistance. Failed aiding leaves normal navigation running.
+
+The first receiver implementation is the
+[M9 MGA1 adapter](../../driver/ubx/README.md). It validates the complete
+artifact before writing, regenerates current initialization time, selects
+predicted records by date, and interleaves bounded writes with normal NAV/PPS
+reads on the existing receiver owner. Its completion is `Unconfirmed`: full
+transport delivery does not prove receiver acceptance or a faster fix. A fresh
+provisioned service response and physical receiver timing remain separate
+qualification from the controlled software fixtures.
 
 ### Tile protocol
 
@@ -462,6 +681,29 @@ exercises the full tracker and a local collector over PPP. The
 [CoreS3 and Stamp test](../../tests/nuttx-std/tracker-hardware/README.md)
 checks BLE delivery and TLS recovery on a real carrier. That test has not yet
 been run on hardware.
+
+## Logging and diagnostic measurements
+
+The standalone tracker installs an `Info` runtime log filter. It reports reset
+causes, cellular state changes, authenticated collector connections and faults
+through operational `Info`, `Warn` and `Error` messages. Hosted runs retain an
+already installed logger. The application uses the `log` crate's default
+compile-time policy.
+
+The telemetry service records BLE export queue high-water and maximum
+service-gap measurements in ordinary builds and logs them at `Info` when an
+export session ends. The application's `probe` feature exposes the telemetry
+capture and pooled messaging instrumentation hooks used by qualification:
+
+```sh
+cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu \
+  --features probe --out target/tracker-probe
+```
+
+A profile with `diagnostics = true` also selects these hooks through the
+application's diagnostic metadata. Native tracing and heap probes remain
+controlled by the profile. Capture cleanup, overflow handling and fault
+reporting belong to the normal telemetry path.
 
 ## Record sensor data on iPhone
 
