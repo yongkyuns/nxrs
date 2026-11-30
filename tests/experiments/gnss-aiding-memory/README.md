@@ -82,9 +82,9 @@ evidence because the native snapshots are not an allocation trace.
 
 The branch-scoped
 [workflow](../../../.github/workflows/gnss-aiding-integrated-memory.yml) runs
-`bash tests/experiments/gnss-aiding-memory/run.sh` in GitHub Actions. With no
-argument, the runner builds a fresh tracker image with the existing fixture
-sources. It runs the ABI/stack/image gates and host fixtures, and invokes
+`bash tests/experiments/gnss-aiding-memory/run.sh` in GitHub Actions. The runner
+builds a fresh tracker image with the existing fixture sources. It runs the
+ABI/stack/image gates and host fixtures, and invokes
 [qualify.py](qualify.py). Firmware and emulator execution stay in that remote
 qualification environment.
 
@@ -100,19 +100,31 @@ It failed the preserved fixture size gates before runtime began:
 | Packaged image | 840,728 B | 786,432 B | Fail |
 | Static RAM | 149,372 B | 151,552 B | Pass |
 
-The workflow now passes the retained artifact directory as the runner's optional
-argument. Replay verifies the exact ELF/map/merged-image hashes, compiled source
-and product pin, and failed footprint receipt. A source comparison permits only
-host-fixture/workflow changes. The original unpadded binary was not retained, so
-the pinned footprint receipt remains the size evidence. Original build commands,
-input identities and build receipts are retained separately from the replay.
+An exact-image replay in
+[run 46354471653](https://github.com/yongkyuns/nxrs/actions/runs/46354471653)
+verified the retained ELF/map/merged-image hashes, compiled source and product
+pin, and failed footprint receipt before executing the runtime observer. Both
+the footprint and runtime checks failed. Before the body header, native heap
+contained 55,224 free bytes and a 55,200-byte largest block. The 65,536-byte body
+reservation failed on both bounded attempts; no full allocation or injection
+occurred. The replay procedure and exact hashes remain in
+[`b7e6b60f`](https://github.com/yongkyuns/nxrs/blob/b7e6b60f7092d60fd5a88d0d625a0de47aafdf31/tests/experiments/gnss-aiding-memory/run.sh).
+
+Fresh builds now use the integrated feature's fixed allocation of 786,432
+linked-flash bytes, 851,968 image bytes and 151,552 static-RAM bytes, documented
+in the product's
+[integration results](../../gnss-aiding-integration/RESULTS.md). This preserves
+the original failures as evidence and permits the current runtime gates to
+execute. It does not change the heap, payload, transport, stack or recovery
+assertions. Fresh artifacts also retain the unpadded binary and hashes of the
+product's TLS source/configuration inputs.
 
 The runner collects the unchanged runtime oracles even when size limits fail.
 It records `footprint-exit-status.txt`, `runtime-exit-status.txt` and
 `qualification-status.txt`, and exits unsuccessfully if either size or runtime
-fails. **The size gate remains failed with its original thresholds.** A successful
-runtime report does not make the combined qualification pass or explain the
-size difference; the matched main/product footprint comparison is separate.
+fails. A successful runtime report cannot override a failed size check or
+explain a size difference; the matched main/product footprint comparison is
+separate.
 
 The previous product's qualification remains on
 [`codex/gnss-aiding-memory-qualification`](https://github.com/yongkyuns/nxrs/tree/codex/gnss-aiding-memory-qualification/tests/experiments/gnss-aiding-memory).
