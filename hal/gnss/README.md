@@ -20,6 +20,30 @@ report's age relative to the fix epoch, up to one configured NAV-SAT interval.
 includes constellation, satellite ID, and C/N₀ for up to 24 strongest
 measured signals. The report's aggregate counts cover the full receiver list.
 
+## Receiver time
+
+The u-blox driver decodes UTC from each checksum-valid NAV-PVT with valid
+date, time and fully-resolved flags. The HAL emits it as an independent
+`Event::Time`, including when position is unusable. Unix seconds and normalized
+nanoseconds preserve signed fractional UTC. Civil second 60 is omitted from
+this POSIX representation. Position and satellite health retain their own
+events and freshness.
+
+`Observation::gnss_time()` exposes the report and its callback receipt
+`Instant`. The receiver accuracy field is an estimate at the solution epoch.
+Clock synchronization requires a qualified association with the device clock
+and an admitted UTC source independent of host aiding.
+
+When a profile wires PPS, a UTC report can also carry `PpsTime`. The HAL
+requires consecutive locked TIM-TP messages and GPIO edges, then matches the
+whole-second navigation epoch to the most recent edge. `timestamp_us` shares
+the IMU device clock. `local_instant()` projects that edge onto Rust `Instant`
+using a bracketed read of the same monotonic clock. Its returned bound covers
+conversion. Source admission also needs a bound for the receiver and the GPIO
+interrupt timestamp. Use the stamp within the same continuous boot epoch.
+
+## Receiver ownership
+
 The NuttX provider owns a nonblocking UART. The CoreS3 profile declares a UART
 resource and an M9 receiver. The [driver binding](../../driver/ubx/bindings.toml)
 declares supported receiver/resource combinations. The composition crate in `platform/`

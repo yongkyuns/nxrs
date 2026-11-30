@@ -1,6 +1,7 @@
 //! Motion observations and the outputs selected by this application build.
 #![forbid(unsafe_code)]
 
+mod clock;
 mod communications;
 mod diagnostics;
 mod error;

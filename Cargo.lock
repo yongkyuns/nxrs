@@ -2283,6 +2283,8 @@ dependencies = [
  "nxrs-syslog",
  "nxrs-telemetry-service",
  "nxrs-text",
+ "nxrs-time",
+ "nxrs-time-sync-service",
  "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",
@@ -2644,6 +2646,7 @@ dependencies = [
 name = "nxrs-ubx-driver"
 version = "0.1.0"
 dependencies = [
+ "kinavis-kernel",
  "kinavis-ubx",
  "nxrs-peripheral",
 ]

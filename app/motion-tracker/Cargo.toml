@@ -31,6 +31,8 @@ nxrs-boot = { path = "../../hal/boot" }
 nxrs-watchdog = { path = "../../hal/watchdog" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["channels"] }
 nxrs-navigation-services = { path = "../../service/navigation" }
+nxrs-time = { path = "../../hal/time" }
+nxrs-time-sync-service = { path = "../../service/time-sync" }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-cellular = { path = "../../hal/cellular" }
 nxrs-ble = { path = "../../hal/ble", features = ["peripheral"] }

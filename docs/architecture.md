@@ -269,6 +269,12 @@ trusted UTC observations paired with `Instant` and drives the controller from an
 existing execution owner. The controller holds one wall-clock control handle and
 one observation per source, with no worker or heap allocation.
 
+The GNSS HAL delivers receiver UTC independently of position. Navigation
+preserves the original receipt instant for consumers. Admission to clock
+synchronization requires separately qualified UTC provenance and correlation
+with the measurement epoch. [GNSS receiver time](../hal/gnss/README.md#receiver-time)
+describes the report.
+
 ### Camera inference
 
 `hal/detector` owns the portable detector API, models and platform-specific

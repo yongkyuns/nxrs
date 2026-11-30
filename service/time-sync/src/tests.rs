@@ -176,6 +176,44 @@ fn seed_is_once_and_requires_an_independent_readback() {
 }
 
 #[test]
+fn ambiguous_seed_failure_cannot_be_retried_after_controller_restart() {
+    static SEED: InitialSeed = InitialSeed::new();
+    let open = || {
+        Controller::new_with_seed(
+            Fake::new(None),
+            policy(),
+            [Source { priority: 0 }; 3],
+            &SEED,
+        )
+        .unwrap()
+    };
+    drop(open());
+    let mut first = open();
+    let at = first.minimum_at;
+    let sample = observation(&first, 0, at, utc());
+    first.control.fail = true;
+    assert_eq!(
+        feed(&mut first, sample, reading(at, UNIX_EPOCH)).unwrap_err(),
+        Error::Backend(time::Error::Io)
+    );
+    assert_eq!(first.control.calls, [Call::Set(utc())]);
+    drop(first);
+
+    let mut next = open();
+    let at = next.minimum_at;
+    let sample = observation(&next, 0, at, utc());
+    assert!(matches!(
+        feed(&mut next, sample, reading(at, UNIX_EPOCH)),
+        Err(Error::StepRequired { .. })
+    ));
+    assert!(next.control.calls.is_empty());
+    assert_eq!(
+        check(&mut next, reading(at, utc())).unwrap().state,
+        State::Synchronized
+    );
+}
+
+#[test]
 fn delayed_uncertain_initial_sample_preserves_the_one_seed() {
     let mut c = controller(InitialTime::Unknown);
     c.policy.drift_ppm = 1_000;

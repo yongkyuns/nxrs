@@ -351,6 +351,7 @@ impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
                 })
             })),
             ubx::Event::Pulse(pulse) => emit(Ok(Report::Pulse(pulse))),
+            ubx::Event::Time(time) => emit(Ok(Report::Time(time))),
             ubx::Event::Satellites(report) => emit(Ok(Report::Satellites(report))),
             ubx::Event::Invalid => emit(Err(DriverError::InvalidData)),
             _ => {}

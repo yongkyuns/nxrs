@@ -1,13 +1,14 @@
 //! Stream metadata around a normalized synchronous receiver.
 use crate::{
     Constellation, DeviceError, Event, FixQuality, GnssFix, SatelliteReport, SatelliteSignal,
-    SatelliteStatus,
+    SatelliteStatus, TimeReport,
 };
 use peripheral::gnss::{Receiver as Protocol, Report};
 
 pub(crate) struct Receiver<R> {
     pub(crate) source: R,
     last_epoch: Option<u64>,
+    last_time_epoch: Option<u64>,
     sequence: u64,
     last_timestamp: Option<u64>,
     pulse: crate::pps::Sync,
@@ -17,6 +18,7 @@ impl<R: Protocol> Receiver<R> {
         Self {
             source,
             last_epoch: None,
+            last_time_epoch: None,
             sequence: 0,
             last_timestamp: None,
             pulse: crate::pps::Sync::default(),
@@ -34,6 +36,24 @@ impl<R: Protocol> Receiver<R> {
             .read_available(|event| {
                 let report = match event {
                     Ok(Report::Fix(report)) => report,
+                    Ok(Report::Time(report)) => {
+                        if self.last_time_epoch != Some(report.epoch_ms) {
+                            self.last_time_epoch = Some(report.epoch_ms);
+                            emit(Ok(Event::Time(TimeReport {
+                                unix_seconds: report.unix_seconds,
+                                nanoseconds: report.nanoseconds,
+                                time_accuracy_ns: report.time_accuracy_ns,
+                                pps: self
+                                    .pulse
+                                    .utc_second(&report, now_us)
+                                    .map(|(unix_seconds, timestamp_us)| crate::PpsTime {
+                                        unix_seconds,
+                                        timestamp_us,
+                                    }),
+                            })));
+                        }
+                        return;
+                    }
                     Ok(Report::Pulse(pulse)) => {
                         self.pulse.report(pulse, now_us);
                         return;

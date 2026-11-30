@@ -78,6 +78,11 @@ flash operations and physical timing outside the host claim.
 python -m unittest discover -s tests/host -p test_tracker_settings.py -v
 ```
 
+The later [GNSS clock integration](../../docs/history/2026-11-29-formatting-failure-paths.md#integration-with-gnss-clock-control)
+has a [separate product record](main-integration-results.json). It preserves the
+RAM syslog route and typed clock cleanup while accounting for the added clock
+configuration; its combined costs do not replace the matched settings result.
+
 ### Separate archive fixture
 
 The headless QEMU qualification starts a separate archive task at boot. Rust

@@ -1,5 +1,5 @@
 //! Match the receiver's next-pulse report to a retained monotonic GPIO edge.
-use peripheral::gnss::{Measurement, TimePulse};
+use peripheral::gnss::{Measurement, TimePulse, TimeReport};
 
 const SECOND_US: u64 = 1_000_000;
 const WEEK_MS: i64 = 604_800_000;
@@ -67,5 +67,31 @@ impl Sync {
         // Reject delayed/ambiguous associations, including an off-by-one
         // pulse pairing. At 38400 baud the nominal NAV-PVT wire time is 26 ms.
         (received_us.checked_sub(capture)? < 400_000).then_some(capture)
+    }
+
+    pub(crate) fn utc_second(&self, report: &TimeReport, received_us: u64) -> Option<(i64, u64)> {
+        let (_, edge_us) = self.edge?;
+        if !self.locked || received_us.checked_sub(edge_us)? >= 400_000
+            || !report.epoch_ms.is_multiple_of(1_000)
+        {
+            return None;
+        }
+        // NAV-PVT can label a whole-second navigation epoch with a small signed
+        // UTC fraction. Use it to identify the pulse's integer second.
+        let second = match report.nanoseconds {
+            0..=1_000_000 => report.unix_seconds,
+            999_000_000..=999_999_999 => report.unix_seconds.checked_add(1)?,
+            _ => return None,
+        };
+        let matches = match self.anchor? {
+            TimePulse::Gps(tow) => report.epoch_ms == u64::from(tow),
+            TimePulse::Utc(tow) => {
+                let utc_tow = second
+                    .checked_sub(GPS_EPOCH_UNIX_MS / 1_000)?
+                    .rem_euclid(WEEK_MS / 1_000);
+                utc_tow * 1_000 == i64::from(tow)
+            }
+        };
+        matches.then_some((second, edge_us))
     }
 }

@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 nxrs-peripheral = { path = "../peripheral" }
+kinavis-kernel = { version = "=1.2.0", default-features = false }
 kinavis-ubx = { version = "=0.1.1", default-features = false, features = ["libm"] }
 
 [package.metadata.nxrs]

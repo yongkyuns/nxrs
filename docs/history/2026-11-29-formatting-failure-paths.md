@@ -544,6 +544,59 @@ a PPP transition time. The tracing procedure also checks the completed
 diagnostic configuration before concurrent shell commands. No physical-device
 execution or deadline qualification is claimed by this follow-up.
 
+## Integration with GNSS clock control
+
+The settings comparison is preserved at `f17c2a6f`. Main then advanced to
+`18dcbb1d`, adding GNSS UTC/PPS correlation and CoreS3 clock synchronization.
+The integration retains those changes while keeping the UTC summary on the
+selected logger. Clock shutdown returns `ClockStop(time_sync::Error)` through
+the existing typed cleanup order. Every worker cleanup still runs before error
+selection, and an existing work failure remains primary.
+
+The combined CoreS3 profile selects both `time` and `syslog`, requires
+`CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME`, rejects `RTC_HIRES`, and preserves the
+RAM-only syslog requirements. The [integration results](../../tests/logging/main-integration-results.json)
+record a separate normal-frontend build. This adds clock functionality and
+native configuration, so its combined size difference is not a measurement of
+the settings fix or logging alone. The earlier matched pair remains unchanged.
+
+The complete `motion-tracker / m5stack-cores3-stamp-catm` integration uses the
+same installed compiler, native pins and output path. The intended profile
+change adds clock timekeeping and adjustment; RAMLOG values are unchanged.
+
+| Combined integration metric | Before bytes | After bytes | Change |
+| --- | ---: | ---: | ---: |
+| Loaded firmware sections | 906,120 | 929,072 | +22,952 |
+| Static resident RAM, including IRAM | 165,292 | 165,340 | +48 |
+| Packaged image | 1,008,008 | 1,008,664 | +656 |
+| Existing 32-entry event ring allocation request | 256 | 1,024 | +768 |
+| Tracker entry frame | 4,928 | 5,328 | +400 |
+
+The larger clock event increases the existing channel's storage request. Its
+60-byte control allocation, the 272-byte communications allocation and the
+20-byte native log reader request are unchanged. The tracker and communications
+stack reservations remain 16 KiB and 23 KiB; the larger entry frame consumes
+more of the existing tracker stack. The communications, logger, raw-backtrace
+and app-error formatter entry frames are unchanged. These attributed requests
+and compiler frames do not measure whole-process heap usage or stack high water.
+Every loaded ELF section matches the packaged image; image padding explains
+why its size change differs from the loaded-code change.
+
+The integrated host checks pass 122 library tests across the five affected
+packages, including 27 Motion Tracker tests. All 50 actual-settings-policy
+windows and 12 fault windows make zero Rust allocator calls; the latter now
+include nested clock causes and a bounded integer-formatting case. The 26
+profile tests, 96-package architecture check and 40 architecture regressions
+also pass. These checks do not exercise native settings storage or diagnostic
+output.
+
+Clock cancellation remains an explicit qualification boundary.
+`Controller::suspend()` marks local state suspended before asking the native
+clock to cancel its adjustment. If cancellation returns an error, neither that
+state nor worker quiescence establishes that the native adjustment stopped.
+The typed error preserves the failure; successful native cancellation and its
+timing require their own evidence.
+
 ## Remaining production qualification
 
 The covered checks qualify fault construction, propagation, configured console

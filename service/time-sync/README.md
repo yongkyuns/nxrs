@@ -64,8 +64,11 @@ transport delay. A statistical standard deviation is not an absolute bound.
 
 Delivery time is not automatically the measurement epoch. Do not reinterpret
 numeric GNSS ticks as an opaque std `Instant`, or label an old exchange with a
-new post-wake epoch. Current GNSS UTC reports do not yet supply this qualified
-association; adding that report must reuse the existing receiver session.
+new post-wake epoch. [GNSS receiver time](../../hal/gnss/README.md#receiver-time)
+provides UTC and its callback receipt instant. Establish source provenance
+and a bound on the UTC-to-device clock association before admitting it.
+Receiver accuracy is an estimate. A time value previously supplied as aiding
+does not independently verify the clock that supplied it.
 
 `observe` rejects a wrong source/epoch, pre-construction or pre-resume data,
 future timestamps, observations at or beyond `max_holdover`, non-increasing source
@@ -180,8 +183,8 @@ replay them at their documented source revision. The separate
 compares the original and simplified implementations with matched release
 settings and checks seed, slew readback, and suspend/resume on the target model.
 
-No product selects this service yet. Time-only GNSS reporting and epoch
-correlation, bounded NTP sampling, physical RTC retention and application
-sleep integration remain tracked in
+No product selects this service yet. GNSS time reporting independent of position
+is available; its physical timing and provenance admission, bounded NTP sampling,
+physical RTC retention and application sleep integration remain tracked in
 [case #490](https://github.com/yongkyuns/nxrs/issues/490). Motion Tracker's existing
 historical capture-to-UTC mapping is unchanged.

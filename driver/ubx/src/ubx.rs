@@ -3,8 +3,10 @@ use crate::{
     framing::{Event as WireEvent, Framer},
     DriverError, NavPvt,
 };
+use kinavis_kernel::time::{Civil, Instant, Utc};
 use kinavis_ubx::{config, ConfigKey, Layers, Message, PollLayer};
-use peripheral::gnss::{SatelliteReport, SatelliteStatus, TimePulse};
+use peripheral::gnss::{SatelliteReport, SatelliteStatus, TimePulse, TimeReport};
+use std::time::Duration;
 
 const WEEK_MS: u32 = 604_800_000;
 const DEFAULT_SATELLITE_AGE_MS: u32 = 2_000;
@@ -16,6 +18,7 @@ pub(super) const TIM_TP_RATE: ConfigKey = match ConfigKey::new(0x2091_017e) {
 
 pub(super) enum Event<'a> {
     NavPvt(Result<&'a NavPvt, DriverError>),
+    Time(TimeReport),
     Satellites(SatelliteReport<'a>),
     Rate(ConfigKey, u8),
     Pulse(Option<TimePulse>),
@@ -62,12 +65,17 @@ impl Decoder {
                 }
                 _ => continue,
             };
+            let mut utc = None;
             match (frame.class, frame.id) {
                 (1, 7) => {
                     let raw = frame.payload;
                     if raw.len() != 92 {
                         emit(Event::Invalid);
                         continue;
+                    }
+                    utc = time_report(raw);
+                    if let Some(time) = utc {
+                        emit(Event::Time(time));
                     }
                     if raw[21] & 1 == 0 || raw[78] & 1 != 0 || !matches!(raw[20], 2 | 3) {
                         self.satellites = None;
@@ -122,13 +130,11 @@ impl Decoder {
                     });
                     emit(Event::NavPvt(Ok(&NavPvt {
                         itow_ms: p.itow,
-                        // UBX-NAV-PVT valid.fullyResolved. instant() also checks
-                        // the valid date/time flags and handles the signed fraction.
-                        receiver_utc_ms: (frame.payload[11] & 4 != 0)
-                            .then(|| p.instant().ok())
-                            .flatten()
-                            .and_then(|utc| utc.checked_unix_nanos())
-                            .map(|nanos| nanos.div_euclid(1_000_000)),
+                        receiver_utc_ms: utc.and_then(|time| {
+                            time.unix_seconds
+                                .checked_mul(1_000)?
+                                .checked_add(i64::from(time.nanoseconds / 1_000_000))
+                        }),
                         latitude_deg: p.position.latitude().degrees(),
                         longitude_deg: p.position.longitude().degrees(),
                         speed_mps: speed as f32,
@@ -186,6 +192,44 @@ impl Decoder {
             }
         }
     }
+}
+
+// Called only for a checksum-checked, 92-byte NAV-PVT payload. Decode time
+// separately because the full PVT codec also validates unrelated position data.
+fn time_report(raw: &[u8]) -> Option<TimeReport> {
+    let epoch_ms = u32::from_le_bytes(raw[..4].try_into().unwrap());
+    if raw[11] & 7 != 7 || epoch_ms >= WEEK_MS {
+        return None;
+    }
+    let nano = i32::from_le_bytes(raw[16..20].try_into().unwrap());
+    if !(-1_000_000_000..=1_000_000_000).contains(&nano) {
+        return None;
+    }
+    // POSIX UTC cannot represent civil second 60; from_civil rejects it along
+    // with invalid calendar fields. Keep seconds separate to avoid the narrower
+    // range of an i64 Unix-nanosecond timestamp.
+    let whole = Instant::<Utc>::from_civil(Civil {
+        year: i32::from(u16::from_le_bytes(raw[4..6].try_into().unwrap())),
+        month: raw[6],
+        day: raw[7],
+        hour: raw[8],
+        minute: raw[9],
+        second: raw[10],
+        nanos: 0,
+    })
+    .ok()?;
+    let fraction = Duration::from_nanos(u64::from(nano.unsigned_abs()));
+    let utc = if nano < 0 {
+        whole.checked_sub(fraction)?
+    } else {
+        whole.checked_add(fraction)?
+    };
+    Some(TimeReport {
+        epoch_ms: u64::from(epoch_ms),
+        unix_seconds: utc.seconds(),
+        nanoseconds: utc.subsec_nanos(),
+        time_accuracy_ns: u32::from_le_bytes(raw[12..16].try_into().unwrap()),
+    })
 }
 
 fn time_pulse(raw: &[u8]) -> Option<TimePulse> {

@@ -319,6 +319,12 @@ qualification. See the [CoreS3 pin map and revision
 history](https://docs.m5stack.com/en/core/CoreS3) and the
 [M135 switch and pin map](https://docs.m5stack.com/en/module/Module_GNSS).
 
+Turn on M135 SW2 to route PPS to GPIO10. Motion Tracker sets the system UTC
+clock automatically once per boot when a matched PPS pulse and position fix
+are available. It slews subsequent small corrections and enters holdover if
+GNSS evidence grows stale. IMU and GNSS capture still use the shared monotonic
+clock. The final summary from `motion_tracker --frames 60` reports UTC status.
+
 The `m5stack-cores3-dual-imu` profile uses internal RAM. Enabling octal PSRAM
 stalled the tested CoreS3 during startup. The profile reserves 16 KiB at flash offset
 `0xf00000` for NuttX named settings. Use a dedicated firmware layout with that
