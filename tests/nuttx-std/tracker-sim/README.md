@@ -428,3 +428,89 @@ Samples with repeated timestamps retain their source order and share a due time.
 The fixture accepts finalized recordings marked incomplete and preserves their
 missing intervals. It rejects empty archives and requires a valid footer.
 NuttX scheduling and device-read timing still affect when tasks observe samples.
+
+## Offline predicted assistance with the product clock
+
+The dedicated [offline workflow](../../../.github/workflows/gnss-aiding-offline.yml)
+replays a verified Motion Tracker image compiled from its pinned product commit.
+It verifies the original artifact and ELF/map/image hashes, retains compiled and
+replay source identities separately, and permits only host oracle, guide and
+workflow changes since that build. It rebuilds the same pinned emulator and
+retains both emulator hashes without claiming an identical execution environment.
+It leaves the ordinary coexistence and memory profiles unchanged. Its profile
+adds the normal NuttX time binding and a synthetic 1 Hz GPIO lower half; the real
+GPIO upper half timestamps each edge. The UART model sends real TIM-TP reports
+and matching valid NAV-PVT fixes through the existing receiver, PPS matcher and
+Motion Tracker clock controller. The fixture cannot set system time or publish
+an application clock reference.
+
+The three target launches establish separate conditions:
+
+1. Populate the cache once through pinned TLS while PPS is disabled.
+2. Launch with only `--aiding predicted --aiding-cache /aiding/cache`. Ordinary
+   NAV UTC must produce no aiding. Two consecutive PPS associations and a
+   matching valid fix then admit the current controller reference; the receiver
+   must observe a newly encoded time frame and the exact selected ANO bytes.
+   Both the provider query count and modem command count must stay unchanged.
+3. Restart the tracker in the same boot with PPS disabled and ordinary NAV UTC
+   present. Native realtime must survive, but no cache injection is admitted.
+   After three reports without aiding, a requested native monotonic snapshot
+   must still precede the reference's original five-second expiry. The existing
+   watchdog acknowledges the read and holds both timestamp words unchanged
+   until another request. FIFO capture timestamps cannot satisfy this gate,
+   so expiration cannot explain the lifecycle check.
+
+The target build compiles `offline_pps.c` **instead of** `dashboard_init.c`.
+Its wrapper includes the unchanged shared initializer, so the staged helper
+needs the original source directory in `NXRS_TARGET_C_FLAGS`:
+
+```sh
+NXRS_TARGET_C_FLAGS="-I$(pwd)/tests/nuttx-std/tracker-sim" \
+cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-aiding-offline \
+  --features probe --trace-only-backtrace --panic-immediate-abort --abi-profile active \
+  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --target-c-source tests/nuttx-std/tracker-sim/offline_pps.c \
+  --out target/tracker-aiding-offline
+target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/offline_aiding.py \
+  target/tracker-aiding-offline/nuttx/nuttx.merged.bin \
+  --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+  --network-qemu target/tracker-qemu/qemu-system-xtensa \
+  --log target/tracker-aiding-offline/offline.log
+```
+
+Use the workflow's pinned compiler, emulator and Python dependencies for target
+execution. Portable model/oracle controls run with `python3 -m unittest discover
+-s tests/nuttx-std/tracker-sim -p test_offline_aiding.py -v`. CI retains the exact
+ELF, map, image, native configuration, ABI report, stack contract check, source
+identity, helper compiler flags, hashes and execution logs. A timeout or failed
+early-restart timing gate is a failed witness and must not be presented as a
+passing product result.
+
+The strict timing gate rejected [run 46358279921](https://github.com/yongkyuns/nxrs/actions/runs/46358279921)
+at fixture `c7595127` over product `6604ec8c`. Native compilation, ABI and stack
+checks, autonomous operation before PPS, and exact qualified cached delivery
+passed. The first edge was at 45,508,915 µs; the restart opened at 48,511,296 µs
+and its acknowledged no-aid observation was at 50,513,876 µs. The observation's
+age was **5,004,961 µs**, beyond the original five-second limit. The failed
+[artifact 15348843992](https://github.com/yongkyuns/nxrs/actions/runs/46358279921/artifacts/15348843992)
+is retained with ZIP SHA-256
+`ba73285e74cf8bce5687cb4d7e6bf5394e61a6155952a2c05c54565c678b00c8`.
+An exact-image [replay at 25 reports](https://github.com/yongkyuns/nxrs/actions/runs/46360466104)
+ended the second launch with `UTC Some(Unknown)` and timed out waiting for
+qualified cached delivery. Its [artifact 15350551386](https://github.com/yongkyuns/nxrs/actions/runs/46360466104/artifacts/15350551386)
+has ZIP SHA-256
+`5eb5849739f742bb8a71dfd8655ecf2e58725ca853e67086d38a63df0243dd29`.
+PPS capture-aligned fixes appeared in its last two reports, but that shorter
+positive phase did not establish admitted clock time and completed delivery.
+
+The positive phase therefore retains all 26 reports at 500 ms. The restart uses
+50 reports at the ordinary 200 ms CLI interval, collecting its first three
+reports sooner while preserving at least the previous total observation time.
+All 18 initial unqualified reports, qualified delivery checks, three restart
+reports, a non-null UTC observation, native acknowledgment and the five-second
+expiry gate remain. This revised sequence requires a new passing target run.
+
+The cache uses temporary storage across tracker restarts. This fixture does not
+qualify reboot retention, a trusted cold-boot RTC, physical PPS accuracy, orbit
+quality, or physical time to first fix. Its synthetic payload only qualifies
+selection and delivery of the expected protocol bytes.

@@ -1,0 +1,18 @@
+# Dedicated clock/cache witness; keep the coexist/memory image unchanged.
+extends = "esp32s3-qemu-tracker-coexist"
+overlays = ["esp32s3-qemu-tracker-aiding-offline.conf"]
+
+[build]
+size-optimized = true
+trace-only-backtrace = true
+panic-immediate-abort = true
+
+[hal]
+time = "nuttx"
+
+[resources.gnss_pps]
+# The existing QEMU GPIO endpoint is supplied by offline_pps.c in this image.
+binding = "qemu_imu_irq"
+
+[devices.navigation]
+pps = "gnss_pps"

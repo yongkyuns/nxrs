@@ -1,0 +1,179 @@
+name: GNSS aiding offline cache
+
+on:
+  push:
+    branches: [codex/gnss-aiding-cleanup-offline]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gnss-aiding-cleanup-offline
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.0
+
+jobs:
+  qualify:
+    name: Qualified clock and offline prediction
+    if: github.repository == 'yongkyuns/nxrs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: true
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.100.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Prepare pinned build and receiver tools
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh \
+            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
+            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 libslirp-dev libfdt-dev \
+            ninja-build cmake netcat-openbsd pkg-config
+          python3 -m venv target/qemu-venv
+          target/qemu-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          echo "$GITHUB_WORKSPACE/target/qemu-venv/bin" >> "$GITHUB_PATH"
+          python3 -m venv target/tracker-peer
+          target/tracker-peer/bin/pip install bumble==0.0.236 pillow==13.0.0 zxing-cpp==3.0.0
+      - name: Verify product identity and host fixture controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          offline_base=f084fa340ec809818635d1fabd9ed43f8f188512
+          offline_evidence=target/gnss-aiding-offline-evidence
+          mkdir -p "$offline_evidence"
+          git merge-base --is-ancestor "$offline_base" HEAD
+          git diff --exit-code
+          git diff --cached --exit-code
+          git diff --name-only "$offline_base" HEAD > "$offline_evidence/changed-files.txt"
+          python3 - "$offline_evidence/changed-files.txt" <<'PY'
+          from pathlib import Path
+          import sys
+          allowed = {
+              '.github/workflows/gnss-aiding-offline.yml',
+              'tests/profiles/esp32s3-qemu-tracker-aiding-offline.toml',
+              'tests/profiles/esp32s3-qemu-tracker-aiding-offline.conf',
+              'tests/nuttx-std/tracker-sim/offline_pps.c',
+              'tests/nuttx-std/tracker-sim/offline_aiding.py',
+              'tests/nuttx-std/tracker-sim/test_offline_aiding.py',
+              'tests/nuttx-std/tracker-sim/README.md',
+          }
+          changed = Path(sys.argv[1]).read_text().splitlines()
+          assert changed and set(changed) <= allowed, f'outside fixture scope: {changed}'
+          PY
+          git show -s --format='commit=%H%ntree=%T%nparents=%P' HEAD > "$offline_evidence/source.txt"
+          git rev-parse "$offline_base" "$offline_base^{tree}" > "$offline_evidence/product-source.txt"
+          git diff --binary "$offline_base" HEAD > "$offline_evidence/fixture.diff"
+          git submodule status > "$offline_evidence/submodules.txt"
+          sha256sum tests/nuttx-std/tracker-sim/{offline_pps.c,offline_aiding.py,test_offline_aiding.py,devices.c,dashboard_init.c,dashboard.py,sensors.py,time_aiding.py,coexist.py,upload.py,run.py} \
+            tests/profiles/esp32s3-qemu-tracker-aiding-offline.{toml,conf} \
+            > "$offline_evidence/fixture-inputs.sha256"
+          target/tracker-peer/bin/python --version > "$offline_evidence/python-version.txt"
+          target/tracker-peer/bin/python -m pip freeze > "$offline_evidence/python-packages.txt"
+          target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_offline_aiding.py -v \
+            2>&1 | tee "$offline_evidence/host-controls.log"
+          python3 tools/check-architecture.py 2>&1 | tee "$offline_evidence/architecture.log"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - name: Install and verify pinned native compiler archives
+        run: bash tools/install-qemu-tools.sh
+      - name: Build the pinned tracker emulator and one fresh target image
+        shell: bash
+        run: |
+          set -euo pipefail
+          offline_evidence=target/gnss-aiding-offline-evidence
+          source target/qemu-tools/environment.sh
+          bash tools/build-tracker-qemu.sh 2>&1 | tee "$offline_evidence/emulator-build.log"
+          target/tracker-qemu/qemu-system-xtensa --version > "$offline_evidence/emulator-version.txt"
+          sha256sum target/tracker-qemu/qemu-system-xtensa target/tracker-qemu/esp32s3_rev0_rom.bin \
+            > "$offline_evidence/emulator.sha256"
+          # The staged PPS wrapper includes the unchanged shared initializer.
+          export NXRS_TARGET_C_FLAGS="-I$GITHUB_WORKSPACE/tests/nuttx-std/tracker-sim"
+          printf '%s\n' "$NXRS_TARGET_C_FLAGS" > "$offline_evidence/target-c-flags.txt"
+          offline_build=(cargo nxrs build --app motion-tracker \
+            --profile esp32s3-qemu-tracker-aiding-offline --features probe \
+            --trace-only-backtrace --panic-immediate-abort --abi-profile active \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/offline_pps.c \
+            --out target/tracker-aiding-offline --clean)
+          printf '%s\n' 'cargo nxrs fetch tls' > "$offline_evidence/commands.txt"
+          printf '%q ' "${offline_build[@]}" >> "$offline_evidence/commands.txt"
+          printf '\n' >> "$offline_evidence/commands.txt"
+          cargo nxrs fetch tls 2>&1 | tee "$offline_evidence/tls-fetch.log"
+          "${offline_build[@]}" 2>&1 | tee "$offline_evidence/build.log"
+      - name: Check target ABI and windowed stack contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          offline_evidence=target/gnss-aiding-offline-evidence
+          python3 - <<'PY' | tee "$offline_evidence/abi-check.txt"
+          import json
+          from pathlib import Path
+          report = json.loads(Path('target/tracker-aiding-offline/abi-report.json').read_text())
+          assert not report['errors'], report
+          print('PASS: active target ABI report has no errors')
+          PY
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-aiding-offline/nuttx/nuttx \
+            | tee "$offline_evidence/windowed-stack.txt"
+          xtensa-esp32s3-elf-readelf -W -h -S target/tracker-aiding-offline/nuttx/nuttx > "$offline_evidence/sections.txt"
+          xtensa-esp32s3-elf-nm -S --size-sort --demangle target/tracker-aiding-offline/nuttx/nuttx \
+            > "$offline_evidence/symbols.txt"
+      - name: Exercise offline admission and same-boot restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          offline_evidence=target/gnss-aiding-offline-evidence
+          offline_run=(target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/offline_aiding.py \
+            target/tracker-aiding-offline/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa --timeout 150 \
+            --log "$offline_evidence/offline.log")
+          printf '%q ' "${offline_run[@]}" >> "$offline_evidence/commands.txt"
+          printf '\n' >> "$offline_evidence/commands.txt"
+          "${offline_run[@]}" 2>&1 | tee "$offline_evidence/runner.log"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - name: Retain exact image and build receipts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          offline_out=target/tracker-aiding-offline
+          offline_evidence=target/gnss-aiding-offline-evidence
+          mkdir -p "$offline_evidence/nuttx"
+          for offline_file in nuttx nuttx.map nuttx.bin nuttx.merged.bin .config; do
+            if [[ -f "$offline_out/nuttx/$offline_file" ]]; then
+              cp "$offline_out/nuttx/$offline_file" "$offline_evidence/nuttx/"
+            fi
+          done
+          for offline_file in "$offline_out"/*.json "$offline_out"/*.jsonl "$offline_out"/*.config \
+            "$offline_out"/*.sha256 "$offline_out"/*.txt; do
+            if [[ -f "$offline_file" ]]; then cp "$offline_file" "$offline_evidence/"; fi
+          done
+          if [[ -d "$offline_out/configuration" ]]; then
+            cp -a "$offline_out/configuration" "$offline_evidence/"
+          fi
+          if [[ -f "$offline_evidence/nuttx/nuttx.merged.bin" ]]; then
+            sha256sum "$offline_evidence/nuttx/"{nuttx,nuttx.map,nuttx.merged.bin} \
+              > "$offline_evidence/retained-firmware.sha256"
+          fi
+          git status --porcelain --untracked-files=no > "$offline_evidence/source-after.status"
+      - name: Upload clock and cache qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gnss-aiding-offline-cache
+          include-hidden-files: true
+          path: target/gnss-aiding-offline-evidence/
