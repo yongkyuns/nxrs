@@ -495,10 +495,20 @@ age was **5,004,961 µs**, beyond the original five-second limit. The failed
 [artifact 15348843992](https://github.com/yongkyuns/nxrs/actions/runs/46358279921/artifacts/15348843992)
 is retained with ZIP SHA-256
 `ba73285e74cf8bce5687cb4d7e6bf5394e61a6155952a2c05c54565c678b00c8`.
-The second launch now ends at 25 reports instead of 26 to remove 500 ms from
-its tail. All 18 initial unqualified reports, qualified delivery checks, three
-restart reports, native acknowledgment and the original expiry gate remain.
-The changed sequence requires a new passing target run.
+An exact-image [replay at 25 reports](https://github.com/yongkyuns/nxrs/actions/runs/46360466104)
+ended the second launch with `UTC Some(Unknown)` and timed out waiting for
+qualified cached delivery. Its [artifact 15350551386](https://github.com/yongkyuns/nxrs/actions/runs/46360466104/artifacts/15350551386)
+has ZIP SHA-256
+`5eb5849739f742bb8a71dfd8655ecf2e58725ca853e67086d38a63df0243dd29`.
+PPS capture-aligned fixes appeared in its last two reports, but that shorter
+positive phase did not establish admitted clock time and completed delivery.
+
+The positive phase therefore retains all 26 reports at 500 ms. The restart uses
+50 reports at the ordinary 200 ms CLI interval, collecting its first three
+reports sooner while preserving at least the previous total observation time.
+All 18 initial unqualified reports, qualified delivery checks, three restart
+reports, a non-null UTC observation, native acknowledgment and the five-second
+expiry gate remain. This revised sequence requires a new passing target run.
 
 The cache uses temporary storage across tracker restarts. This fixture does not
 qualify reboot retention, a trusted cold-boot RTC, physical PPS accuracy, orbit

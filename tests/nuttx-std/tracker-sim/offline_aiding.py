@@ -79,9 +79,9 @@ class PulseNeoM9n(NeoM9n):
         return ubx(1, 7, payload)
 
 
-def offline_command(frames):
+def offline_command(frames, interval_ms=500):
     # No BLE, modem, collector, relay, or time-source endpoint is requested.
-    return (f'motion_tracker --frames {frames} --interval-ms 500 --stream-usb '
+    return (f'motion_tracker --frames {frames} --interval-ms {interval_ms} --stream-usb '
             f'--aiding predicted --aiding-cache {CACHE_PATH}')
 
 
@@ -185,8 +185,8 @@ class Scenario:
             guest.command('echo offline-setup:$?')
             await guest.wait_text(b'\noffline-setup:0\n', offset)
 
-        async def finish(offset, frames):
-            await guest.wait_text(f'{frames} frames, interval=500 ms'.encode(), offset, 40)
+        async def finish(offset, frames, interval_ms=500):
+            await guest.wait_text(f'{frames} frames, interval={interval_ms} ms'.encode(), offset, 40)
             await guest.wait_text(b'\nnsh>', offset)
             offset = len(guest.buffer)
             guest.command('echo offline-exit:$?')
@@ -224,9 +224,9 @@ class Scenario:
         samples = len(guest.samples)
         guest.moving_fix = {}
         offset = len(guest.buffer)
-        guest.command(offline_command(25))
+        guest.command(offline_command(26))
         await self.until(lambda: len(guest.samples) >= samples + 18 and
-                         'utc_ms' in guest.samples[-1]['gnss'],
+                         guest.samples[-1]['gnss'].get('utc_ms') is not None,
                          'ordinary receiver UTC without a qualified PPS clock')
         assert len(receiver.aiding_frames) == start, 'ordinary NAV UTC admitted cached aiding'
         no_network(queries, commands)
@@ -244,7 +244,7 @@ class Scenario:
             # This short final phase keeps even its first GPIO edge within the
             # 5 s window at the next launch. Thus the restart check cannot
             # silently rely on a later sample having passed clock admission.
-            await finish(offset, 25)
+            await finish(offset, 26)
         finally:
             await panel.query(f'writel {panel.addresses["tracker_pps_enabled"]:#x} 0')
             self.pulse_task.cancel()
@@ -260,9 +260,11 @@ class Scenario:
         guest.publish_fix = True
         guest.moving_fix = {}
         offset = len(guest.buffer)
-        guest.command(offline_command(20))
+        # Observe three early reports sooner without shortening this run's
+        # total observation duration or the unchanged native expiry gate.
+        guest.command(offline_command(50, interval_ms=200))
         await self.until(lambda: len(guest.samples) >= samples + 3 and
-                         'utc_ms' in guest.samples[-1]['gnss'],
+                         guest.samples[-1]['gnss'].get('utc_ms') is not None,
                          'restarted tracker with ordinary receiver UTC')
         assert len(receiver.aiding_frames) == start, 'restarted controller reused previous qualification'
         opened = await self.value64(panel, 'tracker_pps_open_us')
@@ -280,7 +282,7 @@ class Scenario:
             'provider_queries': len(source.queries), 'modem_commands': len(modem.commands),
         }, sort_keys=True), flush=True)
         assert len(receiver.aiding_frames) == start, 'restarted controller reused previous qualification'
-        await finish(offset, 20)
+        await finish(offset, 50, interval_ms=200)
         assert len(receiver.aiding_frames) == start, 'unqualified restart injected cached aiding'
         no_network(queries, commands)
         check_imus(guest.samples[-1])

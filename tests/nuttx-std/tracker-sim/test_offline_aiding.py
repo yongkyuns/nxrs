@@ -118,11 +118,15 @@ class OfflineOracleTests(unittest.TestCase):
                 check_restart_lifetime(*values)
 
     def test_offline_launch_has_no_network_or_bluetooth_options(self):
-        args = shlex.split(offline_command(20))
-        self.assertEqual(args[args.index('--aiding') + 1], 'predicted')
-        self.assertEqual(args[args.index('--aiding-cache') + 1], CACHE_PATH)
-        self.assertTrue({'--ble', '--cellular-apn', '--collector', '--time-relay', '--time-pin',
-                         '--aiding-relay', '--map-relay'}.isdisjoint(args))
+        for frames, interval in ((26, 500), (50, 200)):
+            with self.subTest(frames=frames, interval=interval):
+                args = shlex.split(offline_command(frames, interval))
+                self.assertEqual(args[args.index('--frames') + 1], str(frames))
+                self.assertEqual(args[args.index('--interval-ms') + 1], str(interval))
+                self.assertEqual(args[args.index('--aiding') + 1], 'predicted')
+                self.assertEqual(args[args.index('--aiding-cache') + 1], CACHE_PATH)
+                self.assertTrue({'--ble', '--cellular-apn', '--collector', '--time-relay', '--time-pin',
+                                 '--aiding-relay', '--map-relay'}.isdisjoint(args))
 
 
 class NativeSnapshotTests(unittest.IsolatedAsyncioTestCase):
