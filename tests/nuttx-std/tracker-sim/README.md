@@ -205,9 +205,10 @@ target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
   --qemu /path/to/patched/qemu-system-xtensa --network-qemu qemu-system-xtensa
 ```
 
-The explicit `probe` feature retains BLE export high-water and service-gap
-measurements used by this qualification. It does not enable the larger native
-diagnostics profile. Ordinary tracker builds omit those counters and their log.
+The explicit `probe` feature exposes telemetry capture and pooled messaging
+instrumentation hooks for qualification. The BLE export high-water and
+service-gap measurements checked here are part of the normal telemetry path,
+including their `Info` log. Native diagnostics remain controlled by the profile.
 
 The simulated phone scans the dashboard QR code, authenticates and receives
 its first BLE record while a cellular TCP payload is held. It keeps that

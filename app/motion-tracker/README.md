@@ -672,27 +672,26 @@ been run on hardware.
 
 ## Logging and diagnostic measurements
 
-The tracker retains operational `Info`, `Warn` and `Error` messages, including
-reset causes, cellular state changes, authenticated collector connections and
-faults. The application selects `log`'s `release_max_level_info` ceiling: builds
-with debug assertions disabled compile out `Debug` and `Trace` calls and their
-otherwise-unused formatting code. Changing a runtime filter cannot restore those
-calls. Shared HALs and services do not impose this application policy.
+The standalone tracker installs an `Info` runtime log filter. It reports reset
+causes, cellular state changes, authenticated collector connections and faults
+through operational `Info`, `Warn` and `Error` messages. Hosted runs retain an
+already installed logger. The application uses the `log` crate's default
+compile-time policy.
 
-BLE export queue high-water and maximum service-gap measurements are optional.
-Ordinary builds omit their storage, collection and log formatting. To include
-them in an optimized qualification image, enable the existing `probe` convention:
+The telemetry service records BLE export queue high-water and maximum
+service-gap measurements in ordinary builds and logs them at `Info` when an
+export session ends. The application's `probe` feature exposes the telemetry
+capture and pooled messaging instrumentation hooks used by qualification:
 
 ```sh
 cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu \
   --features probe --out target/tracker-probe
 ```
 
-The probe emits the same `Info` measurement line used by the simulator
-qualification. It leaves the release log ceiling in place. A profile with
-`diagnostics = true` also selects this probe through the application's diagnostic
-metadata; enabling `probe` alone does not enable native tracing or heap probes.
-Capture cleanup, overflow handling and fault reporting run in both builds.
+A profile with `diagnostics = true` also selects these hooks through the
+application's diagnostic metadata. Native tracing and heap probes remain
+controlled by the profile. Capture cleanup, overflow handling and fault
+reporting belong to the normal telemetry path.
 
 ## Record sensor data on iPhone
 
