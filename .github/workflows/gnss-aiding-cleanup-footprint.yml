@@ -1,0 +1,189 @@
+name: GNSS aiding cleanup footprint
+
+on:
+  push:
+    branches: [codex/gnss-aiding-cleanup-footprint]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gnss-aiding-cleanup-footprint
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.0
+  PRODUCT: f084fa340ec809818635d1fabd9ed43f8f188512
+  PRODUCT_TREE: cf1cad5b50c4e34028f8cf608f643fee6fca2787
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.PRODUCT }}
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: true
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.100.0
+      - name: Verify source and retained production control
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$PRODUCT" ]]
+          [[ $(git rev-parse 'HEAD^{tree}') == "$PRODUCT_TREE" ]]
+          git diff --exit-code
+          git diff --cached --exit-code
+          root=target/aiding-cleanup-evidence
+          mkdir -p "$root/new/nuttx"
+          git show -s --format='commit=%H%ntree=%T%nparents=%P' HEAD > "$root/new/source.txt"
+          git ls-tree -r HEAD > "$root/new/source-tree.txt"
+          git diff --binary 6604ec8c0d0d26ebccf62b2f2f416b26752f59de HEAD > "$root/product.diff"
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15351478627 > "$root/control.json"
+          gh api repos/yongkyuns/nxrs/actions/artifacts/15351478627/zip > "$root/control.zip"
+          python3 - <<'PY'
+          import hashlib, json, subprocess, zipfile
+          from pathlib import Path, PurePosixPath
+          root = Path('target/aiding-cleanup-evidence')
+          meta = json.loads((root/'control.json').read_text())
+          digest = '5e001baf1af7cac84e5b0273730c4086d8afa51bc3ca78926b5eb040008b5e52'
+          assert meta['id'] == 15351478627 and not meta['expired']
+          assert meta['workflow_run']['id'] == 46363959871
+          assert meta['digest'] == 'sha256:' + digest
+          assert hashlib.sha256((root/'control.zip').read_bytes()).hexdigest() == digest
+          with zipfile.ZipFile(root/'control.zip') as archive:
+              assert all(not PurePosixPath(p).is_absolute() and '..' not in PurePosixPath(p).parts for p in archive.namelist())
+              archive.extractall(root/'control')
+          old = root/'control/compiled/candidate'
+          source = dict(line.split('=',1) for line in (old/'source.txt').read_text().splitlines())
+          assert source['commit'] == '6604ec8c0d0d26ebccf62b2f2f416b26752f59de'
+          assert source['tree'] == '2c89f9915f60d12889b237c53c7e63f45febb520'
+          assert (old/'source-tree.txt').read_bytes() == subprocess.check_output(['git','ls-tree','-r',source['commit']])
+          hashes = {
+              'nuttx':'f7371668ce4ef0c7e57379e94447ad0e275c6cdd7f1651c62400118c5ab497c0',
+              'nuttx.bin':'e4f52c52a1a3e52b283d7bb838aa6ba04d6bc4c5507ff446f21abb9c1e50be24',
+              'nuttx.map':'a7b3dc2c1a055bc66f12208bc07a9b9307ff4a93e4c456d44d96acafa28c22b0',
+          }
+          for name, expected in hashes.items():
+              assert hashlib.sha256((old/'nuttx'/name).read_bytes()).hexdigest() == expected, name
+          assert not json.loads((old/'abi-report.json').read_text())['errors']
+          PY
+      - name: Prepare the pinned build environment
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh \
+            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
+            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 libslirp-dev libfdt-dev \
+            ninja-build cmake netcat-openbsd pkg-config
+          python3 -m venv target/qemu-venv
+          target/qemu-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          echo "$GITHUB_WORKSPACE/target/qemu-venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - run: bash tools/install-qemu-tools.sh
+      - name: Build the exact production profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=target/aiding-cleanup-evidence
+          evidence=$root/new
+          out=target/aiding-footprint
+          cmd=(cargo nxrs build --app motion-tracker --profile m5stack-cores3-stamp-catm --trace-only-backtrace --panic-immediate-abort --out "$out" --clean)
+          git submodule status > "$evidence/submodules.txt"
+          pwd > "$evidence/checkout-path.txt"
+          printf '%s\n' 'cargo nxrs fetch tls' > "$evidence/commands.txt"
+          printf '%q ' "${cmd[@]}" >> "$evidence/commands.txt"
+          printf '\n' >> "$evidence/commands.txt"
+          cmp "$root/control/compiled/candidate/commands.txt" "$evidence/commands.txt"
+          cmp "$root/control/compiled/candidate/checkout-path.txt" "$evidence/checkout-path.txt"
+          cargo nxrs fetch tls
+          "${cmd[@]}" 2>&1 | tee "$evidence/build.log"
+          git diff --exit-code
+          git diff --cached --exit-code
+          cp "$out/nuttx/"{nuttx,nuttx.bin,nuttx.map,.config} "$evidence/nuttx/"
+          cp "$out/"*.json "$out/"*.jsonl "$out/"*.txt "$out/"*.config "$out/"*.sha256 "$evidence/"
+          cp -a "$out/configuration" "$evidence/configuration"
+          cp -a "$out/native-resources" "$evidence/native-resources"
+          source target/qemu-tools/environment.sh
+          xtensa-esp32s3-elf-readelf -W -h -S "$out/nuttx/nuttx" > "$evidence/sections.txt"
+          xtensa-esp32s3-elf-nm -S --size-sort --demangle "$out/nuttx/nuttx" > "$evidence/symbols-demangled.txt"
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py "$out/nuttx/nuttx" | tee "$evidence/windowed-stack.txt"
+          sha256sum "$evidence/nuttx/"{nuttx,nuttx.bin,nuttx.map} > "$evidence/retained-binaries.sha256"
+      - name: Compare matching production inputs and footprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tests python3 - <<'PY' | tee target/aiding-cleanup-evidence/comparison.txt
+          import hashlib, json
+          from pathlib import Path
+          from rtos_harness.images import esp_idf_section_accounting, parse_sections
+          root = Path('target/aiding-cleanup-evidence')
+          paths = [root/'control/compiled/candidate', root/'new']
+          receipts = ('checkout-path.txt','commands.txt','submodules.txt','resolved.config','native-context.json',
+                      'kconfig-requests.json','downloads.sha256','std-patch.json','std-source.json',
+                      'xtensa-esp32s3-nuttx.json','xtensa-bare-target.json','board-source.json',
+                      'nuttx-patches.json','nuttx-apps-patches.json','esp-hal-patches.json')
+          for name in receipts:
+              assert (paths[0]/name).read_bytes() == (paths[1]/name).read_bytes(), name
+          profiles = [json.loads((p/'resolved-profile.json').read_text()) for p in paths]
+          semantics = [{k:v for k,v in p.items() if k not in ('raw_fingerprint','dependencies')} for p in profiles]
+          assert semantics[0] == semantics[1]
+          sources = [{i['path']:i['sha256'] for i in p['dependencies']} for p in profiles]
+          assert sources[0] == sources[1], 'profile dependencies changed'
+          selected, generated = [], []
+          for path in paths:
+              selection = json.loads((path/'provider-selection.json').read_text())
+              comparable = {k:v for k,v in selection.items() if k not in ('configuration','native-resources','resolved-composition')}
+              comparable['resolved-composition'] = {k:v for k,v in selection['resolved-composition'].items() if k != 'input-fingerprint'}
+              comparable['native-resources'] = selection['native-resources']
+              selected.append(comparable)
+              name = Path(selection['configuration']).name
+              receipt = (path/'configuration'/name).read_bytes()
+              assert hashlib.sha256(receipt).hexdigest() == Path(name).stem
+              outputs = {}
+              for pkg, caps in json.loads(receipt).items():
+                  outputs[pkg] = {}
+                  for cap, record in caps.items():
+                      output = record['output']
+                      if output is not None:
+                          raw = (path/'configuration'/record['identity']/output['file']).read_bytes()
+                          assert hashlib.sha256(raw).hexdigest() == output['sha256']
+                      outputs[pkg][cap] = output
+              generated.append(outputs)
+          assert selected[0] == selected[1], 'provider/package/feature or native archive mismatch'
+          assert generated[0] == generated[1], 'generated configuration mismatch'
+          provenance = [[l for l in (p/'provenance.txt').read_text().splitlines() if not l.startswith('nxrs=')] for p in paths]
+          assert provenance[0] == provenance[1], 'build provenance mismatch'
+          result = []
+          for p in paths:
+              assert not json.loads((p/'abi-report.json').read_text())['errors']
+              sections = parse_sections((p/'sections.txt').read_text())
+              metrics = esp_idf_section_accounting(sections)
+              metrics['image'] = (p/'nuttx/nuttx.bin').stat().st_size
+              metrics['sections'] = sections
+              result.append(metrics)
+          keys = [('Linked flash','loadbearing_flash_bytes'),('Static RAM','resident_ram_bytes'),('Unpadded image','image')]
+          assert [result[0][k] for _,k in keys] == [921140,153908,986152]
+          print('Matched 15 input receipts, profile/provider/configuration and native archive selections.')
+          print('| Metric | Prior qualified aiding (B) | Cleanup (B) | Delta (B) |')
+          print('| --- | ---: | ---: | ---: |')
+          for name,key in keys:
+              old,new = (r[key] for r in result)
+              print(f'| {name} | {old:,} | {new:,} | {new-old:+,} |')
+          (root/'measurements.json').write_text(json.dumps(result, indent=2)+'\n')
+          PY
+          cat target/aiding-cleanup-evidence/comparison.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gnss-aiding-cleanup-footprint
+          include-hidden-files: true
+          path: target/aiding-cleanup-evidence/
