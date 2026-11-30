@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: gnss-aiding-integrated-memory
@@ -56,9 +57,16 @@ jobs:
           key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
       - name: Install and verify pinned tools
         run: bash tools/install-qemu-tools.sh
-      - name: Build and exercise the integrated tracker with fixture memory sampling
+      - name: Retrieve the exact integrated firmware and failed size receipt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gnss-aiding-integrated-maximum-payload-memory
+          run-id: 46352506494
+          github-token: ${{ github.token }}
+          path: target/gnss-aiding-integrated-memory-previous
+      - name: Collect runtime evidence while retaining the failed size gate
         shell: bash
-        run: bash tests/experiments/gnss-aiding-memory/run.sh
+        run: bash tests/experiments/gnss-aiding-memory/run.sh target/gnss-aiding-integrated-memory-previous
       - name: Retain source, firmware and memory observations
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

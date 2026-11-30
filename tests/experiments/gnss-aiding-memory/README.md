@@ -82,11 +82,37 @@ evidence because the native snapshots are not an allocation trace.
 
 The branch-scoped
 [workflow](../../../.github/workflows/gnss-aiding-integrated-memory.yml) runs
-`bash tests/experiments/gnss-aiding-memory/run.sh` in GitHub Actions. It installs
-the pinned tools and builds a fresh tracker image with the existing fixture
-sources. It then runs the ABI/stack/image gates and host fixtures, and invokes
-[qualify.py](qualify.py). The runner has no retained-image mode. Firmware and
-emulator execution stay in that remote qualification environment.
+`bash tests/experiments/gnss-aiding-memory/run.sh` in GitHub Actions. With no
+argument, the runner builds a fresh tracker image with the existing fixture
+sources. It runs the ABI/stack/image gates and host fixtures, and invokes
+[qualify.py](qualify.py). Firmware and emulator execution stay in that remote
+qualification environment.
+
+The first integrated image, compiled from
+`520e1bfe80fea7c3734b53fe3429cc13585da815` with product pin
+`3ee96460d8b237876dca68a53f268a1ed707e936`, passed compilation, ABI and windowed-stack
+checks in [run 46352506494](https://github.com/yongkyuns/nxrs/actions/runs/46352506494).
+It failed the preserved fixture size gates before runtime began:
+
+| Metric | Measured | Unchanged limit | Result |
+| --- | ---: | ---: | --- |
+| Linked flash | 766,792 B | 737,280 B | Fail |
+| Packaged image | 840,728 B | 786,432 B | Fail |
+| Static RAM | 149,372 B | 151,552 B | Pass |
+
+The workflow now passes the retained artifact directory as the runner's optional
+argument. Replay verifies the exact ELF/map/merged-image hashes, compiled source
+and product pin, and failed footprint receipt. A source comparison permits only
+host-fixture/workflow changes. The original unpadded binary was not retained, so
+the pinned footprint receipt remains the size evidence. Original build commands,
+input identities and build receipts are retained separately from the replay.
+
+The runner collects the unchanged runtime oracles even when size limits fail.
+It records `footprint-exit-status.txt`, `runtime-exit-status.txt` and
+`qualification-status.txt`, and exits unsuccessfully if either size or runtime
+fails. **The size gate remains failed with its original thresholds.** A successful
+runtime report does not make the combined qualification pass or explain the
+size difference; the matched main/product footprint comparison is separate.
 
 The previous product's qualification remains on
 [`codex/gnss-aiding-memory-qualification`](https://github.com/yongkyuns/nxrs/tree/codex/gnss-aiding-memory-qualification/tests/experiments/gnss-aiding-memory).
