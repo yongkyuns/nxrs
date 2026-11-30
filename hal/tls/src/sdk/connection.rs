@@ -6,6 +6,8 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 const RECORD: usize = 4096;
+// Application writes may be short without reducing native handshake/read buffers.
+const WRITE_CHUNK: usize = 1024;
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const VERIFY_STEP_OPS: u32 = 64;
 // RFC 5280 id-kp-serverAuth/clientAuth OID contents, parsed by the SDK.
@@ -560,7 +562,7 @@ pub struct Connection<'a, T: Stream = TcpStream> {
     ssl: Opaque,
     peer: Peer,
     socket: Box<Socket<T>>,
-    pending: Box<[u8; RECORD]>,
+    pending: Box<[u8; WRITE_CHUNK]>,
     pending_size: usize,
     identity: &'a Identity,
     until: Instant,
@@ -737,7 +739,7 @@ impl Identity {
             bytes: Cell::new(0),
             fault: Cell::new(false),
         })?;
-        let pending = try_boxed([0u8; RECORD])?;
+        let pending = try_boxed([0u8; WRITE_CHUNK])?;
         let ssl = unsafe {
             Opaque::new(
                 tls_ssl_size(),
@@ -970,7 +972,7 @@ impl<T: Stream> Write for Connection<'_, T> {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         if self.pending_size == 0 {
-            self.pending_size = input.len().min(RECORD);
+            self.pending_size = input.len().min(WRITE_CHUNK);
             self.pending[..self.pending_size].copy_from_slice(&input[..self.pending_size]);
         } else if input.get(..self.pending_size) != Some(&self.pending[..self.pending_size]) {
             self.fail(Error::InvalidInput);

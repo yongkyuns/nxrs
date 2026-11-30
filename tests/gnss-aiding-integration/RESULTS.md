@@ -4,7 +4,8 @@ The controlled production build in run 46352413353 adds **47,576 bytes of
 linked flash and 192 bytes of static RAM** for the complete aiding stack against
 current main. This report records that build comparison and the fixed fixture
 budgets allocated to the feature. It does not record complete runtime or physical
-qualification. Those were pending when this evidence was captured; see
+qualification. The integrated maximum-payload replay subsequently found the
+heap allocation failure recorded below; see
 [PR #529](https://github.com/yongkyuns/nxrs/pull/529) for current runtime results.
 Physical receiver and board qualification remains separate.
 
@@ -193,6 +194,54 @@ the ELF SHA-256 is
 `7b35425b9a4a989626f5eead92e80c0e752b59e67dcee353c8f7f4cb0b00d556`.
 The failed original limits remain part of the evidence.
 
+## Integrated maximum-payload allocation failure
+
+[Run 46354471653, job 141635233743](https://github.com/yongkyuns/nxrs/actions/runs/46354471653/job/141635233743)
+replayed that exact compiled image while retaining its failed size receipt.
+The runtime check also failed. Immediately before the 65,536-byte response body
+was admitted, the native snapshot contained:
+
+| Heap measurement | Bytes |
+| --- | ---: |
+| Total | 288,488 |
+| Used | 233,264 |
+| Free | 55,224 |
+| Largest free block | 55,200 |
+
+The target reported `motion-tracker relay: out of memory` on both bounded
+attempts. No full body allocation, fresh seed or orbital frame was observed.
+The first target connection closed about 210 ms after the first response chunk;
+the later attempt failed in the same way. Both IMUs and console reporting
+continued through the observed failure. Those observations do not qualify
+maximum-payload injection, held-body stack use, teardown, or interrupted-body
+recovery.
+
+Compared with the older aiding revision's pre-header state, used heap increased
+by 22,208 bytes and total heap decreased by 1,024 bytes. Current main's
+[capture pool](../../shared/messaging/src/pooled.rs) retains its storage while
+export is inactive. Its scalar/index arrays alone occupy
+`512 × 36 + 3 × 512 × 2 = 21,504` bytes, before shared control and allocator
+overhead. The older revision allocated its export queue only after export
+started. Its successful maximum-payload replay therefore cannot establish
+the integrated revision's memory margin.
+
+The replay's [artifact 15348006974](https://github.com/yongkyuns/nxrs/actions/runs/46354471653/artifacts/15348006974)
+has archive SHA-256
+`c5f9fcbb89faedd883e823bd4aaa27bd4ffc7ced972028235447bb0380da3cb4`.
+It retains the compiled image, source identities, failed size receipt, raw
+console and TCP observations, partial memory report, and separate failed
+footprint/runtime statuses. The replay source is
+`b7e6b60f7092d60fd5a88d0d625a0de47aafdf31`; the product remains pinned to
+`3ee96460d8b237876dca68a53f268a1ed707e936`.
+
+The physical CatM profile also explicitly disables PSRAM. Its resolved build
+uses one ordinary heap region, and its linked heap begins 11,952 bytes later
+than this QEMU image. Synthetic framebuffer/flash storage, physical I/O-buffer
+and BLE-controller costs differ between the two. This fixture is therefore
+not a byte-for-byte physical heap model, and increasing fixture memory would
+not establish physical capacity. Enabling PSRAM or changing the retained
+export contract would require their own product changes and qualification.
+
 ## Fixed feature allocation and remaining gates
 
 The [target workflow](../../.github/workflows/nuttx-qemu.yml) assigns fixed
@@ -216,9 +265,9 @@ all runtime heap, stack, payload, lifecycle and recovery assertions remain
 unchanged. These budgets enable the previously skipped runtime gates to run;
 they do not make those gates pass.
 
-Complete maximum-payload/three-TLS heap and recovery qualification, ordinary
-PPP/BLE/map/aiding execution, and offline cache/qualified-clock execution were
-still pending at capture. Current results belong on
+The maximum-payload/three-TLS allocation failure above remains a runtime
+blocker. Ordinary PPP/BLE/map/aiding execution and offline
+cache/qualified-clock execution are being qualified separately. Current results belong on
 [PR #529](https://github.com/yongkyuns/nxrs/pull/529), with their exact source
 and image identities. Physical receiver timing and board behavior require
 separate physical evidence; neither a successful build nor QEMU execution
