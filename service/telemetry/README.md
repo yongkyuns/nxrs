@@ -116,3 +116,13 @@ cellular, TLS or execution runtimes. These checks establish public composition
 and stream behavior. Native mutex/atomic progress, NuttX ABI, target stack
 headroom, firmware footprint and physical throughput remain separate
 qualification gates.
+
+Paired notification peers may opt into a relay by requesting `NXRS\x04`
+after seeing `"relay":1` in a summary. Sensor records remain version 3.
+The relay carries one ordered stream between the tracker and a phone-approved
+IPv4 endpoint while telemetry and map responses retain their framing. Each
+frame starts with `A6`, a kind (1 open, 2 data, 3 close), a nonzero big-endian
+32-bit stream ID, and a big-endian 16-bit body length. The tracker opens with
+four address bytes and a two-byte port. Both ends send 1–512 data bytes per
+frame or an empty close. IDs prevent late bytes from entering a later stream.
+The caller owns its application deadlines and end-to-end relay authentication.

@@ -512,10 +512,13 @@ fn serve(
             link_generation = *generation;
             changed
         });
-        let time_route_online = match incoming.as_ref() {
+        let ip_route_online = match incoming.as_ref() {
             Some((status, _, _)) => {
                 let online = matches!(status, cellular::Status::Online { .. });
-                if (link_changed || !online) && requests.retire_aiding() {
+                if !config.relays.phone_time
+                    && (link_changed || !online)
+                    && requests.retire_aiding()
+                {
                     if let Some(seed) = aiding.as_mut() {
                         seed.unavailable(now);
                     }
@@ -641,6 +644,13 @@ fn serve(
             seed.service(Instant::now(), capture_view.clock().is_some(), local_time);
         }
         requests.artifact(aiding.as_ref().and_then(Aiding::artifact_request));
+        let time_route_online = if config.relays.phone_time {
+            radio.as_ref().is_some_and(radio::Output::relay_ready)
+        } else {
+            ip_route_online
+        };
+        let phone_can_open =
+            config.relays.phone_time && radio.as_ref().is_some_and(radio::Output::relay_available);
         let time_at = aiding
             .as_ref()
             .and_then(|seed| seed.query_at(local_time))
@@ -653,16 +663,20 @@ fn serve(
                 seed.unavailable(Instant::now());
             }
         }
-        match requests.service(
+        match requests.service_phone(
             || tls_identity(&identity),
             view.link == BleStatus::Connected,
             phone_tile,
             time_at,
             Instant::now(),
+            radio
+                .as_mut()
+                .filter(|_| phone_can_open)
+                .map(|output| move |endpoint: Endpoint| output.open_relay(endpoint.address)),
         ) {
             Some(Reply::TimeStarted) => {
                 if let Some(seed) = aiding.as_mut() {
-                    seed.source_started(modem.is_some());
+                    seed.source_started(config.relays.phone_time || modem.is_some());
                 }
             }
             Some(Reply::Tile(Response::Tile(tile))) => {
@@ -708,7 +722,7 @@ fn serve(
             aiding
                 .as_ref()
                 .and_then(|seed| seed.query_at(local_time))
-                .filter(|_| time_route_online),
+                .filter(|_| time_route_online && (!config.relays.phone_time || phone_can_open)),
         ) {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }

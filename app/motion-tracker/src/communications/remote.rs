@@ -10,7 +10,7 @@ use super::{
 };
 use navigation::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
-    io,
+    io::{self, Read, Write},
     net::{SocketAddr, TcpStream},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -26,6 +26,7 @@ const REQUEST_INTERVAL: Duration = Duration::from_secs(5);
 pub struct Relays {
     pub map: Option<Endpoint>,
     pub time: Option<Endpoint>,
+    pub phone_time: bool,
 }
 
 impl Relays {
@@ -154,6 +155,7 @@ impl<'a> Requests<'a> {
         }
     }
 
+    #[cfg(test)]
     pub fn service(
         &mut self,
         identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
@@ -161,6 +163,25 @@ impl<'a> Requests<'a> {
         phone: Option<Response>,
         time_at: Option<Instant>,
         now: Instant,
+    ) -> Option<Reply> {
+        self.service_phone(
+            identity,
+            phone_live,
+            phone,
+            time_at,
+            now,
+            None::<fn(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
+        )
+    }
+
+    pub fn service_phone(
+        &mut self,
+        identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
+        phone_live: bool,
+        phone: Option<Response>,
+        time_at: Option<Instant>,
+        now: Instant,
+        open_phone: Option<impl FnOnce(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
     ) -> Option<Reply> {
         if time_at.is_none() {
             self.retire_aiding();
@@ -200,9 +221,25 @@ impl<'a> Requests<'a> {
                 if time_at.is_some_and(|at| now >= at) {
                     let query = self.artifact.map_or(Query::Time, Query::Artifact);
                     if let Some(endpoint) =
-                        self.relays.endpoint(query).filter(|_| self.dial.is_none())
+                        self.relays.endpoint(query).copied().filter(|_| self.dial.is_none())
                     {
-                        return match self.start_relay(*endpoint, query, now) {
+                        let started = if self.relays.phone_time {
+                            let open = open_phone?;
+                            open(endpoint).and_then(|stream| {
+                                let relay = Relay::connected(
+                                    identity()?,
+                                    Transport::Phone(stream),
+                                    endpoint,
+                                    query,
+                                )?;
+                                self.active =
+                                    Some(Transfer::Relay(now + query.limit(), query, relay));
+                                Ok(())
+                            })
+                        } else {
+                            self.start_relay(endpoint, query, now)
+                        };
+                        return match started {
                             Ok(()) => Some(Reply::TimeStarted),
                             Err(_) => Some(Reply::AidingUnavailable),
                         };
@@ -320,13 +357,85 @@ impl Drop for Dial {
 enum Relay<'a> {
     Dial,
     Request {
-        connection: tls::Connection<'a>,
+        connection: tls::Connection<'a, Transport>,
         exchange: Exchange,
         ready: bool,
     },
 }
 
+// Erase the bearer before entering the TLS SDK. Both routes retain the same
+// certificate pin, deadline and exchange state.
+enum Transport {
+    Socket(TcpStream),
+    Phone(telemetry::radio::RelayStream),
+}
+
+impl Read for Transport {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Socket(socket) => socket.read(bytes),
+            Self::Phone(phone) => phone.read(bytes),
+        }
+    }
+}
+
+impl Write for Transport {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Socket(socket) => socket.write(bytes),
+            Self::Phone(phone) => phone.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Socket(socket) => socket.flush(),
+            Self::Phone(phone) => phone.flush(),
+        }
+    }
+}
+
+impl tls::Stream for Transport {
+    fn prepare(&mut self) -> io::Result<()> {
+        match self {
+            Self::Socket(socket) => socket.prepare(),
+            Self::Phone(phone) => phone.prepare(),
+        }
+    }
+
+    fn abort(&mut self) {
+        match self {
+            Self::Socket(socket) => socket.abort(),
+            Self::Phone(phone) => phone.abort(),
+        }
+    }
+
+    fn retire(self) {
+        match self {
+            Self::Socket(socket) => socket.retire(),
+            Self::Phone(phone) => phone.retire(),
+        }
+    }
+}
+
 impl<'a> Relay<'a> {
+    fn connected(
+        identity: &'a tls::Identity,
+        stream: Transport,
+        endpoint: Endpoint,
+        query: Query,
+    ) -> io::Result<Self> {
+        let exchange = Exchange::new(query)?;
+        let connection = identity
+            .connect_pinned(stream, endpoint.pin, query.limit())
+            .map_err(|_| io::ErrorKind::PermissionDenied)?;
+        Ok(Self::Request {
+            connection,
+            exchange,
+            ready: false,
+        })
+    }
+
     fn poll(
         &mut self,
         query: Query,
@@ -341,15 +450,12 @@ impl<'a> Relay<'a> {
                     *dial = None;
                 }
                 if let Some(socket) = result? {
-                    let endpoint = relays.endpoint(query).unwrap();
-                    let connection = identity()?
-                        .connect_pinned(socket, endpoint.pin, query.limit())
-                        .map_err(|_| io::ErrorKind::PermissionDenied)?;
-                    *self = Self::Request {
-                        connection,
-                        exchange: Exchange::new(query)?,
-                        ready: false,
-                    };
+                    *self = Self::connected(
+                        identity()?,
+                        Transport::Socket(socket),
+                        *relays.endpoint(query).unwrap(),
+                        query,
+                    )?;
                 }
             }
             Self::Request {
@@ -388,6 +494,7 @@ mod tests {
         Relays {
             map: Some(endpoint()),
             time: None,
+            phone_time: false,
         }
     }
 
@@ -458,6 +565,7 @@ mod tests {
         let relays = Relays {
             map: Some(map),
             time: Some(time),
+            phone_time: false,
         };
         assert_eq!(relays.endpoint(Query::Time).unwrap().pin, time.pin);
         assert_eq!(

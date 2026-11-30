@@ -667,12 +667,12 @@ impl Identity {
     /// A reusable pinned session has a fixed monotonic lifetime of at most one
     /// hour. The handshake still has its own short deadline. The caller must
     /// bound each application exchange independently of the session lifetime.
-    pub fn connect_pinned<'a>(
+    pub fn connect_pinned<'a, T: Stream>(
         &'a self,
-        stream: TcpStream,
+        stream: T,
         certificate_sha256: [u8; 32],
         lifetime: Duration,
-    ) -> Result<Connection<'a>, Error> {
+    ) -> Result<Connection<'a, T>, Error> {
         if lifetime.is_zero()
             || lifetime > Duration::from_secs(60 * 60)
             || certificate_sha256 == [0; 32]

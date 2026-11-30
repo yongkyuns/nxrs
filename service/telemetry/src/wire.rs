@@ -1,5 +1,5 @@
 //! Transport-independent snapshots.
-use crate::{reading_status, Reading, Snapshot};
+use crate::{Reading, Snapshot, reading_status};
 use maps::Key;
 use std::fmt::{self, Write};
 use std::io;
@@ -84,8 +84,12 @@ fn encode(
     scales: Option<[Option<[u32; 2]>; 2]>,
     tile: Option<Key>,
     extended_time: bool,
+    relay: bool,
 ) -> fmt::Result {
     out.write_str("{\"v\":1,")?;
+    if relay {
+        out.write_str("\"relay\":1,")?;
+    }
     if let Some(scales) = scales {
         // Legacy clients still request v2. The array advertises v3, with
         // null for each source that requires the float payload.
@@ -130,9 +134,10 @@ fn build(
     scales: Option<[Option<[u32; 2]>; 2]>,
     tile: Option<Key>,
     extended_time: bool,
+    relay: bool,
 ) -> io::Result<Text<768>> {
     let mut frame = Text::<768>::new();
-    encode(&mut frame, snapshot, scales, tile, extended_time)
+    encode(&mut frame, snapshot, scales, tile, extended_time, relay)
         .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(frame)
 }
@@ -164,11 +169,11 @@ pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYT
 }
 
 pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
-    build(snapshot, None, None, true)
+    build(snapshot, None, None, true, false)
 }
 
 pub fn ble_frame(snapshot: &Snapshot, tile: Option<Key>) -> io::Result<Text<768>> {
-    build(snapshot, None, tile, false)
+    build(snapshot, None, tile, false, false)
 }
 
 pub fn export_frame(
@@ -176,12 +181,21 @@ pub fn export_frame(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false)
+    build(snapshot, Some(scales), tile, false, false)
 }
 
 pub fn write_usb(output: &mut impl io::Write, snapshot: &Snapshot) -> io::Result<()> {
     output.write_all(frame(snapshot)?.bytes())?;
     output.flush()
+}
+
+#[cfg(feature = "ble")]
+pub(crate) fn export_frame_with_relay(
+    snapshot: &Snapshot,
+    scales: [Option<[u32; 2]>; 2],
+    tile: Option<Key>,
+) -> io::Result<Text<768>> {
+    build(snapshot, Some(scales), tile, false, true)
 }
 
 #[cfg(test)]

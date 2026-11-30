@@ -251,6 +251,11 @@ pub enum Response {
 }
 
 impl Receiver {
+    /// True when the next byte begins another framed response.
+    pub fn at_response_boundary(&self) -> bool {
+        self.received == 0
+    }
+
     /// Free storage for an obsolete transfer even if the stream is blocked.
     /// Continue draining its remaining bytes before admitting another header.
     pub fn retain(&mut self, wanted: Option<Key>) {

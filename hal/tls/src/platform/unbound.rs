@@ -61,12 +61,12 @@ impl Identity {
     ) -> Result<Connection<'a, T>, Error> {
         Err(Error::Unsupported)
     }
-    pub fn connect_pinned(
+    pub fn connect_pinned<T: Stream>(
         &self,
-        _: TcpStream,
+        _: T,
         _: [u8; 32],
         _: std::time::Duration,
-    ) -> Result<Connection<'_>, Error> {
+    ) -> Result<Connection<'_, T>, Error> {
         Err(Error::Unsupported)
     }
 }

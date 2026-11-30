@@ -96,8 +96,8 @@ struct TrackerPresentation: Sendable {
     func startRecording() { connection.dispatch { $0.startRecording() } }
     func stopRecording() { connection.dispatch { $0.finishRecording(.stopped) } }
 
-    func start(key: String) {
-        connection.dispatch { $0.start(key: key) }
+    func start(key: String, aidingRelay: String = "") {
+        connection.dispatch { $0.start(key: key, aidingRelay: aidingRelay) }
     }
 
     func stop() {
@@ -176,6 +176,44 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private static let windowPackets = 4
     private enum Operation: Equatable { case read, write, probe(limit: Int, windowed: Bool) }
 
+    private struct RelayEndpoint {
+        let ip: IPv4Address
+        let port: NWEndpoint.Port
+
+        init?(_ text: String) {
+            let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2, let ip = IPv4Address(String(parts[0])),
+                  let number = UInt16(parts[1]), number != 0, let port = NWEndpoint.Port(rawValue: number) else { return nil }
+            self.ip = ip
+            self.port = port
+        }
+
+        var wire: Data {
+            var number = port.rawValue.bigEndian
+            return ip.rawValue + withUnsafeBytes(of: &number) { Data($0) }
+        }
+    }
+
+    // Network callbacks and all mutations run on TrackerConnection.queue.
+    private final class AidingConnection: @unchecked Sendable {
+        let id: UInt32
+        let socket: NWConnection
+        var sending = 0
+        var eof = false
+
+        init(id: UInt32, endpoint: RelayEndpoint) {
+            self.id = id
+            socket = NWConnection(host: .ipv4(endpoint.ip), port: endpoint.port, using: .tcp)
+        }
+    }
+
+    private var aidingEndpoint: RelayEndpoint?
+    private var aiding: AidingConnection?
+    private var aidingPending: TrackerRelayFrame?
+    private var sendingAiding = false
+    private var sendingTile = false
+    private var negotiatedAiding = false
+
     private var manager: CBCentralManager?
     private var disconnectingPeer: CBPeripheral?
     private var connectAfterDisconnect = false
@@ -219,8 +257,14 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var lastStreamData: ContinuousClock.Instant?
     private var lastExportData: ContinuousClock.Instant?
 
-    func start(key: String) {
+    func start(key: String, aidingRelay: String = "") {
         stop()
+        let address = aidingRelay.trimmingCharacters(in: .whitespacesAndNewlines)
+        aidingEndpoint = RelayEndpoint(address)
+        guard address.isEmpty || aidingEndpoint != nil else {
+            presentation.status = "Enter the relay as IPv4:port"
+            return
+        }
         guard let bytes = Self.parseKey(key) else {
             presentation.status = "Enter the 64 hex digits from the tracker"
             return
@@ -377,6 +421,12 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         relay = nil
         tlsClient?.cancel()
         tlsClient = nil
+        aiding?.socket.cancel()
+        aiding = nil
+        aidingPending = nil
+        sendingAiding = false
+        sendingTile = false
+        negotiatedAiding = false
         tileTask?.cancel()
         tileTask = nil
         wantedTile = nil
@@ -534,9 +584,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     func receiveAuthenticatedData(_ data: Data, at now: ContinuousClock.Instant) -> Bool {
         var newest: TrackerTelemetry?
         var measurements: [TrackerMeasurement] = []
+        var relayFrames: [TrackerRelayFrame] = []
         let terminal: String?
         do {
-            try frames.receive(data, snapshot: { newest = $0 }, measurement: { measurements.append($0) })
+            try frames.receive(data, snapshot: { newest = $0 }, measurement: { measurements.append($0) },
+                               relay: { relayFrames.append($0) })
             terminal = nil
         } catch TrackerFrames.FrameError.captureOverflow {
             terminal = "Sensor export incomplete. Tracker buffer filled."
@@ -576,6 +628,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             requestExport(telemetry: newest, at: now)
             if let tlsClient { updateTile(newest.tile, client: tlsClient, token: generation) }
         }
+        for frame in relayFrames where negotiatedAiding { receiveAiding(frame) }
         if capture.hasGaps {
             presentation.status = "Sensor export incomplete. Samples missing."
         } else if newest != nil {
@@ -589,7 +642,10 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         requestedExport = true
         lastExportData = now
         let request: Data
-        if telemetry.imuScaleBits?.count == 2 {
+        if telemetry.relay == 1 && aidingEndpoint != nil {
+            negotiatedAiding = true
+            request = TrackerExportFrames.relayRequest
+        } else if telemetry.imuScaleBits?.count == 2 {
             request = TrackerExportFrames.timedRequest
         } else {
             request = telemetry.exportVersion == 2 ? TrackerExportFrames.compactRequest : TrackerExportFrames.request
@@ -625,16 +681,100 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     // finish the response even if the viewport changes so framing stays intact.
     private func sendTile(_ reply: Data, from offset: Int, client: NWConnection, token: UUID) {
         if offset == reply.count {
+            sendingTile = false
+            sendAiding()
             tileTask = nil
             updateTile(wantedTile, client: client, token: token)
             return
         }
+        sendingTile = true
         let end = min(offset + 512, reply.count)
         client.send(content: reply.subdata(in: offset..<end), completion: .contentProcessed { [weak self, weak client] error in
             guard let self, let client, self.generation == token else { return }
             if error != nil { self.recover("Secure connection closed"); return }
             self.sendTile(reply, from: end, client: client, token: token)
         })
+    }
+
+    private func receiveAiding(_ frame: TrackerRelayFrame) {
+        switch frame.kind {
+        case .open:
+            guard aiding == nil, aidingPending == nil else { return }
+            guard let endpoint = aidingEndpoint, endpoint.wire == frame.data else {
+                aidingPending = TrackerRelayFrame(kind: .close, id: frame.id)
+                sendAiding()
+                return
+            }
+            let connection = AidingConnection(id: frame.id, endpoint: endpoint)
+            aiding = connection
+            connection.socket.stateUpdateHandler = { [weak self, weak connection] state in
+                guard let self, let connection, self.aiding === connection else { return }
+                switch state {
+                case .ready: self.readAiding(connection)
+                case .failed: self.closeAiding(connection, reply: true)
+                default: break
+                }
+            }
+            connection.socket.start(queue: queue)
+        case .data:
+            guard let connection = aiding, connection.id == frame.id else { return }
+            guard connection.sending < 4 else {
+                closeAiding(connection, reply: true)
+                return
+            }
+            connection.sending += 1
+            connection.socket.send(content: frame.data, completion: .contentProcessed { [weak self, weak connection] error in
+                guard let self, let connection, self.aiding === connection else { return }
+                connection.sending -= 1
+                if error != nil { self.closeAiding(connection, reply: true) }
+            })
+        case .close:
+            if let connection = aiding, connection.id == frame.id {
+                closeAiding(connection, reply: false)
+            }
+        }
+    }
+
+    private func readAiding(_ connection: AidingConnection) {
+        connection.socket.receive(minimumIncompleteLength: 1, maximumLength: TrackerRelayFrame.maximumData) {
+            [weak self, weak connection] data, _, done, error in
+            guard let self, let connection, self.aiding === connection else { return }
+            guard error == nil, let data, !data.isEmpty else {
+                self.closeAiding(connection, reply: true)
+                return
+            }
+            connection.eof = done
+            self.aidingPending = TrackerRelayFrame(kind: .data, id: connection.id, data: data)
+            self.sendAiding()
+        }
+    }
+
+    private func sendAiding() {
+        guard !sendingTile, !sendingAiding, let frame = aidingPending, let client = tlsClient else { return }
+        aidingPending = nil
+        guard let content = frame.encode() else { recover("Invalid GNSS relay frame"); return }
+        sendingAiding = true
+        let token = generation
+        client.send(content: content, completion: .contentProcessed { [weak self] error in
+            guard let self, self.generation == token else { return }
+            self.sendingAiding = false
+            if error != nil { self.recover("Secure connection closed"); return }
+            if frame.kind == .data, let connection = self.aiding, frame.id == connection.id {
+                if connection.eof {
+                    self.closeAiding(connection, reply: true)
+                } else {
+                    self.readAiding(connection)
+                }
+            }
+            self.sendAiding()
+        })
+    }
+
+    private func closeAiding(_ connection: AidingConnection, reply: Bool) {
+        aiding = nil
+        aidingPending = reply ? TrackerRelayFrame(kind: .close, id: connection.id) : nil
+        connection.socket.cancel()
+        sendAiding()
     }
 
     private func receiveCiphertext(_ conn: NWConnection, token: UUID) {

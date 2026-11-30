@@ -57,6 +57,10 @@ impl Options {
             };
             match arg.as_str() {
                 "--ble" => options.ble = true,
+                "--aiding-via-phone" => {
+                    options.ble = true;
+                    options.relays.phone_time = true;
+                }
                 "--cellular-apn" => apn = Some(value(&mut args)?),
                 "--collector" => collector = Some(value(&mut args)?),
                 "--collector-pin" => pin = Some(value(&mut args)?),
@@ -150,14 +154,16 @@ impl Options {
         options.relays.time = match (time_relay, time_pin) {
             (None, None) => None,
             (Some(address), Some(pin))
-                if communications::DIRECT_RELAY_AVAILABLE || apn.is_some() =>
+                if communications::DIRECT_RELAY_AVAILABLE
+                    || apn.is_some()
+                    || options.relays.phone_time =>
             {
                 Some(Endpoint::parse(&address, &pin)?)
             }
             (Some(_), Some(_)) => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--time-relay requires --cellular-apn on a cellular profile",
+                    "--time-relay requires --cellular-apn or --aiding-via-phone on a cellular profile",
                 ));
             }
             _ => {
@@ -167,6 +173,12 @@ impl Options {
                 ));
             }
         };
+        if options.relays.phone_time && options.relays.time.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "--aiding-via-phone requires a pinned --time-relay",
+            ));
+        }
         options.cellular = apn.map(|apn| CellularConfig { apn, collector });
         options.aiding = match aiding_product {
             Some(product) if (options.relays.time.is_some() || options.relays.map.is_some()
@@ -224,7 +236,7 @@ fn sensor_event(
     }
 }
 
-pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--time-relay IPv4:PORT --time-pin SHA256] [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
+pub(super) const USAGE: &str = "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble] [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]] [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]] [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]] [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery";
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> io::Result<()> {
     let options = Options::parse(args)?;

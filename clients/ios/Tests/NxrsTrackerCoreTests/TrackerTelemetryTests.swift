@@ -21,6 +21,28 @@ final class TrackerTelemetryTests: XCTestCase {
         XCTAssertThrowsError(try reader.receive(Data((waiting.replacingOccurrences(of: "\"v\":1", with: "\"v\":2") + "\n").utf8)) { _ in })
         XCTAssertThrowsError(try reader.receive(Data(repeating: 0x31, count: 768)) { _ in })
     }
+    func testRelayFrameSplitsAndInterleavesWithOlderTelemetry() throws {
+        let open = Data([0xa6, 1, 0, 0, 0, 7, 0, 6, 192, 0, 2, 2, 0x20, 0xfc])
+        let json = Data(("{\"v\":1,\"relay\":1,\"imu\":[{\"state\":\"waiting\"},{\"state\":\"waiting\"}],"
+                         + "\"gnss\":{\"state\":\"waiting\"}}\n").utf8)
+        let payload = Data([0xa6, 0x7b, 0xa5])
+        let response = TrackerRelayFrame(kind: .data, id: 7, data: payload)
+        let encoded = try XCTUnwrap(response.encode())
+        XCTAssertEqual(encoded, Data([0xa6, 2, 0, 0, 0, 7, 0, 3, 0xa6, 0x7b, 0xa5]))
+        var reader = TrackerExportFrames()
+        var frames: [TrackerRelayFrame] = []
+        var relayVersion: Int?
+        for byte in open + json + encoded {
+            try reader.receive(Data([byte]), snapshot: { relayVersion = $0.relay },
+                               measurement: { _ in XCTFail("Unexpected measurement") },
+                               relay: { frames.append($0) })
+        }
+        XCTAssertEqual(relayVersion, 1)
+        XCTAssertEqual(frames, [.init(kind: .open, id: 7, data: Data(open.suffix(6))), response])
+        XCTAssertThrowsError(try reader.receive(Data([0xa6, 2, 0, 0, 0, 7, 2, 1]),
+                                                 snapshot: { _ in }, measurement: { _ in }))
+    }
+
     func testMapRequestAndNorthUpRaster() throws {
         let tile = try JSONDecoder().decode(TrackerTile.self, from: Data("[15,10,20]".utf8))
         XCTAssertThrowsError(try JSONDecoder().decode(TrackerTile.self, from: Data("[15,32768,20]".utf8)))

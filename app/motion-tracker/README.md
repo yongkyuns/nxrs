@@ -222,9 +222,21 @@ kernel socket buffers or task bookkeeping. The request and reply carry 30 bytes
 in total; carrier traffic also includes TLS, TCP and PPP overhead, so this is an
 attempt limit rather than a byte quota.
 
-The stock CoreS3 profile still leaves Wi-Fi disabled. A phone source needs explicit framing and a supported
-clock-quality contract; it cannot infer accuracy from the phone's wall clock.
-Other position/time sources remain tracked in [#491](https://github.com/yongkyuns/nxrs/issues/491).
+The same pinned relay works over an existing Wi-Fi or cellular IP route.
+The stock CoreS3 profile leaves Wi-Fi disabled. To use the paired iPhone's
+connection instead, enter the relay's IPv4 address and port in the iPhone
+tracker pairing screen and add `--aiding-via-phone` on the tracker:
+
+```text
+motion_tracker --aiding-via-phone --time-relay IPV4:8444 --time-pin SHA256 --aiding live
+```
+
+The phone forwards bytes to the configured endpoint over the authenticated BLE
+session. The tracker still checks the relay certificate pin and uses the same
+request, response, timeout, and receiver-admission logic. UTC comes from the configured relay. A phone disconnect retires the exchange.
+Phone routing also uses the two-attempt session budget because its network may be metered. Sensor export
+and tiles keep their existing framing, and older peers continue to pair without
+phone aiding. `--aiding-via-phone` applies to aiding only. A configured cellular collector continues to use PPP.
 
 #### Time protocol
 
