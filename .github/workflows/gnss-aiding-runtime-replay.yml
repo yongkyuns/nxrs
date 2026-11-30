@@ -39,10 +39,10 @@ jobs:
           mkdir -p "$out"
           gh api repos/yongkyuns/nxrs/actions/runs/46357881159 > "$out/original-run.json"
           gh api repos/yongkyuns/nxrs/actions/runs/46357881159/jobs > "$out/original-jobs.json"
-          gh api repos/yongkyuns/nxrs/actions/jobs/141646233220/logs > "$out/original-job.log"
+          gh api --allow-escape-sequences repos/yongkyuns/nxrs/actions/jobs/141646233220/logs > "$out/original-job.log"
           gh api repos/yongkyuns/nxrs/actions/artifacts/15350642575 > "$out/original-artifact.json"
           gh api repos/yongkyuns/nxrs/git/commits/79caecfe76b19652be7c8de6740814c461a6b223 > "$out/compiled-source.json"
-          gh api repos/yongkyuns/nxrs/actions/artifacts/15350642575/zip > "$out/original-artifact.zip"
+          gh api --allow-escape-sequences repos/yongkyuns/nxrs/actions/artifacts/15350642575/zip > "$out/original-artifact.zip"
       - name: Prepare the pinned replay environment
         run: |
           bash .github/scripts/install-ubuntu-packages.sh \
