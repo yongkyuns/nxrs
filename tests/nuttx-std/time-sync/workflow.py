@@ -32,10 +32,10 @@ def sources():
              ROOT / f"tests/profiles/{PROFILE}.toml",
              ROOT / "tests/profiles/mps2-an521-mock.toml", SUPPORT, *HELPERS]
     paths += sorted(HERE.glob("*.py")) + sorted((HERE / "src").rglob("*.rs"))
-    for crate in (ROOT / "hal/time", ROOT / "service/time-sync"):
-        paths += [crate / "Cargo.toml"]
-        paths += sorted((crate / "src").rglob("*.rs"))
-        paths += sorted((crate / "src").rglob("*.c"))
+    hal = ROOT / "hal/time"
+    paths += [hal / "Cargo.toml"]
+    paths += sorted((hal / "src").rglob("*.rs"))
+    paths += sorted((hal / "src").rglob("*.c"))
     return {str(path.relative_to(ROOT)): digest(path) for path in sorted(set(paths))}
 
 
@@ -65,10 +65,9 @@ def validate(out, variant):
     graph = selection["dependency_resolution"]
     if graph.get("status") != "resolved":
         raise ValueError("the target dependency graph was not resolved")
-    for package in ("nxrs-time", "nxrs-time-sync-service"):
-        present = any(p.startswith(package + " v") for p in graph["packages"])
-        if present != (variant == "controller"):
-            raise ValueError(f"{package} does not match the selected software variant")
+    has_time_hal = any(p.startswith("nxrs-time v") for p in graph["packages"])
+    if has_time_hal != (variant == "controller"):
+        raise ValueError("nxrs-time does not match the selected software variant")
     names = ["nuttx/.config", "nuttx/nuttx", "nuttx/nuttx.bin", "resolved.config",
              "abi-report.json", "provenance.txt", "nuttx-patches.json",
              "nuttx-apps-patches.json", "std-patch.json", "std-source.json",

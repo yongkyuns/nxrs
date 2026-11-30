@@ -1,18 +1,17 @@
-# Production time API qualification
+# System wall-clock qualification
 
-This fixture exercises `hal/time` and the synchronous `service/time-sync`
-controller through their public Rust APIs. Ordinary wall-clock and monotonic
-reads use `SystemTime` and `Instant`; no fixture C wrapper sets or adjusts time.
-The only fixture native code observes the independent APB timer and applies
-the already documented QEMU SysTick constructor correction.
+This fixture exercises `hal/time` through its public Rust API. Its synchronous
+[fixture controller](CONTROLLER.md) drives corrections from synthetic UTC
+observations. Ordinary wall-clock and monotonic reads use `SystemTime` and
+`Instant`. Fixture native code observes the independent APB timer and applies
+the QEMU SysTick constructor correction.
 
 The explicit `mps2-an521-time-sync` qualification profile binds `time` to NuttX.
 Both image variants use the same software timekeeping configuration, public
 adjustment API, 100 microsecond scheduler tick, release settings and toolchain.
-The additive `controller` Cargo feature includes the production crates and
-their target contract checks. With that feature disabled, the same Rust entry
-and observation loop form a `std` baseline. It does not select a different HAL
-implementation.
+The fixture's `controller` Cargo feature includes the wall-clock HAL, the
+fixture controller, and their target contract checks. With that feature disabled,
+the same Rust entry and observation loop form a `std` baseline.
 
 ## Build and capture
 
@@ -39,10 +38,10 @@ python3 tests/nuttx-std/time-sync/workflow.py compare \
 The workflow invokes the normal `cargo nxrs build` frontend. It retains the
 resolved profile, selected dependency graph, effective configuration, target
 ABI report, native and std patch ledgers, compiler identities, linked image
-sections, raw image and source hashes. The enabled build must resolve both
-production time crates; the baseline must resolve neither. Capture refuses a
-stale source or changed image, starts three fresh QEMU kernels by default, and
-requires a complete strict transcript and successful NSH status from each.
+sections, raw image and source hashes. Only the controller build resolves
+`nxrs-time`. Capture rejects stale source or a changed image. By default it
+starts three fresh QEMU kernels and requires a complete transcript and successful
+NSH status from each.
 
 ## Observed contracts
 
@@ -57,16 +56,15 @@ The production HAL checks include exclusive admission, fractional pre-epoch
 normalization, positive and negative corrections, query/cancel semantics,
 signed whole-second residuals, rejection without state mutation, and explicit
 lease and set-time lifecycle behavior. Controller checks use the same real
-HAL. Policy failure combinations remain covered by the service's portable
-tests with explicit fake controls.
+HAL. Portable controller tests cover policy failure combinations with explicit
+fake controls.
 
 The comparison reports linked flash sections, unpadded binary length and
 static data/BSS independently. It checks identical effective NuttX
 configuration, compiler identities, std patch identity, source set and native
-environment before subtracting. This is a complete Rust integration-image
-delta including the enabled assertions, not a measurement isolating only the
-service's machine code. Runtime heap and task-stack usage are not inferred
-from linked sections.
+environment before subtracting. The integration-image delta includes the HAL,
+controller and enabled assertions. Runtime heap and task-stack usage require
+separate measurement.
 
 ## Historical results
 

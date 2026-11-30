@@ -1,7 +1,7 @@
-//! Caller-driven UTC discipline. Sources supply UTC at a local `Instant` with
-//! an assumed absolute error bound. This owner alone controls the wall clock;
-//! reads, waits, source acquisition and product scheduling stay with Rust std
-//! and the caller. See the crate README for lifecycle and trust requirements.
+//! Caller-driven UTC discipline used by the clock qualification fixtures.
+//! Sources supply UTC at a local `Instant` with an assumed absolute error bound.
+//! See CONTROLLER.md for lifecycle and trust requirements.
+#![cfg(feature = "controller")]
 #![forbid(unsafe_code)]
 
 use std::time::{Duration, Instant, SystemTime};

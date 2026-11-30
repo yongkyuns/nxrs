@@ -138,7 +138,7 @@ Before exposing smooth adjustment through production clock control:
 3. Admit the corrected software backend through the public `CLOCK_ADJTIME` declaration/syscall path. Implement non-mutating pending queries, normalized output of both `timeval` fields, checked input conversion, and explicit replacement/cancellation semantics.
 4. Repeat the clock controls with varied tick sizes and boundary phases, and add waits that demonstrably span applied corrections and explicit steps. Qualify each hardware timer and power path separately.
 
-The proposed `hal/time` supplies system-clock control and qualified capabilities; ordinary reads and waits continue to use Rust `std::time` and `std::thread`. The reusable `service/time-sync` owns source selection and synchronization policy, while hardware RTC access remains in `hal/rtc`. These components in #490 should consume demonstrated backend capabilities after the repairs above. This fixture supplies the failure evidence and regression starting point; it does not promote the current implementation to a supported smooth-slew backend.
+[`hal/time`](../../../hal/time/README.md) supplies system-clock control and reports qualified capabilities. Ordinary reads and waits use Rust `std`, and hardware RTC access belongs to `hal/rtc`. The [time synchronization fixture](../time-sync/README.md) exercises the repaired backend with synthetic UTC sources. This earlier fixture records the failure evidence and regression baseline.
 
 ## Other target capabilities: source review only
 

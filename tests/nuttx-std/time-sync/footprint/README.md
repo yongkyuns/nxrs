@@ -1,8 +1,8 @@
 # Optimized time-controller consumer
 
-This small consumer measures a single-source `Controller<C, 1>` with the real
-NuttX time HAL. The baseline retains `std` clock reads and a wait; the enabled
-variant adds controller construction, seeding, observation, polling and
+This consumer measures the fixture's single-source `Controller<C, 1>` with
+the NuttX time HAL. The baseline retains `std` clock reads and a wait. The
+enabled variant adds controller construction, seeding, observation, polling and
 suspend/resume. Runtime observations and returned status cross `black_box`
 boundaries so the compiler retains their validation and state handling. Its
 policy and source count are fixed, as they can be in a product.
@@ -49,10 +49,9 @@ backtrace instrumentation are disabled in this profile.
 
 Compare `image-size.txt` and `nuttx/nuttx.bin` only after checking effective
 configuration, compiler, native build inputs and dependency selection. Linked
-flash is `.text + .rodata + .ARM.extab + .ARM.exidx + .data`; static RAM is
-`.data + .bss`. These values do not measure peak heap or stack use. No product
-currently consumes this service, so this fixture bounds a specific small client
-rather than establishing the marginal cost in a deployed product.
+flash is `.text + .rodata + .ARM.extab + .ARM.exidx + .data`. Static RAM is
+`.data + .bss`. The values apply to this fixture. Peak heap and stack use require
+separate measurement.
 
 ## Historical measurements
 

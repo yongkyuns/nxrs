@@ -2580,13 +2580,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-time-sync-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-time",
-]
-
-[[package]]
 name = "nxrs-tls"
 version = "0.1.0"
 dependencies = [
