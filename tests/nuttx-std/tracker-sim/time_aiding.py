@@ -175,7 +175,7 @@ class TimeReceive(Receive):
             self.server.events.put((connection, 'finished', None))
 
 
-def check_seed(aid, query):
+def check_seed(aid, query, *, max_accuracy_ns=15_000_000_000):
     """The UART estimate must enclose the independently timed source interval."""
     elapsed_ns = aid['received_ns'] - query['sampled_ns']
     assert elapsed_ns >= 0
@@ -183,7 +183,7 @@ def check_seed(aid, query):
     error_ns = SOURCE_ERROR_MS * 1_000_000
     assert aid['unix_ns'] - aid['accuracy_ns'] <= source_now_ns - error_ns, (aid, query)
     assert aid['unix_ns'] + aid['accuracy_ns'] >= source_now_ns + error_ns, (aid, query)
-    assert SOURCE_ERROR_MS * 1_000_000 < aid['accuracy_ns'] < 15_000_000_000, aid
+    assert SOURCE_ERROR_MS * 1_000_000 < aid['accuracy_ns'] < max_accuracy_ns, aid
     assert query['unix_ms'] * 1_000_000 <= aid['unix_ns'] < (query['unix_ms'] + 2_000) * 1_000_000, aid
 
 
@@ -205,6 +205,12 @@ def write_tcp_trace(log, stamp):
 
 
 class Scenario:
+    # Defaults cover the original small corpus. Maximum-payload experiments
+    # can select the existing product budgets without changing its deadlines.
+    artifact_frames = 60
+    artifact_completion_timeout = 10
+    artifact_max_accuracy_ns = 15_000_000_000
+
     def __init__(self, links, source, pin):
         self.links = links
         self.source = source
@@ -231,6 +237,13 @@ class Scenario:
             elif event == 'invalid':
                 raise AssertionError(f'fixture protocol failure: {value}')
         return True
+
+    async def wait_for_orbits(self, guest, count):
+        from dashboard import wait_until
+
+        await wait_until(lambda: self.poll() and len(guest.gnss.orbit_aids) == count,
+                         'complete selected orbital frames on the UART',
+                         self.artifact_completion_timeout)
 
     async def exercise(self, guest, panel, phone, args):
         if isinstance(self.source, ArtifactSource):
@@ -409,7 +422,7 @@ class Scenario:
                 source.release.set()  # Fresh NXT1 has no artificial cache age.
             guest.moving_fix = {'replay': True, 'utc': None, 'valid_fix': False}
             offset, samples = len(guest.buffer), len(guest.samples)
-            frames = 120 if source.case == 'artifact-loss' else 60
+            frames = 120 if source.case == 'artifact-loss' else self.artifact_frames
             guest.command(tracker_command(frames, stamp.port, self.pin, self.pin,
                                           'predicted' if source.predicted else 'live',
                                           CACHE_PATH if source.predicted else None))
@@ -459,11 +472,10 @@ class Scenario:
                     await until(lambda: query['sent_ns'] is not None, 'complete or rejected source reply')
                 if success:
                     expected = source.records[run]
-                    await until(lambda: len(guest.gnss.orbit_aids) == before_orbits + len(expected),
-                                'complete selected orbital frames on the UART')
+                    await self.wait_for_orbits(guest, before_orbits + len(expected))
                     assert len(guest.gnss.time_aids) == before_aids + 1
                     seed = guest.gnss.time_aids[-1]
-                    check_seed(seed, query)
+                    check_seed(seed, query, max_accuracy_ns=self.artifact_max_accuracy_ns)
                     received = [record['frame'] for record in guest.gnss.orbit_aids[before_orbits:]]
                     assert received == expected, 'selected records changed, reordered, or lost'
                     assert guest.gnss.aiding_frames[before_frames:] == [seed['frame'], *expected]
