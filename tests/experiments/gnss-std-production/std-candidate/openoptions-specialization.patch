@@ -1,0 +1,146 @@
+diff --git a/library/std/src/fs.rs b/library/std/src/fs.rs
+index 65b8ed634bc05a337b102510131b96c11c966ef3..e57dc0fa00f96885354aa43005a7ed1117fb8662 100644
+--- a/library/std/src/fs.rs
++++ b/library/std/src/fs.rs
+@@ -2160,6 +2160,7 @@
+         self._open(path.as_ref())
+     }
+ 
++    #[inline]
+     fn _open(&self, path: &Path) -> io::Result<File> {
+         fs_imp::File::open(path, &self.0).map(|inner| File { inner })
+     }
+diff --git a/library/std/src/sys/fs/unix.rs b/library/std/src/sys/fs/unix.rs
+index 46d5d33d23ac23d74e44d147b58925c2edbb6bda..b12d4b6b06bc3054184bc7d9fc0c743949782cd9 100644
+--- a/library/std/src/sys/fs/unix.rs
++++ b/library/std/src/sys/fs/unix.rs
+@@ -433,6 +433,25 @@
+     mode: mode_t,
+ }
+ 
++enum OpenOptionsError {
++    NoAccess,
++    CreationWithoutWrite,
++    AppendAndTruncate,
++}
++
++impl OpenOptionsError {
++    fn to_io_error(&self) -> io::Error {
++        let message = match self {
++            Self::NoAccess => "must specify at least one of read, write, or append access",
++            Self::CreationWithoutWrite => {
++                "creating or truncating a file requires write or append access"
++            }
++            Self::AppendAndTruncate => "append and truncate cannot both be enabled",
++        };
++        io::Error::new(io::ErrorKind::InvalidInput, message)
++    }
++}
++
+ #[derive(Clone, PartialEq, Eq)]
+ pub struct FilePermissions {
+     mode: mode_t,
+@@ -1153,7 +1172,8 @@
+         self.mode = mode as mode_t;
+     }
+ 
+-    fn get_access_mode(&self) -> io::Result<c_int> {
++    #[inline]
++    fn get_access_mode(&self) -> Result<c_int, OpenOptionsError> {
+         match (self.read, self.write, self.append) {
+             (true, false, false) => Ok(libc::O_RDONLY),
+             (false, true, false) => Ok(libc::O_WRONLY),
+@@ -1164,37 +1184,26 @@
+                 // If no access mode is set, check if any creation flags are set
+                 // to provide a more descriptive error message
+                 if self.create || self.create_new || self.truncate {
+-                    Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
+-                        "creating or truncating a file requires write or append access",
+-                    ))
++                    Err(OpenOptionsError::CreationWithoutWrite)
+                 } else {
+-                    Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
+-                        "must specify at least one of read, write, or append access",
+-                    ))
++                    Err(OpenOptionsError::NoAccess)
+                 }
+             }
+         }
+     }
+ 
+-    fn get_creation_mode(&self) -> io::Result<c_int> {
++    #[inline]
++    fn get_creation_mode(&self) -> Result<c_int, OpenOptionsError> {
+         match (self.write, self.append) {
+             (true, false) => {}
+             (false, false) => {
+                 if self.truncate || self.create || self.create_new {
+-                    return Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
+-                        "creating or truncating a file requires write or append access",
+-                    ));
++                    return Err(OpenOptionsError::CreationWithoutWrite);
+                 }
+             }
+             (_, true) => {
+                 if self.truncate && !self.create_new {
+-                    return Err(io::Error::new(
+-                        io::ErrorKind::InvalidInput,
+-                        "append and truncate cannot both be enabled",
+-                    ));
++                    return Err(OpenOptionsError::AppendAndTruncate);
+                 }
+             }
+         }
+@@ -1206,6 +1215,14 @@
+             (true, true, false) => libc::O_CREAT | libc::O_TRUNC,
+             (_, _, true) => libc::O_CREAT | libc::O_EXCL,
+         })
++    }
++
++    #[inline]
++    fn get_flags(&self) -> Result<c_int, OpenOptionsError> {
++        Ok(libc::O_CLOEXEC
++            | self.get_access_mode()?
++            | self.get_creation_mode()?
++            | (self.custom_flags as c_int & !libc::O_ACCMODE))
+     }
+ }
+ 
+@@ -1227,20 +1244,28 @@
+ }
+ 
+ impl File {
++    #[inline]
+     pub fn open(path: &Path, opts: &OpenOptions) -> io::Result<File> {
+-        run_path_with_cstr(path, &|path| File::open_c(path, opts))
++        match opts.get_flags() {
++            Ok(flags) => {
++                run_path_with_cstr(path, &|path| Self::open_c_with_flags(path, flags, opts.mode))
++            }
++            // Path validation and long-path allocation still precede error construction.
++            Err(error) => run_path_with_cstr(path, &|_| Err(error.to_io_error())),
++        }
+     }
+ 
+     pub fn open_c(path: &CStr, opts: &OpenOptions) -> io::Result<File> {
+-        let flags = libc::O_CLOEXEC
+-            | opts.get_access_mode()?
+-            | opts.get_creation_mode()?
+-            | (opts.custom_flags as c_int & !libc::O_ACCMODE);
++        let flags = opts.get_flags().map_err(|error| error.to_io_error())?;
++        Self::open_c_with_flags(path, flags, opts.mode)
++    }
++
++    fn open_c_with_flags(path: &CStr, flags: c_int, mode: mode_t) -> io::Result<File> {
+         // The third argument of `open64` is documented to have type `mode_t`. On
+         // some platforms (like macOS, where `open64` is actually `open`), `mode_t` is `u16`.
+         // However, since this is a variadic function, C integer promotion rules mean that on
+         // the ABI level, this still gets passed as `c_int` (aka `u32` on Unix platforms).
+-        let fd = cvt_r(|| unsafe { open64(path.as_ptr(), flags, opts.mode as c_int) })?;
++        let fd = cvt_r(|| unsafe { open64(path.as_ptr(), flags, mode as c_int) })?;
+         Ok(File(unsafe { FileDesc::from_raw_fd(fd) }))
+     }
+ 

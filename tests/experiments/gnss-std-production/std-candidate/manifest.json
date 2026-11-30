@@ -1,0 +1,33 @@
+{
+  "status": "review-only, uncompiled and unmeasured",
+  "sdk": "1.100.0.0",
+  "rust_revision": "860c29730837cf4d09ed05567438603730388d2a",
+  "files": {
+    "library/std/src/fs.rs": {
+      "original_git_blob": "65b8ed634bc05a337b102510131b96c11c966ef3",
+      "patched_git_blob": "e57dc0fa00f96885354aa43005a7ed1117fb8662",
+      "original_sha256": "a841d4067044c3a928a24923e5ff4652bf6c33432fda3bb72b999ad4b1493ee3",
+      "patched_sha256": "fd99d1e8e17e62bf45291592e120f4b8789bee322741d02e7a71d5df6e52d9b9"
+    },
+    "library/std/src/sys/fs/unix.rs": {
+      "original_git_blob": "46d5d33d23ac23d74e44d147b58925c2edbb6bda",
+      "patched_git_blob": "b12d4b6b06bc3054184bc7d9fc0c743949782cd9",
+      "original_sha256": "8d14b07d1e105b3a4ba1276b462b2f0360809494033da0bdaed7b9acfe6d80b4",
+      "patched_sha256": "34ae7c3c22d52eda35f36dc66d0af8490c3bccdd87ffad2f08abd943481eb5c5"
+    }
+  },
+  "patch_sha256": "7acc722e38fc9713e556530e31f12b56ddc505e457f440dd81166e4c9c2f3271",
+  "packaging_checks": {
+    "original_git_blobs_match": true,
+    "git_apply_check": true,
+    "applied_tree_matches_candidate": true
+  },
+  "not_performed": [
+    "Rust compilation",
+    "behavioral tests",
+    "target builds",
+    "candidate measurements",
+    "production adoption",
+    "active SDK integration or upstream submission"
+  ]
+}
