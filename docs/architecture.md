@@ -177,6 +177,8 @@ Navigation publishes measurements and terminal faults to shared observation read
 The [enrollment library](../shared/enrollment/src/lib.rs) shares commissioning,
 discovery and enrollment records. Home Cam owns the client workflow and gateway
 ingest owns the listener and certificate issuance.
+The [firmware upload library](../shared/firmware-update/src/lib.rs) handles a
+bounded transfer into RAM. Home Cam owns update staging and trial boot.
 
 The same relay owner can acquire one bounded UTC hint for an active GNSS session
 before a fix. A separately configured time endpoint may use an already-online

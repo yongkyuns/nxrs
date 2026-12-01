@@ -20,7 +20,7 @@ nxrs-settings = { path = "../../hal/settings" }
 nxrs-camera = { path = "../../hal/camera" }
 nxrs-audio = { path = "../../hal/audio" }
 nxrs-stream-service = { path = "../../service/stream" }
-nxrs-firmware-update = { path = "../../service/firmware-update" }
+nxrs-firmware-update = { path = "../../shared/firmware-update" }
 nxrs-detection-service = { path = "../../service/detection", features = ["wire"] }
 nxrs-tls = { path = "../../hal/tls" }
 nxrs-boot = { path = "../../hal/boot" }

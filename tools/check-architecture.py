@@ -37,6 +37,7 @@ PORTABLE = {'app', 'service', 'hal', 'api', 'shared', 'devices'}
 # They retain shared dependency/platform boundaries and the safe-code marker.
 STD_SHARED = {
     ('shared', 'enrollment'),
+    ('shared', 'firmware-update'),
     ('shared', 'lock-order'),
     ('shared', 'map'),
 }
