@@ -7,7 +7,7 @@ NuttX supplies the operating system and board support. The figure shows how NXRS
 <figure class="architecture-art">
   <img class="theme-light" src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
   <img class="theme-dark" src="../../docs/assets/nxrs-architecture-dark.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
-  <figcaption>The arrows show dependencies and the paths from Rust into NuttX. <a href="#follow-common-operations-through-the-system">Follow five example operations</a> to see which layers each uses. <a href="../../docs/assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
+  <figcaption>The arrows show dependencies and the paths from Rust into NuttX. <a href="#follow-common-operations-through-the-system">Follow the example operations</a> to see which layers each uses. <a href="../../docs/assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
 </figure>
 
 ## NuttX and Rust std
@@ -49,6 +49,12 @@ interfaces. A sensor adds a protocol and a lifetime on top of its bus. These
 paths start with the Rust operation and show what it reaches on a configured
 NuttX target. Profiles and board code supply the resources before the
 application opens them.
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-stack-paths.svg" alt="Six call paths from Rust to NuttX for networking, UART, storage, motion sensing, LED control, and threads." width="800" height="724" loading="lazy">
+  <img class="theme-dark" src="../../docs/assets/nxrs-stack-paths-dark.svg" alt="Six call paths from Rust to NuttX for networking, UART, storage, motion sensing, LED control, and threads." width="800" height="724" loading="lazy">
+  <figcaption>Follow each row from the Rust call to its destination. The sensor and LED paths use private device controls. The other rows call NuttX through Rust std. <a href="../../docs/assets/nxrs-stack-paths.svg">Open full-size SVG</a>.</figcaption>
+</figure>
 
 ### Networking
 
@@ -94,6 +100,16 @@ The chip driver drains the sensor’s FIFO through the I²C adapter, and the wor
 delivers typed measurements to the application’s sink. The I²C adapter translates
 bus transactions into native device controls. See
 [Drivers and HALs](hardware.md) for how to choose among these interfaces.
+
+### LED
+
+Application → `led::Led::set` → selected LED HAL → `ioctl` with
+`ULEDIOC_SETLED` → NuttX USERLED driver → board LED.
+
+A profile that uses USERLED supplies the device endpoint. The HAL opens it as
+a file and checks the LED index before issuing the control. The call is
+synchronous. [Build a controller](controller.md) uses the same Rust interface
+with a simulated LED so you can try it without a board.
 
 ### Threads
 

@@ -206,6 +206,74 @@ function profileComposition(p) {
 `);
 }
 
+function stackPaths(p) {
+  const columns = [
+    { id: 'rust', title: 'Rust path', x: 144, w: 230 },
+    { id: 'native', title: 'Native call', x: 396, w: 178 },
+    { id: 'nuttx', title: 'NuttX implementation', x: 596, w: 180 },
+  ];
+  const paths = [
+    {
+      id: 'network', name: 'Networking',
+      rust: ['UdpSocket::send_to', 'std::net'],
+      native: ['sendto', 'via libc'],
+      nuttx: ['IP stack', '→ network driver'],
+    },
+    {
+      id: 'uart', name: 'UART',
+      rust: ['GNSS HAL → UBX', '→ File::read (std)'],
+      native: ['read', 'via libc'],
+      nuttx: ['UART endpoint', 'VFS → serial driver'],
+    },
+    {
+      id: 'storage', name: 'Storage',
+      rust: ['std::fs::File', 'Write::write_all'],
+      native: ['write', 'via libc'],
+      nuttx: ['File endpoint', 'VFS → filesystem', '→ backing storage'],
+    },
+    {
+      id: 'imu', name: 'IMU', accent: p.orange,
+      rust: ['IMU HAL → BMI270', '→ I²C resource adapter'],
+      native: ['ioctl', 'I2CIOC_TRANSFER', 'private binding'],
+      nuttx: ['I²C driver', '→ controller', '→ sensor'],
+    },
+    {
+      id: 'led', name: 'LED', accent: p.orange,
+      rust: ['led::Led::set', 'Selected LED HAL'],
+      native: ['ioctl', 'ULEDIOC_SETLED', 'private binding'],
+      nuttx: ['USERLED driver', '→ board LED'],
+    },
+    {
+      id: 'threads', name: 'Threads',
+      rust: ['Builder::spawn', 'JoinHandle::join'],
+      native: ['POSIX threads', 'pthread_create', 'pthread_join'],
+      nuttx: ['Thread lifecycle', 'Scheduler → worker', 'Join waits for exit'],
+    },
+  ];
+  const headings = columns.map(({ title, x, w }) => label(x + w / 2, 33, title)).join('\n  ');
+  const rows = paths.map((path, i) => {
+    const y = 54 + i * 110;
+    const h = 96;
+    const center = y + h / 2;
+    const nodes = columns.map(({ id, x, w }) => {
+      const [title, ...lines] = path[id];
+      return panel({ id: `${path.id}-${id}`, x, y, w, h, title, lines });
+    });
+    return `<text x="24" y="${center + 7}" class="label" font-size="21">${xml(path.name)}</text>
+  ${edge(`${path.id}-rust`, `${path.id}-native`, `M374 ${center} H394`)}
+  ${edge(`${path.id}-native`, `${path.id}-nuttx`, `M574 ${center} H594`)}
+  ${nodes.join('\n  ')}
+  <rect x="149" y="${center - 24}" width="4" height="48" rx="2" fill="${path.accent ?? p.blue}"/>`;
+  }).join('\n\n  ');
+  return guideFigure(p, 'Six call paths from Rust into NuttX',
+    'Read each row from left to right. UDP send reaches the IP stack and network driver through sendto. The GNSS HAL and UBX driver read a Rust File, reaching the UART through read and the virtual filesystem. An ordinary file write reaches the filesystem and backing storage through write. The IMU HAL uses a BMI270 driver and an I²C adapter to issue a private ioctl to the I²C driver. The LED HAL uses a private ioctl to set a board LED through the NuttX USERLED driver. Rust thread creation and joining use pthread_create and pthread_join. NuttX schedules the worker, and join waits for it to exit.', 724, `
+  ${label(24, 33, 'Operation', 'start')}
+  ${headings}
+
+  ${rows}
+`);
+}
+
 function interfaceBoundaries(p) {
   return guideFigure(p, 'Application-facing interfaces and implementation boundaries',
     'The application constructs reusable services. Application and service code may call a capability HAL or use ordinary Rust standard-library APIs directly. A capability selects its provider below the portable interface. The provider may use a chip driver, a resource adapter, or standard-library operations. On an MCU these paths reach the NuttX operating system and BSP. Platform profiles select configuration without becoming a runtime layer.', 688, `
@@ -687,6 +755,7 @@ const guideDiagrams = [
   ['nxrs-message-comparison', messageComparison],
   ['nxrs-build-workflow', buildWorkflow],
   ['nxrs-profile-composition', profileComposition],
+  ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],
   ['nxrs-owner-lifecycle', ownerLifecycle],

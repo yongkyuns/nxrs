@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="724" viewBox="0 0 800 724" role="img" aria-labelledby="title description">
+  <title id="title">Six call paths from Rust into NuttX</title>
+  <desc id="description">Read each row from left to right. UDP send reaches the IP stack and network driver through sendto. The GNSS HAL and UBX driver read a Rust File, reaching the UART through read and the virtual filesystem. An ordinary file write reaches the filesystem and backing storage through write. The IMU HAL uses a BMI270 driver and an I²C adapter to issue a private ioctl to the I²C driver. The LED HAL uses a private ioctl to set a board LED through the NuttX USERLED driver. Rust thread creation and joining use pthread_create and pthread_join. NuttX schedules the worker, and join waits for it to exit.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8199B1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="#000000" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: #1A2533; stroke: #34465A; stroke-width: 1.2; }
+      .label { fill: #E5EDF5; font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: #ACBDCE; font-size: 18px; }
+      .edge { fill: none; stroke: #8199B1; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: #ACBDCE; font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="800" height="724" rx="24" fill="#10161F"/>
+
+  <text x="24" y="33" text-anchor="start" class="edge-label">Operation</text>
+  <text x="259" y="33" text-anchor="middle" class="edge-label">Rust path</text>
+  <text x="485" y="33" text-anchor="middle" class="edge-label">Native call</text>
+  <text x="686" y="33" text-anchor="middle" class="edge-label">NuttX implementation</text>
+
+  <text x="24" y="109" class="label" font-size="21">Networking</text>
+  <path id="edge-network-rust-network-native" data-from="network-rust" data-to="network-native" d="M374 102 H394" class="edge"/>
+  <path id="edge-network-native-network-nuttx" data-from="network-native" data-to="network-nuttx" d="M574 102 H594" class="edge"/>
+  <g id="node-network-rust" data-panel="true">
+    <rect x="144" y="54" width="230" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="259" y="86" text-anchor="middle" class="label" font-size="22">UdpSocket::send_to</text>
+    <text x="259" y="113" text-anchor="middle" class="subtitle">std::net</text>
+  </g>
+  <g id="node-network-native" data-panel="true">
+    <rect x="396" y="54" width="178" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="485" y="86" text-anchor="middle" class="label" font-size="22">sendto</text>
+    <text x="485" y="113" text-anchor="middle" class="subtitle">via libc</text>
+  </g>
+  <g id="node-network-nuttx" data-panel="true">
+    <rect x="596" y="54" width="180" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="686" y="86" text-anchor="middle" class="label" font-size="22">IP stack</text>
+    <text x="686" y="113" text-anchor="middle" class="subtitle">→ network driver</text>
+  </g>
+  <rect x="149" y="78" width="4" height="48" rx="2" fill="#83C5EA"/>
+
+  <text x="24" y="219" class="label" font-size="21">UART</text>
+  <path id="edge-uart-rust-uart-native" data-from="uart-rust" data-to="uart-native" d="M374 212 H394" class="edge"/>
+  <path id="edge-uart-native-uart-nuttx" data-from="uart-native" data-to="uart-nuttx" d="M574 212 H594" class="edge"/>
+  <g id="node-uart-rust" data-panel="true">
+    <rect x="144" y="164" width="230" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="259" y="196" text-anchor="middle" class="label" font-size="22">GNSS HAL → UBX</text>
+    <text x="259" y="223" text-anchor="middle" class="subtitle">→ File::read (std)</text>
+  </g>
+  <g id="node-uart-native" data-panel="true">
+    <rect x="396" y="164" width="178" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="485" y="196" text-anchor="middle" class="label" font-size="22">read</text>
+    <text x="485" y="223" text-anchor="middle" class="subtitle">via libc</text>
+  </g>
+  <g id="node-uart-nuttx" data-panel="true">
+    <rect x="596" y="164" width="180" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="686" y="196" text-anchor="middle" class="label" font-size="22">UART endpoint</text>
+    <text x="686" y="223" text-anchor="middle" class="subtitle">VFS → serial driver</text>
+  </g>
+  <rect x="149" y="188" width="4" height="48" rx="2" fill="#83C5EA"/>
+
+  <text x="24" y="329" class="label" font-size="21">Storage</text>
+  <path id="edge-storage-rust-storage-native" data-from="storage-rust" data-to="storage-native" d="M374 322 H394" class="edge"/>
+  <path id="edge-storage-native-storage-nuttx" data-from="storage-native" data-to="storage-nuttx" d="M574 322 H594" class="edge"/>
+  <g id="node-storage-rust" data-panel="true">
+    <rect x="144" y="274" width="230" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="259" y="306" text-anchor="middle" class="label" font-size="22">std::fs::File</text>
+    <text x="259" y="333" text-anchor="middle" class="subtitle">Write::write_all</text>
+  </g>
+  <g id="node-storage-native" data-panel="true">
+    <rect x="396" y="274" width="178" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="485" y="306" text-anchor="middle" class="label" font-size="22">write</text>
+    <text x="485" y="333" text-anchor="middle" class="subtitle">via libc</text>
+  </g>
+  <g id="node-storage-nuttx" data-panel="true">
+    <rect x="596" y="274" width="180" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="686" y="306" text-anchor="middle" class="label" font-size="22">File endpoint</text>
+    <text x="686" y="333" text-anchor="middle" class="subtitle">VFS → filesystem</text>
+    <text x="686" y="358" text-anchor="middle" class="subtitle">→ backing storage</text>
+  </g>
+  <rect x="149" y="298" width="4" height="48" rx="2" fill="#83C5EA"/>
+
+  <text x="24" y="439" class="label" font-size="21">IMU</text>
+  <path id="edge-imu-rust-imu-native" data-from="imu-rust" data-to="imu-native" d="M374 432 H394" class="edge"/>
+  <path id="edge-imu-native-imu-nuttx" data-from="imu-native" data-to="imu-nuttx" d="M574 432 H594" class="edge"/>
+  <g id="node-imu-rust" data-panel="true">
+    <rect x="144" y="384" width="230" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="259" y="416" text-anchor="middle" class="label" font-size="22">IMU HAL → BMI270</text>
+    <text x="259" y="443" text-anchor="middle" class="subtitle">→ I²C resource adapter</text>
+  </g>
+  <g id="node-imu-native" data-panel="true">
+    <rect x="396" y="384" width="178" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="485" y="416" text-anchor="middle" class="label" font-size="22">ioctl</text>
+    <text x="485" y="443" text-anchor="middle" class="subtitle">I2CIOC_TRANSFER</text>
+    <text x="485" y="468" text-anchor="middle" class="subtitle">private binding</text>
+  </g>
+  <g id="node-imu-nuttx" data-panel="true">
+    <rect x="596" y="384" width="180" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="686" y="416" text-anchor="middle" class="label" font-size="22">I²C driver</text>
+    <text x="686" y="443" text-anchor="middle" class="subtitle">→ controller</text>
+    <text x="686" y="468" text-anchor="middle" class="subtitle">→ sensor</text>
+  </g>
+  <rect x="149" y="408" width="4" height="48" rx="2" fill="#F2A06A"/>
+
+  <text x="24" y="549" class="label" font-size="21">LED</text>
+  <path id="edge-led-rust-led-native" data-from="led-rust" data-to="led-native" d="M374 542 H394" class="edge"/>
+  <path id="edge-led-native-led-nuttx" data-from="led-native" data-to="led-nuttx" d="M574 542 H594" class="edge"/>
+  <g id="node-led-rust" data-panel="true">
+    <rect x="144" y="494" width="230" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="259" y="526" text-anchor="middle" class="label" font-size="22">led::Led::set</text>
+    <text x="259" y="553" text-anchor="middle" class="subtitle">Selected LED HAL</text>
+  </g>
+  <g id="node-led-native" data-panel="true">
+    <rect x="396" y="494" width="178" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="485" y="526" text-anchor="middle" class="label" font-size="22">ioctl</text>
+    <text x="485" y="553" text-anchor="middle" class="subtitle">ULEDIOC_SETLED</text>
+    <text x="485" y="578" text-anchor="middle" class="subtitle">private binding</text>
+  </g>
+  <g id="node-led-nuttx" data-panel="true">
+    <rect x="596" y="494" width="180" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="686" y="526" text-anchor="middle" class="label" font-size="22">USERLED driver</text>
+    <text x="686" y="553" text-anchor="middle" class="subtitle">→ board LED</text>
+  </g>
+  <rect x="149" y="518" width="4" height="48" rx="2" fill="#F2A06A"/>
+
+  <text x="24" y="659" class="label" font-size="21">Threads</text>
+  <path id="edge-threads-rust-threads-native" data-from="threads-rust" data-to="threads-native" d="M374 652 H394" class="edge"/>
+  <path id="edge-threads-native-threads-nuttx" data-from="threads-native" data-to="threads-nuttx" d="M574 652 H594" class="edge"/>
+  <g id="node-threads-rust" data-panel="true">
+    <rect x="144" y="604" width="230" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="259" y="636" text-anchor="middle" class="label" font-size="22">Builder::spawn</text>
+    <text x="259" y="663" text-anchor="middle" class="subtitle">JoinHandle::join</text>
+  </g>
+  <g id="node-threads-native" data-panel="true">
+    <rect x="396" y="604" width="178" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="485" y="636" text-anchor="middle" class="label" font-size="22">POSIX threads</text>
+    <text x="485" y="663" text-anchor="middle" class="subtitle">pthread_create</text>
+    <text x="485" y="688" text-anchor="middle" class="subtitle">pthread_join</text>
+  </g>
+  <g id="node-threads-nuttx" data-panel="true">
+    <rect x="596" y="604" width="180" height="96" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="686" y="636" text-anchor="middle" class="label" font-size="22">Thread lifecycle</text>
+    <text x="686" y="663" text-anchor="middle" class="subtitle">Scheduler → worker</text>
+    <text x="686" y="688" text-anchor="middle" class="subtitle">Join waits for exit</text>
+  </g>
+  <rect x="149" y="628" width="4" height="48" rx="2" fill="#83C5EA"/>
+
+</svg>
