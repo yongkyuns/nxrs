@@ -10,6 +10,7 @@ import struct
 from PIL import Image, ImageFilter
 from requests import RequestException
 from requests_cache import CachedSession
+from public_aiding import PublicAiding
 from tracker_aiding_packet import AssistNow, MAGIC as AIDING_MAGIC, reply as aiding_reply
 from tracker_tile_packet import MAGIC, REQUEST, SIDE, pack
 from tracker_time_packet import (
@@ -92,13 +93,21 @@ def main():
         "--utc-error-ms", type=clock_error_ms,
         help="asserted absolute host UTC clock error; omit when unknown (time unavailable)",
     )
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
         "--assistnow-credentials", type=Path,
-        help="explicit provisioned ZTP JSON for this receiver; omit to disable assistance",
+        help="explicit provisioned ZTP JSON for this receiver",
     )
+    source.add_argument("--public-aiding", action="store_true",
+                        help="serve five-constellation live assistance from public sources")
     args = parser.parse_args()
     try:
-        aiding = AssistNow.from_file(args.assistnow_credentials) if args.assistnow_credentials else None
+        if args.public_aiding:
+            aiding = PublicAiding()
+        elif args.assistnow_credentials:
+            aiding = AssistNow.from_file(args.assistnow_credentials)
+        else:
+            aiding = None
     except ValueError as error:
         parser.error(str(error))
 

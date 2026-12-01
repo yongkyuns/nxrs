@@ -6,12 +6,38 @@ entry point. Each connection carries one 13-byte request. Replies are sent
 in writes of at most 1024 bytes to fit the firmware TLS record buffer.
 
 The relay uses the existing Python dependencies Pillow and requests-cache.
-The assistance provider and its tests use only the Python standard library.
+The assistance providers use the Python standard library. Public live aiding
+also uses host `curl` and `gzip` for the published source files.
 
 ## Configure assistance
 
-Start the relay with its existing certificate, private key and private bind
-address. Add these options to enable the provisioned source for one receiver:
+### Public live aiding
+
+Run the relay on a private IPv4 address reachable from Nxrs Home:
+
+```sh
+python tools/tracker-map/relay.py \
+  --cert relay-cert.pem --key relay-key.pem \
+  --bind "$RELAY_IPV4" --port 8444 \
+  --utc-error-ms "$HOST_CLOCK_ERROR_MS" --public-aiding
+```
+
+Supply a verified absolute host UTC error bound in milliseconds. Enter the
+relay's address and port in the [Motion Tracker pairing workflow](../../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay).
+Use a PEM certificate with a named P-256 curve. The tracker verifies its
+configured fingerprint and handles receiver injection. The same source works
+with the tracker's direct IP route.
+
+The relay caches the [BKG navigation snapshot](https://igs.bkg.bund.de/root_ftp/NTRIP/BRDC/)
+for five minutes and the [GPS YUMA](https://celestrak.org/GPS/almanac/Yuma/almanac.yuma.txt)
+and [Galileo almanacs](https://www.gsc-europa.eu/gsc-products/almanac) for six hours.
+Each live request reselects fresh ephemerides for GPS, Galileo, BeiDou, GLONASS,
+and QZSS and includes GPS/Galileo almanacs. Gaps in eligible public data return
+unavailable. Choose either `--public-aiding` or `--assistnow-credentials`.
+
+### Provisioned AssistNow
+
+These options enable the provisioned source for one receiver:
 
 ```sh
 python tools/tracker-map/relay.py \
