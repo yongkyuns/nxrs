@@ -1,8 +1,8 @@
 # ESP32-S3 QEMU qualification
 
-ESP32-S3 QEMU now qualifies the full camera/storage/telemetry integration through
-an ordinary Rust `main()` and the patched NuttX `std` runtime. QEMU remains a
-board/execution profile, not a separate application backend.
+A portable unit test can check the recorder or packet format. An emulated firmware run also exercises Cargo startup, NuttX configuration, and the connections among capture, storage, and telemetry. The recorded ESP32-S3 QEMU test runs those components through an ordinary Rust `main()` under the patched NuttX `std` runtime.
+
+The profile selects emulated resources. Physical camera, radio, and timing claims need separate hardware evidence. For a first emulated build, start with [Building for NuttX](../website/guide/firmware.md).
 
 <a id="current-result"></a>
 

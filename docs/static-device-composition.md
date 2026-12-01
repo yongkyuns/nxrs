@@ -8,6 +8,13 @@ The [follow-up implementation sequence](peripheral-composition-plan.md#static-de
 defines the migration and evidence gates. Existing qualification results continue
 to apply only to the revisions and configurations they measured.
 
+A product can refer to one sensor by more than one logical name. Both names
+need to reach the same configured device so they share its acquisition state.
+This design explains how the build creates those physical instances and how
+an application obtains one through a portable device interface. The
+[profiles guide](../website/guide/profiles.md#device-instances) introduces the
+application-facing distinction.
+
 ## Decision
 
 HAL packages own runtime contracts and acquisition. The platform composition crate owns

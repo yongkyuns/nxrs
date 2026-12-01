@@ -1,9 +1,12 @@
 # Matter camera feasibility fixture
 
-This opt-in fixture tests the protocol choice for [#388](https://github.com/yongkyuns/nxrs/issues/388).
-It is separate from the live gateway and camera firmware. The external SDK uses the identity store, occupancy subscription and RTSP reader from
-`gateway/matter` through a fixture adapter.
-The issue is the canonical architecture and release checklist.
+Receiving a stream is only one part of a Matter camera session. The controller
+also has to commission the device, negotiate a stream, and close it reliably.
+These opt-in host fixtures exercise those steps with independent receivers.
+The external SDK reaches the gateway’s identity store, occupancy subscription,
+and RTSP reader through a fixture adapter. The trials run separately from camera
+firmware and the live gateway. [Issue #388](https://github.com/yongkyuns/nxrs/issues/388)
+tracks the architecture and release requirements.
 
 `../matter_reference.py` commissions the rs-matter camera example through the
 independent Home Assistant Matter Server, then uses aiortc to decode H.264. It

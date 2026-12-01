@@ -1,6 +1,8 @@
 # Architecture overview
 
-NuttX supplies the operating system and board support. NXRS connects Rust to that foundation and provides reusable firmware components. Read this page to find where application code, device protocols, and board configuration belong.
+Consider an application that switches an output and saves a record. The file write can use Rust’s standard library. The output uses a capability supplied by the selected board. Knowing which path an operation takes makes it easier to move the application or decide where a change belongs.
+
+NuttX supplies the operating system and board support. The figure shows how NXRS connects Rust to those resources and where profiles select the bindings. Use it as a map for the ownership rules below.
 
 <figure class="architecture-art">
   <img class="theme-light" src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">

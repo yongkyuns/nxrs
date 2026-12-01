@@ -1,9 +1,8 @@
 # NuttX storage failure qualification
 
-The legacy fixture `FileStorage`, `RecordingService` and `Recorder` have a shared
-failure suite in the NuttX sim and ESP32-S3 QEMU pipelines. The suite lives in
-`tests/nuttx/src/qualification/storage.rs`, `tests/nuttx/c/storage_fault.c`
-and `tests/host/nuttx_storage_checks.py`. It is not a new storage backend.
+A recorder needs a defined outcome when the filesystem accepts only part of a write or reports a flush failure. This historical target suite exercises those cases with the legacy `FileStorage`, `RecordingService`, and `Recorder` in NuttX sim and ESP32-S3 QEMU.
+
+The tests use real NuttX VFS/tmpfs files and inject failure in the test-local bridge. Production storage uses the shared Rust writer described below. The legacy fixture lives in `tests/nuttx/src/qualification/storage.rs`, `tests/nuttx/c/storage_fault.c`, and `tests/host/nuttx_storage_checks.py`.
 
 The test build interposes only the test-local C bridge's write, seek, truncate,
 flush and file-create symbols. Successful calls still operate on real NuttX

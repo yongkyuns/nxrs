@@ -1,5 +1,10 @@
 # Portable service composition
 
+The same scenario can find regressions across several execution environments.
+For camera recording and monitoring, a shared scenario also makes it clear
+which behavior belongs to the public contracts and which still needs target or
+hardware qualification.
+
 ## Scope and status
 
 This guide describes camera capture and its recording and packet-summary

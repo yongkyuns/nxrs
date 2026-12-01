@@ -1,9 +1,8 @@
 # Camera detection delivery
 
-The camera Rust application publishes detector observations and confirmed person
-state. The gateway authenticates publishers and viewers. The iOS view displays
-`Person detected`, `No person detected`, or `Detection unavailable` independently
-of playback status. A stale video view never displays a current person state.
+A camera viewer needs to distinguish “no person” from “no recent detection.” It also needs each detection box to describe the frame on screen. Video and inference progress independently, so a healthy video stream tells the viewer little about whether a detection is still current.
+
+The camera publishes observations and confirmed person state. The gateway authenticates publishers and viewers. The iOS view reports `Person detected`, `No person detected`, or `Detection unavailable` independently of playback. A stale video view never displays a current person state. The contract below defines how the components carry identity and freshness across that path.
 
 ## Contract and ownership
 

@@ -1,9 +1,8 @@
 # Build and platform selection
 
-`cargo nxrs` is the host-only Rust build controller in `tools/build`. It owns
-profile resolution, SDK preparation, Cargo invocation, NuttX configuration and
-linking, artifact checks, signing and offline factory packaging. Its dependencies
-are build dependencies; they do not enter firmware.
+A firmware build has two main inputs. The Cargo application determines what code runs. The selected profile determines which target and resources that code can use. When a build chooses the wrong device or stops early, knowing which input owns the decision narrows the search.
+
+`cargo nxrs` is a host tool in `tools/build`. It resolves the profile, prepares the SDK, invokes Cargo and NuttX, and checks the resulting artifacts. It can also sign and package images. Its own dependencies stay on the host. For a first build and boot, use the [firmware walkthrough](../website/guide/firmware.md).
 
 ```sh
 cargo nxrs platforms

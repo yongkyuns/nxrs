@@ -21,6 +21,26 @@ as understandable topics; connect them when a reader is ready to compose them.
 Keep the introductory project-status label in its proper place instead of
 repeating it as a warning throughout every guide.
 
+## Give the reader a way into the page
+
+Start with a concrete situation the reader recognizes. A design explanation might
+begin with a controller that must respond while a file write is blocked. A short
+reference might begin with the decision the reader came to make. Give enough
+background to understand why the problem matters, then preview the approach and
+name the constraints that shape it. Introduce terms only as they become useful.
+
+State prerequisites, assumptions, or limits early when they change what the reader
+can do or how they should interpret a result. A tutorial should establish the
+starting state and expected outcome before the first command. A study should
+explain why the comparison matters and what it holds constant before the first
+chart. Put longer background and supporting evidence where the reader can follow
+them without losing the main thread.
+
+Match the opening to the page, and edit it in the context of the pages around it.
+Use a short paragraph for a lookup page. Give a design or evaluation enough room
+to connect problem, motivation, approach, and limits in plain language. Skip
+generic lead-ins and repeated site-wide background.
+
 ## Explain directly and naturally
 
 Name the actor and effect: “The profile selects the target configuration.” Use

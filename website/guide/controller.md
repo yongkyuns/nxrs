@@ -1,6 +1,6 @@
 # Build a controller
 
-Run a controller that switches a simulated LED. You’ll send commands, check the resulting state, and shut down the worker after it finishes queued work. The same program runs on your computer and on NuttX in QEMU.
+When a controller accepts a command, the caller still needs to learn whether the output changed. You’ll run a simulated LED controller whose replies distinguish a command entering the queue from the worker finishing it. The example also shows how to close admission, drain accepted work, and join the worker. You can run the same program on your computer and on NuttX in QEMU.
 
 **Before you start:** complete [Your first application](first-application.md) and the [bounded worker](services.md#run-the-worker-in-your-application). Target execution also needs the Ubuntu tool setup in [Building for NuttX](firmware.md). Run the commands in this chapter from the NXRS checkout.
 

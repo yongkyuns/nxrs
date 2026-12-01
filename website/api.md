@@ -1,6 +1,9 @@
 # Rust API reference
 
-Use this catalog to find the Rust library that owns a type, function, or method. If you’re deciding which API to use, start with [Interfaces and APIs](guide/interfaces.md).
+If you know the operation you need, the catalog helps you find the library
+that owns it. Follow an entry to the generated Rust documentation for the
+signature, error contract, implementations, and source. If you’re deciding
+which interface fits the operation, start with [Interfaces and APIs](guide/interfaces.md).
 
 ## Find an API
 

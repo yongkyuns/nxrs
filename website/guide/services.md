@@ -1,6 +1,8 @@
 # Services and concurrency
 
-A service packages reusable behavior behind a defined interface. Give it a worker when it needs to wait for I/O or make progress independently. A service that can finish in the caller can remain synchronous.
+When an operation can wait for input, a file, or a device, putting it in the application's main loop can delay everything else. A worker lets that operation make progress independently, with a bounded inbox to define how much queued work it can accept. Synchronous operations can stay with their caller.
+
+Start with one owner for the state and add a worker where independent progress matters. The example below follows one command from admission through handling and shows how to join the worker at shutdown.
 
 Extend [your first application](first-application.md) with a worker and a bounded channel. To run it in QEMU, complete [Building for NuttX](firmware.md) first. Look up existing service and messaging contracts in the [Rust API reference](../api.md).
 
@@ -194,7 +196,7 @@ During partial startup, remember which owners actually started and stop those ow
 
 A consumer can receive Stop and still deadlock. If it joins a producer blocked on a full data queue, the producer needs that same consumer to free a slot before it can exit.
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-shutdown-wait-cycle-dark.svg">
     <img src="../../docs/assets/nxrs-shutdown-wait-cycle.svg" alt="The consumer waits for the producer to exit. The producer waits for a free queue slot. Only the consumer can drain the queue, and it is waiting in join." width="800" height="380" loading="lazy">

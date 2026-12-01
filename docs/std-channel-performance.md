@@ -1,6 +1,8 @@
 # Bounded Rust channels on NuttX
 
-This assessment explains the implementation, timing and storage costs of the positive-capacity std channel used by NXRS's single-inbox services. It distinguishes guarantees established by the queue design from behavior observed in host tests and on physical boards. [The std qualification article](rust-std-overhead.md#threads-queues-and-clocks) puts these results in the context of other std APIs.
+When several producers send commands to a worker, the inbox needs to bound memory and wake the worker when work arrives. Those are different properties. Capacity determines how much queued work fits, while scheduling and wakeup determine how long it waits.
+
+This assessment examines positive-capacity Rust std channels in NXRS. It traces why the NuttX wait path differs from host std, then measures elapsed delivery on ESP32-S3 WROOM and Pico 2 W with a matched queue workload. It does not include sensor or handler time. [The std qualification article](rust-std-overhead.md#threads-queues-and-clocks) puts those results alongside other std APIs.
 
 ## Scope and evaluation setup
 

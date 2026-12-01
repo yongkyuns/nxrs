@@ -70,7 +70,12 @@ Choose diagrams for ownership, lifecycle, flow, or composition. Use a table for 
 small inventory or one-to-one mapping. Give each figure a scoped caption, useful
 alternative text, and a full-size SVG link when detail needs more space. Inspect
 labels, connector direction, crossings, and clipping at both full size and the
-reading-column width. Regenerate from editable source; do not hand-edit generated
+reading-column width. Compare the figure with the paragraphs immediately around it
+at desktop and phone widths. Use a compact frame for a simple flow or a small chart.
+Give a dense figure enough width for its labels, with a larger SVG view and the
+essential relationship in nearby prose. Preserve its aspect ratio. Reduce excess
+canvas or simplify a diagram before shrinking labels past comfortable reading.
+Regenerate from editable source; do not hand-edit generated
 SVGs or use AI-generated raster images for exact technical relationships.
 
 Measurement-specific artwork under `docs/assets/rtos-comparison/` has its own

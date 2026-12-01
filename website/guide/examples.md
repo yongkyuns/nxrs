@@ -1,6 +1,6 @@
 # NXRS examples
 
-Run a small Rust program to learn an API, or pick an integration that matches the project you want to build.
+Start with a small program if you want to learn one API. Pick a complete integration if you want to see how a real application is composed. The table shows what each example teaches and whether you can run it without a board.
 
 ## Choose an example by task
 

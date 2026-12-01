@@ -2,9 +2,12 @@
 
 **Status:** normative device-access design for NuttX HAL providers.
 
-This document defines how a Rust HAL in Nxrs talks to a NuttX driver. It is
-intentionally narrow: it does not introduce a second OS abstraction layer,
-generic POSIX wrapper, device registry, or platform-wide HAL object.
+A native driver exposes a resource. Rust code needs to choose how to reach
+it. Reading bytes from a UART fits standard file I/O, while setting its line
+discipline needs device control. The choice determines where errors, lifetime,
+and any native ABI code belong. This reference applies to NuttX HAL providers.
+The [hardware guide](../website/guide/hardware.md) helps application authors
+choose the public interface.
 
 The governing rule is:
 

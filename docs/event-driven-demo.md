@@ -1,8 +1,9 @@
 # Event-driven navigation demonstration
 
-The application composes IMU, GNSS, fusion and health processing through portable
-service APIs. Product profiles select HAL implementations; app and service code
-contain no OS, board, device-path or native-driver knowledge.
+Navigation software must accept new observations even when sensors report at different rates. This example follows how IMU, GNSS, fusion, and health processing pass those observations through portable service APIs. Product profiles select the HAL implementations.
+
+The application and services use those interfaces without needing board names,
+device paths, or native driver calls.
 
 ```sh
 NXRS_PLATFORM=mock cargo run --locked -p nxrs-event-demo

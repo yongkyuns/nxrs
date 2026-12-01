@@ -1,9 +1,8 @@
 # Motion Tracker in the browser
 
-Run the NXRS Motion Tracker on a two-core NuttX guest, switch its dashboard
-tabs, and pair with it over a simulated Bluetooth LE link. The demo runs on
-the ESP32-S3 target. The device display shows pixels drawn by the guest.
-The telemetry panel reads from its authenticated BLE stream.
+You can try the Motion Tracker dashboard and its pairing flow without a CoreS3. The browser runs a two-core NuttX guest for ESP32-S3. The guest draws the dashboard, and the telemetry panel reads sensor data from its authenticated, simulated Bluetooth LE link.
+
+Use the demo to follow the display and telemetry paths together. Physical sensors and radio behavior need separate board tests.
 
 ## Try the tracker
 

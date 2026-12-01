@@ -133,7 +133,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             page.screenshot(path=str(output / 'guide-desktop.png'), full_page=True)
             page.locator('.page-navigation a[rel="next"]').click()
             expect(page).to_have_url(url + 'guide/first-application/')
-            expect(page.locator('.prose pre').first).to_contain_text('println!("Hello from NXRS")')
+            expect(page.locator('.prose pre').first).to_contain_text('cargo new')
+            expect(page.locator('.prose pre').nth(1)).to_contain_text('println!("Hello from NXRS")')
             expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/firmware/')
             page.screenshot(path=str(output / 'first-application.png'), full_page=True)
             page.locator('#sidebar').get_by_role('link', name='Standard-library APIs', exact=True).click()
@@ -149,6 +150,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('guide pagination crosses section boundaries')
 
             page.locator('#sidebar').get_by_role('link', name='Services and concurrency', exact=True).click()
+            page.locator('.page-navigation a[rel="next"]').click()
+            expect(page).to_have_url(url + 'guide/designing-applications/')
             page.locator('.page-navigation a[rel="next"]').click()
             expect(page).to_have_url(url + 'guide/controller/')
             expect(page.locator('h1')).to_have_text('Build a controller')

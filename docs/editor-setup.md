@@ -1,11 +1,8 @@
 # Zed platform setup
 
-In Zed, run **task: spawn** and search for **Nxrs editor**. Choose **Host**
-for the current desktop OS or choose the board you are editing for. The task
-updates this checkout's local Zed settings and Zed reloads rust-analyzer.
-The terminal equivalent for the host is `cargo nxrs editor host`. Run
-**Nxrs editor: Show active profile** (or `cargo nxrs editor status`) to see the
-exact profile name and, for NuttX, the target used by rust-analyzer.
+An editor needs the same target choices as the build to show the right device bindings and compiler errors. For host code, select the desktop OS. For NuttX, prepare a real firmware build so rust-analyzer can use its resolved configuration.
+
+In Zed, run **task: spawn** and search for **Nxrs editor**. Choose **Host** for the current desktop OS or select the board you are editing for. The task updates this checkout’s local settings and Zed reloads rust-analyzer. The terminal equivalent for the host is `cargo nxrs editor host`. **Nxrs editor: Show active profile** and `cargo nxrs editor status` report the selected profile and target.
 
 NuttX needs a prepared build. Run your usual `cargo nxrs build` with
 `--out target/editor/wroom`, `target/editor/cores3`, or `target/editor/pico2w`

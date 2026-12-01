@@ -1,6 +1,8 @@
 # Building for NuttX
 
-Build the `hello` package from [Your first application](first-application.md) for **ESP32-S3 under NuttX**. You’ll boot it in QEMU, then edit the greeting and rebuild to confirm that the new image runs. You can do the entire walkthrough without a board.
+A successful host build tells you the Rust program runs. Building and booting it on NuttX also checks the target toolchain, firmware image, and application entry. You’ll take the `hello` package from [Your first application](first-application.md) through that path, then edit the greeting and confirm QEMU runs the rebuilt image.
+
+This walkthrough uses **ESP32-S3 under NuttX** with the pinned Ubuntu x86-64 tools below. QEMU stands in for the board, so you can complete the walkthrough without hardware.
 
 ## Prepare Ubuntu
 

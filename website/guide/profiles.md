@@ -1,6 +1,8 @@
 # Profiles and overlays
 
-A profile selects the target settings, devices, and resources available to your application. Start from a working profile when adding a device, changing boards, or creating a product variant. The [firmware walkthrough](firmware.md) uses a profile you can try in QEMU.
+Consider adding a sensor to a second board that runs the same program. The program can keep using a named device while a profile selects the bus, driver, and board resources behind that name. Overlays change parts of an existing selection and let you inspect the resulting configuration before building.
+
+The [firmware walkthrough](firmware.md) uses a complete profile you can try in QEMU. Here you’ll see what belongs in a profile and how to change it without moving board details into application code.
 
 ## Application and platform are separate inputs
 
@@ -22,6 +24,77 @@ The same application can be built with a different profile without adding board 
 | Overlay | Ordered resource, device, or alias changes applied to a composition | A version-controlled TOML file selected by the profile or command |
 
 An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
+
+## Configuration responsibilities
+
+| Input | Owns |
+| --- | --- |
+| Cargo manifest | Packages, dependencies, and optional features |
+| Application firmware metadata | Binary, NuttX command, entry priority, and stack |
+| Platform profile | OS, board, devices, resources, and implementation bindings |
+| Overlay | An ordered change to a base profile |
+| Profile's `nuttx-config` fragment | Explicit native settings checked by NuttX |
+| NuttX BSP and Kconfig | Native pin/controller configuration and device registration |
+
+A reusable driver implements a device protocol. The profile selects its physical instance and resource bindings. A service receives the resulting capability, while the application chooses how that service participates in the firmware.
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-profile-composition.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-profile-composition-dark.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">
+  <figcaption>One resolved configuration connects native resource registration and Rust device construction. Application behavior remains in source code. <a href="../../docs/assets/nxrs-profile-composition.svg">Open SVG</a>.</figcaption>
+</figure>
+
+The composition schema is implemented for the device families listed in the [composition reference](../../docs/peripheral-composition.md). It is not a universal declaration language for every HAL. Some capabilities use native operating-system facilities directly and do not need a chip catalogue or resource wrapper.
+
+## Inspect a profile before changing it
+
+Find which board, device, and resource settings the builder will use before
+you edit a file or compile. Run the same profile and overlay selection here
+that you plan to build.
+
+```sh
+cargo nxrs platforms
+cargo nxrs profile --platform esp32s3-qemu-mock
+cargo nxrs build --app std-demo --profile esp32s3-qemu-mock --dry-run
+```
+
+The default configurations are under [the platform directories](../../platform/). Use [tests/profiles](../../tests/profiles/) to find a specific test or qualification input.
+
+The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings under `platform/nuttx/resources/` connect admitted native settings to Rust endpoints.
+
+Read the output in this order:
+
+1. Check the profile name, target, and board. Make sure this is the configuration you intend to build.
+2. Check capability bindings. Availability here does not prove the application actually depends on that capability.
+3. For a composed device, inspect its resource, address or endpoint, wake settings, and aliases.
+4. Check the source list and composition provenance to see which profile or overlay supplied the final value.
+5. Use `cargo nxrs config check` with the same application and profile selections to check native Kconfig resolution. After a real NuttX build, inspect the effective `resolved.config` retained with the image.
+
+Profile inspection uses `--platform` even when the argument is an explicit profile name. Use `cargo nxrs profile --help` for profile inspection, `cargo nxrs config --help` for native settings, and `cargo nxrs build --help` for builds. A dry run validates selection; native resolution, compilation, and physical acquisition are separate checks.
+
+## Apply an overlay
+
+Keep the working profile as a starting point when only a device or setting
+needs to change. An overlay records that difference as a separate input you
+can inspect alongside the base.
+
+A TOML overlay changes devices, resources, or aliases in a base composition. A `.conf` overlay adds native Kconfig settings to a NuttX build after the profile's `nuttx-config` fragment. Use either file type with `--overlay` or the profile's `overlays` list. Run `cargo nxrs config check` with the same overlay arguments to validate the effective Kconfig.
+
+Resolution applies inherited profile values, the child profile, declared overlays from ancestor to child, and finally command-line overlays in their supplied order. Declared overlay paths are relative to the declaring profile; command-line overlay paths are relative to the selected NXRS root.
+
+| Change | Merge behavior |
+| --- | --- |
+| Update a named resource or device | Merge the supplied properties; later scalar and array values replace earlier values |
+| Change a device's `compatible` or a resource's `binding` | Replace the whole record and supply its required fields again |
+| Change `wake` or a resource's `kconfig` | Replace that table as a unit |
+| Change an alias | Replace the named assignment |
+| Remove a device, resource, or alias | Use the explicit removal list and repair references that would become invalid |
+
+Overlays cannot change the execution OS, target, BSP, or composition mode, and cannot include further overlays. Use a named profile for those changes. The resolver checks the final graph for missing references, unsupported combinations, duplicate physical claims, and conflicting declared native settings.
+
+For example, two revisions of an IoT device may use different supported peripheral parts while keeping the same application-level capability. Their profiles describe that difference. The application should not need to inspect a board name to choose its behavior.
+
+The [second-device example](examples.md#add-a-second-sensor-on-cores3) contains a complete overlay plus matching inspection, build, and board checks. When adapting it, keep the same overlay arguments on the inspection and real build commands. An overlay can select an implemented device; it cannot add the driver, BSP registration, or electrical support for a new part.
 
 ## Configure NuttX
 
@@ -111,6 +184,33 @@ cargo nxrs build --app event-demo --platform cores3
 
 **Saved; sync failed** means the source edits are already present. Fix the reported compiler, SDK, or preparation problem, then press `S` again in review to retry. External source edits require reopening the selection before publishing another draft. If a source publication was interrupted, run `cargo nxrs config recover` before reopening. A save with no changes leaves sources and the existing build cache untouched.
 
+## Device instances
+
+Driver availability and physical instances are separate. Several instances can use the same driver, but each physical endpoint needs its own configured identity and ownership. The available acquisition API depends on the capability.
+
+The [peripheral composition reference](../../docs/peripheral-composition.md) contains the schema and concrete device examples. The [static-device design](../../docs/static-device-composition.md) describes named devices and ownership. Keep those implementation details separate from the basic application/build workflow.
+
+References and aliases point to configured objects. They do not independently acquire the hardware. The capability's acquisition method establishes an active lifetime and can report busy, unsupported, or initialization failure. Two aliases for the same physical device share ownership state; separate configured devices can have independent lifetimes while sharing a serialized bus.
+
+## Required and optional devices
+
+Cargo enables the capability APIs the app uses. The profile determines which
+implementations are available on the target. A missing optional binding leaves
+the HAL unbound. Handle `Unsupported` when opening the device and continue
+with the features the platform can provide. A device declared in the profile
+can still fail to open if it is missing or fails to initialize.
+
+For hardware the app requires, list the capability in its manifest.
+
+```toml
+[package.metadata.nxrs]
+required-capabilities = ["camera"]
+```
+
+`cargo nxrs build` rejects a profile with a missing required binding before
+compilation. A mock binding in a qualification profile can satisfy this
+check. Opening a physical device verifies that acquisition can start.
+
 ## Portable development with Cargo
 
 For host code using profile-selected HALs, `NXRS_PLATFORM` selects the profile. For example, check the storage package with the Linux host integration:
@@ -129,28 +229,12 @@ Remove-Item Env:NXRS_PLATFORM
 
 NuttX firmware and qualification builds use `cargo nxrs build`; their Cargo adapters require its prepared inputs. For host fixtures, use the profile matching the host and package, with the prerequisites in the owning HAL's documentation. Standard-library-only programs, including the first examples, do not need a profile. Without one, HAL crates expose portable contracts and leave hardware implementations unbound.
 
-## Configuration responsibilities
-
-| Input | Owns |
-| --- | --- |
-| Cargo manifest | Packages, dependencies, and optional features |
-| Application firmware metadata | Binary, NuttX command, entry priority, and stack |
-| Platform profile | OS, board, devices, resources, and implementation bindings |
-| Overlay | An ordered change to a base profile |
-| Profile's `nuttx-config` fragment | Explicit native settings checked by NuttX |
-| NuttX BSP and Kconfig | Native pin/controller configuration and device registration |
-
-A reusable driver implements a device protocol. The profile selects its physical instance and resource bindings. A service receives the resulting capability, while the application chooses how that service participates in the firmware.
-
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-profile-composition.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-profile-composition-dark.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">
-  <figcaption>One resolved configuration connects native resource registration and Rust device construction. Application behavior remains in source code. <a href="../../docs/assets/nxrs-profile-composition.svg">Open SVG</a>.</figcaption>
-</figure>
-
-The composition schema is implemented for the device families listed in the [composition reference](../../docs/peripheral-composition.md). It is not a universal declaration language for every HAL. Some capabilities use native operating-system facilities directly and do not need a chip catalogue or resource wrapper.
-
 ## Add a NuttX board
+
+Start here if no existing profile covers your board. First establish that
+NuttX can initialize the board and register the needed resources. Then describe
+those existing resources to the NXRS builder so it can select them and construct
+the Rust devices.
 
 ### Prepare the NuttX BSP
 
@@ -223,75 +307,6 @@ Use an overlay for a wiring or device change you want to apply to an existing
 profile. See the [CoreS3 profile](../../platform/cores3/profile.toml),
 [its BSP mapping](../../platform/nuttx/resources/esp32s3-m5-cores3.toml), and the
 [worked sensor example](examples.md#add-a-second-sensor-on-cores3).
-
-## Required and optional devices
-
-Cargo enables the capability APIs the app uses. The profile determines which
-implementations are available on the target. A missing optional binding leaves
-the HAL unbound. Handle `Unsupported` when opening the device and continue
-with the features the platform can provide. A device declared in the profile
-can still fail to open if it is missing or fails to initialize.
-
-For hardware the app requires, list the capability in its manifest.
-
-```toml
-[package.metadata.nxrs]
-required-capabilities = ["camera"]
-```
-
-`cargo nxrs build` rejects a profile with a missing required binding before
-compilation. A mock binding in a qualification profile can satisfy this
-check. Opening a physical device verifies that acquisition can start.
-
-## Inspect a profile before changing it
-
-```sh
-cargo nxrs platforms
-cargo nxrs profile --platform esp32s3-qemu-mock
-cargo nxrs build --app std-demo --profile esp32s3-qemu-mock --dry-run
-```
-
-The default configurations are under [the platform directories](../../platform/). Use [tests/profiles](../../tests/profiles/) to find a specific test or qualification input.
-
-The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings under `platform/nuttx/resources/` connect admitted native settings to Rust endpoints.
-
-Read the output in this order:
-
-1. Check the profile name, target, and board. Make sure this is the configuration you intend to build.
-2. Check capability bindings. Availability here does not prove the application actually depends on that capability.
-3. For a composed device, inspect its resource, address or endpoint, wake settings, and aliases.
-4. Check the source list and composition provenance to see which profile or overlay supplied the final value.
-5. Use `cargo nxrs config check` with the same application and profile selections to check native Kconfig resolution. After a real NuttX build, inspect the effective `resolved.config` retained with the image.
-
-Profile inspection uses `--platform` even when the argument is an explicit profile name. Use `cargo nxrs profile --help` for profile inspection, `cargo nxrs config --help` for native settings, and `cargo nxrs build --help` for builds. A dry run validates selection; native resolution, compilation, and physical acquisition are separate checks.
-
-## Apply an overlay
-
-A TOML overlay changes devices, resources, or aliases in a base composition. A `.conf` overlay adds native Kconfig settings to a NuttX build after the profile's `nuttx-config` fragment. Use either file type with `--overlay` or the profile's `overlays` list. Run `cargo nxrs config check` with the same overlay arguments to validate the effective Kconfig.
-
-Resolution applies inherited profile values, the child profile, declared overlays from ancestor to child, and finally command-line overlays in their supplied order. Declared overlay paths are relative to the declaring profile; command-line overlay paths are relative to the selected NXRS root.
-
-| Change | Merge behavior |
-| --- | --- |
-| Update a named resource or device | Merge the supplied properties; later scalar and array values replace earlier values |
-| Change a device's `compatible` or a resource's `binding` | Replace the whole record and supply its required fields again |
-| Change `wake` or a resource's `kconfig` | Replace that table as a unit |
-| Change an alias | Replace the named assignment |
-| Remove a device, resource, or alias | Use the explicit removal list and repair references that would become invalid |
-
-Overlays cannot change the execution OS, target, BSP, or composition mode, and cannot include further overlays. Use a named profile for those changes. The resolver checks the final graph for missing references, unsupported combinations, duplicate physical claims, and conflicting declared native settings.
-
-For example, two revisions of an IoT device may use different supported peripheral parts while keeping the same application-level capability. Their profiles describe that difference. The application should not need to inspect a board name to choose its behavior.
-
-The [second-device example](examples.md#add-a-second-sensor-on-cores3) contains a complete overlay plus matching inspection, build, and board checks. When adapting it, keep the same overlay arguments on the inspection and real build commands. An overlay can select an implemented device; it cannot add the driver, BSP registration, or electrical support for a new part.
-
-## Device instances
-
-Driver availability and physical instances are separate. Several instances can use the same driver, but each physical endpoint needs its own configured identity and ownership. The available acquisition API depends on the capability.
-
-The [peripheral composition reference](../../docs/peripheral-composition.md) contains the schema and concrete device examples. The [static-device design](../../docs/static-device-composition.md) describes named devices and ownership. Keep those implementation details separate from the basic application/build workflow.
-
-References and aliases point to configured objects. They do not independently acquire the hardware. The capability's acquisition method establishes an active lifetime and can report busy, unsupported, or initialization failure. Two aliases for the same physical device share ownership state; separate configured devices can have independent lifetimes while sharing a serialized bus.
 
 ## Check a configuration change
 

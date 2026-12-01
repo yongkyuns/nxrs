@@ -1,6 +1,8 @@
 # Drivers and HALs
 
-Use this guide to pick an API for a device or add support for a peripheral. Before changing physical wiring, check the board schematic, the NuttX board support package (BSP), and the [profile](profiles.md) used by your build.
+When a program changes boards, its device operations should still have a familiar shape. This guide helps you choose the smallest Rust interface that fits an operation, from a standard file or socket to a bus adapter, chip driver, or managed capability.
+
+Before changing physical wiring, check the schematic, the NuttX board support package (BSP), and the [profile](profiles.md) used by your build. Those sources tell you what the board actually exposes.
 
 ## NuttX owns board support
 

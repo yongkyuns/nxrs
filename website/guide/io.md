@@ -1,6 +1,8 @@
 # Networking and storage
 
-Use standard Rust APIs for files and IP sockets. Add a worker when the application needs to keep making progress while I/O waits. The examples run from the NXRS checkout on your computer. On a device, enable the required network and filesystem resources in its profile.
+A data logger may be able to keep sampling while a write or socket call waits. Whether it can depends on who owns the I/O and what happens when data arrives faster than it can be written. This guide starts with standard Rust files and IP sockets, then shows how a separate worker helps when other parts of the application need independent progress.
+
+The examples run from the NXRS checkout on your computer. On a device, enable the required network and filesystem resources in its profile.
 
 See the [Rust API reference](../api.md) for `storage::recording` and the related service contracts.
 

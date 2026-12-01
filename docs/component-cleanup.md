@@ -1,5 +1,10 @@
 # Component organization cleanup
 
+This change record explains how NXRS stopped resolving the same component
+choices in several places. For current ownership rules, start with
+[HAL architecture](hal-platform-architecture.md) and
+[Build and platform selection](build-system.md).
+
 ## Result and scope
 
 Applications compose ordinary Cargo packages through explicit Rust APIs. HAL

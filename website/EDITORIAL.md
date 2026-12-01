@@ -12,9 +12,22 @@ Domain-specific applications belong under Examples or application-specific refer
 
 Open a tutorial with what the reader will accomplish and what they need. Put prerequisites before the commands, then show the expected output and explain the files the reader will change. End with one practical next step. Label design examples so readers can tell which code they can run. Keep configuration requirements next to the step that uses them.
 
+Before the first long table, code block, or figure, give readers a reason to
+keep reading. Open with a concrete task, problem, or decision. Supply the minimum
+background and motivation for the approach, and put any prerequisite or limitation
+that changes the reader’s decision up front. Lookup pages can do this briefly.
+Design explanations and evaluations often need more room for the problem and setup.
+
+During a site-wide review, follow the first-build sequence and enter each section
+independently through its task or reference links. Check what the reader already
+knows, which earlier page supplies it, and where the task leads next.
+
 Keep one main explanation for a concept. Link to it from the task that needs it, with enough context for the current step. Make link text and table headings describe the reader’s task. Use the same name for an interface across the guide, the examples, and the API reference.
 
-Use generated SVGs for topology, ownership, lifecycle, and build flow. Match the approved overall architecture; replace text sketches, including diagrams in tilde-fenced blocks. A directory inventory or a simple dependency mapping is usually clearer as a table. Preserve real code and terminal output. Explain a diagram's scope in its caption and keep small-screen reading possible through descriptive prose and a link to the full SVG.
+Use generated SVGs for topology, ownership, lifecycle, and build flow. Match the approved overall architecture; replace text sketches, including diagrams in tilde-fenced blocks. A directory inventory or a simple dependency mapping is usually clearer as a table. Preserve real code and terminal output. Explain a diagram's scope in its caption and keep small-screen reading possible
+through descriptive prose and a link to the full SVG. Inspect each figure alongside
+its surrounding text. Give detailed diagrams the width their labels need and keep
+short flows and small charts compact. Keep the SVG’s aspect ratio at every width.
 
 ## Sources reviewed for this revision
 

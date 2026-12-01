@@ -1,6 +1,11 @@
 # Architecture and source ownership
 
-Use this reference to decide who owns behavior and where a change belongs. The [architecture guide](../website/guide/overview.md) is the shorter introduction; the tables and sections below give the implementation boundaries.
+Adding a sensor can involve board wiring, the chip protocol, and the application
+that uses its measurements. Putting those decisions in the right places makes it
+possible to change one without rewriting the others. Use this reference to
+find the owner and the contract a change must preserve. The
+[architecture guide](../website/guide/overview.md) introduces the layers through
+a small application.
 
 | Question | Read |
 | --- | --- |

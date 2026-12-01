@@ -1,9 +1,8 @@
 # Rust std memory and image size
 
-This reference retains the detailed WROOM worker and inbox measurements,
-native C RTOS resource control, and the matched packet image comparison. Start
-with [Rust std costs on NuttX](rust-std-overhead.md) for per-API examples,
-interpretation and current NXRS guidance.
+As a firmware application adds workers, its image can grow by a different amount than its live memory. Shared code may link once. A new worker still needs a stack and may need its own inbox. This reference keeps the detailed WROOM worker and queue measurements, the native C RTOS control, and the matched packet image comparison.
+
+Start with [Rust std costs on NuttX](rust-std-overhead.md) for examples and interpretation by API, including how NXRS addresses the measured costs.
 
 <a id="matched-work-not-just-matching-names"></a>
 

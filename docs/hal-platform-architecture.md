@@ -1,8 +1,8 @@
 # HAL and platform architecture
 
-Each capability is one Rust crate. Applications use `wifi`, `ble`, `led`,
-`imu`, `gnss`, `camera`, `storage` and `settings`; Cargo package names
-retain the `nxrs-` prefix.
+A reusable application should be able to request a capability without knowing which OS function or chip supplies it. A HAL owns that capability’s Rust contract, including the resource lifetime. Each capability lives in one crate. Applications use library names such as `wifi`, `ble`, `imu`, and `storage`. Their Cargo package names use the `nxrs-` prefix.
+
+Start with [Drivers and HALs](../website/guide/hardware.md) if you are choosing an interface for an application. This reference defines the ownership and implementation rules for contributors.
 
 ## Capability boundaries and execution
 
