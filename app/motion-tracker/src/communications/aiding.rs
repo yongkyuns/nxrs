@@ -21,6 +21,7 @@ pub(crate) struct Config {
     pub product: Product,
     pub days: u8,
     pub cache: Option<PathBuf>,
+    pub max_bytes: usize,
 }
 
 pub(super) struct Aiding<C = gnss::AidingHandle> {
@@ -87,7 +88,10 @@ impl Aiding {
                 } {
                     return None;
                 }
-                let max_bytes = support.max_bytes.min(MAX_ARTIFACT_BYTES);
+                let max_bytes = support
+                    .max_bytes
+                    .min(config.max_bytes)
+                    .min(MAX_ARTIFACT_BYTES);
                 let request = ArtifactRequest {
                     format: support.format,
                     product: config.product,

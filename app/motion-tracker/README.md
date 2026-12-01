@@ -335,15 +335,19 @@ worker. Each poll performs at most one transport operation and reads at most
 complete `Artifact` and a fresh `TimeAid` to the same HAL API.
 
 The wire envelope is versioned as `NXA1` and checks the echoed format, product
-and body length before allocating. A payload is at most the lesser of the
-receiver's advertised bound and 64 KiB. One allocation moves from the download
-or cache to the receiver owner; Busy admission returns it unchanged. There is
-no payload queue, second full-size copy, new permanent worker or new dial stack.
+and body length before allocating. Motion Tracker limits downloads and cached
+payloads to the lower of the receiver's advertised bound and the app's budget.
+The budget is 40 KiB, or 24 KiB with `--cellular-apn`, including when aiding
+uses the phone. Request a shorter prediction with `--aiding-days` if the relay's
+package exceeds the budget. One allocation moves from the download or cache
+to the receiver owner. Busy admission returns it unchanged. There is no
+payload queue, second full-size copy, new permanent
+worker or new dial stack.
 The previous aiding completion must be consumed before another submission.
 
 Orbit acquisition has a 45-second deadline, distinct from the 12-second
 time-only exchange. Cellular use permits at most two started source dials per
-GNSS session, each with at most 64 KiB of assistance body. TLS and network
+GNSS session, each with at most 24 KiB of assistance body. TLS and network
 overhead are additional. Incomplete downloads are discarded on link generation
 change, timeout or cancellation. Complete downloads already awaiting admission
 and admitted GNSS work retain their original lifetimes. Receiver UTC does not

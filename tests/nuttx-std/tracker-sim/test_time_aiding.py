@@ -332,12 +332,12 @@ class TimeFixtureTests(unittest.TestCase):
 
 class ArtifactFixtureTests(unittest.TestCase):
     def request(self, predicted=False):
-        # Independent fixed NXA1 request vector: format MGA1, 64-KiB bound.
-        return bytes.fromhex('4e5841314d4741310107010000' if predicted else
-                             '4e5841314d4741310000010000')
+        # Independent fixed NXA1 request vector: format MGA1, 24-KiB bound.
+        return bytes.fromhex('4e5841314d4741310107006000' if predicted else
+                             '4e5841314d4741310000006000')
 
     def test_live_and_predicted_fragments_keep_exact_frames_and_no_ack(self):
-        for predicted, size, count in ((False, 336, 4), (True, 1208, 14)):
+        for predicted, size, count in ((False, 640, 8), (True, 1208, 14)):
             body, records = orbital_fixture(predicted)
             self.assertEqual(len(body), size)
             wire = Wire()
@@ -352,7 +352,7 @@ class ArtifactFixtureTests(unittest.TestCase):
                              [packet for selected in records.values() for packet in selected])
             self.assertEqual(wire.sent, [])
             if not predicted:
-                self.assertEqual([record['sv'] for record in receiver.orbit_aids], [1, 7, 16, 32])
+                self.assertEqual([record['sv'] for record in receiver.orbit_aids], [1, 2, 3, 4, 5, 7, 16, 32])
                 self.assertEqual(receiver.orbit_aids[-1]['iodc'], 288)
                 self.assertEqual(receiver.orbit_aids[-1]['toe_s'], 345_600)
                 self.assertEqual(receiver.orbit_aids[-1]['toc_s'], 345_600)
@@ -402,7 +402,8 @@ class ArtifactFixtureTests(unittest.TestCase):
                 self.assertEqual((magic, status, product), (b'NXA1', 0, int(source.predicted)))
                 self.assertEqual((utc, error), (source.queries[0]['unix_ms'], SOURCE_ERROR_MS))
                 self.assertEqual(format_id, b'BAD1' if case == 'artifact-format' else ARTIFACT_FORMAT)
-                self.assertEqual(length, ARTIFACT_LIMIT + 1 if case == 'artifact-oversize' else len(source.body))
+                expected_length = {'live': ARTIFACT_LIMIT, 'artifact-oversize': ARTIFACT_LIMIT + 1}
+                self.assertEqual(length, expected_length.get(case, len(source.body)))
                 if case == 'artifact-truncated':
                     self.assertEqual(packet[26:], source.body[:-13])
                     self.assertLess(len(packet) - 26, length)
