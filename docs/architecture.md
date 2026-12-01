@@ -158,10 +158,13 @@ no BLE, TLS, cellular or execution runtime. A one-IMU observation reader adapts
 to the fixed wire schema with the unused slot waiting.
 
 Motion Tracker owns the communications worker, shared TLS identity, modem
-startup, collector dial/retry and phone/IP map routing. The cellular HAL owns
-PPP redial and publishes link changes. The app supplies BLE UUIDs, source rates,
-capture budgets, summary cadence and permitted endpoints; it selects full-rate
-BLE export, limited cellular summaries, and map relay only on an unmetered route.
+startup, collector dial/retry and phone/IP routing for maps and GNSS assistance.
+That worker advances pending TCP connections alongside BLE using the TLS HAL's
+bounded dial operation.
+The cellular HAL owns PPP redial and publishes link changes. The app supplies
+BLE UUIDs, source rates, capture budgets, summary cadence and permitted
+endpoints. It selects full-rate BLE export, limited cellular summaries, and
+map relay only on an unmetered route.
 
 The [map service](../service/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network

@@ -23,3 +23,4 @@ cfg_if::cfg_if! {
 
 pub(crate) use selected::retire_tcp;
 pub use selected::{open, Connection, Identity};
+pub(crate) use selected::{tcp_begin, tcp_ready};

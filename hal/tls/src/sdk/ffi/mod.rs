@@ -2,6 +2,9 @@
 use std::ffi::{c_char, c_int, c_void};
 
 unsafe extern "C" {
+    pub(super) fn tls_tcp_socket() -> c_int;
+    pub(super) fn tls_tcp_connect(fd: c_int, address: u32, port: u16) -> c_int;
+    pub(super) fn tls_tcp_writable(fd: c_int) -> c_int;
     pub(super) fn tls_attributes_size() -> usize;
     pub(super) fn tls_attributes_align() -> usize;
     pub(super) fn tls_attributes_init(p: *mut c_void);

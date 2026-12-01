@@ -4,7 +4,7 @@ pub(crate) use crate::stream::shutdown_tcp as retire_tcp;
 use crate::{Certificates, Error, Stream, TimeLease};
 use std::io::{self, Read, Write};
 use std::marker::PhantomData;
-use std::net::TcpStream;
+use std::net::{SocketAddrV4, TcpStream};
 use std::rc::Rc;
 
 pub struct Identity {
@@ -16,6 +16,12 @@ pub struct Connection<'a, T: Stream = TcpStream> {
 }
 pub fn open() -> Result<Identity, Error> {
     Err(Error::Unsupported)
+}
+pub(crate) fn tcp_begin(_: SocketAddrV4) -> io::Result<TcpStream> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+pub(crate) fn tcp_ready(_: &TcpStream) -> io::Result<bool> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 impl Identity {
     /// A profile without a TLS provider cannot open pinned client sessions.

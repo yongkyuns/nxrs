@@ -15,8 +15,10 @@ use ffi::*;
 
 mod connection;
 mod record;
+mod tcp;
 use crate::{Certificates, TimeLease};
 pub use connection::Connection;
+pub(crate) use tcp::{tcp_begin, tcp_ready};
 
 /// A successful fill must supply the full buffer with cryptographic entropy.
 /// Hardware providers must own the documented entropy source, bound acquisition

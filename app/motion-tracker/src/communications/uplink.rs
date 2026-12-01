@@ -1,14 +1,12 @@
-//! Motion Tracker cellular link, reconnect policy and collector TCP dial worker.
-use super::{Endpoint, Names};
+//! Motion Tracker's collector policy and the cellular link status it consumes.
+use super::Endpoint;
 use cellular::Status;
 use std::io;
-use std::net::{SocketAddr, TcpStream};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex, OnceLock,
-};
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
+use telemetry::{collector, Snapshot};
+use tls::TcpDial;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -24,198 +22,57 @@ pub struct Collector {
     pub interval: Duration,
 }
 
-struct Signals {
-    link_worker: thread::Thread,
-    dial_worker: OnceLock<thread::Thread>,
-    stopping: AtomicBool,
-    exchange: Mutex<Exchange>,
+#[derive(Clone, Copy)]
+pub(super) struct Link {
+    pub status: Status,
+    pub generation: u32,
 }
 
-struct Exchange {
-    status: Status,
-    generation: u32,
-    requested: bool,
-    socket: Option<TcpStream>,
-}
-
-impl Signals {
-    fn receive(&self) -> (Status, u32, Option<TcpStream>) {
-        let mut exchange = self.exchange.lock().unwrap();
-        (exchange.status, exchange.generation, exchange.socket.take())
-    }
-
-    fn link_changed(&self, status: Status) {
-        let retired = {
-            let mut exchange = self.exchange.lock().unwrap();
-            let lost =
-                matches!(exchange.status, Status::Online { .. }) && exchange.status != status;
-            exchange.status = status;
-            if lost {
-                exchange.generation = exchange.generation.wrapping_add(1);
-                exchange.requested = true;
-                exchange.socket.take()
-            } else {
-                None
-            }
-        };
-        self.link_worker.unpark();
-        if let Some(worker) = self.dial_worker.get() {
-            worker.unpark();
+impl Link {
+    fn changed(&mut self, status: Status) {
+        if matches!(self.status, Status::Online { .. }) && self.status != status {
+            self.generation = self.generation.wrapping_add(1);
         }
-        // Socket retirement happens outside the shared slot's lock.
-        drop(retired);
+        self.status = status;
     }
 }
 
 pub struct Modem {
-    signals: Arc<Signals>,
-    task: Option<JoinHandle<()>>,
+    state: Arc<Mutex<Link>>,
     link: Box<dyn cellular::Session>,
 }
 
 impl Modem {
-    pub fn start(config: Config, names: Names) -> io::Result<Self> {
+    pub fn start(config: Config) -> io::Result<Self> {
         if config.collector.is_some() && !tls::Identity::SUPPORTS_PINNED_CLIENT {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "collector TLS is unavailable",
             ));
         }
-        let signals = Arc::new(Signals {
-            link_worker: thread::current(),
-            dial_worker: OnceLock::new(),
-            stopping: AtomicBool::new(false),
-            exchange: Mutex::new(Exchange {
-                status: Status::Connecting,
-                generation: 0,
-                requested: config.collector.is_some(),
-                socket: None,
-            }),
-        });
-        let observer = signals.clone();
-        let link =
-            cellular::connect_managed(&config.apn, move |status| observer.link_changed(status))
-                .map_err(io::Error::other)?;
-        let task = if tls::Identity::SUPPORTS_PINNED_CLIENT {
-            config
-                .collector
-                .map(|collector| {
-                    let control = signals.clone();
-                    thread::Builder::new()
-                        .name(names.collector_worker.into())
-                        .stack_size(4 * 1024)
-                        .spawn(move || dial(collector.endpoint, &control, names.product))
-                })
-                .transpose()?
-        } else {
-            None
-        };
+        let state = Arc::new(Mutex::new(Link {
+            status: Status::Connecting,
+            generation: 0,
+        }));
+        let observer = state.clone();
+        let worker = thread::current();
+        let link = cellular::connect_managed(&config.apn, move |status| {
+            observer.lock().unwrap().changed(status);
+            worker.unpark();
+        })
+        .map_err(io::Error::other)?;
         Ok(Self {
-            signals,
-            task,
+            state,
             link: Box::new(link),
         })
     }
 
-    pub fn receive(&self) -> (Status, u32, Option<TcpStream>) {
-        self.signals.receive()
-    }
-
-    pub fn request_socket(&self, generation: u32) {
-        {
-            let mut exchange = self.signals.exchange.lock().unwrap();
-            if exchange.generation != generation || exchange.socket.is_some() {
-                return;
-            }
-            exchange.requested = true;
-        }
-        if let Some(task) = &self.task {
-            task.thread().unpark();
-        }
+    pub(super) fn state(&self) -> Link {
+        *self.state.lock().unwrap()
     }
 
     pub fn stop(&mut self) -> io::Result<()> {
-        self.signals.stopping.store(true, Ordering::Release);
-        if let Some(task) = &self.task {
-            task.thread().unpark();
-        }
-        // Modem teardown and the bounded TCP connect can now finish together.
-        let link_result = self.link.stop().map_err(io::Error::other);
-        let dial_result = self.task.take().map_or(Ok(()), |task| {
-            task.join()
-                .map_err(|_| io::Error::other("telemetry collector dial task panicked"))
-        });
-        dial_result.and(link_result)
-    }
-}
-
-impl Drop for Modem {
-    fn drop(&mut self) {
-        let _ = self.stop();
-    }
-}
-
-pub struct Retry {
-    pub next: Instant,
-    delay: Duration,
-}
-
-impl Retry {
-    pub fn new() -> Self {
-        Self {
-            next: Instant::now(),
-            delay: Duration::from_secs(1),
-        }
-    }
-
-    pub fn later(&mut self) {
-        self.next = Instant::now() + self.delay;
-        self.delay = (self.delay * 2).min(Duration::from_secs(30));
-    }
-}
-
-fn dial(collector: Endpoint, signals: &Signals, product: &str) {
-    let _ = signals.dial_worker.set(thread::current());
-    let mut generation = 0;
-    let mut retry = Retry::new();
-    while !signals.stopping.load(Ordering::Acquire) {
-        let (current, requested) = {
-            let exchange = signals.exchange.lock().unwrap();
-            (
-                exchange.generation,
-                exchange.requested && matches!(exchange.status, Status::Online { .. }),
-            )
-        };
-        if generation != current {
-            generation = current;
-            retry = Retry::new();
-        }
-        if !requested {
-            thread::park();
-            continue;
-        }
-        let now = Instant::now();
-        if now < retry.next {
-            thread::park_timeout(retry.next - now);
-            continue;
-        }
-        match TcpStream::connect_timeout(&SocketAddr::V4(collector.address), CONNECT_TIMEOUT) {
-            Ok(socket) => {
-                let mut exchange = signals.exchange.lock().unwrap();
-                if exchange.generation == generation
-                    && matches!(exchange.status, Status::Online { .. })
-                {
-                    exchange.requested = false;
-                    exchange.socket = Some(socket);
-                    signals.link_worker.unpark();
-                }
-                retry = Retry::new();
-            }
-            Err(error) => {
-                log::warn!("{product} collector TCP: {}", error.kind());
-                retry.later();
-            }
-        }
+        self.link.stop().map_err(io::Error::other)
     }
 }
 
@@ -225,29 +82,145 @@ mod tests {
 
     #[test]
     fn route_generation_retains_loss_even_when_online_recovers_before_observation() {
-        let signals = Signals {
-            link_worker: thread::current(),
-            dial_worker: OnceLock::new(),
-            stopping: AtomicBool::new(false),
-            exchange: Mutex::new(Exchange {
-                status: Status::Connecting,
-                generation: 0,
-                requested: false,
-                socket: None,
-            }),
+        let mut link = Link {
+            status: Status::Connecting,
+            generation: 0,
         };
         let online = Status::Online {
             address: std::net::Ipv4Addr::new(192, 0, 2, 2),
         };
-        signals.link_changed(online);
-        let before = signals.receive();
-        signals.link_changed(Status::Retrying(cellular::Error::LinkLost));
-        signals.link_changed(online);
-        let after = signals.receive();
-        assert_eq!(before.0, after.0);
-        assert_eq!(after.1, before.1 + 1);
-        signals.link_changed(online);
-        let repeated = signals.receive();
-        assert_eq!((repeated.0, repeated.1), (after.0, after.1));
+        link.changed(online);
+        let before = link;
+        link.changed(Status::Retrying(cellular::Error::LinkLost));
+        link.changed(online);
+        assert_eq!(before.status, link.status);
+        assert_eq!(link.generation, before.generation + 1);
+        link.changed(online);
+        assert_eq!(link.generation, before.generation + 1);
+    }
+}
+
+struct Retry {
+    next: Instant,
+    delay: Duration,
+}
+
+impl Retry {
+    fn new(now: Instant) -> Self {
+        Self {
+            next: now,
+            delay: Duration::from_secs(1),
+        }
+    }
+
+    fn later(&mut self, now: Instant) {
+        self.next = now + self.delay;
+        self.delay = (self.delay * 2).min(Duration::from_secs(30));
+    }
+}
+
+pub(super) struct Output<'a> {
+    endpoint: Endpoint,
+    reports: collector::Reports,
+    generation: u32,
+    dial: Option<TcpDial>,
+    upload: Option<collector::Upload<'a>>,
+    tcp_retry: Retry,
+    tls_retry: Retry,
+    product: &'static str,
+}
+
+impl<'a> Output<'a> {
+    pub fn new(config: Collector, now: Instant, product: &'static str) -> Self {
+        Self {
+            endpoint: config.endpoint,
+            reports: collector::Reports::new(config.interval, now)
+                .expect("report interval validated before spawn"),
+            generation: 0,
+            dial: None,
+            upload: None,
+            tcp_retry: Retry::new(now),
+            tls_retry: Retry::new(now),
+            product,
+        }
+    }
+
+    pub fn service(
+        &mut self,
+        link: Link,
+        now: Instant,
+        identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
+        snapshot: impl FnOnce() -> Snapshot,
+    ) {
+        if link.generation != self.generation {
+            self.generation = link.generation;
+            self.dial = None;
+            self.upload = None;
+            self.reports.reset_stream();
+            self.tcp_retry = Retry::new(now);
+            self.tls_retry = Retry::new(now);
+        }
+        if !matches!(link.status, Status::Online { .. }) {
+            return;
+        }
+        if let Some(upload) = self.upload.as_mut() {
+            match upload.service(&mut self.reports, now, snapshot) {
+                Ok(true) => self.tls_retry = Retry::new(now),
+                Ok(false) => {}
+                Err(error) => self.tls_failed(now, error),
+            }
+            return;
+        }
+        if now < self.tcp_retry.next.max(self.tls_retry.next) {
+            return;
+        }
+        let result = self.connect(now);
+        match result {
+            Ok(Some(socket)) => {
+                self.dial = None;
+                self.tcp_retry = Retry::new(now);
+                match identity().and_then(|identity| {
+                    collector::Upload::open(identity, socket, self.endpoint.pin, self.product)
+                }) {
+                    Ok(upload) => self.upload = Some(upload),
+                    Err(error) => self.tls_failed(now, error),
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.dial = None;
+                log::warn!("{} collector TCP: {}", self.product, error.kind());
+                self.tcp_retry.later(Instant::now());
+            }
+        }
+    }
+
+    fn connect(&mut self, now: Instant) -> io::Result<Option<std::net::TcpStream>> {
+        if let Some(dial) = self.dial.as_mut() {
+            return dial.poll(now);
+        }
+        self.dial = Some(TcpDial::start(
+            self.endpoint.address,
+            now + CONNECT_TIMEOUT,
+        )?);
+        Ok(None)
+    }
+
+    fn tls_failed(&mut self, now: Instant, error: io::Error) {
+        log::warn!("{} collector retry: {error}", self.product);
+        self.upload = None;
+        self.reports.reset_stream();
+        self.tls_retry.later(now);
+    }
+
+    pub fn next_service(&self, link: Link, poll: Instant) -> Option<Instant> {
+        if !matches!(link.status, Status::Online { .. }) {
+            return None;
+        }
+        Some(if self.dial.is_some() || self.upload.is_some() {
+            poll
+        } else {
+            self.tcp_retry.next.max(self.tls_retry.next)
+        })
     }
 }
