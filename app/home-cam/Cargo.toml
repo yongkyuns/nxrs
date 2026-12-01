@@ -15,7 +15,7 @@ nxrs-console = { path = "../../hal/console" }
 nxrs-execution = { path = "../../hal/execution" }
 nxrs-ssh = { path = "../../hal/ssh" }
 nxrs-detector = { path = "../../hal/detector" }
-nxrs-enrollment = { path = "../../service/enrollment" }
+nxrs-enrollment = { path = "../../shared/enrollment" }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-camera = { path = "../../hal/camera" }
 nxrs-audio = { path = "../../hal/audio" }

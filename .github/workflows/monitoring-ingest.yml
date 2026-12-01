@@ -21,7 +21,7 @@ on:
       - 'Cargo.lock'
       - 'service/detection/**'
       - 'service/firmware-update/**'
-      - 'service/enrollment/**'
+      - 'shared/enrollment/**'
       - 'docs/detection-protocol*'
       - 'service/stream/**'
       - 'hal/camera/src/api.rs'

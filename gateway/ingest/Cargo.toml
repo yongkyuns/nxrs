@@ -11,7 +11,7 @@ probe = []
 
 [dependencies]
 nxrs-stream-service = { path = "../../service/stream", default-features = false }
-nxrs-enrollment = { path = "../../service/enrollment" }
+nxrs-enrollment = { path = "../../shared/enrollment" }
 rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem", "x509-parser"] }
 time = "=0.3.55"
 subtle = "=2.6.1"

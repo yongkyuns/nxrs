@@ -9,7 +9,7 @@ probe = ["nxrs-detector/probe"]
 [dependencies]
 nxrs-console = { path = "../../../hal/console" }
 nxrs-execution = { path = "../../../hal/execution" }
-nxrs-enrollment = { path = "../../../service/enrollment" }
+nxrs-enrollment = { path = "../../../shared/enrollment" }
 nxrs-settings = { path = "../../../hal/settings" }
 nxrs-boot = { path = "../../../hal/boot" }
 nxrs-watchdog = { path = "../../../hal/watchdog" }

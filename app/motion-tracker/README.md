@@ -23,11 +23,11 @@ and redraw deadlines.
 | Reusable component | Responsibility | Execution |
 | --- | --- | --- |
 | [Telemetry](../../service/telemetry/README.md) | Fixed-schema snapshots, capture/export, bounded publication, optional paired BLE and collector TLS operations | Synchronous calls on the application's communications worker |
-| [Maps](../../service/map/README.md) | Tile protocol, Mercator projection, viewport selection and bounded cache | Synchronous calls by the communications and presentation owners |
+| [Maps](../../shared/map/README.md) | Tile protocol, Mercator projection, viewport selection and bounded cache | Synchronous calls by the communications and presentation owners |
 | [UI](../../service/ui/README.md) | Reusable strip buffer, bitmap text, gesture recognition, bounded history and chart damage | Synchronous calls on the application's event loop |
 | [Fixed text](../../shared/text/src/lib.rs) | Inline formatting for wire frames and display labels | No allocation or worker |
 
-These services have no dependency on Motion Tracker. Telemetry's default core
+These components have no dependency on Motion Tracker. Telemetry's default core
 includes wire encoders, capture, publication and `collector::Reports`; `ble` and
 `collector-tls` independently add transport operations. A one-IMU consumer can
 adapt its observation reader to the fixed two-slot wire format without creating
