@@ -7,7 +7,7 @@ use crate::{
         ESP32S3_KERNEL_OFFSET, ESP32S3_KERNEL_SIZE, ESP32S3_USERSPACE},
     output,
     profile::Profile,
-    read, reuse, run, sdk, source, write_json, Result,
+    read, reuse, run, sdk, simple_boot, source, write_json, Result,
 };
 use serde_json::{json, Value};
 use std::{
@@ -908,6 +908,18 @@ fn build_or_prepare(
     let (native_config, finalized) = native_context(&tools, &nuttx, &entry, &out, target, &make_args)?;
     configuration.validate(p, &finalized.config)?;
     configuration.validate_context(&config, &finalized.config)?;
+    let enabled = |flag| finalized.config.lines().any(|line| line == flag);
+    let merged = enabled("CONFIG_ESP32S3_MERGE_BINS=y");
+    let compact_simple_boot = target == "xtensa-esp32s3-nuttx"
+        && !signed
+        && !protected
+        && enabled("CONFIG_ESPRESSIF_SIMPLE_BOOT=y")
+        && enabled("CONFIG_BUILD_FLAT=y")
+        && !enabled("CONFIG_ESPRESSIF_SECURE_FLASH_ENC_ENABLED=y")
+        && !enabled("CONFIG_ESP32S3_SPIRAM_FETCH_INSTRUCTIONS=y")
+        && !enabled("CONFIG_ESP32S3_SPIRAM_RODATA=y")
+        && (!merged || enabled("CONFIG_ESP32S3_QEMU_IMAGE=y"))
+        && (image == "nuttx.bin" || (merged && image == "nuttx.merged.bin"));
     if let Some(preview) = preview {
         nuttx_config::verify_preview(preview, &finalized.config)?;
     }
@@ -1198,12 +1210,37 @@ fn build_or_prepare(
     if tools.esp || tools.sim {
         check.arg("--target-spec").arg(&target_arg);
     }
-    run(tools
-        .command("make")
-        .arg("-C")
-        .arg(&nuttx)
-        .arg(format!("-j{jobs}"))
-        .args(&make_args))?;
+    let make = || {
+        let mut command = tools.command("make");
+        command
+            .arg("-C")
+            .arg(&nuttx)
+            .arg(format!("-j{jobs}"))
+            .args(&make_args)
+            .env_remove("NXRS_SIMPLE_BOOT_IROM_OFFSET");
+        command
+    };
+    run(&mut make())?;
+    let flash_irom_offset = if compact_simple_boot {
+        simple_boot::compact(&nuttx, merged, |offset| {
+            let mut command = make();
+            if offset != 0 {
+                command.arg(format!("NXRS_SIMPLE_BOOT_IROM_OFFSET={offset}"));
+            }
+            let log = command
+                .output()
+                .map_err(|error| format!("{command:?}: {error}"))?;
+            let stderr = String::from_utf8_lossy(&log.stderr);
+            if !log.status.success() {
+                return Err(format!("{command:?}: {stderr}"));
+            }
+            print!("{}", String::from_utf8_lossy(&log.stdout));
+            eprint!("{stderr}");
+            Ok(())
+        })?
+    } else {
+        0
+    };
     let linked = finalized.verify(&nuttx)?;
     configuration.validate(p, &linked.config)?;
     if tools.sim {
@@ -1318,6 +1355,9 @@ fn build_or_prepare(
         format!("board={board}"),
         format!("mutex_policy={}", configuration.mutex_policy.name()),
     ];
+    if compact_simple_boot {
+        provenance.push(format!("simple_boot_irom_page_offset={flash_irom_offset:#x}"));
+    }
     if let Some(reason) = &options.qualification_mutex_reason {
         provenance.push(format!("qualification_mutex_reason={reason}"));
     }
@@ -1382,6 +1422,9 @@ fn build_or_prepare(
         nuttx.join("include/nuttx/config.h"),
         out.join("provider-selection.json"),
     ];
+    if compact_simple_boot && merged && image.ends_with("nuttx.merged.bin") {
+        inputs.push(nuttx.join("nuttx.bin"));
+    }
     if protected {
         inputs.extend(protected_images(&out, &nuttx, &finalized.config)?);
     }
