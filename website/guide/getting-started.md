@@ -1,6 +1,6 @@
 # Getting started
 
-Set up the tools to build a small Rust program on your computer. In the next guide you’ll write the program, and in the firmware tutorial you’ll run it under NuttX in QEMU. You’ll need basic familiarity with Rust, Cargo, and a terminal.
+The first NXRS build starts on your computer so you can get Cargo and your source working before adding a target toolchain. This page sets up the host tools and checkout. A basic familiarity with Rust, Cargo, and a terminal is enough. The next guides create a program, then boot the same source on NuttX in QEMU.
 
 ## Choose your starting point
 

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the command that failed, the selected application and profile, and the complete error output.
+A build error can come from Cargo setup, a profile request, or the native target. A program that builds but fails to start needs a different check. Start where the first failure appears. Keep the command, selected application and profile, and complete error output so you can connect the symptom to the right stage.
 
 ## Find the failing boundary
 

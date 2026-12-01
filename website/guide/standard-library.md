@@ -1,6 +1,8 @@
 # Standard-library APIs
 
-Use Rust’s standard library for threads, memory, files, and sockets. The recipes below run from the NXRS checkout on your computer. See [Building for NuttX](firmware.md) to try the same APIs on the target.
+Much of firmware looks like ordinary applications: wait for work, move data, write a record, or open a connection. Start with Rust’s standard APIs for those operations. A target still has to supply the relevant OS resources and fit the application’s timing and memory budgets.
+
+The recipes below run on your computer from the NXRS checkout. [Building for NuttX](firmware.md) takes the same APIs through a target build.
 
 ## Choose the interface for the operation
 

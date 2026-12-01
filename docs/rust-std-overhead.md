@@ -120,7 +120,7 @@ int write_status(char *destination, size_t capacity, unsigned dropped)
 }
 ```
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/formatting-dark.svg">
     <img src="assets/std-overhead/formatting.svg" alt="C adds 84 bytes for each decimal site. Rust adds 1,236 for the first site and 160 for the next. Owned Rust formatting adds 1,320 and stdout adds 3,004 over the empty image." width="640" height="352" loading="lazy">
@@ -184,7 +184,7 @@ while reading to EOF, which requires a more general read path. The
 replacement programs stage, sync, close and rename a file. Both verify
 that a failed rename preserves the old record and clears the staging file.
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/filesystem-dark.svg">
     <img src="assets/std-overhead/filesystem.svg" alt="Rust adds 848 linked bytes for a fixed read, 1,736 for a whole-file read, and 8,080 for staged replacement, while C adds 204, 592, and 532 respectively." width="640" height="284" loading="lazy">
@@ -241,7 +241,7 @@ The matched probe compares `Vec::with_capacity(128)` with `malloc(128)`.
 It holds one or four buffers live, checks the contents, and releases them
 in three cycles. The payload size and native allocator stay the same.
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/buffers-dark.svg">
     <img src="assets/std-overhead/buffers.svg" alt="One 128-byte buffer costs 136 bytes of native heap and four cost 544 in both C and Rust. Both return to zero above baseline after release." width="640" height="284" loading="lazy">
@@ -394,7 +394,7 @@ For panics, the study changes the build policy within the same Rust app
 and deliberately takes the fault path. A native C `abort()` call supplies
 the behavior reference on that NuttX profile.
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/panic-dark.svg">
     <img src="assets/std-overhead/panic.svg" alt="Compared to the same immediate-abort app, trace-only adds 32,276 bytes and full diagnostics add 150,760 bytes of linked storage." width="640" height="284" loading="lazy">

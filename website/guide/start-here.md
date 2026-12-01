@@ -1,6 +1,6 @@
 # Guide index
 
-Start here to build your first NuttX image, or find a guide for the task you’re working on.
+You can take a small Rust program from a Cargo package on your computer to a NuttX image in an emulator. If you’re joining an existing project, use the task links below to find the next decision or command. The [engineering reference](../../docs/README.md) explains the underlying contracts and records their validation.
 
 ## Get started
 
@@ -28,6 +28,7 @@ You can complete all three guides without a board.
 | Add a bounded worker and shut it down cleanly | [Services and concurrency](services.md) |
 | Send commands and confirm the output changed | [Build a controller](controller.md) |
 | Add a peripheral or use a device capability | [Drivers and HALs](hardware.md) |
+| Observe a PWM output through GPIO | [Observe a PWM output](pulse-controller.md) |
 | Send data or retain records | [Networking and storage](io.md) |
 | Understand a firmware build and its outputs | [Build workflow](build-system.md) |
 | Select a board, change device wiring, or configure a variant | [Profiles and overlays](profiles.md) |

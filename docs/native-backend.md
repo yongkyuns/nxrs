@@ -1,10 +1,8 @@
 # Native backend qualification
 
-`tests/native` qualifies camera replay, directory recording and UDP using their
-explicit HAL APIs. The small composition helper in `tests/camera-support` is
-shared with portable and NuttX qualification; production code cannot depend on
-it. The former `app/nxrs` replay CLI is retired. `app/home-cam` owns product-level
-camera integration and its tests.
+A developer can exercise camera replay, recording, and packet handling on a computer before adding a camera or board. The `tests/native` fixture uses the public replay and recording APIs with real files, and exercises UDP through Rust’s standard library. Its small composition in `tests/camera-support` also serves portable and NuttX qualification. Use target or physical tests for behavior that depends on a device, scheduler, or radio.
+
+The former `app/nxrs` replay CLI is retired. `app/home-cam` owns product-level camera integration and its tests.
 
 ## Implemented adapters
 

@@ -1,6 +1,8 @@
 # Why NXRS?
 
-NXRS brings familiar Rust tools to NuttX firmware. Cargo describes the dependencies, Rust code defines what the product does, and profiles select the hardware it uses. The [architecture overview](overview.md) shows how those parts fit together.
+A controller may need much the same command handling, storage, and networking after a board revision. Yet each target adds its own driver interfaces, startup code, and toolchain. The more of those details that reach into product logic, the more software you have to change and test for every target.
+
+NXRS keeps product behavior in ordinary Rust and puts target choices in profiles. It builds on NuttX for scheduling and board support, so firmware can use familiar threads, files, and sockets. This page explains where that approach helps and what you still have to budget and qualify. The [architecture overview](overview.md) shows how the pieces connect.
 
 ## Reuse in embedded development
 

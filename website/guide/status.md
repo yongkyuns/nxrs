@@ -1,6 +1,6 @@
 # Current status
 
-Check which targets and components NXRS supports, then follow the validation links for the behavior your project needs.
+Before choosing NXRS for a product, check the exact behavior your design depends on. Availability in a profile, a host test, and a run on a physical board are different kinds of evidence. This page tells you what is implemented and links to the tests and limits for each target or component.
 
 ## Available components
 

@@ -34,6 +34,7 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [Latency boundaries](nxrs-latency-boundaries.svg) | Acquisition, queue delivery and useful output; elapsed time versus CPU time |
 | [Message comparison](nxrs-message-comparison.svg) | Same-board stream p99, generated from the recorded physical results |
 | [Architecture overview](nxrs-architecture.svg) | Profiles, reusable firmware and the parallel std/peripheral routes to NuttX |
+| [Six call paths into NuttX](nxrs-stack-paths.svg) | Networking, UART, storage, IMU, LED, and threads across the Rust and native boundaries |
 | [Application interfaces](nxrs-interface-boundaries.svg) | Public capability contracts, private providers and ordinary Rust APIs |
 | [Build workflow](nxrs-build-workflow.svg) | Source inputs, selected dependencies, compilation and checked output |
 | [Profile composition](nxrs-profile-composition.svg) | Resources, physical devices, canonical instances and aliases |

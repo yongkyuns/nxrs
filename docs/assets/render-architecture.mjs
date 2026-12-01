@@ -51,7 +51,7 @@ function definitions(p, subtitleSize = 19) {
 function diagram(p) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810" viewBox="0 0 1200 810" role="img" aria-labelledby="title description">
   <title id="title">NXRS architecture</title>
-  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Both paths lead to NuttX, which provides the POSIX C environment, RTOS and BSP on the embedded MCU.</desc>
+  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Rust std calls the C/POSIX interface through libc bindings. Both paths lead to NuttX, which provides the C library, POSIX APIs, RTOS and BSP on the embedded MCU.</desc>
 ${definitions(p)}
 
   <rect width="1200" height="810" rx="24" fill="${p.canvas}"/>
@@ -84,8 +84,9 @@ ${definitions(p)}
 
   <!-- Both Rust interfaces lead to the same operating-system foundation. -->
   ${edge('R', 'N', 'M340 490 V558')}
+  <text x="356" y="530" class="edge-label">C/POSIX bindings via libc</text>
   ${edge('W', 'N', 'M860 490 V558')}
-  ${card({ id: 'N', x: 280, y: 560, w: 640, h: 88, title: 'NuttX', subtitle: 'POSIX / C · RTOS · BSP', size: 26 })}
+  ${card({ id: 'N', x: 280, y: 560, w: 640, h: 88, title: 'NuttX', subtitle: 'C library · POSIX APIs · RTOS · BSP', size: 26 })}
   ${edge('N', 'M', 'M600 648 V708')}
   ${card({ id: 'M', x: 450, y: 710, w: 300, h: 60, title: 'Embedded MCU', size: 22 })}
 </svg>
@@ -202,6 +203,74 @@ function profileComposition(p) {
   ${edge('accessor', 'instance', 'M536 484 H510')}
   ${label(400, 586, 'Dashed: build-time configuration. Solid: refers to.')}
   ${label(400, 616, 'One driver can serve multiple independently configured devices.')}
+`);
+}
+
+function stackPaths(p) {
+  const columns = [
+    { id: 'rust', title: 'Rust path', x: 144, w: 230 },
+    { id: 'native', title: 'Native call', x: 396, w: 178 },
+    { id: 'nuttx', title: 'NuttX implementation', x: 596, w: 180 },
+  ];
+  const paths = [
+    {
+      id: 'network', name: 'Networking',
+      rust: ['UdpSocket::send_to', 'std::net'],
+      native: ['sendto', 'via libc'],
+      nuttx: ['IP stack', '→ network driver'],
+    },
+    {
+      id: 'uart', name: 'UART',
+      rust: ['GNSS HAL → UBX', '→ File::read (std)'],
+      native: ['read', 'via libc'],
+      nuttx: ['UART endpoint', 'VFS → serial driver'],
+    },
+    {
+      id: 'storage', name: 'Storage',
+      rust: ['std::fs::File', 'Write::write_all'],
+      native: ['write', 'via libc'],
+      nuttx: ['File endpoint', 'VFS → filesystem', '→ backing storage'],
+    },
+    {
+      id: 'imu', name: 'IMU', accent: p.orange,
+      rust: ['IMU HAL → BMI270', '→ I²C resource adapter'],
+      native: ['ioctl', 'I2CIOC_TRANSFER', 'private binding'],
+      nuttx: ['I²C driver', '→ controller', '→ sensor'],
+    },
+    {
+      id: 'led', name: 'LED', accent: p.orange,
+      rust: ['led::Led::set', 'Selected LED HAL'],
+      native: ['ioctl', 'ULEDIOC_SETLED', 'private binding'],
+      nuttx: ['USERLED driver', '→ board LED'],
+    },
+    {
+      id: 'threads', name: 'Threads',
+      rust: ['Builder::spawn', 'JoinHandle::join'],
+      native: ['POSIX threads', 'pthread_create', 'pthread_join'],
+      nuttx: ['Thread lifecycle', 'Scheduler → worker', 'Join waits for exit'],
+    },
+  ];
+  const headings = columns.map(({ title, x, w }) => label(x + w / 2, 33, title)).join('\n  ');
+  const rows = paths.map((path, i) => {
+    const y = 54 + i * 110;
+    const h = 96;
+    const center = y + h / 2;
+    const nodes = columns.map(({ id, x, w }) => {
+      const [title, ...lines] = path[id];
+      return panel({ id: `${path.id}-${id}`, x, y, w, h, title, lines });
+    });
+    return `<text x="24" y="${center + 7}" class="label" font-size="21">${xml(path.name)}</text>
+  ${edge(`${path.id}-rust`, `${path.id}-native`, `M374 ${center} H394`)}
+  ${edge(`${path.id}-native`, `${path.id}-nuttx`, `M574 ${center} H594`)}
+  ${nodes.join('\n  ')}
+  <rect x="149" y="${center - 24}" width="4" height="48" rx="2" fill="${path.accent ?? p.blue}"/>`;
+  }).join('\n\n  ');
+  return guideFigure(p, 'Six call paths from Rust into NuttX',
+    'Read each row from left to right. UDP send reaches the IP stack and network driver through sendto. The GNSS HAL and UBX driver read a Rust File, reaching the UART through read and the virtual filesystem. An ordinary file write reaches the filesystem and backing storage through write. The IMU HAL uses a BMI270 driver and an I²C adapter to issue a private ioctl to the I²C driver. The LED HAL uses a private ioctl to set a board LED through the NuttX USERLED driver. Rust thread creation and joining use pthread_create and pthread_join. NuttX schedules the worker, and join waits for it to exit.', 724, `
+  ${label(24, 33, 'Operation', 'start')}
+  ${headings}
+
+  ${rows}
 `);
 }
 
@@ -686,6 +755,7 @@ const guideDiagrams = [
   ['nxrs-message-comparison', messageComparison],
   ['nxrs-build-workflow', buildWorkflow],
   ['nxrs-profile-composition', profileComposition],
+  ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],
   ['nxrs-owner-lifecycle', ownerLifecycle],

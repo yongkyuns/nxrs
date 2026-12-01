@@ -76,6 +76,9 @@ class ContentTests(unittest.TestCase):
         for name in ('start-here', 'getting-started', 'first-application', 'overview',
                      'standard-library', 'services', 'hardware', 'io', 'profiles', 'firmware'):
             text = (ROOT / 'website/guide' / f'{name}.md').read_text()
+            if name == 'overview':
+                # These two worked paths use concrete devices to show the hardware boundary.
+                text = re.sub(r'(?ms)^### (?:UART|IMU)\n.*?(?=^#{1,3} |\Z)', '', text)
             self.assertNotRegex(text, r'(?i)\b(?:fusion|gnss|imu|robotics)\b', name)
             self.assertNotIn('nxrs-event-demo', text, name)
         for name in ('README.md', 'website/layout.html'):

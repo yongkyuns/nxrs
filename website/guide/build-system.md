@@ -1,6 +1,8 @@
 # Build workflow
 
-Cargo describes your application and its dependencies. `cargo nxrs build` combines that application with a selected NuttX profile to produce firmware. If you’re building for the first time, start with the [firmware walkthrough](firmware.md). Use this page to inspect the inputs, understand the outputs, or decide what to rebuild.
+When firmware builds for the wrong device, it helps to know whether the decision came from Cargo, a profile, or NuttX. Cargo describes your application and its dependencies. A profile selects the target and what it provides. The build controller connects those inputs and records the result.
+
+Use this page when you need to inspect a build or know what a change will rebuild. The [firmware walkthrough](firmware.md) takes a first-time reader through a complete build and boot.
 
 ## Choose the right command
 

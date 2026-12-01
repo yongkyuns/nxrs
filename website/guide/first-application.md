@@ -1,17 +1,8 @@
 # Your first application
 
-Create an independent Cargo package that prints a greeting. You’ll run it on your computer and add the metadata the NuttX builder needs.
+Before you add a board or a device driver, get the smallest piece of your firmware working in ordinary Cargo. Here you’ll create an independent package, run a greeting on your computer, and add the metadata NuttX uses to expose the program as a shell command.
 
-Finish the [host setup](getting-started.md) and run the commands from the NXRS root. Use an unused `../my-firmware` directory.
-
-The program’s complete source is below. You’ll put it in `src/main.rs` after creating the package.
-
-<!-- tutorial:source -->
-```rust
-fn main() {
-    println!("Hello from NXRS");
-}
-```
+Complete the [host setup](getting-started.md) before you begin.
 
 ## Create a source project
 
@@ -22,7 +13,14 @@ Run this from the NXRS repository root, using an unused sibling directory:
 cargo new --bin --edition 2024 --name nxrs-basic-firmware --vcs none ../my-firmware
 ```
 
-The command creates `Cargo.toml` and `src/main.rs`. Put the Rust source shown above in `../my-firmware/src/main.rs`.
+The command creates `Cargo.toml` and `src/main.rs`. Replace `../my-firmware/src/main.rs` with this program:
+
+<!-- tutorial:source -->
+```rust
+fn main() {
+    println!("Hello from NXRS");
+}
+```
 
 ## Add firmware metadata
 

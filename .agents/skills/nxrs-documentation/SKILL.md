@@ -36,8 +36,16 @@ do not create a competing architectural authority.
 ## 2. Build a useful learning sequence
 
 Read [natural writing](references/natural-writing.md). Choose a main page purpose:
-tutorial, task guide, reference, or explanation. Start with the outcome, then the
-minimum setup needed to act. Explain a concept where the reader first needs it.
+tutorial, task guide, reference, or explanation. Open with the reader’s problem
+or next goal, why it matters, and what they need to know to follow the approach.
+Bring scope and limitations forward when they affect the reader’s decision. Explain
+each concept where it first becomes useful.
+
+For a site-wide review, map the published sections first. Follow the new-reader path
+in order and enter each section as a returning reader arriving from search. Check
+that the preceding page supplies any assumed knowledge, each concept has a clear
+home, and the next action follows from the page. Preserve established routes and
+useful anchors when rearranging content.
 
 Preserve the general-purpose Rust firmware introduction: host setup, a minimal
 independent Cargo application, then a NuttX build. Keep product examples such as

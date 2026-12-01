@@ -1,6 +1,10 @@
 # Peripheral composition architecture
 
-A named profile and its ordered overlays resolve to one validated composition.
+Two board revisions can expose the same named sensor to an application even
+when they wire it differently. A profile records those physical choices. Ordered
+overlays adjust them, and build preparation checks the complete result before
+generating the device construction. A named profile and its ordered overlays
+resolve to one validated composition.
 Hardware profiles bind IMU and GNSS aliases to concrete sensors and NuttX
 resources. The simulation profile binds those aliases to one shared scenario.
 Shared build preparation verifies package declarations and generates typed IMU

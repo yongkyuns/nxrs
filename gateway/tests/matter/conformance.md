@@ -1,8 +1,12 @@
 # Camera qualification boundaries
 
-Issue [#388](https://github.com/yongkyuns/nxrs/issues/388) remains the release
-checklist. Protocol interoperability does not establish device conformance.
-This inventory uses connectedhomeip `v1.5.1.0`
+A camera can play video in a development test while still needing evidence for
+audio capture, product attestation, or device conformance. Use this inventory
+to see which requirements the fixtures exercise and which need product or
+physical-device testing. [Issue #388](https://github.com/yongkyuns/nxrs/issues/388)
+tracks the release checklist.
+
+The inventory uses connectedhomeip `v1.5.1.0`
 (`abcc720b48c5e59c0edcfe65c516f76ca9448aa3`) and Home Assistant `2026.11.2`
 (`ff5d56b825a0fb66b03d01bc297d49e206cdaba3`). Do not publish the specification
 XML in Nxrs; follow the upstream source links.

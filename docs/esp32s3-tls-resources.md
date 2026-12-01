@@ -1,12 +1,8 @@
 # ESP32-S3 camera/TLS resource qualification
 
-The baseline camera/Wi-Fi/TLS **interoperability fixture**, built with size optimization,
-LTO and immediate abort, is **1,027,064 B (1.027 MB / 0.979 MiB)**. This is the
-whole NuttX flash image, not TLS alone or a shipping camera product. Measured
-source `c507da6d98fbb3016677949f7b737a5ae80ac462` has the same tree as merged
-main `409445b24850a9d347245ecd305aa3210d2f90ad`. Image SHA-256:
-`d82fe42f9c6892d1e50b2087f67cb571c36844b3dd8a12ce6962f2abcd87f469`.
-The build recipe is in [Device TLS](../hal/tls/README.md).
+A connected camera needs room for its application and runtime as well as the TLS handshake and records. This study accounts for both flash and live memory in one ESP32-S3 camera/Wi-Fi/TLS interoperability fixture. Use it to see which components consume the budget. A shipping camera needs its own matched measurement.
+
+The fixture used size optimization, link-time optimization (LTO), and immediate abort. Its complete NuttX image is **1,027,064 B (1.027 MB / 0.979 MiB)**. Measured source `c507da6d98fbb3016677949f7b737a5ae80ac462` has the same tree as merged main `409445b24850a9d347245ecd305aa3210d2f90ad`. Image SHA-256: `d82fe42f9c6892d1e50b2087f67cb571c36844b3dd8a12ce6962f2abcd87f469`. The build recipe is in [Device TLS](../hal/tls/README.md).
 
 ## Flash breakdown
 

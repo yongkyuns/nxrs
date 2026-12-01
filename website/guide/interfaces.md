@@ -1,6 +1,6 @@
 # Interfaces and APIs
 
-Use Cargo or the firmware builder to run a build, the NuttX shell to run the application on the device, and Rust APIs inside the application. This guide shows where to find each interface and how to read its contract.
+Finding the right interface starts with where the work happens. On your computer, Cargo or `cargo nxrs` builds the program. On the board, the NuttX shell starts it. Inside the program, Rust APIs open resources and connect behavior. This guide shows how to choose among them and how to read an API’s availability, completion, and cleanup contract.
 
 ## Development commands
 

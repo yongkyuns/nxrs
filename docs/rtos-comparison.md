@@ -1,6 +1,8 @@
 # RTOS comparison of delivery, RAM and deadlines
 
-NXRS runs ordinary Rust services on NuttX, using its scheduler and Rust's bounded channels. On ESP32-S3 WROOM, the tested std channel delivers messages with similar tail latency to Zephyr's native queue. A separate service fixture shows why the choice of execution model matters for RAM and deadlines. Embassy's cooperative tasks use much less RAM, while long synchronous handlers delay their peers.
+A firmware design can deliver a message quickly and still use too much memory to run all its tasks. This comparison asks how long delivery takes on the same board, how much memory different ways of running independent work require, and what happens when a handler runs for a long time.
+
+The first comparison runs the same Rust message workload on NuttX std and Zephyr native queues on a physical ESP32-S3 WROOM. A separate service fixture examines Rust threads and Embassy’s cooperative tasks. Each section defines its workload and scope before the results. Use the relevant fixture to reason about your design and [measure the application itself](../website/guide/performance.md) when the workload differs.
 
 <a id="workload-and-fairness"></a>
 <a id="which-implementations-are-compared"></a>
@@ -30,7 +32,7 @@ The reviewed queue, wakeup, timer and switch paths run from internal memory in b
 
 ### Delivery results
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-message-comparison-dark.svg">
     <img src="assets/nxrs-message-comparison.svg" alt="WROOM stream delivery p99, maximum of three per-run results. For 16-byte messages: NuttX std 50.375 microseconds and Zephyr 52.000. For 64-byte messages: NuttX std 85.438 and Zephyr 85.313." width="800" height="480" loading="lazy">

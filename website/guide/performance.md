@@ -1,6 +1,8 @@
 # Performance and memory
 
-Start with the amount of work your application must finish, its deadline, and the memory available. Then choose a test that uses the same kind of transport, buffering, and scheduling. The reports below give you measured comparisons and methods for testing your own workload.
+A controller can deliver every message and still miss its deadline. A firmware image can fit in flash and still run short of RAM once its workers start. To answer either question, decide what work must finish, when its result is useful, and which memory region has to hold it.
+
+This guide shows how to set those budgets, choose measuring points, and read NXRS results in context. The published measurements cover specific hardware, software builds, and workloads. Use a matching experiment to qualify your own application.
 
 ## Existing evaluations
 
@@ -38,7 +40,7 @@ An inbox with `N` slots bounds queued messages. It does not bound all work in th
 
 Suppose the queue starts empty and the consumer pauses for 50 ms. A regular record arrives every 10 ms starting at the beginning of the pause, with four extra records in one burst. There are five regular arrivals before draining resumes, so nine slots cover the pause. At 64 bytes per inline record, the slots hold 576 bytes of payload. Budget queue metadata, an in-flight record and any upstream buffers separately.
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-queue-deadline-dark.svg">
     <img src="../../docs/assets/nxrs-queue-deadline.svg" alt="A record arriving at the start of a 50 ms pause misses its 20 ms deadline even though all nine arrivals fit in the queue." width="800" height="286" loading="lazy">

@@ -1,6 +1,6 @@
 # Observe a PWM output
 
-Configure a PWM output, watch GPIO notifications, and stop the acquisition cleanly. Start with an explicit mock on your host, run the same source on NuttX in QEMU, then select the hardware profile for an ESP32-S3 WROOM or Raspberry Pi Pico 2 W.
+A successful PWM configuration tells you the driver accepted the request. To observe whether edges arrive, this controller configures one output and uses a GPIO input to watch it. You’ll begin with an explicit host mock, run the same source on NuttX in QEMU, then choose the ESP32-S3 WROOM or Raspberry Pi Pico 2 W profile for a wired test.
 
 **Before you start:** run the [LED controller](controller.md) first. Target execution needs the tools in [Building for NuttX](firmware.md); the Pico additionally needs the ARM setup below. Run the commands below from the NXRS checkout.
 

@@ -1,9 +1,6 @@
 # Standard-library recipes and active-object stress qualification
 
-Two independent ordinary `main()` binaries. Each is a complete selected firmware
-app, not a plugin in another app, a platform launcher, or a new actor framework.
-Neither app depends on a HAL provider. `ao-stress` uses the existing
-`nxrs-messaging` bounded inbox unchanged. No new third-party dependencies.
+Run `std-demo` when you want a small example of a Rust standard-library API. Run `ao-stress` when you want to observe what happens as bounded worker inboxes fill or shut down under load. Both are independent firmware applications with an ordinary Rust `main()`. They run without a HAL provider, and the stress app uses the same bounded `nxrs-messaging` inbox as applications.
 
 ## Run on a host
 

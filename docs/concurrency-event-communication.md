@@ -4,6 +4,12 @@
 > implementations still require target ABI and physical qualification; channel
 > allocation, timing and footprint claims require measurements.
 
+A device can produce work while the application is busy elsewhere. The design
+needs to say who owns that work, how much can wait, and how the source stops
+before its resources are released. This reference follows those decisions from
+the interrupt and acquisition paths to a worker’s inbox and shutdown. The
+[service guide](../website/guide/services.md) starts with a runnable worker.
+
 ## Architectural decisions
 
 Keep tightly coupled application processing together. Messages cross meaningful
@@ -484,7 +490,7 @@ important and ordinary queues. A dedicated lifecycle-stop queue can additionally
 isolate shutdown from an important-event burst. This replaces the earlier rule
 of one physical queue for every source.
 
-<figure class="architecture-art">
+<figure class="architecture-art architecture-art--compact">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-priority-inboxes-dark.svg">
     <img src="assets/nxrs-priority-inboxes.svg" alt="A reserved stop queue, an important queue for critical commands and terminal faults, and an ordinary queue for HAL data and peer events feed one selection point and one owner." loading="lazy">

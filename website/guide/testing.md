@@ -1,6 +1,6 @@
 # Testing and debugging
 
-Choose the smallest test that answers your question. A host test can reproduce a parser error. A change to native device control also needs the matching NuttX build and a test on the board.
+A host test can reproduce a parser error quickly. A board test can show whether that same program wakes when a real device signals. Each tells you something different about the fault. Start with the smallest test that exercises the behavior in question, then move to the target for things the host cannot observe.
 
 ## Choose a test level
 

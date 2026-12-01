@@ -1,9 +1,6 @@
 # NuttX heap and stack qualification
 
-This qualification complements the host Rust `GlobalAlloc` measurements in
-`docs/memory-qualification.md`. It uses NuttX's own procfs data on the
-Cortex-M33/MPS2 qualification image; it does not reinterpret Rust allocator
-counters as operating-system memory.
+A Rust allocator counter can tell you what a Rust operation requested. It cannot show how much heap NuttX reclaimed, or how close a worker came to exhausting its stack. This qualification uses NuttX’s process filesystem diagnostics on a Cortex-M33/MPS2 image to measure those operating-system resources. [Rust allocator measurements](memory-qualification.md) cover the complementary application view.
 
 ## Diagnostic builds
 
