@@ -9,6 +9,9 @@ on:
       - 'service/**'
       - 'hal/**'
       - 'shared/acquisition/**'
+      - 'shared/enrollment/**'
+      - 'shared/firmware-update/**'
+      - 'shared/map/**'
       - 'tools/detector-build-support/**'
       - 'driver/**'
       - 'shared/messaging/**'
@@ -57,6 +60,9 @@ on:
       - 'service/**'
       - 'hal/**'
       - 'shared/acquisition/**'
+      - 'shared/enrollment/**'
+      - 'shared/firmware-update/**'
+      - 'shared/map/**'
       - 'tools/detector-build-support/**'
       - 'driver/**'
       - 'shared/messaging/**'
@@ -300,17 +306,18 @@ jobs:
           clock_output=target/time-adjustment/std-demo
           python3 tests/nuttx-std/time-adjustment/workflow.py build --out "$clock_output"
           python3 tests/nuttx-std/time-adjustment/workflow.py run --build "$clock_output" --repeat 1
-      - name: Qualify the time HAL and synchronization controller
+      - name: Qualify system wall-clock control
         if: matrix.app == 'std-demo'
         env:
           NUTTX_STD_COMPAT_FIXES: '1'
           NXRS_SHARED_CARGO_TARGET_DIR: ${{ github.workspace }}/target/time-sync-cargo
         run: |
-          cargo +1.100.0 test --locked -p nxrs-time -p nxrs-time-sync-service
+          fixture=tests/nuttx-std/time-sync
+          cargo +1.100.0 test --locked -p nxrs-time
+          cargo +1.100.0 test --locked --manifest-path "$fixture/Cargo.toml" --features controller --lib
           python3 -m unittest discover -s tests/host -p test_time_hal_native.py -v
           python3 -m unittest discover -s tests/nuttx-std/time-sync -p 'test_*.py' -v
           output=target/time-sync/std-demo
-          fixture=tests/nuttx-std/time-sync
           export MAKEFLAGS=EXTRALINKCMDS=--wrap=systick_initialize
           for variant in baseline controller; do
             features=()

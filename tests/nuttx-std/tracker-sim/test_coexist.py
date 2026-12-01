@@ -51,7 +51,7 @@ class StackHeadroomTests(unittest.TestCase):
             check_stack_headroom(snapshot(851) + snapshot(700))
 
     def test_missing_imu_cannot_pass(self):
-        incomplete = snapshot(800).replace(b'5 1000 700 imu-acquire\n', b'')
+        incomplete = snapshot(800).replace(b' imu-acquire\n', b' absent\n', 1)
         with self.assertRaisesRegex(AssertionError, 'never observed all tracker tasks'):
             check_stack_headroom(incomplete)
 

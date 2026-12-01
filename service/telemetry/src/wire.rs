@@ -1,9 +1,23 @@
 //! Transport-independent snapshots.
-use crate::{reading_status, Reading, Snapshot};
+use crate::{Reading, Snapshot, reading_status};
 use maps::Key;
 use std::fmt::{self, Write};
 use std::io;
-use text::Text;
+use text::{FixedDecimal, Text};
+
+// JSON numbers retain the reading's f32 precision. Use a stack buffer so
+// packet encoding doesn't link the general-purpose float formatting path.
+struct JsonReading(f32);
+
+impl fmt::Display for JsonReading {
+    #[inline(never)]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.0.is_finite() {
+            return Err(fmt::Error);
+        }
+        f.write_str(ryu::Buffer::new().format_finite(self.0))
+    }
+}
 
 fn utc_json(out: &mut dyn Write, utc_ms: Option<i64>) -> fmt::Result {
     match utc_ms {
@@ -20,11 +34,11 @@ fn imu_json(
 ) -> fmt::Result {
     write!(out, "{{\"state\":\"{}\"", reading_status(&reading))?;
     if let Reading::Live(sample) = reading {
-        let [ax, ay, az] = sample.accel_mps2;
-        let [gx, gy, gz] = sample.gyro_rps;
+        let [ax, ay, az] = sample.accel_mps2.map(JsonReading);
+        let [gx, gy, gz] = sample.gyro_rps.map(JsonReading);
         write!(
             out,
-            ",\"seq\":{},\"interval_us\":{},\"accel_mps2\":[{ax:.6e},{ay:.6e},{az:.6e}],\"gyro_rps\":[{gx:.6e},{gy:.6e},{gz:.6e}]",
+            ",\"seq\":{},\"interval_us\":{},\"accel_mps2\":[{ax},{ay},{az}],\"gyro_rps\":[{gx},{gy},{gz}]",
             sample.sequence, sample.sample_interval_us,
         )?;
         timestamp_json(
@@ -46,10 +60,16 @@ fn gnss_json(
 ) -> fmt::Result {
     write!(out, "{{\"state\":\"{}\"", reading_status(&reading))?;
     if let Reading::Live(fix) = reading {
+        if !fix.latitude_deg.is_finite() || !fix.longitude_deg.is_finite() {
+            return Err(fmt::Error);
+        }
         write!(
             out,
-            ",\"seq\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"speed_mps\":{:.6e}",
-            fix.sequence, fix.latitude_deg, fix.longitude_deg, fix.speed_mps,
+            ",\"seq\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"speed_mps\":{}",
+            fix.sequence,
+            FixedDecimal(fix.latitude_deg),
+            FixedDecimal(fix.longitude_deg),
+            JsonReading(fix.speed_mps),
         )?;
         timestamp_json(out, fix.timestamp_us, fix.is_capture_time, extended_time)?;
         utc_json(out, utc_ms)?;
@@ -84,8 +104,12 @@ fn encode(
     scales: Option<[Option<[u32; 2]>; 2]>,
     tile: Option<Key>,
     extended_time: bool,
+    relay: bool,
 ) -> fmt::Result {
     out.write_str("{\"v\":1,")?;
+    if relay {
+        out.write_str("\"relay\":1,")?;
+    }
     if let Some(scales) = scales {
         // Legacy clients still request v2. The array advertises v3, with
         // null for each source that requires the float payload.
@@ -135,9 +159,10 @@ fn build(
     scales: Option<[Option<[u32; 2]>; 2]>,
     tile: Option<Key>,
     extended_time: bool,
+    relay: bool,
 ) -> io::Result<Text<768>> {
     let mut frame = Text::<768>::new();
-    encode(&mut frame, snapshot, scales, tile, extended_time)
+    encode(&mut frame, snapshot, scales, tile, extended_time, relay)
         .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(frame)
 }
@@ -212,11 +237,11 @@ pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYT
 }
 
 pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
-    build(snapshot, None, None, true)
+    build(snapshot, None, None, true, false)
 }
 
 pub fn ble_frame(snapshot: &Snapshot, tile: Option<Key>) -> io::Result<Text<768>> {
-    build(snapshot, None, tile, false)
+    build(snapshot, None, tile, false, false)
 }
 
 pub fn export_frame(
@@ -224,12 +249,21 @@ pub fn export_frame(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false)
+    build(snapshot, Some(scales), tile, false, false)
 }
 
 pub fn write_usb(output: &mut impl io::Write, snapshot: &Snapshot) -> io::Result<()> {
     output.write_all(frame(snapshot)?.bytes())?;
     output.flush()
+}
+
+#[cfg(feature = "ble")]
+pub(crate) fn export_frame_with_relay(
+    snapshot: &Snapshot,
+    scales: [Option<[u32; 2]>; 2],
+    tile: Option<Key>,
+) -> io::Result<Text<768>> {
+    build(snapshot, Some(scales), tile, false, true)
 }
 
 #[cfg(test)]
@@ -275,6 +309,26 @@ mod tests {
     }
 
     #[test]
+    fn json_readings_round_trip_and_reject_nonfinite_values() {
+        for value in [
+            -f32::MAX,
+            -0.0,
+            f32::from_bits(1),
+            f32::MIN_POSITIVE,
+            1.000_000_1,
+            f32::MAX,
+        ] {
+            let mut out = Text::<24>::new();
+            write!(out, "{}", JsonReading(value)).unwrap();
+            let json = std::str::from_utf8(out.bytes()).unwrap();
+            assert_eq!(json.parse::<f32>().unwrap().to_bits(), value.to_bits());
+        }
+        let mut out = Text::<24>::new();
+        assert!(write!(out, "{}", JsonReading(f32::NAN)).is_err());
+        assert!(write!(out, "{}", JsonReading(f32::INFINITY)).is_err());
+    }
+
+    #[test]
     fn cellular_summary_is_bounded_and_contains_no_raw_imu_data() {
         let sample = Snapshot {
             imu: [
@@ -305,6 +359,7 @@ mod tests {
         let line = std::str::from_utf8(frame.bytes()).unwrap();
         assert!(line.starts_with("{\"v\":1,\"kind\":\"summary\",\"imu\":[\"live\",\"fault\"],"));
         assert!(line.contains("\"imu1_received_ms\":18446744073709551"));
+        assert!(line.contains("\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000"));
         assert!(line.contains("\"utc_ms\":-1"));
         assert!(!line.contains("timestamp_us"));
         assert!(!line.contains("time_source"));
@@ -398,10 +453,13 @@ mod tests {
         let scales = [Some([f32::MAX.to_bits(); 2]); 2];
         let tile = Key::new(Default::default(), 262_143, 262_143).unwrap();
         let frame = export_frame(&snapshot, scales, Some(tile)).unwrap();
-        assert!(frame.bytes().len() > 748);
-        assert!(frame.bytes().len() <= 768);
         let line = std::str::from_utf8(frame.bytes()).unwrap();
-        assert!(!line.contains("syslog_version"));
-        assert!(line.ends_with("\"tile\":[18,262143,262143]}\n"));
+        let body = line.strip_suffix(",\"syslog_version\":1}\n").unwrap();
+        let prefix = " ".repeat(768 - body.len() - 2);
+        let mut limited = Text::<768>::new();
+        limited.write_str(&prefix).unwrap();
+        encode(&mut limited, &snapshot, Some(scales), Some(tile), false, false).unwrap();
+        let line = std::str::from_utf8(&limited.bytes()[prefix.len()..]).unwrap();
+        assert_eq!(line, format!("{body}}}\n"));
     }
 }

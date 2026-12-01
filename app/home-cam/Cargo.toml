@@ -15,12 +15,12 @@ nxrs-console = { path = "../../hal/console" }
 nxrs-execution = { path = "../../hal/execution" }
 nxrs-ssh = { path = "../../hal/ssh" }
 nxrs-detector = { path = "../../hal/detector" }
-nxrs-enrollment = { path = "../../service/enrollment" }
+nxrs-enrollment = { path = "../../shared/enrollment" }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-camera = { path = "../../hal/camera" }
 nxrs-audio = { path = "../../hal/audio" }
 nxrs-stream-service = { path = "../../service/stream" }
-nxrs-firmware-update = { path = "../../service/firmware-update" }
+nxrs-firmware-update = { path = "../../shared/firmware-update" }
 nxrs-detection-service = { path = "../../service/detection", features = ["wire"] }
 nxrs-tls = { path = "../../hal/tls" }
 nxrs-boot = { path = "../../hal/boot" }

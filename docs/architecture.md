@@ -205,10 +205,13 @@ no BLE, TLS, cellular or execution runtime. A one-IMU observation reader adapts
 to the fixed wire schema with the unused slot waiting.
 
 Motion Tracker owns the communications worker, shared TLS identity, modem
-startup, collector dial/retry and phone/IP map routing. The cellular HAL owns
-PPP redial and publishes link changes. The app supplies BLE UUIDs, source rates,
-capture budgets, summary cadence and permitted endpoints; it selects full-rate
-BLE export, limited cellular summaries, and map relay only on an unmetered route.
+startup, collector dial/retry and phone/IP routing for maps and GNSS assistance.
+That worker advances pending TCP connections alongside BLE using the TLS HAL's
+bounded dial operation.
+The cellular HAL owns PPP redial and publishes link changes. The app supplies
+BLE UUIDs, source rates, capture budgets, summary cadence and permitted
+endpoints. It selects full-rate BLE export, limited cellular summaries, and
+map relay only on an unmetered route.
 
 Production CoreS3 tracker diagnostics use the
 [`syslog` capability](../hal/syslog/README.md). The portable logging service
@@ -221,7 +224,7 @@ is unknown, and a chunk is not a complete log record. Product budgets,
 negotiation and failure behavior are defined in
 [Motion Tracker system logs](../app/motion-tracker/README.md#system-logs-through-telemetry).
 
-The [map service](../service/map/README.md) owns the bounded tile protocol,
+The [map library](../shared/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network
 or worker dependency. Motion Tracker supplies the fetch preference and its
 communications owner progresses phone/IP transfer, then moves completed tiles
@@ -231,6 +234,41 @@ gesture recognition and bounded chart mechanics. The application supplies the
 display, page layout, colors, input actions and deadlines. It continues rendering
 on its existing event loop; extracting a service does not introduce a thread.
 Navigation publishes measurements and terminal faults to shared observation readers.
+
+The [enrollment library](../shared/enrollment/src/lib.rs) shares commissioning,
+discovery and enrollment records. Home Cam owns the client workflow and gateway
+ingest owns the listener and certificate issuance.
+The [firmware upload library](../shared/firmware-update/src/lib.rs) handles a
+bounded transfer into RAM. Home Cam owns update staging and trial boot.
+
+The same relay owner can acquire one bounded UTC hint for an active GNSS session
+before a fix. A separately configured time endpoint may use an already-online
+cellular route, with at most two started dials per GNSS session and no allowance
+reset on communications restart. Link generation changes retire an obsolete
+exchange. Map traffic retains its existing cellular restriction. The time source
+shares the relay slot and temporary dial task; cellular use makes that task and
+one socket/TLS context reachable alongside the collector and BLE.
+Navigation converts a causally fresh peer sample and local exchange
+timing into the portable GNSS aiding input; the existing GNSS worker owns delivery.
+The source must supply an explicit clock error bound. Aiding does not set system
+time or feed the receiver's telemetry clock back as independent evidence. The
+[Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
+defines the wire format, policy bounds and current connectivity scope.
+The same owner can acquire live or predicted satellite assistance through
+navigation's bounded `AssistanceDownload`, optionally save predicted bytes through
+`ArtifactCache`, and move the complete artifact into the same GNSS request slot.
+The advertised format identifier stays opaque above HAL. Provider URLs,
+credentials and product mapping belong to the relay's source adapter; receiver
+validation, date selection, framing and pacing belong to the chip driver. The
+existing GNSS owner continues NAV/PPS acquisition throughout injection. Cache
+reuse requires fresh time separately and never assigns orbital validity from
+download time. Motion Tracker can hand off its clock owner's currently
+qualified reference through the existing communications control state; the
+original five-second expiry survives that handoff and Busy admission. Clock
+quality is not retained across tracker restart, and wall-clock state alone
+does not admit cached injection. This extends the existing source and receiver owners without a
+provider registry, new permanent worker or payload queue. See the
+[runtime assistance contract](../app/motion-tracker/README.md#live-and-predicted-satellite-assistance).
 Motion Tracker's single entry point requires a primary IMU and GNSS. The
 selected profile supplies processing capabilities and any optional display,
 touch or secondary IMU. The camera qualification's
@@ -243,6 +281,13 @@ BSP inputs and device composition. The architecture audit rejects dependencies
 from platform packages to services, including optional and target-specific
 edges. Service diagnostics use the existing `probe` feature when the normal
 product path has no diagnostic consumer.
+
+Applications choose any compile-time logging ceiling; shared libraries must not
+set a global level through Cargo features. A runtime filter bounds output, not
+linked formatting code. Keep operational faults and useful state transitions,
+omit routine success dumps, and place measurement-only collection and output
+behind the owning package's `probe` feature. Review newly reachable formatters
+and constants when adding formatted logs to firmware.
 
 Use the fewest threads needed to meet blocking, timing and isolation requirements.
 Reuse existing execution owners when they can meet those requirements. A worker
@@ -263,11 +308,15 @@ and the difference between linked and measured runtime memory.
 
 ### Time synchronization ownership
 
-The [time synchronization controller](../service/time-sync/README.md) owns UTC
-source selection, uncertainty, and clock correction. The application supplies
-trusted UTC observations paired with `Instant` and drives the controller from an
-existing execution owner. The controller holds one wall-clock control handle and
-one observation per source, with no worker or heap allocation.
+Use `std::time::Instant` for deadlines and elapsed time, `std::time::SystemTime`
+for wall-clock reads, and std wait facilities. [`hal/time`](../hal/time/README.md)
+owns system wall-clock writes and gradual correction. [`hal/rtc`](../hal/rtc/src/lib.rs)
+owns direct access to the hardware clock. A product that sets the clock must
+coordinate these writes with any other clock writer.
+
+Motion Tracker owns UTC source admission and correction policy in its existing
+event loop. The [clock qualification fixture](../tests/nuttx-std/time-sync/README.md)
+drives the same controller with synthetic UTC observations.
 
 The GNSS HAL delivers receiver UTC independently of position. Navigation
 preserves the original receipt instant for consumers. Admission to clock

@@ -31,19 +31,18 @@ members = [
     "hal/touch",
     "hal/cellular",
     "service/detection",
-    "service/firmware-update",
-    "service/enrollment",
     "service/stream",
     "service/telemetry",
-    "service/map",
     "service/ui",
     "shared/acquisition",
+    "shared/enrollment",
+    "shared/firmware-update",
+    "shared/map",
     "shared/messaging",
     "shared/text",
     "shared/lock-order",
     "shared/simulation",
     "service/navigation",
-    "service/time-sync",
     "service/logging",
     "hal/radio-types",
     "hal/settings",
@@ -108,10 +107,9 @@ default-members = [
     "service/detection",
     "service/stream",
     "service/telemetry",
-    "service/map",
     "service/ui",
-    "service/enrollment",
-    "service/time-sync",
+    "shared/enrollment",
+    "shared/map",
     "shared/messaging",
     "shared/text",
     "hal/imu",
@@ -147,11 +145,10 @@ ppproto = { path = "vendor/ppproto" }
 [profile.release.package.nxrs-detector]
 opt-level = 3
 
-# The pinned Xtensa compiler can adjust the windowed stack pointer by ordinary
-# arithmetic when s or z builds an aligned observation buffer in this app.
-# Level 2 passes the linked stack check in both tracker firmware fixtures.
+# The tracker uses size optimization without the extra stack pressure seen
+# with z in the GNSS worker. QEMU checks windowed stack code and headroom.
 [profile.release.package.nxrs-motion-tracker]
-opt-level = 2
+opt-level = "s"
 
 # Image preparation is part of the real-time detector workload. Optimizing only
 # its caller leaves the decoder's non-inlined loops at the workspace size level.

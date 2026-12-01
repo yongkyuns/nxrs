@@ -166,6 +166,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "esp32s3-mpsc": {},
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
+                            "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
                             "pico2w-pulse": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -533,6 +534,17 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertEqual(data["hal"]["syslog"], "nuttx")
                 self.assertEqual(data["console"]["device"], "/dev/console")
                 config = data["kconfig"]
+                if profile == "esp32s3-qemu-tracker-ram-syslog":
+                    self.assertEqual(config, PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload")["kconfig"])
+                    profile_data = tomllib.loads((FIXTURES / f"{profile}.toml").read_text())
+                    self.assertEqual(profile_data["overlays"], [f"{profile}.conf"])
+                    native = (FIXTURES / profile_data["overlays"][0]).read_text().splitlines()
+                    for line in ("CONFIG_SYSLOG=y", "CONFIG_RAMLOG_SYSLOG=y",
+                                 "CONFIG_RAMLOG_NONBLOCKING=y", "CONFIG_RAMLOG_BUFSIZE=4104",
+                                 "CONFIG_SYSLOG_MAX_CHANNELS=1", 'CONFIG_SYSLOG_DEVPATH="/dev/kmsg"',
+                                 "# CONFIG_SYSLOG_CONSOLE is not set", "# CONFIG_SYSLOG_DEFAULT is not set"):
+                        self.assertIn(line, native)
+                    continue
                 for name in ("SYSLOG", "RAMLOG", "RAMLOG_SYSLOG", "RAMLOG_NONBLOCKING"):
                     self.assertIn(name, config["enable"])
                     self.assertIn(f"CONFIG_{name}=y", config["require"])

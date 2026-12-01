@@ -35,8 +35,8 @@ SENSOR_STATES = {'live', 'waiting', 'stale', 'fault'}
 class Collector(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
-    def __init__(self, context, close_first, idle_timeout):
-        super().__init__(('127.0.0.1', 0), Receive)
+    def __init__(self, context, close_first, idle_timeout, handler=None):
+        super().__init__(('127.0.0.1', 0), handler or Receive)
         self.context = context
         self.close_first = close_first
         self.idle_timeout = idle_timeout
@@ -57,40 +57,7 @@ class Receive(socketserver.BaseRequestHandler):
                 secure.settimeout(self.server.idle_timeout)
                 self.server.events.put((connection, 'secure', None))
                 with secure.makefile('rb') as stream:
-                    for raw in iter(stream.readline, b''):
-                        assert len(raw) <= CELLULAR_FRAME_BYTES, raw
-                        if not raw.endswith(b'\n'):
-                            # EOF during a write may retire an incomplete frame.
-                            # Never admit it or join it to the next TLS stream.
-                            self.server.events.put((connection, 'partial', len(raw)))
-                            return
-                        sample = json.loads(raw)
-                        assert isinstance(sample, dict), sample
-                        if sample.get('kind') == 'syslog':
-                            assert set(sample) == {'v', 'kind', 'seq', 'lost', 'hex'}, sample
-                            assert sample['v'] == 1 and sample['lost'] is None, sample
-                            assert type(sample['seq']) is int and 0 <= sample['seq'] < 2**64, sample
-                            assert isinstance(sample['hex'], str), sample
-                            assert re.fullmatch(r'(?:[0-9a-f]{2}){1,96}', sample['hex']), sample
-                            self.server.events.put((connection, 'syslog', (raw, sample)))
-                            continue
-                        assert set(sample) == {'v', 'kind', 'imu', 'imu1_received_ms', 'gnss'}, sample
-                        assert sample['v'] == 1 and sample['kind'] == 'summary', sample
-                        assert len(sample['imu']) == 2 and set(sample['imu']) <= SENSOR_STATES, sample
-                        state = sample['gnss']['state']
-                        assert state in SENSOR_STATES
-                        keys = {'state', 'seq', 'received_ms', 'lat_deg', 'lon_deg', 'speed_mps', 'utc_ms'}
-                        assert set(sample['gnss']) == (keys if state == 'live' else {'state'}), sample
-                        stamp = sample['imu1_received_ms']
-                        if sample['imu'][0] == 'live':
-                            assert type(stamp) is int and stamp >= 0, sample
-                        else:
-                            assert stamp is None, sample
-                        self.server.events.put((connection, 'frame', (raw, sample)))
-                        # First collector connection closes after its first usable fix.
-                        if self.server.close_first and connection == 1 and is_live(sample):
-                            secure.shutdown(socket.SHUT_RDWR)
-                            return
+                    self.receive(secure, stream, connection)
         except (ssl.SSLError, OSError) as error:
             self.server.events.put((connection, 'closed', str(error)))
         except (AssertionError, ValueError, KeyError, TypeError) as error:
@@ -99,9 +66,45 @@ class Receive(socketserver.BaseRequestHandler):
             self.server.events.put((connection, 'invalid', repr(error)))
             raise
 
+    def receive(self, secure, stream, connection):
+        for raw in iter(stream.readline, b''):
+            assert len(raw) <= CELLULAR_FRAME_BYTES, raw
+            if not raw.endswith(b'\n'):
+                # EOF during a write may retire an incomplete frame.
+                # Never admit it or join it to the next TLS stream.
+                self.server.events.put((connection, 'partial', len(raw)))
+                return
+            sample = json.loads(raw)
+            assert isinstance(sample, dict), sample
+            if sample.get('kind') == 'syslog':
+                assert set(sample) == {'v', 'kind', 'seq', 'lost', 'hex'}, sample
+                assert sample['v'] == 1 and sample['lost'] is None, sample
+                assert type(sample['seq']) is int and 0 <= sample['seq'] < 2**64, sample
+                assert isinstance(sample['hex'], str), sample
+                assert re.fullmatch(r'(?:[0-9a-f]{2}){1,96}', sample['hex']), sample
+                self.server.events.put((connection, 'syslog', (raw, sample)))
+                continue
+            assert set(sample) == {'v', 'kind', 'imu', 'imu1_received_ms', 'gnss'}, sample
+            assert sample['v'] == 1 and sample['kind'] == 'summary', sample
+            assert len(sample['imu']) == 2 and set(sample['imu']) <= SENSOR_STATES, sample
+            state = sample['gnss']['state']
+            assert state in SENSOR_STATES
+            keys = {'state', 'seq', 'received_ms', 'lat_deg', 'lon_deg', 'speed_mps', 'utc_ms'}
+            assert set(sample['gnss']) == (keys if state == 'live' else {'state'}), sample
+            stamp = sample['imu1_received_ms']
+            if sample['imu'][0] == 'live':
+                assert type(stamp) is int and stamp >= 0, sample
+            else:
+                assert stamp is None, sample
+            self.server.events.put((connection, 'frame', (raw, sample)))
+            # First collector connection closes after its first usable fix.
+            if self.server.close_first and connection == 1 and is_live(sample):
+                secure.shutdown(socket.SHUT_RDWR)
+                return
+
 
 @contextmanager
-def collector(directory, *, close_first=True, idle_timeout=3):
+def collector(directory, *, close_first=True, idle_timeout=3, handler=None):
     key = directory / 'key.pem'
     certificate = directory / 'cert.pem'
     subprocess.run([
@@ -112,7 +115,7 @@ def collector(directory, *, close_first=True, idle_timeout=3):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.load_cert_chain(certificate, key)
-    with Collector(context, close_first, idle_timeout) as server:
+    with Collector(context, close_first, idle_timeout, handler) as server:
         task = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05})
         task.start()
         try:
@@ -122,15 +125,19 @@ def collector(directory, *, close_first=True, idle_timeout=3):
             task.join()
 
 
+def forward_command(port):
+    # Propagate guest EOF to the server while still forwarding its final reply.
+    return [shutil.which('nc') or 'nc', '-N', '127.0.0.1', str(port)]
+
+
 @contextmanager
 def network(directory, qemu, port):
     """Use a restricted QEMU user network solely as the peer TCP stack."""
     path = directory / 'ethernet'
     log_path = directory / 'network.log'
-    nc = shlex.quote(shutil.which('nc') or 'nc')
     # Older libslirp reserves the default DNS address (.3) against guest forwarding.
     network = ('user,id=host,net=192.0.2.0/24,host=192.0.2.1,dns=192.0.2.53,ipv6=off,restrict=on,'
-               f'guestfwd=tcp:{COLLECTOR}:{port}-cmd:{nc} 127.0.0.1 {port}')
+               f'guestfwd=tcp:{COLLECTOR}:{port}-cmd:{shlex.join(forward_command(port))}')
     with listener(path) as ethernet, log_path.open('wb') as log:
         process = subprocess.Popen([
             qemu, '-machine', 'none', '-nodefaults', '-display', 'none', '-monitor', 'none',
@@ -164,6 +171,8 @@ class TcpStamp(Stamp):
         self.silent_dial = None
         self.unanswered_echoes = []
         self.packets = bytearray()
+        self.tcp_trace = []
+        self.tcp_trace_omitted = 0
 
     def terminate_link(self):
         super().terminate_link()
@@ -184,10 +193,33 @@ class TcpStamp(Stamp):
     def send_ethernet(self, packet):
         self.ethernet.sendall(struct.pack('!I', len(packet)) + packet)
 
+    def trace_ipv4(self, direction, body):
+        # Retain bounded header evidence only; never capture TLS payload bytes.
+        if len(body) < 40 or body[0] >> 4 != 4 or body[9] != socket.IPPROTO_TCP:
+            return
+        ip_length = (body[0] & 0xf) * 4
+        if ip_length < 20 or len(body) < ip_length + 20:
+            return
+        tcp_length = (body[ip_length + 12] >> 4) * 4
+        if tcp_length < 20 or len(body) < ip_length + tcp_length:
+            return
+        if len(self.tcp_trace) == 64:
+            self.tcp_trace_omitted += 1
+            return
+        source, destination, sequence, acknowledgment = struct.unpack_from('!HHII', body, ip_length)
+        self.tcp_trace.append({
+            'monotonic_ns': time.monotonic_ns(), 'direction': direction,
+            'source_port': source, 'destination_port': destination,
+            'flags': body[ip_length + 13], 'sequence': sequence,
+            'acknowledgment': acknowledgment,
+            'payload_length': len(body) - ip_length - tcp_length,
+        })
+
     def ipv4(self, body):
         assert body[0] == 0x45 and body[9] == socket.IPPROTO_TCP, body.hex()
         assert body[12:20] == ADDRESS + socket.inet_aton(COLLECTOR), body.hex()
         assert int.from_bytes(body[22:24], 'big') == self.port, body.hex()
+        self.trace_ipv4('guest-to-peer', body)
         self.send_ethernet(ROUTER_MAC + MAC + b'\x08\x00' + body)
 
     def receive_ethernet(self, data):
@@ -203,6 +235,7 @@ class TcpStamp(Stamp):
             if protocol == b'\x08\x00':
                 length = int.from_bytes(packet[16:18], 'big')
                 if self.data_mode and self.ipcp and self.dials != self.lost_dial:
+                    self.trace_ipv4('peer-to-guest', packet[14:14 + length])
                     self.wire.sendall(frame(0x0021, packet[14:14 + length]))
             elif protocol == b'\x08\x06' and packet[20:22] == b'\0\1' and packet[38:42] == ADDRESS:
                 source = packet[22:28]

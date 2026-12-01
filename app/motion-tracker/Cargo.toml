@@ -5,6 +5,7 @@ edition.workspace = true
 
 [package.metadata.nxrs]
 required-capabilities = ["imu", "gnss"]
+diagnostic-features = ["probe"]
 
 [package.metadata.nxrs.firmware]
 bin = "motion-tracker"
@@ -15,6 +16,9 @@ stack-size = 16384
 [[bin]]
 name = "motion-tracker"
 path = "src/main.rs"
+
+[features]
+probe = ["nxrs-telemetry-service/probe"]
 
 [dependencies]
 log = "0.4"
@@ -32,20 +36,20 @@ nxrs-watchdog = { path = "../../hal/watchdog" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["channels"] }
 nxrs-navigation-services = { path = "../../service/navigation" }
 nxrs-time = { path = "../../hal/time" }
-nxrs-time-sync-service = { path = "../../service/time-sync" }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-cellular = { path = "../../hal/cellular" }
 nxrs-ble = { path = "../../hal/ble", features = ["peripheral"] }
 nxrs-execution = { path = "../../hal/execution" }
-qrcodegen = "1.8"
+qrcodegen-no-heap = "=1.8.1"
 nxrs-telemetry-service = { path = "../../service/telemetry", features = ["ble", "collector-tls"] }
-nxrs-map-service = { path = "../../service/map" }
+nxrs-map-service = { path = "../../shared/map" }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
 
 nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
 
 [dev-dependencies]
+qrcodegen = "1.8"
 nxrs-telemetry-service = { path = "../../service/telemetry", features = ["probe"] }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
 

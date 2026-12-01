@@ -35,7 +35,12 @@ ALLOWED = {
 PORTABLE = {'app', 'service', 'hal', 'api', 'shared', 'devices'}
 # Reviewed shared APIs whose contract deliberately uses ordinary Rust std.
 # They retain shared dependency/platform boundaries and the safe-code marker.
-STD_SHARED = {('shared', 'lock-order')}
+STD_SHARED = {
+    ('shared', 'enrollment'),
+    ('shared', 'firmware-update'),
+    ('shared', 'lock-order'),
+    ('shared', 'map'),
+}
 PROVIDER_FEATURES = {'native', 'mock', 'nuttx', 'std', 'linux', 'macos', 'windows'}
 # New third-party dependencies of portable production crates require a reviewed
 # portability decision here. Do not infer portability merely from a crate name.
@@ -57,11 +62,10 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.
     # The actual NuttX publisher is qualified with the camera product image.
     'nxrs-detection-service': {'serde', 'serde_json'},
-    # QR encoding and the log facade have no native dependencies.
-    'nxrs-motion-tracker': {'log', 'qrcodegen'},
-    # The extracted telemetry owner and bounded map receiver retain the existing
-    # portable log facade; this introduces no native or scheduler dependency.
-    'nxrs-telemetry-service': {'log'},
+    # QR encoding uses caller-owned buffers in no_std Rust.
+    'nxrs-motion-tracker': {'log', 'qrcodegen-no-heap'},
+    # Ryu formats JSON numbers into a small stack buffer using no_std Rust.
+    'nxrs-telemetry-service': {'log', 'ryu'},
     'nxrs-map-service': {'log'},
     # Fixed-buffer PPP framing and negotiation with no host/native runtime.
     'nxrs-cellular': {'ppproto'},
@@ -327,7 +331,7 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
         text = source.read_text(encoding='utf-8') if source.is_file() else ''
         markers = ['#![deny(unsafe_code)]' if role == 'hal' else '#![forbid(unsafe_code)]']
         # HAL portability is an OS-independent API, not a no_std requirement.
-        # The ordered-lock API also explicitly requires std mutexes and TLS.
+        # Reviewed shared contracts can also use std.
         if role in {'api', 'shared'} and directory.relative_to(root).parts not in STD_SHARED:
             markers.insert(0, '#![no_std]')
         for marker in markers:
@@ -680,6 +684,11 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
                 and not relative.endswith('platform/gatt.rs')):
             continue
         # Comments may describe the rule without becoming platform selection.
+        # A public contract can omit std-only handles on the legacy core-only
+        # fixture target. This exact availability gate cannot select an OS
+        # implementation or branch shared runtime behavior.
+        if path.name == 'api.rs':
+            text = re.sub(r'#\s*\[\s*cfg\s*\(\s*not\s*\(\s*target_os\s*=\s*"none"\s*\)\s*\)\s*\]', '', text)
         if (re.search(r'\b(?:target_(?:os|env|family|vendor)|hal_enabled|hal_mock|hal_provider|nxrs_hal_platform|nxrs_provider|CARGO_CFG_PLATFORM|NXRS_PLATFORM|NXRS_RESOLVED_PROFILE)\b', text)
                 or re.search(r'(?:#\s*\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\()[^\];{}]*\b(?:unix|windows|platform)\b', text)):
             errors.append(f'{relative}: shared Rust behavior must not select a platform/provider')

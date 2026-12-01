@@ -13,7 +13,7 @@ pub(super) enum Error {
     SensorStop(SensorFault),
     SensorsUnavailable,
     InboxClosed,
-    ClockStop(time_sync::Error),
+    ClockStop(time::Error),
     TouchStop(touch::Error),
     TouchJoin(touch::Error),
     CommunicationsStop(io::Error),

@@ -26,6 +26,8 @@ mod entropy;
 mod platform;
 mod stream;
 pub use stream::Stream;
+mod tcp;
+pub use tcp::TcpDial;
 #[cfg(any(platform = "linux", platform = "macos", platform = "nuttx"))]
 #[allow(unsafe_code)]
 mod sdk;

@@ -584,6 +584,30 @@ fn compile_selected_resource_archives(
 }
 
 #[test]
+fn diagnostic_probes_select_the_app_only_for_diagnostic_profiles() {
+    let fixture = Fixture::new(
+        "[package.metadata.nxrs]\ndiagnostic-features=[\"probe\"]\n[features]\nprobe=[]\n",
+    );
+    nxrs_build::build::App::load(&fixture.manifest(), None).unwrap();
+    fixture.lock();
+    for diagnostics in [false, true] {
+        let mut build = fixture.build();
+        let profile = Profile::from_data(json!({"build":{"diagnostics":diagnostics}}), vec![]);
+        let selection = cargo_graph::resolve(&mut build, &profile).unwrap();
+        assert_eq!(
+            selection.diagnostic_features,
+            if diagnostics { vec!["probe"] } else { vec![] }
+        );
+        let (_, _, features) = selection
+            .path_packages()
+            .find(|(identity, _, _)| identity.starts_with("consumer v"))
+            .unwrap();
+        assert_eq!(features.contains("probe"), diagnostics);
+        succeeded(&mut build);
+    }
+}
+
+#[test]
 fn diagnostic_probes_follow_consumed_renamed_capabilities_without_activating_optional_ones() {
     let fixture = Fixture::new("[dependencies]\nsensor={package=\"nxrs-detector\",path=\"../../sdk/hal/detector\",optional=true}\n[features]\nwith-sensor=[\"dep:sensor\"]\n");
     fixture.write("sdk/hal/detector/Cargo.toml", "[package]\nname=\"nxrs-detector\"\nversion=\"0.1.0\"\nedition=\"2024\"\n[package.metadata.nxrs]\ndiagnostic-features=[\"probe\"]\n[features]\nprobe=[]\n");

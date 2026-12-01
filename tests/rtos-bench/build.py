@@ -132,6 +132,14 @@ def c_firmware(args, out):
     elif args.suite == 'footprint':
         sources, main, command = [], 'minimal_c.c', 'rt_minimal_c'
         shutil.copy2(HERE / main, app / main)
+    elif args.suite == 'std-overhead':
+        fixture = HERE / 'std-overhead/c'
+        sources, main, command = [], args.case + '.c', 'std_case'
+        shutil.copy2(fixture / main, app / main)
+        shutil.copy2(fixture / 'observe.h', app / 'observe.h')
+        if args.observe:
+            sources.append('observe.c')
+            shutil.copy2(fixture / 'observe.c', app / 'observe.c')
     else:
         original = upstream(ROOT / 'target/rtos-bench/upstream')
         for name in ['tm_api.h', 'tm_porting_layer.h']:
@@ -161,6 +169,8 @@ def c_firmware(args, out):
         f'CSRCS = {" ".join(sources)}\nMAINSRC = {main}\n' +
         f'CFLAGS += -std=c11 -DTM_TEST_DURATION={args.window_seconds}\n' +
         ('CFLAGS += -O2 -fno-lto\n' if args.suite == 'posix' else '') +
+        ('CFLAGS += -DSTD_OVERHEAD_OBSERVE\n'
+         if args.suite == 'std-overhead' and args.observe else '') +
         'include $(APPDIR)/Application.mk\n')
     nuttx = out / 'nuttx'
     run(['./tools/configure.sh', '-l', profile['board']], cwd=nuttx)
@@ -191,7 +201,8 @@ def c_firmware(args, out):
     config = (out / 'resolved.config').read_text()
     if 'CONFIG_SMP=y' in config or 'CONFIG_BUILD_FLAT=y' not in config:
         raise ValueError('this benchmark firmware requires a flat, single-core configuration')
-    run(['make', '-j4', 'V=1', f'CROSSDEV={profile["crossdev"]}'], cwd=nuttx)
+    verbose = [] if args.suite == 'std-overhead' else ['V=1']
+    run(['make', '-j4', *verbose, f'CROSSDEV={profile["crossdev"]}'], cwd=nuttx)
     # A C baseline must contain no Rust runtime, even when matching std's Kconfig.
     symbols = subprocess.check_output([profile['crossdev'] + 'nm', nuttx / 'nuttx'], text=True)
     (out / 'symbols.txt').write_text(symbols)

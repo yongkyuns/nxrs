@@ -1,8 +1,11 @@
 //! Paired BLE telemetry sessions stepped by the caller's existing owner.
 //! This module has no worker, snapshot subscription or summary cadence. The
 //! caller opens one identity lease, chooses UUIDs and offers protocol snapshots.
+mod relay;
+pub use relay::RelayStream;
+
 use super::{
-    export::{Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
+    export::{Capture, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX, Version},
     publication::Publisher,
     wire,
 };
@@ -10,7 +13,11 @@ use crate::Snapshot;
 use ble::peripheral::{self, Link, Listener};
 use maps::wire::{Key, Receiver, Response};
 use std::io::{self, Read, Write};
+use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
+
+const TIMED_WITH_RELAY: u8 = 4;
+const SYSLOG_REQUEST: u8 = 0x80;
 use text::Text;
 
 /// Legacy polling and notification-capable BLE byte-stream UUID triples.
@@ -122,6 +129,10 @@ impl Export {
         self.request_len == REQUEST_LEN
     }
 
+    fn relay_requested(&self) -> bool {
+        self.request[REQUEST_LEN - 1] & !SYSLOG_REQUEST == TIMED_WITH_RELAY
+    }
+
     fn read_request(&mut self, stream: &mut impl Read) -> io::Result<()> {
         if self.requested() {
             return Ok(());
@@ -138,10 +149,13 @@ impl Export {
                     // The high bit opts into diagnostic JSON; the lower bits
                     // still select the unchanged sensor-batch wire version.
                     let request = self.request[REQUEST_LEN - 1];
-                    self.version = Some(
-                        Version::from_request(request & 0x7f).ok_or(io::ErrorKind::InvalidData)?,
-                    );
-                    self.syslog = request & 0x80 != 0;
+                    self.version = Some(match request & !SYSLOG_REQUEST {
+                        TIMED_WITH_RELAY => Version::Timed,
+                        version => {
+                            Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
+                        }
+                    });
+                    self.syslog = request & SYSLOG_REQUEST != 0;
                     self.pending_start = true;
                 }
             }
@@ -220,6 +234,7 @@ pub struct Output<'a, L: Listener> {
     product: &'static str,
     key: [u8; 32],
     tile: Receiver,
+    relay: relay::Relay,
     advertised_tile: Option<Key>,
     export: Export,
     last_export_service: Option<Instant>,
@@ -246,6 +261,7 @@ impl<'a, L: Listener> Output<'a, L> {
             product,
             key,
             tile: Receiver::default(),
+            relay: relay::Relay::default(),
             advertised_tile: None,
             export: Export::default(),
             last_export_service: None,
@@ -281,6 +297,22 @@ impl<'a, L: Listener> Output<'a, L> {
     /// Whether the current peer has completed the TLS handshake.
     pub fn live(&self) -> bool {
         self.live
+    }
+
+    /// An authenticated export peer has enabled the relay protocol.
+    pub fn relay_ready(&self) -> bool {
+        self.live && self.export.relay_requested()
+    }
+
+    pub fn open_relay(&mut self, address: SocketAddrV4) -> io::Result<RelayStream> {
+        if !self.relay_ready() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        self.relay.open(address)
+    }
+
+    pub fn relay_available(&self) -> bool {
+        self.relay_ready() && self.relay.has_slot()
     }
 
     /// Show the existing pairing code again when no authenticated peer is live.
@@ -370,6 +402,7 @@ impl<'a, L: Listener> Output<'a, L> {
             );
         }
         self.tile = Receiver::default();
+        self.relay.reset();
         self.advertised_tile = None;
         self.export = Export::default();
         self.live = false;
@@ -423,7 +456,9 @@ impl<'a, L: Listener> Output<'a, L> {
                     self.last_export_service = Some(now);
                     self.max_service_gap = Duration::ZERO;
                 }
-                if self.export.write_pending(conn)? {
+                if (self.relay.writing() && self.relay.send(conn)?)
+                    || self.export.write_pending(conn)?
+                {
                     return Ok(None);
                 }
                 let tile_ready = !notifications || self.export.requested();
@@ -432,8 +467,11 @@ impl<'a, L: Listener> Output<'a, L> {
                     self.drained = if notifications {
                         self.publication
                             .enqueue(conn, now, self.expires, |snapshot| {
-                                let frame =
-                                    wire::export_frame(snapshot, capture.scales(), requested_tile)?;
+                                let frame = wire::export_frame_with_relay(
+                                    snapshot,
+                                    capture.scales(),
+                                    requested_tile,
+                                )?;
                                 self.advertised_tile = requested_tile;
                                 Ok(frame)
                             })?
@@ -456,9 +494,13 @@ impl<'a, L: Listener> Output<'a, L> {
                 }
                 // Read a bounded portion per turn, then service the sensor batch.
                 if tile_ready && (notifications || self.drained) {
-                    response = self.tile.poll(conn, wanted)?;
+                    response = if self.export.relay_requested() {
+                        receive_phone(conn, &mut self.tile, &mut self.relay, wanted)?
+                    } else {
+                        self.tile.poll(conn, wanted)?
+                    };
                 }
-                if notifications {
+                if notifications && !self.relay.send(conn)? {
                     self.export.service(capture, conn, now)?;
                 }
             }
@@ -510,9 +552,33 @@ impl<'a, L: Listener> Output<'a, L> {
             })
     }
 }
+fn receive_phone(
+    connection: &mut impl Read,
+    tile: &mut Receiver,
+    relay: &mut relay::Relay,
+    wanted: Option<Key>,
+) -> io::Result<Option<Response>> {
+    if relay.pending_read() {
+        relay.receive(connection)?;
+    } else if !tile.at_response_boundary() {
+        return tile.poll(connection, wanted);
+    } else {
+        let mut tag = [0];
+        if relay::read(connection, &mut tag)? != 0 {
+            if tag[0] == relay::TAG {
+                relay.begin_read();
+            } else {
+                return tile.poll(&mut io::Cursor::new(tag).chain(connection), wanted);
+            }
+        }
+    }
+    Ok(None)
+}
+
 impl<L: Listener> Drop for Output<'_, L> {
     fn drop(&mut self) {
         self.key.fill(0);
+        self.relay.reset();
     }
 }
 
@@ -524,20 +590,24 @@ mod tests {
 
     #[test]
     fn syslog_opt_in_preserves_all_legacy_sensor_versions() {
-        for version in [Version::Fixed, Version::Compact, Version::Timed] {
+        for (request, version) in [
+            (1, Version::Fixed), (2, Version::Compact),
+            (3, Version::Timed), (4, Version::Timed),
+        ] {
             for opt_in in [false, true] {
                 let mut export = Export::default();
                 let mut bytes = *b"NXRS\0";
-                bytes[4] = version as u8 | if opt_in { 0x80 } else { 0 };
+                bytes[4] = request | if opt_in { SYSLOG_REQUEST } else { 0 };
                 let mut source = bytes.as_slice();
                 export.read_request(&mut source).unwrap();
                 assert_eq!(export.version, Some(version));
                 assert_eq!(export.syslog, opt_in);
+                assert_eq!(export.relay_requested(), request == TIMED_WITH_RELAY);
                 // Sensor framing remains the original version number.
                 assert_eq!(export.version.unwrap() as u8, version as u8);
             }
         }
-        for version in [0, 4, 0x80, 0x84, 0xff] {
+        for version in [0, 5, 0x80, 0x85, 0xff] {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = version;
@@ -549,6 +619,41 @@ mod tests {
                 io::ErrorKind::InvalidData
             );
         }
+    }
+
+    #[test]
+    fn phone_reader_preserves_tile_framing_between_relay_frames() {
+        let address = "192.0.2.2:8444".parse().unwrap();
+        let mut relay = relay::Relay::default();
+        let mut tunnel = relay.open(address).unwrap();
+        relay.send(&mut Vec::new()).unwrap();
+        let wanted = Key {
+            zoom: maps::Zoom::default(),
+            x: 1,
+            y: 2,
+        };
+        let input = [
+            &[0xa6, 2, 0, 0, 0, 1, 0, 2, 50, 51][..],
+            &wanted.request(),
+            &[1],
+            &[0xa6, 3, 0, 0, 0, 1, 0, 0],
+        ]
+        .concat();
+        let mut input = input.as_slice();
+        let mut tile = Receiver::default();
+        let mut found = false;
+        while !input.is_empty() {
+            if let Some(Response::Unavailable(key)) =
+                receive_phone(&mut input, &mut tile, &mut relay, Some(wanted)).unwrap()
+            {
+                assert_eq!(key, wanted);
+                found = true;
+            }
+        }
+        let mut bytes = Vec::new();
+        tunnel.read_to_end(&mut bytes).unwrap();
+        assert!(found);
+        assert_eq!(bytes, [50, 51]);
     }
 
     enum WriteStep {

@@ -184,7 +184,7 @@ disabled, using the actual old/new sources and nonrecovering UBSan.
 
 This experiment does not qualify ESP32-S3, Pico 2 W, protected builds, or another timer configuration. It has no enabled RTC or deep-sleep path. RTC validity and oscillator drift, retained time through power states, wake-up restoration, monotonic behavior across suspend, and subsequent synchronization with GNSS or NTP remain separate board and service work. The fixed seed is a test input, not time acquired from an external source.
 
-The planned `hal/time` should expose clock capabilities and typed step, adjustment, query, and cancellation controls, with native ABI translation private to its NuttX provider. Ordinary time reads and waits continue to use Rust `std`. Reusable source selection and synchronization policy belong in `service/time-sync`; hardware RTC access remains in `hal/rtc`. This fixture establishes backend requirements for those boundaries under the existing [HAL and platform architecture](../../../docs/hal-platform-architecture.md); it does not implement those components.
+[`hal/time`](../../../hal/time/README.md) exposes clock capabilities and typed step, adjustment, query and cancellation controls. Native ABI translation stays private to its NuttX provider. Ordinary time reads and waits use Rust `std`, and hardware RTC access belongs to `hal/rtc`. This fixture establishes the backend requirements. The [time synchronization fixture](../time-sync/README.md) exercises the HAL from Rust.
 
 The first adjustment provider must require the repaired software backend and
 both public configuration flags. Other architecture/RTC adjustment paths can

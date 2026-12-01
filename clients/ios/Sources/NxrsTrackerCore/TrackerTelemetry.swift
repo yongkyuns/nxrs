@@ -39,11 +39,12 @@ public struct TrackerTelemetry: Decodable, Sendable {
     public let gnss: GNSS
     public let tile: TrackerTile?
     public let exportVersion: Int?
+    public let relay: Int?
     public let imuScaleBits: [[UInt32]?]?
     public let syslogVersion: Int?
 
     enum CodingKeys: String, CodingKey {
-        case v, imu, gnss, tile, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
+        case v, imu, gnss, tile, relay, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
         case syslogVersion = "syslog_version"
     }
 }
@@ -150,11 +151,60 @@ public enum TrackerMeasurement: Equatable, Sendable {
     case fix(sequence: UInt32, receivedMS: UInt64, latitude: Double, longitude: Double, speed: Float, utcMS: Int64? = nil)
 }
 
+public struct TrackerRelayFrame: Equatable, Sendable {
+    public enum Kind: UInt8, Sendable {
+        case open = 1, data, close
+
+        fileprivate func allows(_ length: Int) -> Bool {
+            switch self {
+            case .open: length == 6
+            case .data: (1...TrackerRelayFrame.maximumData).contains(length)
+            case .close: length == 0
+            }
+        }
+    }
+
+    public static let tag: UInt8 = 0xa6
+    public static let maximumData = 512
+    private static let headerSize = 8
+
+    public let kind: Kind
+    public let id: UInt32
+    public let data: Data
+
+    public init(kind: Kind, id: UInt32, data: Data = Data()) {
+        self.kind = kind
+        self.id = id
+        self.data = data
+    }
+
+    public func encode() -> Data? {
+        guard id != 0, kind.allows(data.count) else { return nil }
+        var id = self.id.bigEndian
+        var length = UInt16(data.count).bigEndian
+        return Data([Self.tag, kind.rawValue])
+            + withUnsafeBytes(of: &id) { Data($0) }
+            + withUnsafeBytes(of: &length) { Data($0) } + data
+    }
+
+    fileprivate static func decode(_ bytes: Data) throws -> Self? {
+        guard bytes.count >= headerSize else { return nil }
+        let id = bytes.withUnsafeBytes { UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: 2, as: UInt32.self)) }
+        let length = Int(bytes[6]) << 8 | Int(bytes[7])
+        guard id != 0, let kind = Kind(rawValue: bytes[1]), kind.allows(length) else {
+            throw TrackerFrames.FrameError.invalidRecord
+        }
+        guard bytes.count == headerSize + length else { return nil }
+        return Self(kind: kind, id: id, data: Data(bytes.dropFirst(headerSize)))
+    }
+}
+
 /// The authenticated byte stream combines dashboard JSON with versioned binary batches.
 public struct TrackerExportFrames {
     public static let request = Data([0x4e, 0x58, 0x52, 0x53, 1])
     public static let compactRequest = Data([0x4e, 0x58, 0x52, 0x53, 2])
     public static let timedRequest = Data([0x4e, 0x58, 0x52, 0x53, 3])
+    public static let relayRequest = Data([0x4e, 0x58, 0x52, 0x53, 4])
 
     /// Set this flag only after a summary advertises syslog_version: 1.
     /// The binary sensor-batch version remains unchanged.
@@ -174,11 +224,17 @@ public struct TrackerExportFrames {
         _ bytes: Data,
         snapshot: (TrackerTelemetry) -> Void,
         measurement: (TrackerMeasurement) -> Void,
+        relay: (TrackerRelayFrame) -> Void = { _ in },
         syslog: (TrackerSyslog) -> Void = { _ in }
     ) throws {
         for byte in bytes {
             pending.append(byte)
-            if pending[0] == 0xa5 {
+            if pending[0] == TrackerRelayFrame.tag {
+                if let frame = try TrackerRelayFrame.decode(pending) {
+                    relay(frame)
+                    pending.removeAll(keepingCapacity: true)
+                }
+            } else if pending[0] == 0xa5 {
                 guard pending.count >= 4 else { continue }
                 let count = Int(pending[2]) | (Int(pending[3]) << 8)
                 let version = pending[1]

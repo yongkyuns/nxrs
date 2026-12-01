@@ -1,13 +1,19 @@
 //! Motion Tracker's communications workflow and endpoint ownership.
 //! The product coordinates BLE, cellular summaries and map routing on one worker.
+mod aiding;
+mod remote;
 #[cfg(test)]
 mod tests;
-mod tiles;
 mod uplink;
 
+use aiding::Aiding;
+pub(super) use aiding::Config as AidingConfig;
 use ble::{peripheral::Service, Uuid};
+use maps::wire::Response;
 use maps::{Key, Tile};
 use navigation::observations::ObservationReader;
+use remote::Reply;
+pub(super) use remote::{Relays, DIRECT_RELAY_AVAILABLE};
 use std::cell::OnceCell;
 use std::io;
 use std::io::Read;
@@ -15,20 +21,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use telemetry::{
-    collector, radio, BleServices, BleStatus, BleView, Capture, CaptureBudget, CaptureConfig,
-    CaptureView, Endpoint, Snapshot,
+    radio, BleServices, BleStatus, BleView, Capture, CaptureBudget, CaptureConfig, CaptureView,
+    Endpoint, Snapshot,
 };
-use tiles::Response;
 pub use uplink::{Collector, Config as CellularConfig};
 
 const ACTIVE_POLL: Duration = Duration::from_millis(15);
 const MAX_REPORT_INTERVAL: Duration = Duration::from_secs(86_400);
 
-pub fn config(
-    pair_on_start: bool,
-    cellular: Option<CellularConfig>,
-    tile_relay: Option<Endpoint>,
-) -> Config {
+pub fn config(pair_on_start: bool, cellular: Option<CellularConfig>, relays: Relays) -> Config {
     let service = |base| Service {
         uuid: uuid(base),
         ingress: uuid(base + 1),
@@ -41,12 +42,10 @@ pub fn config(
         },
         pair_on_start,
         cellular,
-        tile_relay,
+        relays,
         names: Names {
             product: "motion-tracker",
             worker: "tracker-links",
-            collector_worker: "tracker-collector",
-            tile_worker: "tracker-tile-dial",
         },
     }
 }
@@ -83,8 +82,6 @@ pub fn capture(
 pub struct Names {
     pub product: &'static str,
     pub worker: &'static str,
-    pub collector_worker: &'static str,
-    pub tile_worker: &'static str,
 }
 
 impl Default for Names {
@@ -92,8 +89,6 @@ impl Default for Names {
         Self {
             product: "telemetry",
             worker: "telemetry-links",
-            collector_worker: "telemetry-dial",
-            tile_worker: "telemetry-tile",
         }
     }
 }
@@ -105,7 +100,7 @@ pub struct Config {
     pub ble: BleServices,
     pub pair_on_start: bool,
     pub cellular: Option<CellularConfig>,
-    pub tile_relay: Option<Endpoint>,
+    pub relays: Relays,
     pub names: Names,
 }
 
@@ -121,6 +116,9 @@ struct Shared {
     view: BleView,
     tile_request: Option<Key>,
     tile: Option<Tile>,
+    // A qualified reference from the app's existing clock owner. Its original
+    // monotonic expiry survives this handoff and is checked before submission.
+    aiding_time: Option<gnss::aiding::TimeAid>,
     // Ownership handoff only: populated before spawn and after the worker exits.
     // The running worker reads its endpoint outside this control-state mutex.
     telemetry: Option<Telemetry>,
@@ -130,10 +128,35 @@ pub struct Telemetry {
     pub readings: ObservationReader<2>,
     pub capture: Capture,
     pub interval: Duration,
-    pub logs: crate::diagnostics::Logs,
+    logs: crate::diagnostics::Logs,
+    // The GNSS session outlives a joined communications restart. Keep its
+    // request client and spent source budget with the moved telemetry owner.
+    aiding: Option<Aiding>,
 }
 
 impl Telemetry {
+    pub fn new(
+        readings: ObservationReader<2>,
+        capture: Capture,
+        interval: Duration,
+        logs: crate::diagnostics::Logs,
+        aiding: Option<gnss::AidingHandle>,
+        config: Option<AidingConfig>,
+    ) -> Self {
+        let requested = config.is_some();
+        let aiding = aiding.and_then(|client| Aiding::new(client, Instant::now(), config));
+        if requested && aiding.is_none() {
+            log::warn!("motion-tracker aiding unavailable");
+        }
+        Self {
+            readings,
+            capture,
+            interval,
+            logs,
+            aiding,
+        }
+    }
+
     fn snapshot_from(
         readings: &mut ObservationReader<2>,
         capture: &CaptureView,
@@ -292,6 +315,17 @@ impl Communications {
             .map_or(previous, |shared| shared.view)
     }
 
+    pub fn aiding_time(&self, time: Option<gnss::aiding::TimeAid>) {
+        let Some(task) = self.task.as_ref().filter(|task| !task.is_finished()) else {
+            return;
+        };
+        let mut shared = self.shared.lock().unwrap();
+        if shared.aiding_time != time {
+            shared.aiding_time = time;
+            task.thread().unpark();
+        }
+    }
+
     pub fn map(&self, wanted: Option<Key>) -> Option<Tile> {
         let task = self.task.as_ref().filter(|task| !task.is_finished())?;
         let Ok(mut shared) = self.shared.try_lock() else {
@@ -388,16 +422,23 @@ fn run(
         }
     }
     telemetry.capture.register_owner();
+    let metered = config.cellular.is_some();
     let collector = config.cellular.as_ref().and_then(|config| config.collector);
-    let mut modem = config.cellular.take().and_then(|cellular| {
-        match uplink::Modem::start(cellular, config.names) {
-            Ok(modem) => Some(modem),
-            Err(error) => {
-                log::warn!("{} cellular disabled: {error}", config.names.product);
-                None
-            }
-        }
-    });
+    let mut modem =
+        config
+            .cellular
+            .take()
+            .and_then(|cellular| match uplink::Modem::start(cellular) {
+                Ok(modem) => Some(modem),
+                Err(error) => {
+                    log::warn!("{} cellular disabled: {error}", config.names.product);
+                    None
+                }
+            });
+    // A failed requested modem does not admit an ambient IP fallback.
+    if metered && modem.is_none() {
+        config.relays = Relays::default();
+    }
     let result = serve(
         shared,
         &config,
@@ -425,29 +466,23 @@ fn serve(
     let logs = &mut telemetry.logs;
     let mut snapshot = |now| Telemetry::snapshot_from(readings, &capture_view, now);
     let mut radio: Option<radio::Output<'_, _>> = None;
-    let mut tiles = tiles::Tiles::new(config.tile_relay, Instant::now(), config.names);
+    let aiding = &mut telemetry.aiding;
+    if let Some(seed) = aiding.as_mut() {
+        seed.source_restarted(Instant::now());
+    }
+    let mut requests = remote::Requests::new(config.relays, Instant::now(), config.names.product);
     let mut next_radio = Instant::now();
-    let mut upload = None;
-    let mut retry = uplink::Retry::new();
-    let mut retry_pending = false;
     let mut link_generation = 0;
     let mut pairing_failed = false;
     let mut command = config.pair_on_start.then_some(Pairing::Start);
-    let mut cellular = modem.and_then(|(modem, collector)| {
-        collector.map(|collector| {
-            (
-                collector.endpoint,
-                modem,
-                collector::Reports::new(collector.interval, Instant::now())
-                    .expect("report interval validated before spawn"),
-            )
-        })
-    });
+    let mut cellular = modem
+        .and_then(|(_, collector)| collector)
+        .map(|collector| uplink::Output::new(collector, Instant::now(), config.names.product));
     let mut cellular_status = None;
     let mut reported_failure = false;
 
     let result = loop {
-        let (pair, tile) = {
+        let (pair, tile, local_time) = {
             let mut inbox = shared.lock().unwrap();
             if inbox.stopping {
                 break Ok(());
@@ -455,12 +490,37 @@ fn serve(
             let tile = inbox
                 .tile_request
                 .filter(|key| inbox.tile.as_ref().is_none_or(|tile| tile.key != *key));
-            (inbox.pairing.take().or(command.take()), tile)
+            (
+                inbox.pairing.take().or(command.take()),
+                tile,
+                inbox.aiding_time,
+            )
         };
         capture.retire();
         let now = Instant::now();
-        if let Some((modem, _)) = modem {
-            let status = modem.status();
+        let link = modem.map(|(modem, _)| modem.state());
+        let link_changed = link.is_some_and(|link| {
+            let changed = link.generation != link_generation;
+            link_generation = link.generation;
+            changed
+        });
+        let ip_route_online = match link {
+            Some(link) => {
+                let online = matches!(link.status, cellular::Status::Online { .. });
+                if !config.relays.phone_time
+                    && (link_changed || !online)
+                    && requests.retire_aiding()
+                {
+                    if let Some(seed) = aiding.as_mut() {
+                        seed.unavailable(now);
+                    }
+                }
+                online
+            }
+            None => DIRECT_RELAY_AVAILABLE,
+        };
+        if let Some(link) = link {
+            let status = link.status;
             if cellular_status != Some(status) {
                 log::info!("{} cellular {status:?}", config.names.product);
                 cellular_status = Some(status);
@@ -500,17 +560,20 @@ fn serve(
             // The observation reader owns the corresponding sticky state.
             summaries.sensor_failed();
         }
-        tiles.select(tile, now);
+        requests.select(tile, now);
         let mut phone_tile = None;
         let view = match radio.as_mut() {
             Some(output) => {
                 let samples_ready = capture.take_ready();
                 if output.take_ready() || samples_ready || now >= next_radio {
-                    phone_tile = output.service(capture, now, tiles.phone_request());
+                    phone_tile = output.service(capture, now, requests.phone_request());
                     next_radio = output.next_service(now, now + ACTIVE_POLL);
                 }
                 if output.live()
-                    && summaries.due(now, output.needs_tile_advertisement(tiles.phone_request()))
+                    && summaries.due(
+                        now,
+                        output.needs_tile_advertisement(requests.phone_request()),
+                    )
                     && output.offer(|| snapshot(now))
                 {
                     summaries.accepted(now);
@@ -524,64 +587,69 @@ fn serve(
         if view != previous {
             notify();
         }
-        if let Some((collector, modem, reports)) = &mut cellular {
-            let (generation, socket) = modem.receive();
-            if generation != link_generation {
-                link_generation = generation;
-                upload = None;
-                reports.reset_stream();
-                retry = uplink::Retry::new();
-                retry_pending = false;
-            }
-            let progress = if let Some(socket) = socket {
-                tls_identity(&identity)
-                    .map_err(collector::UploadError::Io)
-                    .and_then(|identity| {
-                        collector::Upload::open(
-                            identity,
-                            socket,
-                            collector.pin,
-                            config.names.product,
-                        )
-                    })
-                    .map(|connection| {
-                        upload = Some(connection);
-                        reports.reset_stream();
-                        false
-                    })
-            } else {
-                upload.as_mut().map_or(Ok(false), |connection| {
-                    connection.service(reports, now, || snapshot(now))
-                })
-            };
-            match progress {
-                Ok(true) => retry = uplink::Retry::new(),
-                Ok(false) => {}
-                Err(error) => {
-                    log::warn!("{} collector retry: {error}", config.names.product);
-                    upload = None;
-                    reports.reset_stream();
-                    retry.later();
-                    retry_pending = true;
-                }
-            }
-            if retry_pending && now >= retry.next {
-                modem.request_socket(generation);
-                retry_pending = false;
+        if let Some((output, link)) = cellular.as_mut().zip(link) {
+            output.service(link, now, || tls_identity(&identity), || snapshot(now));
+        }
+        if let Some(seed) = aiding.as_mut() {
+            // Receiver UTC retires time-only initialization; orbital assistance
+            // remains useful once the receiver knows time.
+            seed.service(Instant::now(), capture_view.clock().is_some(), local_time);
+        }
+        requests.artifact(aiding.as_ref().and_then(Aiding::artifact_request));
+        let time_route_online = if config.relays.phone_time {
+            radio.as_ref().is_some_and(radio::Output::relay_ready)
+        } else {
+            ip_route_online
+        };
+        let phone_can_open =
+            config.relays.phone_time && radio.as_ref().is_some_and(radio::Output::relay_available);
+        let time_at = aiding
+            .as_ref()
+            .and_then(|seed| seed.query_at(local_time))
+            .filter(|_| time_route_online);
+        if time_at.is_none() && requests.retire_aiding() {
+            // A qualified local reference can retire an in-flight time query
+            // while cache admission is busy. Its spent dial still counts if
+            // that reference later expires before receiver admission.
+            if let Some(seed) = aiding.as_mut() {
+                seed.unavailable(Instant::now());
             }
         }
-        if let Some(Response::Tile(tile)) = tiles.service(
+        match requests.service_phone(
             || tls_identity(&identity),
             view.link == BleStatus::Connected,
             phone_tile,
-            now,
+            time_at,
+            Instant::now(),
+            radio
+                .as_mut()
+                .filter(|_| phone_can_open)
+                .map(|output| move |endpoint: Endpoint| output.open_relay(endpoint.address)),
         ) {
-            let mut inbox = shared.lock().unwrap();
-            if inbox.tile_request == Some(tile.key) {
-                inbox.tile = Some(tile);
-                drop(inbox);
-                notify();
+            Some(Reply::TimeStarted) => {
+                if let Some(seed) = aiding.as_mut() {
+                    seed.source_started(config.relays.phone_time || modem.is_some());
+                }
             }
+            Some(Reply::Tile(Response::Tile(tile))) => {
+                let mut inbox = shared.lock().unwrap();
+                if inbox.tile_request == Some(tile.key) {
+                    inbox.tile = Some(tile);
+                    drop(inbox);
+                    notify();
+                }
+            }
+            Some(Reply::Aiding(downloaded)) => {
+                if let Some(seed) = aiding.as_mut() {
+                    seed.offer(downloaded, Instant::now());
+                }
+            }
+            Some(Reply::AidingUnavailable) => {
+                if let Some(seed) = aiding.as_mut() {
+                    seed.unavailable(Instant::now());
+                }
+            }
+            _ => {}
         }
         // Ordinary summaries, export and map work take their turn first.
         // Read once only after a destination admits a complete chunk into its
@@ -598,11 +666,8 @@ fn serve(
                 }
             }
             if !read {
-                if let (Some(connection), Some((_, _, reports))) =
-                    (upload.as_mut(), cellular.as_mut())
-                {
-                    return connection
-                        .offer_syslog(reports, now, sequence, |bytes| source.read(bytes));
+                if let Some(output) = cellular.as_mut() {
+                    return output.offer_syslog(now, sequence, |bytes| source.read(bytes));
                 }
             }
             Ok(false)
@@ -619,17 +684,31 @@ fn serve(
         if radio.is_some() {
             wake = Some(wake.map_or(next_radio, |deadline| deadline.min(next_radio)));
         }
-        if active_radio || upload.is_some() || capture.retirement_pending() {
+        if active_radio || capture.retirement_pending() {
             let poll = Instant::now() + ACTIVE_POLL;
             wake = Some(wake.map_or(poll, |deadline| deadline.min(poll)));
         }
-        if retry_pending {
-            wake = Some(wake.map_or(retry.next, |deadline| deadline.min(retry.next)));
+        if let Some(deadline) = cellular
+            .as_ref()
+            .zip(link)
+            .and_then(|(output, link)| output.next_service(link, Instant::now() + ACTIVE_POLL))
+        {
+            wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }
-        if let Some(deadline) = tiles.next_service(
+        if let Some(deadline) = requests.next_service(
             Instant::now() + ACTIVE_POLL,
             view.link == BleStatus::Connected,
+            aiding
+                .as_ref()
+                .and_then(|seed| seed.query_at(local_time))
+                .filter(|_| time_route_online && (!config.relays.phone_time || phone_can_open)),
         ) {
+            wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
+        }
+        if let Some(deadline) = aiding
+            .as_ref()
+            .and_then(|seed| seed.next_service(Instant::now() + ACTIVE_POLL, local_time))
+        {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
         // Clear/recheck the retained publication hint before sleeping. A

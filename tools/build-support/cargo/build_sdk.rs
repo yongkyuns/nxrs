@@ -141,7 +141,10 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     );
     args.extend(includes.iter().map(|p| format!("-I{}", p.display())));
     args.extend(configs);
-    let mut sources = vec![(ffi.join("sdk.c"), out.join("sdk.o"))];
+    let mut sources = vec![
+        (ffi.join("sdk.c"), out.join("sdk.o")),
+        (ffi.join("tcp.c"), out.join("tcp.o")),
+    ];
     if env::var_os("CARGO_FEATURE_PROBE").is_some() {
         sources.push((root.join("tests/tls/ffi/control.c"), out.join("control.o")))
     }

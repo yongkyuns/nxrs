@@ -1432,8 +1432,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 [[package]]
 name = "kinavis-kernel"
 version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97beb57d2555372851dc711fca1323bc1403e54f6033afde729c2471e5920e4d"
+source = "git+https://github.com/yongkyuns/kinavis.git?rev=effaa8a67dc8e81de9b13347b993f96dd3530af6#effaa8a67dc8e81de9b13347b993f96dd3530af6"
 dependencies = [
  "libm",
 ]
@@ -1441,8 +1440,7 @@ dependencies = [
 [[package]]
 name = "kinavis-ubx"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1806d6a36c0f7254de47525c6f8f4533d5d6f114f7574a803345e6d0f1a54696"
+source = "git+https://github.com/yongkyuns/kinavis.git?rev=effaa8a67dc8e81de9b13347b993f96dd3530af6#effaa8a67dc8e81de9b13347b993f96dd3530af6"
 dependencies = [
  "kinavis-kernel",
 ]
@@ -2284,12 +2282,12 @@ dependencies = [
  "nxrs-telemetry-service",
  "nxrs-text",
  "nxrs-time",
- "nxrs-time-sync-service",
  "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",
  "nxrs-watchdog",
  "qrcodegen",
+ "qrcodegen-no-heap",
 ]
 
 [[package]]
@@ -2578,6 +2576,7 @@ dependencies = [
  "nxrs-navigation-services",
  "nxrs-text",
  "nxrs-tls",
+ "ryu",
 ]
 
 [[package]]
@@ -2590,13 +2589,6 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
-]
-
-[[package]]
-name = "nxrs-time-sync-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-time",
 ]
 
 [[package]]
@@ -3213,6 +3205,12 @@ name = "qrcodegen"
 version = "1.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
+name = "qrcodegen-no-heap"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0e2c0bf8be8a1c4a4f48973dabf26943f05da2bfc2d3180aae62409dbba6f0c"
 
 [[package]]
 name = "quick-error"

@@ -18,10 +18,11 @@ nxrs-ble = { path = "../../hal/ble", features = ["peripheral"], optional = true 
 nxrs-gnss = { path = "../../hal/gnss" }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-tls = { path = "../../hal/tls", optional = true }
-nxrs-map-service = { path = "../map" }
+nxrs-map-service = { path = "../../shared/map" }
 nxrs-navigation-services = { path = "../navigation" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["pooled"] }
 nxrs-text = { path = "../../shared/text" }
+ryu = { version = "1", features = ["small"] }
 
 [dev-dependencies]
 nxrs-messaging = { path = "../../shared/messaging", features = ["pooled", "probe"] }

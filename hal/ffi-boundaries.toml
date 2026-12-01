@@ -72,6 +72,12 @@ kind = "abi"
 reason = "Pinned PSA/X.509/TLS SDK layouts, field access, constants and enum translation. Rust owns entropy, keys, peer/time admission, socket budgets and lifetime."
 
 [[bridge]]
+path = "hal/tls/src/sdk/ffi/tcp.c"
+kind = "abi"
+reason = "std::net cannot acquire an unconnected TCP socket or advance its connect operation. This uses target socket address, connect status and poll descriptor ABI. Rust owns the descriptor, deadline and completion checks."
+allowed_calls = ["socket"]
+
+[[bridge]]
 path = "hal/tls/src/sdk/ffi/crypto_config.h"
 kind = "abi"
 reason = "Bounded SDK crypto configuration with explicit entropy callback and volatile key slots; no ambient source/storage."

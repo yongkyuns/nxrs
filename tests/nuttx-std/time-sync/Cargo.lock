@@ -141,14 +141,6 @@ name = "nxrs-time-sync-contract"
 version = "0.1.0"
 dependencies = [
  "nxrs-time",
- "nxrs-time-sync-service",
-]
-
-[[package]]
-name = "nxrs-time-sync-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-time",
 ]
 
 [[package]]

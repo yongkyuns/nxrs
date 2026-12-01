@@ -185,12 +185,12 @@ fn bounded_errors() {
         ),
         (Error::InboxClosed, "tracker event inbox closed"),
         (
-            Error::ClockStop(time_sync::Error::Backend(time::Error::Io)),
-            "stop clock correction: Backend(Io)",
+            Error::ClockStop(time::Error::Io),
+            "stop clock correction: Io",
         ),
         (
-            Error::ClockStop(time_sync::Error::StepRequired { offset_us: i64::MIN }),
-            "stop clock correction: StepRequired { offset_us: -9223372036854775808 }",
+            Error::ClockStop(time::Error::Unsupported),
+            "stop clock correction: Unsupported",
         ),
         (Error::TouchStop(touch::Error::Io), "stop touch: Io"),
         (Error::TouchJoin(touch::Error::Busy), "join touch: Busy"),

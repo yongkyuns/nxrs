@@ -15,7 +15,7 @@ pub(crate) fn validate_metadata(app: &Value) -> Result<()> {
         if let Some(key) = fields.keys().find(|key| {
             !matches!(
                 key.as_str(),
-                "firmware" | "required-capabilities" | "qualification-only"
+                "firmware" | "required-capabilities" | "qualification-only" | "diagnostic-features"
             )
         }) {
             return Err(format!(
@@ -27,6 +27,18 @@ pub(crate) fn validate_metadata(app: &Value) -> Result<()> {
             .is_some_and(|value| !value.is_boolean())
         {
             return Err("package.metadata.nxrs.qualification-only must be a boolean".into());
+        }
+        if fields.get("diagnostic-features").is_some_and(|features| {
+            !features.as_array().is_some_and(|features| {
+                features
+                    .iter()
+                    .all(|feature| feature.as_str() == Some("probe"))
+            })
+        }) {
+            return Err(
+                "package.metadata.nxrs.diagnostic-features must be an array of probe features"
+                    .into(),
+            );
         }
     }
     Ok(())

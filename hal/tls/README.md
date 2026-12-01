@@ -59,19 +59,40 @@ connection exists. Sixteen fixed PSA key slots admit both contexts; the previous
 eight-slot budget fails the real interleaving witness. The caller owns the
 two-context resource/latency budget.
 
+Use `TcpDial` when the caller needs to advance an IPv4 connection from its
+existing event loop. It takes an absolute deadline and yields a nonblocking
+`TcpStream` after connect completes. Dropping the attempt closes its socket.
+The caller chooses when to poll and retry and can pass the stream to
+`Identity::connect_pinned`.
+
 Supply `TimeLease::from_trusted` with an authenticated UTC observation and a
 maximum age of at most 60 seconds. The adapter advances it monotonically, rounds
 uncertainty outward and refuses I/O at the earliest lease/certificate/CRL deadline.
 It never reads ambient UTC. Refresh before expiry; closed connections stay closed.
 TLS uses P-256/ECDHE, SHA-256 and AES-128-GCM; tickets, early data and renegotiation
 are disabled. A write retry must present the same pending bytes. Each SDK call
-admits at most eight socket callbacks and 8 KiB; plaintext records are at most
-4 KiB. Established TLS record I/O automatically reuses 8,384 bytes of scratch
+admits at most eight socket callbacks and 8 KiB. Each application `Write` accepts
+at most 1 KiB and retains that prefix unchanged across `WouldBlock`; callers
+advance by the returned byte count. Native input and output record buffers
+and the read limit remain 4 KiB. Certificate bounds and handshake limits are
+unchanged. Established TLS record I/O automatically reuses 8,384 bytes of scratch
 reserved by the SDK owner. Oversized record allocations fail within that
 budget. Handshakes, certificate setup and renewal retain the ordinary allocator.
 The handshake has a five-second admission deadline. Native cryptography
 and entropy reads are synchronous: qualify their execution latency or isolate
 them from capture before product admission. Drop aborts without waiting on peers.
+
+The 1 KiB Rust retry allocation saves 3,072 requested heap bytes per connection
+compared with the former 4 KiB allocation, or 9,216 bytes with three live
+connections. The pinned crypto configuration also omits the inverse AES block
+operation and computes rotated table values from one forward table. AES-GCM
+uses forward AES for encryption and decryption; the admitted cipher suites are
+unchanged. The previous linked ESP32-S3 symbols attribute 7,424 bytes of static
+RAM to the tables these SDK options omit. The remaining lookup table stays in RAM.
+Together these are 16,640 bytes of storage savings before allocator bookkeeping
+and link layout effects. More short writes and table rotations can change
+throughput and latency; host interoperability checks do not qualify physical
+performance, maximum concurrent heap use or recovery on the target.
 
 `Identity::renew` validates fresh certificates and revocation data for the same
 issuer, identity names and public keys. Verification runs in bounded SDK steps
