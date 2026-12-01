@@ -8,7 +8,7 @@ use display::{Display, Error};
 use display::{Rect, Size};
 use maps::{Key, Position, Tile, View as MapView, Viewport, Zoom};
 use telemetry::{BleStatus, BleView};
-use text::Text;
+use text::{FixedDecimal, Text};
 use ui::chart::{Columns, Point};
 use ui::gesture::{Gesture, Recognizer};
 use ui::{Surface, TextCanvas};
@@ -830,7 +830,7 @@ impl<'a> Body<'a> {
                 canvas.line((plot.x, center), (right, center), AXIS);
                 if canvas.intersects_rows(plot.y + 5, 7) {
                     let mut bound = Text::<PLOT_LABEL_CAPACITY>::new();
-                    let _ = write!(bound, "+{limit:.0} {unit}");
+                    let _ = write!(bound, "+{:.0} {unit}", FixedDecimal(f64::from(*limit)));
                     canvas.text(plot.x + 5, plot.y + 5, bound.bytes(), 1, MUTED);
                 }
                 if canvas.intersects_rows(plot.y, plot.h) {
@@ -866,7 +866,12 @@ impl<'a> Body<'a> {
                     Reading::Live(sample) if canvas.intersects_rows(footer, 7) => {
                         for (axis, value) in ui.metric.read(sample).into_iter().enumerate() {
                             let mut label = Text::<20>::new();
-                            let _ = write!(label, "{} {value:+.2}", char::from(b'X' + axis as u8));
+                            let _ = write!(
+                                label,
+                                "{} {:+.2}",
+                                char::from(b'X' + axis as u8),
+                                FixedDecimal(f64::from(value)),
+                            );
                             canvas.text(
                                 12 + axis as i32 * (layout.width - 20) / 3,
                                 footer,
@@ -936,9 +941,10 @@ impl<'a> Body<'a> {
                         );
                         let mut scale = Text::<16>::new();
                         if meters >= 1000.0 {
-                            let _ = write!(scale, "{:.1} KM", meters / 1000.0);
+                            let _ =
+                                write!(scale, "{:.1} KM", FixedDecimal(f64::from(meters / 1000.0)));
                         } else {
-                            let _ = write!(scale, "{meters:.0} M");
+                            let _ = write!(scale, "{:.0} M", FixedDecimal(f64::from(meters)));
                         }
                         canvas.text(scale_x, scale_y - 12, scale.bytes(), 1, MUTED);
                     }
@@ -957,11 +963,16 @@ fn gnss_footer(canvas: &mut Canvas<'_>, width: i32, y: i32, reading: Reading<gns
             let _ = write!(
                 coordinates,
                 "{:+.5}  {:+.5}",
-                fix.latitude_deg, fix.longitude_deg
+                FixedDecimal(fix.latitude_deg),
+                FixedDecimal(fix.longitude_deg)
             );
             canvas.text(12, y, coordinates.bytes(), 1, TEXT);
             let mut speed = Text::<24>::new();
-            let _ = write!(speed, "{:.1} KM/H", fix.speed_mps * 3.6);
+            let _ = write!(
+                speed,
+                "{:.1} KM/H",
+                FixedDecimal(f64::from(fix.speed_mps * 3.6))
+            );
             canvas.text(
                 width - 12 - speed.bytes().len() as i32 * 6,
                 y,

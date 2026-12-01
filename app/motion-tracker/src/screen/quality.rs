@@ -3,7 +3,7 @@ use crate::tracker::Reading;
 use display::graphics::{Area, Raster};
 use gnss::{Constellation, FixQuality, GnssFix, SatelliteReport, SatelliteSignal};
 use std::fmt::Write;
-use text::Text;
+use text::{FixedDecimal, Text};
 use ui::TextCanvas;
 
 #[derive(PartialEq)]
@@ -92,13 +92,18 @@ impl View {
         let _ = write!(
             position,
             "H ACC {:.1} M  V ACC {:.1} M",
-            fix.horizontal_accuracy_m, fix.vertical_accuracy_m
+            FixedDecimal(f64::from(fix.horizontal_accuracy_m)),
+            FixedDecimal(f64::from(fix.vertical_accuracy_m))
         );
         canvas.text(12, y, position.bytes(), 1, TEXT);
         let mut speed = Text::<36>::new();
-        let _ = write!(speed, "S ACC {:.2} M/S  PDOP ", fix.speed_accuracy_mps);
+        let _ = write!(
+            speed,
+            "S ACC {:.2} M/S  PDOP ",
+            FixedDecimal(f64::from(fix.speed_accuracy_mps))
+        );
         if let Some(pdop) = fix.position_dop {
-            let _ = write!(speed, "{pdop:.2}");
+            let _ = write!(speed, "{:.2}", FixedDecimal(f64::from(pdop)));
         } else {
             let _ = write!(speed, "--");
         }

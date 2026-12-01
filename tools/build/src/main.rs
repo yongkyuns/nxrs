@@ -123,6 +123,7 @@ NuttX qualification:
                               Required explanation retained with the control
   --abi-profile <profile>     Select active or minimal ABI checks
   --size-optimized            Enable size qualification settings
+  --compact-inlining          Lower the LLVM inlining threshold for size-optimized ESP32-S3 builds
   --panic-diagnostics        Enable formatted panic reports and full backtraces
   --trace-only-backtrace      Retain panic reporting with trace-only backtraces
   --panic-immediate-abort     Abort immediately; requires --trace-only-backtrace
@@ -231,6 +232,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             "--unmodified-browser-std" => web_fix = false,
             "--dry-run" => dry = true,
             "--size-optimized" => options.size = true,
+            "--compact-inlining" => options.compact_inlining = true,
             "--trace-only-backtrace" => options.trace = true,
             "--panic-immediate-abort" => options.immediate = true,
             "--panic-diagnostics" => options.panic_diagnostics = true,

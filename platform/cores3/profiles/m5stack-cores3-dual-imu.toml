@@ -7,7 +7,6 @@ device = "/dev/console"
 
 [build]
 size-optimized = true
-trace-only-backtrace = true
 
 [scheduling]
 # Display updates run below BLE. Acquisition uses the default priority of 100.

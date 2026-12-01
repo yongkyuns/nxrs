@@ -4,7 +4,7 @@ use crate::{
     DriverError, NavPvt,
 };
 use kinavis_kernel::time::{Civil, Instant, Utc};
-use kinavis_ubx::{config, ConfigKey, Layers, Message, PollLayer};
+use kinavis_ubx::{config, CfgValget, ConfigKey, Layers, NavPvt as UbxNavPvt, PollLayer};
 use peripheral::gnss::{SatelliteReport, SatelliteStatus, TimePulse, TimeReport};
 use std::time::Duration;
 
@@ -62,7 +62,6 @@ impl Decoder {
                 }
                 _ => continue,
             };
-            let mut utc = None;
             match (frame.class, frame.id) {
                 (1, 7) => {
                     let raw = frame.payload;
@@ -70,7 +69,7 @@ impl Decoder {
                         emit(Event::Invalid);
                         continue;
                     }
-                    utc = time_report(raw);
+                    let utc = time_report(raw);
                     if let Some(time) = utc {
                         emit(Event::Time(time));
                     }
@@ -89,16 +88,10 @@ impl Decoder {
                         emit(Event::NavPvt(Err(DriverError::InvalidData)));
                         continue;
                     }
-                }
-                (5, 0 | 1) | (6, 0x8b) => {}
-                (0x0d, 1) => {
-                    emit(Event::Pulse(time_pulse(frame.payload)));
-                    continue;
-                }
-                _ => continue,
-            }
-            match Message::decode(&frame) {
-                Ok(Message::NavPvt(p)) => {
+                    let Ok(p) = UbxNavPvt::decode(raw) else {
+                        emit(Event::Invalid);
+                        continue;
+                    };
                     let speed = p.ground_speed.metres_per_second();
                     if speed < 0.0 || p.itow >= WEEK_MS {
                         emit(Event::NavPvt(Err(DriverError::InvalidData)));
@@ -145,12 +138,16 @@ impl Decoder {
                         heading_accuracy_rad: heading_accuracy as f32,
                     })));
                 }
-                Ok(Message::Ack { class: 6, id: 0x8a }) => emit(Event::Ack(true)),
-                Ok(Message::Nak {
-                    class: 6,
-                    id: 0x8a | 0x8b,
-                }) => emit(Event::Ack(false)),
-                Ok(Message::CfgValget(p)) => {
+                (5, id @ (0 | 1)) => match (id, frame.payload) {
+                    (1, [6, 0x8a]) => emit(Event::Ack(true)),
+                    (0, [6, 0x8a | 0x8b]) => emit(Event::Ack(false)),
+                    (_, [_, _]) => {}
+                    _ => emit(Event::Invalid),
+                },
+                (6, 0x8b) => {
+                    let Some(p) = CfgValget::decode(frame.payload) else {
+                        continue;
+                    };
                     let mut values = p.values();
                     match (
                         p.layer,
@@ -184,7 +181,7 @@ impl Decoder {
                         _ => emit(Event::Invalid),
                     }
                 }
-                Err(_) => emit(Event::Invalid),
+                (0x0d, 1) => emit(Event::Pulse(time_pulse(frame.payload))),
                 _ => {}
             }
         }
