@@ -164,6 +164,7 @@ pub struct Options {
     pub qualification_mutex_reason: Option<String>,
     pub abi: Option<String>,
     pub size: bool,
+    pub compact_inlining: bool,
     pub trace: bool,
     pub immediate: bool,
     pub panic_diagnostics: bool,
@@ -262,6 +263,7 @@ impl Options {
                 || self.qualification_mutex_reason.is_some()
                 || self.abi.is_some()
                 || self.size
+                || self.compact_inlining
                 || self.trace
                 || self.immediate
                 || self.panic_diagnostics)

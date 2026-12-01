@@ -631,6 +631,10 @@ fn build_or_prepare(
         return Err("invalid platform build settings".into());
     }
     let size = build_flag(settings, "size-optimized", options.size)?;
+    let compact_inlining = options.compact_inlining;
+    if compact_inlining && (!size || target != "xtensa-esp32s3-nuttx") {
+        return Err("--compact-inlining requires a size-optimized ESP32-S3 NuttX build".into());
+    }
     let (trace, immediate) = panic_policy(settings, options)?;
     let abi = match settings.get("abi-profile") {
         Some(value) => value.as_str().ok_or("build.abi-profile must be a string")?,
@@ -729,7 +733,7 @@ fn build_or_prepare(
         "iram_layout":iram_layout.as_ref().map(|source| hash(source)).transpose()?,
         "entry":[app.command.clone(),app.priority.to_string(),app.stack.to_string()],
         "features":options.features,"no_default_features":options.no_default_features,
-        "size":size,"trace":trace,"immediate":immediate,"abi":abi,
+        "size":size,"compact_inlining":compact_inlining,"trace":trace,"immediate":immediate,"abi":abi,
         "nuttx":source::revision(root,"nuttx")?,"apps":source::revision(root,"nuttx-apps")?,
         "build_inputs":reuse::snapshot(root,&["upstream","tools/build/nuttx"])?,
         "sdk":sdk_input,"sdk_inputs":reuse::sdk_snapshot(sdk_input)?,
@@ -1004,6 +1008,9 @@ fn build_or_prepare(
         "-C".into(),
         format!("linker={}", linker.display()),
     ];
+    if compact_inlining {
+        flags.push("-Cllvm-args=-inline-threshold=0".into());
+    }
     if immediate || tools.esp || tools.sim {
         flags.push("-Zunstable-options".into());
     }
@@ -1293,6 +1300,7 @@ fn build_or_prepare(
             deployment["nuttx-build-mode"].as_str().unwrap()
         ),
         format!("size_optimized={}", size as u8),
+        format!("compact_inlining={}", compact_inlining as u8),
         format!("trace_only_backtrace={}", trace as u8),
         format!("panic_immediate_abort={}", immediate as u8),
         format!("target={target}"),

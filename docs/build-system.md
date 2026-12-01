@@ -372,6 +372,11 @@ size optimization; the `mps2-an521-mock` runtime fixture does not. Compare
 baseline and candidate images with the same effective LTO and debug settings,
 and use the product's optimized settings when reporting production footprint.
 
+Size-optimized ESP32-S3 NuttX builds can opt in to `--compact-inlining`.
+It lowers LLVM's inlining threshold and records the choice in build
+provenance. The tracker coexistence fixture uses this option. Benchmark
+timing and stack use on the product before deploying a compact image.
+
 The ESP32-S3 RAM controls and CoreS3 sensor build check linked flash, unpadded
 image size, and static RAM in CI. Heap use and worker stacks are measured at
 runtime.
