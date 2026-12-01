@@ -44,11 +44,14 @@ A synchronous output can be a small object. Streaming acquisition may need a ses
 
 ## Follow common operations through the system
 
-A socket and a UART can both move bytes, but the OS gives them different
-interfaces. A sensor adds a protocol and a lifetime on top of its bus. These
-paths start with the Rust operation and show what it reaches on a configured
-NuttX target. Profiles and board code supply the resources before the
-application opens them.
+Use ordinary Rust APIs when the operation is a socket send, a file read or
+write, or a thread start. Rust `std` and NuttX take care of the native calls
+and operating-system resources. Use a HAL when the operation has a
+device-specific contract, like sampling motion or switching a board LED.
+
+The paths below show what happens behind each interface. The application
+chooses what to do with the data and errors. The selected profile and NuttX
+supply the hardware and OS resources it can use.
 
 <figure class="architecture-art">
   <img class="theme-light" src="../../docs/assets/nxrs-stack-paths.svg" alt="Six call paths from Rust to NuttX for networking, UART, storage, motion sensing, LED control, and threads." width="800" height="724" loading="lazy">
@@ -58,69 +61,148 @@ application opens them.
 
 ### Networking
 
-Application → `std::net::UdpSocket::send_to` → POSIX `sendto` →
-NuttX IP stack → network interface and driver.
+Use `std::net` once the target has a configured IP interface. Send to the
+address your application or configuration supplies. This example opens an
+ephemeral local UDP socket and sends one datagram.
 
-The application sends to an IP address. NuttX routes the packet through a
-configured interface. If that interface uses Wi-Fi, the Wi-Fi HAL handles
-radio setup and association separately from the socket. The
-[networking guide](io.md#networking) has a runnable loopback example.
+```rust
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+
+fn send_ready(peer: SocketAddr) -> io::Result<usize> {
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    socket.send_to(b"ready", peer)
+}
+```
+
+Rust `std` calls POSIX `sendto`. NuttX routes the datagram through its IP
+stack and the selected network interface. If the link is Wi-Fi, its HAL
+handles setup and association separately. A successful send reports local
+acceptance. Your protocol decides whether a reply or retry is needed.
+The [networking guide](io.md#networking) has a runnable loopback example.
 
 ### UART
 
-GNSS acquisition worker → UBX receiver driver → `std::io::Read` on a
-`File` → POSIX `read` → NuttX VFS and UART driver → receiver.
+Once a UART has been configured and opened, the code that reads its bytes
+can take an ordinary Rust `Read` handle. For example, a protocol with a
+four-byte reply can use this helper with a configured blocking stream.
 
-A GNSS profile selects the UART endpoint and baud rate. The GNSS HAL opens the
-endpoint and uses a private `termios` binding to set the line parameters.
-During acquisition, the receiver driver parses the bytes it reads through the
-standard Rust interface. See [NuttX device access](../../docs/nuttx-device-access.md)
-for the file and device-control paths.
+```rust
+use std::io::{self, Read};
+
+fn read_reply(port: &mut impl Read) -> io::Result<[u8; 4]> {
+    let mut reply = [0; 4];
+    port.read_exact(&mut reply)?;
+    Ok(reply)
+}
+```
+
+For a UART-backed `File`, Rust uses POSIX `read` and NuttX dispatches through
+its virtual filesystem (VFS) to the serial driver. Baud rate and line settings
+belong to device setup. In the GNSS path, the profile selects the UART and
+the HAL configures it through a private `termios` binding. Its worker waits
+for input and the UBX driver parses the receiver’s messages. An application
+using the GNSS HAL receives typed events. Code that handles a raw stream
+still owns framing and its policy for timeouts or partial reads.
+See [NuttX device access](../../docs/nuttx-device-access.md) for these two paths.
 
 ### Storage
 
-Application → `std::io::Write::write_all` on a `File` → POSIX `write` →
-NuttX VFS → mounted filesystem → backing storage.
+If you need to append to an ordinary file, use `std::fs` and `std::io`.
+Pass a path on a mounted, writable filesystem.
 
-An application can write an ordinary file directly. If it needs bounded frame
-records and rollback after a partial write, `storage::create_record_file`
-provides that behavior above the same file APIs. See
-[Files and storage](io.md#files-and-storage) for when to choose a file, a
-settings store, or a recording API.
+```rust
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::path::Path;
+
+fn append_record(path: &Path, record: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    file.write_all(record)
+}
+```
+
+Rust opens and writes through the C/POSIX interface. NuttX VFS resolves
+the path and the filesystem writes to its backing storage. The application
+chooses the file and record format. If records must survive a reset, choose
+a synchronization point, such as `File::sync_all` on a supported filesystem,
+and check that behavior on the target. Use `storage::create_record_file`
+when you need bounded frame records and rollback after a partial write.
+[Files and storage](io.md#files-and-storage) also covers settings records.
 
 ### IMU
 
-Application → configured `imu::Device` → IMU acquisition worker →
-BMI270 chip driver → `embedded_hal::i2c::I2c` → NXRS I²C resource adapter →
-NuttX `I2CIOC_TRANSFER` → controller and sensor.
+Open a named IMU from the product composition. This example needs the
+`imu` feature of `nxrs-composition` and a profile that supplies the primary
+IMU. Import `imu` and `messaging` from the `nxrs-imu` and `nxrs-messaging`
+packages. The caller provides a sink that admits typed events without waiting
+for queue capacity.
 
-This example uses an I²C-connected BMI270. The profile selects the sensor and
-bus. On an interrupt-driven profile, a GPIO notification wakes the HAL worker.
-The chip driver drains the sensor’s FIFO through the I²C adapter, and the worker
-delivers typed measurements to the application’s sink. The I²C adapter translates
-bus transactions into native device controls. See
-[Drivers and HALs](hardware.md) for how to choose among these interfaces.
+```rust
+use imu::{Device, Event, Session};
+
+fn start_imu(
+    sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
+) -> Result<impl Session + Send, imu::DeviceError> {
+    composition::imu::primary_imu().open_default(sink)
+}
+```
+
+The returned session owns the acquisition lifetime. Your application consumes
+measurements and handles errors and overload at its sink. On shutdown, request
+stop and join the session so cleanup can finish before you reopen the device.
+
+With a BMI270 on an I²C bus, the HAL worker waits for the configured trigger
+and asks the chip driver to drain the FIFO. The driver uses the I²C bus trait,
+and the NuttX adapter issues `I2CIOC_TRANSFER` through its private binding.
+The application works with `imu::Event`; register addresses and bus details
+belong below that API. The [CoreS3 example](examples.md#add-a-second-sensor-on-cores3)
+shows how profiles select two devices for one application.
 
 ### LED
 
-Application → `led::Led::set` → selected LED HAL → `ioctl` with
-`ULEDIOC_SETLED` → NuttX USERLED driver → board LED.
+Use `led::open` on a profile that provides LEDs, then call the synchronous
+`Led::set` method. Choose a logical LED index for the product. The handle’s
+`supported()` method reports which indices are available.
 
-A profile that uses USERLED supplies the device endpoint. The HAL opens it as
-a file and checks the LED index before issuing the control. The call is
-synchronous. [Build a controller](controller.md) uses the same Rust interface
-with a simulated LED so you can try it without a board.
+```rust
+use led::Led;
+
+fn show_ready(index: u8) -> Result<(), led::DeviceError> {
+    let mut output = led::open()?;
+    output.set(index, true)
+}
+```
+
+On a USERLED profile, the HAL opens the device as a file. It validates the
+index and issues `ULEDIOC_SETLED` through a private binding. The NuttX driver
+sets the board output. Keep the acquired handle in the component that owns the
+indicator if it changes repeatedly. [Build a controller](controller.md) uses
+the same interface with a simulated LED.
 
 ### Threads
 
-Application or service → `std::thread::Builder::spawn` → POSIX
-`pthread_create` → NuttX scheduler → worker entry function.
+Use `std::thread` when work needs to run independently. The application
+owns the work and decides when to wait for it. In this one-shot example, the
+worker returns the sum of four bytes and the caller joins it for the result.
 
-NuttX schedules the worker according to its configured policy. The worker’s
-Rust code can wait for a command or device event, then handle it when ready.
-For an orderly stop, signal the worker and call `JoinHandle::join`, which waits
-for it to finish through `pthread_join` on NuttX.
-[Services and concurrency](services.md) shows the full worker lifecycle.
+```rust
+use std::{io, thread};
+
+fn sum_in_worker(bytes: [u8; 4]) -> io::Result<u32> {
+    let worker = thread::Builder::new()
+        .name("sum".into())
+        .spawn(move || bytes.into_iter().map(u32::from).sum())?;
+    worker.join().map_err(|_| io::Error::other("worker panicked"))
+}
+```
+
+Rust creates the native thread with `pthread_create`. NuttX schedules it
+according to the target policy. Rust uses `pthread_join` to wait for its exit
+and returns the worker’s result to the caller. For a long-lived worker, define
+what wakes it, how it learns to stop, and when the owner joins it. Include its
+stack in the RAM budget. [Services and concurrency](services.md) shows that
+lifecycle with a bounded inbox.
 
 ## Concurrency
 
