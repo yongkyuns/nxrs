@@ -7,16 +7,22 @@ NuttX supplies the operating system and board support. The figure shows how NXRS
 <figure class="architecture-art">
   <img class="theme-light" src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
   <img class="theme-dark" src="../../docs/assets/nxrs-architecture-dark.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
-  <figcaption>The arrows show responsibilities and dependencies. They do not prescribe a separate thread, allocation, or message queue for each box. <a href="../../docs/assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
+  <figcaption>The arrows show dependencies and the paths from Rust into NuttX. <a href="#follow-common-operations-through-the-system">Follow five example operations</a> to see which layers each uses. <a href="../../docs/assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
 </figure>
 
 ## NuttX and Rust std
 
-NuttX's C/POSIX environment supplies scheduling, synchronization, files, sockets, controller drivers, and hardware resource registration. A Rust standard library compiled for the target exposes the corresponding Rust APIs.
+NuttX provides the C library, POSIX interfaces, scheduler, and board support.
+Rust `std` compiled for NuttX exposes familiar Rust APIs above that foundation.
+For calls that need the OS, Rust uses the `libc` crate’s declarations for the
+target’s C functions, types, and constants. NuttX supplies the implementations.
+For instance, NuttX implements POSIX `open` in its virtual filesystem (VFS).
 
-Use Rust’s ordinary file, socket, collection, and thread APIs. The target build connects them to the selected NuttX configuration through the pinned Rust integration. Read [Using third-party crates](standard-library.md#using-third-party-crates) before adding a dependency that assumes particular OS features.
-
-NuttX remains responsible for scheduling and board initialization. Native bindings handle operations that Rust APIs cannot express, such as a device-specific control or SDK callback. The [Rust std reference](../../docs/nuttx-std.md) documents the integration and its qualification scope.
+Some device controls need a native binding, such as setting a UART baud rate or
+issuing an I²C transaction. The owning HAL or resource adapter keeps that
+binding private. Applications can use Rust’s regular file, socket, and thread
+APIs directly. The [Rust std reference](../../docs/nuttx-std.md) explains how
+the SDK checks compatibility with NuttX.
 
 ## Components and responsibilities
 
@@ -34,16 +40,71 @@ Use the layers that the operation needs. A file write or socket exchange can use
 
 A synchronous output can be a small object. Streaming acquisition may need a session with its own worker and cancellation path. [Interfaces and APIs](interfaces.md) shows both kinds of capability.
 
-## Follow one operation through the system
+<a id="follow-one-operation-through-the-system"></a>
 
-Consider a controller that accepts a command, updates an output and saves a status record:
+## Follow common operations through the system
 
-1. The application interprets the product command and calls the component that owns the state.
-2. That component updates its state and uses the selected output capability. Any chip-specific operation stays below the capability boundary.
-3. The capability or resource adapter reaches the registered NuttX resource. The BSP has already configured the controller and pins.
-4. A record can be written through `std::io::Write` on an owned file. It does not need to travel through the output's driver or HAL.
+A socket and a UART can both move bytes, but the OS gives them different
+interfaces. A sensor adds a protocol and a lifetime on top of its bus. These
+paths start with the Rust operation and show what it reaches on a configured
+NuttX target. Profiles and board code supply the resources before the
+application opens them.
 
-If the storage operation can block longer than the controller permits, give storage a bounded worker and completion interface. That new execution boundary exists because of the workload, not because storage occupies another directory.
+### Networking
+
+Application → `std::net::UdpSocket::send_to` → POSIX `sendto` →
+NuttX IP stack → network interface and driver.
+
+The application sends to an IP address. NuttX routes the packet through a
+configured interface. If that interface uses Wi-Fi, the Wi-Fi HAL handles
+radio setup and association separately from the socket. The
+[networking guide](io.md#networking) has a runnable loopback example.
+
+### UART
+
+GNSS acquisition worker → UBX receiver driver → `std::io::Read` on a
+`File` → POSIX `read` → NuttX VFS and UART driver → receiver.
+
+A GNSS profile selects the UART endpoint and baud rate. The GNSS HAL opens the
+endpoint and uses a private `termios` binding to set the line parameters.
+During acquisition, the receiver driver parses the bytes it reads through the
+standard Rust interface. See [NuttX device access](../../docs/nuttx-device-access.md)
+for the file and device-control paths.
+
+### Storage
+
+Application → `std::io::Write::write_all` on a `File` → POSIX `write` →
+NuttX VFS → mounted filesystem → backing storage.
+
+An application can write an ordinary file directly. If it needs bounded frame
+records and rollback after a partial write, `storage::create_record_file`
+provides that behavior above the same file APIs. See
+[Files and storage](io.md#files-and-storage) for when to choose a file, a
+settings store, or a recording API.
+
+### IMU
+
+Application → configured `imu::Device` → IMU acquisition worker →
+BMI270 chip driver → `embedded_hal::i2c::I2c` → NXRS I²C resource adapter →
+NuttX `I2CIOC_TRANSFER` → controller and sensor.
+
+This example uses an I²C-connected BMI270. The profile selects the sensor and
+bus. On an interrupt-driven profile, a GPIO notification wakes the HAL worker.
+The chip driver drains the sensor’s FIFO through the I²C adapter, and the worker
+delivers typed measurements to the application’s sink. The I²C adapter translates
+bus transactions into native device controls. See
+[Drivers and HALs](hardware.md) for how to choose among these interfaces.
+
+### Threads
+
+Application or service → `std::thread::Builder::spawn` → POSIX
+`pthread_create` → NuttX scheduler → worker entry function.
+
+NuttX schedules the worker according to its configured policy. The worker’s
+Rust code can wait for a command or device event, then handle it when ready.
+For an orderly stop, signal the worker and call `JoinHandle::join`, which waits
+for it to finish through `pthread_join` on NuttX.
+[Services and concurrency](services.md) shows the full worker lifecycle.
 
 ## Concurrency
 

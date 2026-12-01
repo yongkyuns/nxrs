@@ -51,7 +51,7 @@ function definitions(p, subtitleSize = 19) {
 function diagram(p) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810" viewBox="0 0 1200 810" role="img" aria-labelledby="title description">
   <title id="title">NXRS architecture</title>
-  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Both paths lead to NuttX, which provides the POSIX C environment, RTOS and BSP on the embedded MCU.</desc>
+  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Rust std calls the C/POSIX interface through libc bindings. Both paths lead to NuttX, which provides the C library, POSIX APIs, RTOS and BSP on the embedded MCU.</desc>
 ${definitions(p)}
 
   <rect width="1200" height="810" rx="24" fill="${p.canvas}"/>
@@ -84,8 +84,9 @@ ${definitions(p)}
 
   <!-- Both Rust interfaces lead to the same operating-system foundation. -->
   ${edge('R', 'N', 'M340 490 V558')}
+  <text x="356" y="530" class="edge-label">C/POSIX bindings via libc</text>
   ${edge('W', 'N', 'M860 490 V558')}
-  ${card({ id: 'N', x: 280, y: 560, w: 640, h: 88, title: 'NuttX', subtitle: 'POSIX / C · RTOS · BSP', size: 26 })}
+  ${card({ id: 'N', x: 280, y: 560, w: 640, h: 88, title: 'NuttX', subtitle: 'C library · POSIX APIs · RTOS · BSP', size: 26 })}
   ${edge('N', 'M', 'M600 648 V708')}
   ${card({ id: 'M', x: 450, y: 710, w: 300, h: 60, title: 'Embedded MCU', size: 22 })}
 </svg>

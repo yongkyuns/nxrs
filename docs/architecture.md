@@ -12,6 +12,7 @@ a small application.
 | What execution requirements must every design preserve? | [Embedded execution requirements](#embedded-execution-requirements) |
 | Who owns product policy and reusable behavior? | [Applications](#applications) and [services](#services) |
 | How do components wait, exchange events and stop? | [Event-driven communication](#event-driven-service-communication) |
+| Which layers handle sockets, peripherals, files, and threads? | [Worked paths through the stack](../website/guide/overview.md#follow-common-operations-through-the-system) |
 | Who owns a device, its driver and its bus? | [HALs](#hal-one-crate-per-capability), [drivers](#providers-and-drivers) and [composition](static-device-composition.md) |
 | Where are OS and board choices made? | [Platform composition](#platform-directory) and [build policy](#build-policy) |
 
