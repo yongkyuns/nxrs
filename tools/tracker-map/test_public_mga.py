@@ -2,14 +2,19 @@
 
 from datetime import datetime, timezone
 from functools import partial
+import gzip
 import math
 import struct
+import time
 import unittest
+from unittest.mock import patch
 
-from prepare import (
+from public_mga import (
     BEIDOU_EPOCH, GPS_EPOCH, LEAP_SECONDS, MAX_EPHEMERIS_AGE, WEEK,
-    beidou_ephemeris, glonass_ephemeris, latest_ephemerides, lnav_ephemeris,
+    assemble, beidou_ephemeris, glonass_ephemeris, latest_ephemerides, lnav_ephemeris,
 )
+import public_aiding
+from tracker_aiding_packet import Query
 
 
 def record(satellite, epoch, clock, rows):
@@ -84,3 +89,43 @@ class PublicEphemeris(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<IH", p, 36), (6493 * 2**19, int(toe / 16)))
         rows[5] = (5.7, 16, -2**-31, 785)
         self.assertEqual(latest_ephemerides(record("J03", epoch, clock, rows), "J", now, encode), [])
+
+    def test_source_timestamp_checked_even_when_inputs_are_cached(self):
+        source = ["     3.05", "20261201 120000 UTC", "", "BCEP08BKG0"]
+        now = datetime(2026, 12, 1, 12, 30, 1, tzinfo=timezone.utc).timestamp()
+        with self.assertRaisesRegex(ValueError, "download current BKG"):
+            assemble(source, "", b"", now, all_constellations=True)
+
+
+class PublicAidingProvider(unittest.TestCase):
+    def test_reuses_source_files_but_reselects_live_records_and_honors_budget(self):
+        provider = public_aiding.PublicAiding()
+        live = Query(b"MGA1", 0, 0, 10)
+        xml_path = "/sites/default/files/sites/all/files/2026-12-01.xml"
+        page = (f'<a href="{xml_path}"></a>'
+                '<a href="/sites/default/files/sites/all/files/2626-05-29.xml"></a>').encode()
+        inputs = [gzip.compress(b"RINEX\n"), b"YUMA", page, b"XML"]
+        with (patch.object(provider, "_download", side_effect=inputs) as download,
+              patch("public_aiding.assemble", return_value=(b"orbits", None, None)) as build,
+              patch("public_aiding.time.time", side_effect=[100, 125, 130])):
+            self.assertEqual(provider.fetch(live), b"orbits")
+            self.assertEqual(provider.fetch(live), b"orbits")
+            with self.assertRaisesRegex(ValueError, "budget"):
+                provider.fetch(Query(b"MGA1", 0, 0, 4))
+            with self.assertRaisesRegex(ValueError, "live MGA1"):
+                provider.fetch(Query(b"MGA1", 1, 3, 10))
+        self.assertEqual(download.call_count, 4)
+        self.assertEqual(download.call_args.args[0], public_aiding.GALILEO + xml_path)
+        self.assertEqual([call.args[3] for call in build.call_args_list], [100, 125, 130])
+        self.assertTrue(all(call.kwargs["all_constellations"] for call in build.call_args_list))
+
+    def test_decompression_enforces_output_limit(self):
+        with patch("public_aiding.MAX_RINEX", 16):
+            with self.assertRaisesRegex(ValueError, "oversized"):
+                public_aiding._rinex(gzip.compress(b"x" * 17))
+
+    def test_download_requires_http_200(self):
+        provider = public_aiding.PublicAiding()
+        with patch("public_aiding._bounded", return_value=b"<html>\n302"):
+            with self.assertRaisesRegex(ValueError, "response"):
+                provider._download(public_aiding.EPHEMERIS, 1024, time.monotonic() + 20)

@@ -43,7 +43,9 @@ jobs:
       - name: Editor configuration regressions
         run: python -m unittest discover -s tests/host -p test_clangd_setup.py -v
       - name: Bounded GNSS assistance provider and HTTP framing
-        run: python -m unittest discover -s tools/tracker-map -p test_aiding.py -v
+        run: |
+          python -m unittest discover -s tools/tracker-map -p test_aiding.py -v
+          python -m unittest discover -s tools/tracker-map -p test_public_mga.py -v
       - name: Ubuntu package setup failure controls
         run: python -m unittest discover -s tests/host -p test_ci_apt.py -v
       - name: Enforce actual workspace dependency boundaries

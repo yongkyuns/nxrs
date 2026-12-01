@@ -1,7 +1,7 @@
 """Bounded NXA1 assistance replies and the configured AssistNow provider.
 
-The wire carries opaque receiver formats. Only AssistNow knows the MGA1
-mapping. Its HTTP body passes unchanged to the receiver adapter for validation.
+The wire carries opaque receiver formats. Providers supply the requested
+artifact and the receiver adapter validates it before injection.
 The qualified relay clock is sampled after acquisition, not used to date orbits.
 """
 
