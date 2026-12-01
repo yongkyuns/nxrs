@@ -8,26 +8,47 @@ use text::Text;
 const RETRY: Duration = Duration::from_millis(10);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(3);
 
-pub(super) struct Reports {
-    output: Box<dyn Write>,
+enum Output<W> {
+    Console(W),
+    Stdout(io::Stdout),
+}
+
+impl<W: Write> Write for Output<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Console(output) => output.write(bytes),
+            Self::Stdout(output) => output.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Console(output) => output.flush(),
+            Self::Stdout(output) => output.flush(),
+        }
+    }
+}
+
+pub(super) fn open(allow_blocking: bool) -> io::Result<Reports<impl Write>> {
+    let output = match console::try_output() {
+        Ok(output) => Output::Console(output),
+        // Preserve headless diagnostic output on the native mock profile.
+        Err(error) if error.kind() == io::ErrorKind::Unsupported && allow_blocking => {
+            Output::Stdout(io::stdout())
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(Reports::new(output))
+}
+
+pub(super) struct Reports<W> {
+    output: W,
     publisher: Publisher<Snapshot, Text<768>>,
     wake: Option<Instant>,
 }
 
-impl Reports {
-    pub(super) fn open(allow_blocking: bool) -> io::Result<Self> {
-        let output: Box<dyn Write> = match console::try_output() {
-            Ok(output) => Box::new(output),
-            // Preserve headless diagnostic output on the native mock profile.
-            Err(error) if error.kind() == io::ErrorKind::Unsupported && allow_blocking => {
-                Box::new(io::stdout())
-            }
-            Err(error) => return Err(error),
-        };
-        Ok(Self::new(output))
-    }
-
-    fn new(output: Box<dyn Write>) -> Self {
+impl<W: Write> Reports<W> {
+    fn new(output: W) -> Self {
         Self {
             output,
             publisher: Publisher::default(),
@@ -96,7 +117,7 @@ mod tests {
     #[test]
     fn a_full_console_retries_the_line_and_coalesces_new_samples() {
         let reader = Rc::new(RefCell::new(Reader::default()));
-        let mut reports = Reports::new(Box::new(Port(reader.clone())));
+        let mut reports = Reports::new(Port(reader.clone()));
         let now = Instant::now();
         let first = snapshot();
         let old = Snapshot {
@@ -130,7 +151,7 @@ mod tests {
     #[test]
     fn a_stalled_console_expires_even_as_new_samples_arrive() {
         let reader = Rc::new(RefCell::new(Reader::default()));
-        let mut reports = Reports::new(Box::new(Port(reader)));
+        let mut reports = Reports::new(Port(reader));
         let now = Instant::now();
 
         reports.offer(snapshot(), now);

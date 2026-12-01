@@ -264,7 +264,7 @@ fn track(
     };
     let mut serial = if options.reports.usb_stream {
         // The dashboard and watchdog always require nonblocking output.
-        match usb::Reports::open(screen.is_none() && timer.is_none()) {
+        match usb::open(screen.is_none() && timer.is_none()) {
             Ok(output) => Some(output),
             Err(error) => {
                 log::warn!("motion-tracker USB stream unavailable: {error}");
