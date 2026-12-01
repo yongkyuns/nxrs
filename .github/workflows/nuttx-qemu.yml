@@ -149,10 +149,11 @@ jobs:
         run: |
           set -o pipefail
           cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
-            --compact-inlining --features probe \
+            --features probe \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
             --out target/tracker-coexist-sim 2>&1 | tee target/tracker-coexist-build.log
+          grep -Fx 'compact_inlining=1' target/tracker-coexist-sim/provenance.txt
           source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-coexist-sim/nuttx/nuttx
           # The coexistence build includes BLE map rendering and cellular summaries.

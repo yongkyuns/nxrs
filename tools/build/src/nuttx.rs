@@ -382,6 +382,20 @@ fn build_flag(settings: &Value, key: &str, default: bool) -> Result<bool> {
     }
 }
 
+fn size_policy(settings: &Value, target: &str, options: &Options) -> Result<(bool, bool)> {
+    let size = build_flag(settings, "size-optimized", options.size)?;
+    let supports_compact = size && target == "xtensa-esp32s3-nuttx";
+    let compact = build_flag(
+        settings,
+        "compact-inlining",
+        supports_compact || options.compact_inlining,
+    )?;
+    if compact && !supports_compact {
+        return Err("compact inlining requires a size-optimized ESP32-S3 NuttX build".into());
+    }
+    Ok((size, compact))
+}
+
 fn panic_policy(settings: &Value, options: &Options) -> Result<(bool, bool)> {
     let trace = build_flag(settings, "trace-only-backtrace", true)?;
     // Existing trace-only selections keep reporting panic messages unless
@@ -617,6 +631,7 @@ fn build_or_prepare(
                 [
                     "abi-profile",
                     "size-optimized",
+                    "compact-inlining",
                     "diagnostics",
                     "diagnostics-trace-bytes",
                     "diagnostics-heap-backtrace-depth",
@@ -630,11 +645,7 @@ fn build_or_prepare(
     {
         return Err("invalid platform build settings".into());
     }
-    let size = build_flag(settings, "size-optimized", options.size)?;
-    let compact_inlining = options.compact_inlining;
-    if compact_inlining && (!size || target != "xtensa-esp32s3-nuttx") {
-        return Err("--compact-inlining requires a size-optimized ESP32-S3 NuttX build".into());
-    }
+    let (size, compact_inlining) = size_policy(settings, target, options)?;
     let (trace, immediate) = panic_policy(settings, options)?;
     let abi = match settings.get("abi-profile") {
         Some(value) => value.as_str().ok_or("build.abi-profile must be a string")?,
@@ -1776,6 +1787,51 @@ pub fn copy_hal_cache(cache: &Path, destination: &Path, revision: &str) -> Resul
 mod tests {
     use super::*;
     use crate::nuttx_config::{configure, line, validate_overrides};
+
+    #[test]
+    fn compact_inlining_defaults_to_size_optimized_esp32s3_builds() {
+        let target = "xtensa-esp32s3-nuttx";
+        let arm = "thumbv8m.main-nuttx-eabi";
+        let defaults = Options::default();
+        assert_eq!(
+            size_policy(&Value::Null, target, &defaults).unwrap(),
+            (false, false)
+        );
+        let optimized = json!({"size-optimized": true});
+        assert_eq!(
+            size_policy(&optimized, target, &defaults).unwrap(),
+            (true, true)
+        );
+        assert_eq!(
+            size_policy(&optimized, arm, &defaults).unwrap(),
+            (true, false)
+        );
+        let compact = json!({"size-optimized": true, "compact-inlining": true});
+        assert!(size_policy(&compact, arm, &defaults).is_err());
+        assert!(size_policy(&json!({"compact-inlining": true}), target, &defaults).is_err());
+        assert!(size_policy(&json!({"compact-inlining": "true"}), target, &defaults).is_err());
+
+        let cli_size = Options {
+            size: true,
+            ..Options::default()
+        };
+        assert_eq!(
+            size_policy(&Value::Null, target, &cli_size).unwrap(),
+            (true, true)
+        );
+        let cli = Options {
+            size: true,
+            compact_inlining: true,
+            ..Options::default()
+        };
+        assert!(size_policy(&Value::Null, arm, &cli).is_err());
+        let standard = json!({"size-optimized": true, "compact-inlining": false});
+        assert_eq!(
+            size_policy(&standard, target, &defaults).unwrap(),
+            (true, false)
+        );
+        assert_eq!(size_policy(&standard, target, &cli).unwrap(), (true, false));
+    }
 
     #[test]
     fn panic_policy_defaults_to_lean_and_honors_diagnostic_overrides() {
