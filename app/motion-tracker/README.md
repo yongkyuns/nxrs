@@ -33,12 +33,11 @@ includes wire encoders, capture, publication and `collector::Reports`; `ble` and
 adapt its observation reader to the fixed two-slot wire format without creating
 a second source. Arbitrary sensor counts require a deliberate protocol extension.
 
-Motion Tracker retains its `Communications` and `Telemetry` lifecycle, fixed
-two-IMU reader, `Modem` and `Retry`, and `Tiles` routing workflow. Its worker owns
-one lazily initialized TLS identity through `OnceCell`, one logical wait point
-and a 23 KiB stack reservation. Blocking collector and map connection attempts
-run on the existing 4 KiB and 8 KiB dial workers. The cellular HAL owns PPP
-redial. No execution owner is added by the service boundaries.
+Motion Tracker's communications worker owns one lazily initialized TLS identity,
+one logical wait point and a 23 KiB stack reservation. It advances collector,
+map and GNSS relay TCP connection attempts in nonblocking steps. Link loss
+retires pending cellular sockets, and viewport changes retire pending map
+requests. The cellular HAL owns PPP redial.
 
 Failed communications spawn returns the exclusive telemetry endpoints to the
 caller. Worker exit or unwind closes capture admission; after joining,
@@ -96,8 +95,8 @@ sensor export. The tracker downloads one tile at a time and can start
 the next visible tile as soon as the previous one succeeds. Replacing a
 request still observes the five-second interval. Tile arrival wakes the
 display for a redraw.
-Direct IP dialing uses a temporary 8 KiB stack and opens a
-separate TLS session for the reply. The phone or relay fetches the PNG
+The communications worker opens a separate TLS session for a direct IP reply.
+The phone or relay fetches the PNG
 over HTTPS and uses HTTP caching. It lightly sharpens the raster after
 resizing to preserve thin labels in the 16-color palette. Tile coordinates
 reveal the approximate area of the fix to the tile source. Downloads are
@@ -214,11 +213,9 @@ set device UTC, change the telemetry clock anchor, or refresh observation health
 Source failure leaves autonomous acquisition running. System-clock discipline
 continues under [device-time synchronization #490](https://github.com/yongkyuns/nxrs/issues/490).
 
-The source shares the existing relay request slot and temporary 8 KiB TCP-dial
-stack. Enabling it on a cellular profile makes that stack and one additional
-socket/TLS context reachable alongside BLE and the collector. It adds no permanent
-worker or per-source queue. The stack reservation does not include the TLS heap,
-kernel socket buffers or task bookkeeping. The request and reply carry 30 bytes
+The source shares the relay request slot. Enabling it on a cellular profile
+allows one additional socket and TLS context alongside BLE and the collector.
+The request and reply carry 30 bytes
 in total; carrier traffic also includes TLS, TCP and PPP overhead, so this is an
 attempt limit rather than a byte quota.
 

@@ -30,7 +30,7 @@ TCP_HOLD_MS = 3200
 SPACED_NOTIFICATION_LOSSES = 10
 EXPORT_SAMPLES_PER_MINUTE = 6_000
 STACK_TASKS = {
-    'motion_tracker': 1, 'tracker-links': 1, 'tracker-collector': 1,
+    'motion_tracker': 1, 'tracker-links': 1,
     'imu-acquire': 2, 'gnss-acquire': 1, 'cellular': 1, 'touch': 1,
 }
 STACK_WARNING_PERCENT = 20
@@ -49,16 +49,15 @@ EXPORT_FAULTS = (
 )
 
 
-def check_stack_headroom(console, *, collector=True):
-    expected = STACK_TASKS.copy()
-    if not collector:
-        del expected['tracker-collector']
+def check_stack_headroom(console):
     peaks = {}
     complete = False
     for snapshot in re.split(rb'(?m)^PID +SIZE +USED +THREAD NAME\n', console)[1:]:
         tasks = Counter()
         for pid, size, used, name in STACK_ROW.findall(snapshot):
             name = name.decode()
+            assert name not in ('tracker-collector', 'tracker-relay-dial'), (
+                f'unexpected extra TCP dial worker {name}')
             if name not in STACK_TASKS:
                 continue
             size, used = int(size), int(used)
@@ -68,7 +67,7 @@ def check_stack_headroom(console, *, collector=True):
             assert size == capacity, f'{name}: stack size changed for TID {int(pid)}'
             peaks[key] = size, max(peak, used)
             tasks[name] += 1
-        complete |= tasks == expected
+        complete |= tasks == STACK_TASKS
     assert complete, 'stack monitor never observed all tracker tasks in one sample'
 
     for (pid, name), (size, used) in peaks.items():
@@ -232,6 +231,8 @@ class OutageStamp(TcpStamp):
         self.held_at = None
         self.released_at = None
         self.retransmissions = 0
+        self.drop_syn = False
+        self.dropped_syn = 0
 
     def command(self, line):
         if line == b'ATD*99#' and self.terminated and self.hold:
@@ -248,6 +249,9 @@ class OutageStamp(TcpStamp):
         src, _, sequence = struct.unpack_from('!HHI', body, ip_length)
         if body[ip_length + 13] & 0x12 == 0x02:  # SYN without ACK
             self.tcp_port = src
+            if self.drop_syn:
+                self.dropped_syn += 1
+                return
         if self.hold_tcp and src == self.tcp_port and len(body) > ip_length + tcp_length:
             if self.held_tcp is None:
                 self.held_tcp = (sequence, body)
@@ -592,7 +596,7 @@ class Scenario:
         exit_offset = len(guest.buffer)
         guest.command('echo tile-exit:$?')
         await guest.wait_text(b'tile-exit:0', exit_offset)
-        check_stack_headroom(bytes(guest.buffer[offset:]), collector=False)
+        check_stack_headroom(bytes(guest.buffer[offset:]))
 
     async def exercise(self, guest, panel, phone, args):
         stamp = self.stamp
@@ -618,11 +622,11 @@ class Scenario:
             return
         stamp.begin_hold()
         await wait_until(lambda: stamp.held_tcp, 'cellular TLS data to stall before pairing')
-        connection, rx, tx = await connect(phone)
-        disconnected = asyncio.Event()
-        connection.once(connection.EVENT_DISCONNECTION, lambda _: disconnected.set())
-        stream = SecureStream(rx, tx, key)
-        await asyncio.wait_for(stream.handshake(), 5)
+        connection, stream, disconnected = await authenticated_link(phone, key)
+        capabilities = await asyncio.wait_for(stream.sample(), BLE_READ_TIMEOUT)
+        assert capabilities['export_version'] == 2 and all(stream.scales)
+        stream.tls.write(b'NXRS\x03')
+        await stream.flush()
 
         timestamps = []
         arrivals = []
@@ -661,7 +665,23 @@ class Scenario:
                 during += 1
             assert not self.collector_live(2), 'collector resumed while the modem still refused calls'
         assert stamp.terminate_ack and during >= 4
+        stamp.drop_syn = True
         stamp.hold = False
+        tcp_offset = len(guest.buffer)
+        while not stamp.dropped_syn:
+            await sample()
+        blocked_at = len(timestamps)
+        counts_before = stream.sample_counts.copy()
+        while b'collector TCP: timed out' not in guest.buffer[tcp_offset:]:
+            await sample()
+            assert len(timestamps) - blocked_at < 10, 'the pending collector dial did not time out'
+            assert not self.collector_live(2)
+        exported = [after - before for after, before in zip(stream.sample_counts, counts_before)]
+        assert min(exported[:2]) >= 150 and exported[2] >= 3, exported
+        stamp.drop_syn = False
+        print(f'PASS: BLE exported {exported} gap-free samples during the collector dial timeout '
+              f'({stamp.dropped_syn} SYN packets dropped)',
+              flush=True)
 
         releasing = len(timestamps)
         while not self.collector_live(2):

@@ -59,6 +59,12 @@ connection exists. Sixteen fixed PSA key slots admit both contexts; the previous
 eight-slot budget fails the real interleaving witness. The caller owns the
 two-context resource/latency budget.
 
+Use `TcpDial` when the caller needs to advance an IPv4 connection from its
+existing event loop. It takes an absolute deadline and yields a nonblocking
+`TcpStream` after connect completes. Dropping the attempt closes its socket.
+The caller chooses when to poll and retry and can pass the stream to
+`Identity::connect_pinned`.
+
 Supply `TimeLease::from_trusted` with an authenticated UTC observation and a
 maximum age of at most 60 seconds. The adapter advances it monotonically, rounds
 uncertainty outward and refuses I/O at the earliest lease/certificate/CRL deadline.

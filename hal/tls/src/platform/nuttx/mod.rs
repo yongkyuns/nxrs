@@ -15,6 +15,7 @@ pub fn open() -> Result<crate::Identity, crate::Error> {
     crate::Identity::generate(entropy::Source::open("/dev/random", flags)?)
 }
 
+pub(crate) use crate::sdk::{tcp_begin, tcp_ready};
 pub use crate::sdk::{Connection, Identity};
 
 // Close directly. Calling shutdown disables the callback that reclaims queued

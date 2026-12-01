@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use telemetry::{
-    collector, radio, BleServices, BleStatus, BleView, Capture, CaptureBudget, CaptureConfig,
-    CaptureView, Endpoint, Snapshot,
+    radio, BleServices, BleStatus, BleView, Capture, CaptureBudget, CaptureConfig, CaptureView,
+    Endpoint, Snapshot,
 };
 pub use uplink::{Collector, Config as CellularConfig};
 
@@ -45,8 +45,6 @@ pub fn config(pair_on_start: bool, cellular: Option<CellularConfig>, relays: Rel
         names: Names {
             product: "motion-tracker",
             worker: "tracker-links",
-            collector_worker: "tracker-collector",
-            relay_worker: "tracker-relay-dial",
         },
     }
 }
@@ -83,8 +81,6 @@ pub fn capture(
 pub struct Names {
     pub product: &'static str,
     pub worker: &'static str,
-    pub collector_worker: &'static str,
-    pub relay_worker: &'static str,
 }
 
 impl Default for Names {
@@ -92,8 +88,6 @@ impl Default for Names {
         Self {
             product: "telemetry",
             worker: "telemetry-links",
-            collector_worker: "telemetry-dial",
-            relay_worker: "telemetry-relay",
         }
     }
 }
@@ -426,15 +420,17 @@ fn run(
     telemetry.capture.register_owner();
     let metered = config.cellular.is_some();
     let collector = config.cellular.as_ref().and_then(|config| config.collector);
-    let mut modem = config.cellular.take().and_then(|cellular| {
-        match uplink::Modem::start(cellular, config.names) {
-            Ok(modem) => Some(modem),
-            Err(error) => {
-                log::warn!("{} cellular disabled: {error}", config.names.product);
-                None
-            }
-        }
-    });
+    let mut modem =
+        config
+            .cellular
+            .take()
+            .and_then(|cellular| match uplink::Modem::start(cellular) {
+                Ok(modem) => Some(modem),
+                Err(error) => {
+                    log::warn!("{} cellular disabled: {error}", config.names.product);
+                    None
+                }
+            });
     // A failed requested modem does not admit an ambient IP fallback.
     if metered && modem.is_none() {
         config.relays = Relays::default();
@@ -468,24 +464,14 @@ fn serve(
     if let Some(seed) = aiding.as_mut() {
         seed.source_restarted(Instant::now());
     }
-    let mut requests = remote::Requests::new(config.relays, Instant::now(), config.names);
+    let mut requests = remote::Requests::new(config.relays, Instant::now(), config.names.product);
     let mut next_radio = Instant::now();
-    let mut upload = None;
-    let mut retry = uplink::Retry::new();
-    let mut retry_pending = false;
     let mut link_generation = 0;
     let mut pairing_failed = false;
     let mut command = config.pair_on_start.then_some(Pairing::Start);
-    let mut cellular = modem.and_then(|(modem, collector)| {
-        collector.map(|collector| {
-            (
-                collector.endpoint,
-                modem,
-                collector::Reports::new(collector.interval, Instant::now())
-                    .expect("report interval validated before spawn"),
-            )
-        })
-    });
+    let mut cellular = modem
+        .and_then(|(_, collector)| collector)
+        .map(|collector| uplink::Output::new(collector, Instant::now(), config.names.product));
     let mut cellular_status = None;
     let mut reported_failure = false;
 
@@ -506,15 +492,15 @@ fn serve(
         };
         capture.retire();
         let now = Instant::now();
-        let incoming = modem.map(|(modem, _)| modem.receive());
-        let link_changed = incoming.as_ref().is_some_and(|(_, generation, _)| {
-            let changed = *generation != link_generation;
-            link_generation = *generation;
+        let link = modem.map(|(modem, _)| modem.state());
+        let link_changed = link.is_some_and(|link| {
+            let changed = link.generation != link_generation;
+            link_generation = link.generation;
             changed
         });
-        let ip_route_online = match incoming.as_ref() {
-            Some((status, _, _)) => {
-                let online = matches!(status, cellular::Status::Online { .. });
+        let ip_route_online = match link {
+            Some(link) => {
+                let online = matches!(link.status, cellular::Status::Online { .. });
                 if !config.relays.phone_time
                     && (link_changed || !online)
                     && requests.retire_aiding()
@@ -527,10 +513,11 @@ fn serve(
             }
             None => DIRECT_RELAY_AVAILABLE,
         };
-        if let Some((status, _, _)) = incoming.as_ref() {
-            if cellular_status != Some(*status) {
+        if let Some(link) = link {
+            let status = link.status;
+            if cellular_status != Some(status) {
                 log::info!("{} cellular {status:?}", config.names.product);
-                cellular_status = Some(*status);
+                cellular_status = Some(status);
             }
         }
         if radio.as_ref().is_some_and(|output| output.expired(now)) {
@@ -594,49 +581,8 @@ fn serve(
         if view != previous {
             notify();
         }
-        if let Some((collector, modem, reports)) = &mut cellular {
-            let (_, generation, socket) = incoming.unwrap();
-            if link_changed {
-                upload = None;
-                reports.reset_stream();
-                retry = uplink::Retry::new();
-                retry_pending = false;
-            }
-            let progress = if let Some(socket) = socket {
-                tls_identity(&identity)
-                    .and_then(|identity| {
-                        collector::Upload::open(
-                            identity,
-                            socket,
-                            collector.pin,
-                            config.names.product,
-                        )
-                    })
-                    .map(|connection| {
-                        upload = Some(connection);
-                        reports.reset_stream();
-                        false
-                    })
-            } else {
-                upload.as_mut().map_or(Ok(false), |connection| {
-                    connection.service(reports, now, || snapshot(now))
-                })
-            };
-            match progress {
-                Ok(true) => retry = uplink::Retry::new(),
-                Ok(false) => {}
-                Err(error) => {
-                    log::warn!("{} collector retry: {error}", config.names.product);
-                    upload = None;
-                    reports.reset_stream();
-                    retry.later();
-                    retry_pending = true;
-                }
-            }
-            if retry_pending && now >= retry.next {
-                modem.request_socket(generation);
-                retry_pending = false;
-            }
+        if let Some((output, link)) = cellular.as_mut().zip(link) {
+            output.service(link, now, || tls_identity(&identity), || snapshot(now));
         }
         if let Some(seed) = aiding.as_mut() {
             // Receiver UTC retires time-only initialization; orbital assistance
@@ -709,12 +655,16 @@ fn serve(
         if radio.is_some() {
             wake = Some(wake.map_or(next_radio, |deadline| deadline.min(next_radio)));
         }
-        if active_radio || upload.is_some() || capture.retirement_pending() {
+        if active_radio || capture.retirement_pending() {
             let poll = Instant::now() + ACTIVE_POLL;
             wake = Some(wake.map_or(poll, |deadline| deadline.min(poll)));
         }
-        if retry_pending {
-            wake = Some(wake.map_or(retry.next, |deadline| deadline.min(retry.next)));
+        if let Some(deadline) = cellular
+            .as_ref()
+            .zip(link)
+            .and_then(|(output, link)| output.next_service(link, Instant::now() + ACTIVE_POLL))
+        {
+            wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }
         if let Some(deadline) = requests.next_service(
             Instant::now() + ACTIVE_POLL,

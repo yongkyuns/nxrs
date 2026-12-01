@@ -210,12 +210,12 @@ instrumentation hooks for qualification. The BLE export high-water and
 service-gap measurements checked here are part of the normal telemetry path,
 including their `Info` log. Native diagnostics remain controlled by the profile.
 
-The simulated phone scans the dashboard QR code, authenticates and receives
-its first BLE record while a cellular TCP payload is held. It keeps that
-authenticated BLE connection open through the rest of the test. After both links deliver live data, the Stamp terminates
-PPP and refuses redial until the phone has received at least four fresh records
-with both IMUs and GNSS live. The local collector must then receive fresh
-records on a new TLS connection while the original BLE stream continues.
+The simulated phone scans the dashboard QR code, authenticates and starts
+full-rate export while a cellular TCP payload is held. After both links deliver
+live data, the Stamp terminates PPP and refuses redial until the phone has
+received at least four fresh snapshots. After PPP recovers, the model drops SYN packets
+through one collector dial deadline and checks for gap-free BLE samples during
+the wait. The collector must then receive fresh records over a new TLS connection.
 
 After TLS delivery resumes, the Stamp model withholds a data segment and its
 retransmissions for at least 3.2 seconds measured by the independent USB

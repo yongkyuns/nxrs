@@ -6,13 +6,12 @@ use maps::wire::{Key, Receiver, Response};
 
 use super::{
     aiding::{ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT},
-    Endpoint, Names,
+    Endpoint,
 };
 use navigation::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
     io::{self, Read, Write},
-    net::{SocketAddr, TcpStream},
-    thread::{self, JoinHandle},
+    net::TcpStream,
     time::{Duration, Instant},
 };
 
@@ -21,6 +20,7 @@ pub const DIRECT_RELAY_AVAILABLE: bool = !cellular::LINK_AVAILABLE;
 const BLE_DEADLINE: Duration = Duration::from_secs(25);
 const RETRY: Duration = Duration::from_secs(30);
 const REQUEST_INTERVAL: Duration = Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Default)]
 pub struct Relays {
@@ -40,9 +40,7 @@ impl Relays {
 
 pub struct Requests<'a> {
     product: &'static str,
-    worker: &'static str,
     relays: Relays,
-    dial: Option<Dial>,
     key: Option<Key>,
     active: Option<Transfer<'a>>,
     next: Instant,
@@ -84,12 +82,10 @@ pub(super) enum Reply {
 }
 
 impl<'a> Requests<'a> {
-    pub fn new(relays: Relays, now: Instant, names: Names) -> Self {
+    pub fn new(relays: Relays, now: Instant, product: &'static str) -> Self {
         Self {
-            product: names.product,
-            worker: names.relay_worker,
+            product,
             relays,
-            dial: None,
             key: None,
             active: None,
             next: now,
@@ -138,9 +134,6 @@ impl<'a> Requests<'a> {
         phone_live: bool,
         time_at: Option<Instant>,
     ) -> Option<Instant> {
-        if self.dial.is_some() {
-            return Some(poll);
-        }
         match self.active.as_ref() {
             Some(Transfer::Phone(deadline)) => Some(*deadline),
             Some(Transfer::Relay(deadline, _, _)) => Some(poll.min(*deadline)),
@@ -186,13 +179,6 @@ impl<'a> Requests<'a> {
         if time_at.is_none() {
             self.retire_aiding();
         }
-        if !matches!(self.active, Some(Transfer::Relay(_, _, Relay::Dial))) {
-            if let Some(dial) = &mut self.dial {
-                if !matches!(dial.poll(), Ok(None)) {
-                    self.dial = None;
-                }
-            }
-        }
         let result = match self.active.as_mut() {
             Some(Transfer::Phone(deadline)) => match phone {
                 Some(Response::Tile(tile)) if Some(tile.key) == self.key => {
@@ -209,7 +195,7 @@ impl<'a> Requests<'a> {
             Some(Transfer::Relay(deadline, query, relay))
                 if (query.is_aiding() || DIRECT_RELAY_AVAILABLE) && now < *deadline =>
             {
-                let result = relay.poll(*query, &self.relays, &mut self.dial, identity);
+                let result = relay.poll(*query, &self.relays, now, identity);
                 if query.is_aiding() && Instant::now() >= *deadline {
                     Err(io::ErrorKind::TimedOut.into())
                 } else {
@@ -220,9 +206,7 @@ impl<'a> Requests<'a> {
             None => {
                 if time_at.is_some_and(|at| now >= at) {
                     let query = self.artifact.map_or(Query::Time, Query::Artifact);
-                    if let Some(endpoint) =
-                        self.relays.endpoint(query).copied().filter(|_| self.dial.is_none())
-                    {
+                    if let Some(endpoint) = self.relays.endpoint(query).copied() {
                         let started = if self.relays.phone_time {
                             let open = open_phone?;
                             open(endpoint).and_then(|stream| {
@@ -237,7 +221,7 @@ impl<'a> Requests<'a> {
                                 Ok(())
                             })
                         } else {
-                            self.start_relay(endpoint, query, now)
+                            self.start_relay(query, now)
                         };
                         return match started {
                             Ok(()) => Some(Reply::TimeStarted),
@@ -252,12 +236,8 @@ impl<'a> Requests<'a> {
                 if phone_live && !self.try_ip {
                     self.throttle = now + REQUEST_INTERVAL;
                     self.active = Some(Transfer::Phone(now + BLE_DEADLINE));
-                } else if let Some(endpoint) = self
-                    .relays
-                    .endpoint(Query::Tile(key))
-                    .filter(|_| self.dial.is_none())
-                {
-                    if self.start_relay(*endpoint, Query::Tile(key), now).is_ok() {
+                } else if self.relays.endpoint(Query::Tile(key)).is_some() {
+                    if self.start_relay(Query::Tile(key), now).is_ok() {
                         self.throttle = now + REQUEST_INTERVAL;
                     } else {
                         self.next = now + RETRY;
@@ -300,62 +280,23 @@ impl<'a> Requests<'a> {
         }
     }
 
-    fn start_relay(&mut self, endpoint: Endpoint, query: Query, now: Instant) -> io::Result<()> {
-        self.dial = Some(Dial::start(endpoint, self.worker)?);
-        self.active = Some(Transfer::Relay(now + query.limit(), query, Relay::Dial));
-        Ok(())
-    }
-}
-
-// A kernel TCP connect may wait for SYN retransmission. Keep it off the BLE,
-// collector and display loops. During normal operation joins occur after the
-// attempt finishes, including when the viewport has changed.
-struct Dial(Option<JoinHandle<io::Result<TcpStream>>>);
-
-impl Dial {
-    fn start(endpoint: Endpoint, worker: &'static str) -> io::Result<Self> {
+    fn start_relay(&mut self, query: Query, now: Instant) -> io::Result<()> {
         if !tls::Identity::SUPPORTS_PINNED_CLIENT {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "relay TLS is unavailable",
             ));
         }
-        thread::Builder::new()
-            .name(worker.into())
-            .stack_size(8 * 1024)
-            .spawn(move || {
-                TcpStream::connect_timeout(
-                    &SocketAddr::V4(endpoint.address),
-                    Duration::from_secs(3),
-                )
-            })
-            .map(|thread| Self(Some(thread)))
-    }
-
-    fn poll(&mut self) -> io::Result<Option<TcpStream>> {
-        if self.0.as_ref().is_some_and(|task| task.is_finished()) {
-            self.0
-                .take()
-                .unwrap()
-                .join()
-                .map_err(|_| io::Error::other("relay dial panicked"))?
-                .map(Some)
-        } else {
-            Ok(None)
-        }
-    }
-}
-
-impl Drop for Dial {
-    fn drop(&mut self) {
-        if let Some(task) = self.0.take() {
-            let _ = task.join();
-        }
+        // Admit the attempt before any socket work so immediate failures still
+        // spend the metered aiding allowance, just like asynchronous failures.
+        self.active = Some(Transfer::Relay(now + query.limit(), query, Relay::Connect));
+        Ok(())
     }
 }
 
 enum Relay<'a> {
-    Dial,
+    Connect,
+    Dial(tls::TcpDial),
     Request {
         connection: tls::Connection<'a, Transport>,
         exchange: Exchange,
@@ -440,16 +381,19 @@ impl<'a> Relay<'a> {
         &mut self,
         query: Query,
         relays: &Relays,
-        dial: &mut Option<Dial>,
+        now: Instant,
         identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
     ) -> io::Result<Option<Reply>> {
         match self {
-            Self::Dial => {
-                let result = dial.as_mut().unwrap().poll();
-                if !matches!(&result, Ok(None)) {
-                    *dial = None;
-                }
-                if let Some(socket) = result? {
+            Self::Connect => {
+                let endpoint = relays.endpoint(query).unwrap();
+                *self = Self::Dial(tls::TcpDial::start(
+                    endpoint.address,
+                    now + CONNECT_TIMEOUT,
+                )?);
+            }
+            Self::Dial(dial) => {
+                if let Some(socket) = dial.poll(now)? {
                     *self = Self::connected(
                         identity()?,
                         Transport::Socket(socket),
@@ -482,6 +426,7 @@ impl<'a> Relay<'a> {
 mod tests {
     use super::*;
     use maps::Zoom;
+    use std::net::SocketAddr;
 
     fn endpoint() -> Endpoint {
         Endpoint {
@@ -539,7 +484,7 @@ mod tests {
                 ..Relays::default()
             },
             now,
-            Names::default(),
+            "telemetry",
         );
         let poll = now + Duration::from_millis(15);
         assert_eq!(requests.next_service(poll, false, None), None);
@@ -550,8 +495,8 @@ mod tests {
         assert!(requests
             .service(|| unreachable!(), false, None, None, now)
             .is_none());
-        assert!(requests.dial.is_none());
-        let no_relay = Requests::new(Relays::default(), now, Names::default());
+        assert!(requests.active.is_none());
+        let no_relay = Requests::new(Relays::default(), now, "telemetry");
         assert_eq!(no_relay.next_service(poll, false, Some(now)), None);
     }
 
@@ -589,7 +534,7 @@ mod tests {
             map.pin
         );
         let now = Instant::now();
-        let mut requests = Requests::new(relays, now, Names::default());
+        let mut requests = Requests::new(relays, now, "telemetry");
         requests.select(Some(key()), now);
         assert_eq!(
             requests.next_service(now, false, None),
@@ -599,8 +544,14 @@ mod tests {
 
     #[test]
     fn time_start_is_reported_only_after_a_dial_is_admitted() {
-        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let SocketAddr::V4(address) = listener.local_addr().unwrap() else {
+        let listener = tls::Identity::SUPPORTS_PINNED_CLIENT
+            .then(|| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap());
+        let address = listener
+            .as_ref()
+            .map_or(SocketAddr::V4(endpoint().address), |socket| {
+                socket.local_addr().unwrap()
+            });
+        let SocketAddr::V4(address) = address else {
             unreachable!()
         };
         let now = Instant::now();
@@ -613,40 +564,39 @@ mod tests {
                 ..Relays::default()
             },
             now,
-            Names::default(),
+            "telemetry",
         );
         let result = requests.service(|| unreachable!(), false, None, Some(now), now);
         if tls::Identity::SUPPORTS_PINNED_CLIENT {
             assert!(matches!(result, Some(Reply::TimeStarted)));
-            assert!(requests.dial.is_some());
+            assert!(requests
+                .service(|| unreachable!(), false, None, Some(now), now)
+                .is_none());
+            assert!(matches!(
+                requests.active,
+                Some(Transfer::Relay(_, Query::Time, Relay::Dial(_)))
+            ));
             assert!(requests.retire_aiding());
             assert!(!requests.retire_aiding());
         } else {
             assert!(matches!(result, Some(Reply::AidingUnavailable)));
-            assert!(requests.dial.is_none());
+            assert!(requests.active.is_none());
             assert!(!requests.retire_aiding());
         }
     }
 
     #[test]
-    fn failed_dial_releases_its_slot_and_schedules_retry_without_external_work() {
+    fn expired_relay_releases_its_slot_and_schedules_retry_without_external_work() {
         for query in [Query::Tile(key()), Query::Time, Query::Artifact(artifact())] {
             if matches!(query, Query::Tile(_)) && !DIRECT_RELAY_AVAILABLE {
                 continue;
             }
-            let task = thread::spawn(|| Err(io::ErrorKind::ConnectionRefused.into()));
-            let deadline = Instant::now() + Duration::from_secs(1);
-            while !task.is_finished() {
-                assert!(Instant::now() < deadline);
-                thread::yield_now();
-            }
             let now = Instant::now();
-            let mut requests = Requests::new(relays(), now, Names::default());
+            let mut requests = Requests::new(relays(), now, "telemetry");
             if let Query::Tile(key) = query {
                 requests.select(Some(key), now);
             }
-            requests.dial = Some(Dial(Some(task)));
-            requests.active = Some(Transfer::Relay(now + EXCHANGE_LIMIT, query, Relay::Dial));
+            requests.active = Some(Transfer::Relay(now, query, Relay::Connect));
             let result = requests.service(|| unreachable!(), false, None, Some(now), now);
             let retry_time = match query {
                 Query::Tile(_) => {
@@ -654,14 +604,11 @@ mod tests {
                     None
                 }
                 Query::Time | Query::Artifact(_) => {
-                    assert!(matches!(
-                        result,
-                        Some(Reply::AidingUnavailable)
-                    ));
+                    assert!(matches!(result, Some(Reply::AidingUnavailable)));
                     Some(now + RETRY)
                 }
             };
-            assert!(requests.dial.is_none());
+            assert!(requests.active.is_none());
             assert_eq!(
                 requests.next_service(now, false, retry_time),
                 Some(now + RETRY)
@@ -673,8 +620,8 @@ mod tests {
     fn viewport_changes_preserve_time_query_and_timeout_does_not_delay_phone_maps() {
         let now = Instant::now();
         let deadline = now + EXCHANGE_LIMIT;
-        let mut requests = Requests::new(relays(), now, Names::default());
-        requests.active = Some(Transfer::Relay(deadline, Query::Time, Relay::Dial));
+        let mut requests = Requests::new(relays(), now, "telemetry");
+        requests.active = Some(Transfer::Relay(deadline, Query::Time, Relay::Connect));
         requests.select(Some(key()), now);
         assert!(
             matches!(requests.active, Some(Transfer::Relay(at, Query::Time, _)) if at == deadline)
@@ -695,14 +642,14 @@ mod tests {
     }
 
     #[test]
-    fn artifact_uses_its_own_deadline_and_route_loss_retires_it_without_losing_the_dial() {
+    fn artifact_uses_its_own_deadline_and_route_loss_retires_it() {
         let now = Instant::now();
-        let mut requests = Requests::new(relays(), now, Names::default());
+        let mut requests = Requests::new(relays(), now, "telemetry");
         requests.artifact(Some(artifact()));
         requests.active = Some(Transfer::Relay(
             now + ARTIFACT_EXCHANGE_LIMIT,
             Query::Artifact(artifact()),
-            Relay::Dial,
+            Relay::Connect,
         ));
         requests.select(Some(key()), now);
         assert!(matches!(
@@ -716,7 +663,7 @@ mod tests {
         requests.active = Some(Transfer::Relay(
             now,
             Query::Artifact(artifact()),
-            Relay::Dial,
+            Relay::Connect,
         ));
         assert!(matches!(
             requests.service(|| unreachable!(), false, None, Some(now), now),
@@ -727,24 +674,17 @@ mod tests {
     #[test]
     fn retired_time_source_releases_the_slot_without_publishing_a_time_reply() {
         let now = Instant::now();
-        let mut requests = Requests::new(relays(), now, Names::default());
-        let (finish, wait) = std::sync::mpsc::channel();
-        requests.dial = Some(Dial(Some(thread::spawn(move || {
-            let _ = wait.recv_timeout(Duration::from_secs(2));
-            Err(io::ErrorKind::ConnectionRefused.into())
-        }))));
+        let mut requests = Requests::new(relays(), now, "telemetry");
         requests.active = Some(Transfer::Relay(
             now + EXCHANGE_LIMIT,
             Query::Time,
-            Relay::Dial,
+            Relay::Connect,
         ));
         requests.select(Some(key()), now);
-        // Receiver UTC has retired the source. Its still-running connect is
-        // reaped later, while phone map work can already use the transfer slot.
+        // Receiver UTC retires the source and releases the slot for phone maps.
         assert!(requests
             .service(|| unreachable!(), true, None, None, now)
             .is_none());
-        assert!(requests.dial.is_some());
         assert_eq!(requests.phone_request(), Some(key()));
         assert!(!requests.retire_aiding());
         assert_eq!(requests.phone_request(), Some(key()));
@@ -752,56 +692,31 @@ mod tests {
         assert!(
             matches!(requests.service(|| unreachable!(), true, Some(reply), None, now), Some(Reply::Tile(Response::Tile(tile))) if tile.key == key())
         );
-        finish.send(()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(1);
-        while !requests
-            .dial
-            .as_ref()
-            .unwrap()
-            .0
-            .as_ref()
-            .unwrap()
-            .is_finished()
-        {
-            assert!(Instant::now() < deadline);
-            thread::yield_now();
-        }
-        assert!(requests
-            .service(|| unreachable!(), false, None, None, now)
-            .is_none());
-        assert!(requests.dial.is_none());
     }
 
     #[test]
-    fn route_retirement_only_clears_time_and_keeps_an_unfinished_dial_for_reaping() {
+    fn route_retirement_only_clears_aiding() {
         let now = Instant::now();
-        let mut requests = Requests::new(relays(), now, Names::default());
+        let mut requests = Requests::new(relays(), now, "telemetry");
         requests.active = Some(Transfer::Relay(
             now + EXCHANGE_LIMIT,
             Query::Tile(key()),
-            Relay::Dial,
+            Relay::Connect,
         ));
         assert!(!requests.retire_aiding());
         assert!(matches!(
             requests.active,
             Some(Transfer::Relay(_, Query::Tile(_), _))
         ));
-        let (finish, wait) = std::sync::mpsc::channel();
-        requests.dial = Some(Dial(Some(thread::spawn(move || {
-            let _ = wait.recv_timeout(Duration::from_secs(2));
-            Err(io::ErrorKind::ConnectionRefused.into())
-        }))));
         requests.active = Some(Transfer::Relay(
             now + EXCHANGE_LIMIT,
             Query::Time,
-            Relay::Dial,
+            Relay::Connect,
         ));
         assert!(requests.retire_aiding());
         assert!(requests.active.is_none());
-        assert!(requests.dial.is_some());
         assert!(!requests.retire_aiding());
         let poll = now + Duration::from_millis(15);
-        assert_eq!(requests.next_service(poll, false, None), Some(poll));
-        finish.send(()).unwrap();
+        assert_eq!(requests.next_service(poll, false, None), None);
     }
 }
