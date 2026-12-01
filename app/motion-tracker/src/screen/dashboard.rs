@@ -13,7 +13,7 @@ use ui::chart::{Columns, Point};
 use ui::gesture::{Gesture, Recognizer};
 use ui::{Surface, TextCanvas};
 type PlotPoint = Point<3>;
-use qrcodegen::{QrCode, QrCodeEcc};
+use qrcodegen_no_heap::{QrCode, QrCodeEcc, QrSegment, Version};
 use std::{
     fmt::Write,
     time::{Duration, Instant},
@@ -26,6 +26,10 @@ const PLOT_LABEL_CAPACITY: usize = 20;
 const GRIP_HEIGHT: i32 = 8;
 const MENU_HEIGHT: i32 = 40;
 const QR_TOP: u16 = 80;
+// Version 3 holds the 70-character alphanumeric pairing payload at low ECC.
+const QR_VERSION: Version = Version::new(3);
+const QR_MODULES: i32 = QR_VERSION.value() as i32 * 4 + 17;
+const QR_SCRATCH: usize = QR_VERSION.buffer_len();
 const BG: u16 = 0x0883;
 const PANEL: u16 = 0x1126;
 pub(super) const GRID: u16 = 0x226b;
@@ -100,7 +104,7 @@ impl Layout {
 struct Dashboard {
     page: Page,
     metric: Metric,
-    code: Option<QrCode>,
+    code: Option<PairingCode>,
     menu: bool,
     gestures: Recognizer,
 }
@@ -143,15 +147,46 @@ impl Dashboard {
     }
 
     fn show_code(&mut self, key: &[u8; 32]) -> Result<(), Error> {
-        let mut code = String::with_capacity(70);
-        code.push_str("NXRS1:");
-        for byte in key {
-            write!(code, "{byte:02X}").map_err(|_| Error::InvalidPixelCount)?;
-        }
-        self.code =
-            Some(QrCode::encode_text(&code, QrCodeEcc::Low).map_err(|_| Error::InvalidPixelCount)?);
+        self.code = Some(PairingCode::encode(key)?);
         self.menu = false;
         Ok(())
+    }
+}
+
+struct PairingCode([u32; QR_MODULES as usize]);
+
+impl PairingCode {
+    #[inline(never)]
+    fn encode(key: &[u8; 32]) -> Result<Self, Error> {
+        const PREFIX: &[u8] = b"NXRS1:";
+        const HEX: &[u8; 16] = b"0123456789ABCDEF";
+        let mut payload = [0; 6 + 2 * 32];
+        payload[..PREFIX.len()].copy_from_slice(PREFIX);
+        for (digit, &byte) in payload[PREFIX.len()..].chunks_exact_mut(2).zip(key) {
+            digit[0] = HEX[usize::from(byte >> 4)];
+            digit[1] = HEX[usize::from(byte & 15)];
+        }
+        let payload = std::str::from_utf8(&payload).map_err(|_| Error::InvalidPixelCount)?;
+        let mut scratch = [0; QR_SCRATCH];
+        let mut output = [0; QR_SCRATCH];
+        let segment = QrSegment::make_alphanumeric(payload, &mut scratch);
+        let (len, ecc, version) = QrCode::encode_segments_to_codewords(
+            &[segment],
+            &mut output,
+            QrCodeEcc::Low,
+            QR_VERSION,
+            QR_VERSION,
+            true,
+        )
+        .map_err(|_| Error::InvalidPixelCount)?;
+        let code = QrCode::encode_codewords(&mut output, len, &mut scratch, ecc, version, None);
+        let mut rows = [0; QR_MODULES as usize];
+        for (y, row) in rows.iter_mut().enumerate() {
+            for x in 0..QR_MODULES {
+                *row |= u32::from(code.get_module(x, y as i32)) << x;
+            }
+        }
+        Ok(Self(rows))
     }
 }
 
@@ -547,7 +582,7 @@ fn chip(canvas: &mut Canvas<'_>, area: Area, text: &[u8], color: u16, highlighte
     );
 }
 
-fn pairing(canvas: &mut Canvas<'_>, layout: &Layout, code: &QrCode) {
+fn pairing(canvas: &mut Canvas<'_>, layout: &Layout, code: &PairingCode) {
     if canvas.area().y < MENU_HEIGHT {
         chip(canvas, layout.tab(LINK_TAB), b"CANCEL", TEXT, true);
     }
@@ -558,7 +593,7 @@ fn pairing(canvas: &mut Canvas<'_>, layout: &Layout, code: &QrCode) {
         2,
         TEXT,
     );
-    let modules = code.size() + 8;
+    let modules = QR_MODULES + 8;
     let top = i32::from(QR_TOP);
     let scale = (layout.height - top - 8).min(layout.width - 20) / modules;
     let side = modules * scale;
@@ -574,10 +609,11 @@ fn pairing(canvas: &mut Canvas<'_>, layout: &Layout, code: &QrCode) {
     );
     let first_code_row = ((canvas.area().y - top).div_euclid(scale) - 4).max(0);
     let last_code_row =
-        ((canvas.area().y + canvas.area().h - top).div_euclid(scale) - 3).min(code.size());
+        ((canvas.area().y + canvas.area().h - top).div_euclid(scale) - 3).min(QR_MODULES);
     for row in first_code_row..last_code_row {
-        for col in 0..code.size() {
-            if code.get_module(col, row) {
+        let modules = code.0[row as usize];
+        for col in 0..QR_MODULES {
+            if modules & (1 << col) != 0 {
                 canvas.fill(
                     Area {
                         x: left + (col + 4) * scale,
@@ -1411,8 +1447,11 @@ mod tests {
                 |_| None,
             )
             .unwrap();
-        let code =
-            QrCode::encode_text(&format!("NXRS1:{}", "2A".repeat(32)), QrCodeEcc::Low).unwrap();
+        let code = qrcodegen::QrCode::encode_text(
+            &format!("NXRS1:{}", "2A".repeat(32)),
+            qrcodegen::QrCodeEcc::Low,
+        )
+        .unwrap();
         let side = 4 * (code.size() + 8);
         let left = (320 - side) / 2;
         for y in 0..side {

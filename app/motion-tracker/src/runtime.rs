@@ -4,15 +4,16 @@ use communications::{
     AidingConfig, CellularConfig, Collector, Communications, Pairing, Relays, Telemetry,
 };
 use maps::Zoom;
-use messaging::bounded;
+use messaging::{bounded, Sender};
 use navigation::observations::{
-    publication, Measurement, Observation, ObservationPublishers, ObservationService, SensorFault,
+    publication, Measurement, Observation, ObservationPublishers, ObservationReader,
+    ObservationService, Published, SensorFault,
 };
 use screen::{Action, Screen};
 use std::io::{self, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
-use telemetry::{BleView, Capture, CapturePublisher, Endpoint};
+use telemetry::{BleView, Capture, CapturePublisher, CaptureView, Endpoint};
 use touch::Session as _;
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
 
@@ -248,42 +249,23 @@ pub(super) fn run(args: impl Iterator<Item = String>) -> io::Result<()> {
     crate::health::run(|timer, quiescent| track(options, timer, quiescent))
 }
 
-fn track(
-    options: Options,
-    mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
+struct StartedSensors<C> {
+    sensors: ObservationService<2, Published>,
+    readings: ObservationReader<2>,
+    capture: Capture,
+    capture_view: CaptureView,
+    secondary_present: bool,
+    required: io::Result<()>,
+    clock: Option<clock::Clock<C>>,
+}
+
+// Release setup temporaries before drawing or servicing the event loop.
+#[inline(never)]
+fn start_sensors(
+    events: &Sender<Event>,
+    reserve_export: bool,
     quiescent: &mut bool,
-) -> io::Result<()> {
-    let interval = crate::preferences(options.reports.interval)?.duration();
-    let mut screen = match display::open()
-        .and_then(|display| Screen::new(display, options.zoom.unwrap_or_default()))
-    {
-        Ok(screen) => Some(screen),
-        Err(display::Error::Unsupported) => None,
-        Err(error) => {
-            log::warn!("motion-tracker display disabled: {error:?}");
-            None
-        }
-    };
-    let mut serial = if options.reports.usb_stream {
-        // The dashboard and watchdog always require nonblocking output.
-        match usb::open(screen.is_none() && timer.is_none()) {
-            Ok(output) => Some(output),
-            Err(error) => {
-                log::warn!("motion-tracker USB stream unavailable: {error}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-    let (events, inbox) = bounded(32);
-    let notify_links = {
-        let events = events.clone();
-        move || {
-            // The current view remains available if the inbox is full.
-            let _ = events.try_send(Event::LinksUpdated);
-        }
-    };
+) -> io::Result<StartedSensors<impl time::Control>> {
     use imu::Device as _;
     let primary = composition::imu::primary_imu();
     let secondary = composition::imu::secondary();
@@ -302,7 +284,7 @@ fn track(
             [primary_scale, secondary_scale]
                 .map(|applied| applied.ok().and_then(|config| config.counts_scale)),
             rates,
-            options.ble || screen.is_some(),
+            reserve_export,
         ))?;
     let capture_view = capture.view();
     let (
@@ -315,9 +297,8 @@ fn track(
     let mut gnss_publisher = gnss.expect("GNSS publication configured");
     let mut sensors = ObservationService::with_reader(display_readings);
     *quiescent = false;
-    let mut view = BleView::default();
     let mut required = Ok(());
-    let mut clock = clock::open();
+    let clock = clock::open();
     let mut clock_source = clock.is_some().then(clock::GnssSource::default);
     let mut gnss_event = sensor_event(gnss_capture, move |event| gnss_publisher.record(event));
     for result in [
@@ -364,6 +345,63 @@ fn track(
         drop(secondary_capture);
         drop(secondary_publisher);
     }
+    Ok(StartedSensors {
+        sensors,
+        readings,
+        capture,
+        capture_view,
+        secondary_present,
+        required,
+        clock,
+    })
+}
+
+fn track(
+    options: Options,
+    mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
+    quiescent: &mut bool,
+) -> io::Result<()> {
+    let interval = crate::preferences(options.reports.interval)?.duration();
+    let mut screen = match display::open()
+        .and_then(|display| Screen::new(display, options.zoom.unwrap_or_default()))
+    {
+        Ok(screen) => Some(screen),
+        Err(display::Error::Unsupported) => None,
+        Err(error) => {
+            log::warn!("motion-tracker display disabled: {error:?}");
+            None
+        }
+    };
+    let mut serial = if options.reports.usb_stream {
+        // The dashboard and watchdog always require nonblocking output.
+        match usb::open(screen.is_none() && timer.is_none()) {
+            Ok(output) => Some(output),
+            Err(error) => {
+                log::warn!("motion-tracker USB stream unavailable: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let (events, inbox) = bounded(32);
+    let notify_links = {
+        let events = events.clone();
+        move || {
+            // The current view remains available if the inbox is full.
+            let _ = events.try_send(Event::LinksUpdated);
+        }
+    };
+    let StartedSensors {
+        mut sensors,
+        readings,
+        capture,
+        capture_view,
+        secondary_present,
+        required,
+        mut clock,
+    } = start_sensors(&events, options.ble || screen.is_some(), quiescent)?;
+    let mut view = BleView::default();
     let start_links = options.ble
         || options.cellular.is_some()
         || options.relays.map.is_some()

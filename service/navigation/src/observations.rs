@@ -439,7 +439,7 @@ pub fn publication<const IMUS: usize, const READERS: usize>(
     let mut imu_readers: [[Option<_>; READERS]; IMUS] =
         std::array::from_fn(|_| std::array::from_fn(|_| None));
     let imu = std::array::from_fn(|index| {
-        let (samples, readers) = latest::channel(None);
+        let (samples, readers) = latest::empty();
         imu_readers[index] = readers.map(Some);
         ImuPublisher {
             index,
@@ -449,8 +449,8 @@ pub fn publication<const IMUS: usize, const READERS: usize>(
     });
     let mut gnss_readers: [Option<GnssReader>; READERS] = std::array::from_fn(|_| None);
     let gnss = gnss_fresh_for.map(|fresh_for| {
-        let (fixes, fixes_readers) = latest::channel(None);
-        let (satellites, satellites_readers) = latest::channel(None);
+        let (fixes, fixes_readers) = latest::empty();
+        let (satellites, satellites_readers) = latest::empty();
         for ((slot, fixes), satellites) in gnss_readers
             .iter_mut()
             .zip(fixes_readers)

@@ -56,11 +56,11 @@
 //! API contracts are not a global wait-free, ISR-safe or deadline guarantee.
 
 use core::{cell::Cell, marker::PhantomData};
-use triple_buffer::{Input, Output};
+use triple_buffer::{Input, Output, TripleBuffer};
 
 // The backend's constructor needs Clone. Copy the exact value even if a payload
 // has a hand-written Clone implementation with side effects or different data.
-#[derive(Copy)]
+#[derive(Copy, Default)]
 struct CopyValue<T: Copy>(T);
 
 impl<T: Copy> Clone for CopyValue<T> {
@@ -92,10 +92,24 @@ impl<T: Copy> Clone for CopyValue<T> {
 pub fn channel<T: Copy + Send, const READERS: usize>(
     initial: T,
 ) -> (Publisher<T, READERS>, [Reader<T>; READERS]) {
+    endpoints(|| TripleBuffer::new(&CopyValue(initial)))
+}
+
+/// Allocate publication endpoints for samples that have yet to arrive.
+/// # Panics
+/// Panics if `READERS` is zero.
+pub fn empty<T: Copy + Send, const READERS: usize>(
+) -> (Publisher<Option<T>, READERS>, [Reader<Option<T>>; READERS]) {
+    endpoints(TripleBuffer::default)
+}
+
+fn endpoints<T: Copy + Send, const READERS: usize>(
+    mut make: impl FnMut() -> TripleBuffer<CopyValue<T>>,
+) -> (Publisher<T, READERS>, [Reader<T>; READERS]) {
     assert!(READERS > 0, "latest channel requires at least one reader");
     let mut inputs = core::array::from_fn(|_| None);
     let readers = core::array::from_fn(|index| {
-        let (input, output) = triple_buffer::triple_buffer(&CopyValue(initial));
+        let (input, output) = make().split();
         inputs[index] = Some(input);
         Reader {
             output,

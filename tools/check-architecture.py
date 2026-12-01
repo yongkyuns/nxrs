@@ -62,8 +62,8 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.
     # The actual NuttX publisher is qualified with the camera product image.
     'nxrs-detection-service': {'serde', 'serde_json'},
-    # QR encoding and the log facade have no native dependencies.
-    'nxrs-motion-tracker': {'log', 'qrcodegen'},
+    # QR encoding uses caller-owned buffers in no_std Rust.
+    'nxrs-motion-tracker': {'log', 'qrcodegen-no-heap'},
     # Ryu formats JSON numbers into a small stack buffer using no_std Rust.
     'nxrs-telemetry-service': {'log', 'ryu'},
     'nxrs-map-service': {'log'},

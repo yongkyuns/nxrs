@@ -142,7 +142,7 @@ jobs:
           # The coexistence build includes BLE map rendering and cellular summaries.
           # Fixed aiding allocation and retained evidence: tests/gnss-aiding-integration/RESULTS.md.
           PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-coexist-sim \
-            --linked-flash 786432 --image 851968 --static-ram 151552 | tee -a "$GITHUB_STEP_SUMMARY"
+            --linked-flash 737280 --image 819200 --static-ram 151552 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         id: tracker-python
         with:
