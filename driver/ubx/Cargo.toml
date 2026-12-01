@@ -5,8 +5,9 @@ edition.workspace = true
 
 [dependencies]
 nxrs-peripheral = { path = "../peripheral" }
-kinavis-kernel = { version = "=1.2.0", default-features = false }
-kinavis-ubx = { version = "=0.1.1", default-features = false, features = ["libm"] }
+# Keep both crates at the same revision until KINAVIS releases the typed decoders.
+kinavis-kernel = { git = "https://github.com/yongkyuns/kinavis.git", rev = "effaa8a67dc8e81de9b13347b993f96dd3530af6", default-features = false }
+kinavis-ubx = { git = "https://github.com/yongkyuns/kinavis.git", rev = "effaa8a67dc8e81de9b13347b993f96dd3530af6", default-features = false, features = ["libm"] }
 
 [package.metadata.nxrs]
 bindings = ["bindings.toml"]

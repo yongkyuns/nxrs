@@ -3,7 +3,21 @@ use crate::{Reading, Snapshot, reading_status};
 use maps::Key;
 use std::fmt::{self, Write};
 use std::io;
-use text::Text;
+use text::{FixedDecimal, Text};
+
+// JSON numbers retain the reading's f32 precision. Use a stack buffer so
+// packet encoding doesn't link the general-purpose float formatting path.
+struct JsonReading(f32);
+
+impl fmt::Display for JsonReading {
+    #[inline(never)]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.0.is_finite() {
+            return Err(fmt::Error);
+        }
+        f.write_str(ryu::Buffer::new().format_finite(self.0))
+    }
+}
 
 fn utc_json(out: &mut dyn Write, utc_ms: Option<i64>) -> fmt::Result {
     match utc_ms {
@@ -20,11 +34,11 @@ fn imu_json(
 ) -> fmt::Result {
     write!(out, "{{\"state\":\"{}\"", reading_status(&reading))?;
     if let Reading::Live(sample) = reading {
-        let [ax, ay, az] = sample.accel_mps2;
-        let [gx, gy, gz] = sample.gyro_rps;
+        let [ax, ay, az] = sample.accel_mps2.map(JsonReading);
+        let [gx, gy, gz] = sample.gyro_rps.map(JsonReading);
         write!(
             out,
-            ",\"seq\":{},\"interval_us\":{},\"accel_mps2\":[{ax:.6e},{ay:.6e},{az:.6e}],\"gyro_rps\":[{gx:.6e},{gy:.6e},{gz:.6e}]",
+            ",\"seq\":{},\"interval_us\":{},\"accel_mps2\":[{ax},{ay},{az}],\"gyro_rps\":[{gx},{gy},{gz}]",
             sample.sequence, sample.sample_interval_us,
         )?;
         timestamp_json(
@@ -46,10 +60,16 @@ fn gnss_json(
 ) -> fmt::Result {
     write!(out, "{{\"state\":\"{}\"", reading_status(&reading))?;
     if let Reading::Live(fix) = reading {
+        if !fix.latitude_deg.is_finite() || !fix.longitude_deg.is_finite() {
+            return Err(fmt::Error);
+        }
         write!(
             out,
-            ",\"seq\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"speed_mps\":{:.6e}",
-            fix.sequence, fix.latitude_deg, fix.longitude_deg, fix.speed_mps,
+            ",\"seq\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"speed_mps\":{}",
+            fix.sequence,
+            FixedDecimal(fix.latitude_deg),
+            FixedDecimal(fix.longitude_deg),
+            JsonReading(fix.speed_mps),
         )?;
         timestamp_json(out, fix.timestamp_us, fix.is_capture_time, extended_time)?;
         utc_json(out, utc_ms)?;
@@ -203,6 +223,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn json_readings_round_trip_and_reject_nonfinite_values() {
+        for value in [
+            -f32::MAX,
+            -0.0,
+            f32::from_bits(1),
+            f32::MIN_POSITIVE,
+            1.000_000_1,
+            f32::MAX,
+        ] {
+            let mut out = Text::<24>::new();
+            write!(out, "{}", JsonReading(value)).unwrap();
+            let json = std::str::from_utf8(out.bytes()).unwrap();
+            assert_eq!(json.parse::<f32>().unwrap().to_bits(), value.to_bits());
+        }
+        let mut out = Text::<24>::new();
+        assert!(write!(out, "{}", JsonReading(f32::NAN)).is_err());
+        assert!(write!(out, "{}", JsonReading(f32::INFINITY)).is_err());
+    }
+
+    #[test]
     fn cellular_summary_is_bounded_and_contains_no_raw_imu_data() {
         let sample = Snapshot {
             imu: [
@@ -233,6 +273,7 @@ mod tests {
         let line = std::str::from_utf8(frame.bytes()).unwrap();
         assert!(line.starts_with("{\"v\":1,\"kind\":\"summary\",\"imu\":[\"live\",\"fault\"],"));
         assert!(line.contains("\"imu1_received_ms\":18446744073709551"));
+        assert!(line.contains("\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000"));
         assert!(line.contains("\"utc_ms\":-1"));
         assert!(!line.contains("timestamp_us"));
         assert!(!line.contains("time_source"));
