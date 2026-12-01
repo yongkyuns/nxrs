@@ -653,7 +653,29 @@ all runtime heap, stack, payload, lifecycle and recovery assertions remain
 unchanged. These budgets enable the previously skipped runtime gates to run;
 they do not make those gates pass.
 
-## Physical qualification still required
+## Physical qualification
+
+On CoreS3 with CatM inactive and a Mac BLE peer, 64 KiB could not be
+allocated. At 48 KiB the largest available block fell to 5,824 bytes.
+At the 40 KiB Motion Tracker limit, the largest available block stayed at
+13,664 bytes or more while the body was held. A download interrupted at
+32 KiB retried and completed the M9 UART write. Both IMUs delivered about
+100 Hz for 59 seconds with zero sequence gaps. GNSS acquisition retained
+688 bytes of stack headroom. This run used GPS and Galileo orbit data padded
+with discarded time records to exercise the maximum allocation.
+
+Starting the cellular worker on the same CoreS3 without an active modem
+reduced the largest free block to 37,528–37,568 bytes before allocation.
+Both 40 KiB attempts returned out of memory before reaching the GNSS UART.
+At 24 KiB, with the worker still offline, a transfer interrupted at 16 KiB
+retried and completed the M9 UART write. The largest free block measured at
+least 12,208 bytes while the body was held, and both IMUs delivered about
+100 Hz for 54 seconds with zero sequence gaps. The GNSS stack minimum was
+688 bytes free.
+
+In QEMU a 24 KiB retry after a 16 KiB interruption completed with BLE and
+collector TLS active, delivering eight exact orbital frames. Physical collector
+TLS still requires an active CatM link for qualification.
 
 Use the intended CoreS3 CatM profile and record the board, receiver firmware,
 resolved configuration, source tree and flashed image hash with each result.
@@ -663,7 +685,7 @@ board's remaining capacity.
 
 | Physical question | Required observation |
 | --- | --- |
-| Does the maximum workload fit? | Native heap free/largest block and task stack high-water before download, while holding the 64 KiB body with BLE and collector TLS active, during injection, and after repeated joined teardown. Include sustained sensor acquisition and export progress. |
+| Does the maximum workload fit? | Qualify the cellular budget on CoreS3 with BLE and collector TLS active. Measure heap and task stack headroom through injection and repeated joined teardown. Include sustained sensor acquisition and export progress. |
 | Does the receiver accept the assistance? | Actual UART traffic, receiver responses and continued navigation for fresh live assistance, the current predicted epoch, malformed/truncated input and interrupted transfer. Software transport completion remains `Unconfirmed`. |
 | Is local clock admission valid? | Valid UTC without qualifying PPS must not inject cached bytes; qualified PPS/fix must release the expected epoch; stop/restart must revoke that trust even if native realtime survives. Measure physical uncertainty separately. |
 | Does the cache survive its intended storage lifecycle? | Real filesystem write/rename, failed or interrupted writes, integrity rejection and reboot recovery. A persisted cache alone must not establish trusted time. |

@@ -22,7 +22,7 @@ ORBIT_CASES = ('live', 'predicted', 'artifact-malformed', 'artifact-truncated',
                'artifact-oversize', 'artifact-format', 'artifact-loss')
 CASES = ('valid', 'unavailable', 'wrong-pin', 'truncated', 'delayed', 'receiver-utc', 'ppp-loss') + ORBIT_CASES
 ARTIFACT_FORMAT = b'MGA1'
-ARTIFACT_LIMIT = 64 * 1024  # Receiver admission bound, not a provider maximum.
+ARTIFACT_LIMIT = 24 * 1024  # This fixture starts Motion Tracker with cellular enabled.
 CACHE_PATH = '/aiding/cache'
 
 
@@ -49,7 +49,7 @@ def orbital_fixture(predicted):
     date = datetime.fromtimestamp(SOURCE_UTC_MS // 1000, timezone.utc).date()
     for day in range(7 if predicted else 1):
         selected = []
-        for sv in ((1, 32) if predicted else (1, 7, 16, 32)):
+        for sv in ((1, 32) if predicted else (1, 2, 3, 4, 5, 7, 16, 32)):
             payload = bytearray(76 if predicted else 68)
             payload[2] = sv
             if predicted:
@@ -106,6 +106,12 @@ class ArtifactSource(TimeSource):
         super().__init__(case)
         self.predicted = case == 'predicted'
         self.body, self.records = orbital_fixture(self.predicted)
+        if case == 'live':
+            # Exercise the full allocation with captured time records the receiver adapter skips.
+            captured = self.body[:32]
+            count, remainder = divmod(ARTIFACT_LIMIT - len(self.body), len(captured))
+            assert count >= 0 and remainder == 0
+            self.body += captured * count
         self.finish = threading.Event()
 
     def reply(self, secure, stream, connection):

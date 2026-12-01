@@ -187,6 +187,8 @@ impl Options {
                     product,
                     days: if product == gnss::aiding::Product::Predicted { aiding_days.unwrap_or(7) } else { 0 },
                     cache: aiding_cache,
+                    // The cellular worker reserves memory even before the link is online.
+                    max_bytes: if options.cellular.is_some() { 24 * 1024 } else { 40 * 1024 },
                 }),
             None if aiding_days.is_none() && aiding_cache.is_none() => None,
             _ => return Err(io::Error::new(io::ErrorKind::InvalidInput,
@@ -760,6 +762,7 @@ mod tests {
         let config = predicted.aiding.unwrap();
         assert_eq!(config.product, gnss::aiding::Product::Predicted);
         assert_eq!(config.days, 7);
+        assert_eq!(config.max_bytes, 24 * 1024);
         assert_eq!(
             config.cache.unwrap(),
             std::path::PathBuf::from("prediction.bin")
@@ -784,10 +787,9 @@ mod tests {
         assert!(offline.relays.map.is_none());
         assert!(offline.cellular.is_none());
         assert!(!offline.ble);
-        assert_eq!(
-            offline.aiding.unwrap().product,
-            gnss::aiding::Product::Predicted
-        );
+        let config = offline.aiding.unwrap();
+        assert_eq!(config.product, gnss::aiding::Product::Predicted);
+        assert_eq!(config.max_bytes, 40 * 1024);
         assert!(parse(&[&["--battery"][..], &cached].concat()).is_err());
     }
 
