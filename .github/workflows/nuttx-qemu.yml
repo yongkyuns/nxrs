@@ -137,6 +137,7 @@ jobs:
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
             --out target/tracker-ram-syslog 2>&1 | tee target/tracker-ram-syslog-build.log
+          source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-ram-syslog/nuttx/nuttx
           python3 tests/nuttx-std/tracker-sim/ram_syslog.py \
             target/tracker-ram-syslog/nuttx/nuttx.merged.bin \

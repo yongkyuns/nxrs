@@ -282,7 +282,7 @@ mod tests {
             ),
             (
                 controller::Observation {
-                    utc: UNIX_EPOCH - Duration::from_nanos(1),
+                    utc: UNIX_EPOCH - Duration::from_millis(1),
                     ..sample
                 },
                 before,
