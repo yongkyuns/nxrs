@@ -163,7 +163,7 @@ PPP redial and publishes link changes. The app supplies BLE UUIDs, source rates,
 capture budgets, summary cadence and permitted endpoints; it selects full-rate
 BLE export, limited cellular summaries, and map relay only on an unmetered route.
 
-The [map service](../service/map/README.md) owns the bounded tile protocol,
+The [map library](../shared/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network
 or worker dependency. Motion Tracker supplies the fetch preference and its
 communications owner progresses phone/IP transfer, then moves completed tiles
@@ -173,6 +173,12 @@ gesture recognition and bounded chart mechanics. The application supplies the
 display, page layout, colors, input actions and deadlines. It continues rendering
 on its existing event loop; extracting a service does not introduce a thread.
 Navigation publishes measurements and terminal faults to shared observation readers.
+
+The [enrollment library](../shared/enrollment/src/lib.rs) shares commissioning,
+discovery and enrollment records. Home Cam owns the client workflow and gateway
+ingest owns the listener and certificate issuance.
+The [firmware upload library](../shared/firmware-update/src/lib.rs) handles a
+bounded transfer into RAM. Home Cam owns update staging and trial boot.
 
 The same relay owner can acquire one bounded UTC hint for an active GNSS session
 before a fix. A separately configured time endpoint may use an already-online

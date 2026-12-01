@@ -262,9 +262,10 @@ The Rust operation is `nxrs-camera-ingest INGEST_JSON --require-camera-tls
 connection; the supervised command above coordinates those lifetimes. Its success
 means RAM delivery, with installation/confirmation still pending. Use a regular
 local image file: the network deadline does not bound stalled filesystem I/O.
-The versioned
-wire contract is shared in `service/firmware-update`: `NXU1`, receiver `NXRD` plus
-maximum length, sender length/image/`DONE`, receiver `NXOK`, then sender `CMIT`.
+The versioned wire contract lives in `shared/firmware-update`. After `NXU1`,
+the receiver sends `NXRD` and its maximum length. The sender sends the image
+length, bytes and `DONE`. The receiver acknowledges with `NXOK`, then the
+sender sends `CMIT`.
 No hardware protection setting or eFuse is changed.
 
 ## Network enrollment and time

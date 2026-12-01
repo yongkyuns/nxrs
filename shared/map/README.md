@@ -7,7 +7,7 @@ one-tile-wide, north-up square. Applications can use that contract with their
 own transport, screen dimensions and fetch preference. Motion Tracker supplies
 its travel-direction policy and renderer.
 
-The service is synchronous. It creates no thread, queue, socket, TLS identity,
+The library is synchronous. It creates no thread, queue, socket, TLS identity,
 timer, or display surface. The caller owns those resources and determines when
 to advance the receiver and the view. The only external dependency is the
 existing `log` facade for tile allocation failures.

@@ -7,7 +7,7 @@ on:
       - 'app/home-cam/**'
       - 'service/detection/**'
       - 'service/stream/**'
-      - 'service/firmware-update/**'
+      - 'shared/firmware-update/**'
       - 'hal/audio/**'
       - 'shared/acquisition/**'
       - 'hal/detector/**'
