@@ -24,8 +24,9 @@ python tools/tracker-map/relay.py \
 
 Supply a verified absolute host UTC error bound in milliseconds. Enter the
 relay's address and port in the [Motion Tracker pairing workflow](../../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay).
-The tracker verifies the configured relay certificate fingerprint and handles
-receiver injection. The same source works with the tracker's direct IP route.
+Use a PEM certificate with a named P-256 curve. The tracker verifies its
+configured fingerprint and handles receiver injection. The same source works
+with the tracker's direct IP route.
 
 The relay caches the [BKG navigation snapshot](https://igs.bkg.bund.de/root_ftp/NTRIP/BRDC/)
 for five minutes and the [GPS YUMA](https://celestrak.org/GPS/almanac/Yuma/almanac.yuma.txt)
