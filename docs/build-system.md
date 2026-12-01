@@ -379,27 +379,6 @@ implements with `_exit(EXIT_FAILURE)`. Neither establishes a guaranteed MCU
 reset. See the [pinned audit](history/2026-11-29-formatting-failure-paths.md)
 for source and linked-image evidence and remaining requirements.
 
-The profile's `[build] size-optimized = true` setting selects fat cross-crate
-Rust LTO. Ordinary size-optimized builds disable Rust debug metadata; diagnostic
-builds (`diagnostics = true`) retain level 1. For profiles that leave size
-optimization unset, `--size-optimized` selects the same policy. With size
-optimization off, the frontend selects `lto = false` and Rust debug metadata
-level 1. This is separate from the standard library's size-optimization feature
-and the panic policy above.
-The CoreS3 product profiles and ESP32-S3 tracker coexistence fixture select
-size optimization; the `mps2-an521-mock` runtime fixture does not. Compare
-baseline and candidate images with the same effective LTO and debug settings,
-and use the product's optimized settings when reporting production footprint.
-
-Size-optimized ESP32-S3 NuttX builds can opt in to `--compact-inlining`.
-It lowers LLVM's inlining threshold and records the choice in build
-provenance. The tracker coexistence fixture uses this option. Benchmark
-timing and stack use on the product before deploying a compact image.
-
-The ESP32-S3 RAM controls and CoreS3 sensor build check linked flash, unpadded
-image size, and static RAM in CI. Heap use and worker stacks are measured at
-runtime.
-
 For an instrumented build, set `diagnostics = true` in the profile's
 `[build]` table. It enables kernel and application tracing, heap request counters,
 stack high-water measurements, source symbols, and the final linker map on flat
@@ -429,6 +408,58 @@ requested values as `kconfig_overrides`. A real build verifies them again after
 `olddefconfig` and retains the effective `resolved.config`; a dry run does not
 establish that the target's Kconfig admits a symbol or value. The requests also
 participate in native cache identity and build provenance.
+
+## Firmware compiler optimization
+
+The NXRS Cargo release profile uses `opt-level = "z"`. Per-package overrides
+include `"s"` for Motion Tracker and level 3 for image processing and
+detection. External Cargo workspaces choose their own release optimization
+levels. [Workspace release settings](../Cargo.toml)
+
+For NuttX, `size-optimized = true` in the profile's `[build]` table enables
+fat cross-crate Rust LTO and sets debug metadata to level 0, or level 1 for a
+diagnostic build. When size optimization is off, the frontend sets
+`lto = false` and debug metadata to level 1. `--size-optimized` selects the
+same policy when the profile leaves it unset.
+
+Size-optimized ESP32-S3 NuttX builds also default to compact LLVM inlining.
+The frontend passes `-Cllvm-args=-inline-threshold=0` to rustc, so more calls
+share a single compiled body. This code-generation policy applies to the
+Rust code compiled for the firmware, including application code and
+dependencies. Set `compact-inlining = false` in the profile's `[build]` table
+to compare with LLVM's standard policy. Keep the other build settings fixed.
+The effective choice is recorded as `compact_inlining` in `provenance.txt`.
+
+### Measured effect on Motion Tracker
+
+Two CoreS3 + Stamp CatM builds at NXRS revision `1311c022` used the same
+ESP Rust 1.100.0.0 toolchain and byte-identical resolved NuttX configuration.
+Changing the LLVM threshold saved **58,860 B of linked flash (6.5%)**.
+The original comparison reported a similar reduction. [Original measurement](https://github.com/yongkyuns/nxrs/pull/531)
+
+| Measurement | Standard inlining | Compact inlining |
+| --- | ---: | ---: |
+| Executable flash | 756,928 B | 697,332 B |
+| Read-only flash | 67,600 B | 68,336 B |
+| Total linked flash | 905,032 B | 846,172 B |
+| Static RAM | 153,908 B | 153,908 B |
+
+The `.flash.text` section shrank by 59,596 B and `.flash.rodata` grew by
+736 B. The communications worker and tracker loop shrank by 18,796 B and
+17,580 B respectively. Those functions include inlined code from dependencies.
+In the compact build, nine sites share one 107-byte display bounds check, and
+six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/telemetry/src/export.rs)
+
+The gain depends on the compiler settings and workload. A later matched
+CoreS3 + Stamp CatM comparison at `50260e5f` used `opt-level = "s"` for the
+tracker and saved 6,176 B of linked flash (842,368 B to 836,192 B). Static RAM
+was 158,036 B in both builds.
+
+In the `1311c022` comparison, the tracker loop's own stack frame grew from
+6,160 B to 6,288 B. The ESP32-S3 coexistence workflow checks stack usage and full-rate BLE export
+under cellular load in QEMU. CI also checks linked flash, unpadded image size,
+and static RAM for the ESP32-S3 RAM controls and CoreS3 sensor build. Peak
+stack use and timing on physical hardware remain separate measurements.
 
 ## Cargo component selection
 

@@ -53,6 +53,13 @@ Read each feature delta in context of its own baseline. If two features use
 the same helper, adding their individual deltas double-counts that helper.
 [Full setup and reproducible apps](../tests/rtos-bench/std-overhead/README.md) · [Measurement data](../tests/rtos-bench/std-overhead/results/mps2-an521.json)
 
+### How compiler settings affect linked size
+
+Compiler settings can change the flash cost of an operation. An independent
+ESP32-S3 Motion Tracker comparison kept Rust std in both builds and isolated
+the effect of LLVM's inlining threshold. The measurements below use the
+MPS2 AN521 configuration described above. [Firmware compiler settings and measurements](build-system.md#firmware-compiler-optimization)
+
 ## Startup
 
 Start with the smallest possible firmware change. Build the same shell
