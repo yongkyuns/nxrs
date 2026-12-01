@@ -828,7 +828,7 @@ fn build_or_prepare(
     } else {
         sdk::prepare(root, &original_sysroot, &out, tools.sdk)?
     };
-    sdk::validate_application(&sysroot, &out.join("std-patch.json"), &app.manifest)?;
+    sdk::validate_application(&sysroot, &out.join("std-patch.json"), &app.manifest, tools.sdk)?;
     sources.extend(sdk::native_sources(&sysroot, &out.join("std-patch.json"))?);
     let (sources, objects) = stage_helpers(&sources, &entry)?;
     let rustc = sysroot.join("bin/rustc");

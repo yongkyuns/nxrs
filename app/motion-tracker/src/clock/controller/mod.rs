@@ -263,12 +263,12 @@ impl<C: Control, const N: usize> Controller<C, N> {
 
     /// Invalidate observations even when cancellation fails. The caller must
     /// handle that failure before sleeping. Drop does not perform this work.
-    pub fn suspend(&mut self) -> Result<(), Error> {
+    pub fn suspend(&mut self) -> Result<(), time::Error> {
         self.suspended = true;
         self.observations.fill(None);
         self.status = empty_status(Instant::now(), self.status.initialized, State::Suspended);
         if self.rate.is_some() {
-            self.control.cancel_adjustment().map_err(Error::Backend)?;
+            self.control.cancel_adjustment()?;
             self.status.pending_us = Some(0);
         }
         Ok(())

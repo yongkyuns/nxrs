@@ -360,6 +360,25 @@ panic reports unless immediate abort is also selected. When backtraces are
 enabled, trace-only reports show raw addresses. The effective settings are
 recorded in the build provenance.
 
+The CoreS3 `m5stack-cores3-dual-imu` profile explicitly selects trace-only
+backtraces, inherited by `m5stack-cores3-stamp-catm`. These profiles retain
+formatted panic reporting with immediate abort disabled unless explicitly
+overridden. Do not infer their panic policy from the frontend default.
+
+`panic = "abort"` selects termination instead of unwinding; it does not itself
+skip payload formatting or the panic hook. In the pinned std source a dynamic panic
+payload can allocate a `String` before a custom hook runs. Panic reporting also
+uses thread-local state, the hook lock, the backtrace lock and output I/O.
+The trace-only backtrace patch removes its unnecessary working-directory lookup
+and path allocation; it does not make the whole panic or OOM path heap-free.
+The current SDK's immediate mode selects `-C panic=immediate-abort` and reaches
+`core::intrinsics::abort` without Rust panic reporting. Its target instruction
+and exception handling need separate qualification. The ordinary reporting
+`panic=abort` runtime instead reaches libc `abort()`, which the pinned NuttX
+implements with `_exit(EXIT_FAILURE)`. Neither establishes a guaranteed MCU
+reset. See the [pinned audit](history/2026-11-29-formatting-failure-paths.md)
+for source and linked-image evidence and remaining requirements.
+
 The profile's `[build] size-optimized = true` setting selects fat cross-crate
 Rust LTO. Ordinary size-optimized builds disable Rust debug metadata; diagnostic
 builds (`diagnostics = true`) retain level 1. For profiles that leave size

@@ -60,11 +60,30 @@ class Receive(socketserver.BaseRequestHandler):
                     self.receive(secure, stream, connection)
         except (ssl.SSLError, OSError) as error:
             self.server.events.put((connection, 'closed', str(error)))
+        except (AssertionError, ValueError, KeyError, TypeError) as error:
+            # The request runs on a separate thread; surface protocol violations
+            # to the qualification loop instead of losing them in a traceback.
+            self.server.events.put((connection, 'invalid', repr(error)))
+            raise
 
     def receive(self, secure, stream, connection):
         for raw in iter(stream.readline, b''):
-            assert len(raw) <= CELLULAR_FRAME_BYTES and raw.endswith(b'\n'), raw
+            assert len(raw) <= CELLULAR_FRAME_BYTES, raw
+            if not raw.endswith(b'\n'):
+                # EOF during a write may retire an incomplete frame.
+                # Never admit it or join it to the next TLS stream.
+                self.server.events.put((connection, 'partial', len(raw)))
+                return
             sample = json.loads(raw)
+            assert isinstance(sample, dict), sample
+            if sample.get('kind') == 'syslog':
+                assert set(sample) == {'v', 'kind', 'seq', 'lost', 'hex'}, sample
+                assert sample['v'] == 1 and sample['lost'] is None, sample
+                assert type(sample['seq']) is int and 0 <= sample['seq'] < 2**64, sample
+                assert isinstance(sample['hex'], str), sample
+                assert re.fullmatch(r'(?:[0-9a-f]{2}){1,96}', sample['hex']), sample
+                self.server.events.put((connection, 'syslog', (raw, sample)))
+                continue
             assert set(sample) == {'v', 'kind', 'imu', 'imu1_received_ms', 'gnss'}, sample
             assert sample['v'] == 1 and sample['kind'] == 'summary', sample
             assert len(sample['imu']) == 2 and set(sample['imu']) <= SENSOR_STATES, sample
@@ -315,10 +334,15 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin, r
                         redial_at_usb = len(usb)
         while not server.events.empty():
             connection, event, value = server.events.get_nowait()
+            assert event != 'invalid', value
             if event == 'secure':
                 secure_connections.add(connection)
             elif event == 'closed':
                 collector_closures.append((connection, value))
+            elif event == 'partial':
+                assert not reject, 'a wrong pin let partial application bytes reach the collector'
+            elif event == 'syslog':
+                assert not reject, 'a wrong pin let diagnostics reach the collector'
             elif event == 'frame':
                 assert not reject, 'a wrong pin let telemetry reach the collector'
                 _, sample = value

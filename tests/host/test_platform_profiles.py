@@ -149,7 +149,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected = {"m5stack-cores3-gnss": cores3,
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
-                                ("imu", "gnss", "console", "display", "touch", "settings",
+                                ("imu", "gnss", "console", "syslog", "display", "touch", "settings",
                                  "ble", "tls", "battery", "execution", "boot", "watchdog", "time"), "nuttx",
                             ),
                             "cores3-imu-qualification": cores3,
@@ -205,6 +205,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker"] = {**tracker, "cellular": "nuttx"}
                 expected["esp32s3-qemu-tracker-upload"] = {
                     **expected["esp32s3-qemu-tracker"], "tls": "nuttx",
+                }
+                expected["esp32s3-qemu-tracker-ram-syslog"] = {
+                    **expected["esp32s3-qemu-tracker-upload"], "syslog": "nuttx",
                 }
                 expected["esp32s3-qemu-tracker-coexist"] = {
                     **expected["esp32s3-qemu-tracker-upload"], "ble": "nuttx", "execution": "nuttx",
@@ -522,6 +525,38 @@ class FirmwareFrontendTests(unittest.TestCase):
                     self.assertIn(f"CONFIG_{symbol}=y", config["require"])
                 self.assertIn("CONFIG_RAMLOG_BUFSIZE=4096", config["require"])
                 self.assertIn("SYSLOG_CDCACM", config["disable"])
+
+    def test_tracker_profiles_route_system_logs_to_bounded_ram_only(self):
+        for profile in ("m5stack-cores3-dual-imu", "m5stack-cores3-stamp-catm",
+                        "cores3-tracker-diagnostics", "esp32s3-qemu-tracker-ram-syslog"):
+            with self.subTest(profile=profile):
+                data = PLATFORM_CONFIG.resolve(profile)
+                self.assertEqual(data["hal"]["syslog"], "nuttx")
+                self.assertEqual(data["console"]["device"], "/dev/console")
+                config = data["kconfig"]
+                if profile == "esp32s3-qemu-tracker-ram-syslog":
+                    self.assertEqual(config, PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload")["kconfig"])
+                    profile_data = tomllib.loads((FIXTURES / f"{profile}.toml").read_text())
+                    self.assertEqual(profile_data["overlays"], [f"{profile}.conf"])
+                    native = (FIXTURES / profile_data["overlays"][0]).read_text().splitlines()
+                    for line in ("CONFIG_SYSLOG=y", "CONFIG_RAMLOG_SYSLOG=y",
+                                 "CONFIG_RAMLOG_NONBLOCKING=y", "CONFIG_RAMLOG_BUFSIZE=4104",
+                                 "CONFIG_SYSLOG_MAX_CHANNELS=1", 'CONFIG_SYSLOG_DEVPATH="/dev/kmsg"',
+                                 "# CONFIG_SYSLOG_CONSOLE is not set", "# CONFIG_SYSLOG_DEFAULT is not set"):
+                        self.assertIn(line, native)
+                    continue
+                for name in ("SYSLOG", "RAMLOG", "RAMLOG_SYSLOG", "RAMLOG_NONBLOCKING"):
+                    self.assertIn(name, config["enable"])
+                    self.assertIn(f"CONFIG_{name}=y", config["require"])
+                for setting in ("RAMLOG_BUFSIZE=4104", "SYSLOG_MAX_CHANNELS=1",
+                                'SYSLOG_DEVPATH="/dev/kmsg"'):
+                    self.assertIn(setting, config["set"])
+                    self.assertIn("CONFIG_" + setting, config["require"])
+                for name in ("SYSLOG_CONSOLE", "SYSLOG_DEFAULT", "SYSLOG_CHAR",
+                             "SYSLOG_STREAM", "SYSLOG_RPMSG", "SYSLOG_RTT", "SYSLOG_CDCACM",
+                             "SYSLOG_REGISTER", "SYSLOG_IOCTL", "SYSLOG_INTBUFFER", "CONSOLE_SYSLOG"):
+                    self.assertIn(name, config["disable"])
+                    self.assertRegex(f"CONFIG_{name}=y", config["forbid-regex"])
 
     def test_station_profiles_accept_the_broadcast_dhcp_replies_they_request(self):
         for platform in ("esp32s3-wifi", "pico2w-wifi"):

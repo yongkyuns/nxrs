@@ -16,6 +16,7 @@ use remote::Reply;
 pub(super) use remote::{Relays, DIRECT_RELAY_AVAILABLE};
 use std::cell::OnceCell;
 use std::io;
+use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -127,6 +128,7 @@ pub struct Telemetry {
     pub readings: ObservationReader<2>,
     pub capture: Capture,
     pub interval: Duration,
+    logs: crate::diagnostics::Logs,
     // The GNSS session outlives a joined communications restart. Keep its
     // request client and spent source budget with the moved telemetry owner.
     aiding: Option<Aiding>,
@@ -137,6 +139,7 @@ impl Telemetry {
         readings: ObservationReader<2>,
         capture: Capture,
         interval: Duration,
+        logs: crate::diagnostics::Logs,
         aiding: Option<gnss::AidingHandle>,
         config: Option<AidingConfig>,
     ) -> Self {
@@ -149,6 +152,7 @@ impl Telemetry {
             readings,
             capture,
             interval,
+            logs,
             aiding,
         }
     }
@@ -435,7 +439,7 @@ fn run(
     if metered && modem.is_none() {
         config.relays = Relays::default();
     }
-    serve(
+    let result = serve(
         shared,
         &config,
         modem.as_ref().map(|modem| (modem, collector)),
@@ -443,7 +447,8 @@ fn run(
         notify,
     );
     // Both transports and their shared TLS identity have left scope.
-    modem.as_mut().map_or(Ok(()), uplink::Modem::stop)
+    let stopped = modem.as_mut().map_or(Ok(()), uplink::Modem::stop);
+    result.and(stopped)
 }
 
 fn serve(
@@ -452,12 +457,13 @@ fn serve(
     modem: Option<(&uplink::Modem, Option<Collector>)>,
     telemetry: &mut Telemetry,
     notify: &mut impl FnMut(),
-) {
+) -> io::Result<()> {
     let identity = OnceCell::new();
     let capture_view = telemetry.capture.view();
     let capture = &mut telemetry.capture;
     let mut summaries = Summaries::new(telemetry.interval, Instant::now());
     let readings = &mut telemetry.readings;
+    let logs = &mut telemetry.logs;
     let mut snapshot = |now| Telemetry::snapshot_from(readings, &capture_view, now);
     let mut radio: Option<radio::Output<'_, _>> = None;
     let aiding = &mut telemetry.aiding;
@@ -475,11 +481,11 @@ fn serve(
     let mut cellular_status = None;
     let mut reported_failure = false;
 
-    loop {
+    let result = loop {
         let (pair, tile, local_time) = {
             let mut inbox = shared.lock().unwrap();
             if inbox.stopping {
-                break;
+                break Ok(());
             }
             let tile = inbox
                 .tile_request
@@ -645,6 +651,29 @@ fn serve(
             }
             _ => {}
         }
+        // Ordinary summaries, export and map work take their turn first.
+        // Read once only after a destination admits a complete chunk into its
+        // existing frame storage. Prefer negotiated BLE; otherwise use the
+        // authenticated collector. An empty read cannot cause a second drain.
+        if let Err(error) = logs.service(|now, sequence, source| {
+            let mut read = false;
+            if let Some(output) = radio.as_mut().filter(|_| !summaries.due(now, false)) {
+                if output.offer_syslog(now, sequence, |bytes| {
+                    read = true;
+                    source.read(bytes)
+                })? {
+                    return Ok(true);
+                }
+            }
+            if !read {
+                if let Some(output) = cellular.as_mut() {
+                    return output.offer_syslog(now, sequence, |bytes| source.read(bytes));
+                }
+            }
+            Ok(false)
+        }) {
+            break Err(error);
+        }
         let reporting = radio.as_ref().is_some_and(radio::Output::live);
         // Backpressure must not turn an overdue summary into a busy wait.
         // Active transport work retains the bounded poll below.
@@ -695,8 +724,9 @@ fn serve(
             }
             None => thread::park(),
         }
-    }
+    };
     capture.finish();
+    result
 }
 
 /// Tracker sends at most one ordinary BLE summary per second. A changed map

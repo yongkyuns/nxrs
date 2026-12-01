@@ -17,6 +17,7 @@ use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
+const SYSLOG_REQUEST: u8 = 0x80;
 use text::Text;
 
 /// Legacy polling and notification-capable BLE byte-stream UUID triples.
@@ -99,6 +100,7 @@ struct Export {
     request: [u8; REQUEST_LEN],
     request_len: usize,
     version: Option<Version>,
+    syslog: bool,
     pending_start: bool,
     bytes: [u8; MAX_BYTES],
     len: usize,
@@ -112,6 +114,7 @@ impl Default for Export {
             request: [0; REQUEST_LEN],
             request_len: 0,
             version: None,
+            syslog: false,
             pending_start: false,
             bytes: [0; MAX_BYTES],
             len: 0,
@@ -124,6 +127,10 @@ impl Default for Export {
 impl Export {
     fn requested(&self) -> bool {
         self.request_len == REQUEST_LEN
+    }
+
+    fn relay_requested(&self) -> bool {
+        self.request[REQUEST_LEN - 1] & !SYSLOG_REQUEST == TIMED_WITH_RELAY
     }
 
     fn read_request(&mut self, stream: &mut impl Read) -> io::Result<()> {
@@ -139,12 +146,16 @@ impl Export {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 if self.requested() {
-                    self.version = Some(match self.request[REQUEST_LEN - 1] {
+                    // The high bit opts into diagnostic JSON; the lower bits
+                    // still select the unchanged sensor-batch wire version.
+                    let request = self.request[REQUEST_LEN - 1];
+                    self.version = Some(match request & !SYSLOG_REQUEST {
                         TIMED_WITH_RELAY => Version::Timed,
                         version => {
                             Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
                         }
                     });
+                    self.syslog = request & SYSLOG_REQUEST != 0;
                     self.pending_start = true;
                 }
             }
@@ -290,7 +301,7 @@ impl<'a, L: Listener> Output<'a, L> {
 
     /// An authenticated export peer has enabled the relay protocol.
     pub fn relay_ready(&self) -> bool {
-        self.live && self.export.request[REQUEST_LEN - 1] == TIMED_WITH_RELAY
+        self.live && self.export.relay_requested()
     }
 
     pub fn open_relay(&mut self, address: SocketAddrV4) -> io::Result<RelayStream> {
@@ -483,7 +494,7 @@ impl<'a, L: Listener> Output<'a, L> {
                 }
                 // Read a bounded portion per turn, then service the sensor batch.
                 if tile_ready && (notifications || self.drained) {
-                    response = if self.export.request[REQUEST_LEN - 1] == TIMED_WITH_RELAY {
+                    response = if self.export.relay_requested() {
                         receive_phone(conn, &mut self.tile, &mut self.relay, wanted)?
                     } else {
                         self.tile.poll(conn, wanted)?
@@ -518,6 +529,27 @@ impl<'a, L: Listener> Output<'a, L> {
         } else {
             false
         }
+    }
+
+    /// Admit one best-effort diagnostic chunk between summary/export frames.
+    /// Only an authenticated notification peer that requested the syslog flag
+    /// receives these records. Legacy requests and polling peers are unchanged.
+    /// The caller offers due summaries first and owns the log rate allowance.
+    /// No read occurs while another frame is pending; a partial syslog frame
+    /// retains its bytes and has a three-second deadline on the current stream.
+    pub fn offer_syslog(
+        &mut self,
+        now: Instant,
+        sequence: u64,
+        read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+    ) -> io::Result<bool> {
+        if !self.live || !self.listener.notifying() || !self.export.syslog || self.export.len != 0 {
+            return Ok(false);
+        }
+        self.publication
+            .try_frame(now + Duration::from_secs(3), || {
+                wire::syslog_frame(sequence, read)
+            })
     }
 }
 fn receive_phone(
@@ -555,6 +587,39 @@ mod tests {
     use super::super::export::tests::{decode, fix, fixture, imu, pause_record};
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn syslog_opt_in_preserves_all_legacy_sensor_versions() {
+        for (request, version) in [
+            (1, Version::Fixed), (2, Version::Compact),
+            (3, Version::Timed), (4, Version::Timed),
+        ] {
+            for opt_in in [false, true] {
+                let mut export = Export::default();
+                let mut bytes = *b"NXRS\0";
+                bytes[4] = request | if opt_in { SYSLOG_REQUEST } else { 0 };
+                let mut source = bytes.as_slice();
+                export.read_request(&mut source).unwrap();
+                assert_eq!(export.version, Some(version));
+                assert_eq!(export.syslog, opt_in);
+                assert_eq!(export.relay_requested(), request == TIMED_WITH_RELAY);
+                // Sensor framing remains the original version number.
+                assert_eq!(export.version.unwrap() as u8, version as u8);
+            }
+        }
+        for version in [0, 5, 0x80, 0x85, 0xff] {
+            let mut export = Export::default();
+            let mut bytes = *b"NXRS\0";
+            bytes[4] = version;
+            assert_eq!(
+                export
+                    .read_request(&mut bytes.as_slice())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
 
     #[test]
     fn phone_reader_preserves_tile_framing_between_relay_frames() {

@@ -51,6 +51,58 @@ final class TrackerRecordingTests: XCTestCase {
         XCTAssertEqual(rows.last?["reason"] as? String, "writer_overrun")
     }
 
+    func testSyslogChunksShareTheArchiveWithoutClaimingCompleteNativeLogs() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chunk = try JSONDecoder().decode(TrackerSyslog.self, from: Data(
+            #"{"v":1,"kind":"syslog","seq":7,"lost":null,"hex":"00ff0ac3"}"#.utf8))
+        let saved: TrackerRecording.Saved = try await withCheckedThrowingContinuation { continuation in
+            let recorder = TrackerRecording(directory: folder) { continuation.resume(with: $0) }
+            recorder.append([imu])
+            recorder.append(syslog: chunk)
+            recorder.finish()
+        }
+        let rows = try read(saved.url)
+        XCTAssertEqual(rows.compactMap { $0["type"] as? String }, ["header", "imu", "syslog", "end"])
+        XCTAssertEqual(rows[2]["chunk_sequence"] as? Int, 7)
+        XCTAssertEqual(rows[2]["hex"] as? String, "00ff0ac3")
+        XCTAssertEqual(rows[2]["native_loss"] as? String, "unknown")
+        // Completeness describes the sensor recording only, never native logs.
+        XCTAssertTrue(saved.complete)
+    }
+
+    func testFullWriterDropsSyslogWithoutTerminatingSensorRecording() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let queue = DispatchQueue(label: "tracker-test-occupied-writer")
+        let release = DispatchSemaphore(value: 0)
+        // Occupy the serial owner before setup or sample tasks can execute.
+        // Admission stays synchronous, so saturation is deterministic.
+        queue.async { release.wait() }
+        defer { release.signal() }
+        let chunk = try JSONDecoder().decode(TrackerSyslog.self, from: Data(
+            #"{"v":1,"kind":"syslog","seq":7,"lost":null,"hex":"00ff0ac3"}"#.utf8))
+        let saved: TrackerRecording.Saved = try await withCheckedThrowingContinuation { continuation in
+            let recorder = TrackerRecording(directory: folder, queue: queue) {
+                continuation.resume(with: $0)
+            }
+            let samples = (0..<1_024).map { index in
+                TrackerMeasurement.imu(index: 0, sequence: UInt32(index), receivedMS: UInt64(index),
+                                       accel: [1, 0, 9.8], gyro: [0, 1, 0])
+            }
+            recorder.append(samples)
+            recorder.append(syslog: chunk)
+            recorder.finish()
+            release.signal()
+        }
+        let rows = try read(saved.url)
+        XCTAssertTrue(saved.complete)
+        XCTAssertEqual(rows.count, 1_026)
+        XCTAssertEqual(rows.filter { $0["type"] as? String == "imu" }.count, 1_024)
+        XCTAssertFalse(rows.contains { $0["type"] as? String == "syslog" })
+        XCTAssertEqual(rows.last?["reason"] as? String, "stopped")
+    }
+
     func testStoppingBeforeAnySamplesLeavesNoArchive() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

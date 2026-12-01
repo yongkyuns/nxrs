@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-11-29T21:10:55.289343+00:00",
+  "scope": "Integration and console admission follow-up; a single full-product candidate, not a new before/after comparison",
+  "original_hardening_head": "5cca6886c5e65cd1e8ffddc3be5b37fdbae9541e",
+  "integrated_main": "29b7abadd79ba0195c123c513cf6151856bb96ec",
+  "host": {
+    "rust": "1.100.0",
+    "rust_commit": "0ef1bc386059596dada8fb65b50425aab2ea637a",
+    "motion_tracker_unit_tests": 23,
+    "time_provider_contract_tests": 1,
+    "fault_windows_zero_rust_allocator_calls": 10,
+    "allocating_control_calls": 1,
+    "sdk_tests": 10,
+    "architecture_packages": 95,
+    "architecture_regression_tests": 40,
+    "console_python_controls": 3,
+    "console_embedded_rust_tests": 4,
+    "original_console_source_control": "fails wrong-endpoint and missing/zero/one-byte ring cases; valid-ring behavior passes",
+    "windows_checkout_control": "original attributes produce CRLF and strict patch failure; fixed attributes retain LF and exact patched blob",
+    "hal_boundary_regression_tests": 31,
+    "hal_capabilities_checked": 24,
+    "documentation_content_tests": 9,
+    "documentation_links_checked": 9,
+    "documentation_rendered_prefixes": [
+      "/",
+      "/nxrs/"
+    ],
+    "remote_windows_ci_at_recording": "pending on updated branch"
+  },
+  "target": {
+    "status": "passed",
+    "profile": "m5stack-cores3-stamp-catm",
+    "app": "motion-tracker",
+    "runtime_executed": false,
+    "paired_baseline": false,
+    "target": "xtensa-esp32s3-nuttx",
+    "sdk": "esp-1.100.0.0",
+    "rust_commit": "860c29730837cf4d09ed05567438603730388d2a",
+    "trace_only_backtrace": true,
+    "panic_immediate_abort": false,
+    "serial_console_tx_buffer_bytes": 1024,
+    "abi_witnesses_passed": 135,
+    "abi_errors": 0,
+    "windowed_stack_guard_passed": true,
+    "raw_backtrace_direct_working_directory_references_absent": true,
+    "source_inputs_unchanged": true,
+    "source_input_count": 1118,
+    "source_input_manifest_sha256": "f9f28391fd510a469ebb434ad70fe1ce1fb6116f6efdcbe2db02a6a00cf1f892",
+    "elf_sha256": "e6c352cd5c402b6e655f4ca8cdeab4f35087353d93f64a83a7761d0f86d969c3",
+    "image_sha256": "0afc76551955a5a8b379e36073df330c74a3ee8f3afc848e2fc3ad8eebebaa65",
+    "measurements": {
+      "loaded_firmware_bytes": 902324,
+      "static_resident_ram_bytes": 161164,
+      "image_bytes": 1007568,
+      "entry_frames": {
+        "core::fmt::float::float_to_decimal_common_exact::<f32>": 1184,
+        "core::fmt::float::float_to_exponential_common_exact::<f32>": 1200,
+        "core::fmt::float::float_to_decimal_common_exact::<f64>": 1184,
+        "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>": 7040,
+        "nxrs_motion_tracker::runtime::track": 4896,
+        "<<std::sys::backtrace::BacktraceLock>::print::DisplayBacktrace as core::fmt::Display>::fmt": 128
+      },
+      "entry_frame_scope": "Compiler reservations for individual functions, not measured stack high water or call-chain maxima",
+      "section_accounting": {
+        "loadbearing_flash_bytes": 902324,
+        "resident_ram_bytes": 161164,
+        "flash_sections": [
+          ".iram0.vectors",
+          ".iram0.text",
+          ".dram0.data",
+          ".flash.text",
+          ".flash.rodata",
+          ".rtc.data"
+        ],
+        "resident_ram_sections": [
+          ".iram0.vectors",
+          ".iram0.text",
+          ".iram0.text_end",
+          ".dram0.bss",
+          ".noinit",
+          ".dram0.data",
+          ".rtc.data",
+          ".rtc_reserved"
+        ],
+        "excluded_dummy_padding": [
+          {
+            "name": ".dram0.dummy",
+            "size": 43520
+          },
+          {
+            "name": ".flash.rodata_dummy",
+            "size": 851968
+          }
+        ],
+        "note": "Allocated ELF sections count stored bytes excluding NOBITS and ESP dummy padding. Static resident RAM counts IRAM/DRAM/BSS/noinit once and excludes address gaps and aliases. NuttX nuttx.bin length also includes native image packaging alignment. These are static linked costs, not runtime heap or stack high-water measurements.",
+        "excluded_iram_aliases": []
+      }
+    },
+    "sysroot_prefix_length_bytes": 63,
+    "sysroot_prefix_occurrences_in_image": 56,
+    "comparison_limit": "Native inputs and sysroot prefix differ from the historical pair. Do not attribute a cross-revision size or stack delta to the console guard.",
+    "exact_image_payload_verified": true,
+    "image_payload_bytes": 902324,
+    "image_alignment_padding_bytes": 105156,
+    "image_structural_bytes": 88,
+    "selected_logging_code": {
+      "elf_sha256": "e6c352cd5c402b6e655f4ca8cdeab4f35087353d93f64a83a7761d0f86d969c3",
+      "functions": {
+        "<logging::facade::Backend<nxrs_motion_tracker::run<core::iter::adapters::skip::Skip<std::env::Args>>::{closure#0}> as log::Log>::log": {
+          "address": 1107584332,
+          "symbol_bytes": 651,
+          "entry_frame_bytes": 592,
+          "direct_call_targets": [],
+          "selected_reference_annotations": {
+            "fmt_write": true,
+            "stderr_state": true,
+            "pthread_mutex_lock": true,
+            "once_box": true,
+            "ioctl": false
+          }
+        },
+        "console_nonblocking": {
+          "address": 1107898876,
+          "symbol_bytes": 24,
+          "entry_frame_bytes": 48,
+          "direct_call_targets": [],
+          "selected_reference_annotations": {
+            "fmt_write": false,
+            "stderr_state": false,
+            "pthread_mutex_lock": false,
+            "once_box": false,
+            "ioctl": true
+          }
+        }
+      },
+      "scope": "Actual selected function extents, compiler entry-frame reservation and direct symbol annotations. No runtime high-water, latency, allocation-total, ordinary logger crash-safety or single-guard size-attribution claim. The selected native 1024-byte configuration retains the ioctl branch."
+    },
+    "source_commit": "2d8419a571dc58a071c95b23b5d2756dac7685b5"
+  },
+  "limits": [
+    "Historical +536 loaded bytes and zero static RAM delta belong only to original hardening pair.",
+    "Source/host admission controls do not establish NuttX ring runtime, IRQ duration, native heap or physical latency.",
+    "Ordinary logging, direct stderr output, panic/OOM delivery and physical watchdog/reset behavior remain open.",
+    "Native ring admission occurs after descriptor opening; initialization allocation and latency remain unqualified.",
+    "Non-configuration native errors, including ENOTSUP and the existing caller fallback policy, remain unchanged."
+  ],
+  "evidence": {
+    "ci/results.json": {
+      "bytes": 3401,
+      "sha256": "5584a13a1e8231a3622eb2654ef93405d5d8d279b9aaf0173b3b7d447e866112"
+    },
+    "review/console-review.json": {
+      "bytes": 7924,
+      "sha256": "f6b941b68c38ba21b7dfdaad9e2f5fd98330f33ec4b87b29045038c8b7618e99"
+    },
+    "console/manifest.json": {
+      "bytes": 418,
+      "sha256": "4e08094246744bf47e12f2a5c94132d798f602dda49ed986f185394b33727648"
+    },
+    "host/app-time.log": {
+      "bytes": 11460,
+      "sha256": "45f186f8158446811d8aa58e05ab759e343e77b7747e3b8853e880659e66cc7c"
+    },
+    "host/architecture-final.log": {
+      "bytes": 73,
+      "sha256": "26d6ed42ba376e8b52fa31de8f3dcb200fc7823d048f1b32176f4ff1a7fab70c"
+    },
+    "host/architecture-regressions.log": {
+      "bytes": 6579,
+      "sha256": "99f91688ddf047ef0aa40a05bff389c60f42c27b165b8d1a7feabd8518e430c0"
+    },
+    "host/hal-boundaries.log": {
+      "bytes": 5392,
+      "sha256": "173b8013a171728b7de924f7a0feadfce5e4b4806ee4263eaf1fbae85c9641cd"
+    },
+    "cores3/target-inspection.json": {
+      "bytes": 8949,
+      "sha256": "02c71382f23436c05db4381f60724fee4086fc4635681e547b9191f23fe8793d"
+    },
+    "cores3/source-consistency.json": {
+      "bytes": 575,
+      "sha256": "b6481474bf84ad71a5922c0cd33fc2415f4246fba995a4e31b8c2d4e4665f1f9"
+    },
+    "cores3/abi-report.json": {
+      "bytes": 63670,
+      "sha256": "f2cd8fe1d7dcbdc0d6d842363cdf91a35572467ae044d6d1222122f0d6eb7250"
+    },
+    "cores3/resolved.config": {
+      "bytes": 66959,
+      "sha256": "0d83e335cb77f3cad3e27773ac0c1257293b61dae953ff08dc6381c01328dcc0"
+    },
+    "cores3/std-patch.json": {
+      "bytes": 7363,
+      "sha256": "99f1cf8c15bc99b92d3a43d56b731078a58ea644c2952fd8dbdbe4214b20806d"
+    },
+    "host/doc-content.log": {
+      "bytes": 1125,
+      "sha256": "7805f6652461dac690fff6d4e824750066ea85bf0194ea61fc255b24e9b8675c"
+    },
+    "host/doc-followup.json": {
+      "bytes": 1274,
+      "sha256": "4ced0e7dfc338ceb51a8a1446866545e140750c6e6a39df9b3f80a4b9ec5de16"
+    },
+    "cores3/result.json": {
+      "bytes": 8825,
+      "sha256": "5bfa72ee9e1223266a6860e1962dfbf34a61641210cb37d177f880e2b28e4656"
+    },
+    "cores3/manifest.json": {
+      "bytes": 14656,
+      "sha256": "b958d644ca6462a925a21834cb425600f7c20f67c056c55e955d405819699b66"
+    },
+    "cores3/logging-code.json": {
+      "bytes": 1221,
+      "sha256": "77365999ca8fe099e2e4de62d457af2aeb853066f51ea291f35f01da253e39e6"
+    },
+    "review/image-payload-verification.json": {
+      "bytes": 4893,
+      "sha256": "1bd4e6270459515622ebdf910f85116e4eab89387a893c6abf6a23b59531766b"
+    },
+    "ci/sdk-path-fix.json": {
+      "bytes": 1100,
+      "sha256": "8a7e6def44676107b188feec2993d94a463f62fd3f462c054b3c1b1aa7f14f3a"
+    },
+    "ci/sdk-path-fix-tests.log": {
+      "bytes": 5093,
+      "sha256": "d27e31f677b6858526d07f68b58ca2185e5d6b27f4de221d7b427b20b2947a67"
+    },
+    "sdk-portability-build/source-change.json": {
+      "bytes": 699,
+      "sha256": "9dcf3ee404e9a48512b497395651f144a8d0aecba288af73b909589467823bb4"
+    },
+    "review/sdk-path-doc/result.json": {
+      "bytes": 2380,
+      "sha256": "0558429c07240dd0753d0001e4b18b33a4a656c6481f3b6c333fd79944565174"
+    }
+  },
+  "console_guard": {
+    "console_guard_added_lines": 13,
+    "new_production_dependencies": 0,
+    "new_workers": 0,
+    "new_queues": 0,
+    "new_retained_buffers": 0,
+    "normal_logger_changed": false
+  },
+  "host_sdk_portability_followup": {
+    "previous_head": "2d8419a571dc58a071c95b23b5d2756dac7685b5",
+    "source": "tools/build/src/sdk.rs",
+    "source_sha256": "c429b53fc472de973b729ff994c88d1419c929d85f6952a49addac5339ef6465",
+    "change": "Open the source with Rust and pass its file handle to git hash-object --stdin, preserving exact bytes without Git path conversion or filters.",
+    "sdk_tests_passed": 10,
+    "added_control": "Reject CRLF-converted patched source alongside existing source, receipt, patch and containment failures.",
+    "remote_windows_ci_at_recording": "pending on the subsequent fix commit",
+    "firmware_runtime_sources_changed": false,
+    "target_evidence_scope": "The target totals and original 1,118-file manifest remain pinned to the source_commit above. The later normal-frontend recheck and CI result are retained separately in the evidence archive and PR, not silently attributed to this earlier build.",
+    "product_source_input_manifest_sha256": "5853a570b615821cc5b37b562d041dd005a2295ffb7370a8de0aa3d945cdfe8d",
+    "changed_product_inputs": [
+      "tools/build/src/sdk.rs"
+    ]
+  }
+}

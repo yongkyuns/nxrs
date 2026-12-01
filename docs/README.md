@@ -41,6 +41,7 @@ These reports preserve the original investigation and evidence. Read the summari
 
 | Study | Question at the time |
 | --- | --- |
+| [Formatting and failure paths](history/2026-11-29-formatting-failure-paths.md) | Which formatting, error and panic dependencies affect embedded reliability, and what did the first hardening change? |
 | [ESP32-S3 std channel campaign](history/std-channel-campaign.md) | Which queue, wakeup and placement changes address the observed transport gap? |
 | [Native-adapter RTOS study](history/native-rtos-study.md) and [resource ledger](rtos-comparison-accounting.md) | How do native threaded services and a cooperative executor compare at equal event capacity? |
 | [C/Rust footprint study](history/rust-footprint-study.md) | Which startup, output and transport choices retain code and storage? |

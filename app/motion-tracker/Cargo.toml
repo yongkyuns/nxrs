@@ -23,6 +23,7 @@ probe = ["nxrs-telemetry-service/probe"]
 [dependencies]
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }
+nxrs-syslog = { path = "../../hal/syslog" }
 nxrs-composition = { path = "../../platform", features = ["imu", "gnss", "battery"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }
@@ -50,3 +51,8 @@ nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
 [dev-dependencies]
 qrcodegen = "1.8"
 nxrs-telemetry-service = { path = "../../service/telemetry", features = ["probe"] }
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "failure_paths"
+harness = false

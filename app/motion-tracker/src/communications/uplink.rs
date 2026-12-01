@@ -179,7 +179,7 @@ impl<'a> Output<'a> {
             Ok(Some(socket)) => {
                 self.dial = None;
                 self.tcp_retry = Retry::new(now);
-                match identity().and_then(|identity| {
+                match identity().map_err(collector::UploadError::Io).and_then(|identity| {
                     collector::Upload::open(identity, socket, self.endpoint.pin, self.product)
                 }) {
                     Ok(upload) => self.upload = Some(upload),
@@ -195,6 +195,18 @@ impl<'a> Output<'a> {
         }
     }
 
+    pub fn offer_syslog(
+        &mut self,
+        now: Instant,
+        sequence: u64,
+        read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+    ) -> io::Result<bool> {
+        match self.upload.as_mut() {
+            Some(upload) => upload.offer_syslog(&mut self.reports, now, sequence, read),
+            None => Ok(false),
+        }
+    }
+
     fn connect(&mut self, now: Instant) -> io::Result<Option<std::net::TcpStream>> {
         if let Some(dial) = self.dial.as_mut() {
             return dial.poll(now);
@@ -206,7 +218,7 @@ impl<'a> Output<'a> {
         Ok(None)
     }
 
-    fn tls_failed(&mut self, now: Instant, error: io::Error) {
+    fn tls_failed(&mut self, now: Instant, error: collector::UploadError) {
         log::warn!("{} collector retry: {error}", self.product);
         self.upload = None;
         self.reports.reset_stream();

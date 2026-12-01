@@ -19,7 +19,7 @@ unsigned 16-bit type used by the pinned Espressif GCC 16.2 toolchain and NuttX
 headers. The compiled gate checks its size, alignment and signedness; a native
 toolchain with a different wide-character model is rejected.
 
-Current SDK context patches are 0013–0017. The native channel and parker
+Current SDK context patches are 0013–0018. The native channel and parker
 implementation bodies are unchanged. Explicit preparation of the older SDKs
 remains available for the frozen compiler/std proposals; it does not relabel
 those proposals or their measured results as current-toolchain qualification.
@@ -28,6 +28,30 @@ These are compatibility fixes for the selected NuttX ABI. The channel and
 parking implementations below make separate choices about RTOS scheduling and
 handoff costs. Upstream [bounded channels](https://doc.rust-lang.org/std/sync/mpsc/)
 already provide a preallocated buffer of fixed size.
+
+## Raw-address backtraces
+
+The [trace-only backtrace patch](patches/0018-trace-only-backtrace-no-cwd.patch)
+removes `env::current_dir()` from std's raw-address backtrace printing path.
+That path has no source filenames to shorten. The query previously reached
+Unix `getcwd` through a heap-backed buffer, even with
+`backtrace-trace-only` enabled. Symbolized backtraces retain their directory
+lookup; Miri still skips it.
+
+This patch is applied to the pinned current `esp-1.100.0.0` and
+`nightly-2026-11-26` SDKs, whose source preimages match. Preparation records the
+original and patched source blobs and patch digest. Normal builds also check
+that evidence and the actual backtrace source when reusing a shared SDK; an
+older shared SDK must be prepared again in a new private directory. Explicit
+legacy SDK preparation retains its frozen patch set and does not include this
+fix.
+
+The [backtrace qualification](../../tests/nuttx-std/backtrace/README.md) includes
+the original-source failure control, raw/symbolized/Miri selections, stale SDK
+rejection and matched target-code checks. This removes one avoidable filesystem
+and allocation dependency. It does not make the entire panic path allocation
+free, lock free or bounded in latency, and does not change the product panic
+policy. See [issue #524](https://github.com/yongkyuns/nxrs/issues/524).
 
 ## NuttX runtime entry
 

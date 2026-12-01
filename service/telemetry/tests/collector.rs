@@ -166,3 +166,113 @@ fn partial_writes_and_flush_backpressure_complete_one_snapshot_before_resampling
         .service(&mut stream, now, || panic!("no duplicate report is due"))
         .unwrap());
 }
+
+#[test]
+fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
+    let start = Instant::now();
+    let mut reports = Reports::new(Duration::from_secs(1), start).unwrap();
+    assert!(!reports
+        .offer_syslog(start, 0, |_| panic!("a due summary has priority"))
+        .unwrap());
+    let mut summary = Vec::new();
+    assert!(reports
+        .service(&mut summary, start, || snapshot(1))
+        .unwrap());
+    assert!(reports
+        .offer_syslog(start, 7, |bytes| {
+            bytes[..4].copy_from_slice(&[0, 255, 10, 195]);
+            Ok(4)
+        })
+        .unwrap());
+    assert!(!reports
+        .offer_syslog(start, 8, |_| panic!("a pending chunk owns the only slot"))
+        .unwrap());
+    let mut peer = ShortWrites {
+        bytes: Vec::new(),
+        limit: 3,
+        blocked_flushes: 1,
+    };
+    // Even when a summary becomes due, finish the same small diagnostic frame.
+    let due = start + Duration::from_secs(1);
+    let mut complete = false;
+    for _ in 0..100 {
+        complete = reports
+            .service(&mut peer, due, || panic!("pending bytes are immutable"))
+            .unwrap();
+        if complete {
+            break;
+        }
+    }
+    assert!(complete);
+    assert_eq!(
+        peer.bytes,
+        b"{\"v\":1,\"kind\":\"syslog\",\"seq\":7,\"lost\":null,\"hex\":\"00ff0ac3\"}\n"
+    );
+    assert!(!reports
+        .offer_syslog(due, 8, |_| panic!("summary must run next"))
+        .unwrap());
+    let mut next = Vec::new();
+    assert!(reports.service(&mut next, due, || snapshot(2)).unwrap());
+    assert_eq!(
+        next,
+        telemetry::wire::cellular_frame(&snapshot(2))
+            .unwrap()
+            .bytes()
+    );
+}
+
+#[test]
+fn syslog_timeout_and_stream_replacement_never_replay_an_old_suffix() {
+    let start = Instant::now();
+    let mut reports = Reports::new(Duration::from_secs(60), start).unwrap();
+    reports
+        .service(&mut Vec::new(), start, || snapshot(1))
+        .unwrap();
+    assert!(reports
+        .offer_syslog(start, 1, |bytes| {
+            bytes[0] = 0xff;
+            Ok(1)
+        })
+        .unwrap());
+    let mut peer = ShortWrites {
+        bytes: Vec::new(),
+        limit: 3,
+        blocked_flushes: 0,
+    };
+    assert!(!reports
+        .service(&mut peer, start, || panic!("no summary due"))
+        .unwrap());
+    assert_eq!(peer.bytes, b"{\"v");
+    assert_eq!(
+        reports
+            .service(&mut peer, start + Duration::from_secs(3), || panic!(
+                "no summary due"
+            ))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    reports.reset_stream();
+    let mut replacement = Vec::new();
+    assert!(!reports
+        .service(&mut replacement, start + Duration::from_secs(3), || panic!(
+            "cadence retained"
+        ))
+        .unwrap());
+    assert!(replacement.is_empty());
+    assert!(reports
+        .offer_syslog(start + Duration::from_secs(3), 2, |bytes| {
+            bytes[0] = b'z';
+            Ok(1)
+        })
+        .unwrap());
+    assert!(reports
+        .service(&mut replacement, start + Duration::from_secs(3), || panic!(
+            "no summary due"
+        ))
+        .unwrap());
+    assert_eq!(
+        replacement,
+        b"{\"v\":1,\"kind\":\"syslog\",\"seq\":2,\"lost\":null,\"hex\":\"7a\"}\n"
+    );
+}

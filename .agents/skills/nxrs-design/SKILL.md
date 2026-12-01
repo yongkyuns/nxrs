@@ -50,6 +50,10 @@ without a concrete need and a qualified cost model.
 
 ## Apply NXRS's established decisions
 
+- Enforce the [embedded execution requirements](../../../docs/architecture.md#embedded-execution-requirements):
+  reliability, predictable behavior, performance and low latency are hard
+  requirements. Account for first use, faults and native dependencies as well as
+  steady state; implementation convenience does not justify weakening them.
 - Use [HAL architecture](../../../docs/hal-platform-architecture.md) and
   [NuttX access](../../../docs/nuttx-device-access.md): capability APIs remain typed
   and portable; ordinary OS work uses `std`; reusable chip protocols live in drivers.

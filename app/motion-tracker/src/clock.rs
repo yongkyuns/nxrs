@@ -122,7 +122,7 @@ impl<C: Control> Clock<C> {
         });
     }
 
-    pub fn stop(&mut self) -> Result<(), controller::Error> {
+    pub fn stop(&mut self) -> Result<(), time::Error> {
         self.0.suspend()
     }
 }
@@ -282,7 +282,7 @@ mod tests {
             ),
             (
                 controller::Observation {
-                    utc: UNIX_EPOCH - Duration::from_nanos(1),
+                    utc: UNIX_EPOCH - Duration::from_millis(1),
                     ..sample
                 },
                 before,

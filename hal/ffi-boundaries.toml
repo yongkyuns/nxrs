@@ -196,6 +196,11 @@ kind = "abi"
 reason = "Target termios, poll and ioctl translation; Rust owns descriptors, mode lifetime and deadlines."
 
 [[bridge]]
+path = "hal/syslog/src/platform/nuttx/ffi/syslog.c"
+kind = "abi"
+reason = "NuttX configuration admission, native SYSLOG_DEVPATH and syslog_write errno translation only. Rust owns bounded writes, reader acquisition, lifetime and read budgets; NuttX owns its existing RAMLOG ring."
+
+[[bridge]]
 path = "hal/ssh/src/platform/nuttx/ffi/service.c"
 kind = "abi"
 reason = "NuttX builtin and waitpid ABI and native credential paths; Rust owns the task lifecycle."

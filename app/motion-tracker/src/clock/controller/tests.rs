@@ -706,7 +706,7 @@ fn suspend_failure_invalidates_quality_and_resume_rejects_delayed_observations()
     feed(&mut c, old, reading(at, utc())).unwrap();
     assert_eq!(c.resume(), Err(Error::NotSuspended));
     c.control.fail = true;
-    assert_eq!(c.suspend(), Err(Error::Backend(time::Error::Io)));
+    assert_eq!(c.suspend(), Err(time::Error::Io));
     assert_eq!(c.last_status().state, State::Suspended);
     assert!(c.observations.iter().all(Option::is_none));
     assert_eq!(c.observe(old).unwrap_err(), Error::Suspended);

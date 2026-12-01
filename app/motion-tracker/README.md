@@ -46,6 +46,141 @@ then harmless, map exchange returns `None`, and the retained BLE view reports
 `Unavailable`. Full product shutdown joins acquisition before retiring these
 endpoints.
 
+## Runtime failure handling
+
+The app retains watchdog arm, feed and disarm failures as the HAL's typed
+`DeviceError`, with the failed operation attached. Sensor and touch lifecycle
+failures also retain their typed causes. Existing I/O errors are moved intact,
+including native error codes and custom source chains. These runtime wrappers
+do not allocate strings or box another error. Diagnostic text is rendered only
+when a caller writes the error; an arbitrary wrapped I/O formatter can still
+perform its own allocation or other work.
+
+The watchdog policy is unchanged: an unsupported watchdog permits operation;
+another arm failure prevents startup. The arm attempt now precedes reset-cause
+reporting; a real arm failure skips both those diagnostics and the workload.
+Normal progress feeds the timer, and
+cleanup attempts one final feed before requesting and joining workers. The
+original work failure has priority over cleanup failures. After otherwise
+successful work, the first cleanup failure is returned with its cause. Other
+failed cleanup operations keep their existing operation-only diagnostics; the
+app does not accumulate an error list. A nonquiescent shutdown leaves the
+watchdog armed. A quiescent shutdown attempts disarm before returning, including
+when the work failed. Dropping the watchdog handle does not implicitly disarm it.
+
+The focused host witness uses the real supervision code with the existing
+watchdog traits. It exercises arm refusal, unsupported hardware, feed/disarm
+failures, primary-error precedence and nonquiescent shutdown. Separate first
+and repeated windows check zero Rust allocator calls for error construction,
+propagation and bounded rendering of the covered types, including exact TLS
+causes and retained I/O sources. An allocating positive control checks that the
+probe detects an owned message. The witness also checks that a failed collector
+frame retains its native I/O code and that replacement streams start a complete
+frame without renewing the spent report interval.
+
+```sh
+cargo test --locked -p nxrs-motion-tracker --test failure_paths
+cargo test --locked -p nxrs-telemetry-service --features collector-tls
+```
+
+This covers the stated error paths, not an allocation-free or panic-safe app.
+CLI validation, settings/battery setup, worker creation, shared TLS identity
+initialization and the TLS SDK retain their existing resource requirements.
+Logger installation and option parsing still precede runtime watchdog arming.
+Some setup failures still construct owned diagnostic errors, including a failed
+shared TLS identity initialization that may recur on retry. HALs that already
+reduce a native failure to a fieldless enum do not expose the discarded native
+code. Ordinary logging still formats on the caller; the production RAM syslog
+sink below removes its console dependency. The host failure witness installs
+no logger and establishes no physical latency, stack-watermark, native-heap or
+watchdog-reset timing guarantee.
+
+## System logs through telemetry
+
+The `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` and inherited diagnostic
+profiles select [`hal/syslog`](../../hal/syslog/README.md). Rust `log` records and
+native NuttX `syslog()` output share one native RAMLOG buffer. Rust lines retain
+their `[LEVEL target]` prefix and enter the native `syslog_write` channel once,
+without a second C formatting pass. Startup installs this sink before ordinary
+application diagnostics. A selected firmware sink refuses a previously
+installed unknown logger. A private ownership marker permits later invocations
+of the same flat NuttX builtin to reuse this app's installed RAM backend without
+another allocation; the callback owns no task descriptor. A single compare-and-exchange
+admits setup; an overlapping invocation returns `WouldBlock` before entering
+sink or logger initialization. Failed setup releases admission. The existing
+facade's first registration still allocates its backend and requires that no
+unrelated code concurrently install a global logger. Unbound desktop
+and qualification profiles retain the stderr fallback and may keep a logger
+installed by their caller.
+
+The profile disables the native console/default/character/stream syslog sinks
+and dynamic channel registration. `/dev/console` remains available for explicit
+USB telemetry, the shell and interactive commands. The app's exit errors and
+frame-count summary use the selected logger too. Rust's panic hook and native
+fatal output are separate; this change does not redirect or qualify them.
+
+| Resource or operation | Product bound |
+| --- | --- |
+| Native RAMLOG reservation | 4,104 static bytes: 8-byte native header and 4,096-byte payload |
+| Rust log line | At most 256 bytes, including its final newline |
+| Native log reader | One HAL-owned descriptor, opened during setup and retained across communications restarts |
+| Drain turn | At most one 96-byte read; at most one admission attempt per 100 ms |
+| Diagnostic telemetry frame | At most 264 bytes of NDJSON, using the destination's existing frame storage |
+| Retained diagnostic work | Native ring plus the one existing in-flight telemetry frame; no additional log queue or worker |
+| In-flight frame deadline | Three seconds; transport progress remains nonblocking |
+
+The 4,096-byte payload is deliberately a power of two. The pinned RAMLOG driver
+uses a naturally wrapping 32-bit byte position; configuring 4,096 *total* bytes
+would leave a 4,088-byte payload and discontinuous modulo addressing at counter
+wrap. The native adapter admits the qualified 4,104-byte configuration.
+
+The communications owner services sensor summaries, capture and maps before
+offering a diagnostic chunk. It prefers an authenticated BLE peer that has
+negotiated logs, then an authenticated collector when BLE cannot admit a chunk.
+Only one destination receives each chunk. Admission checks run before reading,
+so an unavailable or backed-up transport leaves bytes in the native ring.
+There is no catch-up burst after a disconnection. An admitted frame keeps its
+bytes through partial writes; a later summary cannot split that frame. A stalled
+frame expires and its connection is retired through the existing transport
+policy.
+
+BLE advertises `syslog_version:1` when the optional field fits its existing
+summary frame, and requires an explicit request flag before
+sending logs. Existing BLE requests and polling clients continue to receive
+their established sensor protocol. The iOS client negotiates logs only when
+advertised and includes received chunks in its existing recording output.
+Collector readers accept `kind:"syslog"` alongside `kind:"summary"`; see the
+[telemetry wire contract](../../service/telemetry/README.md#diagnostic-byte-stream).
+Logs never update sensor timestamps, freshness or sample counts.
+
+RAMLOG retention is best effort. When producers outrun the reader, old **bytes**
+are overwritten; a chunk can start or end inside UTF-8 or a line, and native C
+messages can interleave between their buffered writes. The hex envelope
+preserves the bytes it reads. Its `seq` counts admitted chunks within this app
+invocation, survives joined communications restarts, and wraps as a `u64`.
+`lost:null` means native overwrite loss is unknown, not zero. A sequence gap can
+also arise from a failed transport or a change of destination. This is a
+diagnostic stream, not an audit log or an acknowledgment of remote persistence.
+
+A configured reader that cannot open prevents normal startup. A hard read
+failure stops the communications owner and retains the original I/O cause for
+its existing joined-error handling; it does not retry or log on every service
+turn. The sensor/display owner keeps its existing failure and watchdog policy.
+No log consumer is started merely to drain the ring when no telemetry route is
+active.
+
+The native ring is static; opening its reader still allocates native per-open
+state and VFS resources, and logger installation retains its existing boxed
+backend on first installation. The sink writes one startup marker before returning so any native
+first-write ring clear belongs to setup. Subsequent Rust sink writes and
+96-byte reads copy under NuttX's native critical section. Native callers and
+additional readers opened outside this HAL can change that cost. Arbitrary
+Rust formatting code also remains caller-controlled. Host controls and the
+full product build establish the stated behavior and static costs; physical
+worst-case critical-section time, scheduling interference and task stack
+high-water remain required device qualification. See the
+[recorded investigation](../../docs/history/2026-11-29-formatting-failure-paths.md).
+
 ## Dashboard
 
 The CoreS3 opens on the graph. Swipe down to show **IMU 1**, **IMU 2**,
@@ -638,7 +773,8 @@ SHA-256 fingerprint of its DER-encoded leaf certificate as 64 hex digits.
 motion_tracker --cellular-apn YOUR_APN --collector IPV4:PORT --collector-pin SHA256
 ```
 
-The collector receives v1 NDJSON records with `"kind":"summary"`. Each record
+The collector receives v1 NDJSON records with `"kind":"summary"` and bounded
+`"kind":"syslog"` diagnostic chunks. Each summary
 carries two IMU health strings in `imu`, `imu1_received_ms` when live, and the
 latest GNSS fix or its health state. Raw IMU samples stay on the local USB and
 BLE paths. Map tiles travel over BLE or the unmetered Wi-Fi relay.

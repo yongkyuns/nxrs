@@ -4,6 +4,7 @@ Use this reference to decide who owns behavior and where a change belongs. The [
 
 | Question | Read |
 | --- | --- |
+| What execution requirements must every design preserve? | [Embedded execution requirements](#embedded-execution-requirements) |
 | Who owns product policy and reusable behavior? | [Applications](#applications) and [services](#services) |
 | How do components wait, exchange events and stop? | [Event-driven communication](#event-driven-service-communication) |
 | Who owns a device, its driver and its bus? | [HALs](#hal-one-crate-per-capability), [drivers](#providers-and-drivers) and [composition](static-device-composition.md) |
@@ -32,6 +33,52 @@ explains the current evidence for the bounded single-inbox path.
   </picture>
   <figcaption>Profiles select build-time configuration. Runtime code uses the interfaces appropriate to each operation. <a href="assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
 </figure>
+
+## Embedded execution requirements
+
+NXRS runs on embedded devices. Reliable and predictable behavior, high
+performance, and low latency are hard requirements. Implementation convenience
+does not justify compromising them. Keep the design small while preserving
+ownership, recovery and the resource bounds needed to meet those requirements.
+
+Qualify the complete affected operation, including argument evaluation,
+initialization, first use, normal dispatch, overload, faults, recovery and
+teardown. Include Rust and native heap access, stack frames, locks, scheduling,
+I/O and user-defined callbacks or formatters. A fixed output buffer alone does
+not bound the work performed before or while filling it. Average throughput
+does not establish worst-case response time.
+
+Deadline-sensitive paths reserve and reuse bounded storage, define capacity
+exhaustion and cancellation, and use qualified synchronization. Apply the
+[memory and blocking requirements](concurrency-event-communication.md#memory-budgets-for-deadline-sensitive-work)
+at the owning capability. Error construction and retention must preserve useful
+typed causes without avoidable heap allocation. Do not convert a concrete
+failure into a formatted `String` or boxed custom `io::Error` merely for
+convenient propagation. Moving an existing `io::Error` preserves its original
+cause; it does not make that cause's formatting or destruction allocation-free.
+
+Keep normal diagnostics separate from fatal reporting. `format_args!` and a
+fixed `fmt::Write` sink can avoid output allocation, but arbitrary `Display`,
+`Debug` or `defmt::Format` implementations still execute ordinary code. Neither
+`defmt`, `panic = "abort"`, nor a custom panic hook establishes an allocation-free
+or bounded crash path. Panic, OOM and ISR reporting require their own qualified
+resource and output behavior. A fatal path must not depend on successfully
+acquiring the resource whose failure it is reporting.
+
+Record budgets and acceptance evidence with the component. Distinguish startup
+from first use and steady state; include fault and cleanup cases. Use the
+existing allocation and scheduling fixtures, and compare full production
+images with matched build settings when changing footprint. Report loaded
+flash and static RAM separately from heap, stack and latency. Source inspection,
+host tests, target builds and physical measurements establish different things;
+state remaining qualification explicitly and do not treat missing evidence as
+an acceptance result.
+
+The [formatting and failure-path investigation](history/2026-11-29-formatting-failure-paths.md)
+records the findings behind this requirement and the first focused hardening.
+[Issue #524](https://github.com/yongkyuns/nxrs/issues/524) tracks its remaining
+qualification; the concurrency qualification remains in
+[issue #443](https://github.com/yongkyuns/nxrs/issues/443).
 
 ## Accepted device and build direction
 
@@ -165,6 +212,17 @@ The cellular HAL owns PPP redial and publishes link changes. The app supplies
 BLE UUIDs, source rates, capture budgets, summary cadence and permitted
 endpoints. It selects full-rate BLE export, limited cellular summaries, and
 map relay only on an unmetered route.
+
+Production CoreS3 tracker diagnostics use the
+[`syslog` capability](../hal/syslog/README.md). The portable logging service
+formats a bounded line; its selected sink writes that span to NuttX's native
+RAM syslog channel. Native C diagnostics share the same ring. The application
+opens one reader during setup and moves it with the existing communications
+owner, which admits bounded byte chunks into the telemetry service's existing
+transmit frame. It adds no worker or retained log queue. Native overwrite loss
+is unknown, and a chunk is not a complete log record. Product budgets,
+negotiation and failure behavior are defined in
+[Motion Tracker system logs](../app/motion-tracker/README.md#system-logs-through-telemetry).
 
 The [map library](../shared/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network

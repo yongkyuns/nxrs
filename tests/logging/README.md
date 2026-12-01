@@ -48,6 +48,43 @@ node tests/logging/verify-web.mjs \
 
 ## NuttX
 
+The production CoreS3 Motion Tracker uses the native RAM syslog channel and its
+existing communications owner. It does not start a separate archive task.
+See the [product contract](../../app/motion-tracker/README.md#system-logs-through-telemetry),
+[implementation record](../../docs/history/2026-11-29-formatting-failure-paths.md#production-ram-syslog-and-telemetry-follow-up)
+and [complete-product measurements](ram-syslog-results.json).
+
+Focused controls execute the actual HAL adapter and pinned native RAMLOG source
+on the host, then exercise bounded publication and allocation through the
+portable telemetry service:
+
+```sh
+python -m unittest discover -s tests/host -p test_syslog_output.py -v
+python -m unittest discover -s tests/host -p test_ramlog_buffer.py -v
+cargo test --locked -p nxrs-telemetry-service --features ble,collector-tls
+```
+
+These host controls do not establish native interrupt duration or physical
+telemetry latency. The full-product build and device qualification are separate
+gates recorded with the measurements.
+
+The [settings failure follow-up](../../docs/history/2026-11-29-formatting-failure-paths.md#settings-save-and-qualification-follow-up)
+checks the actual app policy and typed error with injected storage, including
+first/repeated allocation windows and the original allocating expression as a
+control. Its [complete-product results](startup-fault-results.json) keep native
+flash operations and physical timing outside the host claim.
+
+```sh
+python -m unittest discover -s tests/host -p test_tracker_settings.py -v
+```
+
+The later [GNSS clock integration](../../docs/history/2026-11-29-formatting-failure-paths.md#integration-with-gnss-clock-control)
+has a [separate product record](main-integration-results.json). It preserves the
+RAM syslog route and typed clock cleanup while accounting for the added clock
+configuration; its combined costs do not replace the matched settings result.
+
+### Separate archive fixture
+
 The headless QEMU qualification starts a separate archive task at boot. Rust
 records enter NuttX `syslog` and are saved alongside native OS and driver
 messages. The profile uses a volatile filesystem. [QEMU build and verifier](../nuttx-std/tracker-sim/README.md#route-system-logs-to-a-rotating-file)

@@ -99,7 +99,7 @@ fn timestamp_json(
 }
 
 fn encode(
-    out: &mut impl Write,
+    out: &mut Text<768>,
     snapshot: &Snapshot,
     scales: Option<[Option<[u32; 2]>; 2]>,
     tile: Option<Key>,
@@ -146,6 +146,11 @@ fn encode(
     if let Some(key) = tile {
         write!(out, ",\"tile\":[{},{},{}]", key.zoom.level(), key.x, key.y)?;
     }
+    if scales.is_some() && out.write_str(",\"syslog_version\":1}\n").is_ok() {
+        return Ok(());
+    }
+    // Text::write_str is atomic on capacity failure. Preserve the original
+    // bounded summary when optional capability metadata would not fit.
     out.write_str("}\n")
 }
 
@@ -163,6 +168,49 @@ fn build(
 }
 
 pub const CELLULAR_FRAME_BYTES: usize = 288;
+
+/// Maximum raw diagnostic bytes admitted by one telemetry frame. A chunk is
+/// part of a best-effort byte stream, not necessarily a complete UTF-8 record.
+pub const SYSLOG_CHUNK_BYTES: usize = 96;
+
+/// Read once after transport admission and encode arbitrary native log bytes.
+/// `sequence` identifies admitted telemetry chunks; it cannot count RAM-log
+/// overruns. `lost: null` deliberately makes no lossless-retention claim.
+pub(crate) fn syslog_frame<const N: usize>(
+    sequence: u64,
+    read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+) -> io::Result<Option<Text<N>>> {
+    let mut bytes = [0; SYSLOG_CHUNK_BYTES];
+    let count = match read(&mut bytes) {
+        Ok(0) => return Ok(None),
+        Ok(count) if count <= bytes.len() => count,
+        Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    let mut frame = Text::new();
+    let mut encode = || -> fmt::Result {
+        write!(
+            frame,
+            "{{\"v\":1,\"kind\":\"syslog\",\"seq\":{sequence},\"lost\":null,\"hex\":\""
+        )?;
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for &byte in &bytes[..count] {
+            frame.write_char(char::from(HEX[usize::from(byte >> 4)]))?;
+            frame.write_char(char::from(HEX[usize::from(byte & 15)]))?;
+        }
+        frame.write_str("\"}\n")
+    };
+    encode().map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(Some(frame))
+}
 
 pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYTES>> {
     let [first, second] = snapshot.imu.each_ref().map(reading_status);
@@ -221,6 +269,44 @@ pub(crate) fn export_frame_with_relay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn syslog_chunks_preserve_arbitrary_bytes_and_report_unknown_native_loss() {
+        let frame = syslog_frame::<CELLULAR_FRAME_BYTES>(u64::MAX, |bytes| {
+            assert_eq!(bytes.len(), 96);
+            bytes[..6].copy_from_slice(&[0, 0xff, b'\n', b'"', b'\\', 0xc3]);
+            Ok(6)
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(frame.bytes(), b"{\"v\":1,\"kind\":\"syslog\",\"seq\":18446744073709551615,\"lost\":null,\"hex\":\"00ff0a225cc3\"}\n");
+        let full = syslog_frame::<CELLULAR_FRAME_BYTES>(u64::MAX, |bytes| {
+            bytes.fill(0xff);
+            Ok(bytes.len())
+        })
+        .unwrap()
+        .unwrap();
+        assert!(full.bytes().len() <= CELLULAR_FRAME_BYTES);
+        assert_eq!(full.bytes().len(), frame.bytes().len() + 2 * (96 - 6));
+    }
+
+    #[test]
+    fn syslog_empty_interrupted_and_hard_read_failure_are_distinct() {
+        assert!(syslog_frame::<288>(0, |_| Ok(0)).unwrap().is_none());
+        for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
+            assert!(syslog_frame::<288>(0, |_| Err(kind.into()))
+                .unwrap()
+                .is_none());
+        }
+        let cause = syslog_frame::<288>(0, |_| Err(io::Error::from_raw_os_error(5)))
+            .err()
+            .unwrap();
+        assert_eq!(cause.raw_os_error(), Some(5));
+        assert_eq!(
+            syslog_frame::<288>(0, |_| Ok(97)).err().unwrap().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
 
     #[test]
     fn json_readings_round_trip_and_reject_nonfinite_values() {
@@ -333,8 +419,47 @@ mod tests {
         let ble =
             export_frame(&snapshot, [Some([0x3c23_d70a, 0x3c23_d70a]); 2], Some(tile)).unwrap();
         let json = std::str::from_utf8(ble.bytes()).unwrap();
+        assert!(json.contains("\"syslog_version\":1}"));
         assert!(json.contains("\"tile\":[18,123456,234567]"));
         assert!(json.contains("\"received_ms\":120014"));
         assert!(!json.contains("time_source"));
+    }
+
+    #[test]
+    fn optional_syslog_advertisement_does_not_break_a_nearly_full_summary() {
+        let sample = imu::ImuSample {
+            sequence: u64::MAX,
+            timestamp_us: u64::MAX,
+            is_capture_time: true,
+            sample_interval_us: u32::MAX,
+            accel_mps2: [0.0; 3],
+            gyro_rps: [0.0; 3],
+        };
+        let snapshot = Snapshot {
+            imu: [Reading::Live(sample); 2],
+            gnss: Reading::Live(gnss::GnssFix {
+                sequence: u64::MAX,
+                timestamp_us: u64::MAX,
+                is_capture_time: true,
+                receiver_utc_ms: None,
+                latitude_deg: -90.0,
+                longitude_deg: -180.0,
+                speed_mps: f32::MAX,
+                course_rad: None,
+                quality: None,
+            }),
+            clock: crate::clock::ClockAnchor::new(0, i64::MIN),
+        };
+        let scales = [Some([f32::MAX.to_bits(); 2]); 2];
+        let tile = Key::new(Default::default(), 262_143, 262_143).unwrap();
+        let frame = export_frame(&snapshot, scales, Some(tile)).unwrap();
+        let line = std::str::from_utf8(frame.bytes()).unwrap();
+        let body = line.strip_suffix(",\"syslog_version\":1}\n").unwrap();
+        let prefix = " ".repeat(768 - body.len() - 2);
+        let mut limited = Text::<768>::new();
+        limited.write_str(&prefix).unwrap();
+        encode(&mut limited, &snapshot, Some(scales), Some(tile), false, false).unwrap();
+        let line = std::str::from_utf8(&limited.bytes()[prefix.len()..]).unwrap();
+        assert_eq!(line, format!("{body}}}\n"));
     }
 }

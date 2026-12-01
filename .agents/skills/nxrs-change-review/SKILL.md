@@ -61,6 +61,11 @@ Load only the relevant sources: [HAL architecture](../../../docs/hal-platform-ar
 - Preserve typed portable app/service APIs and direct `std` for ordinary OS work.
   Keep OS selection private to the owning provider, reusable chip protocols in
   drivers, Rust lifecycle/state policy in Rust, and native code as thin ABI glue.
+- Enforce the [embedded execution requirements](../../../docs/architecture.md#embedded-execution-requirements).
+  Inspect first-use, fault and cleanup paths for avoidable allocation, lost causes,
+  unbounded waits and stack growth. Keep normal logging separate from qualified
+  panic/OOM/ISR reporting. Require evidence for claimed latency and memory bounds;
+  neither a fixed buffer nor an abort panic strategy establishes those bounds.
 - Check one physical instance per endpoint, aliases sharing that instance, exclusive
   sessions, resource ownership, unsafe invariants, callback lifetime, and quiescent
   teardown. No resource may be freed while a worker or callback can still use it.

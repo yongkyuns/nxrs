@@ -188,6 +188,42 @@ connectivity beyond the modem.
 The **ESP32-S3 QEMU** CI workflow builds the patched emulator with
 `tools/build-tracker-qemu.sh` and runs the same command with `--wall-clock`.
 
+### Production RAM syslog delivery
+
+The ordinary upload fixture above observes diagnostic timing on the console.
+The separate RAM-only profile selects the actual production syslog HAL and
+native ring (4,104 bytes total, 4,096 payload); it does not install the
+headless archive fixture or a test logger.
+
+```sh
+cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-ram-syslog \
+  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+  --out target/tracker-ram-syslog
+python3 tests/nuttx-std/tracker-sim/ram_syslog.py \
+  target/tracker-ram-syslog/nuttx/nuttx.merged.bin \
+  --qemu /path/to/patched/qemu-system-xtensa --network-qemu qemu-system-xtensa \
+  --wall-clock
+```
+
+The independent collector must receive the RAMLOG startup marker, the native
+BMI270 configuration marker and a Rust TLS-online diagnostic on the same
+authenticated connection alongside live IMU/GNSS summaries. None may appear
+on the console. The peer then explicitly terminates PPP and requires a fresh
+Rust diagnostic and advancing sensor summaries on the replacement TLS
+connection. A fresh boot using an incorrect pin must deliver no application
+bytes, including an incomplete frame. Collector protocol errors reach the test
+owner, including valid JSON that is not an object. USB reports and a clean
+shell exit remain independent checks.
+
+The oracle only joins adjacent chunks within one connection. Native overwrite
+loss remains unknown; seeing the markers does not prove a complete log stream.
+The runner retains received records and console output with the linked image.
+The ESP32-S3 QEMU workflow runs this gate in addition to the original PPP
+timing and coexistence gates. Physical interrupt-off duration, actual producer
+latency, BLE delivery under radio load and crash retention remain distinct
+qualification tasks.
+
 ## BLE telemetry during PPP loss and reconnect
 
 This profile keeps the Stamp model on UART2 and connects the virtual BLE

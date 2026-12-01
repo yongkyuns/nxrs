@@ -37,6 +37,28 @@ impl<Sample, Frame: AsRef<[u8]>> Publisher<Sample, Frame> {
         self.pending.is_some()
     }
 
+    /// Admit an already encoded ancillary frame only when no sample or frame
+    /// is waiting. The producer is not called under backpressure. This reuses
+    /// the normal immutable pending frame; it adds no queue or retained buffer.
+    pub(crate) fn try_frame(
+        &mut self,
+        deadline: Instant,
+        build: impl FnOnce() -> io::Result<Option<Frame>>,
+    ) -> io::Result<bool> {
+        if !self.is_idle() {
+            return Ok(false);
+        }
+        let Some(frame) = build()? else {
+            return Ok(false);
+        };
+        self.pending = Some(Pending {
+            frame,
+            sent: 0,
+            deadline,
+        });
+        Ok(true)
+    }
+
     /// Drop the interrupted frame after retiring the stream. Keep any newer
     /// sample waiting for the replacement connection.
     pub fn reset_stream(&mut self) {

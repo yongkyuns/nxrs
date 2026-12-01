@@ -91,35 +91,54 @@ Once the collector receives data and USB shows two live IMUs, open the Mac BLE
 probe and use a local photo of the pairing QR code or omit `--qr-image` for a
 hidden prompt. Keep the QR photo and any raw console logs local. USB frames can
 contain location. The BLE probe retains only IMU sequence and timing metadata.
-The collector logs the IMU 1 reception time when both IMUs report live.
+The collector logs the IMU 1 reception time when both IMUs report live. It also
+retains diagnostic frames as `event: "syslog"` with their chunk sequence and
+hex bytes. These are fragments of a best-effort native byte stream;
+`native_loss: "unknown"` means overwritten bytes cannot be counted. Diagnostic
+frames do not enter the sensor timing calculation. See the
+[telemetry protocol](../../../service/telemetry/README.md#diagnostic-byte-stream).
+
+Production cellular status and `collector TLS online` messages use RAM syslog;
+the USB console carries the explicit `--stream-usb` sensor reports. This BLE
+probe uses legacy polling and does not request syslog. Inspect status messages
+in the collector's retained hex chunks, which may arrive only after recovery.
 
 ```bash
 python "$BENCH/bench.py" ble --seconds 300 --qr-image /path/to/local-qr.jpg | tee target/ble-1.jsonl
 ```
 
-1. Collect at least 15 seconds of live BLE and TLS telemetry. Check for
-   cellular `Online` and `collector TLS online` in the USB console.
-2. Use a carrier-side data disconnect on a controlled APN or passive
-   attenuation of the LTE antenna while it remains connected. Keep CoreS3
-   power, BLE and the collector unchanged. At cellular `Failed(LinkLost)`,
-   note the latest USB IMU 1 `received_ms` as `LOSS_MS`. Hold the outage for
-   at least 15 more seconds. Confirm new uploads stop while BLE continues.
+1. Collect at least 15 seconds of live BLE and TLS telemetry.
+2. Note the latest USB IMU 1 `received_ms` as `LOSS_MS` immediately before
+   introducing the fault. Use a carrier-side data disconnect on a controlled
+   APN or passive attenuation of the LTE antenna while it remains connected.
+   Keep CoreS3 power, BLE and the collector unchanged. Hold the outage for at
+   least 15 seconds. Confirm new uploads stop while BLE continues.
 3. Note the latest USB IMU 1 `received_ms` as `RESTORED_MS` immediately before
-   restoring cellular service. Verify a new cellular `Online` and
-   `collector TLS online`. Keep BLE and uploads running for 15 seconds, then
-   stop the probe and review the result.
+   restoring cellular service. Wait for a new TLS session to deliver fresh
+   summaries. Keep BLE and uploads running for 15 seconds, then stop the probe
+   and review the result.
 
 ```bash
 python "$BENCH/bench.py" report --ble target/ble-1.jsonl --collector target/collector-1.jsonl \
   --loss-ms "$LOSS_MS" --restored-ms "$RESTORED_MS"
 ```
 
-Pass requires the console to confirm PPP loss and recovery. The report
-requires one authenticated BLE session, advancing readings from both IMUs,
+The report checks sensor continuity and TLS recovery. It requires one
+authenticated BLE session, advancing readings from both IMUs,
 at least four BLE frames in each phase, and a maximum host receive gap of
 2.5 seconds. A new TLS session must deliver a summary with a fresh IMU 1 timestamp
-after restoration while BLE is still active. Record the recovery time and fault
-method. Repeat for three independent runs with fresh captures.
+after restoration while BLE is still active. `LOSS_MS` and `RESTORED_MS` bound
+the injected fault window; they do not timestamp PPP state transitions.
+
+A PPP-loss pass also requires this run's retained cellular
+`Retrying(LinkLost)` transition followed by `Online`. Inspect the collector's
+`syslog` hex bytes in order; a message can span chunks. If either transition is
+missing, truncated or ambiguous, record the PPP result as **inconclusive** even
+if the report passes. A diagnostic's arrival after recovery does not identify
+when the transition occurred. Carrier-side confirmation records the injected
+fault; it does not establish the device's PPP state. Record the recovery time,
+fault method and state evidence. Repeat for three independent runs with fresh
+captures.
 
 If cellular data goes silent and NuttX still reports PPP online, record it as
 an IP blackhole. Blocking the collector alone exercises TLS reconnect over

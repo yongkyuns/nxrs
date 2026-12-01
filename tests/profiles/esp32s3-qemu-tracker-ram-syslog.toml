@@ -1,0 +1,5 @@
+# Full tracker upload with the same RAM-only syslog contract as CoreS3.
+# Keep the legacy console-observed PPP timing fixture unchanged.
+extends = "esp32s3-qemu-tracker-upload"
+hal = { syslog = "nuttx" }
+overlays = ["esp32s3-qemu-tracker-ram-syslog.conf"]

@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from bench import reading, summarize, summary_time
+from bench import reading, summarize, summary_time, syslog_chunk
 
 
 class BenchResults(unittest.TestCase):
@@ -55,6 +55,17 @@ class BenchResults(unittest.TestCase):
             "gnss": {"state": "live", "lat_deg": 0.25, "lon_deg": -1.25},
         }
         self.assertEqual(reading((json.dumps(frame) + "\n").encode()), [[1, 500], None])
+
+    def test_syslog_preserves_bytes_and_rejects_false_loss_claims(self):
+        frame = {"v": 1, "kind": "syslog", "seq": 2**64 - 1,
+                 "lost": None, "hex": "00ff0ac3"}
+        raw = lambda value: (json.dumps(value) + "\n").encode()
+        self.assertEqual(syslog_chunk(raw(frame)), frame)
+        for changes in ({"lost": 0}, {"seq": -1}, {"seq": True},
+                        {"hex": ""}, {"hex": "0"}, {"hex": "FF"},
+                        {"hex": "00" * 97}, {"v": 2}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                syslog_chunk(raw(frame | changes))
 
 
 if __name__ == "__main__":

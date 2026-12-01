@@ -83,6 +83,36 @@ final class TrackerTelemetryTests: XCTestCase {
 }
 
 extension TrackerTelemetryTests {
+    func testNegotiatedSyslogChunksPreserveArbitraryBytesWithoutBecomingSensorUpdates() throws {
+        XCTAssertEqual(TrackerExportFrames.includingSyslog(TrackerExportFrames.timedRequest),
+                       Data([0x4e, 0x58, 0x52, 0x53, 0x83]))
+        XCTAssertEqual(TrackerExportFrames.timedRequest, Data([0x4e, 0x58, 0x52, 0x53, 3]))
+        let line = #"{"v":1,"kind":"syslog","seq":18446744073709551615,"lost":null,"hex":"00ff0ac3"}"# + "\n"
+        let dashboard = #"{"v":1,"syslog_version":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"waiting"}}"# + "\n"
+        var parser = TrackerExportFrames()
+        var chunks: [TrackerSyslog] = []
+        var snapshots = 0
+        for byte in (line + dashboard + line).utf8 {
+            try parser.receive(Data([byte]), snapshot: { record in
+                XCTAssertEqual(record.syslogVersion, 1)
+                snapshots += 1
+            }, measurement: { _ in XCTFail("a syslog chunk is not a sample") },
+                               syslog: { chunks.append($0) })
+        }
+        XCTAssertEqual(snapshots, 1)
+        XCTAssertEqual(chunks.count, 2)
+        XCTAssertEqual(chunks[0].sequence, .max)
+        XCTAssertEqual(chunks[0].bytes, Data([0, 255, 10, 195]))
+        for invalid in [line.replacingOccurrences(of: "null", with: "0"),
+                        line.replacingOccurrences(of: "00ff0ac3", with: "f"),
+                        line.replacingOccurrences(of: "00ff0ac3", with: "FF"),
+                        line.replacingOccurrences(of: "00ff0ac3", with: String(repeating: "00", count: 97))] {
+            var rejected = TrackerExportFrames()
+            XCTAssertThrowsError(try rejected.receive(Data(invalid.utf8),
+                                                       snapshot: { _ in XCTFail() }, measurement: { _ in XCTFail() }))
+        }
+    }
+
     func testTimedBatchDecodesCountsAndBothClocks() throws {
         let scale = [Float(0.125).bitPattern, Float(0.25).bitPattern]
         let advertisement = """

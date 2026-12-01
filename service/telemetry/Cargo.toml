@@ -26,3 +26,8 @@ ryu = { version = "1", features = ["small"] }
 
 [dev-dependencies]
 nxrs-messaging = { path = "../../shared/messaging", features = ["pooled", "probe"] }
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "syslog_allocation"
+harness = false

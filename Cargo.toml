@@ -47,6 +47,7 @@ members = [
     "hal/radio-types",
     "hal/settings",
     "hal/console",
+    "hal/syslog",
     "hal/execution",
     "hal/ssh",
     "hal/wifi",
