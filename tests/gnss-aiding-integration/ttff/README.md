@@ -16,8 +16,17 @@ and a CoreS3 fitted with the M135 receiver. Download fresh
 the [current USCG GPS YUMA almanac](https://navcen.uscg.gov/gps-nanus-almanacs-opsadvisories-sof),
 and the [current Galileo GSC XML almanac](https://www.gsc-europa.eu/gsc-products/almanac).
 Decompress `brdc_last.rnx.Z` before running the preparation command. The
-converter uses healthy GPS LNAV and Galileo I/NAV records and prints the
-payload hash and record counts.
+converter uses healthy GPS LNAV and Galileo I/NAV records by default and prints
+the payload hash and record counts. Add `--all-constellations` to the
+`prepare.py` command for a second payload that also includes fresh GLONASS-M/K
+FDMA, BeiDou D1/D2 (IDs 1–37) and QZSS L1 C/A LNAV (IDs 1–5) ephemerides.
+The expanded option requires records for all five constellations and uses the
+same GPS/Galileo almanacs and host UTC seed as the default. For a matched
+comparison, prepare both payloads from the same broadcast snapshot.
+
+The converter's source fields and wire layouts follow
+[RINEX 3.05 tables A10, A12 and A14](https://files.igs.org/pub/data/format/rinex305.pdf)
+and the [M9 MGA interface description, section 3.13](https://content.u-blox.com/sites/default/files/u-blox-M9-SPG-4.04_InterfaceDescription_UBX-21022436.pdf).
 
 ```sh
 fixture=tests/gnss-aiding-integration/ttff
