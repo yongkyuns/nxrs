@@ -544,8 +544,14 @@ mod tests {
 
     #[test]
     fn time_start_is_reported_only_after_a_dial_is_admitted() {
-        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let SocketAddr::V4(address) = listener.local_addr().unwrap() else {
+        let listener = tls::Identity::SUPPORTS_PINNED_CLIENT
+            .then(|| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap());
+        let address = listener
+            .as_ref()
+            .map_or(SocketAddr::V4(endpoint().address), |socket| {
+                socket.local_addr().unwrap()
+            });
+        let SocketAddr::V4(address) = address else {
             unreachable!()
         };
         let now = Instant::now();
