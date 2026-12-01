@@ -461,6 +461,16 @@ under cellular load in QEMU. CI also checks linked flash, unpadded image size,
 and static RAM for the ESP32-S3 RAM controls and CoreS3 sensor build. Peak
 stack use and timing on physical hardware remain separate measurements.
 
+### ESP32-S3 Simple Boot flash layout
+
+Flat, unsigned ESP32-S3 NuttX Simple Boot builds automatically try to
+reduce flash padding. The build measures the ROM-loaded prefix and relinks
+flash code at the first suitable offset. It keeps the stock layout if that
+offset needs another MMU page, fails validation, or leaves the binary the
+same size or larger. Build provenance records the effective IROM page offset.
+Encrypted images, PSRAM-mirrored code or data, and multi-image flash layouts
+use native packaging.
+
 ## Cargo component selection
 
 Components are ordinary Cargo packages. Additive Cargo features may enable

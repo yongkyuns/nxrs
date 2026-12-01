@@ -21,5 +21,6 @@ pub mod nuttx_config;
 pub mod radio;
 pub mod reuse;
 pub mod sdk;
+mod simple_boot;
 pub mod source;
 pub mod web;

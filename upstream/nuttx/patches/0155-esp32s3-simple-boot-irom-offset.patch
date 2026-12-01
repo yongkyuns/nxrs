@@ -1,0 +1,81 @@
+diff --git a/arch/xtensa/src/Makefile b/arch/xtensa/src/Makefile
+index 31425e38..4cdd8491 100644
+--- a/arch/xtensa/src/Makefile
++++ b/arch/xtensa/src/Makefile
+@@ -83,6 +83,11 @@ BIN  = libarch$(LIBEXT)
+ # Override in Make.defs if linker is not 'ld'
+ 
+ ARCHSCRIPT := $(call CONVERT_PATH,$(ARCHSCRIPT))
++ifeq ($(CONFIG_ARCH_CHIP_ESP32S3)$(CONFIG_ESPRESSIF_SIMPLE_BOOT),yy)
++ifneq ($(NXRS_SIMPLE_BOOT_IROM_OFFSET),)
++LDFLAGS += --defsym=__nxrs_simple_boot_irom_offset=$(NXRS_SIMPLE_BOOT_IROM_OFFSET)
++endif
++endif
+ LDFLAGS += $(addprefix -T,$(addsuffix .tmp,$(ARCHSCRIPT))) $(EXTRALINKCMDS)
+ 
+ $(foreach lib,$(notdir $(wildcard $(APPDIR)$(DELIM)staging$(DELIM)*$(LIBEXT))), \
+diff --git a/boards/xtensa/esp32s3/common/scripts/esp32s3_sections.ld b/boards/xtensa/esp32s3/common/scripts/esp32s3_sections.ld
+index e0384d88..3347c4a9 100644
+--- a/boards/xtensa/esp32s3/common/scripts/esp32s3_sections.ld
++++ b/boards/xtensa/esp32s3/common/scripts/esp32s3_sections.ld
+@@ -28,6 +28,11 @@ ENTRY(__start);
+ 
+ _diram_i_start = 0x40378000;
+ 
++#ifdef CONFIG_ESPRESSIF_SIMPLE_BOOT
++__simple_boot_irom_offset = DEFINED(__nxrs_simple_boot_irom_offset)
++                            ? __nxrs_simple_boot_irom_offset : 0;
++#endif
++
+ SECTIONS
+ {
+ #ifdef CONFIG_ESP32S3_APP_FORMAT_MCUBOOT
+@@ -586,7 +591,16 @@ SECTIONS
+    * be equal.
+    */
+ 
++#ifdef CONFIG_ESPRESSIF_SIMPLE_BOOT
++  /* An in-page offset can use spare space immediately after the ROM image.
++   * Keep the default page and alignment when no offset is requested.
++   */
++
++  .flash.text ALIGN(ORIGIN(irom0_0_seg), 0x10000) + __simple_boot_irom_offset :
++    ALIGN(__simple_boot_irom_offset ? 0x100 : 0x10000)
++#else
+   .flash.text : ALIGN(0x00010000)
++#endif
+   {
+     _stext = .;
+     _instruction_reserved_start = ABSOLUTE(.);
+@@ -616,6 +630,19 @@ SECTIONS
+     _etext = .;
+   } >irom0_0_seg AT>ROM
+ 
++#ifdef CONFIG_ESPRESSIF_SIMPLE_BOOT
++  /* The loader rounds the segment size up from the page boundary.
++   * A relocated segment still has to fit in those same pages.
++   */
++
++  ASSERT(__simple_boot_irom_offset < 0x10000 &&
++         __simple_boot_irom_offset % 0x100 == 0,
++         "Invalid Nxrs Simple Boot IROM offset")
++  ASSERT(ALIGN(SIZEOF(.flash.text) + __simple_boot_irom_offset, 0x10000) ==
++         ALIGN(SIZEOF(.flash.text), 0x10000),
++         "Nxrs compact layout requires an extra IROM page")
++#endif
++
+   _image_irom_vma = ADDR(.flash.text);
+   _image_irom_lma = LOADADDR(.flash.text);
+   _image_irom_size = LOADADDR(.flash.text) + SIZEOF(.flash.text) - _image_irom_lma;
+@@ -627,7 +654,11 @@ SECTIONS
+   .flash.rodata_dummy (NOLOAD) :
+   {
+     _flash_rodata_dummy_start = ABSOLUTE(.);
++#ifdef CONFIG_ESPRESSIF_SIMPLE_BOOT
++    . = ALIGN(0x10000) + SIZEOF(.flash.text);
++#else
+     . = ALIGN(ALIGNOF(.flash.text)) + SIZEOF(.flash.text);
++#endif
+ 
+     /* Add alignment of MMU page size + 0x20 bytes for the mapping header. */
+ 
