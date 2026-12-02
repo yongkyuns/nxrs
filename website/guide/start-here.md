@@ -1,6 +1,6 @@
 # Guide index
 
-You can take a small Rust program from a Cargo package on your computer to a NuttX image in an emulator. If you’re joining an existing project, use the task links below to find the next decision or command. The [engineering reference](../../docs/README.md) explains the underlying contracts and records their validation.
+Start with a small Rust program on your computer and boot it on NuttX when you’re ready. If you already have a project, jump to the task you need, from selecting a board to diagnosing a failed build.
 
 ## Get started
 
@@ -17,6 +17,8 @@ You can complete all three guides without a board.
 | Decide whether NXRS fits your project | [Why NXRS?](motivation.md) and [Current status](status.md) |
 | See where your code belongs | [Architecture overview](overview.md) and [Interfaces and APIs](interfaces.md) |
 | Choose component boundaries and plan for failures | [Designing an application](designing-applications.md) |
+| Configure a board or change a NuttX setting | [Profiles and overlays](profiles.md#configuration-responsibilities) |
+| Diagnose a setup, build, or runtime error | [Troubleshooting](troubleshooting.md#find-the-failing-boundary) |
 | Follow a working program or integration | [Examples](examples.md) |
 | Look up a Rust type or method | [Rust API reference](../api.md) |
 
@@ -54,8 +56,6 @@ Read [Why NXRS?](motivation.md) for the reasoning behind the design. The [exampl
 | Resource | A declared bus, endpoint, or other native resource used to construct a device |
 | Device and alias | A concrete configured instance and a logical application-facing name for it |
 | Build receipt | Recorded build inputs and preparation state used to validate a prepared build |
-
-
 ## Find a reference
 
 Use the [Rust API reference](../api.md) for types and methods. Use the [engineering reference index](../../docs/README.md) for design contracts, target setup, and measurement reports. On the site, **Reference** lists all the published engineering notes by topic.

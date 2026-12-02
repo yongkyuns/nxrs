@@ -2,11 +2,11 @@
 
 Before you add a board or a device driver, get the smallest piece of your firmware working in ordinary Cargo. Here you’ll create an independent package, run a greeting on your computer, and add the metadata NuttX uses to expose the program as a shell command.
 
-Complete the [host setup](getting-started.md) before you begin.
+Complete the [host setup](getting-started.md) and run the commands on this page from the NXRS checkout. Cargo then uses the checkout’s pinned Rust toolchain for your new package.
 
 ## Create a source project
 
-Run this from the NXRS repository root, using an unused sibling directory:
+Choose an unused sibling directory for the new package.
 
 <!-- tutorial:create -->
 ```sh
@@ -91,7 +91,7 @@ Cargo builds and runs the host executable with the checkout’s Rust toolchain. 
 | `Cargo.toml` | Dependencies, supported features, binary targets, and entry metadata |
 | `Cargo.lock` | The resolved dependency versions used for reproducible builds |
 
-The `[workspace]` table makes this package its own workspace. You do not need to add the application to the NXRS repository's workspace or copy target integration code into it. Use ordinary Cargo dependencies when you later add reusable NXRS components or other Rust libraries.
+The `[workspace]` table gives this package its own workspace and lockfile. Keep it in a separate directory from the NXRS checkout. Later, you can declare reusable NXRS components and other Rust libraries as ordinary Cargo dependencies.
 
 ## Build the same project for NuttX
 
@@ -109,6 +109,6 @@ The [build reference](../../docs/build-system.md#external-applications-and-packa
 
 ## Add a worker
 
-Once `hello` runs in QEMU, follow [Services and concurrency](services.md#run-the-worker-in-your-application). It provides the complete worker source to put in the same `src/main.rs`. Keep the manifest and target profile unchanged, then rebuild on the host and for NuttX.
+If your next task is concurrency, put the worker from [Services and concurrency](services.md#run-the-worker-in-your-application) into the same `src/main.rs` and run it on your computer. When your NuttX tools are ready, build the worker with the same manifest and profile.
 
 The [checked-in source](../examples/basic-firmware/) matches the code used in the tutorial tests.

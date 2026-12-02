@@ -9,7 +9,7 @@ button,input{font:inherit}
 button{cursor:pointer}
 button:disabled{cursor:wait}
 button,a,input,summary{touch-action:manipulation}
-:focus-visible{outline:3px solid var(--sky);outline-offset:4px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
 button:focus:not(:focus-visible),main:focus{outline:none}
 [hidden]{display:none!important}
 img{max-width:100%;height:auto}

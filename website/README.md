@@ -20,7 +20,7 @@ See [EDITORIAL.md](EDITORIAL.md) for the documentation structure and the externa
 
 ## Build locally
 
-Install the Rust toolchain pinned in `rust-toolchain.toml`. From the repository root, create a virtual environment, install the pinned Python packages, and build the Rust API artifact before rendering the site:
+Install Python 3.11 or newer and the Rust toolchain pinned in `rust-toolchain.toml`. From the repository root, install the pinned Python packages in a virtual environment. Build the Rust API artifact first, then render and check the site:
 
 ```sh
 python3 -m venv target/website-venv
@@ -75,11 +75,11 @@ For browser tests:
 
 ```sh
 python -m pip install playwright==1.57.0
-python -m playwright install --with-deps chromium
+python -m playwright install chromium
 python website/tests/browser.py --site target/website --base-path /nxrs/
 ```
 
-The browser runner starts its own prefixed local server. It checks desktop/mobile navigation, search and focus, themes (including reference SVGs), pagination across guide sections, the mobile section index, reference coverage, code controls, and no-JavaScript reading. API coverage follows the catalog into generated documentation and checks symbol search and return navigation. Screenshots and reports are under `target/website-browser/`.
+On Linux, use `python -m playwright install --with-deps chromium` if browser system packages are missing. The browser runner starts its own prefixed local server. It checks desktop and mobile navigation, search and focus, both themes, reference SVGs, code controls, and reading with JavaScript disabled. API checks follow the catalog into Rustdoc and back. Find screenshots and reports in `target/website-browser/`.
 
 ## Diagrams
 

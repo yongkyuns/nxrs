@@ -14,26 +14,17 @@
   <a href="https://yongkyuns.github.io/nxrs/guide/getting-started/">Getting started</a> ·
   <a href="https://yongkyuns.github.io/nxrs/guide/start-here/">User guide</a> ·
   <a href="https://yongkyuns.github.io/nxrs/guide/motivation/">Why NXRS?</a> ·
-  <a href="https://yongkyuns.github.io/nxrs/reference/">Reference</a>
+  <a href="https://yongkyuns.github.io/nxrs/api/">Rust API</a> ·
+  <a href="https://yongkyuns.github.io/nxrs/reference/">Engineering reference</a>
 </p>
 
 **NXRS is an experimental, general-purpose Rust firmware development environment built on [Apache NuttX](https://nuttx.apache.org/).**
 
-NuttX supplies the RTOS and board support. NXRS brings together Rust standard-library integration, peripheral interfaces, reusable firmware components, and platform profiles. Applications use ordinary Rust `std`, threads, and synchronous functions, with event-driven services where independent execution is needed.
-
-## Why this project?
-
-Embedded projects often need similar software: device access, processing, communication, storage, and control. Hardware constraints and fragmented tooling make that software harder to reuse. Separating application behavior, hardware integration, and product configuration helps with testing and later hardware revisions.
-
-NXRS uses NuttX's standards-oriented C/POSIX interfaces underneath the Rust standard library. This allows applications to use familiar Rust APIs while NuttX handles operating-system and board responsibilities. The component and profile design also borrows ideas from Zephyr's reusable subsystems and declarative device configuration.
-
-Concurrency uses ordinary threads rather than requiring an async runtime. Active components own their state and receive typed events; other behavior remains in regular functions and objects. Applications choose their communication and delivery policies.
-
-Read [Why NXRS?](website/guide/motivation.md) for the reasoning and [Current status](website/guide/status.md) for the implementation and tests. NXRS is an independent project built on NuttX.
+Write a Cargo application using ordinary Rust `std`, run it on your computer, and build the same source for NuttX. NuttX supplies the RTOS and board support. NXRS supplies the Rust integration, peripheral interfaces, and profiles that connect an application to a target.
 
 ## Getting started
 
-With Git, Rust, and your host's native build tools installed:
+Install Git, Rust through rustup, and the native build tools for [Linux, macOS, or Windows](website/guide/getting-started.md#install-the-host-tools). Then run the checked-in greeting on your computer.
 
 ```sh
 git clone https://github.com/yongkyuns/nxrs.git
@@ -41,9 +32,11 @@ cd nxrs
 cargo run --locked --manifest-path website/examples/basic-firmware/Cargo.toml --bin hello
 ```
 
-The program prints `Hello from NXRS`. It is an ordinary, self-contained Cargo application with no hardware dependencies. [Your first application](website/guide/first-application.md) explains its manifest and how to use it as a starting point.
+The program prints `Hello from NXRS`. This example needs no board or target tools. Next, [create your own Cargo package](website/guide/first-application.md) and [boot it in QEMU](website/guide/firmware.md). The QEMU walkthrough uses Ubuntu 24.04 on x86-64.
 
-Follow [Getting started](website/guide/getting-started.md) for host setup and [Building for NuttX](website/guide/firmware.md) to boot your own application in QEMU. The [examples index](website/guide/examples.md) links runnable Rust recipes, a controller tutorial, and the simulated Matter light.
+## Why this project?
+
+Firmware often needs the same device access, storage, and communication on several boards. Keeping application behavior in Cargo packages and board choices in profiles makes that behavior easier to test and reuse. Reusable components can run synchronously in the caller or own a thread when they need to make progress independently. Read the [design rationale](website/guide/motivation.md) and check [what has been validated](website/guide/status.md) for the target you plan to use.
 
 ## Architecture
 
@@ -64,7 +57,7 @@ See the [architecture overview](website/guide/overview.md), [services guide](web
 
 ## Building firmware
 
-The repository's `cargo nxrs` frontend selects the application and target configuration:
+Run `cargo nxrs` from the NXRS checkout. You can inspect the available applications and platforms and resolve a build plan before installing target tools.
 
 ```sh
 cargo nxrs apps
@@ -72,7 +65,7 @@ cargo nxrs platforms
 cargo nxrs build --app std-demo --profile esp32s3-qemu-mock --dry-run
 ```
 
-After installing the target prerequisites, remove `--dry-run` to build the image. [Building for NuttX](website/guide/firmware.md) covers setup, outputs, and execution. [Profiles and overlays](website/guide/profiles.md) explains the configuration inputs.
+After installing the [target prerequisites](website/guide/firmware.md#prepare-ubuntu), remove `--dry-run` to build the image. The [build workflow](website/guide/build-system.md) explains where to find the image and the record of its inputs.
 
 Use `cargo nxrs config --app event-demo --platform cores3` to search, review, and save native NuttX settings for a selected build. The [configuration guide](website/guide/profiles.md#configure-nuttx) covers prerequisites, shared fragment ownership, Save & sync, and scriptable checks. The next ordinary build consumes the saved settings.
 
@@ -98,19 +91,12 @@ Each summary states the tested workload, useful conclusion and measurement limit
 
 ## Documentation and examples
 
-The [user guide](website/guide/start-here.md) covers general firmware development. [Examples](website/guide/examples.md) collects small learning programs and optional application-specific code, including IoT applications. These examples use the framework; they do not define its application domain.
-
-| Topic | Documentation |
+| If you want to… | Start here |
 | --- | --- |
-| Project background | [Why NXRS?](website/guide/motivation.md) |
-| Application development | [Getting started](website/guide/getting-started.md), [Your first application](website/guide/first-application.md) |
-| Design and interfaces | [Designing an application](website/guide/designing-applications.md), [Interfaces and APIs](website/guide/interfaces.md) |
-| Standard APIs and execution | [Standard library](website/guide/standard-library.md), [Services](website/guide/services.md) |
-| Hardware and configuration | [Drivers and HALs](website/guide/hardware.md), [Profiles](website/guide/profiles.md) |
-| Build workflow | [From inputs to firmware](website/guide/build-system.md) |
-| Communication and files | [Networking and storage](website/guide/io.md) |
-| Tests and debugging | [Testing guide](website/guide/testing.md), [Troubleshooting](website/guide/troubleshooting.md) |
-| Implementation details | [Engineering reference](docs/README.md) |
+| Design, configure, or debug an application | [User guide task index](website/guide/start-here.md#choose-your-next-task) |
+| Find a library or look up a Rust type | [Rust API reference](https://yongkyuns.github.io/nxrs/api/) |
+| Adapt a runnable program | [Examples](website/guide/examples.md) |
+| Understand source ownership or check target evidence | [Engineering reference](docs/README.md) |
 
 See [AGENTS.md](AGENTS.md) for implementation conventions, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [website maintenance](website/README.md) for site changes.
 

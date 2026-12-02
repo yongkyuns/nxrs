@@ -67,7 +67,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('h1')).to_have_text('NXRS')
             expect(page.locator('.lead')).to_contain_text('experimental')
             assert page.locator('body').inner_text().lower().count('experimental') == 1
-            expect(page.locator('#validation-title')).to_have_text('Implementation and validation')
+            expect(page.locator('.project-note').get_by_role('link', name='Current status')).to_be_visible()
             assert 'fusion' not in page.locator('main').inner_text().lower()
             assert page.locator('iframe').count() == 0
             assert page.locator('.brand img').evaluate('(img) => img.complete && img.naturalWidth > 0')
@@ -84,9 +84,10 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.keyboard.press('/')
             expect(page.locator('#search-dialog')).to_be_visible()
-            page.locator('#search-input').fill('profiles')
-            expect(page.locator('#search-results a').first).to_be_visible()
-            expect(page.locator('#search-results a').first).to_contain_text('Profiles')
+            for query, title in (('configure NuttX', 'Profiles and overlays'),
+                                 ('install Rust', 'Getting started')):
+                page.locator('#search-input').fill(query)
+                expect(page.locator('#search-results a').first.locator('strong')).to_have_text(title)
             page.keyboard.press('Escape')
             expect(page.locator('#search-dialog')).not_to_be_visible()
             expect(page.locator('.search-open')).to_be_focused()
@@ -119,6 +120,13 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             assert page.locator('#experimental-iot-camera').count() == 1
             assert page.locator('#navigation-and-service-composition').count() == 1
             report['checks'].append('primary navigation, grouped sidebar, breadcrumbs, pagination and existing example anchors')
+            page.get_by_role('link', name='CoreS3 and M135 setup', exact=True).click()
+            expect(page).to_have_url(url + 'reference/m5stack-cores3/')
+            page.locator('.prose').get_by_role('link', name='Tracker relay', exact=True).click()
+            expect(page).to_have_url(url + 'reference/motion-tracker/relay/#public-live-aiding')
+            expect(page.locator('#public-live-aiding')).to_be_visible()
+            report['checks'].append('physical Motion Tracker setup leads to public GNSS aiding')
+            main_nav.get_by_role('link', name='Examples', exact=True).click()
             page.get_by_role('link', name='Simulated Matter light', exact=True).click()
             expect(page).to_have_url(url + 'reference/matter/led-example/')
             expect(page.locator('h1')).to_have_text('Switch an Nxrs LED from Home Assistant')
@@ -203,6 +211,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='Rust API', exact=True).click()
             expect(page.locator('h1')).to_have_text('Rust API reference')
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
+            expect(page.locator('#api-telemetry td').last).to_contain_text('collector-tls')
             expect(page.locator('#api-led')).to_contain_text('nxrs-led')
             page.screenshot(path=str(output / 'api-catalog-desktop.png'), full_page=True)
             page.keyboard.press('/')
@@ -282,6 +291,9 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                     mobile_figure.screenshot(path=str(output / 'rtos-comparison-mobile.png'))
             page.goto(url + 'guide/getting-started/', wait_until='networkidle')
             expect(page.locator('.mobile-toc')).to_be_visible()
+            assert page.locator('.mobile-toc').evaluate(
+                "(toc) => Boolean(toc.compareDocumentPosition(document.querySelector('article h1')) & Node.DOCUMENT_POSITION_PRECEDING)"
+            )
             page.locator('.mobile-toc summary').click()
             section_link = page.locator('.mobile-toc a').first
             section_target = section_link.get_attribute('href')

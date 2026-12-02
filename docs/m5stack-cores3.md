@@ -1,19 +1,21 @@
 # CoreS3 navigation and display
 
-The initial `m5stack-cores3-gnss` profile targets M5Stack CoreS3 K128 with
-Module GNSS M135 (NEO-M9N and BMI270). It is a development bring-up image;
-physical boot, module power and sensor performance are not yet qualified.
-It does not inherit the camera board’s flash layout or security deployment.
+Use this reference to wire the M135 navigation module to a CoreS3 K128 or to
+check which profile to build. The M135 supplies a u-blox NEO-M9N receiver and
+a second BMI270. The base `m5stack-cores3-gnss` profile brings up the module
+sensors. The [Motion Tracker build](../app/motion-tracker/README.md#cores3-and-m135-setup)
+uses `m5stack-cores3-dual-imu` for both IMUs, the display, and Bluetooth LE.
+Check the board’s hardware revision and the tracker’s flash layout before
+loading firmware.
 
 ```sh
 cargo nxrs build --app event-demo --platform cores3
 ```
 
-The board registers raw buses. The profile binds the GNSS and IMU roles to their
-UART and I²C resources. The GNSS HAL owns the UART and calls the UBX driver. The IMU HAL owns I²C,
-BMI270 initialization and SI conversion. Navigation projects WGS84 fixes into
-local coordinates. Services and apps contain no board or OS selection.
-HAL-owned workers acquire data and publish bounded typed events to services.
+The board registers the buses and the profile binds devices to them. The GNSS
+and IMU HALs own acquisition and publish typed events. The UBX and BMI270
+drivers handle the chip protocols, and the BMI270 driver returns measurements
+in SI units. Navigation projects WGS84 fixes into local coordinates.
 
 | Resource | CoreS3 GPIO / setting |
 | --- | --- |
@@ -71,8 +73,22 @@ The [M135 v1.0 schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/561/S
 leaves INT1/INT2 unconnected to the M-Bus. The stock profile omits `imu.irq-device`
 and explicitly uses ODR-derived wakes. A wired board can supply a registered
 rising-edge GPIO node; failure to acquire that configured IRQ remains an error.
-Services contain neither timing nor device-wiring knowledge. Physical FIFO
-throughput, timing, power and memory qualification remain open.
+Keep timing and device wiring in the driver, HAL, and profile layers. Treat
+the sample rate as a configuration target and measure loss and timing with
+your intended workload.
+
+### Pair an iPhone and provide GNSS aiding
+
+Use the [Motion Tracker pairing steps](../app/motion-tracker/README.md#live-iphone-data-over-bluetooth)
+to see live sensor data. To supply public orbit data, configure the
+[Tracker relay](../tools/tracker-map/README.md#public-live-aiding) and enter its
+address in Nxrs Home before scanning the pairing code. The receiver can
+acquire a fix autonomously when the relay is unavailable.
+
+The [physical iPhone test](../tests/gnss-aiding-integration/RESULTS.md#public-live-aiding-through-an-iphone)
+checks receipt by the M9 during simultaneous IMU recording. Use the
+[cold-start comparison fixture](../tests/gnss-aiding-integration/ttff/README.md)
+to measure time to first fix in your own conditions.
 
 ## Built-in display
 

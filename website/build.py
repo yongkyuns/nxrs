@@ -141,7 +141,8 @@ class Site:
         return (f"{self.config['repository']}/{kind}/{quote(self.revision, safe='/')}/"
                 + quote(source, safe='/') + (f'#{fragment}' if fragment else ''))
 
-    def register(self, source: str, route: str, section: str, title: str = '') -> None:
+    def register(self, source: str, route: str, section: str, title: str = '',
+                 description: str = '') -> None:
         if source in self.pages:
             raise ValueError(f'duplicate source: {source}')
         if route in self.routes.values():
@@ -153,14 +154,16 @@ class Site:
         tokens = self.md.parse(content)
         first = next((tokens[i + 1] for i, t in enumerate(tokens[:-1])
                       if t.type == 'heading_open' and t.tag == 'h1'), None)
+        reference_descriptions = self.config.get('reference_descriptions', {})
         self.routes[source] = route
         self.pages[source] = dict(source=source, route=route, section=section,
                                   title=title or (plain(first) if first else file.stem),
+                                  description=description or reference_descriptions.get(source.removeprefix('docs/'), ''),
                                   tokens=tokens)
 
     def discover(self) -> None:
-        for key, title, _ in self.config['guides']:
-            self.register(f'website/guide/{key}.md', f'guide/{key}/', 'User guide', title)
+        for key, title, description in self.config['guides']:
+            self.register(f'website/guide/{key}.md', f'guide/{key}/', 'User guide', title, description)
         if self.api_catalog:
             self.register('website/api.md', 'api/', 'Rust API reference')
         for path in sorted((self.root / 'docs').rglob('*.md')):
@@ -251,7 +254,8 @@ class Site:
             if token.type in ('html_block', 'html_inline'):
                 token.content = self.rewrite_html(token.content, page['source'])
         self.search.append(dict(title=page['title'], url=self.url(page['route']),
-                                section=page['section'], headings=' '.join(x['title'] for x in headings),
+                                section=page['section'], description=page['description'],
+                                headings=' '.join(x['title'] for x in headings),
                                 text=' '.join(texts)))
         content = self.md.renderer.render(tokens, self.md.options, {})
         if page['source'] == tracker_demo.GUIDE:
@@ -345,7 +349,9 @@ class Site:
             related_key = self.config.get('reference_guides', {}).get(source.removeprefix('docs/'))
             related_guide = next((item for item in guides
                                   if item['route'] == f'guide/{related_key}/'), None)
+            description = self.pages.get(source, {}).get('description') or self.config['description']
             target.write_text(template.render(**shared, route=route, title=title, kind=kind,
+                              description=description,
                               content=content, toc=toc or [], source_url=self.github(source) if source else '',
                               related_guide=related_guide,
                               all_references=sorted((p for p in self.pages.values() if p['section'] == 'Reference'),

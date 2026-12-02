@@ -17,13 +17,10 @@ The catalog shows both names you need: Cargo selects package `nxrs-led`, while R
 
 These pages document the website's source revision using the pinned Rust toolchain on a host, with capability bindings unselected. Product profiles supply actual hardware bindings and device instances; acquisition still reports resource availability and initialization errors. See [Profiles and overlays](guide/profiles.md) and [Testing and debugging](guide/testing.md) for target configuration and qualification.
 
-Ordinary default features are retained, including messaging channels. The reference also includes these explicit features:
-
-| Cargo package | Included features | APIs to look for |
-| --- | --- | --- |
-| `nxrs-camera` | `replay` | `camera::replay` for explicit file replay |
-| `nxrs-storage` | `recording` | `storage::recording` for queued file recording |
-| `nxrs-composition` | `imu`, `gnss` | IMU and GNSS device-access modules |
+This reference retains Cargo default features, including messaging channels.
+The catalog lists any additional features selected for each library from the
+Rustdoc build record. Check the package’s own feature requirements before
+using a feature-gated API in your application.
 
 The named devices available through `composition` follow the selected product profile. The public `imu::construction` and `gnss::construction` modules serve platform catalogues and qualification; applications use the catalogue's device accessors and the capability APIs. Detector model features and diagnostic probes are not enabled in this view. Private provider and build-tooling interfaces are outside the public catalog.
 
