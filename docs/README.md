@@ -9,6 +9,7 @@ Use these engineering references to find where an interface belongs, how a targe
 | [Architecture](architecture.md) | Components and source ownership |
 | [Build system](build-system.md) | Applications, profiles, toolchains, and outputs |
 | [Rust std on NuttX](nuttx-std.md) | Standard-library and target integration |
+| [Upstream patchsets and provenance](upstream-patchsets.md) | Downstream dependency changes, build receipts, and opt-in compiler experiments |
 | [HAL architecture](hal-platform-architecture.md) | Capability APIs and implementation boundaries |
 | [NuttX device access](nuttx-device-access.md) | Native resources and Rust access |
 | [Peripheral composition](peripheral-composition.md) | Devices, resources, aliases, and overlays |

@@ -110,7 +110,7 @@
     "static-device-composition.md": "Canonical physical instances, acquisition ownership and typed construction.",
     "concurrency-event-communication.md": "Bounded delivery, one wait point, overload, cancellation and joined shutdown.",
     "editor-setup.md": "Prepare host or target Rust and native tooling for the editor.",
-    "upstream-patchsets.md": "Pinned dependency patches, preparation receipts and maintenance boundaries.",
+    "upstream-patchsets.md": "Downstream changes to NuttX, Rust std, and libc, optional Xtensa LLVM experiments, and where builds record applied patches.",
     "assets/README.md": "Diagram sources, visual conventions and reproducible SVG generation.",
     "nuttx-device-access.md": "Choose std operations, bus traits or a minimal native device control.",
     "native-backend.md": "Qualify software camera replay, directory recording and UDP on the host.",

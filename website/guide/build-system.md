@@ -45,7 +45,7 @@ Changing a profile does not add an arbitrary crate to your application. Cargo re
 </figure>
 
 1. **Resolve the application and profile.** Read firmware metadata, profile inheritance, ordered overlays, supported bindings, and required capabilities. Validate target compatibility and resource conflicts.
-2. **Prepare the target inputs.** Use the pinned native sources and registered patches. Configure NuttX and its generated headers; select the matching Rust standard-library sources, compiler, and target settings.
+2. **Prepare the target inputs.** Use the pinned native sources and [registered upstream patches](../../docs/upstream-patchsets.md#what-nxrs-changes). Configure NuttX and its generated headers, then select the matching Rust standard-library sources, compiler, and target settings.
 3. **Resolve and compile the Cargo graph.** Cargo chooses dependencies and features. Shared preparation supplies validated device declarations and the consumed native helpers. Package adapters check those prepared inputs before using them.
 4. **Link the firmware.** The Rust executable and configured NuttX build become the target image. Entry metadata registers the selected application command.
 5. **Check and record the result.** Inspect the resulting configuration, ABI and source selection, symbols, image layout, and provenance. A successful build produces artifacts for the separate emulator or board execution step.
@@ -80,7 +80,10 @@ The default directory is `target/build/<binary>/<profile>/`. `--out` selects a d
 | `provider-selection.json` | Which bindings, Cargo selections, and prepared resources were recorded? |
 | `cargo-messages.jsonl` | Which compiler artifacts did Cargo report? |
 | `std-source.json`, `abi-report.json` | Which standard-library source and ABI checks were used? |
+| `nuttx-patches.json`, `nuttx-apps-patches.json`, `std-patch.json` | Which patches were applied to NuttX, NuttX Apps, Rust `std`, and `libc`? |
 | `image-size.txt`, `image-layout.txt`, `provenance.txt` | What was linked, where was it placed, and which build inputs produced it? |
+
+ESP32-S3 and signed MCUboot builds also record their applicable patches in `esp-hal-patches.json` and `mcuboot-patches.json`, respectively. For the scope and rationale of the patches, see [Upstream patchsets and provenance](../../docs/upstream-patchsets.md).
 
 The image filename is profile-specific. The tutorial creates `nuttx.merged.bin` for ESP32-S3 QEMU; a different board or bootloader can require another image. Use the profile's board instructions instead of renaming an artifact.
 
