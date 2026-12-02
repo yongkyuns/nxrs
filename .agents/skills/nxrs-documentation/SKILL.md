@@ -1,6 +1,6 @@
 ---
 name: nxrs-documentation
-description: Write and improve NXRS tutorials, task guides, API explanations, README content, architecture explanations, and documentation website UI. Use for natural technical prose, runnable Rust and firmware examples, navigation, typography, diagrams, responsive layouts, themes, or accessibility of the existing NXRS website. Ground claims in current source and distinguish host, target, emulator, and physical hardware evidence.
+description: Write, maintain, or audit NXRS READMEs, tutorials, task guides, public API contracts, architecture explanations, diagrams, and documentation website UI. Use for natural technical prose, runnable Rust and firmware examples, navigation, typography, diagrams, responsive layouts, themes, or accessibility of the existing NXRS website. Ground claims in current source and distinguish host, target, emulator, and physical hardware evidence.
 ---
 
 # NXRS documentation
@@ -57,13 +57,19 @@ Give complete code when it must run, explain the files the reader owns, and end
 with a specific next task. Keep build-system explanation distinct from a target
 walkthrough. Link both directions when it helps a reader arriving through search.
 
+For a README, API contract, or documentation-drift review, use
+[README, API, and audit](references/readme-api-audit.md). Prefer linking to one
+maintained detail source instead of adding a second feature inventory.
+
 ## 3. Ground commands, examples, and claims
 
 Trace commands and APIs to source, manifests, profiles, owning tests, and current
 guides. State working directory, pinned toolchain, configuration, output, and relevant
 platform constraints. Keep source-checked tutorial markers and runnable projects
 aligned. Do not hand-edit generated Rustdoc or copy its signatures into a second
-catalog. Rebuild API artifacts when their recorded inputs change.
+catalog. Rebuild API artifacts when their recorded inputs change. Document public
+behavior and its failure/resource contracts in owning Rust docs; keep a guide
+focused on the caller's task.
 
 Use the existing `cargo nxrs build` workflow for NuttX instructions. Keep application
 behavior in ordinary Rust and profile/platform choices at their documented boundary.
@@ -102,7 +108,11 @@ them. Check links, fragments, code, tables, diagrams, focus, navigation, and sea
 as applicable. Verify root and project-prefix paths when the renderer or links change.
 State any blocked inspection and its missing prerequisite.
 
-## 6. Finish with precise evidence
+## 6. Audit and finish with precise evidence
+
+For a behavior-changing diff, follow affected callers and documentation surfaces
+using [the drift audit](references/readme-api-audit.md#review-for-drift). Fix or
+report specific discrepancies; avoid sweeping rewrites and unsupported claims.
 
 Describe the reader improvement, source files changed, commands actually run and
 their results, and any remaining gap. Separate site rendering and example execution

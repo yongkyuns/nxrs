@@ -77,8 +77,9 @@ Load only the relevant sources: [HAL architecture](../../../docs/hal-platform-ar
   generated-input identity, and consumed helpers. Additive driver features and
   detached consumers must work without hardware selection in app/service code.
   A dry run does not prove native configuration or target ABI compatibility.
-- Inspect documentation against changed behavior. Use existing architecture pages;
-  avoid introducing a second conflicting design narrative. For camera, detector,
+- Inspect documentation against changed behavior using the [documentation drift audit](../nxrs-documentation/references/readme-api-audit.md#review-for-drift)
+  when public contracts, configuration, support or workflows change. Use existing
+  architecture pages; avoid introducing a second conflicting design narrative. For camera, detector,
   radio, or security changes, read that subsystem's own contracts before judging.
 - Evaluate performance claims against the actual workload, clocks, resource budget,
   memory placement, and achieved rates. Keep host tests, emulator results, and

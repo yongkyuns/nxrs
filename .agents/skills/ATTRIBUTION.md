@@ -22,3 +22,15 @@ this repository; its references identify additional writing and accessibility so
 
 The upstream material is MIT-licensed. Its copyright and permission notice are
 retained in [LICENSE.mattpocock-skills](LICENSE.mattpocock-skills).
+
+## Additional documentation influences
+
+The consolidated documentation workflow is repository-authored, with guidance
+informed by these references (no third-party skill files, scripts, or design
+systems are vendored):
+
+- [Diátaxis](https://diataxis.fr/) and [Matteo Collina's documentation skill](https://github.com/mcollina/skills/blob/main/skills/documentation/SKILL.md): distinguish learning, tasks, lookup and explanation.
+- [Mthines' docs skill](https://github.com/mthines/agent-skills/tree/main/skills/authoring/docs): README curation and checking documentation against changes.
+- [Vercel agent skills](https://github.com/vercel-labs/agent-skills) and [web design guidelines](https://vercel.com/design/guidelines): editorial and interface review.
+- [Next.js docs-diagrams](https://github.com/vercel/next.js/tree/canary/.agents/skills/docs-diagrams) and [write-guide](https://github.com/vercel/next.js/tree/canary/.agents/skills/write-guide): reproducible diagrams and progressive examples; NXRS retains its own renderer.
+- [Google developer documentation style](https://developers.google.com/style), [Rust API documentation guidelines](https://rust-lang.github.io/api-guidelines/documentation.html), and [Rustdoc doctests](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html): clear prose and source-verified contracts.

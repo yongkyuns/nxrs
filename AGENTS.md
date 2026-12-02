@@ -358,7 +358,7 @@ existing architecture documents.
 | Review a change against its requirements and repository rules | [nxrs-change-review](.agents/skills/nxrs-change-review/SKILL.md) |
 | Compare interfaces or record a consequential design decision | [nxrs-design](.agents/skills/nxrs-design/SKILL.md) |
 | Improve the development workflow after an observed problem | [nxrs-retro](.agents/skills/nxrs-retro/SKILL.md) |
-| Write documentation or improve the documentation website | [nxrs-documentation](.agents/skills/nxrs-documentation/SKILL.md) |
+| Write or audit READMEs, API docs, guides, diagrams, or the documentation website | [nxrs-documentation](.agents/skills/nxrs-documentation/SKILL.md) |
 
 Keep durable project facts in their existing source documents and link to them
 from skills. Choose routine implementation details within the authorized scope;
