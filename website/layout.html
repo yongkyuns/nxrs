@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="{{ config.description }} Application development, configuration, testing and examples.">
+  <meta name="description" content="{{ description }}">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; {% if route == 'guide/motion-tracker/' %}frame-src 'self'{% else %}frame-src 'none'{% endif %}; connect-src 'self'; object-src 'none'; base-uri 'self'">
   <title>{{ title }} · NXRS</title>
   <link rel="canonical" href="{{ config.url }}{{ route }}">
@@ -36,13 +36,13 @@
     <div>
       <h1 id="project-title">NXRS</h1>
       <p class="lead">An experimental, general-purpose Rust firmware development environment built on NuttX.</p>
-      <p>A firmware application needs its own behavior and a way to reach the board. NXRS lets you write the behavior in ordinary Rust while NuttX supplies scheduling, drivers, and board support. Start with a small program on your computer, then boot the same source on NuttX.</p>
+      <p>Start with a small Cargo application on Linux, macOS, or Windows. The firmware tutorial takes that same source to a NuttX shell in QEMU, where you can try it without a board.</p>
       <p><a href="{{ url('guide/getting-started/') }}">Getting started →</a> · <a href="{{ url('guide/motivation/') }}">Why NXRS?</a></p>
     </div>
     <aside class="project-note" aria-labelledby="validation-title">
-      <h2 id="validation-title">Implementation and validation</h2>
-      <p>Basic validation includes host tests, target integration checks, execution in the NuttX simulator and QEMU, and on-board performance and memory evaluations.</p>
-      <p><a href="{{ url('guide/status/') }}">Current status</a><br><a href="{{ url('guide/performance/') }}">Performance findings and measurement</a></p>
+      <h2 id="validation-title">Check target support</h2>
+      <p>Find what’s implemented, what has run on a board, and what you’ll need to measure for your workload.</p>
+      <p><a href="{{ url('guide/status/') }}">Current status</a><br><a href="{{ url('guide/performance/') }}">Performance and memory</a></p>
     </aside>
   </section>
   <section class="project-section" aria-labelledby="reading-title">
@@ -109,6 +109,7 @@
     <article class="prose"><h1>Engineering reference</h1><p class="intro">Find where an interface belongs, what a target supports, or which measurements apply to your workload.</p><p>Start with a maintained explanation. The measurement guides show how to test your own configuration, and the historical reports preserve the original evidence. Use the <a href="{{ url('guide/start-here/') }}">user guide</a> to follow a task step by step.{% if has_api %} Look up public types and functions in the <a href="{{ url('api/') }}">Rust API reference</a>.{% endif %}</p>
       <table><thead><tr><th>Your question</th><th>Start here</th></tr></thead><tbody>
         <tr><td>Where should my code belong?</td><td><a href="{{ url('reference/architecture/') }}">Architecture and ownership</a></td></tr>
+        <tr><td>Which settings and tools produced my image?</td><td><a href="{{ url('guide/build-system/#read-the-build-output') }}">Read the build output</a></td></tr>
         <tr><td>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('reference/rtos-comparison/') }}">Same-board comparison results</a></td></tr>
         <tr><td>Will my application fit and meet its timing budget?</td><td><a href="{{ url('guide/performance/') }}">Performance and memory</a></td></tr>
         <tr><td>What has actually been exercised?</td><td><a href="{{ url('guide/status/') }}">Current status and validation</a></td></tr>
@@ -133,11 +134,16 @@
       </div></section>
     </article>
     {% else %}
-      {% if kind == 'reference' %}<p class="reference-note">Engineering reference{% if related_guide %} · Start with <a href="{{ url(related_guide.route) }}">{{ related_guide.title }}</a> for a practical introduction.{% endif %}</p>{% endif %}
-      {% if toc %}
-      <details class="mobile-toc"><summary>On this page</summary><nav aria-label="Page sections">{% for item in toc if item.level == 2 %}<a href="#{{ item.id }}">{{ item.title }}</a>{% endfor %}</nav></details>
-      {% endif %}
-      <article class="prose">{{ content | safe }}</article>
+      {% if kind == 'reference' and related_guide %}<p class="reference-note">Start with <a href="{{ url(related_guide.route) }}">{{ related_guide.title }}</a> for a practical introduction.</p>{% endif %}
+      {% set heading, heading_end, body = content.partition('</h1>') %}
+      {% set sections = toc | selectattr('level', 'equalto', 2) | list %}
+      <article class="prose">
+        {{ (heading + heading_end) | safe }}
+        {% if sections %}
+        <details class="mobile-toc"><summary>On this page</summary><nav aria-label="Page sections">{% for item in sections %}<a href="#{{ item.id }}">{{ item.title }}</a>{% endfor %}</nav></details>
+        {% endif %}
+        {{ body | safe }}
+      </article>
       <div class="page-footer"><a href="{{ url('guide/start-here/') }}">Guide index</a><a href="{{ source_url }}">View Markdown source ↗</a><a href="{{ config.repository }}/issues/new">Report a documentation problem ↗</a></div>
       {% if kind == 'guide' and (current.previous or current.next) %}
       <nav class="page-navigation" aria-label="Guide pagination">

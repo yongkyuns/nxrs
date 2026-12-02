@@ -1,32 +1,53 @@
-# Tracker relay
+<a id="tracker-relay"></a>
 
-`relay.py` serves the existing map (`NXM5`) and qualified UTC (`NXT1`)
-requests and bounded GNSS assistance (`NXA1`) on the same TLS connection
-entry point. Each connection carries one 13-byte request. Replies are sent
-in writes of at most 1024 bytes to fit the firmware TLS record buffer.
+# Motion Tracker relay
 
-The relay uses the existing Python dependencies Pillow and requests-cache.
-The assistance providers use the Python standard library. Public live aiding
-also uses host `curl` and `gzip` for the published source files.
+Run the relay when a tracker needs a map, a UTC hint, or satellite assistance.
+For live GNSS aiding, the relay can convert public navigation data for the
+u-blox M9. The tracker connects directly over an available IP route or uses
+its paired iPhone to forward the connection. In either case the tracker
+authenticates the relay using the certificate fingerprint.
+
+Run the examples from the NXRS checkout on a host with Python, Pillow, and
+requests-cache. Public live aiding also needs `curl` and `gzip` on the host.
+Use a private IPv4 address reachable from the tracker or phone.
 
 ## Configure assistance
 
 ### Public live aiding
 
-Run the relay on a private IPv4 address reachable from Nxrs Home:
+You can use public live aiding without an AssistNow account. Use a PEM
+certificate with a named P-256 curve. For a new bench relay, create a
+short-lived certificate under `target/` and print its SHA-256 fingerprint.
+
+```sh
+umask 077
+relay_dir=target/tracker-relay
+mkdir -p "$relay_dir"
+openssl ecparam -name prime256v1 -genkey -noout -out "$relay_dir/key.pem"
+openssl req -new -x509 -sha256 -days 7 -key "$relay_dir/key.pem" \
+  -subj /CN=nxrs-tracker-relay -out "$relay_dir/cert.pem"
+openssl x509 -in "$relay_dir/cert.pem" -outform DER | openssl dgst -sha256 -r
+```
+
+Use the first field of the digest output for the tracker’s `--time-pin`.
+Set `RELAY_IPV4` to the relay host’s reachable address and
+`HOST_CLOCK_ERROR_MS` to its verified absolute UTC error bound in milliseconds.
 
 ```sh
 python tools/tracker-map/relay.py \
-  --cert relay-cert.pem --key relay-key.pem \
+  --cert "$relay_dir/cert.pem" --key "$relay_dir/key.pem" \
+  --cache "$relay_dir/tiles.sqlite" \
   --bind "$RELAY_IPV4" --port 8444 \
   --utc-error-ms "$HOST_CLOCK_ERROR_MS" --public-aiding
 ```
 
-Supply a verified absolute host UTC error bound in milliseconds. Enter the
-relay's address and port in the [Motion Tracker pairing workflow](../../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay).
-Use a PEM certificate with a named P-256 curve. The tracker verifies its
-configured fingerprint and handles receiver injection. The same source works
-with the tracker's direct IP route.
+Follow the [tracker startup and iPhone pairing steps](../../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay).
+Enter the relay address and port in Nxrs Home before scanning the pairing code.
+The tracker requests live aiding during startup and handles the injection.
+The iPhone’s live sensor status confirms the BLE data stream. The
+[receiver test results](../../tests/gnss-aiding-integration/RESULTS.md#public-live-aiding-through-an-iphone)
+record the separate check for M9 acknowledgments.
 
 The relay caches the [BKG navigation snapshot](https://igs.bkg.bund.de/root_ftp/NTRIP/BRDC/)
 for five minutes and the [GPS YUMA](https://celestrak.org/GPS/almanac/Yuma/almanac.yuma.txt)
@@ -86,6 +107,10 @@ There are no automatic retries. The device independently owns its end-to-end
 deadline and cancellation. No network request is made by the tests.
 
 ## Assistance wire
+
+The same TLS listener serves map (`NXM5`), qualified UTC (`NXT1`), and GNSS
+assistance (`NXA1`). Each connection carries one 13-byte request. The relay
+sends replies in chunks of at most 1024 bytes to fit the firmware TLS buffer.
 
 All integers are big-endian. The format identifier is four opaque bytes.
 The common 64 KiB admission limit is a resource budget, not a provider

@@ -104,10 +104,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-Keep your manifest unchanged. From the NXRS checkout, run the same host and firmware builds:
+Keep your manifest unchanged. From the NXRS checkout, run the program on your computer.
 
 ```sh
 cargo run --locked --manifest-path ../my-firmware/Cargo.toml --bin hello
+```
+
+You should see `Processed total: 6`. To run the same worker on NuttX, complete the [target setup](firmware.md#prepare-ubuntu) and build it from the checkout.
+
+```sh
 cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock
 ```
 

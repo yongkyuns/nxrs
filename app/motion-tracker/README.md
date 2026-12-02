@@ -357,7 +357,8 @@ attempt limit rather than a byte quota.
 The same pinned relay works over an existing Wi-Fi or cellular IP route.
 The stock CoreS3 profile leaves Wi-Fi disabled. To use the paired iPhone's
 connection instead, enter the relay's IPv4 address and port in the iPhone
-tracker pairing screen and add `--aiding-via-phone` on the tracker:
+tracker pairing screen before scanning the code and add
+`--aiding-via-phone` on the tracker:
 
 ```text
 motion_tracker --aiding-via-phone --time-relay IPV4:8444 --time-pin SHA256 --aiding live
@@ -412,8 +413,9 @@ provider URL belongs in the device command. Configure the
 `live` downloads current assistance and injects it immediately. `predicted`
 downloads assistance for future days; its default requested horizon is seven
 days. The generic request accepts 1–255 days, while each provider can support a
-smaller set. The first provider supports 1, 3, 7 and 14 days. An unsupported
-request returns unavailable instead of silently choosing another horizon.
+smaller set. The public relay source serves the live product. A provisioned
+AssistNow source supports GPS predictions for 1, 3, 7 or 14 days. The relay
+returns unavailable for unsupported requests.
 Product and storage policy are separate: a cached live ephemeris is not
 predicted assistance. This implementation caches only the predicted product.
 

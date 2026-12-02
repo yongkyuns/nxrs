@@ -1,6 +1,6 @@
 # Documentation
 
-Start with the [user guide](../website/guide/start-here.md) for setup, application development, and firmware builds. The [repository README](../README.md) gives a short project overview.
+Use these engineering references to find where an interface belongs, how a target is configured, and what a test actually establishes. For a step-by-step task, start in the [user guide](../website/guide/start-here.md). For Rust types and methods, use the [API catalog](../website/api.md).
 
 ## Framework and development
 
@@ -54,6 +54,7 @@ Find runnable projects in the [examples guide](../website/guide/examples.md). Th
 | If you want to… | Read |
 | --- | --- |
 | See how a sensor application connects its components | [Event-driven application](event-driven-demo.md) |
+| Connect a physical CoreS3, pair a phone, or provide satellite assistance | [CoreS3 setup](m5stack-cores3.md) and [Tracker relay](../tools/tracker-map/README.md) |
 | Follow camera frames and detection events to a viewer | [Camera delivery](camera-detection-delivery.md) and [Native camera clients](client-camera-architecture.md) |
 | Try Matter with no board | [Switch a simulated light from Home Assistant](../website/examples/matter-led/README.md) |
 | Connect a camera to Matter | [Camera integration](../gateway/matter/integration.md) and [Bridge configuration](../gateway/matter/README.md) |

@@ -95,16 +95,20 @@ async function search() {
       const entries = await response.json();
       if (!Array.isArray(entries)) throw new Error('Invalid search index');
       searchIndex = entries.filter(item => typeof item.url === 'string' && item.url.startsWith(base))
-        .map(item => ({ ...item, normalizedTitle: normalize(item.title), normalizedHeadings: normalize(item.headings), normalizedText: normalize(item.text) }));
+        .map(item => ({ ...item, normalizedTitle: normalize(item.title),
+          normalizedDescription: normalize(item.description ?? ''),
+          normalizedHeadings: normalize(item.headings), normalizedText: normalize(item.text) }));
     }
     if (run !== generation) return;
     const words = query.split(/\s+/).filter(Boolean);
     const matches = searchIndex.map(item => {
-      const haystack = `${item.normalizedTitle} ${item.normalizedHeadings} ${item.normalizedText}`;
+      const haystack = `${item.normalizedTitle} ${item.normalizedHeadings} ${item.normalizedDescription} ${item.normalizedText}`;
       if (!words.every(word => haystack.includes(word))) return null;
       let score = item.section === 'User guide' ? 2 : 0;
       for (const word of words) score += (item.normalizedTitle.includes(word) ? 12 : 0) + (item.normalizedHeadings.includes(word) ? 5 : 0);
       if (item.normalizedTitle.includes(query)) score += 25;
+      if (item.normalizedHeadings.includes(query)) score += 24;
+      if (item.normalizedDescription.includes(query)) score += 20;
       return { item, score };
     }).filter(Boolean).sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
     for (const { item } of matches.slice(0, 12)) {

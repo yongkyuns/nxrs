@@ -4,6 +4,8 @@ You can try the Motion Tracker dashboard and its pairing flow without a CoreS3. 
 
 Use the demo to follow the display and telemetry paths together. Physical sensors and radio behavior need separate board tests.
 
+If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-cores3.md). That reference also links the iPhone pairing steps and the relay for live GNSS aiding.
+
 ## Try the tracker
 
 1. Open **Start browser demo** and wait for **2 cores active** and

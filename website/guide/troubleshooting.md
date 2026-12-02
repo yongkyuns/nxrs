@@ -19,7 +19,7 @@ Change one input at a time. Keep the failed command and original output so you c
 
 Run it from the NXRS repository root and check that `.cargo/config.toml` is present. It is a repository Cargo alias. For external applications, keep the application in its own workspace and pass its manifest to the frontend from the NXRS checkout.
 
-`cargo nxrs --help` checks whether the controller can run. If ordinary `cargo` is missing too, finish the Rust installation and open a shell whose PATH includes the installed toolchain.
+`cargo nxrs --help` checks whether the build frontend can run. If `cargo` is missing too, finish the Rust installation and open a shell whose `PATH` includes the installed toolchain.
 
 ## A host example requests a board or device
 
@@ -37,13 +37,13 @@ Distinguish an unbound capability from a configured device that failed to initia
 
 ## A profile or overlay is rejected
 
-Inspect the exact profile with `cargo nxrs profile --platform <name>` and repeat the same `--overlay` arguments in the same order as the failed build. Check unknown keys, removed aliases, missing resources, and conflicts in physical addresses or native pin claims.
+Run `cargo nxrs profile --platform <name>` with the profile from the failing build. Pass the same external `--manifest-path` if you used one, and repeat the `--overlay` arguments in order. Check for unknown keys, removed aliases, missing resources, and conflicts in device addresses or native pin claims.
 
 Changing a device `compatible` or a resource `binding` replaces the complete record. Supply the required fields for the replacement. Changing a wake table or resource Kconfig table replaces that table as a unit. An overlay cannot change the OS, target, BSP, or composition mode; create a named profile for those changes.
 
 ## Cargo reports missing or stale prepared NuttX inputs
 
-Build the selected NuttX configuration through `cargo nxrs build`. Plain `cargo check` cannot substitute for native headers, target configuration, and resource archives prepared by the frontend. Repeat the frontend build after changing a profile, binding declaration, compiler, or native source.
+Repeat the same `cargo nxrs build` to regenerate the headers, target configuration, and resource archives. If the error occurs only in Zed, point the editor at the completed build using [Editor setup](testing.md#editor-setup).
 
 Do not copy a receipt from another target or edit generated files to silence the error. If you are configuring an editor, select the completed build as described in [Testing and debugging](testing.md#editor-setup).
 

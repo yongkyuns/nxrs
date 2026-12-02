@@ -18,6 +18,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Open a maintenance shell and run a Rust command over SSH | [Dropbear and NSH](io.md#optional-remote-shell) | The ESP32-S3 terminal example needs a board |
 | Connect several services in one application | [Event-driven demo](../../docs/event-driven-demo.md) | Yes with its documented mock or simulation setup |
 | Use two devices on a shared bus | [CoreS3 second-sensor example](#add-a-second-sensor-on-cores3) | Build inspection is local; acquisition needs the configured devices |
+| Use real sensors with Motion Tracker | [CoreS3 and M135 setup](../../docs/m5stack-cores3.md) | CoreS3 K128 with M135. Pairing a phone and supplying satellite assistance are optional. |
 | Follow a working camera pipeline | [IoT camera](#iot-camera) | Parts run on the host; full capture and delivery need the relevant hardware/services |
 
 Complete the [host setup](getting-started.md) and run the commands below from the NXRS root.
@@ -89,7 +90,7 @@ The stress workload deliberately counts full-queue drops. A passing run verifies
 
 ## Test a reusable software capability
 
-These package tests exercise existing implementations without selecting a hardware profile:
+Run these commands from the NXRS checkout. The camera and storage tests enable software features. The UDP fixture exercises standard-library sockets over host loopback.
 
 ```sh
 cargo test --locked -p nxrs-camera --features replay
@@ -97,7 +98,7 @@ cargo test --locked -p nxrs-storage --features recording
 cargo run --locked -p nxrs-std-udp -- pass
 ```
 
-Follow the owning [camera](../../hal/camera/README.md), [storage](../../hal/storage/README.md), and [UDP qualification](../../tests/nuttx-std/udp/README.md) guides for runnable examples and file or network inputs. Enable the feature on the dependency that owns the functionality. The package references explain queue admission, record commit, cancellation, and cleanup contracts that matter when combining these components.
+For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../hal/storage/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
 
 ## IoT application structure
 

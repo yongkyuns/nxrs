@@ -1,15 +1,18 @@
 # Rust API reference
 
-If you know the operation you need, the catalog helps you find the library
-that owns it. Follow an entry to the generated Rust documentation for the
-signature, error contract, implementations, and source. If you’re deciding
-which interface fits the operation, start with [Interfaces and APIs](guide/interfaces.md).
+Use this catalog to find the NXRS library that owns an operation. Open its
+Rustdoc for signatures, error and lifecycle contracts, implementations, and
+source. If you’re deciding which interface to use, start with
+[Interfaces and APIs](guide/interfaces.md#choose-the-rust-boundary).
 
 ## Find an API
 
-Choose a library below, then search its generated Rust documentation for a symbol such as `Led` or `Reconnector`. Use the site’s header search for guides and library names.
+Use the site’s header search for guides and library names. To find a symbol
+such as `Led` or `Reconnector`, open a library below and search in Rustdoc.
 
-The catalog shows both names you need: Cargo selects package `nxrs-led`, while Rust code imports its library as `led`, for example `led::Led`. An item's page gives its signature, documentation, and a link to source. Type and trait pages also list relevant implementations. Follow the owning contract for error, completion, and cleanup semantics.
+Use the Cargo package name in dependency declarations and the Rust library
+name in code. For example, the package is `nxrs-led` and the trait is
+`led::Led`.
 
 <!-- api-catalog -->
 
@@ -17,13 +20,10 @@ The catalog shows both names you need: Cargo selects package `nxrs-led`, while R
 
 These pages document the website's source revision using the pinned Rust toolchain on a host, with capability bindings unselected. Product profiles supply actual hardware bindings and device instances; acquisition still reports resource availability and initialization errors. See [Profiles and overlays](guide/profiles.md) and [Testing and debugging](guide/testing.md) for target configuration and qualification.
 
-Ordinary default features are retained, including messaging channels. The reference also includes these explicit features:
-
-| Cargo package | Included features | APIs to look for |
-| --- | --- | --- |
-| `nxrs-camera` | `replay` | `camera::replay` for explicit file replay |
-| `nxrs-storage` | `recording` | `storage::recording` for queued file recording |
-| `nxrs-composition` | `imu`, `gnss` | IMU and GNSS device-access modules |
+This reference retains Cargo default features, including messaging channels.
+The catalog lists any additional features selected for each library from the
+Rustdoc build record. Check the package’s own feature requirements before
+using a feature-gated API in your application.
 
 The named devices available through `composition` follow the selected product profile. The public `imu::construction` and `gnss::construction` modules serve platform catalogues and qualification; applications use the catalogue's device accessors and the capability APIs. Detector model features and diagnostic probes are not enabled in this view. Private provider and build-tooling interfaces are outside the public catalog.
 

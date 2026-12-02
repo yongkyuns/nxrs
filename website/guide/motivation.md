@@ -67,9 +67,9 @@ The [performance guide](performance.md) explains the budgets to measure. The [st
 
 Portability here means that reusable behavior depends on a stable Rust contract and receives its concrete resources from the selected integration. It does not mean every board has the same devices or that a missing device is silently simulated.
 
-A supported profile can provide a capability. An unbound capability reports its documented unavailable result. Mock and simulation profiles are explicit test choices. Optional software functionality, such as file replay or UDP submission, is selected through additive Cargo features and its explicit constructor.
+A supported profile can provide a hardware capability. An unbound capability reports its documented unavailable result. Mock and simulation profiles are explicit test choices. Cargo features enable optional software such as file replay and queued recording. Ordinary socket I/O uses `std::net` where the operating system provides networking.
 
-Those distinctions let an application make a useful decision: require a capability before building, handle an optional capability at acquisition, or exercise portable behavior in a test fixture. [Profiles and overlays](profiles.md) and [Choose an interface](interfaces.md) cover those paths.
+Require essential capabilities in the application manifest. Handle optional devices when the application tries to acquire them. Use an explicit fixture to exercise portable behavior. See [Required and optional devices](profiles.md#required-and-optional-devices).
 
 ## Keep the application in control
 

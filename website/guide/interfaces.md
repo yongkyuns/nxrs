@@ -11,7 +11,7 @@ Run these from the NXRS checkout unless a guide says otherwise. Its Cargo config
 | Run or test portable Rust code | `cargo run`, `cargo test` | [Your first application](first-application.md) |
 | Build a NuttX image from an application and profile | `cargo nxrs build` | [Building for NuttX](firmware.md) |
 | Inspect a profile or list platform families | `cargo nxrs profile`, `cargo nxrs platforms` | [Profiles and overlays](profiles.md) |
-| Understand build inputs and outputs | `cargo nxrs build --help` and a build's retained files | [Build system](build-system.md) |
+| Understand build inputs and outputs | `cargo nxrs build --help` and a build's retained files | [Build workflow](build-system.md) |
 | Look up a Rust type, function, or method | [Rust API reference](../api.md), or local `cargo doc` | The library catalog, symbol search, and source |
 
 `cargo nxrs` prepares the target and integrates the Cargo package into the NuttX image.
@@ -61,13 +61,13 @@ These are current entry points, not a universal HAL template. The [Rust API refe
 
 Source and detailed contracts: [messaging](../../shared/messaging/src/lib.rs), [record storage](../../hal/storage/README.md), [LED controls](../../hal/led/src/api.rs), and [console](../../hal/console/src/platform/mod.rs).
 
-Generate local Rust documentation for a small component with:
+Generate local Rust documentation for the messaging library from the NXRS checkout.
 
 ```sh
 cargo doc --locked -p nxrs-messaging --no-deps
 ```
 
-Cargo reports the output location. The published reference includes the explicit replay, recording, and UDP features described on its [coverage page](../api.md#coverage-and-features). Larger hardware components may need a selected profile and prepared native inputs; use the owning component's instructions before generating target-specific docs.
+Cargo reports the output location. The [published API catalog](../api.md#coverage-and-features) lists the additional features used for each documented package. Follow the component’s build instructions when you need docs for a target-specific provider.
 
 ## Availability, features and acquisition
 
@@ -77,7 +77,7 @@ Check these in order when a capability is unavailable.
 2. **Does this configuration bind the hardware capability?** The profile selects supported implementations and resources.
 3. **Can it be acquired now?** The constructor or acquisition call reports actual resource availability and initialization errors.
 
-An explicit software feature such as `udp` or `recording` does not require a hardware profile. Enabling it alongside a mock profile still enables real socket or file I/O through its explicit constructor. Conversely, compiling a capability contract does not make hardware acquisition available.
+`camera::replay` and `storage::recording` are optional software features. Enable them on their respective Cargo dependencies to use real files, including in a test with a mock device binding. TCP and UDP use `std::net` on a target with the required networking support.
 
 For a capability that must exist, an application can declare `required-capabilities` in its manifest so the build rejects a missing binding. Optional capabilities are handled at acquisition. A mock binding can satisfy configuration checks in a test profile; that check is separate from physical device operation. See [Required and optional devices](profiles.md#required-and-optional-devices).
 

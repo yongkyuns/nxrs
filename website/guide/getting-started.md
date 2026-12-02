@@ -1,16 +1,10 @@
 # Getting started
 
-The first NXRS build starts on your computer so you can get Cargo and your source working before adding a target toolchain. This page sets up the host tools and checkout. A basic familiarity with Rust, Cargo, and a terminal is enough. The next guides create a program, then boot the same source on NuttX in QEMU.
+Set up your computer to run a small Rust program with Cargo. You’ll need Git, Rust, and a native linker. The host steps work on Linux, macOS, and Windows. The optional NuttX walkthrough uses Ubuntu 24.04 on x86-64 to build and boot the same program in QEMU.
 
 ## Choose your starting point
 
-| What you want to do | Start here | What you need |
-| --- | --- | --- |
-| Try ordinary Rust firmware code on your computer | [Your first application](first-application.md) | Git, Rust, and native build tools |
-| Build and boot that application without a board | [Building for NuttX](firmware.md) | The host program plus an Ubuntu x86-64 target-build environment |
-| Add threads and typed commands | [Services and concurrency](services.md) | The same application; no physical peripherals |
-| Select a board or change its wiring | [Profiles and overlays](profiles.md) | A working target toolchain and supported BSP/resources |
-| Understand an existing application | [Examples](examples.md) | The prerequisites listed for that example |
+If you’re new to NXRS, install the host tools below and continue to your first application. If your application already runs on the host, go to [Building for NuttX](firmware.md). For an existing firmware project, use the [task index](start-here.md#choose-your-next-task) to find configuration, testing, and example guides.
 
 ## Install the host tools
 
@@ -20,7 +14,7 @@ Install [Git](https://git-scm.com/install/) and [Rust through rustup](https://ru
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
 - **Windows:** Visual Studio C++ Build Tools with the Rust MSVC toolchain.
 
-The host steps work on all three operating systems. For the full firmware walkthrough, use Ubuntu 24.04 on x86-64. The pinned ESP32-S3 compiler and emulator run in that environment. The firmware and documentation tools also use Python 3.11 or newer.
+The first host program only needs the tools above. Install Python and the ESP32-S3 tools when you reach [Prepare Ubuntu](firmware.md#prepare-ubuntu).
 
 ## Get the NXRS source
 
@@ -30,11 +24,11 @@ cd nxrs
 rustup show
 ```
 
-`rustup show` should list the toolchain selected by the checkout’s `rust-toolchain.toml`. Keep the terminal in the NXRS root. The next guide creates your program in an unused sibling directory, `../my-firmware`. The host steps can run before you initialize the NuttX submodules or install the target tools.
+`rustup show` lists the active toolchain. Check that it matches `rust-toolchain.toml` in the checkout. Keep the terminal in the NXRS root so Cargo uses that toolchain. The next guide creates your program in an unused sibling directory, `../my-firmware`. Initialize the NuttX submodules later, during target setup.
 
 ## Create and run your application
 
-Follow [Your first application](first-application.md) to write a greeting and run it on your computer. Then [build it for NuttX](firmware.md), boot it in QEMU, and run `hello` at the `nsh>` prompt. Until you see that prompt, enter the commands in your computer’s terminal.
+Follow [Your first application](first-application.md) until your terminal prints `Hello from NXRS`. Then add a worker on the host or [build it for NuttX](firmware.md) and run `hello` at the `nsh>` prompt in QEMU.
 
 ## Where to look when a step fails
 

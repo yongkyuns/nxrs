@@ -11,6 +11,22 @@ The [physical cold-start fixture](ttff/README.md) records the receiver and
 TTFF qualification. The measurements below identify the tested revisions and
 retain the initial allocation failure and earlier controlled build for review.
 
+## Public live aiding through an iPhone
+
+On December 1, 2026, Nxrs Home on an iPhone 14 Pro forwarded public live
+aiding over Bluetooth LE to a CoreS3 K128 with an M135 NEO-M9N. The host relay
+used [the GPS freshness change](https://github.com/yongkyuns/nxrs/pull/542).
+The CoreS3 ran an instrumented `m5stack-cores3-stamp-catm` build based on
+`f339f353` and used the phone for connectivity. The first relay request was
+deliberately declined so recording could begin before the startup retry.
+
+The M9 acknowledged all 176 messages, including the UTC hint and the
+11,684-byte five-constellation payload. The iPhone recording covered injection
+on both IMUs for a 49.36-second sample window. The onboard IMU averaged
+101.52 Hz, the module IMU averaged 100.51 Hz, and neither stream had a sequence
+gap. This validates delivery during that recording. See the
+[separate cold-start comparisons](ttff/README.md) for time-to-fix measurements.
+
 ## Current production footprint
 
 [Run 46358746655](https://github.com/yongkyuns/nxrs/actions/runs/46358746655)
