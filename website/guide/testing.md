@@ -9,19 +9,21 @@ A host test can reproduce a parser error quickly. A board test can show whether 
 | Does this algorithm, parser, or state machine behave correctly? | Portable unit tests | Behavior for the tested inputs |
 | Does an owner handle overload, cancellation, and restart? | Host component/lifecycle tests | The tested ownership and failure paths |
 | Are target features, native headers, and symbols compatible? | A selected NuttX build and ABI checks | The selected image compiles, links, and passes its build checks |
-| Does the firmware execute through the target runtime? | NuttX simulator or QEMU | Functional behavior in that execution environment |
+| Does the program execute inside NuttX? | NuttX simulator | Kernel and fixture behavior when NuttX runs as a program on the host |
+| Does the target image boot and execute? | QEMU | Startup and behavior on the emulated target and its modeled devices |
 | Does the device work with the actual wiring and timing? | Physical board tests | The measured configuration and workload on that board |
 
 Keep these results distinct. Host or emulator success cannot establish physical I/O operation, interrupt timing, or stack headroom on another target.
 
 ## Run the host checks
 
+Run the Cargo commands from the NXRS checkout. Start with the package you changed, or test the workspace’s default host members together.
+
 ```sh
 cargo test --locked
-python3 tools/check-architecture.py
 ```
 
-The workspace's default members are host-compatible. For the standard-library application:
+For a smaller check, run the standard-library demo and its tests.
 
 ```sh
 cargo test --locked -p nxrs-std-demo
@@ -36,7 +38,7 @@ cargo test --locked --manifest-path website/examples/basic-firmware/Cargo.toml -
 
 The [test index](../../tests/README.md) lists additional suites and prerequisites. Use the owning package's tests when changing a driver, HAL, or service.
 
-For example, these software capabilities have explicit feature-selected host tests:
+The camera and storage cases enable optional software features. The UDP case exercises ordinary Rust sockets over host loopback.
 
 ```sh
 cargo test --locked -p nxrs-camera --features replay
@@ -46,7 +48,7 @@ cargo run --locked -p nxrs-std-udp -- pass
 
 They exercise camera replay, file recording, and standard-library UDP. Their [camera](../../hal/camera/README.md), [storage](../../hal/storage/README.md), and [UDP qualification](../../tests/nuttx-std/udp/README.md) references describe the assertions and limits. A feature enabling software I/O is separate from a profile admitting hardware acquisition.
 
-When changing architectural boundaries, run the audit and its regression suite:
+When changing architectural boundaries, run the audit and its regression suite with Python 3.11 or newer.
 
 ```sh
 python3 tools/check-architecture.py
@@ -75,9 +77,7 @@ Use synchronization or controlled injected failures to reach these states. A sle
 
 ## Build and run firmware
 
-Target builds check the selected compiler, Rust/NuttX integration, native headers, linking, and image configuration. Simulator and QEMU runners execute firmware and inspect the console output. Physical tests cover the board, peripheral behavior, and timing.
-
-See [Building for NuttX](firmware.md) for the complete ESP32-S3 QEMU tutorial. The [simulator guide](../../docs/nuttx-sim.md) and [QEMU guide](../../docs/nuttx-qemu.md) cover the other execution setups, including the separate ARM target.
+Start with the [ESP32-S3 QEMU walkthrough](firmware.md) to check the firmware image and shell entry with a small program. Use the [NuttX simulator guide](../../docs/nuttx-sim.md) when you need its host-native kernel fixtures. For an integration or a different emulated target, choose the matching [QEMU qualification](../../docs/nuttx-qemu.md).
 
 The first-firmware runner checks source creation, a host run, a target boot, a greeting edit, and the worker extension. Each step names the image and checks the application output and exit status. For your own application, begin with an equally small witness before adding the full device workload.
 

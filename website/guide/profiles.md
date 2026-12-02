@@ -1,12 +1,12 @@
 # Profiles and overlays
 
-Consider adding a sensor to a second board that runs the same program. The program can keep using a named device while a profile selects the bus, driver, and board resources behind that name. Overlays change parts of an existing selection and let you inspect the resulting configuration before building.
+To run the same application on a different board, choose a profile that provides the resources it needs. A profile selects the board, drivers, and named devices. Apply an overlay when you need a variation of an existing profile, such as a different device address or pin assignment.
 
-The [firmware walkthrough](firmware.md) uses a complete profile you can try in QEMU. Here you’ll see what belongs in a profile and how to change it without moving board details into application code.
+Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit a native NuttX setting, go to [Configure NuttX](#configure-nuttx). The [firmware walkthrough](firmware.md) uses the same selection process in QEMU.
 
 ## Application and platform are separate inputs
 
-An application is a Cargo package. A profile describes where it runs. For example:
+An application is a Cargo package. A profile describes where it runs. This command plans an ESP32-S3 QEMU build of the standard-library demo.
 
 ```sh
 cargo nxrs build --app std-demo --profile esp32s3-qemu-mock --dry-run
@@ -21,7 +21,7 @@ The same application can be built with a different profile without adding board 
 | Platform family | A supported host or board family with a default configuration | `platform/<family>/profile.toml` |
 | Named product profile | A specific board/product configuration, optionally inheriting another profile | `platform/<family>/profiles/` |
 | Qualification profile | A deliberate input for a particular test or emulator setup | `tests/profiles/` |
-| Overlay | Ordered resource, device, or alias changes applied to a composition | A version-controlled TOML file selected by the profile or command |
+| Overlay | An ordered change to device composition or native Kconfig settings | A TOML composition file or `.conf` file selected by the profile or command |
 
 An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
 

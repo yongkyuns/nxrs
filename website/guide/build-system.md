@@ -1,16 +1,16 @@
 # Build workflow
 
-When firmware builds for the wrong device, it helps to know whether the decision came from Cargo, a profile, or NuttX. Cargo describes your application and its dependencies. A profile selects the target and what it provides. The build controller connects those inputs and records the result.
+Start here when you need to decide what to edit, inspect a build plan, or find the resulting image. Cargo describes the application and its dependencies. The NXRS profile selects the target and its resources. The `cargo nxrs` build frontend prepares NuttX inputs, builds the image, and records the configuration it used.
 
-Use this page when you need to inspect a build or know what a change will rebuild. The [firmware walkthrough](firmware.md) takes a first-time reader through a complete build and boot.
+For a first build and boot, follow the [firmware walkthrough](firmware.md).
 
 ## Choose the right command
 
-Run these commands from the NXRS repository root. The checkout defines `cargo nxrs` in [`.cargo/config.toml`](../../.cargo/config.toml); the host controller lives in [tools/build](../../tools/build/).
+Run these commands from the NXRS checkout. It defines `cargo nxrs` in [`.cargo/config.toml`](../../.cargo/config.toml) and keeps the frontend in [tools/build](../../tools/build/).
 
 | Task | Entry point | What it does |
 | --- | --- | --- |
-| Run ordinary host Rust | `cargo run --manifest-path ../my-firmware/Cargo.toml --bin hello` | Builds and runs your application on the development computer |
+| Run the tutorial package on your computer | `cargo run --locked --manifest-path ../my-firmware/Cargo.toml --bin hello` | Builds and runs the application from [Your first application](first-application.md) |
 | Test a portable package | `cargo test --locked -p nxrs-std-demo` | Tests the selected Cargo package without a firmware image |
 | List available choices | `cargo nxrs apps` and `cargo nxrs platforms` | Lists repository applications and platform families |
 | Inspect profile composition | `cargo nxrs profile --platform esp32s3-qemu-mock` | Resolves a named profile and prints its configuration as JSON |
@@ -50,11 +50,11 @@ Changing a profile does not add an arbitrary crate to your application. Cargo re
 4. **Link the firmware.** The Rust executable and configured NuttX build become the target image. Entry metadata registers the selected application command.
 5. **Check and record the result.** Inspect the resulting configuration, ABI and source selection, symbols, image layout, and provenance. A successful build produces artifacts for the separate emulator or board execution step.
 
-The host controller and its build-support dependencies execute on your computer. They do not become a firmware scheduler or a runtime service. Cargo dependencies, native helper selection, and final linked symbols answer different questions about the finished image.
+The frontend and its build-support dependencies run on your computer. The firmware runs the application and the code retained in the final link. Inspect the image when you need to account for that code.
 
 ## Inspect before compiling
 
-Start with a profile inspection and a dry run:
+With the tutorial package beside the NXRS checkout, inspect its profile and build plan.
 
 ```sh
 cargo nxrs profile --platform esp32s3-qemu-mock --manifest-path ../my-firmware/Cargo.toml

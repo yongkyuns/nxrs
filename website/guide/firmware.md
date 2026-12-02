@@ -1,14 +1,12 @@
 # Building for NuttX
 
-A successful host build tells you the Rust program runs. Building and booting it on NuttX also checks the target toolchain, firmware image, and application entry. You’ll take the `hello` package from [Your first application](first-application.md) through that path, then edit the greeting and confirm QEMU runs the rebuilt image.
+Build the `hello` package from [Your first application](first-application.md) and run it at the NuttX shell prompt. Then change the greeting, rebuild, and check that QEMU boots the new image.
 
-This walkthrough uses **ESP32-S3 under NuttX** with the pinned Ubuntu x86-64 tools below. QEMU stands in for the board, so you can complete the walkthrough without hardware.
+The walkthrough uses Ubuntu 24.04 on x86-64 and emulates an ESP32-S3 in QEMU. It needs no physical board. If you finished the host tutorial on another computer, bring the source, manifest, and lockfile to Ubuntu. Place `my-firmware` beside the NXRS checkout so the commands can find `../my-firmware/Cargo.toml`.
 
 ## Prepare Ubuntu
 
-Use **Ubuntu 24.04 on Linux x86-64** for the pinned ESP32-S3 compiler and emulator.
-
-Run the commands below from the NXRS repository root in Bash. Install the native build tools and libraries:
+Run the Ubuntu setup and build commands from the NXRS checkout in Bash. The pinned ESP32-S3 compiler and emulator need the following native tools and libraries.
 
 <!-- tutorial:packages -->
 ```sh
@@ -61,7 +59,7 @@ The directory also records the resolved profile, effective NuttX configuration, 
 )
 ```
 
-Wait for the `nsh>` prompt. Enter the following commands at that prompt, not in the host terminal:
+Wait for the NuttShell (NSH) prompt inside QEMU. Enter the commands shown after `nsh>`.
 
 ```text
 nsh> uname
@@ -101,9 +99,9 @@ Exit the previous emulator before rebuilding and boot a new process afterward. R
 
 ## What this walkthrough establishes
 
-You have compiled application source for a target, linked it with the selected Rust standard library and NuttX, and executed it through the NuttX shell. The edit/rebuild step confirms which source and image you are running.
+The run checks that the toolchain builds the image and NuttX can start the selected application. The new greeting confirms that QEMU loaded the rebuilt image.
 
-This QEMU profile disables networking and uses qualification bindings. It does not exercise physical pins, radios, storage media, or board timing. When moving to a device, select its supported profile and follow its bootloader, flashing, and peripheral checks. [Profiles and overlays](profiles.md) explains that transition without changing the application entry model.
+This profile uses test bindings and disables networking. To move to a board, choose its [profile and bindings](profiles.md#inspect-a-profile-before-changing-it), follow its boot and flashing procedure, and [test the peripherals on that board](testing.md#build-and-run-firmware).
 
 ## Add ordinary Rust concurrency
 

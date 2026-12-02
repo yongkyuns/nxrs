@@ -1,8 +1,8 @@
 # Networking and storage
 
-A data logger may be able to keep sampling while a write or socket call waits. Whether it can depends on who owns the I/O and what happens when data arrives faster than it can be written. This guide starts with standard Rust files and IP sockets, then shows how a separate worker helps when other parts of the application need independent progress.
+A logger needs to keep sampling when a file write or socket call is slow. Choose the file or socket API first, then decide which part of the application may wait and how much data it may buffer. The examples below let you try both I/O paths on your computer.
 
-The examples run from the NXRS checkout on your computer. On a device, enable the required network and filesystem resources in its profile.
+Run the host commands from the NXRS checkout. On NuttX, select a profile with the required drivers and OS facilities, then configure the interface or mount the filesystem before starting application I/O.
 
 See the [Rust API reference](../api.md) for `storage::recording` and the related service contracts.
 
@@ -22,6 +22,8 @@ contents, timeout and nonblocking behavior, and release of the bound port.
 ```sh
 cargo run --locked -p nxrs-std-udp -- pass
 ```
+
+The command succeeds when it prints `NXRS_UDP_REPORT` and exits with status 0. The report records the loopback checks. Run the [target qualification](../../tests/nuttx-std/udp/README.md) to exercise sockets inside NuttX.
 
 ### Decide what success means
 

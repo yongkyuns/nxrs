@@ -36,7 +36,7 @@
     <div>
       <h1 id="project-title">NXRS</h1>
       <p class="lead">An experimental, general-purpose Rust firmware development environment built on NuttX.</p>
-      <p>Write a Cargo application using ordinary Rust and run it on your computer. When you’re ready for the target, build the same source and boot it on NuttX in QEMU.</p>
+      <p>Start with a small Cargo application on Linux, macOS, or Windows. The firmware tutorial takes that same source to a NuttX shell in QEMU, where you can try it without a board.</p>
       <p><a href="{{ url('guide/getting-started/') }}">Getting started →</a> · <a href="{{ url('guide/motivation/') }}">Why NXRS?</a></p>
     </div>
     <aside class="project-note" aria-labelledby="validation-title">
@@ -109,6 +109,7 @@
     <article class="prose"><h1>Engineering reference</h1><p class="intro">Find where an interface belongs, what a target supports, or which measurements apply to your workload.</p><p>Start with a maintained explanation. The measurement guides show how to test your own configuration, and the historical reports preserve the original evidence. Use the <a href="{{ url('guide/start-here/') }}">user guide</a> to follow a task step by step.{% if has_api %} Look up public types and functions in the <a href="{{ url('api/') }}">Rust API reference</a>.{% endif %}</p>
       <table><thead><tr><th>Your question</th><th>Start here</th></tr></thead><tbody>
         <tr><td>Where should my code belong?</td><td><a href="{{ url('reference/architecture/') }}">Architecture and ownership</a></td></tr>
+        <tr><td>Which settings and tools produced my image?</td><td><a href="{{ url('guide/build-system/#read-the-build-output') }}">Read the build output</a></td></tr>
         <tr><td>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('reference/rtos-comparison/') }}">Same-board comparison results</a></td></tr>
         <tr><td>Will my application fit and meet its timing budget?</td><td><a href="{{ url('guide/performance/') }}">Performance and memory</a></td></tr>
         <tr><td>What has actually been exercised?</td><td><a href="{{ url('guide/status/') }}">Current status and validation</a></td></tr>

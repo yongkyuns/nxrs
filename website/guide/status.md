@@ -11,7 +11,7 @@ Before choosing NXRS for a product, check the exact behavior your design depends
 | Concurrency | Standard-library threads and synchronization, bounded messaging helpers, and explicit owner lifetimes | [Services](services.md) |
 | Device access | Capability contracts, native providers, resource adapters, chip drivers, and named composition for supported device families | [Drivers and HALs](hardware.md) |
 | Configuration | Platform defaults, named profiles, inheritance, and ordered composition overlays | [Profiles](profiles.md) |
-| Reusable software I/O | Explicit feature-selected replay, record storage, and UDP implementations | [Networking and storage](io.md) |
+| Software I/O | Standard Rust file and socket APIs, plus optional camera replay and queued recording | [Networking and storage](io.md) |
 | Development tooling | Profile inspection, build records, host tests, selected target tests, and prepared Zed configuration | [Testing and debugging](testing.md) |
 
 ## Completed validation
@@ -36,7 +36,7 @@ The [characterization campaign](../../tests/rtos-characterization/README.md) add
 
 Rust `std` integration uses maintained patches and target-specific build support. Select the board, OS configuration, device bindings, and resource budgets through the build frontend and profiles.
 
-`cargo nxrs platforms` lists the platform families. The [build reference](../../docs/build-system.md) and board guides describe their setup. A host program using only `std` does not need hardware bindings.
+Run `cargo nxrs platforms` in the NXRS checkout to list the platform families. The table summarizes each family’s role. For a board you plan to use, check its [profile and bindings](profiles.md#inspect-a-profile-before-changing-it) and the relevant test evidence above.
 
 | Family | Intended environment | Boundary to check |
 | --- | --- | --- |

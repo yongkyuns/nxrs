@@ -90,7 +90,7 @@ The stress workload deliberately counts full-queue drops. A passing run verifies
 
 ## Test a reusable software capability
 
-These package tests exercise existing implementations without selecting a hardware profile:
+Run these commands from the NXRS checkout. The camera and storage tests enable software features. The UDP fixture exercises standard-library sockets over host loopback.
 
 ```sh
 cargo test --locked -p nxrs-camera --features replay
@@ -98,7 +98,7 @@ cargo test --locked -p nxrs-storage --features recording
 cargo run --locked -p nxrs-std-udp -- pass
 ```
 
-Follow the owning [camera](../../hal/camera/README.md), [storage](../../hal/storage/README.md), and [UDP qualification](../../tests/nuttx-std/udp/README.md) guides for runnable examples and file or network inputs. Enable the feature on the dependency that owns the functionality. The package references explain queue admission, record commit, cancellation, and cleanup contracts that matter when combining these components.
+For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../hal/storage/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
 
 ## IoT application structure
 
