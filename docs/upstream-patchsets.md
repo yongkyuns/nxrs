@@ -1,10 +1,26 @@
 # Upstream patchsets and provenance
 
-Dependency patches are reproducible build inputs, separate from nxrs platform
-code and pinned source checkouts. Build tools modify private archived copies,
-not Git submodules or installed SDKs. The applicator verifies each source
-revision and patch preimage, then records patch hashes and before/after file
-hashes in a build ledger. Preserve that ledger with firmware.
+Use this reference to find out what NXRS changes in its upstream dependencies
+and which changes apply to your target. A version pin selects a source revision.
+A downstream patch changes that source for a particular build. NXRS applies its
+build patches to private source copies so the original checkouts and installed
+SDKs remain intact.
+
+## What NXRS changes
+
+| Dependency | Change and scope |
+| --- | --- |
+| [NuttX and NuttX Apps](#nuttx) | NuttX firmware builds apply the registered OS and Apps series for target integration and fixes such as driver lifetimes, networking, and clock behavior. |
+| [Rust `std` and `libc`](#rust-llvm-and-std) | NuttX firmware rebuilds the target standard library with changes to startup, synchronization, and I/O. The patched `libc` supplies layouts and constants that match the NuttX headers. |
+| [Xtensa LLVM](../upstream/rust-llvm/README.md) | Standard ESP32-S3 builds use the pinned Espressif Rust SDK. NXRS's opt-in compiler builds evaluate code-generation changes such as hardware loops and instruction scheduling. |
+| [Espressif HAL](#espressif-sdk-compatibility) and [MCUboot](#mcuboot-and-image-signing) | ESP32-S3 builds patch the SDK HAL selected by NuttX. Signed MCUboot profiles also apply bootloader-specific changes. |
+| [ESP-DL](../upstream/esp-dl/README.md), [MicroFlow](../upstream/microflow/README.md), and [`ppproto`](../upstream/ppproto/README.md) | Selected detector builds use the ESP-DL numerical port or local MicroFlow padding and convolution changes. Cellular builds that use PPP take the workspace's `ppproto` override for LCP echo handling and its updated `heapless` dependency. |
+| [Tracker QEMU](../tests/nuttx-std/tracker-sim/README.md) and [recording MediaMTX](../gateway/deploy/recording.md) | The dedicated tracker simulator build carries ESP32-S3 emulation fixes. The gateway's recording build carries recorder queue drain and recording permit changes. |
+
+For a specific artifact, use the [build output guide](../website/guide/build-system.md#read-the-build-output)
+to find the source and patch receipts. They record the selected revisions and
+applied changes, including patch and before/after file hashes. Preserve the
+receipts with the firmware.
 
 ## Maintaining a small downstream delta
 
@@ -14,9 +30,10 @@ identifiers in their owning source directories. A dependency patch is appropriat
 when the selected upstream source cannot satisfy a required contract through
 those interfaces.
 
-Retained changes need a specific requirement, the regression or source evidence
-that establishes it, their upstream status, and a removal condition. Record these
-beside the patch or in this guide. Keep fixes to ABI, ownership and protocol
+When changing a pin, patch, or local override, update the affected entry here or
+in the linked component notes in the same change. Record the source revision,
+which builds use it, why it is needed, the evidence, upstream status, and how to
+tell when it can be removed. Keep fixes to ABI, ownership and protocol
 correctness separate from performance experiments so each can be retired on its
 own evidence. An accepted upstream change becomes removable after the selected
 compatible revision contains it and the regression passes without the backport.
