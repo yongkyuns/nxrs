@@ -32,8 +32,11 @@ The relay caches the [BKG navigation snapshot](https://igs.bkg.bund.de/root_ftp/
 for five minutes and the [GPS YUMA](https://celestrak.org/GPS/almanac/Yuma/almanac.yuma.txt)
 and [Galileo almanacs](https://www.gsc-europa.eu/gsc-products/almanac) for six hours.
 Each live request reselects fresh ephemerides for GPS, Galileo, BeiDou, GLONASS,
-and QZSS and includes GPS/Galileo almanacs. Gaps in eligible public data return
-unavailable. Choose either `--public-aiding` or `--assistnow-credentials`.
+and QZSS and includes GPS/Galileo almanacs. For GPS, the relay selects healthy
+records whose orbit fit covers the request time. It uses the nominal four-hour
+fit when BKG leaves it blank and checks the transmission time when supplied.
+Gaps in eligible public data return unavailable. Choose either `--public-aiding`
+or `--assistnow-credentials`.
 
 ### Provisioned AssistNow
 

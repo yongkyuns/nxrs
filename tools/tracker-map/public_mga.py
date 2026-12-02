@@ -229,6 +229,25 @@ def glonass_ephemeris(prn, utc_seconds, clock, rows):
     return wrap_frame(6, p)
 
 
+def gps_fit_covers(now, week, toe, transmitted, fit_hours):
+    # IS-GPS-200N §20.3.4.5 places the nominal midpoint on the hour.
+    # A newly uploaded set can encode a Toe slightly before that midpoint.
+    midpoint = week * WEEK + math.ceil(toe / 3600) * 3600
+    # BKG leaves the fit blank. Limit live aiding to the nominal four-hour
+    # interval represented by our MGA-GPS-EPH fit flag.
+    fit_hours = fit_hours or 4
+    if not math.isfinite(fit_hours) or fit_hours < 0:
+        return False
+    if abs(now - midpoint) > min(fit_hours, 4) * 1800:
+        return False
+    # BKG and RINEX use different sentinels for an unknown transmission time.
+    if transmitted in (None, 999_900_000, 999_999_999.999):
+        return True
+    # RINEX expresses transmission time relative to the Toe week, including
+    # negative seconds for a transmission in the previous week.
+    return -WEEK <= transmitted < 2 * WEEK and week * WEEK + transmitted <= now
+
+
 def latest_ephemerides(lines, gnss, now, encode):
     row_count, max_sv = {"G": (6, 32), "E": (6, 36), "J": (6, 5),
                          "C": (7, 37), "R": (4, 32)}[gnss]
@@ -258,7 +277,11 @@ def latest_ephemerides(lines, gnss, now, encode):
             bdt_offset = BEIDOU_EPOCH - GPS_EPOCH + 14 if gnss == "C" else 0
             age = now - (week * WEEK + toe + bdt_offset)
             max_age = 3600 if gnss == "J" else MAX_EPHEMERIS_AGE
-        if not -120 <= age <= max_age:
+        if gnss == "G":
+            transmitted, fit_hours = fields(lines[index + 7], 4, 2)
+            if not gps_fit_covers(now, week, toe, transmitted, fit_hours):
+                continue
+        elif not -120 <= age <= max_age:
             continue
         if sv in best and best[sv][0] <= age:
             continue
