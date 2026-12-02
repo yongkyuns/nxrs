@@ -1,6 +1,6 @@
 """Check the new RINEX time scales and selected M9 MGA wire fields."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 import gzip
 import math
@@ -25,12 +25,54 @@ def record(satellite, epoch, clock, rows):
             *("    " + columns(row) for row in rows)]
 
 
+def gps_record(epoch, iod, *, transmitted=999_900_000, fit_hours=None):
+    week, toe = divmod(epoch.timestamp() - GPS_EPOCH, WEEK)
+    rows = [
+        (iod, 0, 0, 0), (0, 1 / 128, 0, 5153), (toe, 0, 0, 0),
+        (0, 0, 0, 0), (0, 2, week, None), (2, 0, 0, iod),
+        (transmitted, fit_hours, None, None),
+    ]
+    return record("G01", epoch, (0, 0, 0), rows)
+
+
 class PublicEphemeris(unittest.TestCase):
     def payload(self, frame, message_id, length, sv):
         self.assertEqual(frame[:6], bytes((0xb5, 0x62, 0x13, message_id, length, 0)))
         self.assertEqual(len(frame), length + 8)
         self.assertEqual(frame[6:10], bytes((1, 0, sv, 0)))
         return frame[6:-2]
+
+    def test_gps_rollover_with_missing_bkg_timing_fields(self):
+        center = datetime(2026, 12, 1, 14, tzinfo=timezone.utc)
+        current = gps_record(center, 10)
+        successor = gps_record(center + timedelta(hours=2), 11)
+        for minute in range(90, 120):
+            with self.subTest(minute=minute):
+                now = center.timestamp() - GPS_EPOCH + minute * 60
+                [frame] = latest_ephemerides(current, "G", now, lnav_ephemeris)
+                self.assertEqual(struct.unpack_from("<H", frame, 14)[0], 10)
+                [frame] = latest_ephemerides(successor + current, "G", now, lnav_ephemeris)
+                self.assertEqual(struct.unpack_from("<H", frame, 14)[0], 11)
+
+        expired = center.timestamp() - GPS_EPOCH + 7201
+        self.assertEqual(latest_ephemerides(current, "G", expired, lnav_ephemeris), [])
+
+    def test_gps_transmission_gate_across_week_boundary(self):
+        center = datetime(2026, 12, 6, tzinfo=timezone.utc)
+        start = center.timestamp() - GPS_EPOCH
+        lines = gps_record(center, 12, transmitted=-1800, fit_hours=6)
+        self.assertEqual(latest_ephemerides(lines, "G", start - 1801, lnav_ephemeris), [])
+        [frame] = latest_ephemerides(lines, "G", start - 1800, lnav_ephemeris)
+        self.assertEqual(struct.unpack_from("<H", frame, 14)[0], 12)
+        self.assertEqual(latest_ephemerides(lines, "G", start + 7201, lnav_ephemeris), [])
+
+    def test_gps_offset_reference_uses_nominal_fit_midpoint(self):
+        center = datetime(2026, 12, 1, 14, tzinfo=timezone.utc)
+        lines = gps_record(center - timedelta(seconds=16), 13)
+        opens = center.timestamp() - GPS_EPOCH - 7200
+        self.assertEqual(latest_ephemerides(lines, "G", opens - 1, lnav_ephemeris), [])
+        [frame] = latest_ephemerides(lines, "G", opens, lnav_ephemeris)
+        self.assertEqual(struct.unpack_from("<H", frame, 14)[0], 13)
 
     def test_beidou_uses_bdt_age_and_bds_layout(self):
         epoch = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
