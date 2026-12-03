@@ -72,6 +72,13 @@ boots with the original QEMU build and 20 with the patched build.
 The patched wall-clock control also passed. The timings above used the
 RUNSTALL patch before the UART receive-timeout patch was added.
 
+The dashboard fixture also checks UART1 lifecycle when built for ESP32-S3
+SMP. It opens and reopens the GNSS UART on each core, with every close pinned
+to the peer core. This exercises IRQ ownership using the native NuttX UART
+driver. To run the existing coexistence commands below against this variant,
+build with `--profile esp32s3-qemu-tracker-smp --kconfig-enable ESP32S3_SYSTIMER_CLOCK`.
+Check for `PASS: GNSS UART reopened after cross-core close` in the guest log.
+
 ## Headless one-IMU tracker
 
 The acquisition fixture registers one modeled BMI270 on NuttX's I²C driver

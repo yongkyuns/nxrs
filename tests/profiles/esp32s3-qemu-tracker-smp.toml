@@ -1,0 +1,3 @@
+# Run the existing tracker fixture with the two ESP32-S3 cores enabled.
+extends = "esp32s3-qemu-tracker-coexist"
+cpus = 2

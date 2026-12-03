@@ -308,6 +308,8 @@ Nxrs user-mode acquisition waits for retained kernel notification and then
 performs sensor transactions through the device interface. GPIO acknowledgement
 and clearing a sensor's FIFO/status interrupt are distinct operations. Qualify
 their ordering, rearming, cancellation and shutdown for the actual target.
+On SMP, retain the native interrupt route and its owning CPU across
+registration and teardown. See [Interrupt ownership on SMP](concurrency-event-communication.md#interrupt-ownership-on-smp).
 Host tests and QEMU do not establish physical interrupt latency. The stock
 CoreS3 M135 module has unwired IMU interrupts and exercises periodic FIFO wakes.
 
