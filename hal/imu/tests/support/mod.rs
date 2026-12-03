@@ -122,9 +122,9 @@ pub(super) mod ffi {
             match reg {
                 0x03 => r.fill(0xc0),
                 0x21 => r.fill(if f.bad_init { 2 } else { 1 }),
-                0x1d => r.fill(f.regs[0x1d]),
-                0x24 => {
-                    r.copy_from_slice(&(f.fifo.len() as u16).to_le_bytes());
+                0x18 if r.len() == 14 => {
+                    r.copy_from_slice(&f.regs[0x18..0x26]);
+                    r[12..].copy_from_slice(&(f.fifo.len() as u16).to_le_bytes());
                     if f.ambiguous_lengths != 0 {
                         f.ambiguous_lengths -= 1;
                         let ticks =

@@ -363,36 +363,86 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         Ok(u32::from_le_bytes(bytes))
     }
 
-    /// Take a FIFO length snapshot within one sampling slot (datasheet §4.6.15).
-    /// An update during the snapshot makes the newest frame's slot ambiguous.
+    fn capture_time(
+        &self,
+        count: usize,
+        observed_ticks: u32,
+        period_ticks: u32,
+        start_us: u64,
+        end_us: u64,
+    ) -> Option<(u32, u64)> {
+        // At 25.6 kHz, 16 ticks equal 625 nominal microseconds.
+        let age_ticks = observed_ticks % period_ticks + (count / 12 - 1) as u32 * period_ticks;
+        let age_us = u64::from(age_ticks * 625 / 16);
+        let sample_ticks = observed_ticks.wrapping_sub(age_ticks) & SENSOR_TIME_MASK;
+        let earliest_us = start_us.saturating_sub(age_us);
+        let latest_us = end_us.checked_sub(age_us)?;
+        let capture_us = if let Some((last_ticks, last_us)) = self.last_sample {
+            let earliest_us = earliest_us.max(last_us.saturating_add(1));
+            let expected_ticks = (last_ticks + period_ticks) & SENSOR_TIME_MASK;
+            if sample_ticks != expected_ticks || earliest_us > latest_us {
+                return None;
+            }
+            let period_us = u64::from(period_ticks * 625 / 16);
+            // Correct sensor drift only when the established phase lies outside
+            // this observation's host-clock bracket.
+            (last_us + period_us).clamp(earliest_us, latest_us)
+        } else {
+            earliest_us.midpoint(latest_us)
+        };
+        Some((sample_ticks, capture_us))
+    }
+
     fn timed_length(
         &mut self,
-        ticks_per_sample: u32,
+        period_ticks: u32,
         now_us: &mut impl FnMut() -> u64,
-    ) -> Result<(usize, u32, u64, u64), Error> {
+    ) -> Result<Option<(usize, u32, u64)>, Error> {
         for _ in 0..3 {
-            let before = self.sensor_ticks()?;
-            let status = self.io.read_reg(0x1d)?;
+            // Take the first clock, status and length from one register burst.
+            // EVENT and INT_STATUS_0 are private to this driver and feature
+            // interrupts are disabled. Reading the burst does not pop the FIFO.
+            let mut snapshot = [0; 14];
+            let start_us = now_us();
+            self.io.read(0x18, &mut snapshot)?;
+            let end_us = now_us();
+            let before = u32::from_le_bytes([snapshot[0], snapshot[1], snapshot[2], 0]);
+            let status = snapshot[5];
             if status & 1 != 0 {
                 return Err(Error::Overflow);
             }
             if status & 4 != 0 {
                 return Err(Error::Bus);
             }
-            let mut length = [0; 2];
-            self.io.read(0x24, &mut length)?;
-            let start_us = now_us();
+            let count = usize::from(u16::from_le_bytes([snapshot[12], snapshot[13]]));
+            // Headerless gyro XYZ and accel XYZ require 12 bytes per frame.
+            if count > 2048 || count % 12 != 0 {
+                return Err(Error::InvalidData);
+            }
+            // The count and clock must imply exactly the next unread slot.
+            // A boundary crossed during the burst can change that inference.
+            if self.last_sample.is_some() && count > 0 {
+                if let Some((ticks, time)) =
+                    self.capture_time(count, before, period_ticks, start_us, end_us)
+                {
+                    return Ok(Some((count, ticks, time)));
+                }
+            }
+
+            // Establish the initial phase, or confirm an ambiguous burst,
+            // with two observations from the same sensor sampling slot.
             let after = self.sensor_ticks()?;
-            let end_us = now_us();
-            if before / ticks_per_sample != after / ticks_per_sample {
+            let after_us = now_us();
+            if before / period_ticks != after / period_ticks {
                 continue;
             }
-            return Ok((
-                usize::from(u16::from_le_bytes(length)),
-                after,
-                start_us,
-                end_us,
-            ));
+            if count == 0 {
+                return Ok(None);
+            }
+            let (ticks, time) = self
+                .capture_time(count, after, period_ticks, end_us, after_us)
+                .ok_or(Error::InvalidData)?;
+            return Ok(Some((count, ticks, time)));
         }
         Err(Error::UnstableSnapshot)
     }
@@ -404,35 +454,12 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         mut emit: impl FnMut(Sample) -> bool,
     ) -> Result<Option<usize>, Error> {
         let period_ticks = SENSOR_TICKS_PER_SECOND * 1_000 / self.config.rate.milli_hz();
-        let (count, observed_ticks, start_us, end_us) =
-            self.timed_length(period_ticks, &mut now_us)?;
-        // Headerless frames contain gyro XYZ followed by accel XYZ (12 bytes).
-        // Equal ODR, no auxiliary data/tags/time, and no downsampling are required.
-        if count > 2048 || count % 12 != 0 {
-            return Err(Error::InvalidData);
-        }
-        if count == 0 {
+        let Some((count, mut sample_ticks, mut capture_us)) =
+            self.timed_length(period_ticks, &mut now_us)?
+        else {
             return Ok(Some(0));
-        }
-        // At 25.6 kHz, 16 ticks equal 625 nominal microseconds.
-        let age_ticks = observed_ticks % period_ticks + (count / 12 - 1) as u32 * period_ticks;
-        let period_us = u64::from(period_ticks * 625 / 16);
-        let age_us = u64::from(age_ticks * 625 / 16);
-        let mut sample_ticks = observed_ticks.wrapping_sub(age_ticks) & SENSOR_TIME_MASK;
-        let earliest_us = start_us.saturating_sub(age_us);
-        let latest_us = end_us.checked_sub(age_us).ok_or(Error::InvalidData)?;
-        let mut capture_us = if let Some((last_ticks, last_us)) = self.last_sample {
-            let earliest_us = earliest_us.max(last_us.saturating_add(1));
-            let expected_ticks = (last_ticks + period_ticks) & SENSOR_TIME_MASK;
-            if sample_ticks != expected_ticks || earliest_us > latest_us {
-                return Err(Error::InvalidData);
-            }
-            // Retain the established sample phase while the new clock
-            // observation supports it. Correct drift at the bracket edges.
-            (last_us + period_us).clamp(earliest_us, latest_us)
-        } else {
-            earliest_us.midpoint(latest_us)
         };
+        let period_us = u64::from(period_ticks * 625 / 16);
         let mut remaining = count;
         let mut bytes = [0; 60];
         let [accel, gyro] = self.config.counts_scale();
@@ -540,8 +567,9 @@ mod tests {
                             0x80
                         };
                     }
-                    0x24 => {
-                        bytes.copy_from_slice(
+                    0x18 if bytes.len() == 14 => {
+                        bytes.copy_from_slice(&self.registers[0x18..0x26]);
+                        bytes[12..].copy_from_slice(
                             &(self.fifo.len() as u16 - self.cursor as u16).to_le_bytes(),
                         );
                         if let Some(ticks) = self.clock_after_length.take() {
@@ -740,7 +768,7 @@ mod tests {
         assert_eq!(sensor.drain(|| 1_000_000, |_| panic!("replayed FIFO")), Ok(Some(0)));
     }
     #[test]
-    fn sensor_time_retries_a_length_read_at_wrap_and_rejects_reused_slots() {
+    fn fifo_snapshot_keeps_consecutive_slots_across_wrap_and_rejects_reuse() {
         let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
         let mut times = Vec::new();
         let mut emit = |sample: Sample| {
@@ -753,8 +781,10 @@ mod tests {
         sensor.io.bus.set_sensor_ticks(0xff_ff80);
         sensor.io.bus.fifo.extend_from_slice(&[0; 12]);
         sensor.io.bus.clock_after_length = Some(0x10);
-        let mut clock = [65_500, 65_550, 65_600, 65_680].into_iter();
-        assert_eq!(sensor.drain(|| clock.next().unwrap(), &mut emit), Ok(Some(2)));
+        let mut clock = [59_900, 60_100].into_iter();
+        assert_eq!(sensor.drain(|| clock.next().unwrap(), &mut emit), Ok(Some(1)));
+        let mut clock = [65_600, 65_680].into_iter();
+        assert_eq!(sensor.drain(|| clock.next().unwrap(), &mut emit), Ok(Some(1)));
         sensor.io.bus.set_sensor_ticks(0x120);
         sensor.io.bus.fifo.extend_from_slice(&[0; 12]);
         let mut clock = [76_775, 76_825].into_iter();

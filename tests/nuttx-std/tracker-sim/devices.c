@@ -449,7 +449,7 @@ static int model_read(int address, uint8_t reg, uint8_t *data, size_t size)
           return ret;
         }
 
-      if (reg == 0x24 && size == 2)
+      if (reg == 0x18 && size == 14)
         {
 #ifdef CONFIG_ARCH_SIM
           /* The host signals only after seeing a healthy tracker report. */
@@ -468,19 +468,23 @@ static int model_read(int address, uint8_t reg, uint8_t *data, size_t size)
                   return -EINVAL;
                 }
 
-              ret = replay_length(address - FIRST_IMU, data);
+              ret = replay_length(address - FIRST_IMU, data + 12);
               if (ret < 0)
                 {
                   return ret;
                 }
 
-              chip->fifo_bytes = data[0] | (data[1] << 8);
+              chip->fifo_bytes = data[12] | (data[13] << 8);
               chip->ticks += BMI_PERIOD_TICKS *
                              (chip->fifo_bytes / BMI_FRAME_BYTES);
             }
 #endif
-          data[0] = chip->fifo_bytes & 0xff;
-          data[1] = chip->fifo_bytes >> 8;
+          data[0] = chip->ticks;
+          data[1] = chip->ticks >> 8;
+          data[2] = chip->ticks >> 16;
+          data[5] = chip->fifo_bytes == BMI_FIFO_BYTES ? 1 : 0; /* FIFO full */
+          data[12] = chip->fifo_bytes & 0xff;
+          data[13] = chip->fifo_bytes >> 8;
         }
       else if (reg == 0x18 && size == 3)
         {
@@ -503,10 +507,6 @@ static int model_read(int address, uint8_t reg, uint8_t *data, size_t size)
           replay_report(address - FIRST_IMU);
         }
 #endif
-      else if (reg == 0x1d && size == 1)
-        {
-          data[0] = chip->fifo_bytes == BMI_FIFO_BYTES ? 1 : 0; /* FIFO full */
-        }
       else if (reg == 0x26 && size % BMI_FRAME_BYTES == 0 &&
                size <= chip->fifo_bytes)
         {

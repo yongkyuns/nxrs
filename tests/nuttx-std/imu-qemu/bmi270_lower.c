@@ -136,20 +136,18 @@ static int read_registers(uint8_t reg, uint8_t *data, size_t len)
     {
       *data = (registers[POWER_CTRL] & 6) == 6 ? 0xc0 : 0;
     }
-  else if (reg == SENSOR_TIME && len == 3)
+  else if (reg == SENSOR_TIME && (len == 3 || len == 14))
     {
       data[0] = sensor_ticks & 255;
       data[1] = (sensor_ticks >> 8) & 255;
       data[2] = (sensor_ticks >> 16) & 255;
-    }
-  else if (reg == INT_STATUS && len == 1)
-    {
-      *data = overflow ? 1 : int1_high() ? 2 : 0;
-    }
-  else if (reg == FIFO_LENGTH && len == 2)
-    {
-      data[0] = fifo_count & 255;
-      data[1] = fifo_count >> 8;
+      if (len == 14)
+        {
+          memset(data + 3, 0, len - 3);
+          data[INT_STATUS - SENSOR_TIME] = overflow ? 1 : int1_high() ? 2 : 0;
+          data[FIFO_LENGTH - SENSOR_TIME] = fifo_count & 255;
+          data[FIFO_LENGTH + 1 - SENSOR_TIME] = fifo_count >> 8;
+        }
     }
   else if (reg == FIFO_DATA && len <= fifo_count && len % FRAME_BYTES == 0)
     {
