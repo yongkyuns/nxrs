@@ -43,11 +43,11 @@ its 0.1.2 SPI transport (whose read/write framing is unsuitable here). The
 initialization sequence was adapted from that dependency and the datasheet;
 [its MIT notice](LICENSE-bmi2) is retained. Advanced
 power save remains disabled during FIFO acquisition on both transports.
-Each FIFO snapshot brackets the status and length reads with `SENSORTIME`
-reads. The driver accepts a snapshot within one output-data-rate slot and
-uses the sensor's sample phase and the host-clock bracket around the final
-counter read to date each frame. It validates consecutive sample slots across
-counter wrap and retries snapshots that straddle a slot boundary.
+Each FIFO snapshot reads `SENSORTIME`, interrupt status and FIFO length in
+one burst. Once the sample phase is established, the clock and length must
+agree with the next unread sensor slot. Otherwise the driver reads
+`SENSORTIME` again to confirm the slot before consuming FIFO data. The
+sensor phase and host-clock bracket date each frame on the device clock.
 The sequence follows the [Bosch BMI270 datasheet](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmi270-ds000.pdf).
 Host tests check reset/reselection, the full uploaded image, FIFO units and
 errors. Physical SPI timing and throughput remain unqualified.
