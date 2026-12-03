@@ -98,6 +98,46 @@ Application processing remains ordinary `&mut self` methods. Do not default to
 requires the appropriate `Send + 'static` bounds, not that all private state be
 `Sync`. Ordinary `main()` remains the composition root. [Thread builder][thread]
 
+## Interrupt ownership on SMP
+
+An interrupt registration is a resource owned by the native driver. Record
+the source, allocating CPU, native handle and callback lifetime together when
+registration succeeds. Use the CPU returned by the allocator when its handle
+exposes one. Publish the route and initialize the callback context before
+enabling the source. Carry the same registration through disable,
+synchronization and release. A task using a device may move between cores while
+the interrupt route stays on its owner.
+
+Use a kernel or SDK operation that can operate on the recorded owner from
+task context. Where the API requires execution on that CPU, use an existing
+qualified pinned owner or the OS cross-core call. Scope affinity to the
+operation that requires it and verify the actual executing CPU before
+allocating the route. Set a required worker affinity before the worker can
+run or register its callback. A pinned thread is useful when a driver
+already needs an independent execution owner or must service an explicitly
+CPU-local operation. The interrupt itself runs in interrupt context and can
+wake the existing task that owns parsing or I/O.
+
+Treat shutdown as a lifetime barrier. Stop new device events, mask or
+acknowledge the source as required by the peripheral, and synchronize with
+in-flight callbacks. Complete release on the owning CPU before reusing
+callback state, a descriptor or DMA storage. A failed release retains the
+registration and its storage for recovery. Check cross-core call lock order
+against the ISR and the destination worker. The caller must leave the
+destination able to complete the operation. Local interrupt masking and task
+pinning each leave the peer CPU running. Use the target's SMP exclusion and
+memory ordering for shared state.
+
+The ESP32-S3 tracker UART exercises this contract with forced cross-core
+open, close and reopen. The same test pattern applies to other IRQ-owning
+drivers when their resource lifetime can cross CPU boundaries. Exercise
+both directions, a pending event during close, failed attach or release
+where injectable, and a clean restart. Check for stale callbacks, IRQ-slot
+leaks and bounded worker progress. QEMU can force the ownership transitions.
+Measure actual interrupt and wake latency under BLE, Wi-Fi and display load
+on the device. See [NuttX device readiness](nuttx-device-access.md#9-readiness-and-event-delivery)
+and [ESP32-S3 interrupt allocation](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/system/intr_alloc.html).
+
 ## Typed endpoints without a global event graph
 
 Services expose command/semantic-event enums. HAL capabilities expose normalized

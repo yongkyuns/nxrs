@@ -73,11 +73,18 @@ TLS uses P-256/ECDHE, SHA-256 and AES-128-GCM; tickets, early data and renegotia
 are disabled. A write retry must present the same pending bytes. Each SDK call
 admits at most eight socket callbacks and 8 KiB. Each application `Write` accepts
 at most 1 KiB and retains that prefix unchanged across `WouldBlock`; callers
-advance by the returned byte count. Native input and output record buffers
-and the read limit remain 4 KiB. Certificate bounds and handshake limits are
-unchanged. Established TLS record I/O automatically reuses 8,384 bytes of scratch
-reserved by the SDK owner. Oversized record allocations fail within that
-budget. Handshakes, certificate setup and renewal retain the ordinary allocator.
+advance by the returned byte count. The TLS content limit is 4 KiB.
+`Identity::reserve_connection_buffers` reserves the SDK input and output
+records, handshake context, negotiated session, and transform per admitted
+connection. The pinned ESP32-S3 SDK needs 8,288 aligned bytes for the two
+record slots and 1,152 aligned bytes for the three setup objects. SDK release
+returns each slot for reuse. A connection beyond the reserved capacity returns
+`Error::Capacity`. Established record I/O reuses a separate 8,384-byte scratch
+workspace per identity. BLE's TLS 1.2 PSK handshake also borrows that
+workspace for record-sized PSA staging within a single SDK step. Each step
+checks that scratch slots were released before another operation can reuse
+them. Smaller handshake allocations, certificate setup and renewal use
+the ordinary allocator.
 The handshake has a five-second admission deadline. Native cryptography
 and entropy reads are synchronous: qualify their execution latency or isolate
 them from capture before product admission. Drop aborts without waiting on peers.

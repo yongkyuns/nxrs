@@ -36,6 +36,8 @@ STACK_TASKS = {
 STACK_WARNING_PERCENT = 20
 STACK_MINIMUM_PERCENT = 15
 STACK_GUARD_BYTES = 256
+STACK_GUARD_ASSERTION = re.compile(
+    rb'Assertion failed stack margin overwritten[^\n]+task(?:\(CPU\d+\))?: tracker_sim_init\b')
 EXPORT_HEAP_FLOOR = 20 * 1024
 STACK_ROW = re.compile(rb'(?m)^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]+([\w-]+)[ \t]*$')
 EXPORT_FAULTS = (
@@ -98,8 +100,7 @@ async def check_stack_guard(guest, panel):
     await panel.query(f'writel {last_word:#x} 0')
     guest.command('echo stack-guard-control')
     await wait_until(
-        lambda: re.search(rb'Assertion failed stack margin overwritten'
-                          rb'[^\n]+task: tracker_sim_init\b', guest.buffer[offset:]),
+        lambda: STACK_GUARD_ASSERTION.search(guest.buffer[offset:]),
         'scheduler guard assertion in the console task')
     print(f'PASS: scheduler asserted after a write inside the {STACK_GUARD_BYTES}-byte stack margin',
           flush=True)

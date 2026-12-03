@@ -423,7 +423,12 @@ fn track(
         sensors.take_gnss_aiding(),
         options.aiding,
     ));
-    let link_config = communications::config(options.ble, options.cellular, options.relays);
+    let link_config = communications::config(
+        options.ble,
+        options.ble || screen.is_some(),
+        options.cellular,
+        options.relays,
+    );
     let mut communications = start_links
         .then(|| Communications::start(link_config.clone(), &mut telemetry, notify_links.clone()))
         .and_then(|result| match result {

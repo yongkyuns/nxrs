@@ -69,7 +69,7 @@ unsafe impl GlobalAlloc for Allocator {
 }
 #[global_allocator]
 static ALLOCATOR: Allocator = Allocator;
-fn budget<T>(count: usize, operation: impl FnOnce() -> T) -> T {
+pub(super) fn budget<T>(count: usize, operation: impl FnOnce() -> T) -> T {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -123,6 +123,23 @@ fn real_csr_exclusive_owner_moves_and_fresh_keys() {
             file.write_all(bytes).unwrap();
         }
     }
+}
+
+#[test]
+fn sdk_memory_failure_is_capacity_in_setup_and_handshake() {
+    let memory = unsafe { tls_memory_error() };
+    let (setup, handshake) = budget(0, || {
+        (
+            sdk_error(memory, Error::Crypto),
+            sdk_error(memory, Error::Authentication),
+        )
+    });
+    assert_eq!(setup, Error::Capacity);
+    assert_eq!(handshake, Error::Capacity);
+    assert_eq!(
+        sdk_error(unsafe { tls_entropy_error() }, Error::Authentication),
+        Error::Authentication
+    );
 }
 
 #[test]

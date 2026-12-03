@@ -28,6 +28,11 @@ unsafe extern "C" {
         length: *mut usize,
     ) -> c_int;
     pub(super) fn tls_entropy_error() -> c_int;
+    pub(super) fn tls_memory_error() -> c_int;
+    pub(super) fn tls_record_buffer_size() -> usize;
+    pub(super) fn tls_handshake_size() -> usize;
+    pub(super) fn tls_ssl_session_size() -> usize;
+    pub(super) fn tls_ssl_transform_size() -> usize;
     pub(super) fn tls_pk_size() -> usize;
     pub(super) fn tls_pk_align() -> usize;
     pub(super) fn tls_csr_size() -> usize;

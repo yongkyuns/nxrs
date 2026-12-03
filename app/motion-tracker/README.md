@@ -46,6 +46,14 @@ then harmless, map exchange returns `None`, and the retained BLE view reports
 `Unavailable`. Full product shutdown joins acquisition before retiring these
 endpoints.
 
+On first TLS use, the communications worker reserves one pair of SDK record
+buffers and one set of SDK setup objects for each configured role. BLE,
+collector uploads, and the shared map and GNSS relay can each use one connection.
+On ESP32-S3 the reservation requests 9,440 bytes per role, before allocator
+overhead. The TLS identity also provides one scratch workspace for record
+processing and BLE pairing. Allocation failure is reported by the communications
+owner. See [TLS memory budgets](../../hal/tls/README.md).
+
 ## Runtime failure handling
 
 The app retains watchdog arm, feed and disarm failures as the HAL's typed

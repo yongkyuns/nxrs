@@ -707,12 +707,14 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 if label == "patched":
                     declaration = (function_definition(native, "struct esp_irq_entry_s\n") +
                                    ";\n" + declaration)
+                owner_teardown = ("int esp_teardown_irq_on_cpu(",) if label == "patched" else ()
                 functions = "\n\n".join(function_definition(native, signature) for signature in (
                     "IRAM_ATTR static int esp_cpuint_to_irq(",
                     "IRAM_ATTR static void isr_adapter_func(",
                     "int esp_set_handle(", "intr_handle_t esp_get_handle(",
                     "int esp_get_irq(", "static void esp_clear_handle(",
-                    "int esp_setup_irq_with_flags_intrstatus(", "void esp_teardown_irq(",
+                    "int esp_setup_irq_with_flags_intrstatus(", *owner_teardown,
+                    "void esp_teardown_irq(",
                 ))
                 program = self.base / f"esp-irq-lifetime-{label}.c"
                 binary = self.base / f"esp-irq-lifetime-{label}"
@@ -722,6 +724,7 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 compiled = subprocess.run([
                     "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    *(["-DOWNER_CPU_TEARDOWN"] if owner_teardown else []),
                     str(program), "-o", str(binary),
                 ], capture_output=True, text=True, timeout=30)
                 self.assertEqual(compiled.returncode, 0, compiled.stderr)

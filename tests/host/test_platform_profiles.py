@@ -213,6 +213,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-qemu-tracker-upload"], "ble": "nuttx", "execution": "nuttx",
                     "boot": "nuttx", "watchdog": "nuttx",
                 }
+                expected["esp32s3-qemu-tracker-smp"] = expected["esp32s3-qemu-tracker-coexist"]
                 expected["cores3-tracker-diagnostics"] = expected["m5stack-cores3-stamp-catm"]
                 expected["esp32s3-qemu-tracker-diagnostics"] = expected["esp32s3-qemu-tracker-coexist"]
                 expected["esp32s3-qemu-tracker-devices"] = tracker

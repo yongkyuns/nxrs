@@ -105,6 +105,7 @@ and retired investigation tools are not silently renumbered.
 | Host task debugging | 0151 | Read current native mutex owners, map ARM/Xtensa saved contexts correctly, and restore live debugger registers and selected frame after task inspection, including command errors |
 | ARMv8-M startup stacks | 0152 | Preserve the interrupt mask, install the separate interrupt stack before selecting the thread stack, and retain the existing PSP and its limit on an already-PSP entry |
 | Serial console records | 0154 | Admit a complete nonblocking write to the opted-in console transmit ring with space for newline conversion |
+| ESP32-S3 SMP UART lifecycle | 0161 | Release the IRQ registration on the CPU that allocated it so a GNSS UART can reopen after a cross-core close |
 
 Patch `0151` changes only the Python `pynuttx` host helpers. Use the helpers from
 the private patched NuttX build copy with its exact unstripped firmware ELF;

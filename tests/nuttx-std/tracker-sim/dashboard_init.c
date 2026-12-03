@@ -4,6 +4,72 @@
 #include <errno.h>
 #include <stdio.h>
 
+#if defined(CONFIG_SMP) && defined(CONFIG_ESP32S3_UART1)
+#  include <fcntl.h>
+#  include <sched.h>
+#  include <stdbool.h>
+#  include <unistd.h>
+#  include <nuttx/arch.h>
+
+/* Exercise the GNSS session's open/close pattern on different CPUs. Opening
+ * again on the original CPU must be able to register the UART IRQ anew.
+ */
+
+static int check_gnss_uart_reopen(void)
+{
+  cpu_set_t saved;
+  cpu_set_t core;
+  int fd = -1;
+  int ret = sched_getaffinity(0, sizeof(saved), &saved);
+  if (ret < 0)
+    {
+      return -errno;
+    }
+
+  /* Reopen twice on each owner after closing from its peer. */
+
+  for (unsigned int step = 0; step < 8; step++)
+    {
+      const bool opening = (step % 2) == 0;
+      const unsigned int cpu = (step / 4) ^ (step % 2);
+      CPU_ZERO(&core);
+      CPU_SET(cpu, &core);
+      if (sched_setaffinity(0, sizeof(core), &core) < 0 ||
+          up_cpu_index() != cpu)
+        {
+          ret = -EIO;
+          break;
+        }
+
+      if (opening)
+        {
+          fd = open("/dev/ttyS1", O_RDWR | O_NONBLOCK);
+          if (fd < 0)
+            {
+              ret = -errno;
+              break;
+            }
+        }
+      else
+        {
+          ret = close(fd);
+          fd = -1;
+          if (ret < 0)
+            {
+              ret = -errno;
+              break;
+            }
+        }
+    }
+
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+  return sched_setaffinity(0, sizeof(saved), &saved) < 0 ? -errno : ret;
+}
+#endif
+
 #if defined(CONFIG_STACKCHECK_MARGIN) && CONFIG_STACKCHECK_MARGIN == 256
 #  include <stdint.h>
 #  include <unistd.h>
@@ -42,6 +108,17 @@ int tracker_sim_init(int argc, char *argv[])
 {
   const char *stage = "register simulated devices";
   int ret = tracker_sim_devices();
+#if defined(CONFIG_SMP) && defined(CONFIG_ESP32S3_UART1)
+  if (ret >= 0)
+    {
+      stage = "reopen GNSS UART after cross-core close";
+      ret = check_gnss_uart_reopen();
+      if (ret >= 0)
+        {
+          puts("PASS: GNSS UART reopened after cross-core close");
+        }
+    }
+#endif
 #ifdef CONFIG_BLUETOOTH_UART_SHIM
 #ifdef CONFIG_RAM_UART
   const char *hci = "/dev/tracker_hci";

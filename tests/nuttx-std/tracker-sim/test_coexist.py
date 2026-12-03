@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import AsyncMock, call, patch
 
 from bumble.hci import HCI_Reset_Command
-from coexist import STACK_TASKS, check_stack_headroom
+from coexist import STACK_GUARD_ASSERTION, STACK_TASKS, check_stack_headroom
 from dashboard import Guest, GuestFaultError, H4Controller, Qmp, resume_guest, retain_failure
 
 
@@ -23,6 +23,13 @@ def snapshot(used, tracker_size=1000):
 
 
 class StackHeadroomTests(unittest.TestCase):
+    def test_guard_assertion_identifies_the_console_on_one_or_two_cores(self):
+        for task in (b'task', b'task(CPU0)', b'task(CPU1)'):
+            with self.subTest(task=task):
+                prefix = b'Assertion failed stack margin overwritten: at file: :0 ' + task + b': '
+                self.assertIsNotNone(STACK_GUARD_ASSERTION.search(prefix + b'tracker_sim_init'))
+                self.assertIsNone(STACK_GUARD_ASSERTION.search(prefix + b'motion_tracker'))
+
     def test_entry_reservation_covers_retained_peak_and_native_overhead(self):
         # Run 45913615465 at 66c57797: 46 samples retained this peak in
         # coexist.log. The native task report exposed 520 fewer usable bytes

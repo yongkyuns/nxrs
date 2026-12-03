@@ -263,6 +263,34 @@ static void test_shared_cpuint_and_cpu_ownership(void)
   assert_empty();
 }
 
+#ifdef OWNER_CPU_TEARDOWN
+static void test_peer_teardown_retires_only_the_requested_route(void)
+{
+  int calls[2] = {0};
+  int irq = ESP_SOURCE2IRQ(1);
+  assert(setup(1, &calls[0]) == 7);
+  intr_handle_t first = esp_get_handle(0, irq);
+  current_cpu = 1;
+  assert(setup(1, &calls[1]) == 7);
+  intr_handle_t second = esp_get_handle(1, irq);
+
+  fail_detach = 1;
+  assert(esp_teardown_irq_on_cpu(1, 0) == -EIO);
+  assert(esp_get_handle(0, irq) == first);
+  invoke(first);
+  assert(calls[0] == 1);
+  assert(esp_teardown_irq_on_cpu(1, 0) == OK);
+  assert(esp_teardown_irq_on_cpu(1, 0) == -ENOENT);
+  assert(esp_get_handle(1, irq) == second);
+  invoke(second);
+  assert(calls[1] == 1);
+
+  current_cpu = 0;
+  assert(esp_teardown_irq_on_cpu(1, 1) == OK);
+  assert_empty();
+}
+#endif
+
 static void test_internal_source_uses_setup_mapping(void)
 {
   int calls = 0;
@@ -285,6 +313,9 @@ int main(int argc, char **argv)
   test_duplicate_irq_preserves_existing_handler();
   test_native_sdk_handle_has_no_owned_adapter();
   test_shared_cpuint_and_cpu_ownership();
+#ifdef OWNER_CPU_TEARDOWN
+  test_peer_teardown_retires_only_the_requested_route();
+#endif
   test_internal_source_uses_setup_mapping();
   puts("esp irq lifetime: cycles=200 live_bytes=0 retry/errors/native/shared/internal=pass");
   return 0;
