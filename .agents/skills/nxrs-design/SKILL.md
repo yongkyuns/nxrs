@@ -1,6 +1,6 @@
 ---
 name: nxrs-design
-description: Design or compare consequential NXRS APIs, capability boundaries, device composition, build interfaces, concurrency, and lifecycle changes. Use when ownership, invariants, errors, ordering, or resource costs need a decision; avoid expanding a small fix into a redesign.
+description: Design or compare consequential NXRS APIs, drivers, capability boundaries, device composition, build interfaces, concurrency, and lifecycle changes. Use when interrupt safety, ownership, invariants, ordering, or performance budgets need a decision. Keep small fixes focused.
 ---
 
 # NXRS design decisions
@@ -37,7 +37,7 @@ and teardown sequence, with enough types or pseudocode to expose the differences
 | Contract | Which states and invalid operations can callers express? |
 | Ownership | Who holds each resource, and when can it be reused? |
 | Errors/order | What is accepted, completed, lost, cancelled, or retried? |
-| Cost | Which memory, workers, wakeups, copies, or waits does it add? |
+| Cost | What instructions, cycles, bus transactions, memory, workers, or waits does it add on the target? |
 | Portability | Which logic is shared, and which boundary is platform-specific? |
 | Change | What migrates, what stays compatible, and how is failure diagnosed? |
 | Evidence | Which independent checks can distinguish correct behavior? |
@@ -78,6 +78,47 @@ without a concrete need and a qualified cost model.
   [camera clients](../../../docs/client-camera-architecture.md) and
   [security](../../../docs/security.md). Do not extrapolate an unqualified provider
   or physical capability from a passing portable build.
+
+## Interrupt safety across threads and cores
+
+Apply [interrupt ownership on SMP](../../../docs/concurrency-event-communication.md#interrupt-ownership-on-smp).
+Identify who may access each resource from task context and from the ISR.
+Record the owning CPU and native route at registration. Initialize and publish
+callback state before enabling the source. Use a qualified cross-core operation
+when the native API requires execution on the owning CPU.
+
+Local IRQ masking protects only the current core. For state shared across
+cores, use single ownership with a qualified handoff, atomics with explicit
+memory ordering, or an ISR-safe SMP primitive. Check preemption and lock order
+so an ISR can never wait on a task it interrupted. Keep interrupt masking
+bounded. Use qualified ISR-safe operations for acknowledgement, any required
+timestamp capture, and bounded task notification. Defer device processing to
+task context. At teardown, stop new events and synchronize with in-flight
+callbacks and deferred work before releasing the route and reusing storage.
+Retain ownership on failed detach. Test contention, a pending IRQ during
+teardown, and reopen. On SMP, request open and close from different cores in
+both directions, and verify CPU-local native operations use the recorded owner.
+
+## First-principles performance budgets
+
+Before implementing a driver or abstraction on a low-level or performance-sensitive
+path, estimate and budget instructions and active CPU cycles per event on the
+target. Count register accesses, bytes on the bus, copies, allocation, lock and
+wait setup, and context switches. Multiply cycles per event by the event rate and
+divide by the CPU frequency to estimate the fraction of a core. Derive bus time
+from wire bytes, framing, and bus rate. Account for cache and memory stalls,
+interrupts, and scheduling when estimating latency. Keep CPU time and elapsed
+time separate. State assumptions, an expected range, and the limit the design
+must meet.
+
+Verify the estimate with focused regression tests and a repeatable target
+measurement. Inspect optimized code for the full call path and use cycle or
+instruction counters where supported. Compare equivalent behavior with matched
+clocks, build settings, and workload. Cover steady state, cold-cache first use,
+and representative contention where they affect the budget. Assert stable
+invariants such as transaction counts in tests. Check measured latency tails
+against the hardware budget. Investigate material gaps before accepting the
+design.
 
 ## Preserve and implement the decision
 
