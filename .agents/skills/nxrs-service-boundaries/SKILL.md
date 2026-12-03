@@ -25,6 +25,14 @@ whether another type, crate or worker is needed.
 - Reuse the owner's wait point and bounded storage where possible. Explain
   each new task, queue, buffer, allocation and dependency, including its
   lifecycle, failure behavior and memory cost.
+- Size delivery storage from production rates, bursts, consumer stalls and
+  outstanding reservations. Select latest-state or ordered delivery from the
+  consumer contract. Account for wakeups, copies, contention and backlog drain
+  time. Keep terminal state and cancellation observable when admission fails.
+- For substantial resource or execution changes, use the shared
+  [firmware execution](../nxrs-design/references/firmware-execution.md) and
+  [qualification](../nxrs-design/references/firmware-qualification.md) references.
+  Do not introduce a worker, queue or pool merely to satisfy a checklist.
 - Run `python3 tools/check-architecture.py` and relevant failure controls. For
   embedded paths with changed code or resource costs, compare the same
   `cargo nxrs build` profile and toolchain. Report linked flash, unpadded

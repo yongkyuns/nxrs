@@ -44,6 +44,12 @@ relative to the repository root; derive task-specific arguments from the checkou
   native headers, target identity, generated-input freshness, and first-error output
   before adding retries, weakening validation, or changing unrelated production code.
 
+For acquisition, CPU, latency or memory regressions, use the shared
+[firmware qualification reference](../nxrs-design/references/firmware-qualification.md).
+Separate device/bus time, interrupt-to-task dispatch, active processing and
+delivery before assigning a cause. Preserve the original product workload until
+a smaller reproducer is shown to retain its cause.
+
 ## Preserve NXRS boundaries
 
 - Use qualified Rust `std` directly for ordinary OS facilities. Keep reusable chip
