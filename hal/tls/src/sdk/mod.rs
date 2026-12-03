@@ -20,6 +20,14 @@ use crate::{Certificates, TimeLease};
 pub use connection::Connection;
 pub(crate) use tcp::{tcp_begin, tcp_ready};
 
+fn sdk_error(status: c_int, fallback: Error) -> Error {
+    if status == unsafe { tls_memory_error() } {
+        Error::Capacity
+    } else {
+        fallback
+    }
+}
+
 /// A successful fill must supply the full buffer with cryptographic entropy.
 /// Hardware providers must own the documented entropy source, bound acquisition
 /// and fill, and return an error on unavailable/unqualified/partial output.
@@ -184,6 +192,14 @@ impl Identity {
     /// This provider implements pinned TLS client connections.
     pub const SUPPORTS_PINNED_CLIENT: bool = true;
 
+    /// Reserve SDK input, output and setup contexts for up to four connections.
+    /// Call once during owner initialization. TLS returns each slot when it
+    /// releases the corresponding SDK object. Other SDK allocations retain
+    /// their own budgets.
+    pub fn reserve_connection_buffers(&mut self, connections: usize) -> Result<(), Error> {
+        self.record.reserve_connections(connections)
+    }
+
     pub(crate) fn generate(source: impl Entropy + 'static) -> Result<Self, Error> {
         let source: Box<dyn Entropy> = try_boxed(source)?;
         let callback = Callback {
@@ -298,10 +314,11 @@ impl Identity {
     }
 
     fn sdk(&self, operation: impl FnOnce() -> c_int) -> Result<(), Error> {
-        if self.sdk_status(operation)? == 0 {
+        let status = self.sdk_status(operation)?;
+        if status == 0 {
             Ok(())
         } else {
-            Err(Error::Crypto)
+            Err(sdk_error(status, Error::Crypto))
         }
     }
 

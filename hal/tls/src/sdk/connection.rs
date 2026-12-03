@@ -748,7 +748,10 @@ impl Identity {
                 mbedtls_ssl_free,
             )?
         };
-        self.sdk(|| unsafe { mbedtls_ssl_setup(ssl.pointer(), peer.config().pointer()) })?;
+        {
+            let _setup = self.record.setup()?;
+            self.sdk(|| unsafe { mbedtls_ssl_setup(ssl.pointer(), peer.config().pointer()) })?;
+        }
         // SAFETY: the box remains stable until BIO is detached and SSL freed.
         unsafe {
             mbedtls_ssl_set_bio(
@@ -813,11 +816,16 @@ impl<T: Stream> Connection<'_, T> {
         } else {
             self.until.min(self.handshake_until)
         });
-        let record = self
-            .ready
-            .then(|| self.identity.record.enter())
-            .transpose()
-            .map_err(|e| self.fail(e))?;
+        let scratch = if self.ready {
+            self.identity.record.enter().map(Some)
+        } else {
+            match self.peer {
+                #[cfg(feature = "pairing")]
+                Peer::Paired { .. } => self.identity.record.enter_pairing().map(Some),
+                _ => Ok(None),
+            }
+        };
+        let record = scratch.map_err(|error| self.fail(error))?;
         let result = timed(self.identity, epoch, || action(self.ssl.pointer()));
         if let Some(record) = record {
             record.finish().map_err(|e| self.fail(e))?;
@@ -841,7 +849,7 @@ impl<T: Stream> Connection<'_, T> {
                 return Ok(false);
             }
             if status != 0 {
-                return Err(self.fail(Error::Authentication));
+                return Err(self.fail(super::sdk_error(status, Error::Authentication)));
             }
         }
         if unsafe { tls_handshake_over(self.ssl.pointer()) } == 0 {
@@ -1093,8 +1101,14 @@ mod pairing_tests {
 
     #[test]
     fn actual_sdk_authenticates_pairing_over_twenty_byte_backpressure() {
-        let _serial = super::super::tests::serial();
-        let identity = crate::open().unwrap();
+        use super::super::tests::{budget, serial};
+        let _serial = serial();
+        let mut identity = crate::open().unwrap();
+        assert_eq!(
+            budget(0, || identity.reserve_connection_buffers(2)),
+            Err(Error::Capacity)
+        );
+        identity.reserve_connection_buffers(2).unwrap();
         let key = identity.pairing_key().unwrap();
         for matches in [true, false] {
             let queues = Rc::new(RefCell::new([VecDeque::new(), VecDeque::new()]));
@@ -1112,10 +1126,25 @@ mod pairing_tests {
                 client_key[0] ^= 1;
             }
             let mut client = identity
-                .pairing(End { side: 1, queues }, &client_key, unsafe {
-                    tls_client_endpoint()
-                })
+                .pairing(
+                    End {
+                        side: 1,
+                        queues: queues.clone(),
+                    },
+                    &client_key,
+                    unsafe { tls_client_endpoint() },
+                )
                 .unwrap();
+            assert!(matches!(
+                identity.accept_pairing(
+                    End {
+                        side: 0,
+                        queues: Rc::new(RefCell::default())
+                    },
+                    &key
+                ),
+                Err(Error::Capacity)
+            ));
             let mut rejected = false;
             let mut received = false;
             let mut sent = false;

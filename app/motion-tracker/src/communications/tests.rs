@@ -105,6 +105,7 @@ fn test_config() -> Config {
             telemetry: service,
         },
         pair_on_start: false,
+        allow_ble: false,
         cellular: None,
         relays: Relays::default(),
         names: Names::default(),

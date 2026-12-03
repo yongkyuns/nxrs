@@ -29,7 +29,12 @@ pub use uplink::{Collector, Config as CellularConfig};
 const ACTIVE_POLL: Duration = Duration::from_millis(15);
 const MAX_REPORT_INTERVAL: Duration = Duration::from_secs(86_400);
 
-pub fn config(pair_on_start: bool, cellular: Option<CellularConfig>, relays: Relays) -> Config {
+pub fn config(
+    pair_on_start: bool,
+    allow_ble: bool,
+    cellular: Option<CellularConfig>,
+    relays: Relays,
+) -> Config {
     let service = |base| Service {
         uuid: uuid(base),
         ingress: uuid(base + 1),
@@ -41,6 +46,7 @@ pub fn config(pair_on_start: bool, cellular: Option<CellularConfig>, relays: Rel
             telemetry: service(0x20),
         },
         pair_on_start,
+        allow_ble,
         cellular,
         relays,
         names: Names {
@@ -99,6 +105,7 @@ impl Default for Names {
 pub struct Config {
     pub ble: BleServices,
     pub pair_on_start: bool,
+    allow_ble: bool,
     pub cellular: Option<CellularConfig>,
     pub relays: Relays,
     pub names: Names,
@@ -397,9 +404,15 @@ impl Drop for Communications {
     }
 }
 
-fn tls_identity(slot: &OnceCell<tls::Identity>) -> io::Result<&tls::Identity> {
+fn tls_identity(slot: &OnceCell<tls::Identity>, connections: usize) -> io::Result<&tls::Identity> {
     if slot.get().is_none() {
-        let identity = tls::open().map_err(|error| io::Error::other(format!("TLS: {error:?}")))?;
+        let mut identity = tls::open().map_err(|error| match error {
+            tls::Error::Capacity => io::ErrorKind::OutOfMemory.into(),
+            error => io::Error::other(format!("TLS: {error:?}")),
+        })?;
+        identity
+            .reserve_connection_buffers(connections)
+            .map_err(|_| io::ErrorKind::OutOfMemory)?;
         let _ = slot.set(identity);
     }
     Ok(slot.get().unwrap())
@@ -478,6 +491,12 @@ fn serve(
     let mut cellular = modem
         .and_then(|(_, collector)| collector)
         .map(|collector| uplink::Output::new(collector, Instant::now(), config.names.product));
+    // The relay shares one connection for maps and GNSS. A display can
+    // start pairing while the collector or relay is already active.
+    let connections = usize::from(config.allow_ble)
+        + usize::from(cellular.is_some())
+        + usize::from(config.relays.map.is_some() || config.relays.time.is_some());
+    let tls = || tls_identity(&identity, connections);
     let mut cellular_status = None;
     let mut reported_failure = false;
 
@@ -541,7 +560,7 @@ fn serve(
                 Pairing::Start => match radio.as_mut() {
                     Some(output) => output.show_pairing_code(),
                     None => {
-                        match tls_identity(&identity).and_then(|identity| {
+                        match tls().and_then(|identity| {
                             radio::pair(identity, config.ble, config.names.product)
                         }) {
                             Ok(output) => radio = Some(output),
@@ -588,7 +607,7 @@ fn serve(
             notify();
         }
         if let Some((output, link)) = cellular.as_mut().zip(link) {
-            output.service(link, now, || tls_identity(&identity), || snapshot(now));
+            output.service(link, now, tls, || snapshot(now));
         }
         if let Some(seed) = aiding.as_mut() {
             // Receiver UTC retires time-only initialization; orbital assistance
@@ -616,7 +635,7 @@ fn serve(
             }
         }
         match requests.service_phone(
-            || tls_identity(&identity),
+            tls,
             view.link == BleStatus::Connected,
             phone_tile,
             time_at,

@@ -130,8 +130,12 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     )?;
     let includes = [
         source.join("include"),
+        source.join("library"),
         source.join("tf-psa-crypto/include"),
+        source.join("tf-psa-crypto/core"),
+        source.join("tf-psa-crypto/extras"),
         source.join("tf-psa-crypto/drivers/builtin/include"),
+        source.join("tf-psa-crypto/drivers/builtin/src"),
     ];
     let mut args = flags;
     args.extend(

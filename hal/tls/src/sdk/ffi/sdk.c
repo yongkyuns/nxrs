@@ -1,8 +1,9 @@
-#include <stdbool.h>
 /* Actual SDK header layouts, constants and inline attribute operations only. */
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#include "mbedtls_common.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include <mbedtls/build_info.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/platform.h>
@@ -13,6 +14,7 @@
 #include <mbedtls/ssl.h>
 #include <psa/crypto.h>
 #include <psa/crypto_extra.h>
+#include "ssl_misc.h"
 
 #if MBEDTLS_VERSION_NUMBER != 0x04030000 || TF_PSA_CRYPTO_VERSION_NUMBER != 0x01030000
 #error "Requires official Mbed TLS 4.3.0 / TF-PSA-Crypto 1.3.0"
@@ -68,6 +70,29 @@ void tls_csr_set_md_alg(void *p, int algorithm)
   mbedtls_x509write_csr_set_md_alg(p, (mbedtls_md_type_t)algorithm);
 }
 int tls_entropy_error(void) { return PSA_ERROR_INSUFFICIENT_ENTROPY; }
+int tls_memory_error(void) { return PSA_ERROR_INSUFFICIENT_MEMORY; }
+size_t tls_record_buffer_size(void)
+{
+  _Static_assert(MBEDTLS_SSL_IN_BUFFER_LEN == MBEDTLS_SSL_OUT_BUFFER_LEN,
+                 "the record pool uses equal input and output slots");
+  return MBEDTLS_SSL_IN_BUFFER_LEN;
+}
+size_t tls_handshake_size(void)
+{
+  _Static_assert(_Alignof(mbedtls_ssl_handshake_params) <= 16,
+                 "handshake allocation alignment");
+  return sizeof(mbedtls_ssl_handshake_params);
+}
+size_t tls_ssl_session_size(void)
+{
+  _Static_assert(_Alignof(mbedtls_ssl_session) <= 16, "session allocation alignment");
+  return sizeof(mbedtls_ssl_session);
+}
+size_t tls_ssl_transform_size(void)
+{
+  _Static_assert(_Alignof(mbedtls_ssl_transform) <= 16, "transform allocation alignment");
+  return sizeof(mbedtls_ssl_transform);
+}
 size_t tls_pk_size(void) { return sizeof(mbedtls_pk_context); }
 size_t tls_pk_align(void) { return _Alignof(mbedtls_pk_context); }
 size_t tls_csr_size(void) { return sizeof(mbedtls_x509write_csr); }
