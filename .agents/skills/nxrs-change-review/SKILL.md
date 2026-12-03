@@ -85,6 +85,13 @@ Load only the relevant sources: [HAL architecture](../../../docs/hal-platform-ar
   memory placement, and achieved rates. Keep host tests, emulator results, and
   physical qualification separate; identify any device gate still open.
 
+For affected firmware paths, use the relevant
+[execution](../nxrs-design/references/firmware-execution.md) and
+[qualification](../nxrs-design/references/firmware-qualification.md) checks.
+Inspect hardware/DMA assumptions, hidden waits and allocator calls, unbounded
+recovery and differences between measured and claimed behavior. Documentation-only
+changes need proportionate checks, not unrelated hardware benchmarks.
+
 ## Verify and report
 
 Choose checks from the current workflow and fixture guide rather than inventing

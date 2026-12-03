@@ -34,3 +34,26 @@ systems are vendored):
 - [Vercel agent skills](https://github.com/vercel-labs/agent-skills) and [web design guidelines](https://vercel.com/design/guidelines): editorial and interface review.
 - [Next.js docs-diagrams](https://github.com/vercel/next.js/tree/canary/.agents/skills/docs-diagrams) and [write-guide](https://github.com/vercel/next.js/tree/canary/.agents/skills/write-guide): reproducible diagrams and progressive examples; NXRS retains its own renderer.
 - [Google developer documentation style](https://developers.google.com/style), [Rust API documentation guidelines](https://rust-lang.github.io/api-guidelines/documentation.html), and [Rustdoc doctests](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html): clear prose and source-verified contracts.
+
+## Firmware engineering influences
+
+The shared firmware references are repository-authored, informed by concepts
+from these external resources:
+
+- [Jeffallan embedded-systems](https://github.com/Jeffallan/claude-skills)
+  and [rovinax embedded-skills](https://github.com/rovinax/embedded-skills):
+  peripheral, driver, ISR, RTOS and resource design.
+- [actionbook Rust skills](https://github.com/actionbook/rust-skills):
+  embedded ownership and resource awareness, without a blanket `no_std` or
+  no-heap policy.
+- [ESP32 Firmware Engineer](https://github.com/adamlipecz/esp32-firmware-engineer-skill)
+  and [zhinkgit embeddedskills](https://github.com/zhinkgit/embeddedskills):
+  device-specific bring-up and build/debug evidence, without substituting
+  ESP-IDF or another build path for NXRS's native workflow.
+- [Embedded AI Harness](https://github.com/SensorsIot/Embedded-AI-Harness)
+  and [PX4](https://github.com/PX4/PX4-Autopilot):
+  closed-loop hardware qualification and project-specific engineering workflows.
+
+These links acknowledge conceptual influences; no third-party skill text, scripts
+or executables are vendored by this addition. The linked NXRS architecture and
+test guides remain the authoritative sources for project-specific behavior.

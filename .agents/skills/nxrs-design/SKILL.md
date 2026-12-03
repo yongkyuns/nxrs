@@ -120,6 +120,14 @@ invariants such as transaction counts in tests. Check measured latency tails
 against the hardware budget. Investigate material gaps before accepting the
 design.
 
+## Firmware execution and qualification
+
+For changes affecting hardware resources, DMA, scheduling, memory, overload or
+recovery, use the relevant sections of [firmware execution](references/firmware-execution.md).
+Use [firmware qualification](references/firmware-qualification.md) to select evidence
+before implementing a consequential change. These are decision aids, not a second
+architecture contract. Keep routine fixes local.
+
 ## Preserve and implement the decision
 
 Update the existing owning architecture/design page with the selected contract,
