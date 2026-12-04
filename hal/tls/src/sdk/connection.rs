@@ -588,16 +588,6 @@ pub struct Connection<'a, T: Stream = TcpStream> {
     closed: bool,
     waiting_for_input: bool,
 }
-fn io_error(error: Error) -> io::Error {
-    match error {
-        Error::Time => io::ErrorKind::TimedOut,
-        Error::Io => io::ErrorKind::ConnectionReset,
-        Error::Poisoned | Error::Entropy => io::ErrorKind::NotConnected,
-        Error::Authentication => io::ErrorKind::PermissionDenied,
-        _ => io::ErrorKind::InvalidData,
-    }
-    .into()
-}
 impl Identity {
     pub fn accept<'a>(
         &'a self,
@@ -989,7 +979,7 @@ impl<T: Stream> Connection<'_, T> {
         {
             let size = output.len().min(RECORD);
             output[..size].fill(0);
-            self.epoch().map_err(io_error)?;
+            self.epoch()?;
             return Err(io::ErrorKind::WouldBlock.into());
         }
         match self.read_step(output)? {
@@ -1009,7 +999,7 @@ impl<T: Stream> Connection<'_, T> {
         }
         let size = output.len().min(RECORD);
         output[..size].fill(0);
-        if !self.poll().map_err(io_error)? {
+        if !self.poll()? {
             return Ok(ReadStep::Pending);
         }
         if observe {
@@ -1018,7 +1008,7 @@ impl<T: Stream> Connection<'_, T> {
         let status =
             self.operation(&mut |p| unsafe { mbedtls_ssl_read(p, output.as_mut_ptr(), size) });
         let probe = self.socket.read_probe.replace(ReadProbe::Inactive);
-        let result = status.map_err(io_error).and_then(|status| {
+        let result = status.map_err(io::Error::from).and_then(|status| {
             if status == unsafe { tls_want_read() } && probe == ReadProbe::Blocked {
                 return Ok(ReadStep::AwaitInput { until: self.until });
             }
@@ -1047,7 +1037,7 @@ impl<T: Stream> Write for Connection<'_, T> {
         if input.is_empty() {
             return Ok(0);
         }
-        if !self.poll().map_err(io_error)? {
+        if !self.poll()? {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         if self.pending_size == 0 {
@@ -1059,9 +1049,7 @@ impl<T: Stream> Write for Connection<'_, T> {
         }
         let pointer = self.pending.as_ptr();
         let size = self.pending_size;
-        let status = self
-            .operation(&mut |p| unsafe { mbedtls_ssl_write(p, pointer, size) })
-            .map_err(io_error)?;
+        let status = self.operation(&mut |p| unsafe { mbedtls_ssl_write(p, pointer, size) })?;
         let result = self.io_status(status);
         if let Ok(n) = result {
             if n > size {
@@ -1074,7 +1062,7 @@ impl<T: Stream> Write for Connection<'_, T> {
         result
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.epoch().map_err(io_error)?;
+        self.epoch()?;
         if self.pending_size == 0 {
             self.socket
                 .stream

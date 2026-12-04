@@ -15,6 +15,35 @@ pub enum Error {
     Io,
 }
 
+impl From<Error> for std::io::Error {
+    fn from(error: Error) -> Self {
+        use std::io::ErrorKind;
+        match error {
+            Error::Capacity => ErrorKind::OutOfMemory,
+            Error::Time => ErrorKind::TimedOut,
+            Error::Io => ErrorKind::ConnectionReset,
+            Error::Poisoned | Error::Entropy => ErrorKind::NotConnected,
+            Error::Authentication => ErrorKind::PermissionDenied,
+            _ => ErrorKind::InvalidData,
+        }
+        .into()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn connection_errors_preserve_the_io_failure_kind() {
+    use std::io::{self, ErrorKind};
+    for (error, kind) in [
+        (Error::Capacity, ErrorKind::OutOfMemory),
+        (Error::Authentication, ErrorKind::PermissionDenied),
+        (Error::Time, ErrorKind::TimedOut),
+        (Error::Io, ErrorKind::ConnectionReset),
+    ] {
+        assert_eq!(io::Error::from(error).kind(), kind);
+    }
+}
+
 /// Progress of one bounded TLS read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadStep {
