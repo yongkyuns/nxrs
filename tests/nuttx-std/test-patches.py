@@ -1269,6 +1269,22 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                     result = subprocess.run([str(executable)], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_bluetooth_notify_admission_reports_backpressure(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        att = (source / "wireless/bluetooth/bt_att.c").read_text()
+        (self.base / "bt-notify-functions.h").write_text(
+            function_definition(att, "int bt_att_try_notify(") + "\n")
+        binary = self.base / "bt-notify-backpressure"
+        subprocess.run(
+            ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+             "-I", str(self.base), str(ROOT / "tests/nuttx-std/bt-notify-backpressure.c"),
+             "-o", str(binary)], check=True,
+        )
+        subprocess.run([str(binary)], check=True)
+
     def test_rejects_incompatible_source_without_mutation(self):
         source, _, _, _ = self.fixture("nuttx")
         witness = source / "arch/xtensa/src/esp32s3/esp32s3_ble.c"

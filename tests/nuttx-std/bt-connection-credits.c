@@ -27,6 +27,7 @@
 #define BT_LE162HOST(value) (value)
 
 typedef unsigned int irqstate_t;
+typedef void (*bt_conn_tx_ready_t)(uint16_t handle);
 struct bt_buf_s { uint8_t *data; size_t len; };
 struct bt_queue_s { unsigned int dummy_wakeups; };
 struct bt_conn_s;
@@ -42,6 +43,7 @@ struct bt_conn_s
 {
   enum bt_conn_state_e state;
   uint16_t pending_pkts;
+  bt_conn_tx_ready_t notify_tx_ready;
   uint16_t handle;
   unsigned int refs;
   struct bt_queue_s tx_queue;
@@ -198,6 +200,7 @@ static struct bt_buf_s tx_buffer;
 static int tx_result;
 static bool disconnect_in_send, complete_in_send;
 static unsigned int tx_calls, tx_releases, tx_cleanup, tx_disconnects;
+static unsigned int tx_wakes;
 void bt_conn_tx_complete(struct bt_conn_s *, uint16_t);
 void bt_conn_set_state(struct bt_conn_s *, enum bt_conn_state_e);
 
@@ -228,6 +231,13 @@ static void bt_buf_release(struct bt_buf_s *buf)
 {
   assert(buf == &tx_buffer);
   tx_releases++;
+}
+
+static void tx_ready(uint16_t handle)
+{
+  assert(handle == tx_connection->handle && critical_depth == 0);
+  assert(tx_releases == 1 && tx_connection->notify_tx_ready == NULL);
+  tx_wakes++;
 }
 
 static void bt_conn_reset_rx_state(struct bt_conn_s *conn)
@@ -287,9 +297,11 @@ static void begin_connection(struct bt_conn_s *conn)
 #ifndef EXPECT_BASELINE_CREDIT_LEAK
 static void spend_and_reserve(struct bt_conn_s *conn)
 {
+  bt_conn_tx_ready_t ready;
   assert(g_btdev.le_pkts_sem > 0);
   g_btdev.le_pkts_sem--; /* The token is consumed before reserve/send. */
-  assert(bt_conn_reserve_tx(conn));
+  assert(bt_conn_reserve_tx(conn, &ready));
+  assert(ready == NULL);
 }
 
 static void test_disconnect_reclaims_each_cycle(void)
@@ -355,22 +367,29 @@ static void test_completion_and_connection_isolation(void)
   event->h[0].count = 1;
   hci_num_completed_packets(event_storage, sizeof(*event) + sizeof(event->h[0]));
   assert(g_btdev.le_pkts_sem == 3);
-  assert(!bt_conn_reserve_tx(&first)); /* Disconnect wins against a later reserve. */
+  bt_conn_tx_ready_t ready;
+  assert(!bt_conn_reserve_tx(&first, &ready)); /* Disconnect wins against a later reserve. */
 }
 
 static void test_send_failure_and_state_gate(void)
 {
   struct bt_conn_s conn;
+  bt_conn_tx_ready_t ready;
   reset_fixture();
   register_conn(&conn, 0x44);
   g_btdev.le_pkts_sem = 2;
-  assert(!bt_conn_reserve_tx(&conn));
+  assert(!bt_conn_reserve_tx(&conn, &ready));
   assert(conn.pending_pkts == 0);
   begin_connection(&conn);
   g_btdev.le_pkts_sem--;
-  assert(bt_conn_reserve_tx(&conn));
+  assert(bt_conn_reserve_tx(&conn, &ready));
   bt_conn_tx_complete(&conn, 1); /* Driver send failure rolls back reservation. */
   assert(conn.pending_pkts == 0 && g_btdev.le_pkts_sem == 2);
+  conn.notify_tx_ready = tx_ready;
+  bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
+  assert(conn.notify_tx_ready == NULL);
+  begin_connection(&conn);
+  assert(conn.notify_tx_ready == NULL);
   bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
 }
 
@@ -382,17 +401,19 @@ static void test_actual_tx_driver_result(void)
       reset_fixture();
       register_conn(&conn, 0x45);
       conn.state = BT_CONN_CONNECTED;
+      conn.notify_tx_ready = tx_ready;
       conn.refs = scenario == 2 ? 2 : 1; /* State plus real worker when needed. */
       tx_connection = g_conn_handoff.conn = &conn;
       g_btdev.le_pkts_sem = 1;
       tx_result = scenario == 1 ? OK : -1;
       complete_in_send = scenario == 1;
       disconnect_in_send = scenario == 2;
-      tx_calls = tx_releases = tx_cleanup = tx_disconnects = 0;
+      tx_calls = tx_releases = tx_cleanup = tx_disconnects = tx_wakes = 0;
       real_tx_thread = true;
       assert(actual_conn_tx_kthread(0, NULL) == EXIT_SUCCESS);
       assert(tx_calls == 1 && tx_releases == 1 && tx_cleanup == 1);
       assert(tx_disconnects == (tx_result < 0));
+      assert(tx_wakes == (tx_result == OK));
       assert(conn.refs == 0 && conn.pending_pkts == 0);
       assert(g_btdev.le_pkts_sem == 1); /* Never lose or double-return a token. */
       real_tx_thread = false;

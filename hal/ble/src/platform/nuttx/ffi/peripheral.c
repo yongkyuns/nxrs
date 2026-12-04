@@ -15,6 +15,7 @@ extern void peripheral_connection_rust(bool connected, uint16_t handle);
 extern int peripheral_read_rust(void *data, uint8_t count);
 extern bool peripheral_notifications_rust(void);
 extern void peripheral_notify_rust(bool enabled);
+extern void peripheral_tx_ready_rust(uint16_t handle);
 extern int peripheral_write_rust(const void *data, uint8_t count, bool framed);
 
 const unsigned int peripheral_max_connections = CONFIG_BLUETOOTH_MAX_CONN;
@@ -181,6 +182,7 @@ void peripheral_disconnect(struct bt_conn_s *connection)
 int peripheral_notify(struct bt_conn_s *connection, const uint8_t *data,
                       size_t count)
 {
-  int result = bt_att_try_notify(connection, 10, data, count);
+  int result = bt_att_try_notify(connection, 10, data, count,
+                                 peripheral_tx_ready_rust);
   return result == -EAGAIN ? 0 : result;
 }
