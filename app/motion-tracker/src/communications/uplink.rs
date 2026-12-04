@@ -1,8 +1,7 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
-use cellular::Status;
+use cellular::{LinkState, Status};
 use std::io;
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use telemetry::{collector, Snapshot};
@@ -22,23 +21,7 @@ pub struct Collector {
     pub interval: Duration,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Link {
-    pub status: Status,
-    pub generation: u32,
-}
-
-impl Link {
-    fn changed(&mut self, status: Status) {
-        if matches!(self.status, Status::Online { .. }) && self.status != status {
-            self.generation = self.generation.wrapping_add(1);
-        }
-        self.status = status;
-    }
-}
-
 pub struct Modem {
-    state: Arc<Mutex<Link>>,
     link: Box<dyn cellular::Session>,
 }
 
@@ -50,53 +33,20 @@ impl Modem {
                 "collector TLS is unavailable",
             ));
         }
-        let state = Arc::new(Mutex::new(Link {
-            status: Status::Connecting,
-            generation: 0,
-        }));
-        let observer = state.clone();
         let worker = thread::current();
-        let link = cellular::connect_managed(&config.apn, move |status| {
-            observer.lock().unwrap().changed(status);
-            worker.unpark();
-        })
-        .map_err(io::Error::other)?;
+        let link = cellular::connect_managed(&config.apn, move |_| worker.unpark())
+            .map_err(io::Error::other)?;
         Ok(Self {
-            state,
             link: Box::new(link),
         })
     }
 
-    pub(super) fn state(&self) -> Link {
-        *self.state.lock().unwrap()
+    pub(super) fn state(&self) -> LinkState {
+        self.link.state()
     }
 
     pub fn stop(&mut self) -> io::Result<()> {
         self.link.stop().map_err(io::Error::other)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn route_generation_retains_loss_even_when_online_recovers_before_observation() {
-        let mut link = Link {
-            status: Status::Connecting,
-            generation: 0,
-        };
-        let online = Status::Online {
-            address: std::net::Ipv4Addr::new(192, 0, 2, 2),
-        };
-        link.changed(online);
-        let before = link;
-        link.changed(Status::Retrying(cellular::Error::LinkLost));
-        link.changed(online);
-        assert_eq!(before.status, link.status);
-        assert_eq!(link.generation, before.generation + 1);
-        link.changed(online);
-        assert_eq!(link.generation, before.generation + 1);
     }
 }
 
@@ -147,7 +97,7 @@ impl<'a> Output<'a> {
 
     pub fn service(
         &mut self,
-        link: Link,
+        link: LinkState,
         now: Instant,
         identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
         snapshot: impl FnOnce() -> Snapshot,
@@ -225,7 +175,7 @@ impl<'a> Output<'a> {
         self.tls_retry.later(now);
     }
 
-    pub fn next_service(&self, link: Link, poll: Instant) -> Option<Instant> {
+    pub fn next_service(&self, link: LinkState, poll: Instant) -> Option<Instant> {
         if !matches!(link.status, Status::Online { .. }) {
             return None;
         }
