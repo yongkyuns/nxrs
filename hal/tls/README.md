@@ -64,6 +64,8 @@ existing event loop. It takes an absolute deadline and yields a nonblocking
 `TcpStream` after connect completes. Dropping the attempt closes its socket.
 The caller chooses when to poll and retry and can pass the stream to
 `Identity::connect_pinned`.
+Converting a TLS `Error` to `std::io::Error` preserves distinct capacity,
+authentication, deadline and connection-reset results without allocating.
 
 Supply `TimeLease::from_trusted` with an authenticated UTC observation and a
 maximum age of at most 60 seconds. The adapter advances it monotonically, rounds

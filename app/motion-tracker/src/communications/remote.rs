@@ -371,9 +371,7 @@ impl<'a> Relay<'a> {
         query: Query,
     ) -> io::Result<Self> {
         let exchange = Exchange::new(query)?;
-        let connection = identity
-            .connect_pinned(stream, endpoint.pin, query.limit())
-            .map_err(|_| io::ErrorKind::PermissionDenied)?;
+        let connection = identity.connect_pinned(stream, endpoint.pin, query.limit())?;
         Ok(Self::Request {
             connection,
             exchange,
@@ -412,9 +410,7 @@ impl<'a> Relay<'a> {
                 ready,
             } => {
                 if !*ready {
-                    *ready = connection
-                        .poll()
-                        .map_err(|_| io::ErrorKind::PermissionDenied)?;
+                    *ready = connection.poll()?;
                     if !*ready {
                         return Ok(None);
                     }
