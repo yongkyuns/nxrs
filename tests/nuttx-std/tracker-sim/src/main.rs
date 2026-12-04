@@ -16,6 +16,7 @@ unsafe extern "C" {
     fn tracker_sim_devices() -> i32;
     fn tracker_sim_touch();
     fn tracker_sim_pixel() -> u16;
+    fn tracker_sim_poll_direction() -> i32;
 }
 
 fn error(value: impl std::fmt::Debug) -> io::Error {
@@ -115,6 +116,12 @@ fn devices() -> io::Result<()> {
     second.join().map_err(error)?;
 
     println!("TRACKER_DEVICE imus");
+    gnss_fix()?;
+    println!("TRACKER_DEVICES PASS");
+    Ok(())
+}
+
+fn gnss_fix() -> io::Result<()> {
     let (fix_tx, fix_rx) = std::sync::mpsc::sync_channel(2);
     let mut gnss = composition::gnss::primary_gnss()
         .open(events(fix_tx))
@@ -131,8 +138,22 @@ fn devices() -> io::Result<()> {
         event => return Err(error(event)),
     }
     gnss.request_stop().map_err(error)?;
-    gnss.join().map_err(error)?;
-    println!("TRACKER_DEVICES PASS");
+    gnss.join().map_err(error)
+}
+
+fn gnss_readiness() -> io::Result<()> {
+    // SAFETY: the witness owns and closes its private FIFO.
+    assert_eq!(unsafe { tracker_sim_poll_direction() }, 0);
+    let start = Instant::now();
+    assert!(matches!(
+        composition::gnss::primary_gnss().open(|_| Ok(())),
+        Err(gnss::DeviceError::Timeout)
+    ));
+    let elapsed_ms = start.elapsed().as_millis();
+    assert!((1_000..2_000).contains(&elapsed_ms), "{elapsed_ms} ms");
+    println!("TRACKER_GNSS_TIMEOUT {elapsed_ms} ms");
+    gnss_fix()?;
+    println!("TRACKER_GNSS_READINESS PASS");
     Ok(())
 }
 
@@ -169,6 +190,9 @@ fn wait_for(link: &impl Session, expected: Status) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("gnss-readiness") {
+        return gnss_readiness();
+    }
     let start = Instant::now();
     std::thread::sleep(Duration::from_secs(10));
     assert!(start.elapsed() >= Duration::from_secs(10));

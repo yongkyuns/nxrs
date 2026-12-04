@@ -210,6 +210,7 @@ impl<R: Read + Write> Driver<R> {
                 Ok(n) => bytes = &bytes[n..],
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => pause(),
+                Err(e) if e.kind() == ErrorKind::TimedOut => return Err(DriverError::Timeout),
                 Err(_) => return Err(DriverError::Io),
             }
         }
@@ -241,6 +242,7 @@ impl<R: Read + Write> Driver<R> {
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => pause(),
+                Err(e) if e.kind() == ErrorKind::TimedOut => return Err(DriverError::Timeout),
                 Err(_) => return Err(DriverError::Io),
             }
         }

@@ -60,4 +60,7 @@ pub(crate) mod events {
         std::thread::sleep(std::time::Duration::from_millis(1));
         Ok(Readiness::Device)
     }
+    pub fn poll_device(_: i32, _: bool, _: i32) -> io::Result<bool> {
+        panic!("the synthetic protocol does not perform descriptor transactions")
+    }
 }

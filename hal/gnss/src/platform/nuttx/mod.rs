@@ -14,16 +14,14 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    time::{Duration, Instant},
 };
 #[cfg(not(test))]
 #[allow(unsafe_code)]
 mod ffi;
 mod pps_line;
 
-const TRANSACTION_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
-fn deadline() -> std::time::Instant {
-    std::time::Instant::now() + TRANSACTION_BUDGET
-}
+const TRANSACTION_BUDGET: Duration = Duration::from_secs(1);
 
 struct CommandPipe {
     reader: File,
@@ -98,12 +96,12 @@ impl Drop for ControlledSession {
     }
 }
 
-fn timeout_ms(deadline: Option<std::time::Instant>) -> i32 {
+fn timeout_ms(deadline: Option<Instant>) -> i32 {
     deadline.map_or(-1, |deadline| {
         deadline
-            .saturating_duration_since(std::time::Instant::now())
-            .as_micros()
-            .div_ceil(1_000)
+            .saturating_duration_since(Instant::now())
+            .as_nanos()
+            .div_ceil(1_000_000)
             .min(i32::MAX as u128) as i32
     })
 }
@@ -143,15 +141,70 @@ impl Drop for Port {
 pub struct Serial {
     port: Port,
     _guard: UseGuard,
+    transaction_deadline: Option<Instant>,
+}
+impl Serial {
+    // Only setup and rollback block on the descriptor. Streaming and aiding
+    // use the worker's ordinary readiness wait and nonblocking I/O. The one
+    // active receiver owns all I/O, including each readiness-to-read interval.
+    fn transaction<R: Protocol + AsMut<Self>>(
+        source: &mut R,
+        operation: impl FnOnce(&mut R, Instant) -> Result<(), peripheral::gnss::Error>,
+    ) -> Result<(), peripheral::gnss::Error> {
+        let deadline = Instant::now() + TRANSACTION_BUDGET;
+        source.as_mut().transaction_deadline = Some(deadline);
+        let result = operation(source, deadline);
+        source.as_mut().transaction_deadline = None;
+        result
+    }
+}
+
+fn transfer(
+    deadline: Option<Instant>,
+    mut operation: impl FnMut() -> io::Result<usize>,
+    mut poll: impl FnMut(i32) -> io::Result<bool>,
+) -> io::Result<usize> {
+    let Some(deadline) = deadline else {
+        return operation();
+    };
+    'transfer: loop {
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        match operation() {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            result => return result,
+        }
+        loop {
+            let timeout = timeout_ms(Some(deadline));
+            if timeout == 0 {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            match poll(timeout) {
+                Ok(true) => continue 'transfer,
+                Ok(false) => {}
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
 }
 impl Read for Serial {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.port.file.read(bytes)
+        transfer(
+            self.transaction_deadline,
+            || (&self.port.file).read(bytes),
+            |timeout| events::poll_device(self.port.file.as_raw_fd(), false, timeout),
+        )
     }
 }
 impl Write for Serial {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.port.file.write(bytes)
+        transfer(
+            self.transaction_deadline,
+            || (&self.port.file).write(bytes),
+            |timeout| events::poll_device(self.port.file.as_raw_fd(), true, timeout),
+        )
     }
     fn flush(&mut self) -> io::Result<()> {
         self.port.file.flush()
@@ -171,10 +224,7 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial>> Active<R> {
         let pps = self.pps.as_mut().map_or(Ok(()), |line| {
             line.unregister().map_err(|_| DeviceError::Io)
         });
-        let receiver = self
-            .receiver
-            .source
-            .restore(deadline())
+        let receiver = Serial::transaction(&mut self.receiver.source, Protocol::restore)
             .map_err(crate::receiver::map_error);
         let port = self.receiver.source.as_mut().port.restore();
         if receiver.is_err() || port.is_err() {
@@ -236,15 +286,16 @@ fn acquire<R: Protocol + AsRef<Serial> + AsMut<Serial>>(
     let mut source = construct(Serial {
         port,
         _guard: guard,
+        transaction_deadline: None,
     });
-    let configured = source.configure(deadline()).and_then(|()| {
+    let configured = Serial::transaction(&mut source, Protocol::configure).and_then(|()| {
         if pps.is_some() {
-            source.enable_time_pulse(deadline())?;
+            Serial::transaction(&mut source, Protocol::enable_time_pulse)?;
         }
         Ok(())
     });
     if let Err(error) = configured {
-        if source.restore(deadline()).is_err() {
+        if Serial::transaction(&mut source, Protocol::restore).is_err() {
             state.store(2, Ordering::Release);
         }
         if let Some(line) = &mut pps {
@@ -436,5 +487,50 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
             aiding,
             control: stopping,
         })
+    }
+}
+
+#[cfg(test)]
+mod transaction_tests {
+    use super::*;
+    use io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+
+    #[test]
+    fn transaction_retries_io_after_readiness() {
+        let mut calls = [Err(WouldBlock.into()), Err(WouldBlock.into()), Ok(3)].into_iter();
+        // One early timeout, a readiness hint with no available bytes, an
+        // interrupted wait, and finally actual readiness.
+        let mut readiness = [Ok(false), Ok(true), Err(Interrupted.into()), Ok(true)].into_iter();
+        let count = transfer(
+            Some(Instant::now() + TRANSACTION_BUDGET),
+            || calls.next().unwrap(),
+            |timeout| {
+                assert!((1..=1000).contains(&timeout));
+                readiness.next().unwrap()
+            },
+        );
+        assert_eq!(count.unwrap(), 3);
+        assert!(readiness.next().is_none());
+    }
+
+    #[test]
+    fn streaming_io_and_expired_transactions_do_not_poll() {
+        let mut calls = 0;
+        let mut read = || {
+            calls += 1;
+            Err(WouldBlock.into())
+        };
+        let poll = |_| panic!("unexpected poll");
+        assert_eq!(
+            transfer(None, &mut read, poll).unwrap_err().kind(),
+            WouldBlock
+        );
+        assert_eq!(
+            transfer(Some(Instant::now()), &mut read, poll)
+                .unwrap_err()
+                .kind(),
+            TimedOut
+        );
+        assert_eq!(calls, 1);
     }
 }
