@@ -204,7 +204,11 @@ impl<'a> Requests<'a> {
             }
             Some(Transfer::Relay(..)) => Err(io::ErrorKind::TimedOut.into()),
             None => {
-                if time_at.is_some_and(|at| now >= at) {
+                // A cancelled phone relay can still own its pipe until its close
+                // frame drains. A map request can progress during that wait.
+                if time_at.is_some_and(|at| now >= at)
+                    && (!self.relays.phone_time || open_phone.is_some())
+                {
                     let query = self.artifact.map_or(Query::Time, Query::Artifact);
                     if let Some(endpoint) = self.relays.endpoint(query).copied() {
                         let started = if self.relays.phone_time {
@@ -498,6 +502,47 @@ mod tests {
         assert!(requests.active.is_none());
         let no_relay = Requests::new(Relays::default(), now, "telemetry");
         assert_eq!(no_relay.next_service(poll, false, Some(now)), None);
+    }
+
+    #[test]
+    fn due_phone_aiding_defers_to_a_tile_while_the_relay_slot_is_busy() {
+        let now = Instant::now();
+        let relay = endpoint();
+        let pending_tile = || {
+            let mut requests = Requests::new(
+                Relays {
+                    time: Some(relay),
+                    phone_time: true,
+                    ..Relays::default()
+                },
+                now,
+                "telemetry",
+            );
+            requests.select(Some(key()), now);
+            requests
+        };
+
+        let mut requests = pending_tile();
+        assert!(requests
+            .service(|| unreachable!(), true, None, Some(now), now)
+            .is_none());
+        assert_eq!(requests.phone_request(), Some(key()));
+        assert_eq!(
+            requests.next_service(now, true, None),
+            Some(now + BLE_DEADLINE)
+        );
+
+        // With a relay slot available, a due aiding query still goes first.
+        let mut requests = pending_tile();
+        let open = |endpoint: Endpoint| {
+            assert_eq!(endpoint.address, relay.address);
+            Err(io::ErrorKind::ConnectionRefused.into())
+        };
+        assert!(matches!(
+            requests.service_phone(|| unreachable!(), true, None, Some(now), now, Some(open)),
+            Some(Reply::AidingUnavailable)
+        ));
+        assert!(requests.phone_request().is_none());
     }
 
     #[test]
