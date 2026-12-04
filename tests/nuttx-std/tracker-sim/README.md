@@ -32,6 +32,7 @@ git -C /path/to/espressif-qemu apply \
 cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/Cargo.toml \
   --profile esp32s3-qemu-tracker \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --target-c-source tests/nuttx-std/tracker-sim/gnss_readiness.c \
   --out target/tracker-sim
 python3 tests/nuttx-std/tracker-sim/run.py target/tracker-sim/nuttx/nuttx.merged.bin
 ```
