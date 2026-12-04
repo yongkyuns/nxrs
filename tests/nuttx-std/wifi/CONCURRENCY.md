@@ -41,7 +41,7 @@ The scan entry calls `channels(4, 4)` before opening the provider.
 | Selected input | At most 1 `pending_ready` | A selected input survives an error during the pre-dispatch deadline/report work; it is not silently lost on resume. It is additional to queue capacity. |
 | Provider request state | 1 request/active operation | `pending` and `busy` serialize native work. A busy or contended submission returns the original command with `Busy`. |
 | Provider rejected delivery | At most 1 retained event | The provider retries a full destination after a 5 ms park; stop or closed delivery ends that attempt. There is no finite delivery-time bound while the consumer remains full. |
-| Native scan buffer | 4,096 bytes | Allocated by [`Native::open`](../../../hal/wifi/src/platform/nuttx/native.rs) and reused. Native result truncation remains explicit. |
+| Native scan buffer | 4,096 bytes after the first scan | Reserved on the worker before the first native scan and reused until stop. Reservation failure completes the request without affecting the link. Native result truncation remains explicit. |
 
 The synthetic cases deliberately use other capacities: 2/2 for independent
 inputs, 1/1 for overload/recovery, and 16/4 for fairness/deadline ordering.

@@ -271,6 +271,11 @@ pub(crate) trait Driver: Send + 'static {
     fn check(&mut self) -> Result<(), Error> {
         Ok(())
     }
+    /// Prepare local scan resources without changing the interface. Failure
+    /// completes the operation without retiring the provider.
+    fn prepare_scan(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
     /// Calls the worker's admission closure, never a consuming service inline.
     /// False means delivery stopped; no successful completion may follow it.
     fn scan(&mut self, emit: &mut dyn FnMut(AccessPoint) -> bool) -> Result<bool, Error>;
@@ -376,7 +381,12 @@ fn worker<N: Driver, S: FnMut(Event) -> messaging::DeliveryResult<Event>>(
                 }
             };
             let scanning = matches!(request.command, Command::Scan);
-            let result = match request.command {
+            let prepared = if scanning && !state.stopping() {
+                native.prepare_scan()
+            } else {
+                Ok(())
+            };
+            let result = prepared.and_then(|()| match request.command {
                 Command::Scan => scan(&mut native, &mut sink, session, request.id.operation, state)
                     .map(|reported| {
                         reported.map(|reported| Completion::Scan {
@@ -388,7 +398,7 @@ fn worker<N: Driver, S: FnMut(Event) -> messaging::DeliveryResult<Event>>(
                     .connect(&ssid, &credentials)
                     .map(|()| Some(Completion::Connected)),
                 Command::Disconnect => native.disconnect().map(|()| Some(Completion::Disconnected)),
-            };
+            });
             if state.stopping() {
                 break;
             }
@@ -432,7 +442,7 @@ fn worker<N: Driver, S: FnMut(Event) -> messaging::DeliveryResult<Event>>(
                 Err(error) => {
                     // A rejected association or timed-out DHCP attempt is a
                     // completed operation only if native cleanup proved idle.
-                    if !scanning
+                    let clean_station_failure = !scanning
                         && matches!(
                             error,
                             Error::Timeout
@@ -440,8 +450,8 @@ fn worker<N: Driver, S: FnMut(Event) -> messaging::DeliveryResult<Event>>(
                                 | Error::Busy
                                 | Error::InvalidConfig
                                 | Error::Unsupported
-                        )
-                    {
+                        );
+                    if prepared.is_err() || clean_station_failure {
                         state.pending.lock().unwrap().busy = false;
                         if !emit(
                             &mut sink,

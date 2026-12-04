@@ -235,8 +235,11 @@ or host simulation is not evidence that these network gates passed.
 
 Limits: the ESP scan read can block its provider worker for up to five seconds;
 the consuming event loop remains responsive, but native cancellation is not
-claimed. BCMF instead returns EAGAIN while scanning; the common provider retries
-reads for up to six seconds without restarting the scan. That retry deadline
+claimed. The first NuttX scan allocates a 4 KiB results buffer on that worker
+before issuing the native scan. It retains the buffer until stop. Connect-only
+sessions skip it. Allocation failure completes the scan with an I/O error and
+leaves the link active. BCMF returns EAGAIN while scanning; the common
+provider retries reads for up to six seconds without restarting the scan. That retry deadline
 cannot preempt a blocking ioctl. The bounded driver table may omit networks, and its encryption flags
 cannot reliably distinguish WPA2. Association and DHCP run on the one provider
 worker with configured bounds; stop is nonblocking admission, not native-call

@@ -57,6 +57,7 @@ struct Fake {
     fields: Vec<Field>,
     gate: Option<Receiver<()>>,
     entered: Option<SyncSender<()>>,
+    scan_preparation_error: Option<Error>,
     error: Option<Error>,
     no_progress: bool,
     station: bool,
@@ -72,6 +73,7 @@ impl Fake {
             fields,
             gate: None,
             entered: None,
+            scan_preparation_error: None,
             error: None,
             no_progress: false,
             station: false,
@@ -130,6 +132,9 @@ impl Driver for Fake {
     }
     fn link(&mut self) -> Result<LinkState, Error> {
         Ok(self.link)
+    }
+    fn prepare_scan(&mut self) -> Result<(), Error> {
+        self.scan_preparation_error.take().map_or(Ok(()), Err)
     }
     fn scan(&mut self, emit: &mut dyn FnMut(AccessPoint) -> bool) -> Result<bool, Error> {
         self.wait_native();
@@ -549,6 +554,52 @@ fn malformed_normalization_and_native_failures_require_explicit_stop() {
         assert!(device.shared.pending.lock().unwrap().busy);
         stop(&mut device);
     }
+}
+
+#[test]
+fn scan_preparation_failure_preserves_an_addressed_session() {
+    let (entered, scan_calls) = mpsc::sync_channel(1);
+    let mut fake = Fake::new(vec![]);
+    fake.link = LinkState::Addressed;
+    fake.entered = Some(entered);
+    fake.scan_preparation_error = Some(Error::Io);
+    let (mut device, rx) = fixture(fake, 4);
+    assert_eq!(
+        rx.recv_timeout(WAIT).unwrap().kind,
+        EventKind::LinkChanged(LinkState::Addressed)
+    );
+    let session = device.session();
+    let scan = |operation| Request {
+        id: RequestId {
+            session,
+            operation: OperationId::new(operation).unwrap(),
+        },
+        command: Command::Scan,
+    };
+
+    let failed = scan(1);
+    let operation = failed.id.operation;
+    admit(&mut device, failed);
+    assert_eq!(
+        rx.recv_timeout(WAIT).unwrap().kind,
+        EventKind::Completed {
+            operation,
+            result: Err(Error::Io),
+        }
+    );
+    assert_eq!(scan_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
+    assert_eq!(device.status(), ProviderStatus::Ready);
+
+    admit(&mut device, scan(2));
+    assert!(matches!(
+        rx.recv_timeout(WAIT).unwrap().kind,
+        EventKind::Completed {
+            result: Ok(Completion::Scan { reported: 0, .. }),
+            ..
+        }
+    ));
+    scan_calls.try_recv().unwrap();
+    stop(&mut device);
 }
 
 #[test]

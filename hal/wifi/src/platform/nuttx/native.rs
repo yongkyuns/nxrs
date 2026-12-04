@@ -1,18 +1,16 @@
 #![allow(unsafe_code)]
 
-use super::{normalize_scan, read_scan_with_retry, station, Field, SCAN_READ_TIMEOUT};
+use super::{
+    normalize_scan, read_scan_with_retry, reserve_scan_workspace, station, Field, SCAN_READ_TIMEOUT,
+};
 use crate::platform::worker::Driver;
 use crate::{AccessPoint, Capabilities, Credentials, Error, LinkState, Ssid};
-use std::boxed::Box;
 use std::ffi::{c_int, CString};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::thread;
 use std::time::{Duration, Instant};
-use std::vec;
-
-const SCAN_BYTES: usize = 4096;
 
 #[path = "ffi/mod.rs"]
 mod ffi;
@@ -29,7 +27,7 @@ pub(super) struct Native {
     interface: CString,
     owns_address: bool,
     lease_until: Option<Instant>,
-    scan_buffer: Box<[u8]>,
+    scan_buffer: Vec<u8>,
 }
 
 fn open_interface() -> Result<(UdpSocket, CString), Error> {
@@ -99,7 +97,7 @@ impl Native {
             interface,
             owns_address: false,
             lease_until: None,
-            scan_buffer: vec![0; SCAN_BYTES].into_boxed_slice(),
+            scan_buffer: Vec::new(),
         })
     }
 
@@ -234,7 +232,13 @@ impl Driver for Native {
             LinkState::Associated
         })
     }
+    fn prepare_scan(&mut self) -> Result<(), Error> {
+        // The first explicit scan reserves the worker's workspace before
+        // native I/O. Association and disconnect never need it.
+        reserve_scan_workspace(&mut self.scan_buffer)
+    }
     fn scan(&mut self, emit: &mut dyn FnMut(AccessPoint) -> bool) -> Result<bool, Error> {
+        let buffer = self.scan_buffer.as_mut_slice();
         // SAFETY: live borrowed std descriptor and NUL-terminated name. The C
         // helpers are synchronous, do not close fd, and retain no pointer.
         status(unsafe { wifi_scan_start(self.socket.as_raw_fd(), self.interface.as_ptr()) })?;
@@ -246,19 +250,19 @@ impl Driver for Native {
                     wifi_scan_read(
                         self.socket.as_raw_fd(),
                         self.interface.as_ptr(),
-                        self.scan_buffer.as_mut_ptr(),
-                        self.scan_buffer.len(),
+                        buffer.as_mut_ptr(),
+                        buffer.len(),
                         &mut length,
                     )
                 })?;
-                if length > self.scan_buffer.len() {
+                if length > buffer.len() {
                     return Err(Error::Protocol);
                 }
                 Ok(length)
             },
             SCAN_READ_TIMEOUT,
         )?;
-        let buffer = &self.scan_buffer[..length];
+        let buffer = &buffer[..length];
         normalize_scan(
             length,
             |offset| {

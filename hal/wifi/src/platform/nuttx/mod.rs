@@ -41,6 +41,31 @@ fn set_interface_enabled(
 
 pub(crate) const SCAN_READ_TIMEOUT: Duration = Duration::from_secs(6);
 const SCAN_READ_POLL: Duration = Duration::from_millis(20);
+const SCAN_BYTES: usize = 4096;
+
+fn reserve_scan_workspace(buffer: &mut Vec<u8>) -> Result<(), Error> {
+    if buffer.is_empty() {
+        buffer
+            .try_reserve_exact(SCAN_BYTES)
+            .map_err(|_| Error::Io)?;
+        buffer.resize(SCAN_BYTES, 0);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn scan_workspace_is_lazy_and_reused() {
+    let mut buffer = Vec::new();
+    assert_eq!(buffer.capacity(), 0);
+    reserve_scan_workspace(&mut buffer).unwrap();
+    assert_eq!(buffer.len(), SCAN_BYTES);
+    buffer[0] = 42;
+    let address = buffer.as_ptr();
+    reserve_scan_workspace(&mut buffer).unwrap();
+    assert_eq!(buffer.as_ptr(), address);
+    assert_eq!(buffer[0], 42);
+}
 
 #[cfg(not(test))]
 pub(crate) fn open<S>(
