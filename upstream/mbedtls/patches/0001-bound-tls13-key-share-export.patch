@@ -1,0 +1,24 @@
+From: nxrs contributors
+Subject: [PATCH] Bound TLS 1.3 public key export staging
+
+The public share is encoded into the handshake buffer. Limit the size
+given to PSA so temporary allocation follows the group size. Keep the
+existing buffer error and actual encoded length.
+
+--- a/library/ssl_tls13_generic.c
++++ b/library/ssl_tls13_generic.c
+@@ -1614,6 +1614,14 @@
+ 
+     }
+ 
++    /* PSA may stage the complete output buffer. Bound it to the public
++     * key representation instead of the unused tail of the TLS record.
++     */
++    const size_t public_key_size = PSA_EXPORT_PUBLIC_KEY_OUTPUT_SIZE(key_type, bits);
++    if (public_key_size != 0 && public_key_size < buf_size) {
++        buf_size = public_key_size;
++    }
++
+     /* Export the public part of the ECDH/FFDH private key from PSA. */
+     status = psa_export_public_key(handshake->xxdh_psa_privkey,
+                                    buf, buf_size,
