@@ -2083,6 +2083,8 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
             with self.subTest(credits=label):
                 helpers = [] if label == "baseline" else [
                     function_definition(text, signature) for signature in (
+                        "static void bt_conn_reset_link(",
+                        "static int bt_conn_open_tx_queue(",
                         "static void bt_conn_return_credits(",
                         "static bool bt_conn_reserve_tx(",
                         "void bt_conn_tx_complete(")]

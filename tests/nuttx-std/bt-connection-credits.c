@@ -14,6 +14,7 @@
 #define BT_CONN_TX "bt-tx"
 #define BT_DUMMY 0
 #define BT_NORMAL_PRIO 0
+#define CONFIG_BLUETOOTH_MAX_CONN 1
 #define CONFIG_BLUETOOTH_TXCONN_NMSGS 4
 #define CONFIG_BLUETOOTH_TXCONN_PRIORITY 100
 #define CONFIG_BLUETOOTH_TXCONN_STACKSIZE 1024
@@ -29,7 +30,11 @@
 typedef unsigned int irqstate_t;
 typedef void (*bt_conn_tx_ready_t)(uint16_t handle);
 struct bt_buf_s { uint8_t *data; size_t len; };
-struct bt_queue_s { unsigned int dummy_wakeups; };
+struct bt_queue_s
+{
+  unsigned int dummy_wakeups;
+  struct bt_queue_s *f_inode;
+};
 struct bt_conn_s;
 enum bt_conn_state_e
 {
@@ -67,6 +72,7 @@ static struct bt_conn_s *connections[4];
 static unsigned int connection_count;
 static unsigned int lookup_refs;
 static unsigned int critical_depth;
+static unsigned int queue_opens;
 static unsigned int release_before_wakeup;
 static unsigned int credits_at_wakeup;
 static bool real_tx_thread;
@@ -142,7 +148,8 @@ static int bt_queue_open(const char *name, int flags, int max_messages,
 {
   assert(strcmp(name, BT_CONN_TX) == 0 && flags == 0);
   assert(max_messages == CONFIG_BLUETOOTH_TXCONN_NMSGS);
-  queue->dummy_wakeups = 0;
+  queue->f_inode = queue;
+  queue_opens++;
   return 0;
 }
 
@@ -180,7 +187,6 @@ static int bt_queue_send(struct bt_queue_s *queue, struct bt_buf_s *buf,
 
   assert(buf == &dummy_buf && priority == BT_NORMAL_PRIO);
   assert(critical_depth == 0);
-  assert(queue->dummy_wakeups == 0 || queue->dummy_wakeups == 1);
   assert(owner->pending_pkts == 0);
   queue->dummy_wakeups++;
   release_before_wakeup++;
@@ -282,6 +288,7 @@ static void reset_fixture(void)
   connection_count = 0;
   lookup_refs = 0;
   critical_depth = 0;
+  queue_opens = 0;
   release_before_wakeup = 0;
   credits_at_wakeup = 0;
   g_btdev.le_pkts_sem = 0;
@@ -312,6 +319,8 @@ static void test_disconnect_reclaims_each_cycle(void)
   g_btdev.le_pkts_sem = 3;
   for (unsigned int cycle = 0; cycle < 32; cycle++)
     {
+      bt_conn_reset_link(&conn);
+      conn.handle = 0x40;
       begin_connection(&conn);
       spend_and_reserve(&conn);
       spend_and_reserve(&conn);
@@ -320,9 +329,10 @@ static void test_disconnect_reclaims_each_cycle(void)
       bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
       assert(g_btdev.le_pkts_sem == 3 && conn.pending_pkts == 0);
       assert(credits_at_wakeup == 3);
-      assert(conn.refs == 0 && conn.tx_queue.dummy_wakeups == 1);
+      assert(conn.refs == 0 && conn.tx_queue.dummy_wakeups == cycle + 1);
       assert(release_before_wakeup == cycle + 1);
     }
+  assert(queue_opens == 1 && conn.tx_queue.f_inode == &conn.tx_queue);
 }
 
 static void test_completion_and_connection_isolation(void)
