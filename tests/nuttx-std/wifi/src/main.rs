@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "nuttx")]
 use wifi_scan_owner::station;
+#[cfg(target_os = "nuttx")]
+mod delayed_scan;
 
 use std::time::Instant;
 use wifi::{
@@ -81,6 +83,14 @@ impl DrainReports {
 }
 
 fn main() {
+    #[cfg(target_os = "nuttx")]
+    if std::env::args().nth(1).as_deref() == Some("delayed-scan") {
+        if let Err(error) = delayed_scan::run() {
+            eprintln!("WIFI_SCAN failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(target_os = "nuttx")]
     if std::env::args().nth(1).as_deref() == Some("station") {
         let peer = std::env::args()

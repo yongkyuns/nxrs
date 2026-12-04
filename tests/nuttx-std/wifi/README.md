@@ -120,6 +120,12 @@ from fresh boots; do not infer process-runtime reentry from one success. The
 negative control `wifi_test fail` performs the same cleanup but exits with an
 injected error: it must print no pass marker and NSH must report nonzero status.
 
+On ESP32-S3, `wifi_test delayed-scan` collects one result after the scan has
+completed and immediately waits for a second scan. Both reads must succeed.
+Check that the `deferred` read returns without waiting and the `immediate`
+read waits for scan completion. The second read exposed an unused completion
+signal from the first scan on the unpatched driver.
+
 Hardware qualification (NuttX 13.1.0, 2026-10-11):
 
 | Board | Complete station runs | Failure/recovery checks |
