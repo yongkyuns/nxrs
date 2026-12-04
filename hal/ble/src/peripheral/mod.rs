@@ -6,6 +6,12 @@ use std::time::Instant;
 
 pub trait Link: Read + Write {
     fn abort(&mut self);
+
+    /// Confirm that the current connection has no input bytes at this instant.
+    /// A fault, a stale connection or an unknown queue state returns false.
+    fn input_is_empty(&self) -> bool {
+        false
+    }
 }
 
 pub trait Listener {

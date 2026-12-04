@@ -12,6 +12,12 @@ pub trait Stream: Read + Write {
     /// have the same effect; no queued bytes may enter another connection.
     fn abort(&mut self);
 
+    /// Confirm that a live transport has no readable bytes at this instant.
+    /// A fault or unknown queue state returns false.
+    fn input_is_empty(&self) -> bool {
+        false
+    }
+
     /// Release an owned transport. Custom transports can notify their peer in `abort`.
     fn retire(mut self)
     where

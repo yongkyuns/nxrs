@@ -85,11 +85,30 @@ impl<T: Link> Write for Bearer<T> {
     }
 }
 impl<T: Link> tls::Stream for Bearer<T> {
+    fn input_is_empty(&self) -> bool {
+        self.0.input_is_empty()
+    }
+
     fn prepare(&mut self) -> io::Result<()> {
         Ok(())
     }
     fn abort(&mut self) {
         self.0.abort();
+    }
+}
+
+struct Receive<'a, 'tls, T: tls::Stream> {
+    connection: &'a mut tls::Connection<'tls, T>,
+    defer_empty_input: bool,
+}
+
+impl<T: tls::Stream> Read for Receive<'_, '_, T> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if self.defer_empty_input {
+            self.connection.read_when_input(output)
+        } else {
+            self.connection.read(output)
+        }
     }
 }
 
@@ -494,10 +513,18 @@ impl<'a, L: Listener> Output<'a, L> {
                 }
                 // Read a bounded portion per turn, then service the sensor batch.
                 if tile_ready && (notifications || self.drained) {
+                    let mut input = Receive {
+                        connection: conn,
+                        defer_empty_input: notifications
+                            && wanted.is_none()
+                            && self.tile.at_response_boundary()
+                            && self.relay.has_slot()
+                            && !self.relay.pending_read(),
+                    };
                     response = if self.export.relay_requested() {
-                        receive_phone(conn, &mut self.tile, &mut self.relay, wanted)?
+                        receive_phone(&mut input, &mut self.tile, &mut self.relay, wanted)?
                     } else {
-                        self.tile.poll(conn, wanted)?
+                        self.tile.poll(&mut input, wanted)?
                     };
                 }
                 if notifications && !self.relay.send(conn)? {
@@ -591,8 +618,10 @@ mod tests {
     #[test]
     fn syslog_opt_in_preserves_all_legacy_sensor_versions() {
         for (request, version) in [
-            (1, Version::Fixed), (2, Version::Compact),
-            (3, Version::Timed), (4, Version::Timed),
+            (1, Version::Fixed),
+            (2, Version::Compact),
+            (3, Version::Timed),
+            (4, Version::Timed),
         ] {
             for opt_in in [false, true] {
                 let mut export = Export::default();

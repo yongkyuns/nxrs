@@ -81,6 +81,10 @@ impl Identity {
     }
 }
 impl<T: Stream> Connection<'_, T> {
+    pub fn read_when_input(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        self.read(output)
+    }
+
     pub fn read_step(&mut self, output: &mut [u8]) -> io::Result<crate::ReadStep> {
         output.fill(0);
         Err(io::ErrorKind::Unsupported.into())
