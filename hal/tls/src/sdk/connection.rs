@@ -586,6 +586,7 @@ pub struct Connection<'a, T: Stream = TcpStream> {
     last_epoch: i64,
     ready: bool,
     closed: bool,
+    waiting_for_input: bool,
 }
 fn io_error(error: Error) -> io::Error {
     match error {
@@ -791,6 +792,7 @@ impl Identity {
             last_epoch: lower,
             ready: false,
             closed: false,
+            waiting_for_input: false,
         })
     }
 }
@@ -825,6 +827,7 @@ impl<T: Stream> Connection<'_, T> {
     // handshake, read, write and close.
     #[inline(never)]
     fn operation(&mut self, action: &mut dyn FnMut(*mut c_void) -> c_int) -> Result<c_int, Error> {
+        self.waiting_for_input = false;
         let epoch = self.epoch()?;
         self.socket.calls.set(8);
         self.socket.bytes.set(8192);
@@ -970,6 +973,35 @@ impl<T: Stream> Connection<'_, T> {
         self.read_with_probe(output, true)
     }
 
+    /// Skip the SDK read when its last operation stalled on input and a live
+    /// transport confirms that its receive queue is still empty.
+    /// Callers continue to wake on transport readiness, errors and deadlines.
+    pub fn read_when_input(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        use crate::ReadStep;
+        if !output.is_empty()
+            && self.waiting_for_input
+            && self
+                .socket
+                .stream
+                .get_mut()
+                .as_ref()
+                .is_some_and(Stream::input_is_empty)
+        {
+            let size = output.len().min(RECORD);
+            output[..size].fill(0);
+            self.epoch().map_err(io_error)?;
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        match self.read_step(output)? {
+            ReadStep::Bytes(count) => Ok(count),
+            ReadStep::AwaitInput { .. } => {
+                self.waiting_for_input = true;
+                Err(io::ErrorKind::WouldBlock.into())
+            }
+            ReadStep::Pending => Err(io::ErrorKind::WouldBlock.into()),
+        }
+    }
+
     fn read_with_probe(&mut self, output: &mut [u8], observe: bool) -> io::Result<crate::ReadStep> {
         use crate::ReadStep;
         if output.is_empty() {
@@ -1099,10 +1131,12 @@ mod pairing_tests {
     struct End {
         side: usize,
         read_cap: usize,
+        reads: usize,
         queues: Rc<RefCell<[VecDeque<u8>; 2]>>,
     }
     impl Read for End {
         fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+            self.reads += 1;
             let mut queues = self.queues.borrow_mut();
             let buffer = &mut queues[self.side];
             if self.read_cap == 0 {
@@ -1134,6 +1168,10 @@ mod pairing_tests {
         }
     }
     impl Stream for End {
+        fn input_is_empty(&self) -> bool {
+            self.read_cap != 0 && self.queues.borrow()[self.side].is_empty()
+        }
+
         fn prepare(&mut self) -> io::Result<()> {
             Ok(())
         }
@@ -1160,6 +1198,7 @@ mod pairing_tests {
                     End {
                         side: 0,
                         read_cap: 20,
+                        reads: 0,
                         queues: queues.clone(),
                     },
                     &key,
@@ -1174,6 +1213,7 @@ mod pairing_tests {
                     End {
                         side: 1,
                         read_cap: 20,
+                        reads: 0,
                         queues: queues.clone(),
                     },
                     &client_key,
@@ -1185,6 +1225,7 @@ mod pairing_tests {
                     End {
                         side: 0,
                         read_cap: 20,
+                        reads: 0,
                         queues: Rc::new(RefCell::default())
                     },
                     &key
@@ -1215,26 +1256,83 @@ mod pairing_tests {
                                 client.read_step(&mut byte).unwrap(),
                                 crate::ReadStep::AwaitInput { .. }
                             ));
+                            let stalled = io::ErrorKind::WouldBlock;
+                            assert_eq!(
+                                client.read_when_input(&mut byte).unwrap_err().kind(),
+                                stalled
+                            );
+                            let reads = client.socket.stream.get_mut().as_ref().unwrap().reads;
+                            let mut untouched = [0xff];
+                            assert_eq!(
+                                client.read_when_input(&mut untouched).unwrap_err().kind(),
+                                stalled
+                            );
+                            assert_eq!(untouched, [0]);
+                            assert_eq!(
+                                client.socket.stream.get_mut().as_ref().unwrap().reads,
+                                reads
+                            );
+                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 0;
+                            assert_eq!(
+                                client.read_when_input(&mut byte).unwrap_err().kind(),
+                                stalled
+                            );
+                            assert_eq!(
+                                client.socket.stream.get_mut().as_ref().unwrap().reads,
+                                reads + 1
+                            );
+                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 20;
+                            assert_eq!(
+                                client.read_when_input(&mut byte).unwrap_err().kind(),
+                                stalled
+                            );
+                            assert_eq!(
+                                server.read_when_input(&mut byte).unwrap_err().kind(),
+                                stalled
+                            );
+                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 20;
+                            assert_eq!(
+                                client.read_when_input(&mut byte).unwrap_err().kind(),
+                                stalled
+                            );
                             checked_idle = true;
                         }
                         if !sent {
                             match server.write(b"telemetry") {
-                                Ok(9) => sent = true,
+                                Ok(9) => {
+                                    sent = true;
+                                    let reads =
+                                        server.socket.stream.get_mut().as_ref().unwrap().reads;
+                                    let mut byte = [0];
+                                    assert_eq!(
+                                        server.read_when_input(&mut byte).unwrap_err().kind(),
+                                        io::ErrorKind::WouldBlock
+                                    );
+                                    assert!(
+                                        server.socket.stream.get_mut().as_ref().unwrap().reads
+                                            > reads
+                                    );
+                                }
                                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                                 status => panic!("unexpected write: {status:?}"),
                             }
                         }
                         let mut bytes = [0; 9];
                         if !checked_budget && queues.borrow()[1].len() > 8 {
-                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 1;
+                            let input = client.socket.stream.get_mut().as_mut().unwrap();
+                            input.read_cap = 1;
+                            let reads = input.reads;
                             assert_eq!(
-                                client.read_step(&mut bytes).unwrap(),
-                                crate::ReadStep::Pending
+                                client.read_when_input(&mut bytes).unwrap_err().kind(),
+                                io::ErrorKind::WouldBlock
                             );
-                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 20;
+                            let input = client.socket.stream.get_mut().as_mut().unwrap();
+                            assert_eq!(input.reads - reads, 8);
+                            input.read_cap = 20;
+                            assert!(!client.waiting_for_input);
                             checked_budget = true;
                         }
-                        match client.read(&mut bytes) {
+                        match client.read_when_input(&mut bytes) {
                             Ok(9) => {
                                 assert_eq!(&bytes, b"telemetry");
                                 received = true;

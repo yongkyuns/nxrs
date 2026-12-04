@@ -534,6 +534,14 @@ impl Write for Transport {
     }
 }
 impl Link for Transport {
+    fn input_is_empty(&self) -> bool {
+        INPUT.try_lock().is_ok_and(|input| {
+            validate(self.stamp).is_ok()
+                && input.queue.stamp == self.stamp
+                && input.queue.bytes.is_empty()
+        })
+    }
+
     fn abort(&mut self) {
         let _ = STAMP.compare_exchange(
             self.stamp,

@@ -81,9 +81,10 @@ resetting `Reports` before reconnecting under the caller's retry policy.
 The BLE operation instead accepts summaries through `radio::Output::offer`;
 the application decides their cadence. `offer` reports whether the snapshot
 was accepted and calls its snapshot closure only after queue admission, without
-replacing pending frame bytes. BLE export batching and
-session deadlines remain part of the protocol operation; there is no hidden
-BLE summary timer.
+replacing pending frame bytes. The protocol operation owns export batching
+and session deadlines. After the export request, an idle map or relay receive can
+defer a TLS read if TLS stalled on input and the live BLE queue is still
+empty. Ingress readiness and the existing retry deadline resume reads.
 
 ## Diagnostic byte stream
 
