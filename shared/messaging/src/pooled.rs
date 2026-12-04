@@ -62,6 +62,12 @@ pub const PAYLOAD_WORDS: usize = WORDS - 1;
 /// Implementations and the target's wake primitive need their own qualification;
 /// the trait cannot prove those progress properties for arbitrary user code.
 pub trait Notify: Send + Sync {
+    /// Return false when the owner already services normal publications on a
+    /// bounded deadline. Lifecycle changes still mark readiness and wake.
+    fn wake_on_publication(&self) -> bool {
+        true
+    }
+
     fn notify(&self);
 }
 
@@ -552,6 +558,8 @@ impl<W: Notify> Owner<W> {
         self.shared.storage.free_slots()
     }
 
+    /// Consume the wake hint retained for this owner's notification policy.
+    /// Published data is available through `poll` regardless of the hint.
     pub fn take_ready(&mut self) -> bool {
         self.shared.gate.take_ready()
     }
@@ -677,8 +685,12 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
-    struct CountWake<'a>(&'a AtomicUsize);
-    impl Notify for CountWake<'_> {
+    struct CountWake<'a, const EAGER: bool = true>(&'a AtomicUsize);
+    impl<const EAGER: bool> Notify for CountWake<'_, EAGER> {
+        fn wake_on_publication(&self) -> bool {
+            EAGER
+        }
+
         fn notify(&self) {
             self.0.fetch_add(1, Relaxed);
         }
@@ -701,7 +713,7 @@ mod tests {
     fn retained_readiness_and_peak_survive_skipped_wakes_and_failed_begin() {
         let wakes = AtomicUsize::new(0);
         let (mut owner, [mut first, mut second, _third]) =
-            channel(budget::<CountWake<'_>>(), CountWake(&wakes)).unwrap();
+            channel(budget::<CountWake<'_>>(), CountWake::<true>(&wakes)).unwrap();
         let epoch = owner.begin().unwrap();
         first.offer(epoch, record(1)).unwrap();
         second.offer(epoch, record(2)).unwrap();
@@ -728,6 +740,33 @@ mod tests {
         assert_eq!(owner.high_water(), 0);
         first.offer(next, record(4)).unwrap();
         assert_eq!(owner.high_water(), 1);
+    }
+
+    #[test]
+    fn paced_publication_keeps_the_terminal_wake_when_admitted_work_retires() {
+        let wakes = AtomicUsize::new(0);
+        let (mut owner, [mut publisher, _, _]) =
+            channel(budget::<CountWake<'_, false>>(), CountWake::<false>(&wakes)).unwrap();
+        let epoch = owner.begin().unwrap();
+        publisher.offer(epoch, record(1)).unwrap();
+        assert_eq!(wakes.load(Relaxed), 0);
+        assert!(!owner.take_ready());
+        assert_eq!(owner.poll().unwrap().record, record(1));
+
+        publisher
+            .offer_with_hooks(epoch, record(2), |stage| {
+                if stage == Stage::AfterPublication {
+                    owner.cancel();
+                    assert_eq!(owner.status(), Status::Pending);
+                    assert_eq!(wakes.load(Relaxed), 1);
+                    assert!(owner.take_ready());
+                }
+            })
+            .unwrap();
+        assert_eq!(wakes.load(Relaxed), 2);
+        assert!(owner.take_ready());
+        assert_eq!(owner.poll().unwrap().record, record(2));
+        assert_eq!(owner.finish(), Ok(Status::Cancelled));
     }
 
     #[test]

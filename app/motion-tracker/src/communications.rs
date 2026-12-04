@@ -575,6 +575,7 @@ fn serve(
         }
         if !reported_failure && capture.failed() {
             reported_failure = true;
+            next_radio = now;
             // Retain the fault's report until the one-second allowance opens.
             // The observation reader owns the corresponding sticky state.
             summaries.sensor_failed();
@@ -583,8 +584,8 @@ fn serve(
         let mut phone_tile = None;
         let view = match radio.as_mut() {
             Some(output) => {
-                let samples_ready = capture.take_ready();
-                if output.take_ready() || samples_ready || now >= next_radio {
+                let capture_changed = capture.take_ready();
+                if output.take_ready() || capture_changed || now >= next_radio {
                     phone_tile = output.service(capture, now, requests.phone_request());
                     next_radio = output.next_service(now, now + ACTIVE_POLL);
                 }
@@ -730,9 +731,9 @@ fn serve(
         {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
-        // Clear/recheck the retained publication hint before sleeping. A
-        // following publication leaves an unpark token; skipped wake-adapter
-        // acquisition is bounded by active/pending work's polling deadline.
+        // Recheck terminal capture state before sleeping. A later transition
+        // can leave an unpark token. Active work and pending retirement retain
+        // their deadlines when the wake adapter is contended.
         if capture.take_ready() {
             next_radio = Instant::now();
             continue;

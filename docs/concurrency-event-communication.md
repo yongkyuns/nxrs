@@ -35,6 +35,12 @@ is a legitimate asynchronous boundary even when measurements are periodic.
 This is an in-process Rust application model. Neither availability of `std` nor
 an upstream crate's desktop support qualifies a NuttX or browser target.
 
+Wait for readiness or a deadline. An operation that cannot wait returns a
+typed result so its owner can arrange the next attempt. Busy-waiting for a
+device, interrupt or peer task is prohibited. A retry on observed atomic
+contention must make progress independently of any paused peer, and its
+target-specific cost must fit the caller's execution budget.
+
 The [Wi-Fi scan owner contract](../tests/nuttx-std/wifi/CONCURRENCY.md) applies
 these rules to an existing owner: execution contexts, queue capacities, wait
 dependencies, deadline meaning, and shutdown boundaries. It separates source
@@ -297,14 +303,16 @@ pending until its complete bytes have been written. Partial requests, writes,
 `WouldBlock`, disconnect and reconnect use the same session code in the app and
 its host behavioral tests.
 
-The wake destination can be replaced after the previous communications worker
-joins. Registration prewarms the owner mutex and retires the old thread handle
-outside it. Acquisition retains readiness or fault state before a `try_lock`
-wake attempt; it does not wait for this lock or clone/retire thread handles.
-Starting idle work has its own control wake, and active work or pending
-retirement contributes a deadline to the owner's single park. The scalar payload
-path avoids a mutex, but the callback and platform wake primitive are not a
-whole-system lock-free or deadline guarantee.
+The communications worker checks ordinary publications at its existing 15 ms
+active transport poll or an earlier batch deadline. Publishing a sample leaves
+its complete record available without waking the worker. Overflow, cancellation,
+retirement of an admitted publication during close, and source failure retain
+state before attempting a wake. The active and retirement deadlines cover a
+contended wake attempt. Registration prewarms the wake destination's mutex
+and retires the replaced thread handle outside it after the previous worker
+joins. Acquisition only tries this lock for a terminal wake. The scalar pool
+depends on qualified atomics, and its allocation scan and admission retries
+have no per-call bound under SMP contention.
 
 The [telemetry service's capture admission](../service/telemetry/src/export/policy.rs)
 checks the application's storage and workload configuration before sensor startup.
