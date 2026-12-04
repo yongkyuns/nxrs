@@ -15,6 +15,18 @@ pub enum Error {
     Io,
 }
 
+/// Progress of one bounded TLS read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadStep {
+    Bytes(usize),
+    Pending,
+    /// The last socket operation actually blocked on input. The caller still
+    /// owns transport fault detection and must service the TLS deadline.
+    AwaitInput {
+        until: std::time::Instant,
+    },
+}
+
 #[cfg_attr(
     not(any(platform = "linux", platform = "macos", platform = "nuttx")),
     allow(dead_code)

@@ -81,6 +81,11 @@ impl Identity {
     }
 }
 impl<T: Stream> Connection<'_, T> {
+    pub fn read_step(&mut self, output: &mut [u8]) -> io::Result<crate::ReadStep> {
+        output.fill(0);
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
     pub fn poll(&mut self) -> Result<bool, Error> {
         Err(Error::Unsupported)
     }

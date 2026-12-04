@@ -2,7 +2,7 @@
 use super::Reports;
 use crate::Snapshot;
 use std::fmt;
-use std::io::{self, Read};
+use std::io;
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
@@ -117,25 +117,46 @@ impl<'a> Upload<'a> {
         now: Instant,
         snapshot: impl FnOnce() -> Snapshot,
     ) -> Result<bool, UploadError> {
+        self.service_with_ingress(reports, now, snapshot)
+            .map(|(sent, _)| sent)
+    }
+
+    /// Advance one turn and retain the ordinary frame-completion receipt.
+    /// An input deadline is available only after an authenticated idle read
+    /// stalled on actual ingress. The caller must also service report and
+    /// transport fault deadlines and wake for link changes or locally queued
+    /// output.
+    pub fn service_with_ingress(
+        &mut self,
+        reports: &mut Reports,
+        now: Instant,
+        snapshot: impl FnOnce() -> Snapshot,
+    ) -> Result<(bool, Option<Instant>), UploadError> {
         if !self.ready {
             if !self.connection.poll().map_err(UploadError::Tls)? {
-                return Ok(false);
+                return Ok((false, None));
             }
             self.ready = true;
             log::info!("{} collector TLS online", self.product);
         }
-        if !reports.publication.in_flight() {
+        let mut input_deadline = None;
+        if !reports.in_flight() {
             // Detect a closed peer even with no sample waiting. Finish any
             // pending write before invoking another TLS operation.
-            match self.connection.read(&mut [0]) {
-                Ok(0) => return Err(UploadError::Io(io::ErrorKind::UnexpectedEof.into())),
-                Ok(_) => return Err(UploadError::Io(io::ErrorKind::InvalidData.into())),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(UploadError::Io(error)),
+            match self.connection.read_step(&mut [0])? {
+                tls::ReadStep::Bytes(0) => {
+                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into())
+                }
+                tls::ReadStep::Bytes(_) => {
+                    return Err(io::Error::from(io::ErrorKind::InvalidData).into())
+                }
+                tls::ReadStep::AwaitInput { until } if now < reports.next_report() => {
+                    input_deadline = Some(until);
+                }
+                _ => {}
             }
         }
-        reports
-            .service(&mut self.connection, now, snapshot)
-            .map_err(UploadError::Io)
+        let sent = reports.service(&mut self.connection, now, snapshot)?;
+        Ok((sent, input_deadline))
     }
 }

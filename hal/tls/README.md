@@ -71,8 +71,11 @@ uncertainty outward and refuses I/O at the earliest lease/certificate/CRL deadli
 It never reads ambient UTC. Refresh before expiry; closed connections stay closed.
 TLS uses P-256/ECDHE, SHA-256 and AES-128-GCM; tickets, early data and renegotiation
 are disabled. A write retry must present the same pending bytes. Each SDK call
-admits at most eight socket callbacks and 8 KiB. Each application `Write` accepts
-at most 1 KiB and retains that prefix unchanged across `WouldBlock`; callers
+admits at most eight socket callbacks and 8 KiB. Event-loop callers can use
+`Connection::read_step` to distinguish a socket read that would block from
+pending internal work. `ReadStep::AwaitInput` provides the TLS lease deadline.
+Callers still wake for socket faults, their own deadlines and cancellation.
+Each application `Write` accepts at most 1 KiB and retains that prefix unchanged across `WouldBlock`; callers
 advance by the returned byte count. The TLS content limit is 4 KiB.
 `Identity::reserve_connection_buffers` reserves the SDK input and output
 records, handshake context, negotiated session, and transform per admitted

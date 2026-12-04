@@ -810,8 +810,12 @@ A lost PPP session is torn down and redialed by the cellular HAL, which wakes
 communications when link state changes. The tracker reconnects a lost collector
 session over the existing link when possible. Retry delays increase from one to
 at most 30 seconds. The tracker samples current readings when a report is due
-and keeps one record in flight. BLE and cellular
-share one TLS owner task while acquisition and the dashboard continue independently.
+and keeps one record in flight. BLE and cellular share one TLS owner task while
+acquisition and the dashboard continue independently. An idle collector on PPP
+wakes when the modem delivers inbound IP traffic, when the next report or TLS
+lease is due, or after 100 ms to check for local TCP faults that generate no
+inbound packet. Connecting, handshaking and pending writes retain the 15 ms
+service cadence.
 The Stamp profile uses bounded NuttX TCP write buffering. The unbuffered sender
 waits for acknowledgments even on a nonblocking socket, which can delay BLE
 when TCP retransmits. The buffered sender queues writes in a fixed kernel pool.

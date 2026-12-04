@@ -45,10 +45,22 @@ pub fn connect_managed(
     apn: &str,
     notify: impl Fn(Status) + Send + Sync + 'static,
 ) -> Result<impl Session, Error> {
-    start(apn, Some(Box::new(notify)))
+    start(apn, Some(Notify::Status(Box::new(notify))))
 }
 
-type Notify = Box<dyn Fn(Status) + Send + Sync>;
+/// Keep the managed link and wake the consumer after status or ingress
+/// publication. Wake runs in task context and must complete without waiting.
+pub fn connect_managed_with_ingress(
+    apn: &str,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Result<impl Session, Error> {
+    start(apn, Some(Notify::Activity(Box::new(wake))))
+}
+
+enum Notify {
+    Status(Box<dyn Fn(Status) + Send + Sync>),
+    Activity(Box<dyn Fn() + Send + Sync>),
+}
 
 fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
     let context = sim7080::context(apn).ok_or(Error::InvalidApn)?;
@@ -65,6 +77,7 @@ fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
             generation: 0,
         }),
         stop: AtomicBool::new(false),
+        ingress: AtomicBool::new(false),
         notify,
     });
     let worker = thread::Builder::new()
@@ -99,6 +112,7 @@ fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
 struct Shared {
     state: Mutex<LinkState>,
     stop: AtomicBool,
+    ingress: AtomicBool,
     notify: Option<Notify>,
 }
 
@@ -106,8 +120,18 @@ impl Shared {
     fn publish(&self, status: Status) {
         let changed = self.state.lock().unwrap().update(status);
         if changed {
-            if let Some(notify) = &self.notify {
-                notify(status);
+            match &self.notify {
+                Some(Notify::Status(notify)) => notify(status),
+                Some(Notify::Activity(wake)) => wake(),
+                None => {}
+            }
+        }
+    }
+
+    fn received(&self) {
+        if let Some(Notify::Activity(wake)) = &self.notify {
+            if !self.ingress.swap(true, Ordering::Release) {
+                wake();
             }
         }
     }
@@ -137,6 +161,10 @@ impl Session for Link {
 
     fn state(&self) -> LinkState {
         *self.shared.state.lock().unwrap()
+    }
+
+    fn take_ingress(&self) -> bool {
+        self.shared.ingress.swap(false, Ordering::AcqRel)
     }
 
     fn stop(&mut self) -> Result<(), Error> {
@@ -457,6 +485,7 @@ impl Modem<'_> {
                                     &mut packet,
                                     &mut tx,
                                 )?;
+                                shared.received();
                             }
                             PPPoSAction::EchoReply(id) if *online && id == echo_id => {
                                 unanswered = 0;
