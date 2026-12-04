@@ -288,7 +288,7 @@ impl Modem<'_> {
         tun: Option<&File>,
         write: Option<&File>,
         deadline: Instant,
-    ) -> Result<(), Error> {
+    ) -> Result<ffi::Readiness, Error> {
         if self.cancelled() {
             return Err(Error::LinkLost);
         }
@@ -297,7 +297,7 @@ impl Modem<'_> {
             return Err(Error::Timeout);
         }
         let ms = left.as_millis().clamp(1, i32::MAX as u128) as i32;
-        ffi::wait(
+        let ready = ffi::wait(
             write.is_none().then_some(&*self.uart),
             tun,
             self.cancel.map(|(_, fd)| fd),
@@ -308,7 +308,7 @@ impl Modem<'_> {
         if self.cancelled() {
             return Err(Error::LinkLost);
         }
-        Ok(())
+        Ok(ready)
     }
 
     fn write(&mut self, mut bytes: &[u8], deadline: Instant) -> Result<(), Error> {
@@ -461,11 +461,18 @@ impl Modem<'_> {
                 }
                 deadline.min(request.retry_at)
             };
-            match self.wait((*online).then_some(&tun), None, until) {
+            let ready = match self.wait((*online).then_some(&tun), None, until) {
+                Ok(ready) => ready,
                 Err(Error::Timeout) => continue,
-                result => result?,
-            }
-            if let Some(bytes) = read_ready(self.uart, &mut input)? {
+                Err(error) => return Err(error),
+            };
+            let mut tun_ready = ready.tun;
+            let bytes = if ready.uart {
+                read_ready(self.uart, &mut input)?
+            } else {
+                None
+            };
+            if let Some(bytes) = bytes {
                 for &byte in bytes {
                     if let Some(frame) = frames.push(byte)? {
                         ppp.consume(frame, &mut rx);
@@ -485,6 +492,8 @@ impl Modem<'_> {
                                     &mut packet,
                                     &mut tx,
                                 )?;
+                                // Ingress can queue a TUN response synchronously.
+                                tun_ready = true;
                                 shared.received();
                             }
                             PPPoSAction::EchoReply(id) if *online && id == echo_id => {
@@ -508,10 +517,11 @@ impl Modem<'_> {
                     .bring_up(address, ipv4.peer_address.unwrap_or(address))
                     .map_err(io_error)?;
                 *online = true;
+                tun_ready = true;
                 echo_at = Instant::now() + ECHO_INTERVAL;
                 shared.publish(Status::Online { address });
             }
-            if *online {
+            if *online && tun_ready {
                 if let Some(bytes) = read_ready(&mut tun, &mut packet)? {
                     let count = ppp.send(bytes, &mut tx).map_err(|_| Error::Io)?;
                     self.write(&tx[..count], Instant::now() + COMMAND)?;

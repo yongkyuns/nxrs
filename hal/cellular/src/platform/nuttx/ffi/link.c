@@ -44,7 +44,13 @@ int cellular_poll(int uart, int tun, int stop, int write_fd, int ms)
     { .fd = write_fd < 0 ? tun : -1, .events = POLLIN },
     { .fd = stop, .events = POLLIN }
   };
-  return poll(fds, 3, ms);
+  int ready = poll(fds, 3, ms);
+  if (ready <= 0)
+    {
+      return ready;
+    }
+  /* Let the I/O operation report descriptor errors and hangups. */
+  return (fds[0].revents ? 1 : 0) | (fds[1].revents ? 2 : 0);
 }
 
 int cellular_tun(int fd, char name[IFNAMSIZ])
