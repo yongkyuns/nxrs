@@ -22,6 +22,7 @@ import signal
 import subprocess
 import time
 
+from build_timed_capture_nuttx import NUTTX_CLOCK_PATCH, NUTTX_CLOCK_SOURCE
 from build_timing_nuttx import APPS_REVISION, NUTTX_REVISION
 
 
@@ -284,6 +285,14 @@ def validate_build_sources(build, repository):
     if patch["path"] != "upstream/nuttx-apps/patches/0007-trace-capture-window.patch" or \
        patch["sha256"] != sha256(repository / patch["path"]):
         raise RuntimeError("Native build does not contain the current production capture patch")
+    clock = build.get("nuttx_clock_patch", {})
+    original, patched = (clock.get(key, "") for key in ("original_sha256", "patched_sha256"))
+    if (clock.get("path") != NUTTX_CLOCK_PATCH or clock.get("source") != NUTTX_CLOCK_SOURCE or
+        clock.get("sha256") != sha256(repository / NUTTX_CLOCK_PATCH) or
+        original == patched or not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+                                        for value in (original, patched)) or
+        build.get("nuttx_tracked_sources_restored") is not True):
+        raise RuntimeError("Native build does not contain the current production SysTick patch")
     fixture = repository / "tests/nuttx-std/timed-capture"
     expected = {path.name: sha256(path) for path in fixture.iterdir() if path.is_file()}
     if build["fixture_sha256"] != expected or build["installed_fixture_sha256"] != expected:
@@ -317,6 +326,8 @@ def run(args):
     if build["elf_sha256"] != sha256(image) or build["config_sha256"] != sha256(build_dir / "resolved.config"):
         raise RuntimeError("Native build ELF/config identity differs")
     validate_build_sources(build, repository)
+    if sha256(build_dir / "nuttx-clock.patch") != build["nuttx_clock_patch"]["sha256"]:
+        raise RuntimeError("Retained SysTick patch differs from the native build receipt")
     output.mkdir(parents=True, exist_ok=False)
     sources = capture_sources(repository)
     report = {"schema_version": 1, "evidence": "production_nuttx_timed_capture_in_qemu",

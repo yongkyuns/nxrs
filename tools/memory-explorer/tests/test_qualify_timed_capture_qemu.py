@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+from build_timed_capture_nuttx import NUTTX_CLOCK_PATCH, NUTTX_CLOCK_SOURCE
 from qualify_timed_capture_qemu import capture, native_evidence, validate_build_sources
 
 
@@ -197,7 +198,7 @@ class NativeBuildIdentityAdmission(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.repository = Path(temporary.name)
         fixture_names = ("Kconfig", "Make.defs", "Makefile", "timed_main.c")
-        sources = [PATCH, *COPIED.values(), *BUILDERS,
+        sources = [PATCH, NUTTX_CLOCK_PATCH, *COPIED.values(), *BUILDERS,
                    *(f"{FIXTURE}/{name}" for name in fixture_names)]
         for source in sources:
             path = self.repository / source
@@ -206,6 +207,10 @@ class NativeBuildIdentityAdmission(unittest.TestCase):
         fixture_hashes = {name: self.digest(f"{FIXTURE}/{name}") for name in fixture_names}
         self.build = {
             "production_patch": {"path": PATCH, "sha256": self.digest(PATCH)},
+            "nuttx_clock_patch": {"path": NUTTX_CLOCK_PATCH, "source": NUTTX_CLOCK_SOURCE,
+                                  "sha256": self.digest(NUTTX_CLOCK_PATCH),
+                                  "original_sha256": "1" * 64, "patched_sha256": "2" * 64},
+            "nuttx_tracked_sources_restored": True,
             "fixture_sha256": fixture_hashes,
             "installed_fixture_sha256": dict(fixture_hashes),
             "copied_sources": {
@@ -229,6 +234,7 @@ class NativeBuildIdentityAdmission(unittest.TestCase):
     def test_stale_production_fixture_copied_or_builder_source_is_rejected(self):
         for source, message in (
             (PATCH, "current production capture patch"),
+            (NUTTX_CLOCK_PATCH, "current production SysTick patch"),
             (f"{FIXTURE}/timed_main.c", "fixture source/installed identity"),
             *((source, "bridge/clock source identity") for source in COPIED.values()),
             *((source, "helper identity") for source in BUILDERS),
@@ -242,6 +248,19 @@ class NativeBuildIdentityAdmission(unittest.TestCase):
                         validate_build_sources(self.build, self.repository)
                 finally:
                     path.write_bytes(original)
+
+    def test_missing_or_unapplied_systick_patch_is_rejected(self):
+        for case in ("patch", "original", "unapplied"):
+            with self.subTest(case=case):
+                build = deepcopy(self.build)
+                if case == "patch":
+                    del build["nuttx_clock_patch"]
+                elif case == "original":
+                    del build["nuttx_clock_patch"]["original_sha256"]
+                else:
+                    build["nuttx_clock_patch"]["patched_sha256"] = build["nuttx_clock_patch"]["original_sha256"]
+                with self.assertRaisesRegex(RuntimeError, "current production SysTick patch"):
+                    validate_build_sources(build, self.repository)
 
     def test_installed_fixture_bridge_or_clock_cannot_have_a_different_hash(self):
         mutations = [("installed_fixture_sha256", "timed_main.c")]
