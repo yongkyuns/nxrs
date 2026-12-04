@@ -21,20 +21,34 @@ pub fn raw(uart: &File) -> io::Result<()> {
     check(unsafe { cellular_raw(uart.as_raw_fd()) })
 }
 
+#[derive(Default)]
+pub struct Readiness {
+    pub uart: bool,
+    pub tun: bool,
+}
+
 pub fn wait(
     uart: Option<&File>,
     tun: Option<&File>,
     stop: Option<&File>,
     write: Option<&File>,
     ms: i32,
-) -> io::Result<()> {
+) -> io::Result<Readiness> {
     let fd = |file: Option<&File>| file.map_or(-1, AsRawFd::as_raw_fd);
     // SAFETY: the descriptors remain borrowed until poll returns.
     let result = unsafe { cellular_poll(fd(uart), fd(tun), fd(stop), fd(write), ms) };
-    if result < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-        return Err(io::Error::last_os_error());
+    if result < 0 {
+        let error = io::Error::last_os_error();
+        return if error.kind() == io::ErrorKind::Interrupted {
+            Ok(Readiness::default())
+        } else {
+            Err(error)
+        };
     }
-    Ok(())
+    Ok(Readiness {
+        uart: write.is_none() && result & 1 != 0,
+        tun: result & 2 != 0,
+    })
 }
 
 pub struct Interface([c_char; 16]);
