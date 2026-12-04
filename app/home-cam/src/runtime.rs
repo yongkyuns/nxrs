@@ -69,7 +69,11 @@ fn wait_addressed<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
         if network.link() == LinkState::Addressed {
             return Ok(());
         }
-        std::thread::park_timeout(Duration::from_millis(5));
+        let wake_at = network
+            .next_deadline_ms()
+            .and_then(|deadline| origin.checked_add(Duration::from_millis(deadline)))
+            .map_or(until, |deadline| deadline.min(until));
+        std::thread::park_timeout(wake_at.saturating_duration_since(Instant::now()));
     }
     Err("Wi-Fi did not reach addressed state".into())
 }
