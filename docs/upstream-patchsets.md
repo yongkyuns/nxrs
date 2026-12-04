@@ -109,6 +109,7 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 SMP UART lifecycle | 0161 | Release the IRQ registration on the CPU that allocated it so a GNSS UART can reopen after a cross-core close |
 | TUN carrier notifications | 0163 | Hold the device mutex for carrier changes from TUN close and TUNSETCARRIER, matching the network stack’s callback locking contract |
 | TUN interface-down readiness | 0164 | Wake the existing TUN poll waiter on administrative down and report hangup to a waiter that registers after down |
+| Xtensa Wi-Fi scan completion | 0165 | Retire unused scan semaphore signals before the next scan starts |
 
 Patch `0151` changes only the Python `pynuttx` host helpers. Use the helpers from
 the private patched NuttX build copy with its exact unstripped firmware ELF;
