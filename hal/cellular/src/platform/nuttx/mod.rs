@@ -1,4 +1,4 @@
-use crate::{Error, Session, Status};
+use crate::{Error, LinkState, Session, Status};
 use frames::MTU;
 use ppproto::{
     pppos::{PPPoS, PPPoSAction},
@@ -60,7 +60,10 @@ fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
     }
     let (stop_read, stop_write) = acquisition::nuttx::pipe().map_err(io_error)?;
     let shared = Arc::new(Shared {
-        status: Mutex::new(Status::Connecting),
+        state: Mutex::new(LinkState {
+            status: Status::Connecting,
+            generation: 0,
+        }),
         stop: AtomicBool::new(false),
         notify,
     });
@@ -94,15 +97,15 @@ fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
 }
 
 struct Shared {
-    status: Mutex<Status>,
+    state: Mutex<LinkState>,
     stop: AtomicBool,
     notify: Option<Notify>,
 }
 
 impl Shared {
     fn publish(&self, status: Status) {
-        let previous = std::mem::replace(&mut *self.status.lock().unwrap(), status);
-        if previous != status {
+        let changed = self.state.lock().unwrap().update(status);
+        if changed {
             if let Some(notify) = &self.notify {
                 notify(status);
             }
@@ -129,7 +132,11 @@ struct Link {
 
 impl Session for Link {
     fn status(&self) -> Status {
-        *self.shared.status.lock().unwrap()
+        self.state().status
+    }
+
+    fn state(&self) -> LinkState {
+        *self.shared.state.lock().unwrap()
     }
 
     fn stop(&mut self) -> Result<(), Error> {

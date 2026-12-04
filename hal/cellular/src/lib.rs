@@ -51,11 +51,44 @@ pub enum Status {
     Failed(Error),
 }
 
+/// The retained cellular status and the generation of its IP route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkState {
+    pub status: Status,
+    /// Changes when an online route is lost or replaced, including a loss
+    /// followed by recovery at the same address between observations.
+    pub generation: u32,
+}
+
+#[cfg(any(platform = "nuttx", test))]
+impl LinkState {
+    fn update(&mut self, status: Status) -> bool {
+        if self.status == status {
+            return false;
+        }
+        if matches!(self.status, Status::Online { .. }) {
+            self.generation = self.generation.wrapping_add(1);
+        }
+        self.status = status;
+        true
+    }
+}
+
 /// One exclusive link. Dropping or stopping it joins its worker and removes the IP interface.
 /// `connect_managed` retries recoverable failures and notifies its caller from
-/// the worker when the retained status changes.
+/// the worker after the new state has been published.
 pub trait Session {
     fn status(&self) -> Status;
+
+    /// Read the status and route generation together. The default reports the
+    /// status with generation zero. Providers that retain route transitions
+    /// override this method.
+    fn state(&self) -> LinkState {
+        LinkState {
+            status: self.status(),
+            generation: 0,
+        }
+    }
 
     /// Join teardown and report the terminal failure, if any.
     fn stop(&mut self) -> Result<(), Error>;
