@@ -197,6 +197,29 @@ fn validate_build(build: &Value, report: &Value, build_dir: &Path, repo: &Path) 
         sha256(&build_dir.join("production.patch")),
         sha256(&repo.join(patch))
     );
+    let clock_patch = "upstream/nuttx/patches/0149-armv8m-systick-coherent-status.patch";
+    assert_eq!(build["nuttx_tracked_sources_restored"], true);
+    let clock_receipt = &build["nuttx_clock_patch"];
+    assert_eq!(clock_receipt["path"], clock_patch);
+    assert_eq!(
+        clock_receipt["source"],
+        "arch/arm/src/armv8-m/arm_systick.c"
+    );
+    let [original, patched] = ["original_sha256", "patched_sha256"].map(|key| {
+        let digest = clock_receipt[key].as_str().expect("SysTick source hash");
+        assert_eq!(digest.len(), 64);
+        assert!(digest
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
+        digest
+    });
+    assert_ne!(original, patched);
+    let clock_patch_hash = sha256(&repo.join(clock_patch));
+    assert_eq!(build["nuttx_clock_patch"]["sha256"], clock_patch_hash);
+    assert_eq!(
+        sha256(&build_dir.join("nuttx-clock.patch")),
+        clock_patch_hash
+    );
     let fixture = repo.join("tests/nuttx-std/timed-capture");
     let names: BTreeSet<_> = fs::read_dir(&fixture)
         .unwrap()

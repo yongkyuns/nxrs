@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Build the finite capture witness with the exact production Apps patch.
+"""Build the finite capture witness with the production trace and clock patches.
 
-Supply disposable, tracked-clean pinned native trees. The production patch is
-applied only for this build and reversed afterwards, including build failures.
+Supply disposable, tracked-clean pinned native trees. Both patches are applied
+only for this build and reversed afterwards, including build failures.
 Existing native timing/lifecycle fixtures and their clock contracts are unchanged.
 """
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ from build_timing_nuttx import (
 
 
 PRODUCTION_PATCH = "upstream/nuttx-apps/patches/0007-trace-capture-window.patch"
+NUTTX_CLOCK_PATCH = "upstream/nuttx/patches/0149-armv8m-systick-coherent-status.patch"
+NUTTX_CLOCK_SOURCE = "arch/arm/src/armv8-m/arm_systick.c"
 
 
 def sha256(path):
@@ -98,6 +101,10 @@ def run(args):
     # updates the repository patch while this build is running. Such a change
     # still rejects the success receipt below.
     patch = output / "production.patch"
+    clock_patch = output / "nuttx-clock.patch"
+    shutil.copy2(repository / NUTTX_CLOCK_PATCH, clock_patch)
+    clock_source = nuttx / NUTTX_CLOCK_SOURCE
+    original_clock = sha256(clock_source)
     fixture = repository / "tests/nuttx-std/timed-capture"
     installed = apps / "examples/timed_capture"
     shutil.copytree(fixture, installed, dirs_exist_ok=True)
@@ -117,7 +124,8 @@ def run(args):
     if any(item["sha256"] != item["installed_sha256"] for item in copied_hashes.values()):
         raise RuntimeError("Installed native bridge/clock differs at copy time")
     settings = {name: "y" for name in (
-        "DEBUG_SYMBOLS", "DEBUG_LINK_MAP", "SCHED_INSTRUMENTATION", "SCHED_INSTRUMENTATION_FILTER",
+        "DEBUG_SYMBOLS", "DEBUG_LINK_MAP", "ARMV8M_SYSTICK",
+        "SCHED_INSTRUMENTATION", "SCHED_INSTRUMENTATION_FILTER",
         "SCHED_INSTRUMENTATION_SWITCH", "SCHED_INSTRUMENTATION_IRQHANDLER", "SCHED_INSTRUMENTATION_DUMP",
         "DRIVERS_NOTE", "DRIVERS_NOTECTL", "DRIVERS_NOTERAM", "DRIVERS_NOTERAM_DEFAULT_NOOVERWRITE",
         "EXAMPLES_TIMED_CAPTURE", "SYSTEM_TRACE", "SYSTEM_TRACE_CAPTURE", "SCHED_WAITPID", "PTHREAD_MUTEX_BOTH",
@@ -140,7 +148,15 @@ def run(args):
         subprocess.run(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=True)
 
     applied = False
-    with (output / "patch.log").open("w") as patch_log:
+    with (output / "patch.log").open("w") as patch_log, ExitStack() as restore:
+        execute(["git", "apply", "--check", str(clock_patch)], nuttx, patch_log)
+        execute(["git", "apply", str(clock_patch)], nuttx, patch_log)
+        restore.callback(execute, ["git", "apply", "--reverse", str(clock_patch)], nuttx, patch_log)
+        changed_clock = subprocess.check_output(
+            ["git", "diff", "--name-only", "HEAD", "--"], cwd=nuttx, text=True).splitlines()
+        if changed_clock != [NUTTX_CLOCK_SOURCE]:
+            raise RuntimeError("Native clock changes differ from the production SysTick patch")
+        patched_clock = sha256(clock_source)
         try:
             execute(["git", "apply", "--check", str(patch)], apps, patch_log)
             execute(["git", "apply", str(patch)], apps, patch_log)
@@ -178,7 +194,8 @@ def run(args):
                 execute(["make", "clean"], nuttx, log)
                 execute(["make", "-j2", "EXTRALINKCMDS=--wrap=up_perf_gettime --wrap=up_perf_getfreq --wrap=up_perf_convert"],
                         nuttx, log)
-            if patched != {path: sha256(apps / path) for path in paths}:
+            if (patched != {path: sha256(apps / path) for path in paths} or
+                patched_clock != sha256(clock_source)):
                 raise RuntimeError("Production source changed during the native build")
             if (fixture_hashes != {path.name: sha256(path) for path in sorted(fixture.iterdir()) if path.is_file()} or
                 installed_hashes != {name: sha256(installed / name) for name in installed_hashes} or
@@ -198,8 +215,12 @@ def run(args):
             if applied:
                 execute(["git", "apply", "--reverse", "--check", str(patch)], apps, patch_log)
                 execute(["git", "apply", "--reverse", str(patch)], apps, patch_log)
-    restored = source_identity(apps, APPS_REVISION)
-    if sha256(repository / PRODUCTION_PATCH) != sha256(patch):
+    restored_apps = source_identity(apps, APPS_REVISION)
+    restored_nuttx = source_identity(nuttx, NUTTX_REVISION)
+    if original_clock != sha256(clock_source):
+        raise RuntimeError("Original SysTick source was not restored")
+    if (sha256(repository / PRODUCTION_PATCH) != sha256(patch) or
+        sha256(repository / NUTTX_CLOCK_PATCH) != sha256(clock_patch)):
         raise RuntimeError("The repository production patch changed during the native build")
     if build_sources != {name: sha256(repository / name) for name in build_sources}:
         raise RuntimeError("Native build helpers changed during the build")
@@ -209,7 +230,11 @@ def run(args):
         "nuttx_revision": NUTTX_REVISION,
         "apps_revision": APPS_REVISION,
         "source_identity_before_patch": identities,
-        "apps_tracked_sources_restored": restored["tracked_sources_clean"],
+        "apps_tracked_sources_restored": restored_apps["tracked_sources_clean"],
+        "nuttx_tracked_sources_restored": restored_nuttx["tracked_sources_clean"],
+        "nuttx_clock_patch": {"path": NUTTX_CLOCK_PATCH, "sha256": sha256(clock_patch),
+                              "source": NUTTX_CLOCK_SOURCE, "original_sha256": original_clock,
+                              "patched_sha256": patched_clock},
         "production_patch": {"path": PRODUCTION_PATCH, "sha256": sha256(patch),
                              "original_sources": original, "patched_sources": patched},
         "fixture_sha256": fixture_hashes,
