@@ -62,9 +62,12 @@ Acquisition enables UART1 NAV-PVT every navigation epoch **in RAM only**. It
 spaces NAV-SAT reports at least three seconds apart according to the UART
 budget. A constrained link may supply only NAV-PVT quality fields. Acquisition
 checks acknowledgements and rate readback, then restores the saved rates at
-release or after failed setup. Configuration
-and restoration each have a one-second deadline. Uncertain restoration
-quarantines the receiver until reboot. UART1 needs UBX input and output enabled.
+release or after failed setup. Configuration and restoration each have a
+one-second deadline. A blocked transaction waits for the required UART
+direction within that deadline. A blocked write waits for transmit space even
+when unread bytes are queued. The receiver has exclusive use of the descriptor.
+Uncertain restoration quarantines the receiver until reboot. UART1 needs UBX
+input and output enabled.
 
 A HAL-owned worker reads bounded UART chunks after descriptor readiness. IMU and
 GNSS share the NuttX poll/pipe binding in `nxrs-acquisition`. The GNSS provider

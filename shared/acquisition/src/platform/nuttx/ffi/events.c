@@ -40,6 +40,19 @@ int acquisition_event_poll(int device, int cancel, int timeout_ms)
   return acquisition_event_poll_io(device, cancel, 0, timeout_ms);
 }
 
+int acquisition_event_poll_device(int device, int writable, int timeout_ms)
+{
+  short interest = writable ? POLLOUT : POLLIN;
+  struct pollfd fd = { .fd = device, .events = interest };
+  int result = poll(&fd, 1, timeout_ms);
+  if (result <= 0) return result;
+  if (fd.revents & (POLLERR | POLLHUP | POLLNVAL))
+    { errno = EIO; return -1; }
+  if (fd.revents & interest) return 1;
+  errno = EINTR;
+  return -1;
+}
+
 int acquisition_event_wait(int device, int cancel)
 {
   return acquisition_event_poll(device, cancel, -1);

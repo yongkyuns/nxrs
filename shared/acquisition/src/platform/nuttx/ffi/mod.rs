@@ -86,10 +86,22 @@ pub fn poll_io(
         _ => Err(io::Error::last_os_error()),
     }
 }
+
+/// Wait for just one I/O direction on a live descriptor, or return false on timeout.
+pub fn poll_device(device: c_int, writable: bool, timeout_ms: c_int) -> io::Result<bool> {
+    // SAFETY: the descriptor remains borrowed/alive during the synchronous poll.
+    match unsafe { acquisition_event_poll_device(device, writable.into(), timeout_ms) } {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
 unsafe extern "C" {
     fn acquisition_event_pipe(descriptors: *mut c_int) -> c_int;
     fn acquisition_event_wait(device: c_int, cancel: c_int) -> c_int;
     fn acquisition_event_poll(device: c_int, cancel: c_int, timeout_ms: c_int) -> c_int;
+    fn acquisition_event_poll_device(device: c_int, writable: c_int, timeout_ms: c_int) -> c_int;
     fn acquisition_event_poll_io(
         device: c_int,
         wake: c_int,
