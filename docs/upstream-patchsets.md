@@ -306,6 +306,16 @@ access can request this reset, so production images should leave it disabled
 unless that maintenance access is intended. See
 [USB recovery](../tests/nuttx-std/wifi/README.md#usb-recovery).
 
+## Mbed TLS
+
+The native TLS HAL verifies the pinned Mbed TLS archive and applies the
+[key-share patch](../upstream/mbedtls/patches/0001-bound-tls13-key-share-export.patch)
+in its private build directory. PSA stages the full output span it receives.
+The patch bounds that span to the selected public key representation, so
+P-256 staging needs 65 bytes even with a 4 KiB TLS output buffer. Changing
+either the archive or the patch invalidates the extracted source and build
+objects before reuse.
+
 ## Espressif SDK compatibility
 
 ESP32-S3 builds also patch their isolated `esp-hal-3rdparty` copy after NuttX

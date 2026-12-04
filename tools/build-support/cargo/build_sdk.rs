@@ -19,21 +19,50 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     let root = nxrs_build_support::sdk_root(here)?;
     let pin = read_json(&root.join("upstream/mbedtls/source.json"))?;
     let version = pin["version"].as_str().ok_or("invalid TLS version")?;
+    let archive_hash = pin["sha256"].as_str().ok_or("invalid TLS source hash")?;
     let archive = env::var_os("NXRS_TLS_ARCHIVE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| root.join("target").join(format!("mbedtls-{version}.tar.bz2")));
     if !archive.is_file()
         || archive.metadata().map_err(|e| e.to_string())?.len()
             != pin["size"].as_u64().ok_or("invalid TLS source size")?
-        || hash(&archive)? != pin["sha256"].as_str().ok_or("invalid TLS source hash")?
+        || hash(&archive)? != archive_hash
     {
         return Err("Verified TLS source archive required".into());
     }
     println!("cargo:rerun-if-changed={}", archive.display());
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let source = out.join(format!("mbedtls-{version}"));
-    if !source.exists() {
+    let directory = out.join("sdk");
+    let patch = root.join("upstream/mbedtls/patches/0001-bound-tls13-key-share-export.patch");
+    println!("cargo:rerun-if-changed={}", patch.display());
+    let receipt = out.join("sdk-source.input");
+    let identity = format!("{archive_hash}\n{}\n", hash(&patch)?);
+    if !source.join("CMakeLists.txt").is_file()
+        || fs::read_to_string(&receipt).ok().as_deref() != Some(identity.as_str())
+    {
+        nxrs_build_support::remove_file(&receipt)?;
+        nxrs_build_support::remove_dir(&source)?;
+        // Archive timestamps may predate objects from an earlier source identity.
+        nxrs_build_support::remove_dir(&directory)?;
         archive::bzip2(&archive, &source)?;
+        let ceiling = out.canonicalize().map_err(|e| e.to_string())?;
+        for args in [
+            &["--check", "--whitespace=error"][..],
+            &["--whitespace=error"],
+        ] {
+            output(
+                Command::new("git")
+                    .current_dir(&source)
+                    .env("GIT_CEILING_DIRECTORIES", &ceiling)
+                    .env_remove("GIT_DIR")
+                    .env_remove("GIT_WORK_TREE")
+                    .args(["-c", "core.autocrlf=false", "apply"])
+                    .args(args)
+                    .stdin(fs::File::open(&patch).map_err(|e| e.to_string())?),
+            )?;
+        }
+        fs::write(&receipt, &identity).map_err(|e| e.to_string())?;
     }
     let ffi = here.join("src/sdk/ffi");
     let mut compiler = env::var("CC").unwrap_or("cc".into());
@@ -75,7 +104,6 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     let compiler = compiler.to_str().ok_or("C compiler path must be UTF-8")?;
     let archiver = find_program(&archiver)?;
     let archiver = archiver.to_str().ok_or("archiver path must be UTF-8")?;
-    let directory = out.join("sdk");
     nxrs_build_support::remove_file(&directory.join("CMakeCache.txt"))?;
     nxrs_build_support::remove_dir(&directory.join("CMakeFiles"))?;
     let configs = [
