@@ -24,6 +24,10 @@ in SI units. Navigation projects WGS84 fixes into local coordinates.
 | Module BMI270 | **0x68**; leave onboard CoreS3 BMI270 at 0x69 |
 | Memory | 16 MiB quad flash; 8 MiB octal PSRAM |
 
+The dual-IMU tracker profile and its CatM and diagnostics variants run flash
+in dual-I/O mode at 80 MHz. Faster instruction refills reduce acquisition CPU
+time while BLE exports sensor records.
+
 M-Bus silkscreen uses legacy ESP32 pin numbers, not CoreS3 GPIO numbers. Set
 M135’s GNSS UART routing to legacy TX17/RX16, corresponding to CoreS3 TX17/RX18.
 The M9N driver enables NAV-PVT and NAV-SAT in receiver RAM and restores their
