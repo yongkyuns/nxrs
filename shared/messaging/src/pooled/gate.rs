@@ -251,7 +251,7 @@ impl<W: Notify> Gate<W> {
         }
     }
 
-    fn retire(&self, source: u8, admitted_epoch: u32, release_credit: bool, cancel: bool) {
+    fn retire(&self, source: u8, admitted_epoch: u32, release_credit: bool, cancel: bool) -> bool {
         let mut before = self.word.load(Acquire);
         loop {
             assert_eq!(epoch(before), admitted_epoch);
@@ -268,7 +268,7 @@ impl<W: Notify> Gate<W> {
                 .word
                 .compare_exchange_weak(before, after, AcqRel, Acquire)
             {
-                Ok(_) => return,
+                Ok(_) => return phase(after) != Phase::Open,
                 Err(changed) => before = changed,
             }
         }
@@ -400,13 +400,17 @@ impl<W: Notify> Credit<'_, W> {
             self.published,
             "cannot retire an unpublished record as committed"
         );
-        self.gate.retire(self.source, self.epoch, false, false);
+        let closing = self.gate.retire(self.source, self.epoch, false, false);
         self.active = false;
-        self.notify_pending = true;
-        self.gate.ready.store(true, Release);
-        after_ready();
-        self.gate.wake_owner();
-        self.notify_pending = false;
+        if closing || self.gate.notifier.wake_on_publication() {
+            self.notify_pending = true;
+            self.gate.ready.store(true, Release);
+            after_ready();
+            self.gate.wake_owner();
+            self.notify_pending = false;
+        } else {
+            after_ready();
+        }
     }
 }
 impl<W: Notify> Drop for Credit<'_, W> {

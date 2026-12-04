@@ -83,6 +83,10 @@ struct CaptureShared {
 struct CaptureWake(Arc<CaptureShared>);
 
 impl Notify for CaptureWake {
+    fn wake_on_publication(&self) -> bool {
+        false
+    }
+
     fn notify(&self) {
         self.0.notify_owner();
     }
@@ -118,8 +122,9 @@ impl CaptureView {
 
 impl CaptureShared {
     fn sensor_failed(&self) {
-        self.sensor_failed.store(true, Ordering::Release);
-        self.notify_owner();
+        if !self.sensor_failed.swap(true, Ordering::AcqRel) {
+            self.notify_owner();
+        }
     }
 
     fn register_owner(&self) {
@@ -136,7 +141,7 @@ impl CaptureShared {
     }
 
     fn notify_owner(&self) {
-        // Publication/fault state precedes this hint. No acquisition callback
+        // Terminal state precedes this hint. No acquisition callback
         // waits for replacement or clones/retires a Thread. Active work and
         // pending cancellation retain a bounded owner polling deadline.
         if let Some(owner) = self.owner.get() {
@@ -352,6 +357,8 @@ impl Capture {
         self.shared.register_owner();
     }
 
+    /// Consume a capture lifecycle wake. Ordinary records are drained on the
+    /// active transport's service deadline.
     pub fn take_ready(&mut self) -> bool {
         self.owner.as_mut().is_some_and(pooled::Owner::take_ready)
     }
@@ -797,7 +804,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn skipped_wakes_retain_fault_and_batch_readiness_without_waiting() {
+    fn paced_samples_and_skipped_fault_wake_keep_the_batch_and_fault() {
         let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
         capture.register_owner();
         capture.enable().unwrap();
@@ -817,7 +824,6 @@ pub(crate) mod tests {
         let _gnss = worker.join().unwrap();
         assert_eq!(result, Ok(()));
         assert!(capture.failed());
-        assert!(capture.take_ready());
         assert!(!capture.take_ready());
         assert_eq!(capture.finish(), BATCH);
     }

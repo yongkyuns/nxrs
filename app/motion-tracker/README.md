@@ -648,6 +648,11 @@ uses one exclusive publisher per acquisition callback and one consumer on the
 existing communications worker. Encoding and partial TLS writes happen after
 the consumer copies records out of the pool.
 
+The communications worker checks ordinary samples on its existing 15 ms
+active BLE poll or an earlier batch deadline. It receives an immediate wake
+attempt for sensor faults and capture lifecycle changes. Per-source order
+and the 40 ms or 75 ms partial-batch deadlines still govern export.
+
 Export-capable runs reserve the pool before starting sensors and retain it
 between recordings and communications-worker restarts. The requested Rust heap
 ceiling for this pool is 22 KiB, including pool control storage. Its separate

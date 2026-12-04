@@ -258,6 +258,9 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   setup and reuse it through the owning component's normal API. Qualify shared
   heap access across Rust and native calls. See
   `docs/concurrency-event-communication.md`.
+- Never busy-wait for work, resource availability or another context to
+  advance. Block on readiness or a deadline, or return a typed nonblocking
+  result to the owner. Qualify progress and retry bounds for supported targets.
 - Hardware acquisition is event-driven. GNSS UART reads and IMU FIFO
   draining belong to HAL providers, never service polling timers. Services receive
   normalized typed messages through bounded channels. ISRs and interrupt-context callbacks only

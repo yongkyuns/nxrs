@@ -322,7 +322,7 @@ fn current_capture(offers: &[Record]) -> ResultRow {
         publishers[usize::from(record.source - 1)].record(record.measurement());
     }
     let missing = drain_capture(&mut capture, &mut delivered);
-    assert_eq!(capture.take_ready(), !offers.is_empty());
+    assert_eq!(capture.take_ready(), missing.is_some());
     let steady = ALLOCATOR.snapshot();
     assert_eq!(capture.finish(), delivered.len());
     assert!(!capture.retirement_pending());
