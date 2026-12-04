@@ -8,6 +8,9 @@ use telemetry::{collector, Snapshot};
 use tls::TcpDial;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+// A native TCP timer can retire a socket without delivering an IP packet.
+// Check such faults on this cadence while TLS has no pending application work.
+const IDLE_FAULT_CHECK: Duration = Duration::from_millis(100);
 
 #[derive(Clone)]
 pub struct Config {
@@ -34,15 +37,26 @@ impl Modem {
             ));
         }
         let worker = thread::current();
-        let link = cellular::connect_managed(&config.apn, move |_| worker.unpark())
-            .map_err(io::Error::other)?;
-        Ok(Self {
-            link: Box::new(link),
-        })
+        let link: Box<dyn cellular::Session> = if config.collector.is_some() {
+            Box::new(
+                cellular::connect_managed_with_ingress(&config.apn, move || worker.unpark())
+                    .map_err(io::Error::other)?,
+            )
+        } else {
+            Box::new(
+                cellular::connect_managed(&config.apn, move |_| worker.unpark())
+                    .map_err(io::Error::other)?,
+            )
+        };
+        Ok(Self { link })
     }
 
     pub(super) fn state(&self) -> LinkState {
         self.link.state()
+    }
+
+    pub(super) fn take_ingress(&self) -> bool {
+        self.link.take_ingress()
     }
 
     pub fn stop(&mut self) -> io::Result<()> {
@@ -75,6 +89,8 @@ pub(super) struct Output<'a> {
     generation: u32,
     dial: Option<TcpDial>,
     upload: Option<collector::Upload<'a>>,
+    ingress_route: bool,
+    idle_until: Option<Instant>,
     tcp_retry: Retry,
     tls_retry: Retry,
     product: &'static str,
@@ -89,6 +105,8 @@ impl<'a> Output<'a> {
             generation: 0,
             dial: None,
             upload: None,
+            ingress_route: false,
+            idle_until: None,
             tcp_retry: Retry::new(now),
             tls_retry: Retry::new(now),
             product,
@@ -98,6 +116,7 @@ impl<'a> Output<'a> {
     pub fn service(
         &mut self,
         link: LinkState,
+        ingress: bool,
         now: Instant,
         identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
         snapshot: impl FnOnce() -> Snapshot,
@@ -106,17 +125,32 @@ impl<'a> Output<'a> {
             self.generation = link.generation;
             self.dial = None;
             self.upload = None;
+            self.idle_until = None;
             self.reports.reset_stream();
             self.tcp_retry = Retry::new(now);
             self.tls_retry = Retry::new(now);
         }
-        if !matches!(link.status, Status::Online { .. }) {
+        let Status::Online { address } = link.status else {
             return;
-        }
+        };
         if let Some(upload) = self.upload.as_mut() {
-            match upload.service(&mut self.reports, now, snapshot) {
-                Ok(true) => self.tls_retry = Retry::new(now),
-                Ok(false) => {}
+            if !ingress && self.idle_until.is_some_and(|until| now < until) {
+                return;
+            }
+            self.idle_until = None;
+            match upload.service_with_ingress(&mut self.reports, now, snapshot) {
+                Ok((sent, input_deadline)) => {
+                    if sent {
+                        self.tls_retry = Retry::new(now);
+                    }
+                    if let Some(until) = input_deadline.filter(|_| self.ingress_route) {
+                        self.idle_until = Some(
+                            until
+                                .min(self.reports.next_report())
+                                .min(now + IDLE_FAULT_CHECK),
+                        );
+                    }
+                }
                 Err(error) => self.tls_failed(now, error),
             }
             return;
@@ -129,9 +163,14 @@ impl<'a> Output<'a> {
             Ok(Some(socket)) => {
                 self.dial = None;
                 self.tcp_retry = Retry::new(now);
-                match identity().map_err(collector::UploadError::Io).and_then(|identity| {
-                    collector::Upload::open(identity, socket, self.endpoint.pin, self.product)
-                }) {
+                self.ingress_route = socket
+                    .local_addr()
+                    .is_ok_and(|local| local.ip() == std::net::IpAddr::V4(address));
+                match identity()
+                    .map_err(collector::UploadError::Io)
+                    .and_then(|identity| {
+                        collector::Upload::open(identity, socket, self.endpoint.pin, self.product)
+                    }) {
                     Ok(upload) => self.upload = Some(upload),
                     Err(error) => self.tls_failed(now, error),
                 }
@@ -145,16 +184,26 @@ impl<'a> Output<'a> {
         }
     }
 
+    pub fn authenticated(&self) -> bool {
+        self.upload
+            .as_ref()
+            .is_some_and(collector::Upload::is_ready)
+    }
+
     pub fn offer_syslog(
         &mut self,
         now: Instant,
         sequence: u64,
         read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
     ) -> io::Result<bool> {
-        match self.upload.as_mut() {
-            Some(upload) => upload.offer_syslog(&mut self.reports, now, sequence, read),
-            None => Ok(false),
+        let Some(upload) = self.upload.as_mut() else {
+            return Ok(false);
+        };
+        let admitted = upload.offer_syslog(&mut self.reports, now, sequence, read)?;
+        if admitted {
+            self.idle_until = None;
         }
+        Ok(admitted)
     }
 
     fn connect(&mut self, now: Instant) -> io::Result<Option<std::net::TcpStream>> {
@@ -171,6 +220,7 @@ impl<'a> Output<'a> {
     fn tls_failed(&mut self, now: Instant, error: collector::UploadError) {
         log::warn!("{} collector retry: {error}", self.product);
         self.upload = None;
+        self.idle_until = None;
         self.reports.reset_stream();
         self.tls_retry.later(now);
     }
@@ -180,7 +230,7 @@ impl<'a> Output<'a> {
             return None;
         }
         Some(if self.dial.is_some() || self.upload.is_some() {
-            poll
+            self.idle_until.unwrap_or(poll)
         } else {
             self.tcp_retry.next.max(self.tls_retry.next)
         })

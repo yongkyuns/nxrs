@@ -423,6 +423,14 @@ impl Enrollment {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadProbe {
+    Inactive,
+    Reading,
+    Blocked,
+    Sent,
+}
+
 struct Socket<T> {
     stream: RefCell<Option<T>>,
     until: Cell<Instant>,
@@ -430,6 +438,7 @@ struct Socket<T> {
     calls: Cell<u8>,
     bytes: Cell<usize>,
     fault: Cell<bool>,
+    read_probe: Cell<ReadProbe>,
 }
 impl<T: Stream> Socket<T> {
     fn retire(&mut self) {
@@ -460,6 +469,9 @@ unsafe extern "C" fn send<T: Stream>(context: *mut c_void, input: *const u8, siz
     // SAFETY: BIO borrows this stable owned box only while the SSL context lives;
     // SDK-provided input is readable for size bytes. There is no async callback.
     let socket = unsafe { &*context.cast::<Socket<T>>() };
+    if socket.read_probe.get() != ReadProbe::Inactive {
+        socket.read_probe.set(ReadProbe::Sent);
+    }
     let Some(size) = socket.budget(size) else {
         return unsafe { tls_want_write() };
     };
@@ -491,6 +503,9 @@ unsafe extern "C" fn send<T: Stream>(context: *mut c_void, input: *const u8, siz
 unsafe extern "C" fn recv<T: Stream>(context: *mut c_void, output: *mut u8, size: usize) -> c_int {
     // SAFETY: same BIO lifetime; SDK supplies writable output for size bytes.
     let socket = unsafe { &*context.cast::<Socket<T>>() };
+    if socket.read_probe.get() == ReadProbe::Blocked {
+        socket.read_probe.set(ReadProbe::Reading);
+    }
     let Some(size) = socket.budget(size) else {
         return unsafe { tls_want_read() };
     };
@@ -507,12 +522,13 @@ unsafe extern "C" fn recv<T: Stream>(context: *mut c_void, output: *mut u8, size
             socket.bytes.set(socket.bytes.get() - n);
             n as c_int
         }
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-            ) =>
-        unsafe { tls_want_read() },
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+            if socket.read_probe.get() == ReadProbe::Reading {
+                socket.read_probe.set(ReadProbe::Blocked);
+            }
+            unsafe { tls_want_read() }
+        }
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => unsafe { tls_want_read() },
         _ => {
             socket.fault.set(true);
             unsafe { tls_io_failure() }
@@ -738,6 +754,7 @@ impl Identity {
             calls: Cell::new(0),
             bytes: Cell::new(0),
             fault: Cell::new(false),
+            read_probe: Cell::new(ReadProbe::Inactive),
         })?;
         let pending = try_boxed([0u8; WRITE_CHUNK])?;
         let ssl = unsafe {
@@ -945,30 +962,52 @@ impl<T: Stream> Connection<'_, T> {
         Err(io::ErrorKind::InvalidData.into())
     }
 }
-impl<T: Stream> Read for Connection<'_, T> {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+impl<T: Stream> Connection<'_, T> {
+    /// Observe whether a bounded TLS read actually has to wait for ingress.
+    /// A handshake, a write from the SDK or an exhausted SDK allowance can
+    /// require another turn without a corresponding input notification.
+    pub fn read_step(&mut self, output: &mut [u8]) -> io::Result<crate::ReadStep> {
+        self.read_with_probe(output, true)
+    }
+
+    fn read_with_probe(&mut self, output: &mut [u8], observe: bool) -> io::Result<crate::ReadStep> {
+        use crate::ReadStep;
         if output.is_empty() {
-            return Ok(0);
+            return Ok(ReadStep::Bytes(0));
         }
         let size = output.len().min(RECORD);
         output[..size].fill(0);
         if !self.poll().map_err(io_error)? {
-            return Err(io::ErrorKind::WouldBlock.into());
+            return Ok(ReadStep::Pending);
         }
-        let status = match self
-            .operation(&mut |p| unsafe { mbedtls_ssl_read(p, output.as_mut_ptr(), size) })
-        {
-            Ok(status) => status,
-            Err(error) => {
-                output[..size].fill(0);
-                return Err(io_error(error));
+        if observe {
+            self.socket.read_probe.set(ReadProbe::Reading);
+        }
+        let status =
+            self.operation(&mut |p| unsafe { mbedtls_ssl_read(p, output.as_mut_ptr(), size) });
+        let probe = self.socket.read_probe.replace(ReadProbe::Inactive);
+        let result = status.map_err(io_error).and_then(|status| {
+            if status == unsafe { tls_want_read() } && probe == ReadProbe::Blocked {
+                return Ok(ReadStep::AwaitInput { until: self.until });
             }
-        };
-        let result = self.io_status(status);
-        if result.is_err() {
+            match self.io_status(status) {
+                Ok(count) => Ok(ReadStep::Bytes(count)),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(ReadStep::Pending),
+                Err(error) => Err(error),
+            }
+        });
+        if !matches!(result, Ok(ReadStep::Bytes(_))) {
             output[..size].fill(0);
         }
         result
+    }
+}
+impl<T: Stream> Read for Connection<'_, T> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        match self.read_with_probe(output, false)? {
+            crate::ReadStep::Bytes(count) => Ok(count),
+            _ => Err(io::ErrorKind::WouldBlock.into()),
+        }
     }
 }
 impl<T: Stream> Write for Connection<'_, T> {
@@ -1059,13 +1098,17 @@ mod pairing_tests {
 
     struct End {
         side: usize,
+        read_cap: usize,
         queues: Rc<RefCell<[VecDeque<u8>; 2]>>,
     }
     impl Read for End {
         fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
             let mut queues = self.queues.borrow_mut();
             let buffer = &mut queues[self.side];
-            let count = output.len().min(buffer.len()).min(20);
+            if self.read_cap == 0 {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let count = output.len().min(buffer.len()).min(self.read_cap);
             if count == 0 {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
@@ -1116,6 +1159,7 @@ mod pairing_tests {
                 .accept_pairing(
                     End {
                         side: 0,
+                        read_cap: 20,
                         queues: queues.clone(),
                     },
                     &key,
@@ -1129,6 +1173,7 @@ mod pairing_tests {
                 .pairing(
                     End {
                         side: 1,
+                        read_cap: 20,
                         queues: queues.clone(),
                     },
                     &client_key,
@@ -1139,6 +1184,7 @@ mod pairing_tests {
                 identity.accept_pairing(
                     End {
                         side: 0,
+                        read_cap: 20,
                         queues: Rc::new(RefCell::default())
                     },
                     &key
@@ -1148,6 +1194,8 @@ mod pairing_tests {
             let mut rejected = false;
             let mut received = false;
             let mut sent = false;
+            let mut checked_idle = false;
+            let mut checked_budget = false;
             for _ in 0..8192 {
                 match (server.poll(), client.poll()) {
                     (Err(Error::Authentication), _) | (_, Err(Error::Authentication)) => {
@@ -1155,6 +1203,20 @@ mod pairing_tests {
                         break;
                     }
                     (Ok(true), Ok(true)) => {
+                        if !checked_idle {
+                            let mut byte = [0];
+                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 0;
+                            assert_eq!(
+                                client.read_step(&mut byte).unwrap(),
+                                crate::ReadStep::Pending
+                            );
+                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 20;
+                            assert!(matches!(
+                                client.read_step(&mut byte).unwrap(),
+                                crate::ReadStep::AwaitInput { .. }
+                            ));
+                            checked_idle = true;
+                        }
                         if !sent {
                             match server.write(b"telemetry") {
                                 Ok(9) => sent = true,
@@ -1163,6 +1225,15 @@ mod pairing_tests {
                             }
                         }
                         let mut bytes = [0; 9];
+                        if !checked_budget && queues.borrow()[1].len() > 8 {
+                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 1;
+                            assert_eq!(
+                                client.read_step(&mut bytes).unwrap(),
+                                crate::ReadStep::Pending
+                            );
+                            client.socket.stream.get_mut().as_mut().unwrap().read_cap = 20;
+                            checked_budget = true;
+                        }
                         match client.read(&mut bytes) {
                             Ok(9) => {
                                 assert_eq!(&bytes, b"telemetry");
@@ -1178,6 +1249,7 @@ mod pairing_tests {
                 }
             }
             assert_eq!((received, rejected), (matches, !matches));
+            assert_eq!((checked_idle, checked_budget), (matches, matches));
         }
     }
 }

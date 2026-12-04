@@ -79,6 +79,10 @@ impl<R: Read> Logs<R> {
         }
     }
 
+    pub(super) fn next_attempt(&self) -> Option<Instant> {
+        self.source.as_ref().map(|_| self.next)
+    }
+
     /// At most one admission attempt per 100 ms, including an empty or busy
     /// destination. The caller chooses one ready transport; its closure reads
     /// only after admission. No catch-up burst follows inactivity.

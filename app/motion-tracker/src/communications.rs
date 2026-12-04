@@ -517,6 +517,7 @@ fn serve(
         };
         capture.retire();
         let now = Instant::now();
+        let ingress = modem.is_some_and(|(modem, _)| modem.take_ingress());
         let link = modem.map(|(modem, _)| modem.state());
         let link_changed = link.is_some_and(|link| {
             let changed = link.generation != link_generation;
@@ -608,7 +609,7 @@ fn serve(
             notify();
         }
         if let Some((output, link)) = cellular.as_mut().zip(link) {
-            output.service(link, now, tls, || snapshot(now));
+            output.service(link, ingress, now, tls, || snapshot(now));
         }
         if let Some(seed) = aiding.as_mut() {
             // Receiver UTC retires time-only initialization; orbital assistance
@@ -675,6 +676,7 @@ fn serve(
         // Read once only after a destination admits a complete chunk into its
         // existing frame storage. Prefer negotiated BLE; otherwise use the
         // authenticated collector. An empty read cannot cause a second drain.
+        let mut collector_log_admitted = false;
         if let Err(error) = logs.service(|now, sequence, source| {
             let mut read = false;
             if let Some(output) = radio.as_mut().filter(|_| !summaries.due(now, false)) {
@@ -687,12 +689,17 @@ fn serve(
             }
             if !read {
                 if let Some(output) = cellular.as_mut() {
-                    return output.offer_syslog(now, sequence, |bytes| source.read(bytes));
+                    collector_log_admitted =
+                        output.offer_syslog(now, sequence, |bytes| source.read(bytes))?;
+                    return Ok(collector_log_admitted);
                 }
             }
             Ok(false)
         }) {
             break Err(error);
+        }
+        if collector_log_admitted {
+            continue;
         }
         let reporting = radio.as_ref().is_some_and(radio::Output::live);
         // Backpressure must not turn an overdue summary into a busy wait.
@@ -700,6 +707,13 @@ fn serve(
         let mut wake = reporting
             .then_some(summaries.next)
             .filter(|deadline| *deadline > now);
+        if let Some(deadline) = cellular
+            .as_ref()
+            .filter(|output| output.authenticated())
+            .and_then(|_| logs.next_attempt())
+        {
+            wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
+        }
         let active_radio = radio.as_ref().is_some_and(radio::Output::active);
         if radio.is_some() {
             wake = Some(wake.map_or(next_radio, |deadline| deadline.min(next_radio)));

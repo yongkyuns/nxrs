@@ -4,7 +4,7 @@
 use std::{fmt, net::Ipv4Addr};
 
 mod platform;
-pub use platform::{connect, connect_managed, LINK_AVAILABLE};
+pub use platform::{connect, connect_managed, connect_managed_with_ingress, LINK_AVAILABLE};
 
 #[cfg(test)]
 mod test_support;
@@ -88,6 +88,13 @@ pub trait Session {
             status: self.status(),
             generation: 0,
         }
+    }
+
+    /// Consume the coalesced progress hint from a managed ingress subscription.
+    /// A set hint follows injection of a complete IP packet into the local
+    /// stack. The one consumer still checks its own socket.
+    fn take_ingress(&self) -> bool {
+        false
     }
 
     /// Join teardown and report the terminal failure, if any.
