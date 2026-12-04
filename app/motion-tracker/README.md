@@ -674,6 +674,10 @@ returns an exhaustion error instead of wrapping its session identity. The
 [concurrency contract](../../docs/concurrency-event-communication.md#motion-tracker-observations-and-capture)
 describes the scheduling and qualification boundaries.
 
+The BLE-only CoreS3 profile reserves 64 native I/O buffers with a 400-byte
+payload. This saves 14,976 bytes of static RAM compared with 100 buffers.
+The Stamp Cat-M profile keeps 100 for concurrent BLE, PPP and TCP buffering.
+
 Pairing is opt-in for each run. The TLS 1.2 PSK cipher is
 `TLS_PSK_WITH_AES_128_GCM_SHA256` and the PSK identity is `nxrs-tracker-v1`.
 TLS authenticates both peers through possession of a generated 256-bit key.
