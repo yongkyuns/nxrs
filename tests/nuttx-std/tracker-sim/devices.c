@@ -15,6 +15,16 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(CONFIG_NET_TUN) && defined(CONFIG_NETUTILS_NETLIB) && \
+    defined(CONFIG_BUILD_FLAT)
+#  include <fcntl.h>
+#  include <net/if.h>
+#  include <netutils/netlib.h>
+#  include <nuttx/fs/fs.h>
+#  include <nuttx/net/tun.h>
+#  include <poll.h>
+#  include <sys/ioctl.h>
+#endif
 #ifdef CONFIG_RAMLOG_SYSLOG
 #  include <syslog.h>
 #endif
@@ -685,12 +695,74 @@ static const struct spi_ops_s g_spi_ops =
 static struct spi_dev_s g_spi = { .ops = &g_spi_ops };
 #endif
 
+#if defined(CONFIG_NET_TUN) && defined(CONFIG_NETUTILS_NETLIB) && \
+    defined(CONFIG_BUILD_FLAT)
+static void tun_down_ready(struct pollfd *pollfd)
+{
+  bool *woke = pollfd->arg;
+  *woke = true;
+}
+
+static int check_tun_down_poll(void)
+{
+  struct ifreq request = { .ifr_flags = IFF_TUN };
+  int fd = open("/dev/tun", O_NONBLOCK | O_RDWR);
+  if (fd < 0)
+    {
+      return -errno;
+    }
+
+  int result = -EIO;
+  bool woke = false;
+  struct pollfd waiter = {
+    .events = POLLIN, .cb = tun_down_ready, .arg = &woke,
+  };
+  struct pollfd check = { .fd = fd, .events = POLLIN | POLLOUT };
+  struct file *filep;
+  if (ioctl(fd, TUNSETIFF, (unsigned long)&request) == 0 &&
+      poll(&check, 1, 0) == 1 && check.revents == POLLOUT &&
+      netlib_ifup(request.ifr_name) == 0 && file_get(fd, &filep) == 0)
+    {
+      if (file_poll(filep, &waiter, true) == 0)
+        {
+          int down = !woke ? netlib_ifdown(request.ifr_name) : -EIO;
+          int detach = file_poll(filep, &waiter, false);
+          if (down == 0 && detach == 0 && woke && waiter.revents == POLLHUP &&
+              poll(&check, 1, 0) == 1 && check.revents == POLLHUP &&
+              netlib_ifup(request.ifr_name) == 0 &&
+              poll(&check, 1, 0) == 1 && check.revents == POLLOUT)
+            {
+              result = 0;
+            }
+        }
+      file_put(filep);
+    }
+
+  int closed = close(fd);
+  if (result == 0 && closed == 0)
+    {
+      puts("PASS: TUN initial readiness, interface-down wake and reopen");
+      return 0;
+    }
+
+  return -EIO;
+}
+#endif
+
 int tracker_sim_devices(void)
 {
   for (unsigned int i = 0; i < IMU_COUNT; i++)
     {
       g_imus[i].registers[0] = 0x24;
     }
+#if defined(CONFIG_NET_TUN) && defined(CONFIG_NETUTILS_NETLIB) && \
+    defined(CONFIG_BUILD_FLAT)
+  int network = check_tun_down_poll();
+  if (network < 0)
+    {
+      return network;
+    }
+#endif
   int ret = i2c_register(&g_i2c, 0);
 #ifdef CONFIG_INPUT_FT5X06
   static const struct ft5x06_config_s touch =
