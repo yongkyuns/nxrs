@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the tracker device qualification firmware in accelerated NuttX/QEMU."""
 import argparse
+from functools import partial
 import os
 from pathlib import Path
 import re
@@ -11,7 +12,7 @@ import subprocess
 import tempfile
 import time
 
-from sensors import NeoM9n
+from sensors import NeoM9n, ubx
 
 FLAG = 0x7E
 ADDRESS = bytes((192, 0, 2, 2))
@@ -210,9 +211,25 @@ def run(args, scenario=None):
                     process.wait()
 
 
-def run_guest(process, modem_wire, gnss_wire, transcript, shift, log):
+class WithholdReadback:
+    """Omit the first readback after the receiver has applied NAV-PVT rate 1."""
+
+    def __init__(self, wire):
+        self.wire = wire
+        self.dropped = False
+
+    def sendall(self, packet):
+        response = ubx(6, 0x8b, b'\1\0\0\0' + NeoM9n.KEY + b'\1')
+        if not self.dropped and packet == response:
+            self.dropped = True
+        else:
+            self.wire.sendall(packet)
+
+
+def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_readiness=False):
     stamp = Stamp(modem_wire)
-    gnss = NeoM9n(gnss_wire)
+    peer = WithholdReadback(gnss_wire) if gnss_readiness else gnss_wire
+    gnss = NeoM9n(peer)
     console = process.stdout.fileno()
     cursor = 0
     for wire in (modem_wire, gnss_wire):
@@ -255,15 +272,25 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log):
 
     until(rb'nsh> ')
     start = time.monotonic()
-    send(b'tracker_sim_qualification')
-    guest_ms, = until(rb'^CELLULAR_CLOCK (\d+)\n')
-    elapsed = time.monotonic() - start
+    if gnss_readiness:
+        send(b'tracker_sim_qualification gnss-readiness')
+    else:
+        send(b'tracker_sim_qualification')
+        guest_ms, = until(rb'^CELLULAR_CLOCK (\d+)\n')
+        elapsed = time.monotonic() - start
     until(rb'nsh> ')
     send(b'echo NXRS_STATUS_$?')
     status, = until(rb'^NXRS_STATUS_(\d+)\n')
     suite_elapsed = time.monotonic() - start
     assert status == b'0', (transcript.decode(errors='replace'), gnss.writes, stamp.commands, stamp.negotiation)
     assert not re.search(rb'PANIC|panicked at|Assertion failed', transcript), transcript
+    if gnss_readiness:
+        assert peer.dropped and gnss.fix_sent and gnss.writes == [1, 7, 1, 7], gnss.writes
+        assert gnss.navigation == (1000, 1) and gnss.satellite_rate == 0
+        elapsed_ms, = re.findall(rb'^TRACKER_GNSS_TIMEOUT (\d+) ms$', transcript, re.M)
+        assert re.findall(rb'^TRACKER_GNSS_READINESS PASS$', transcript, re.M)
+        print(f'PASS: directional FIFO poll, UART1 timeout in {int(elapsed_ms)} ms, rollback and reopen')
+        return
     assert re.findall(rb'^TRACKER_DEVICES PASS$', transcript, re.M) == [b'TRACKER_DEVICES PASS']
     assert re.findall(rb'^CELLULAR_UDP (\d) PASS$', transcript, re.M) == [b'1', b'2']
     assert re.findall(rb'^CELLULAR (.+) PASS$', transcript, re.M) == [b'REJECTED', b'LINK LOST']
@@ -291,10 +318,12 @@ def parser(description):
 
 
 def main():
-    args = parser(__doc__).parse_args()
+    cli = parser(__doc__)
+    cli.add_argument('--gnss-readiness', action='store_true', help='check GNSS readiness faults')
+    args = cli.parse_args()
     if args.wall_clock:
         args.shift = None
-    run(args)
+    run(args, partial(run_guest, gnss_readiness=True) if args.gnss_readiness else None)
 
 
 if __name__ == '__main__':

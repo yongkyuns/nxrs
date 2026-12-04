@@ -50,6 +50,13 @@ restoration. It sends the test fix when the qualification program confirms
 that the GNSS event stream is open. The device checks read both IMUs, verify
 battery state, draw a pixel, receive a touch and store a record through NVS.
 
+Pass `--gnss-readiness` to run two focused readiness checks on the same image.
+The UART1 receiver model withholds a configuration readback after applying the
+new rate. The guest verifies the one-second timeout, restores the original
+rate, and reopens the receiver in the same boot. A separate native NuttX FIFO
+is filled to `EAGAIN` to verify that buffered input cannot satisfy a write-only
+poll and that draining the FIFO restores write readiness.
+
 Single-core NuttX sets `RUNSTALL` in `SYSTEM_CORE_1_CONTROL_0` at boot.
 The QEMU patch models that register bit and holds the second core out of
 its boot ROM polling loop. With `-icount shift=7,sleep=off`, QEMU advances
