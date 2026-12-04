@@ -132,7 +132,8 @@
       "0153-esp32s3-systimer-timekeeping.patch",
       "0154-serial-console-records.patch",
       "0155-esp32s3-simple-boot-irom-offset.patch",
-      "0161-esp32s3-uart-detach-on-owner-cpu.patch"
+      "0161-esp32s3-uart-detach-on-owner-cpu.patch",
+      "0162-bluetooth-notify-queue-ready.patch"
     ]
   },
   "mcuboot": {

@@ -1,0 +1,134 @@
+Subject: [PATCH] Bluetooth: signal a blocked ATT notification when TX space returns
+
+Arm a one-shot callback when the connection queue is full. The existing
+transmit task takes it when reserving a credit and invokes it after
+releasing the packet. Disconnect discards any pending callback. This
+is local to NXRS pending a compatible NuttX transmit-readiness API.
+
+diff --git a/wireless/bluetooth/bt_att.c b/wireless/bluetooth/bt_att.c
+index 122461d..658e9f5 100644
+--- a/wireless/bluetooth/bt_att.c
++++ b/wireless/bluetooth/bt_att.c
+@@ -1929,7 +1929,8 @@ FAR struct bt_buf_s *bt_att_create_pdu(FAR struct bt_conn_s *conn,
+  */
+ 
+ int bt_att_try_notify(FAR struct bt_conn_s *conn, uint16_t handle,
+-                      FAR const uint8_t *value, size_t len)
++                      FAR const uint8_t *value, size_t len,
++                      CODE void (*ready)(uint16_t))
+ {
+   FAR struct bt_att_s *att = conn->att;
+   FAR struct bt_l2cap_hdr_s *l2cap;
+@@ -1990,6 +1991,13 @@ int bt_att_try_notify(FAR struct bt_conn_s *conn, uint16_t handle,
+   flags = enter_critical_section();
+   ret = conn->state == BT_CONN_CONNECTED ?
+         bt_queue_try_send(&conn->tx_queue, buf) : -ENOTCONN;
++  if (ret == -ETIMEDOUT || ret == -EAGAIN)
++    {
++      /* Arm under the same critical section as the failed enqueue. */
++
++      conn->notify_tx_ready = ready;
++    }
++
+   leave_critical_section(flags);
+   if (ret < 0)
+     {
+diff --git a/wireless/bluetooth/bt_att.h b/wireless/bluetooth/bt_att.h
+index 6f23307..273ecc4 100644
+--- a/wireless/bluetooth/bt_att.h
++++ b/wireless/bluetooth/bt_att.h
+@@ -439,7 +439,8 @@ struct bt_buf_s *bt_att_create_pdu(FAR struct bt_conn_s *conn, uint8_t op,
+ /* Send ATT PDU over a connection */
+ 
+ int bt_att_try_notify(FAR struct bt_conn_s *conn, uint16_t handle,
+-                      FAR const uint8_t *value, size_t len);
++                      FAR const uint8_t *value, size_t len,
++                      CODE void (*ready)(uint16_t));
+ int bt_att_send(FAR struct bt_conn_s *conn, FAR struct bt_buf_s *buf,
+                 bt_att_func_t func, FAR void *user_data,
+                 bt_att_destroy_t destroy);
+diff --git a/wireless/bluetooth/bt_conn.c b/wireless/bluetooth/bt_conn.c
+index ac47c40..9a06bbe 100644
+--- a/wireless/bluetooth/bt_conn.c
++++ b/wireless/bluetooth/bt_conn.c
+@@ -133,7 +133,8 @@ static void bt_conn_return_credits(uint16_t count)
+     }
+ }
+ 
+-static bool bt_conn_reserve_tx(FAR struct bt_conn_s *conn)
++static bool bt_conn_reserve_tx(FAR struct bt_conn_s *conn,
++                               FAR bt_conn_tx_ready_t *ready)
+ {
+   irqstate_t flags;
+   bool connected;
+@@ -143,6 +144,8 @@ static bool bt_conn_reserve_tx(FAR struct bt_conn_s *conn)
+   if (connected)
+     {
+       conn->pending_pkts++;
++      *ready = conn->notify_tx_ready;
++      conn->notify_tx_ready = NULL;
+     }
+ 
+   leave_critical_section(flags);
+@@ -166,6 +169,8 @@ static int conn_tx_kthread(int argc, FAR char *argv[])
+ 
+   while (conn->state == BT_CONN_CONNECTED)
+     {
++      bt_conn_tx_ready_t ready;
++
+       /* Wait until the controller can accept ACL packets */
+ 
+       wlinfo("calling nxsem_wait_uninterruptible()\n");
+@@ -199,7 +204,7 @@ static int conn_tx_kthread(int argc, FAR char *argv[])
+         }
+ 
+       wlinfo("passing buf %p len %u to driver\n", buf, buf->len);
+-      if (!bt_conn_reserve_tx(conn))
++      if (!bt_conn_reserve_tx(conn, &ready))
+         {
+           nxsem_post(&g_btdev.le_pkts_sem);
+           bt_buf_release(buf);
+@@ -221,6 +226,10 @@ static int conn_tx_kthread(int argc, FAR char *argv[])
+         }
+ 
+       bt_buf_release(buf);
++      if (ready != NULL)
++        {
++          ready(conn->handle);
++        }
+     }
+ 
+   wlinfo("handle %u disconnected - cleaning up\n", conn->handle);
+@@ -620,6 +629,11 @@ void bt_conn_set_state(FAR struct bt_conn_s *conn,
+ 
+   old_state   = conn->state;
+   conn->state = state;
++  if (state != BT_CONN_CONNECTED)
++    {
++      conn->notify_tx_ready = NULL;
++    }
++
+   if (state == BT_CONN_DISCONNECTED)
+     {
+       pending = conn->pending_pkts;
+diff --git a/wireless/bluetooth/bt_conn.h b/wireless/bluetooth/bt_conn.h
+index 41bcc31..b127886 100644
+--- a/wireless/bluetooth/bt_conn.h
++++ b/wireless/bluetooth/bt_conn.h
+@@ -75,6 +75,8 @@ enum bt_conn_flags_e
+   BT_CONN_AUTO_CONNECT,
+ };
+ 
++typedef CODE void (*bt_conn_tx_ready_t)(uint16_t handle);
++
+ struct bt_conn_s
+ {
+   uint16_t handle;
+@@ -94,6 +96,7 @@ struct bt_conn_s
+ 
+   struct file tx_queue;
+   uint16_t pending_pkts;        /* ACL credits committed to the controller */
++  bt_conn_tx_ready_t notify_tx_ready;
+ 
+   FAR struct bt_keys_s *keys;
+ 

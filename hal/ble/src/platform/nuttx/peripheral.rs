@@ -44,7 +44,7 @@ static OUTPUT: Mutex<Output> = Mutex::new(Output {
 });
 
 fn signal_ready() {
-    // GATT callbacks run on the NuttX HCI receive worker in task context.
+    // GATT callbacks and transmit-capacity notifications run in task context.
     if OPEN.load(Ordering::Acquire) && !READY.swap(true, Ordering::AcqRel) {
         if let Some(owner) = OWNER.lock().unwrap().as_ref() {
             owner.unpark();
@@ -217,6 +217,14 @@ fn disconnect(stamp: u32) {
 extern "C" fn peripheral_notify_rust(enabled: bool) {
     NOTIFY.store(enabled, Ordering::Release);
     signal_ready();
+}
+
+#[no_mangle]
+extern "C" fn peripheral_tx_ready_rust(handle: u16) {
+    let stamp = STAMP.load(Ordering::Acquire);
+    if stamp & (CONNECTED | RETIRED | HANDLE_MASK) == CONNECTED | u32::from(handle) {
+        signal_ready();
+    }
 }
 
 #[no_mangle]
