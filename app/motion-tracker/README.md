@@ -556,7 +556,13 @@ GNSS evidence grows stale. IMU and GNSS capture still use the shared monotonic
 clock. The final summary from `motion_tracker --frames 60` reports UTC status.
 
 The `m5stack-cores3-dual-imu` profile uses internal RAM. Enabling octal PSRAM
-stalled the tested CoreS3 during startup. The profile reserves 16 KiB at flash offset
+stalled the tested CoreS3 during startup. Its 1,024-byte GNSS receive ring holds
+266 ms of continuous traffic at 38,400 baud (8N1). On the physical CoreS3, it
+peaked at 120 bytes with no software drops or new hardware FIFO overflows
+during Mac BLE export with both IMUs active. The Stamp Cat-M profile retains
+2,048 bytes for concurrent radio loads.
+
+The dual-IMU profile reserves 16 KiB at flash offset
 `0xf00000` for NuttX named settings. Use a dedicated firmware layout with that
 region available. The app stores its versioned report interval under
 `motion.interval`. The default is 200 ms and an explicit update accepts
