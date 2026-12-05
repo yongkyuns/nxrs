@@ -136,7 +136,8 @@
       "0162-bluetooth-notify-queue-ready.patch",
       "0163-tun-lock-carrier-notifications.patch",
       "0164-tun-notify-poll-on-interface-down.patch",
-      "0165-xtensa-retire-wifi-scan-signal.patch"
+      "0165-xtensa-retire-wifi-scan-signal.patch",
+      "0166-bluetooth-retain-tx-queue-per-slot.patch"
     ]
   },
   "mcuboot": {

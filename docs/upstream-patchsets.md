@@ -100,6 +100,7 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 I²S receive stop | 0128 | Keep active buffers until GDMA is parked and submissions and callbacks have retired, then cancel and release the queued buffers |
 | ESP32-S3 BLE entropy source | 0130 | Admit an active BLE controller through the existing guarded RF entropy path; CoreS3 board wiring is maintained outside the patch |
 | BLE notification queue readiness | 0162 | Wake a blocked ATT notification producer after the connection transmit task frees queue space. I/O and Bluetooth buffer pressure still use the existing retry deadline. |
+| BLE transmit queue ownership | 0166 | Give each native connection slot one ACL queue descriptor and reuse it across reconnects to bound inode references. |
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
 | Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |
