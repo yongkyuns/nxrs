@@ -101,6 +101,8 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 BLE entropy source | 0130 | Admit an active BLE controller through the existing guarded RF entropy path; CoreS3 board wiring is maintained outside the patch |
 | BLE notification queue readiness | 0162 | Wake a blocked ATT notification producer after the connection transmit task frees queue space. I/O and Bluetooth buffer pressure still use the existing retry deadline. |
 | BLE transmit queue ownership | 0166 | Give each native connection slot one ACL queue descriptor and reuse it across reconnects to bound inode references. |
+| BLE transmit startup rollback | 0167 | Retire a controller link after failed queue or task startup and wake the advertising owner when native retirement completes. |
+| Message queue initialization | 0168 | Allocate the backing queue before publishing its inode and release it if inode reservation fails. |
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
 | Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |
