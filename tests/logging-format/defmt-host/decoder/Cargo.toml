@@ -1,0 +1,8 @@
+[package]
+name = "logging-defmt-decode"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+defmt-decoder = "=1.2.0"
