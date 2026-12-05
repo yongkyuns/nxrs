@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,7 +15,7 @@
 #define BT_CONN_TX "bt-tx"
 #define BT_DUMMY 0
 #define BT_NORMAL_PRIO 0
-#define CONFIG_BLUETOOTH_MAX_CONN 1
+#define CONFIG_BLUETOOTH_MAX_CONN 2
 #define CONFIG_BLUETOOTH_TXCONN_NMSGS 4
 #define CONFIG_BLUETOOTH_TXCONN_PRIORITY 100
 #define CONFIG_BLUETOOTH_TXCONN_STACKSIZE 1024
@@ -41,6 +42,7 @@ enum bt_conn_state_e
   BT_CONN_DISCONNECTED,
   BT_CONN_CONNECT_SCAN,
   BT_CONN_CONNECT,
+  BT_CONN_ADMITTING,
   BT_CONN_CONNECTED,
   BT_CONN_DISCONNECT
 };
@@ -62,14 +64,18 @@ static struct
   void *btdev;
 } g_btdev;
 
+static struct bt_conn_s g_conns[CONFIG_BLUETOOTH_MAX_CONN];
+
+#ifdef EXPECT_BASELINE_CREDIT_LEAK
 static struct
 {
   struct bt_conn_s *conn;
   unsigned int sync_sem;
 } g_conn_handoff = {.sync_sem = 1};
+#else
+static unsigned int g_conn_start = 1;
+#endif
 
-static struct bt_conn_s *connections[4];
-static unsigned int connection_count;
 static unsigned int lookup_refs;
 static unsigned int critical_depth;
 static unsigned int queue_opens;
@@ -130,12 +136,12 @@ static void bt_conn_release(struct bt_conn_s *conn)
 #ifndef EXPECT_BASELINE_CREDIT_LEAK
 static struct bt_conn_s *bt_conn_lookup_handle(uint16_t handle)
 {
-  for (unsigned int i = 0; i < connection_count; i++)
+  for (unsigned int i = 0; i < CONFIG_BLUETOOTH_MAX_CONN; i++)
     {
-      if (connections[i]->handle == handle)
+      if (g_conns[i].handle == handle)
         {
           lookup_refs++;
-          return bt_conn_addref(connections[i]);
+          return bt_conn_addref(&g_conns[i]);
         }
     }
 
@@ -146,7 +152,13 @@ static struct bt_conn_s *bt_conn_lookup_handle(uint16_t handle)
 static int bt_queue_open(const char *name, int flags, int max_messages,
                          struct bt_queue_s *queue)
 {
-  assert(strcmp(name, BT_CONN_TX) == 0 && flags == 0);
+#ifdef EXPECT_BASELINE_CREDIT_LEAK
+  assert(strcmp(name, BT_CONN_TX) == 0);
+#else
+  assert((queue == &g_conns[0].tx_queue && strcmp(name, BT_CONN_TX "0") == 0) ||
+         (queue == &g_conns[1].tx_queue && strcmp(name, BT_CONN_TX "1") == 0));
+#endif
+  assert(flags == 0);
   assert(max_messages == CONFIG_BLUETOOTH_TXCONN_NMSGS);
   queue->f_inode = queue;
   queue_opens++;
@@ -154,23 +166,34 @@ static int bt_queue_open(const char *name, int flags, int max_messages,
 }
 
 static int kthread_create(const char *name, int priority, int stack_size,
-                          int (*entry)(int, char **), char *arg)
+                          int (*entry)(int, char **), char * const argv[])
 {
   assert(strcmp(name, "BT Conn Tx") == 0);
   assert(priority == CONFIG_BLUETOOTH_TXCONN_PRIORITY);
   assert(stack_size == CONFIG_BLUETOOTH_TXCONN_STACKSIZE);
-  assert(entry != NULL && arg == NULL);
+  assert(entry != NULL);
+#ifdef EXPECT_BASELINE_CREDIT_LEAK
+  assert(argv == NULL);
   nxsem_post(&g_conn_handoff.sync_sem); /* Simulate the thread startup handshake. */
+#else
+  assert(argv != NULL && argv[0] != NULL && argv[1] == NULL);
+  unsigned int slot = (unsigned int)(argv[0][0] - '0');
+  assert(slot < CONFIG_BLUETOOTH_MAX_CONN && argv[0][1] == '\0');
+  assert(g_conn_start == 0 && g_conns[slot].state == BT_CONN_ADMITTING);
+  assert(g_conns[slot].refs == 2);
+#endif
   return 1; /* Record creation without running a thread. */
 }
 
 static struct bt_buf_s dummy_buf;
+#ifdef EXPECT_BASELINE_CREDIT_LEAK
 static int conn_tx_kthread(int argc, char **argv)
 {
   (void)argc;
   (void)argv;
   return 0;
 }
+#endif
 
 static struct bt_buf_s *bt_buf_alloc(int type, void *conn, size_t len)
 {
@@ -211,6 +234,12 @@ void bt_conn_tx_complete(struct bt_conn_s *, uint16_t);
 void bt_conn_set_state(struct bt_conn_s *, enum bt_conn_state_e);
 
 #define BT_HCI_ERR_REMOTE_USER_TERM_CONN 0x13
+static int bt_hci_disconnect(uint16_t handle, uint8_t reason)
+{
+  assert(false && "unexpected HCI disconnect during TX startup");
+  return -1;
+}
+
 static int bt_conn_disconnect(struct bt_conn_s *conn, uint8_t reason)
 {
   assert(conn == tx_connection && critical_depth == 0);
@@ -274,31 +303,31 @@ static int bt_send(void *driver, struct bt_buf_s *buf)
 
 #include "bt-connection-credit-functions.h"
 
-static void register_conn(struct bt_conn_s *conn, uint16_t handle)
-{
-  memset(conn, 0, sizeof(*conn));
-  conn->handle = handle;
-  assert(connection_count < sizeof(connections) / sizeof(connections[0]));
-  connections[connection_count++] = conn;
-}
-
 static void reset_fixture(void)
 {
-  memset(connections, 0, sizeof(connections));
-  connection_count = 0;
+  memset(g_conns, 0, sizeof(g_conns));
   lookup_refs = 0;
   critical_depth = 0;
   queue_opens = 0;
   release_before_wakeup = 0;
   credits_at_wakeup = 0;
   g_btdev.le_pkts_sem = 0;
+#ifdef EXPECT_BASELINE_CREDIT_LEAK
   g_conn_handoff.conn = NULL;
   g_conn_handoff.sync_sem = 1;
+#else
+  g_conn_start = 1;
+#endif
 }
 
 static void begin_connection(struct bt_conn_s *conn)
 {
+#ifdef EXPECT_BASELINE_CREDIT_LEAK
   bt_conn_set_state(conn, BT_CONN_CONNECTED);
+#else
+  assert(bt_conn_start_tx(conn) == OK);
+  assert(conn->state == BT_CONN_CONNECTED && g_conn_start == 1);
+#endif
 }
 
 #ifndef EXPECT_BASELINE_CREDIT_LEAK
@@ -313,44 +342,44 @@ static void spend_and_reserve(struct bt_conn_s *conn)
 
 static void test_disconnect_reclaims_each_cycle(void)
 {
-  struct bt_conn_s conn;
+  struct bt_conn_s *conn = &g_conns[0];
   reset_fixture();
-  register_conn(&conn, 0x40);
   g_btdev.le_pkts_sem = 3;
   for (unsigned int cycle = 0; cycle < 32; cycle++)
     {
-      bt_conn_reset_link(&conn);
-      conn.handle = 0x40;
-      begin_connection(&conn);
-      spend_and_reserve(&conn);
-      spend_and_reserve(&conn);
-      spend_and_reserve(&conn);
-      assert(g_btdev.le_pkts_sem == 0 && conn.pending_pkts == 3);
-      bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
-      assert(g_btdev.le_pkts_sem == 3 && conn.pending_pkts == 0);
+      bt_conn_reset_link(conn);
+      conn->handle = 0x40;
+      begin_connection(conn);
+      spend_and_reserve(conn);
+      spend_and_reserve(conn);
+      spend_and_reserve(conn);
+      assert(g_btdev.le_pkts_sem == 0 && conn->pending_pkts == 3);
+      bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
+      assert(g_btdev.le_pkts_sem == 3 && conn->pending_pkts == 0);
       assert(credits_at_wakeup == 3);
-      assert(conn.refs == 0 && conn.tx_queue.dummy_wakeups == cycle + 1);
+      assert(conn->refs == 0 && conn->tx_queue.dummy_wakeups == cycle + 1);
       assert(release_before_wakeup == cycle + 1);
     }
-  assert(queue_opens == 1 && conn.tx_queue.f_inode == &conn.tx_queue);
+  assert(queue_opens == 1 && conn->tx_queue.f_inode == &conn->tx_queue);
 }
 
 static void test_completion_and_connection_isolation(void)
 {
-  struct bt_conn_s first, second;
+  struct bt_conn_s *first = &g_conns[0];
+  struct bt_conn_s *second = &g_conns[1];
   uint8_t event_storage[sizeof(struct bt_hci_evt_num_completed_packets_s) +
                         2 * sizeof(((struct bt_hci_evt_num_completed_packets_s *)0)->h[0])] = {0};
   struct bt_hci_evt_num_completed_packets_s *event =
     (struct bt_hci_evt_num_completed_packets_s *)event_storage;
   reset_fixture();
-  register_conn(&first, 0x41);
-  register_conn(&second, 0x42);
+  first->handle = 0x41;
+  second->handle = 0x42;
   g_btdev.le_pkts_sem = 3;
-  begin_connection(&first);
-  begin_connection(&second);
-  spend_and_reserve(&first);
-  spend_and_reserve(&first);
-  spend_and_reserve(&second);
+  begin_connection(first);
+  begin_connection(second);
+  spend_and_reserve(first);
+  spend_and_reserve(first);
+  spend_and_reserve(second);
   assert(g_btdev.le_pkts_sem == 0);
 
   event->num_handles = 2;
@@ -359,9 +388,9 @@ static void test_completion_and_connection_isolation(void)
   event->h[1].handle = 0x42;
   event->h[1].count = 8; /* Clamp to this connection's one outstanding packet. */
   hci_num_completed_packets(event_storage, sizeof(event_storage));
-  assert(first.pending_pkts == 1 && second.pending_pkts == 0);
+  assert(first->pending_pkts == 1 && second->pending_pkts == 0);
   assert(g_btdev.le_pkts_sem == 2 && lookup_refs == 2);
-  assert(first.refs == 2 && second.refs == 2); /* State plus no leaked lookup ref. */
+  assert(first->refs == 2 && second->refs == 2); /* State plus no leaked lookup ref. */
 
   event->num_handles = 1;
   event->h[0].handle = 0x43; /* Unknown handles do not mint credits. */
@@ -369,62 +398,66 @@ static void test_completion_and_connection_isolation(void)
   hci_num_completed_packets(event_storage, sizeof(*event) + sizeof(event->h[0]));
   assert(g_btdev.le_pkts_sem == 2 && lookup_refs == 2);
 
-  bt_conn_set_state(&first, BT_CONN_DISCONNECTED);
+  bt_conn_set_state(first, BT_CONN_DISCONNECTED);
   assert(credits_at_wakeup == 3);
-  bt_conn_set_state(&second, BT_CONN_DISCONNECTED);
+  bt_conn_set_state(second, BT_CONN_DISCONNECTED);
   assert(g_btdev.le_pkts_sem == 3);
   event->h[0].handle = 0x41;
   event->h[0].count = 1;
   hci_num_completed_packets(event_storage, sizeof(*event) + sizeof(event->h[0]));
   assert(g_btdev.le_pkts_sem == 3);
   bt_conn_tx_ready_t ready;
-  assert(!bt_conn_reserve_tx(&first, &ready)); /* Disconnect wins against a later reserve. */
+  assert(!bt_conn_reserve_tx(first, &ready)); /* Disconnect wins against a later reserve. */
 }
 
 static void test_send_failure_and_state_gate(void)
 {
-  struct bt_conn_s conn;
+  struct bt_conn_s *conn = &g_conns[0];
   bt_conn_tx_ready_t ready;
   reset_fixture();
-  register_conn(&conn, 0x44);
+  conn->handle = 0x44;
   g_btdev.le_pkts_sem = 2;
-  assert(!bt_conn_reserve_tx(&conn, &ready));
-  assert(conn.pending_pkts == 0);
-  begin_connection(&conn);
+  assert(!bt_conn_reserve_tx(conn, &ready));
+  assert(conn->pending_pkts == 0);
+  begin_connection(conn);
   g_btdev.le_pkts_sem--;
-  assert(bt_conn_reserve_tx(&conn, &ready));
-  bt_conn_tx_complete(&conn, 1); /* Driver send failure rolls back reservation. */
-  assert(conn.pending_pkts == 0 && g_btdev.le_pkts_sem == 2);
-  conn.notify_tx_ready = tx_ready;
-  bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
-  assert(conn.notify_tx_ready == NULL);
-  begin_connection(&conn);
-  assert(conn.notify_tx_ready == NULL);
-  bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
+  assert(bt_conn_reserve_tx(conn, &ready));
+  bt_conn_tx_complete(conn, 1); /* Driver send failure rolls back reservation. */
+  assert(conn->pending_pkts == 0 && g_btdev.le_pkts_sem == 2);
+  conn->notify_tx_ready = tx_ready;
+  bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
+  assert(conn->notify_tx_ready == NULL);
+  begin_connection(conn);
+  assert(conn->notify_tx_ready == NULL);
+  bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
 }
 
 static void test_actual_tx_driver_result(void)
 {
   for (unsigned int scenario = 0; scenario < 3; scenario++)
     {
-      struct bt_conn_s conn;
+      struct bt_conn_s *conn = &g_conns[1];
+      char task[] = "BT Conn Tx";
+      char slot[] = "1";
+      char *argv[] = {task, slot, NULL};
       reset_fixture();
-      register_conn(&conn, 0x45);
-      conn.state = BT_CONN_CONNECTED;
-      conn.notify_tx_ready = tx_ready;
-      conn.refs = scenario == 2 ? 2 : 1; /* State plus real worker when needed. */
-      tx_connection = g_conn_handoff.conn = &conn;
+      conn->handle = 0x45;
+      conn->state = BT_CONN_CONNECTED;
+      conn->notify_tx_ready = tx_ready;
+      conn->refs = scenario == 2 ? 2 : 1; /* State plus real worker when needed. */
+      tx_connection = conn;
       g_btdev.le_pkts_sem = 1;
       tx_result = scenario == 1 ? OK : -1;
       complete_in_send = scenario == 1;
       disconnect_in_send = scenario == 2;
       tx_calls = tx_releases = tx_cleanup = tx_disconnects = tx_wakes = 0;
       real_tx_thread = true;
-      assert(actual_conn_tx_kthread(0, NULL) == EXIT_SUCCESS);
+      assert(conn_tx_kthread(2, argv) == EXIT_SUCCESS);
+      assert(g_conn_start == 1);
       assert(tx_calls == 1 && tx_releases == 1 && tx_cleanup == 1);
       assert(tx_disconnects == (tx_result < 0));
       assert(tx_wakes == (tx_result == OK));
-      assert(conn.refs == 0 && conn.pending_pkts == 0);
+      assert(conn->refs == 0 && conn->pending_pkts == 0);
       assert(g_btdev.le_pkts_sem == 1); /* Never lose or double-return a token. */
       real_tx_thread = false;
     }
@@ -432,24 +465,24 @@ static void test_actual_tx_driver_result(void)
 #else
 static void test_baseline_disconnect_leak(void)
 {
-  struct bt_conn_s conn;
+  struct bt_conn_s *conn = &g_conns[0];
   reset_fixture();
-  register_conn(&conn, 0x40);
+  conn->handle = 0x40;
   g_btdev.le_pkts_sem = 3;
-  begin_connection(&conn);
+  begin_connection(conn);
   for (unsigned int sent = 0; sent < 3; sent++)
     {
       g_btdev.le_pkts_sem--;
     }
 
-  bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
+  bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
   assert(g_btdev.le_pkts_sem == 0 && credits_at_wakeup == 0);
-  assert(conn.refs == 0);
+  assert(conn->refs == 0);
 
-  begin_connection(&conn);
+  begin_connection(conn);
   assert(g_btdev.le_pkts_sem == 0); /* No token exists for a next reservation. */
-  bt_conn_set_state(&conn, BT_CONN_DISCONNECTED);
-  assert(g_btdev.le_pkts_sem == 0 && conn.refs == 0);
+  bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
+  assert(g_btdev.le_pkts_sem == 0 && conn->refs == 0);
 }
 #endif
 

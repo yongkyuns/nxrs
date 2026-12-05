@@ -12,6 +12,7 @@
 #include <wireless/bluetooth/bt_att.h>
 
 extern void peripheral_connection_rust(bool connected, uint16_t handle);
+extern void peripheral_admission_retired_rust(void);
 extern int peripheral_read_rust(void *data, uint8_t count);
 extern bool peripheral_notifications_rust(void);
 extern void peripheral_notify_rust(bool enabled);
@@ -55,9 +56,19 @@ static void disconnected(struct bt_conn_s *connection, void *context)
   peripheral_connection_rust(false, connection->handle);
 }
 
+static void admission_retired(uint8_t role, void *context)
+{
+  (void)context;
+  if (role == BT_HCI_ROLE_SLAVE)
+    {
+      peripheral_admission_retired_rust();
+    }
+}
+
 static struct bt_conn_cb_s callbacks = {
   .connected = connected,
   .disconnected = disconnected,
+  .admission_retired = admission_retired,
 };
 static struct bt_gatt_chrc_s incoming = {
   .uuid = &input, .value_handle = 3, .properties = BT_GATT_CHRC_WRITE,
@@ -154,6 +165,11 @@ int peripheral_start(void)
     { .len = 0, .type = 0x06 },
     { .len = 0 },
   };
+  if (bt_conn_admission_pending())
+    {
+      return -EBUSY;
+    }
+
   if (notify_registered)
     {
       ad[1].type = 0x06;

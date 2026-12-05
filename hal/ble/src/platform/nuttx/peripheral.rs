@@ -199,6 +199,21 @@ extern "C" fn peripheral_connection_rust(connected: bool, handle: u16) {
     signal_ready();
 }
 
+#[no_mangle]
+extern "C" fn peripheral_admission_retired_rust() {
+    // A rejected controller link stopped advertising without exposing a transport.
+    if OPEN.load(Ordering::Acquire)
+        && STAMP
+            .fetch_update(Ordering::Release, Ordering::Relaxed, |stamp| {
+                (stamp & CONNECTED == 0)
+                    .then(|| (stamp & !(GENERATION - 1)).wrapping_add(GENERATION))
+            })
+            .is_ok()
+    {
+        signal_ready();
+    }
+}
+
 fn disconnect(stamp: u32) {
     if stamp & CONNECTED == 0 {
         return;
@@ -344,7 +359,10 @@ pub(crate) fn open_peripheral(
     }
     let mut registered = REGISTERED.try_lock().map_err(|_| Error::Busy)?;
     let stamp = STAMP.load(Ordering::Acquire);
-    if OPEN.load(Ordering::Acquire) || stamp & CONNECTED != 0 {
+    if OPEN.load(Ordering::Acquire)
+        || stamp & CONNECTED != 0
+        || unsafe { ffi::bt_conn_admission_pending() }
+    {
         return Err(Error::Busy);
     }
     match *registered {
