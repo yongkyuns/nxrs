@@ -94,8 +94,9 @@ int wifi_station_link(int fd, const char *name, uint32_t *state)
   result = control(fd, SIOCGIFFLAGS, &request);
   if (result == 0)
     {
-      /* Configured ESSID/BSSID are NOT evidence of association. */
-      *state = (request.ifr_flags & IFF_RUNNING) != 0 ? 1 : 0;
+      /* A delayed carrier event can leave RUNNING set while down. */
+      const uint32_t required = IFF_UP | IFF_RUNNING;
+      *state = (request.ifr_flags & required) == required ? 1 : 0;
     }
   return result;
 }
