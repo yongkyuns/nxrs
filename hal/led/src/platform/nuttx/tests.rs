@@ -63,16 +63,10 @@ fn provider_validation_errors_and_file_lifetime() {
     let fd = STATE.with(|s| s.borrow().fd);
     assert!(fd >= 0);
     assert_eq!(leds.supported().bits(), 0x8000_0005);
-    assert!(matches!(
-        UserLeds::open_path("/dev/null"),
-        Err(DeviceError::Busy)
-    ));
+    assert!(matches!(UserLeds::open(), Err(DeviceError::Busy)));
     // Contending tasks must fail before opening or querying another descriptor.
     std::thread::spawn(|| {
-        assert!(matches!(
-            UserLeds::open_path("/dev/null"),
-            Err(DeviceError::Busy)
-        ));
+        assert!(matches!(UserLeds::open(), Err(DeviceError::Busy)));
         STATE.with(|s| assert_eq!(s.borrow().queries, 0));
     })
     .join()

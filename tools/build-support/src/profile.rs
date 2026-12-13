@@ -848,7 +848,7 @@ impl Profile {
             .unwrap_or(json!({}));
         let bindings = bindings.as_object().ok_or("[hal] must be a table")?;
         for (k, v) in bindings {
-            if (NUTTX_ENDPOINTS.contains(&k.as_str()) || k == "pulse")
+            if (NUTTX_ENDPOINTS.contains(&k.as_str()) || matches!(k.as_str(), "pulse" | "led"))
                 && resolved.data["hal"][k] == "nuttx"
                 && v != "nuttx"
             {
@@ -1189,10 +1189,12 @@ impl Profile {
             return Err("console requires one device".into());
         }
         if let Some(v) = self.data.get("led") {
-            if self.binding("led") != "nuttx" || !keys(v, &["device"], &[]) || !device(&v["device"])
-            {
+            if self.binding("led") != "nuttx" || !keys(v, &["device"], &[]) {
                 return Err("LED device configuration requires a valid NuttX device path".into());
             }
+        }
+        if self.binding("led") == "nuttx" {
+            composition::led_path(&self.data)?;
         }
         let pulse = &self.data["pulse"];
         if self.binding("pulse") == "nuttx" {
@@ -1476,10 +1478,7 @@ impl Profile {
             ),
             "led" if self.binding(capability) == "nuttx" => env(
                 "NXRS_USERLED_PATH",
-                self.data["led"]["device"]
-                    .as_str()
-                    .unwrap_or("/dev/userleds")
-                    .into(),
+                composition::led_path(&self.data)?,
             ),
             "pulse" if self.binding(capability) == "nuttx" => {
                 for (field, variable) in [
@@ -1874,9 +1873,11 @@ mod tests {
     }
     #[test]
     fn userled_profile_owns_the_device_binding() {
-        let base = Profile::resolve(&root(), "esp32s3-userled").unwrap();
+        let mut base = Profile::resolve(&root(), "esp32s3-userled").unwrap();
         let output = base.cargo_output(&root(), "led", "nuttx").unwrap();
         assert!(output.contains(&"cargo:rustc-env=NXRS_USERLED_PATH=/dev/nxrs-userled".into()));
+        base.data["led"]["device"] = json!("/dev//./nxrs-userled");
+        assert_eq!(base.cargo_output(&root(), "led", "nuttx").unwrap(), output);
         for bad in [
             json!(false),
             json!("/dev/../userleds"),
@@ -1889,6 +1890,51 @@ mod tests {
         let mut wrong_provider = base;
         wrong_provider.data["hal"]["led"] = json!("mock");
         assert!(wrong_provider.validate_resources().is_err());
+    }
+
+    #[test]
+    fn led_provider_switch_drops_inherited_path_and_preserves_native_default() {
+        let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = &temp.0;
+        let profiles = root.join("tests/profiles");
+        let led = root.join("hal/led");
+        fs::create_dir_all(&profiles).unwrap();
+        fs::create_dir_all(&led).unwrap();
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::write(
+            led.join("Cargo.toml"),
+            "[package]\nname='nxrs-led'\n[package.metadata.nxrs]\nplatforms=['nuttx','mock']\n",
+        )
+        .unwrap();
+        fs::write(
+            profiles.join("base.toml"),
+            "[hal]\nled='nuttx'\n[led]\ndevice='/dev/board-led'\n",
+        )
+        .unwrap();
+        fs::write(
+            profiles.join("mock.toml"),
+            "extends='base'\n[hal]\nled='mock'\n",
+        )
+        .unwrap();
+        let mock = Profile::resolve(root, "mock").unwrap();
+        assert!(mock.data.get("led").is_none());
+        fs::write(
+            profiles.join("native-led.toml"),
+            "extends='mock'\n[hal]\nled='nuttx'\n",
+        )
+        .unwrap();
+        let native = Profile::resolve(root, "native-led").unwrap();
+        assert!(native.composition().unwrap().is_none());
+        assert!(native
+            .cargo_output(root, "led", "nuttx")
+            .unwrap()
+            .contains(&"cargo:rustc-env=NXRS_USERLED_PATH=/dev/userleds".into()));
+        fs::write(
+            profiles.join("mock.toml"),
+            "extends='base'\n[hal]\nled='mock'\n[led]\ndevice='/dev/board-led'\n",
+        )
+        .unwrap();
+        assert!(Profile::resolve(root, "mock").is_err());
     }
 
     #[test]

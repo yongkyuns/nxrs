@@ -4,9 +4,10 @@
 #[cfg(any(platform = "nuttx", test))]
 extern crate std;
 mod api;
-pub use api::{DeviceError, Led, LedSet};
+pub use api::{Device, DeviceError, Led, LedSet};
 #[allow(dead_code, reason = "Unbound profiles do not acquire devices.")]
 mod ownership;
+pub use ownership::construction;
 mod platform;
 pub use platform::open;
 #[cfg(platform = "mock")]

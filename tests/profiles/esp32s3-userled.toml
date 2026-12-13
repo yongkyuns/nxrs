@@ -7,6 +7,13 @@ led = "nuttx"
 [led]
 device = "/dev/nxrs-userled"
 
+[composition]
+version = 1
+mode = "qualification"
+
+[aliases]
+led_status = "led"
+
 # Kconfig tables replace the inherited table; retain the QEMU requirements.
 [kconfig]
 enable = [

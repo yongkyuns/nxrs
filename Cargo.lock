@@ -1967,6 +1967,7 @@ dependencies = [
  "nxrs-gnss",
  "nxrs-i2c",
  "nxrs-imu",
+ "nxrs-led",
  "nxrs-lsm6dso",
  "nxrs-messaging",
  "nxrs-peripheral",
@@ -2527,6 +2528,7 @@ version = "0.1.0"
 name = "nxrs-std-userled"
 version = "0.1.0"
 dependencies = [
+ "nxrs-composition",
  "nxrs-led",
 ]
 

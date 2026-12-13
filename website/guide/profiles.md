@@ -204,6 +204,44 @@ The [peripheral composition reference](../../docs/peripheral-composition.md) con
 
 References and aliases point to configured objects. They do not independently acquire the hardware. The capability's acquisition method establishes an active lifetime and can report busy, unsupported, or initialization failure. Two aliases for the same physical device share ownership state; separate configured devices can have independent lifetimes while sharing a serialized bus.
 
+### Named LED access
+
+Declare `nxrs-led` as a direct application dependency for the HAL traits, and
+enable the `led` feature on the application's `nxrs-composition` dependency.
+For a NuttX profile, add an alias to the existing LED configuration:
+
+```toml
+[composition]
+version = 1
+mode = "hardware"
+
+[hal]
+led = "nuttx"
+
+[led]
+device = "/dev/userleds"
+
+[aliases]
+led_status = "led"
+```
+
+```rust,ignore
+use led::{Device, Led};
+
+let mut leds = composition::led::status().open()?;
+leds.set(0, true)?;
+```
+
+`status()`, `led()` and `primary_led()` refer to the same LED set, whose ID is
+`led`. Their `open()` methods share ownership with `led::open()` and native
+`UserLeds::open()`: while any handle is active, another open returns `Busy`.
+Aliases name the whole set, not an individual LED index or another physical
+endpoint. Only one LED set is currently supported. No bus or chip table is
+required; omitting `[led]` keeps the `/dev/userleds` default. Existing profiles
+without a composition header retain default accessors; configured aliases
+require version 1 and the NuttX provider. Mock and unbound builds expose the
+fixed default accessors.
+
 ## Required and optional devices
 
 Cargo enables the capability APIs the app uses. The profile determines which

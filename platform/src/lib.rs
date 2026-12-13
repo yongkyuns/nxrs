@@ -30,6 +30,17 @@ cfg_if::cfg_if! {
 #[cfg(all(feature = "probe", feature = "imu"))]
 pub mod probe;
 
+#[cfg(feature = "led")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "led:nuttx")] {
+        #[path = "nuttx/led.rs"]
+        mod led_factory;
+        pub use led_factory::devices as led;
+    } else {
+        pub use ::led::construction::devices as led;
+    }
+}
+
 #[cfg(feature = "battery")]
 cfg_if::cfg_if! {
     if #[cfg(device_binding = "battery:nuttx")] {

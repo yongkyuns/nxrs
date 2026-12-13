@@ -8,7 +8,7 @@ build = "../tools/build-support/cargo/composition.rs"
 name = "composition"
 
 [package.metadata.nxrs]
-device-capabilities = ["imu", "gnss", "battery"]
+device-capabilities = ["imu", "gnss", "battery", "led"]
 resource-features = { i2c = "i2c", spi = "spi", "gnss/gpio-interrupt" = "gnss-pps" }
 diagnostic-features = ["probe"]
 
@@ -19,6 +19,7 @@ spi = ["dep:nxrs-spi"]
 gnss = ["dep:nxrs-gnss"]
 gnss-pps = ["nxrs-gnss?/pps"]
 battery = ["dep:nxrs-battery"]
+led = ["dep:nxrs-led"]
 # Diagnostics follow selected capabilities; weak edges never acquire another HAL.
 probe = ["nxrs-imu?/probe", "nxrs-gnss?/probe"]
 
@@ -28,6 +29,7 @@ nxrs-acquisition = { path = "../shared/acquisition", optional = true }
 nxrs-battery = { path = "../hal/battery", optional = true }
 nxrs-gnss = { path = "../hal/gnss", optional = true }
 nxrs-imu = { path = "../hal/imu", optional = true }
+nxrs-led = { path = "../hal/led", optional = true }
 nxrs-messaging = { path = "../shared/messaging", optional = true, default-features = false }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]

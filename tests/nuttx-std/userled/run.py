@@ -9,7 +9,7 @@ COMMON = Path(__file__).resolve().parents[1] / 'run.py'
 spec = importlib.util.spec_from_file_location('nuttx_std_runner', COMMON)
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
-REPORT = 'NXRS_USERLED_REPORT rounds=32 controls=128 rejects=64 failed_query=1'
+REPORT = 'NXRS_USERLED_REPORT rounds=32 controls=128 rejects=64 failed_query=1 busy=160'
 
 
 def verify(text, status, mode):
@@ -18,7 +18,7 @@ def verify(text, status, mode):
     assert not any(x in text for x in ('PANIC', 'panic:', 'panicked at', 'Assertion failed')), 'target failure'
     reports = [x for x in lines if x.startswith('NXRS_USERLED_REPORT ')]
     if mode == 'pass':
-        assert reports == [REPORT], 'wrong/missing/duplicate hardware-path witness'
+        assert reports == [REPORT], 'wrong/missing/duplicate hardware-path report'
         assert 'NXRS_USERLED_INJECTED_FAILURE' not in text
         expected = '0'
     else:
@@ -35,6 +35,8 @@ def self_test():
     verify(good, 'NXRS_STATUS_0', 'pass')
     verify(bad, 'NXRS_STATUS_1', 'fail')
     controls = [(good.replace('128', '127'), 'NXRS_STATUS_0', 'pass'),
+                (good.replace('busy=160', 'busy=159'), 'NXRS_STATUS_0', 'pass'),
+                (good.replace(' busy=160', ''), 'NXRS_STATUS_0', 'pass'),
                 (good + '\n' + REPORT, 'NXRS_STATUS_0', 'pass'),
                 (good.replace('NXRS_USERLED_MAIN', ''), 'NXRS_STATUS_0', 'pass'),
                 (good + '\npanicked at', 'NXRS_STATUS_0', 'pass'),
