@@ -34,10 +34,15 @@ adapt its observation reader to the fixed two-slot wire format without creating
 a second source. Arbitrary sensor counts require a deliberate protocol extension.
 
 Motion Tracker's communications worker owns one lazily initialized TLS identity,
-one logical wait point and a 23 KiB stack reservation. It advances collector,
+one logical wait point and a 19 KiB stack reservation. It advances collector,
 map and GNSS relay TCP connection attempts in nonblocking steps. Link loss
 retires pending cellular sockets, and viewport changes retire pending map
 requests. The cellular HAL owns PPP redial.
+
+The CoreS3 BLE test left 5,000 usable stack bytes at the highest observed mark
+while retaining three map tiles, rejecting a full 40 KiB aiding body, and
+reconnecting with gap-free IMU export. Cat-M, TLS, and BLE coexistence was
+tested in ESP32-S3 QEMU.
 
 Failed communications spawn returns the exclusive telemetry endpoints to the
 caller. Worker exit or unwind closes capture admission; after joining,

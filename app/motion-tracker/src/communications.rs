@@ -231,7 +231,7 @@ impl Communications {
         Self::start_owner(telemetry, move |incoming| {
             thread::Builder::new()
                 .name(config.names.worker.into())
-                .stack_size(23 * 1024)
+                .stack_size(19 * 1024)
                 .spawn(move || {
                     let mut owner = TelemetryOwner::take(&incoming);
                     let product = config.names.product;
