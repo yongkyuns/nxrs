@@ -233,10 +233,11 @@ fully uncompressed reply, including the palette, row lengths and header,
 is 14,666 bytes. The tile matches the CoreS3 map area pixel for
 pixel with the menu closed. The tracker keeps up to four complete tiles and
 one partial reply. It releases off-screen tiles before a new request and
-stores each row losslessly in small blocks to limit heap pressure during
-sensor export. The tracker downloads one tile at a time and can start
-the next visible tile as soon as the previous one succeeds. Replacing a
-request still observes the five-second interval. Tile arrival wakes the
+releases the cache when you leave the Map tab. Reopening the tab requests the
+visible tiles it needs. Each row is stored losslessly in small blocks to limit
+heap pressure during sensor export. The tracker downloads one tile at a time
+and can start the next visible tile as soon as the previous one succeeds.
+Replacing a request observes the five-second interval. Tile arrival wakes the
 display for a redraw.
 The communications worker opens a separate TLS session for a direct IP reply.
 The phone or relay fetches the PNG
