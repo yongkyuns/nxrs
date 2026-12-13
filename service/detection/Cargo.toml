@@ -14,7 +14,7 @@ wire = ["dep:serde", "dep:serde_json"]
 [dependencies]
 nxrs-detector = { path = "../../hal/detector", optional = true }
 serde = { version = "=1.0.228", features = ["derive"], optional = true }
-serde_json = { version = "=1.0.145", optional = true }
+serde_json = { version = "=1.0.157", optional = true }
 
 [[example]]
 name = "video_fixture"
