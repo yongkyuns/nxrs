@@ -115,53 +115,21 @@ bindings. Target compile/link evidence is separate from physical qualification.
 
 ### Current coverage and remaining native endpoints
 
-The generated catalogue currently covers IMU, GNSS and battery. IMU and GNSS
-hold exclusive acquisition leases; battery serializes each synchronous status
-transaction through its canonical instance. This is a hierarchy of typed
-capability namespaces, not a runtime tree that applications enumerate.
+Generated device names currently cover IMU, GNSS and battery. IMU and GNSS
+hold exclusive sessions; battery serializes each synchronous status request
+through its shared instance. Applications use typed namespaces rather than a
+runtime tree that they enumerate.
 
-Other physical capabilities still acquire the single endpoint selected by their
-existing profile section. LED, display, touch, camera and audio protect that
-endpoint inside their HAL rather than exposing generated device names and aliases.
-LED admission is shared by `led::open()` and its retained native constructor;
-the selected mock follows the same exclusive contract. Explicitly constructed
-mock values are independent fixtures. Global LED acquisition on core-only
-targets without atomic compare/exchange reports `Unsupported` instead of
-pretending to provide safe global ownership. Touch retains its sink and file
-through worker retirement before releasing the endpoint. Sensor mocks must
-preserve physical duplicate-open behavior as well as their data API.
+LED, display, touch, camera and audio still open the single endpoint selected
+by their profile section. Their HALs enforce ownership, but they do not yet
+provide generated device names and aliases. See each HAL's API documentation
+for cleanup and mock behavior.
 
-[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) retains the remaining
-native-endpoint catalogue work. Adding namespace wrappers around the existing
-factories would not complete it. The next extension must:
-
-1. Normalize the existing `[led].device`, `[display].device`, `[touch].device`,
-   `[camera].device` and `[audio].device` inputs into canonical endpoint records
-   during profile resolution. Keep those inputs authoritative; do not add a
-   second device-path catalogue or infer physical identity from a display name.
-2. Extend the existing binding/construction model to admit native endpoint
-   providers in addition to chip drivers over I²C/SPI/UART. Each owning HAL
-   supplies its typed construction contract. The catalogue selects checked-in
-   factories from declared dependencies; it owns no acquisition behavior.
-3. Put the endpoint lease and any retirement/quarantine storage in the generated
-   instance. Direct names, aliases and the existing default `open()` entry point
-   must all reach that same state. Preserve each capability's current methods,
-   such as display drawing, touch delivery and audio capture/streaming; do not
-   introduce a universal runtime device trait.
-4. Validate native endpoint conflicts together with composed devices, using
-   the BSP's actual resource semantics. A controller path is not automatically
-   an exclusive physical device. Preserve consumed-graph filtering so an unused
-   capability adds no HAL, native helper or static instance to the firmware.
-5. Qualify default/name/alias identity, competing opens, failed setup, dropped
-   owners, callback and sink retirement, and reopen. Keep detached catalogue
-   controls and matched linked flash/static-RAM accounting. Target linkage and
-   physical device behavior remain separate gates.
-
-The application-facing result should follow the existing sensor pattern, for
-example `composition::display::primary_display().open()` and
-`composition::touch::primary_touch().open(sink)`. It requires a coordinated
-change to profile normalization, binding generation and the owning HAL instances;
-the current individual factory leases do not establish that catalogue coverage.
+[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks extending the
+existing model to these endpoints. Reuse the current `[capability].device`
+settings. Names, aliases and default `open()` calls must share one instance and
+ownership state; check resource conflicts and omit unused capabilities. Keep
+lifecycle tests and target size checks with that work.
 
 ## Current implementation and migration boundary
 

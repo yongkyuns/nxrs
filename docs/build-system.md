@@ -238,7 +238,7 @@ Application discovery reports malformed app manifests instead of hiding them.
 ### Inspect effective policies and configured budgets
 
 `cargo nxrs profile --platform m5stack-cores3-dual-imu` includes `setting-sources`
-to show which file supplied each setting, `build-policy` for the NuttX size, inlining,
+to show where each profile field was written, `build-policy` for the NuttX size, inlining,
 panic and ABI choices, and `resource-budgets` for profile-owned stacks and
 priorities. Each policy value identifies an explicit profile or command-line
 selection, or the default rule that supplied it. The policy resolver is shared
@@ -373,8 +373,8 @@ reserves 96 bytes for this opaque rwlock. Other layout-changing settings,
 including mutex backtrace storage, still require the effective target check.
 After linking, the ABI comparison gate checks the selected target libc types
 against the native headers before accepting the build. A rejected comparison
-still writes `abi-report.json` with the measured native/Rust values and build
-build records. Its size and alignment
+still writes `abi-report.json` with the measured native/Rust values and the
+build inputs. Its size and alignment
 coverage of `pthread_rwlock_t` establishes layout compatibility, not priority
 donation behavior for Rust `RwLock`. The owner fixture exercises ordinary Rust
 mutex donation, nested ownership, release and reuse. A new or external SDK,
@@ -590,7 +590,7 @@ it does not treat absent symbol names as sufficient driver-exclusion evidence.
 Evidence from both build directories and the report is retained in the
 `event-demo-esp32s3-nuttx` CI artifact. See the
 [D5 evidence scope](peripheral-composition-plan.md#paired-cores3-linked-device-evidence)
-for the limits of this paired witness.
+for the limits of this paired test.
 
 A separate job in the same workflow builds a finite composition matrix using
 the qualification-only consumers under
@@ -668,7 +668,7 @@ BMI270 at address `0x68` on `/dev/i2c0` at 400 kHz. The existing LSM6DSO overlay
 selects address `0x6a` on `/dev/i2c1` at 100 kHz. Both retain the UBX GNSS on
 `/dev/ttyS1` at 38400 baud. The firmware application and service code is identical.
 
-Prepare the pinned toolchain and NuttX submodules before starting the witness,
+Prepare the pinned toolchain and NuttX submodules before starting the test,
 using the prerequisites of the existing ESP32-S3 CI job. Run from a clean Linux
 x86-64 checkout at the revision to be qualified:
 
@@ -696,7 +696,7 @@ observed inputs to remain unchanged after both builds succeed. It also checks th
 consumed by Cargo, selected and excluded target drivers, private SDK and linker
 paths, source versions, final ELF types and file hashes. A shared path,
 wrong-profile configuration, early child exit, build failure or deadline expiry
-fails the witness. Failed or interrupted orchestration retires both process
+fails the test. Failed or interrupted orchestration retires both process
 groups and retains logs plus an incomplete diagnostic record.
 
 Successful runs publish `concurrent-builds.json` and a finite `evidence/` bundle
@@ -718,7 +718,7 @@ python3 tools/check-concurrent-builds.py \
 The event-demo ESP32-S3 CI job runs both profiles concurrently, applies the
 existing firmware footprint limits to the BMI270 image and checks device closure
 on both linked images. The `event-demo-concurrent-profiles` artifact retains the
-qualification bundle and its output ownership receipts. The witness verifies
+qualification bundle and its output ownership receipts. The test verifies
 that the builds overlap while their prepared inputs are isolated and that both
 link successfully. D5 and S8 cover CPU parallelism, speedup, static device
 sizes, runtime allocation and physical sensor concurrency separately.

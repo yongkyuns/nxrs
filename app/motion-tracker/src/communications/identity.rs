@@ -1,4 +1,4 @@
-//! Publish the shared identity only after all configured roles are reserved.
+//! Share the identity after reserving buffers for each connection.
 use std::cell::OnceCell;
 
 pub(super) fn get(

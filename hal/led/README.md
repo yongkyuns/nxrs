@@ -2,24 +2,9 @@
 
 `led::open()` acquires the profile-selected LED set through a portable synchronous
 API. One owner controls the configured endpoint until it drops; a competing open
-returns `Busy`, including from another task. No worker or queue is introduced.
-
-```text
-portable caller -> nxrs-led -> selected Rust provider
-                                  | File / OpenOptions (ownership + open/close)
-                                  | two private controls -> NuttX ioctl -> USERLED
-```
-
-The single `nxrs-led` crate owns `Led`, `LedSet`, and shared `DeviceError`.
-The selected profile admits one private provider; unbound builds report
-`Unsupported`. `mock` owns allocation-free in-memory state. `nuttx` owns a
-standard `File`; only
-`ULEDIOC_SUPPORTED` and `ULEDIOC_SETLED` need C in `src/platform/nuttx/ffi/`.
-Both providers share the capability's single atomic admission guard. There is no
-runtime registry, additional worker, or third-party dependency. C contains neither policy nor descriptor
-ownership. Rust validates supported indices and maps errors.
-
-A portable caller imports only the facade and trait:
+returns `Busy`, including from another task. Unbound builds return `Unsupported`.
+The crate owns `Led`, `LedSet`, and `DeviceError`; callers use the same API for
+NuttX and mock providers:
 
 ```rust,ignore
 use led::Led;
@@ -31,17 +16,16 @@ leds.set(0, false)?;
 The mask denotes supported logical indices, not current output state. Invalid
 indices (32 or greater) produce `InvalidData`; absent indices produce
 `Unsupported` without calling the driver. The provider caches the supported mask
-at acquisition. Admission happens before opening or querying the native device.
-Failed open or configuration releases the reservation; normal Drop destroys the
-`File` before releasing it. The guard protects all callers of this HAL, including
-the retained `UserLeds::open()` entry point. Native code that opens the device
-directly remains outside this ownership contract. No hard latency bound is claimed.
+at acquisition.
+
+One atomic guard covers `led::open()` and `UserLeds::open()` before they open or
+query the native device. Failed setup releases it; normal Drop closes the `File`
+first. Native code opening the device directly is outside this contract. The guard
+adds no worker, queue or heap allocation. Timing depends on the native driver.
 
 Explicit `MockLeds::new()` values remain independent test fixtures, separate from
 the global `open()` API. On a core-only target without atomic compare/exchange,
 global mock acquisition returns `Unsupported`; independent fixtures still work.
-NXRS does not invent an unqualified interrupt critical section or add an atomic
-emulation dependency merely to make that fixture act like a physical singleton.
 
 ## Target integration gate
 
@@ -86,14 +70,11 @@ NXRS_PLATFORM=mock cargo check -p nxrs-led --target thumbv6m-none-eabi
 python3 tools/check-architecture.py
 ```
 
-The hosted workflow runs these checks and verifies the emitted mock provider
-cfg. Rust provider tests check competing task acquisition, descriptor
-release, and reopening after setup failures. They use a real host File with
-fake control functions; Linux additionally checks descriptor cleanup. C tests
-compile the actual helper against deliberately fake headers to check request,
-pointer/payload, success/stale errno, failure output, and no-retry behavior.
-Neither is a NuttX target ABI test. These ownership tests do not establish physical
-LED timing, a linked size delta, or allocation behavior in the native driver.
+The hosted workflow runs these checks and verifies mock selection. Rust tests
+use real host files and fake controls to check competing opens, cleanup and reuse
+after failures. Linux also checks that descriptors close. C tests use fake headers
+to check request values, output arguments and error handling. These tests do not
+establish target ABI compatibility, physical timing or native driver allocation.
 
 For footprint qualification, compare the same target/config/toolchain with a
 std baseline, LED Rust path, and final helper/driver enabled. Record text/rodata,

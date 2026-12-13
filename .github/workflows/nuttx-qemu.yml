@@ -273,11 +273,5 @@ jobs:
             target/tracker-coexist-sim/coexist.log
             target/tracker-coexist-sim/time-aiding-*.log
             target/tracker-coexist-sim/*.failure.json
-            target/tracker-coexist-sim/nuttx/nuttx
-            target/tracker-coexist-sim/nuttx/nuttx.merged.bin
-            target/tracker-coexist-sim/nuttx/nuttx.map
             target/tracker-coexist-sim/resolved.config
-            target/tracker-coexist-sim/resolved-profile.json
             target/tracker-coexist-sim/binaries.sha256
-            target/tracker-coexist-sim/abi-report.json
-            target/tracker-coexist-sim/provenance.txt

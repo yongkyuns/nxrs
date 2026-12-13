@@ -27,7 +27,7 @@ Machine: Tensilica Xtensa Processor
             nuttx.mkdir()
             (nuttx / "nuttx.bin").write_bytes(bytes(128))
             (nuttx / "nuttx").write_bytes(b"ELF fixture")
-            (nuttx / ".config").write_text("CONFIG_FIXTURE=y\n")
+            (nuttx / ".config").write_bytes(b"CONFIG_FIXTURE=y\n")
             report = Path(directory) / "reports" / "footprint.json"
             for flash, image, ram, result in (
                 (64, 128, 32, 0), (63, 128, 32, 1), (64, 127, 32, 1), (64, 128, 31, 1)

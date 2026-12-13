@@ -30,15 +30,19 @@ fn setup_rollback_and_sink_retirement_preserve_exclusive_ownership() {
             assert!(matches!(open(|_| true), Err(Error::Busy)));
         }
     }
-    let unstarted = UnstartedSink;
-    crate::test_support::events::FAIL_PIPE.store(true, Ordering::Release);
-    assert!(matches!(
-        open(move |_| {
-            let _ = &unstarted;
+    let unstarted_sink = || {
+        let retained = UnstartedSink;
+        move |_| {
+            let _ = &retained;
             true
-        }),
+        }
+    };
+    assert!(matches!(
+        open_path("/dev/invalid\0node", unstarted_sink()),
         Err(Error::Io)
     ));
+    crate::test_support::events::FAIL_PIPE.store(true, Ordering::Release);
+    assert!(matches!(open(unstarted_sink()), Err(Error::Io)));
 
     struct Sink {
         entered: SyncSender<()>,

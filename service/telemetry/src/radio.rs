@@ -54,7 +54,7 @@ impl Default for BleView {
     }
 }
 
-/// BLE admission or pairing-key failure, retained without an owned diagnostic.
+/// Failure to open BLE or create its TLS pairing key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PairingError {
     Ble(ble::Error),

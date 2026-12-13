@@ -316,6 +316,17 @@ fn configuration_entry_points_reject_profile_typos_without_preparing_an_sdk() {
 }
 
 #[test]
+fn configuration_inspection_rejects_invalid_policy_before_native_preparation() {
+    let root = fixture();
+    fs::write(root.0.join("tests/profiles/invalid-policy.toml"),
+        "board='fixture:nsh'\ntarget='thumbv8m.main-nuttx-eabi'\n[build]\nsize-optimized=true\ncompact-inlining=true\n").unwrap();
+    let error = failure(frontend(&root.0, &root.0,
+        &["config", "show", "--app", "probe", "--profile", "invalid-policy"]));
+    assert!(error.contains("compact inlining requires a size-optimized ESP32-S3 NuttX build"), "{error}");
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
 fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
     let root = fixture();
     // Keep the written path different from the resolved path on every host.

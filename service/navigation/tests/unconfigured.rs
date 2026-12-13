@@ -1,5 +1,3 @@
-use std::io::ErrorKind;
-
 use navigation::{FusionService, GnssService, ImuService, SensorError};
 
 #[test]
@@ -16,8 +14,6 @@ fn sensor_services_fail_without_selected_providers() {
         Err(error) => error,
     };
 
-    assert_eq!(imu_error.kind(), ErrorKind::Unsupported);
-    assert_eq!(gnss_error.kind(), ErrorKind::Unsupported);
     assert!(matches!(
         imu_error,
         SensorError::Imu(imu::DeviceError::Unsupported)

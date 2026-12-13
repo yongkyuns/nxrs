@@ -52,11 +52,9 @@ accessors. The HAL has no production UBX dependency. Each configured receiver
 has its own static storage and ownership/fault state; aliases share that object.
 Services receive the selected device through `GnssService::start_on`.
 
-The named mock receiver follows the same exclusive acquisition contract: a
-second open returns `Busy`, and stop/join or worker retirement releases it.
-Dropping a session requests cancellation; a callback still in progress retains
-the lease until delivery and sink destruction complete. This keeps duplicate
-acquisition bugs observable in portable tests before a hardware run.
+The mock receiver also rejects competing opens with `Busy`. It stays owned through
+delivery and sink destruction after `request_stop()` or session drop. `join()`
+waits for release.
 
 The reusable `driver/ubx` crate runs M9 protocol transactions over an injected
 byte stream. It uses `kinavis-ubx` for NAV-PVT decoding and configuration codecs.
@@ -124,7 +122,8 @@ time, infer a position, persist hints, or add another clock service. Navigation'
 `aiding::TimeSample` converts a causally fresh external UTC sample and local
 request/response timing into a `TimeAid`. Motion Tracker uses this helper with
 its [pinned relay source](../../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay).
-Source selection, provenance, and independence remain caller responsibilities.
+The caller chooses the source, records where observations came from, and checks
+that they are independent.
 In particular, delivery of a hint is not a new independent time or position
 observation, and `Event::AidingReady` does not refresh navigation measurements.
 
@@ -172,8 +171,8 @@ delivery remain below HAL in the receiver driver.
 `Capabilities::artifact` describes one supported format, its supported products,
 and a receiver admission limit in bytes. This limit is not a statement about
 a service's maximum response size. Download providers, URLs, credentials,
-cache policy, and source provenance stay with callers and their provider
-adapters. The HAL has no format registry or network request descriptor.
+cache policy, and records of where the data came from stay with callers and
+their provider adapters. The HAL has no format registry or network request descriptor.
 
 Supply a fresh `TimeAid` even for stored artifacts. The HAL checks its age at
 submission and again when the owner claims the request; the receiver can apply

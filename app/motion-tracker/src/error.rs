@@ -61,8 +61,7 @@ impl std::error::Error for Error {
     }
 }
 
-/// Failures owned by the communications workflow. Causes remain inline, including
-/// TLS setup failures that can recur when a connection is retried.
+/// Communications failures keep their causes without allocating another error.
 #[derive(Debug)]
 pub(super) enum CommunicationsError {
     Io(io::Error),

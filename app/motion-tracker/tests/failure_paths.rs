@@ -350,41 +350,19 @@ fn identity_retry() {
 }
 
 fn navigation_errors() {
-    use io::ErrorKind;
     use navigation::SensorError;
-    for (cause, expected) in [
-        (imu::DeviceError::Unsupported, ErrorKind::Unsupported),
-        (imu::DeviceError::Busy, ErrorKind::WouldBlock),
-        (imu::DeviceError::Full, ErrorKind::WouldBlock),
-        (imu::DeviceError::Timeout, ErrorKind::TimedOut),
-        (imu::DeviceError::Io, ErrorKind::Other),
-        (imu::DeviceError::InvalidData, ErrorKind::InvalidData),
+    for (error, expected) in [
+        (SensorError::Imu(imu::DeviceError::Busy), "Imu HAL: Busy"),
+        (
+            SensorError::Gnss(gnss::DeviceError::Timeout),
+            "Gnss HAL: Timeout",
+        ),
+        (SensorError::ImuPanicked, "imu service panicked"),
+        (SensorError::GnssPanicked, "gnss service panicked"),
     ] {
-        let error = SensorError::Imu(cause);
-        assert_eq!(error.kind(), expected);
-        let SensorError::Imu(actual) = &error else {
-            unreachable!()
-        };
-        assert_eq!(*actual, cause);
         let mut output = Text::<128>::new();
         write!(output, "{error}").unwrap();
-    }
-    for (cause, expected) in [
-        (gnss::DeviceError::Unsupported, ErrorKind::Unsupported),
-        (gnss::DeviceError::Busy, ErrorKind::WouldBlock),
-        (gnss::DeviceError::Full, ErrorKind::WouldBlock),
-        (gnss::DeviceError::Timeout, ErrorKind::TimedOut),
-        (gnss::DeviceError::Io, ErrorKind::Other),
-        (gnss::DeviceError::InvalidData, ErrorKind::InvalidData),
-    ] {
-        let error = SensorError::Gnss(cause);
-        assert_eq!(error.kind(), expected);
-        let SensorError::Gnss(actual) = &error else {
-            unreachable!()
-        };
-        assert_eq!(*actual, cause);
-        let mut output = Text::<128>::new();
-        write!(output, "{error}").unwrap();
+        assert_eq!(output.bytes(), expected.as_bytes());
     }
     let error = SensorError::from(io::Error::from_raw_os_error(28));
     let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();

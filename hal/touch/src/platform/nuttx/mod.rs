@@ -42,19 +42,26 @@ impl Session for Touch {
 }
 
 pub fn open(sink: impl FnMut(Event) -> bool + Send + 'static) -> Result<impl Session, Error> {
+    open_path(DEVICE_PATH, sink)
+}
+
+fn open_path(
+    path: &str,
+    sink: impl FnMut(Event) -> bool + Send + 'static,
+) -> Result<impl Session, Error> {
     if TAKEN.swap(true, Ordering::AcqRel) {
         return Err(Error::Busy);
     }
-    let lease = Lease;
+    // Retain ownership through sink destruction even when native setup fails.
+    let pending = (sink, Lease);
     let layout = ffi::layout();
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(layout.nonblock)
-        .open(DEVICE_PATH)
+        .open(path)
         .map_err(|_| Error::Io)?;
     // Retire the sink, then its descriptor, before admitting another owner.
-    // Keep the same order through cancellation setup and task startup failures.
-    let delivery = (sink, file, lease);
+    let delivery = (pending.0, file, pending.1);
     let cancel = readiness::Cancel::new(nuttx::pipe).map_err(|_| Error::Io)?;
     let wake = cancel.reader.clone();
     Worker::start("touch", 2560, cancel, (), move |stop, _| {

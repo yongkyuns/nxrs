@@ -99,13 +99,11 @@ control reply cannot block the service's completion or teardown.
 
 IMU/GNSS startup and joined shutdown return `navigation::SensorError`. Its `Imu`
 and `Gnss` variants retain the HAL cause directly, while `Io` moves an existing
-worker-creation error with its native code and owned source intact. `kind()`
-preserves the previous coarse I/O classification; match the variants for the
-exact cause. Constructing these wrappers requires no diagnostic string or error
-box. Startup still allocates its inbox and worker, and the blocking CLI
-convenience methods retain their per-request reply channels. The isolated Motion
-Tracker failure witness also checks first/repeated construction and bounded
-formatting of these shared error types; it does not measure native startup.
+worker-creation error with its native code and owned source intact. These wrappers
+create no diagnostic strings or additional error boxes. Startup still allocates
+its inbox and worker, and blocking CLI methods create reply channels. The Motion
+Tracker failure test checks first and repeated formatting into a fixed buffer;
+it does not measure native startup.
 
 IMU samples carry SI units, host receive time and nominal hardware sample
 interval. Fusion integrates consecutive samples using that interval, skips

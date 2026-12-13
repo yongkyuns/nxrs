@@ -443,7 +443,7 @@ impl BuildPolicy {
         Ok(Self { size, compact_inlining, trace, immediate, abi: abi.into() })
     }
 
-    fn report(&self, profile: &Profile, options: &Options) -> Value {
+    fn add_to_report(&self, profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
         let origin = |key: &str, cli: Option<&str>, default: &str| {
             if profile.data["build"].get(key).is_some() {
                 json!({"kind":"profile", "field":format!("build.{key}"),
@@ -457,20 +457,27 @@ impl BuildPolicy {
         let panic_origin = |key, cli, default| if options.panic_diagnostics {
             json!({"kind":"command line", "argument":"--panic-diagnostics"})
         } else { origin(key, cli, default) };
-        json!({
+        report["build-policy"] = json!({
             "size-optimized":{"value":self.size, "origin":origin("size-optimized", options.size.then_some("--size-optimized"), "disabled unless selected")},
             "compact-inlining":{"value":self.compact_inlining, "origin":origin("compact-inlining", options.compact_inlining.then_some("--compact-inlining"), "enabled for size-optimized ESP32-S3")},
             "trace-only-backtrace":{"value":self.trace, "origin":panic_origin("trace-only-backtrace", options.trace.then_some("--trace-only-backtrace"), "trace-only standard library")},
             "panic-immediate-abort":{"value":self.immediate, "origin":panic_origin("panic-immediate-abort", options.immediate.then_some("--panic-immediate-abort"), "enabled unless trace-only reporting is explicitly selected or trace-only is disabled")},
             "panic-reporting":!self.immediate,
             "abi-profile":{"value":self.abi, "origin":origin("abi-profile", options.abi.as_ref().map(|_| "--abi-profile"), "active target ABI")},
-        })
+        });
+        report["resource-budgets"] = resource_budgets(profile, app)?;
+        Ok(())
     }
+}
+
+/// Add the build's selected policy and configured budgets to an existing report.
+pub fn add_configuration_report(profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
+    BuildPolicy::resolve(profile, options)?.add_to_report(profile, app, options, report)
 }
 
 /// Configured budgets only: this does not inventory source-owned workers or
 /// establish runtime use, headroom, or the set of linked capability instances.
-pub fn configuration_report(profile: &Profile, app: Option<&App>, options: &Options) -> Result<Value> {
+fn resource_budgets(profile: &Profile, app: Option<&App>) -> Result<Value> {
     let mut budgets = profile.resource_budgets()?;
     if let Some(app) = app {
         budgets["registered-command"] = json!({"manifest":app.manifest,"command":app.command,
@@ -501,8 +508,7 @@ pub fn configuration_report(profile: &Profile, app: Option<&App>, options: &Opti
                 "selection":"generated NuttX init entry"});
         }
     }
-    Ok(json!({"build-policy":BuildPolicy::resolve(profile, options)?.report(profile, options),
-        "resource-budgets":budgets}))
+    Ok(budgets)
 }
 
 fn stage_sources(root: &Path, out: &Path) -> Result<()> {
@@ -603,6 +609,7 @@ impl Inspection {
     }
 
     pub fn inspect(&mut self, root: &Path, app: &App, p: &Profile, options: &Options) -> Result<Value> {
+        let policy = BuildPolicy::resolve(p, options)?;
         let deployment = deployment::validate(root, &app.manifest, p, "nuttx")?;
         let protected = deployment["nuttx-build-mode"] == "protected";
         let board = string(&p.data, "board")?;
@@ -653,9 +660,7 @@ impl Inspection {
         report["profile"] = json!(p.name());
         report["application"] = json!(app.bin);
         report["config"] = json!(config);
-        let configuration = configuration_report(p, Some(app), options)?;
-        report["build-policy"] = configuration["build-policy"].clone();
-        report["resource-budgets"] = configuration["resource-budgets"].clone();
+        policy.add_to_report(p, Some(app), options, &mut report)?;
         // These are the effective native settings, with the same source and
         // ownership as `config explain`; no Rust source parsing is involved.
         report["resource-budgets"]["native"] = json!(report["symbols"].as_object()
@@ -714,7 +719,7 @@ fn build_or_prepare(
     preview: Option<&str>,
 ) -> Result<()> {
     let firmware = preview.is_none();
-    options.validate_for_backend("nuttx")?;
+    let policy = BuildPolicy::resolve(p, options)?;
     let requested = options.kconfig()?;
     let mut deployment = deployment::validate(root, &app.manifest, p, "nuttx")?;
     let protected = deployment["nuttx-build-mode"] == "protected";
@@ -722,11 +727,9 @@ fn build_or_prepare(
     let board = string(&p.data, "board")?;
     let machine = string(&p.data, "machine")?;
     let image = string(&p.data, "image")?;
-    let policy = BuildPolicy::resolve(p, options)?;
     let BuildPolicy { size, compact_inlining, trace, immediate, ref abi } = policy;
     let abi = abi.as_str();
-    deployment["build-policy"] = policy.report(p, options);
-    deployment["resource-budgets"] = configuration_report(p, Some(app), options)?["resource-budgets"].clone();
+    policy.add_to_report(p, Some(app), options, &mut deployment)?;
     let signed = p.data.get("mcuboot").is_some();
     let signing = if signed && firmware {
         Some(boot::Signing::environment()?)
