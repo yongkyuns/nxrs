@@ -203,7 +203,7 @@ that both drivers remain in the linked firmware.
 | Provider-local `ffi/` | Mechanical ABI source for the consuming provider |
 | Product profile and overlays | Physical devices, BSP resource/pin assignments, aliases, requirements and budgets |
 | BSP resource mapping | Supported registrations, native pin symbols/numbering, fixed reservations, endpoint paths and required Kconfig |
-| Shared build support/controller | Schema discovery, resolution, validation, generic Rust generation, feature requests, target/native compilation orchestration and provenance |
+| Shared build support/controller | Schema discovery, resolution, validation, generic Rust generation, feature requests, target/native compilation and records of build inputs |
 | Cargo | Software dependency and feature resolution |
 | OS/BSP | Controller registration, physical wiring, kernel facilities and qualified transaction behavior |
 
@@ -292,7 +292,7 @@ the same rules to detached consumers. No entry point may silently reuse the last
 product's configuration.
 
 Native compilation still follows the consumed Cargo graph and required features.
-Retain target compiler/flags/header provenance, freshness, archive ownership and
+Record the target compiler version, flags, header sources, freshness, archive ownership and
 unconsumed-helper exclusion. Central orchestration is not permission to compile
 every helper mentioned by a profile.
 

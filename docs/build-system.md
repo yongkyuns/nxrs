@@ -237,8 +237,8 @@ Application discovery reports malformed app manifests instead of hiding them.
 
 ### Inspect effective policies and configured budgets
 
-`cargo nxrs profile --platform m5stack-cores3-dual-imu` includes `provenance`
-for authored fields, `build-policy` for the effective NuttX size, inlining,
+`cargo nxrs profile --platform m5stack-cores3-dual-imu` includes `setting-sources`
+to show which file supplied each setting, `build-policy` for the NuttX size, inlining,
 panic and ABI choices, and `resource-budgets` for profile-owned stacks and
 priorities. Each policy value identifies an explicit profile or command-line
 selection, or the default rule that supplied it. The policy resolver is shared
@@ -253,7 +253,7 @@ priority selected by the real init resolver, including their origins. Explicit
 `[init]` values override the registered command defaults; `--stack-size` and
 `--priority` set those command defaults. Profile-only inspection uses the default
 build flags. `cargo nxrs config show` adds effective native
-stack symbols and their existing Kconfig ownership and provenance after native
+stack settings, who controls them, and where their values come from after native
 resolution. The real build retains the selected policy and configured budgets
 in `provider-selection.json`.
 
@@ -374,7 +374,7 @@ including mutex backtrace storage, still require the effective target check.
 After linking, the ABI comparison gate checks the selected target libc types
 against the native headers before accepting the build. A rejected comparison
 still writes `abi-report.json` with the measured native/Rust values and build
-provenance. Its size and alignment
+build records. Its size and alignment
 coverage of `pthread_rwlock_t` establishes layout compatibility, not priority
 donation behavior for Rust `RwLock`. The owner fixture exercises ordinary Rust
 mutex donation, nested ownership, release and reuse. A new or external SDK,
@@ -392,7 +392,7 @@ default. Use `cargo nxrs build --panic-diagnostics ...` for formatted panic
 reports and full backtrace support. An explicit trace-only setting retains
 panic reports unless immediate abort is also selected. When backtraces are
 enabled, trace-only reports show raw addresses. The effective settings are
-recorded in the build provenance.
+recorded with the build settings.
 
 The CoreS3 `m5stack-cores3-dual-imu` profile and its `m5stack-cores3-stamp-catm`
 child inherit the immediate-abort default. Their release images do not retain
@@ -443,7 +443,7 @@ are rejected; repeating the same value is allowed. `--dry-run` reports the
 requested values as `kconfig_overrides`. A real build verifies them again after
 `olddefconfig` and retains the effective `resolved.config`; a dry run does not
 establish that the target's Kconfig admits a symbol or value. The requests also
-participate in native cache identity and build provenance.
+help identify cached native builds and are recorded with the build inputs.
 
 ## Firmware compiler optimization
 
@@ -503,7 +503,7 @@ Flat, unsigned ESP32-S3 NuttX Simple Boot builds automatically try to
 reduce flash padding. The build measures the ROM-loaded prefix and relinks
 flash code at the first suitable offset. It keeps the stock layout if that
 offset needs another MMU page, fails validation, or leaves the binary the
-same size or larger. Build provenance records the effective IROM page offset.
+same size or larger. The build record includes the selected IROM page offset.
 Encrypted images, PSRAM-mirrored code or data, and multi-image flash layouts
 use native packaging.
 
@@ -645,7 +645,7 @@ reuse. A changed retained native header or private SDK file invalidates that
 completed state.
 
 Success evidence has a separate lifecycle. Each invocation removes prior image,
-ABI, source-selection and provenance results and regenerates them from its Cargo
+ABI, source-selection and build-input records and regenerates them from its Cargo
 messages and actual artifacts. If Cargo reuses the Rust executable, its previous
 linker receipt is accepted only with the completed cache and the exact executable
 digest; `link-reuse.json` identifies that reuse. The native image is inspected
@@ -694,7 +694,7 @@ resolved graph and generated construction against fixed case expectations,
 checks native bus/pin configuration and helper ownership, and requires the
 observed inputs to remain unchanged after both builds succeed. It also checks the configuration actually
 consumed by Cargo, selected and excluded target drivers, private SDK and linker
-paths, source provenance, final ELF types and artifact digests. A shared path,
+paths, source versions, final ELF types and file hashes. A shared path,
 wrong-profile configuration, early child exit, build failure or deadline expiry
 fails the witness. Failed or interrupted orchestration retires both process
 groups and retains logs plus an incomplete diagnostic record.

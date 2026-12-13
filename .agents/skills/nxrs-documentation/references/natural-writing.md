@@ -48,6 +48,11 @@ ordinary verbs, connected paragraphs, and one main idea per paragraph. Define
 abbreviations on first use when the intended reader needs them. Keep necessary
 technical terms precise, but explain their consequence in familiar language.
 
+Follow [the repository's plain-language rule](../../../../AGENTS.md#plain-language)
+in replies, documentation, issue and PR text, UI labels, and new names. Preserve
+existing filenames, commands, API names and machine-readable fields when citing
+them; improve the surrounding explanation without renaming an interface.
+
 Remove promotional adjectives, filler introductions, rhetorical question headings,
 and repeated summaries. Avoid “seamless,” “powerful,” “simply,” and “obviously.”
 Do not turn every paragraph into a bullet list or every qualification into a
@@ -57,6 +62,9 @@ Examples of edits, to be verified against the current source before reuse:
 
 | Before | After | Why |
 | --- | --- | --- |
+| Inspect configuration provenance. | See where each setting comes from. | Names the information the reader needs. |
+| Update the resource ledger. | Update the resource breakdown. | Names the contents; use "record" for a general record. |
+| Run the detached-consumer witness. | Run the detached-consumer test. | Calls a test a test. |
 | Leverage a powerful framework to seamlessly deploy firmware. | Create a Rust package, run it on the host, then build the same source for NuttX. | Gives a concrete sequence. |
 | It is important to understand the configuration abstraction. | The manifest describes the application entry point. The profile selects the target configuration. | Names each owner and its role. |
 | Simply run the command below. | From the NXRS repository root, run the command below. It selects the checkout's pinned Rust toolchain. | Exposes a prerequisite that affects the result. |

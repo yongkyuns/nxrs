@@ -656,7 +656,7 @@ impl Inspection {
         let configuration = configuration_report(p, Some(app), options)?;
         report["build-policy"] = configuration["build-policy"].clone();
         report["resource-budgets"] = configuration["resource-budgets"].clone();
-        // These are the effective native symbols, with the same provenance and
+        // These are the effective native settings, with the same source and
         // ownership as `config explain`; no Rust source parsing is involved.
         report["resource-budgets"]["native"] = json!(report["symbols"].as_object()
             .into_iter().flatten().filter(|(name, _)|

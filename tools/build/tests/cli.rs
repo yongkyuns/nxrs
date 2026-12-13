@@ -318,13 +318,14 @@ fn configuration_entry_points_reject_profile_typos_without_preparing_an_sdk() {
 #[test]
 fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
     let root = fixture();
-    let path = root.0.join("tests/profiles/lean.toml");
+    // Keep the written path different from the resolved path on every host.
+    let path = root.0.join("tests/profiles/../profiles/lean.toml");
     fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[build]\nsize-optimized=true\n").unwrap();
     let profile: Value = serde_json::from_str(&success(frontend(&root.0, &root.0,
         &["profile", "--platform", "lean"]))).unwrap();
     assert_eq!(profile["build-policy"]["panic-immediate-abort"]["value"], true);
     assert_eq!(profile["build-policy"]["panic-immediate-abort"]["origin"]["kind"], "default");
-    assert_eq!(profile["build-policy"]["size-optimized"]["origin"]["source"], json!(path));
+    assert_eq!(profile["build-policy"]["size-optimized"]["origin"]["source"], json!(path.canonicalize().unwrap()));
     assert_eq!(profile["build-policy"]["compact-inlining"]["value"], true);
 
     let inspect = |extra: &[&str]| -> Value {
@@ -355,7 +356,7 @@ fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
 #[test]
 fn dry_run_distinguishes_registered_command_and_startup_entry_budgets() {
     let root = fixture();
-    let base = root.0.join("tests/profiles/startup-base.toml");
+    let base = root.0.join("tests/profiles/../profiles/startup-base.toml");
     fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[init]\n").unwrap();
     fs::write(root.0.join("tests/profiles/startup.toml"), "extends='startup-base'\n").unwrap();
     let inspect = || -> Value {
@@ -381,9 +382,9 @@ fn dry_run_distinguishes_registered_command_and_startup_entry_budgets() {
     assert_eq!(explicit["startup-entry"]["stack-bytes"], 8192);
     assert_eq!(explicit["startup-entry"]["priority"], 120);
     assert_eq!(explicit["startup-entry"]["origins"]["stack-bytes"],
-        json!({"kind":"profile", "source":base, "field":"init.stack-bytes"}));
+        json!({"kind":"profile", "source":base.canonicalize().unwrap(), "field":"init.stack-bytes"}));
     assert_eq!(explicit["startup-entry"]["origins"]["priority"],
-        json!({"kind":"profile", "source":base, "field":"init.priority"}));
+        json!({"kind":"profile", "source":base.canonicalize().unwrap(), "field":"init.priority"}));
     assert!(!root.0.join("target").exists());
 }
 

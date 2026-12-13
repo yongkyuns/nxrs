@@ -926,7 +926,7 @@ impl Profile {
             .chain(self.native_board.iter().map(|board| &board.directory))
     }
 
-    /// Ordered profile and overlay provenance for deployment reports.
+    /// Profile and overlay source files, in loading order, for build reports.
     pub fn source_hashes(&self) -> Result<Vec<Value>> {
         if self.inputs.is_empty() {
             return self
@@ -980,7 +980,7 @@ impl Profile {
             "sources".into(),
             json!(self.profile_source_paths().collect::<Vec<_>>()),
         );
-        fields.insert("provenance".into(), json!(self.origins.iter()
+        fields.insert("setting-sources".into(), json!(self.origins.iter()
             .filter(|(field, _)| !field.is_empty()).collect::<BTreeMap<_, _>>()));
         fields.remove("resolved-composition");
         if let Some(graph) = self.composition()? {
@@ -1570,7 +1570,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_provenance_follows_whole_table_replacement() {
+    fn profile_setting_sources_follow_whole_table_replacement() {
         let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
         let root = &temporary.0;
         fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
@@ -1579,12 +1579,14 @@ mod tests {
         let child = root.join("tests/profiles/child.toml");
         fs::write(&base, "[build]\nsize-optimized=true\ntrace-only-backtrace=true\n[init]\nstack-bytes=8192\n").unwrap();
         fs::write(&child, "extends='base'\n[build]\nsize-optimized=false\n").unwrap();
+        let base = base.canonicalize().unwrap();
+        let child = child.canonicalize().unwrap();
         let profile = Profile::resolve(root, "child").unwrap();
         assert_eq!(profile.source_of("build.size-optimized"), Some(child.as_path()));
         assert_eq!(profile.source_of("build.trace-only-backtrace"), None);
         assert_eq!(profile.source_of("init.stack-bytes"), Some(base.as_path()));
         let report = profile.json().unwrap();
-        assert_eq!(report["provenance"]["init.stack-bytes"], json!(base));
+        assert_eq!(report["setting-sources"]["init.stack-bytes"], json!(base));
     }
 
     #[test]
