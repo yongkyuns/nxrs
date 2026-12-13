@@ -257,7 +257,14 @@ impl<D: Display> Screen<D> {
     ) -> Option<Action> {
         let ui = &mut self.ui;
         match ui.gestures.observe(event, missed)? {
-            Gesture::Tap(point) => Self::tap(&self.layout, ui, status, point),
+            Gesture::Tap(point) => {
+                let previous = ui.page;
+                let action = Self::tap(&self.layout, ui, status, point);
+                if previous == Page::Map && ui.page != Page::Map {
+                    self.map = MapView::default();
+                }
+                action
+            }
             Gesture::Down if !ui.menu && status != BleStatus::Pairing => {
                 ui.menu = true;
                 Some(Action::Redraw)
@@ -1219,6 +1226,50 @@ mod tests {
     fn tap(screen: &mut Screen<Panel>, link: BleStatus, point: Point) -> Option<Action> {
         assert_eq!(screen.input(link, Event::Pressed(point), false), None);
         screen.input(link, Event::Released, false)
+    }
+
+    #[test]
+    fn switching_away_from_map_releases_tiles_and_reopening_requests_them() {
+        use maps::wire::{Receiver, Response, SIDE};
+
+        let zoom = Zoom::default();
+        let key = Key::new(zoom, 2, 2).unwrap();
+        let position = Position {
+            key,
+            east: 0.5,
+            south: 0.5,
+        };
+        let mut screen = Screen::new(Panel::new(), zoom).unwrap();
+        let select = |screen: &mut Screen<Panel>, index| {
+            screen.ui.menu = true;
+            let tab = screen.layout.tab(index);
+            let point = Point {
+                x: (tab.x + 10) as u16,
+                y: 20,
+            };
+            assert_eq!(tap(screen, BleStatus::Idle, point), Some(Action::Redraw));
+        };
+        select(&mut screen, 2);
+        let viewport = screen.map.select(Some(position), None).unwrap();
+        let mut reply = key.request().to_vec();
+        reply.extend([0; 33]);
+        reply.extend([(SIDE / 2) as u8; SIDE]);
+        reply.resize(reply.len() + SIDE * SIDE / 2, 0);
+        let mut receiver = Receiver::default();
+        let mut wire = reply.as_slice();
+        let tile = loop {
+            if let Some(Response::Tile(tile)) = receiver.poll(&mut wire, Some(key)).unwrap() {
+                break tile;
+            }
+        };
+        screen.map.accept(viewport, tile);
+
+        select(&mut screen, 2);
+        assert!(screen.map.tile(key).is_some());
+        select(&mut screen, 0);
+        assert!(screen.map.tile(key).is_none());
+        select(&mut screen, 2);
+        assert_eq!(screen.map.wanted(viewport), Some(key));
     }
 
     #[test]
