@@ -1,0 +1,4 @@
+# Exercise the WROOM atomic fallback in the existing pulse-controller build.
+extends = "wroom-pulse"
+cpus = 2
+nuttx-config = "wroom-pulse-smp-psram.conf"

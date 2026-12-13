@@ -3,9 +3,9 @@ name: First firmware tutorial
 on:
   push:
     branches: [main]
-    paths: ['website/**', 'hal/led/**', 'hal/pulse/**', 'shared/acquisition/**', 'hal/boot/**', 'hal/watchdog/**', 'driver/gpio/**', 'driver/pwm/**', 'hal/settings/**', 'platform/**', 'upstream/**', 'external/**', 'tools/**', 'tests/profiles/esp32s3-qemu-mock.toml', 'tests/profiles/esp32s3-qemu-led-mock.toml', 'tests/profiles/esp32s3-qemu-pulse-mock.toml', 'tests/profiles/esp32s3-peripherals.toml', 'tests/profiles/mock.toml', 'tests/rtos_harness/nuttx.py', 'tests/rtos_harness/serial_console.py', 'tests/rtos_harness/test_serial_console.py', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.gitmodules', '.github/scripts/install-ubuntu-packages.sh', '.github/workflows/first-firmware.yml']
+    paths: ['website/**', 'hal/led/**', 'hal/pulse/**', 'shared/acquisition/**', 'hal/boot/**', 'hal/watchdog/**', 'driver/gpio/**', 'driver/pwm/**', 'hal/settings/**', 'platform/**', 'upstream/**', 'external/**', 'tools/**', 'tests/profiles/esp32s3-qemu-mock.toml', 'tests/profiles/esp32s3-qemu-led-mock.toml', 'tests/profiles/esp32s3-qemu-pulse-mock.toml', 'tests/profiles/esp32s3-peripherals.toml', 'tests/profiles/wroom-pulse-smp-psram.*', 'tests/profiles/mock.toml', 'tests/rtos_harness/nuttx.py', 'tests/rtos_harness/serial_console.py', 'tests/rtos_harness/test_serial_console.py', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.gitmodules', '.github/scripts/install-ubuntu-packages.sh', '.github/workflows/first-firmware.yml']
   pull_request:
-    paths: ['website/**', 'hal/led/**', 'hal/pulse/**', 'shared/acquisition/**', 'hal/boot/**', 'hal/watchdog/**', 'driver/gpio/**', 'driver/pwm/**', 'hal/settings/**', 'platform/**', 'upstream/**', 'external/**', 'tools/**', 'tests/profiles/esp32s3-qemu-mock.toml', 'tests/profiles/esp32s3-qemu-led-mock.toml', 'tests/profiles/esp32s3-qemu-pulse-mock.toml', 'tests/profiles/esp32s3-peripherals.toml', 'tests/profiles/mock.toml', 'tests/rtos_harness/nuttx.py', 'tests/rtos_harness/serial_console.py', 'tests/rtos_harness/test_serial_console.py', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.gitmodules', '.github/scripts/install-ubuntu-packages.sh', '.github/workflows/first-firmware.yml']
+    paths: ['website/**', 'hal/led/**', 'hal/pulse/**', 'shared/acquisition/**', 'hal/boot/**', 'hal/watchdog/**', 'driver/gpio/**', 'driver/pwm/**', 'hal/settings/**', 'platform/**', 'upstream/**', 'external/**', 'tools/**', 'tests/profiles/esp32s3-qemu-mock.toml', 'tests/profiles/esp32s3-qemu-led-mock.toml', 'tests/profiles/esp32s3-qemu-pulse-mock.toml', 'tests/profiles/esp32s3-peripherals.toml', 'tests/profiles/wroom-pulse-smp-psram.*', 'tests/profiles/mock.toml', 'tests/rtos_harness/nuttx.py', 'tests/rtos_harness/serial_console.py', 'tests/rtos_harness/test_serial_console.py', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.gitmodules', '.github/scripts/install-ubuntu-packages.sh', '.github/workflows/first-firmware.yml']
   workflow_dispatch:
 
 permissions:
@@ -74,10 +74,12 @@ jobs:
         run: python3 website/tests/controller_example.py --target
       - name: Build and execute the pulse controller
         run: python3 website/tests/pulse_controller_example.py --target
-      - name: Cross-build the same controller for WROOM peripherals
+      - name: Cross-build WROOM with SMP and PSRAM and check native atomics
         run: |
           cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml \
-            --profile wroom-pulse --out target/controller-wroom
+            --profile wroom-pulse-smp-psram --out target/controller-wroom
+          source target/qemu-tools/environment.sh
+          python3 tools/check-wroom-atomics.py target/controller-wroom
       - name: Retain source identities, build records and console transcripts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
