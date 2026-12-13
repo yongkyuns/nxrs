@@ -7,19 +7,26 @@ NuttX implementation (`hal/led/src/platform/nuttx/mod.rs`), its C helper under
 Only the hardware lower half is an instrumented test implementation. It records
 output state and callback counts; this is not physical GPIO/LED qualification.
 
-The target binary uses the portable `led::open()` / `Led::set()` API. The
-builder selects `NXRS_PLATFORM=esp32s3-userled`; no provider Cargo feature is
-passed. No host FFI stubs or mock Rust provider are linked. The test path is
-bound by `[led].device` in that profile and emitted as `NXRS_USERLED_PATH`
-by the package build script.
+The target binary checks that `composition::led::led()`, `primary_led()` and
+the profile's `status()` alias return the same permanent device with ID `led`.
+It acquires that device through each accessor, `led::open()` and the native
+`UserLeds::open()` compatibility entry point. All five routes must reject
+another acquisition until the current handle drops.
+
+The builder selects `NXRS_PLATFORM=esp32s3-userled`. The fixture enables only
+composition's optional `led` feature; the profile selects the NuttX provider.
+No host FFI stubs or mock Rust provider are linked. `[led].device` binds the
+test path, and `[aliases].led_status` names the same LED set. The package build
+script emits the path as `NXRS_USERLED_PATH`.
 A separate deliberately failing VFS node verifies the real native ioctl error
 path and failed-acquisition close before registering the real USERLED driver.
 
 Each positive fresh kernel checks missing-node open failure, native EIO,
 failed-query cleanup, supported-mask holes/high bit, 128 observed on/off controls,
-64 rejected indices, and 32 open/drop cycles with descriptor recovery. The
-oracle requires clean return to NSH and status 0. A fourth fresh kernel performs
-the same checks, rejects an intentionally incorrect output witness, and exits
+64 rejected indices, 160 competing acquisitions returning `Busy`, and 32
+open/drop cycles with descriptor recovery. The oracle requires clean return to
+NSH and status 0. A fourth fresh kernel performs
+the same checks, rejects an intentionally incorrect output observation, and exits
 nonzero. Transcript controls reject wrong counts, duplicate/missing evidence,
 panics, and incorrect shell status.
 
@@ -39,13 +46,17 @@ while the fixture and libc imports remain unresolved until the final NuttX link.
 Outputs use `target/nuttx-esp32s3-std`; do not run the legacy std-probe builder
 concurrently in that directory.
 
-The GitHub workflow retains final firmware, config, toolchain provenance,
+The GitHub workflow retains the final ELF, unpadded and merged images, config, toolchain records,
 compiler-artifact evidence for the unified `nxrs-led` crate root target `led`,
 and the NuttX build-script cfg `platform="nuttx"` in
-`userled-hal-selection.json`, plus native ABI results, updated
+`userled-hal-selection.json`, including the composition library's sole `led`
+feature, plus native ABI results, updated
 `userled-sources.sha256`/image hashes and console transcripts. Successful
 source compilation alone does not pass this gate.
 Existing SDK patches and the documented unqualified general poll/signal APIs
 remain unchanged. No production platform is enabled. Binary-size deltas,
 allocation bounds, timing bounds, physical pins and optical output remain
-separate qualification tasks.
+separate qualification tasks. Compare matching SDK, profile, native configuration
+and workloads when using these artifacts for size measurements. The added
+identity and contention assertions also contribute to this test binary; its
+total size change does not isolate the cost of device accessors.

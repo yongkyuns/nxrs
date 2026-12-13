@@ -460,6 +460,9 @@ Composition/overlay version 1 uses the
 IMU and GNSS share the package-discovered generator and use canonical static
 instances in the composition crate. Chip and resource dependencies are selected
 before target compilation through ordinary additive Cargo features.
+The same generator exposes names for the native LED endpoint derived from
+`[led].device`; these accessors refer to the HAL's existing static object. See
+[current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints).
 
 Resolve once to a typed device/resource graph in `nxrs-build-support`. Both the
 CLI and shared Cargo adapter use that resolver. Emit inspectable resolved JSON and

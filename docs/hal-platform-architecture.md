@@ -49,7 +49,7 @@ test and qualification profiles can select explicit mock bindings.
 ## Declarative builds and static devices
 
 The [static-device decision](static-device-composition.md) defines the current
-IMU/GNSS composition boundary. Shared tooling prepares their configuration and
+device composition boundary. Shared tooling prepares configuration and
 consumed native helpers before Cargo compiles the target. Generic package
 adapters validate and consume that handoff. The remaining integration and
 physical qualification gates are tracked in
@@ -74,6 +74,12 @@ ownership guards. IMU implements this through `imu::Device` references returned 
 `Device::open` or `Device::open_default`. Its worker retains storage and ownership through final
 delivery, sink destruction and resource cleanup. GNSS uses the same named-device
 pattern through `composition::gnss`, with per-receiver UART restoration and quarantine.
+
+`composition::led` exposes the one configured native LED set through the same
+named-access pattern. Its HAL owns the static object so generated aliases and
+the existing default opens share one ownership flag. LED operations remain
+synchronous. See [current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints)
+for supported capabilities and remaining work.
 
 Opaque access does not require dynamic dispatch or heap boxing. IMU's named
 accessors preserve concrete driver and sink types. The generated-input and

@@ -106,6 +106,15 @@ pub(crate) fn render_instances(
         source.push_str("pub use super::unavailable_secondary as secondary;\n");
     }
     for (accessor, id) in accessors {
+        if graph.native_endpoints.contains_key(id) {
+            if capability != "led" {
+                return Err(format!("unsupported native endpoint capability {capability}"));
+            }
+            source.push_str(&format!(
+                "pub use ::led::construction::primary as r#{accessor};\n"
+            ));
+            continue;
+        }
         let instance = instances
             .get(id)
             .ok_or("accessor references an inactive device")?;

@@ -3,8 +3,8 @@
 `led::open()` acquires the profile-selected LED set through a portable synchronous
 API. One owner controls the configured endpoint until it drops; a competing open
 returns `Busy`, including from another task. Unbound builds return `Unsupported`.
-The crate owns `Led`, `LedSet`, and `DeviceError`; callers use the same API for
-NuttX and mock providers:
+The crate owns `Device`, `Led`, `LedSet`, and `DeviceError`; callers use the same
+API for NuttX and mock providers:
 
 ```rust,ignore
 use led::Led;
@@ -13,15 +13,23 @@ leds.set(0, true)?;
 leds.set(0, false)?;
 ```
 
+Catalogues expose `composition::led::primary_led()`, `composition::led::led()` and
+configured aliases. Each returns the same permanent `Device`, whose `id()` is
+`"led"`. Import `led::Device` to call its `open()` method. One profile selects one
+LED set; aliases name that whole set, and do not create another owner or endpoint.
+
 The mask denotes supported logical indices, not current output state. Invalid
 indices (32 or greater) produce `InvalidData`; absent indices produce
 `Unsupported` without calling the driver. The provider caches the supported mask
 at acquisition.
 
-One atomic guard covers `led::open()` and `UserLeds::open()` before they open or
-query the native device. Failed setup releases it; normal Drop closes the `File`
+The permanent device owns the atomic guard used by named access, `led::open()`
+and `UserLeds::open()`. Acquisition happens before opening or querying the native
+device. Failed setup releases it; normal Drop closes the `File`
 first. Native code opening the device directly is outside this contract. The guard
 adds no worker, queue or heap allocation. Timing depends on the native driver.
+Its lease stores no pointer or ID. Catalogue construction exposes a reference to
+this one instance, with no public constructor for duplicate physical objects.
 
 Explicit `MockLeds::new()` values remain independent test fixtures, separate from
 the global `open()` API. On a core-only target without atomic compare/exchange,
