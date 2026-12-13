@@ -35,13 +35,30 @@ int cellular_raw(int fd)
   return tcsetattr(fd, TCSANOW, &term);
 }
 
-int cellular_poll(int uart, int tun, int stop, int write_fd, int ms)
+/* Each descriptor uses bit 0 for read and bit 1 for write. */
+static short poll_events(int interest)
 {
+  return (interest & 1 ? POLLIN : 0) | (interest & 2 ? POLLOUT : 0);
+}
+
+static int ready_events(short events, int interest)
+{
+  /* Let the I/O operation report descriptor errors and hangups. */
+  if (events & (POLLERR | POLLHUP | POLLNVAL))
+    {
+      return interest & 3;
+    }
+  return (events & POLLIN ? 1 : 0) | (events & POLLOUT ? 2 : 0);
+}
+
+int cellular_poll(int uart, int tun, int stop, int interest, int ms)
+{
+  short uart_events = poll_events(interest);
+  short tun_events = poll_events(interest >> 2);
   struct pollfd fds[3] =
   {
-    { .fd = write_fd < 0 ? uart : write_fd,
-      .events = write_fd < 0 ? POLLIN : POLLOUT },
-    { .fd = write_fd < 0 ? tun : -1, .events = POLLIN },
+    { .fd = uart_events ? uart : -1, .events = uart_events },
+    { .fd = tun_events ? tun : -1, .events = tun_events },
     { .fd = stop, .events = POLLIN }
   };
   int ready = poll(fds, 3, ms);
@@ -49,8 +66,8 @@ int cellular_poll(int uart, int tun, int stop, int write_fd, int ms)
     {
       return ready;
     }
-  /* Let the I/O operation report descriptor errors and hangups. */
-  return (fds[0].revents ? 1 : 0) | (fds[1].revents ? 2 : 0);
+  return ready_events(fds[0].revents, interest) |
+         (ready_events(fds[1].revents, interest >> 2) << 2);
 }
 
 int cellular_tun(int fd, char name[IFNAMSIZ])

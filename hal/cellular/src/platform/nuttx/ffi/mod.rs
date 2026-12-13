@@ -23,20 +23,26 @@ pub fn raw(uart: &File) -> io::Result<()> {
 
 #[derive(Default)]
 pub struct Readiness {
-    pub uart: bool,
-    pub tun: bool,
+    pub uart_read: bool,
+    pub uart_write: bool,
+    pub tun_read: bool,
+    pub tun_write: bool,
 }
 
 pub fn wait(
     uart: Option<&File>,
     tun: Option<&File>,
     stop: Option<&File>,
-    write: Option<&File>,
+    interest: Readiness,
     ms: i32,
 ) -> io::Result<Readiness> {
     let fd = |file: Option<&File>| file.map_or(-1, AsRawFd::as_raw_fd);
+    let requested = c_int::from(interest.uart_read)
+        | c_int::from(interest.uart_write) << 1
+        | c_int::from(interest.tun_read) << 2
+        | c_int::from(interest.tun_write) << 3;
     // SAFETY: the descriptors remain borrowed until poll returns.
-    let result = unsafe { cellular_poll(fd(uart), fd(tun), fd(stop), fd(write), ms) };
+    let result = unsafe { cellular_poll(fd(uart), fd(tun), fd(stop), requested, ms) };
     if result < 0 {
         let error = io::Error::last_os_error();
         return if error.kind() == io::ErrorKind::Interrupted {
@@ -46,8 +52,10 @@ pub fn wait(
         };
     }
     Ok(Readiness {
-        uart: write.is_none() && result & 1 != 0,
-        tun: result & 2 != 0,
+        uart_read: result & 1 != 0,
+        uart_write: result & 2 != 0,
+        tun_read: result & 4 != 0,
+        tun_write: result & 8 != 0,
     })
 }
 
@@ -85,7 +93,7 @@ fn check(result: c_int) -> io::Result<()> {
 unsafe extern "C" {
     fn cellular_nonblock() -> c_int;
     fn cellular_raw(fd: c_int) -> c_int;
-    fn cellular_poll(uart: c_int, tun: c_int, stop: c_int, write: c_int, ms: c_int) -> c_int;
+    fn cellular_poll(uart: c_int, tun: c_int, stop: c_int, interest: c_int, ms: c_int) -> c_int;
     fn cellular_tun(fd: c_int, name: *mut c_char) -> c_int;
     fn cellular_addr(name: *const c_char, addr: *const u8) -> c_int;
     fn cellular_gateway(name: *const c_char, addr: *const u8) -> c_int;
