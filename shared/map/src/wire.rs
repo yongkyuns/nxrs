@@ -156,19 +156,38 @@ impl Pixels {
             .checked_sub(1)
             .map_or(0, |index| usize::from(self.row_ends[index]));
         let end = usize::from(self.row_ends[y]);
-        let bytes =
-            (start..end).map(|offset| self.blocks[offset / BLOCK_BYTES][offset % BLOCK_BYTES]);
-        if end - start == ROW_BYTES {
-            for (pair, byte) in colors.as_chunks_mut::<2>().0.iter_mut().zip(bytes) {
-                pair.copy_from_slice(&[byte >> 4, byte & 0x0f]);
-            }
+        let length = end - start;
+        let block = start / BLOCK_BYTES;
+        let offset = start % BLOCK_BYTES;
+        // A validated row fits in at most two adjacent blocks.
+        let first_len = length.min(BLOCK_BYTES - offset);
+        let first = &self.blocks[block][offset..offset + first_len];
+        let rest = if first_len < length {
+            &self.blocks[block + 1][..length - first_len]
         } else {
-            let mut offset = 0;
-            for run in bytes {
-                let next = offset + usize::from(run >> 4) + 1;
-                colors[offset..next].fill(run & 0x0f);
-                offset = next;
-            }
+            &[]
+        };
+        if length == ROW_BYTES {
+            let unpack = |bytes: &[u8], pairs: &mut [[u8; 2]]| {
+                for (pair, &byte) in pairs.iter_mut().zip(bytes) {
+                    *pair = [byte >> 4, byte & 0x0f];
+                }
+            };
+            let (left, right) = colors.as_chunks_mut::<2>().0.split_at_mut(first_len);
+            unpack(first, left);
+            unpack(rest, right);
+        } else {
+            let expand = |bytes: &[u8], output: &mut [u8]| {
+                let mut offset = 0;
+                for &run in bytes {
+                    let next = offset + usize::from(run >> 4) + 1;
+                    output[offset..next].fill(run & 0x0f);
+                    offset = next;
+                }
+                offset
+            };
+            let first_pixels = expand(first, colors);
+            expand(rest, &mut colors[first_pixels..]);
         }
     }
 }
@@ -423,6 +442,35 @@ mod tests {
         assert_eq!(row, [10; SIDE]);
         pixels.row(2, &mut row);
         assert_eq!(&row[..6], &[10, 11, 10, 11, 10, 11]);
+    }
+
+    #[test]
+    fn rows_preserve_palette_indexes_across_blocks() {
+        let mut raw = [0x12; ROW_BYTES];
+        raw[4..].fill(0x34);
+        let mut runs = [0xf1; 11];
+        runs[4..].fill(0xf2);
+        runs[10] = 0x92;
+        for (encoded, expected) in [
+            (
+                raw.as_slice(),
+                std::array::from_fn(|i| if i < 8 { [1, 2][i % 2] } else { [3, 4][i % 2] }),
+            ),
+            (
+                runs.as_slice(),
+                std::array::from_fn(|i| if i < 64 { 1 } else { 2 }),
+            ),
+        ] {
+            let mut pixels = Pixels::allocate().unwrap();
+            let row = BLOCK_BYTES / ROW_BYTES;
+            for _ in 0..row {
+                pixels.push(&[0; ROW_BYTES]).unwrap();
+            }
+            pixels.push(encoded).unwrap();
+            let mut colors = [0; SIDE];
+            pixels.row(row, &mut colors);
+            assert_eq!(colors, expected);
+        }
     }
 
     #[test]
