@@ -52,6 +52,12 @@ accessors. The HAL has no production UBX dependency. Each configured receiver
 has its own static storage and ownership/fault state; aliases share that object.
 Services receive the selected device through `GnssService::start_on`.
 
+The named mock receiver follows the same exclusive acquisition contract: a
+second open returns `Busy`, and stop/join or worker retirement releases it.
+Dropping a session requests cancellation; a callback still in progress retains
+the lease until delivery and sink destruction complete. This keeps duplicate
+acquisition bugs observable in portable tests before a hardware run.
+
 The reusable `driver/ubx` crate runs M9 protocol transactions over an injected
 byte stream. It uses `kinavis-ubx` for NAV-PVT decoding and configuration codecs.
 It checks the wire checksum and summarizes the variable-length NAV-SAT report

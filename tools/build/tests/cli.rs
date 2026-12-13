@@ -1,6 +1,6 @@
 //! Exercise the public frontend, including selection before any target SDK is needed.
 use nxrs_build::TempDir;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     env, fs,
     path::Path,
@@ -295,6 +295,96 @@ fn profile_honors_the_explicit_root_from_another_directory() {
             .to_str()
             .unwrap()
     );
+}
+
+#[test]
+fn configuration_entry_points_reject_profile_typos_without_preparing_an_sdk() {
+    let root = fixture();
+    let path = root.0.join("tests/profiles/typo.toml");
+    for invalid in ["[buid]\nsize-optimized=true", "[build]\nsize_optimized=true", "[kconfig]\nenabel=['NET']"] {
+        fs::write(&path, format!("board='fixture:nsh'\n{invalid}\n")).unwrap();
+        for args in [
+            vec!["profile", "--platform", "typo"],
+            vec!["build", "--app", "probe", "--profile", "typo", "--dry-run"],
+            vec!["config", "show", "--app", "probe", "--profile", "typo"],
+        ] {
+            let error = failure(frontend(&root.0, &root.0, &args));
+            assert!(error.contains("unknown profile field") && error.contains("typo.toml"), "{error}");
+        }
+    }
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
+fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
+    let root = fixture();
+    let path = root.0.join("tests/profiles/lean.toml");
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[build]\nsize-optimized=true\n").unwrap();
+    let profile: Value = serde_json::from_str(&success(frontend(&root.0, &root.0,
+        &["profile", "--platform", "lean"]))).unwrap();
+    assert_eq!(profile["build-policy"]["panic-immediate-abort"]["value"], true);
+    assert_eq!(profile["build-policy"]["panic-immediate-abort"]["origin"]["kind"], "default");
+    assert_eq!(profile["build-policy"]["size-optimized"]["origin"]["source"], json!(path));
+    assert_eq!(profile["build-policy"]["compact-inlining"]["value"], true);
+
+    let inspect = |extra: &[&str]| -> Value {
+        let args: Vec<_> = ["build", "--app", "probe", "--profile", "lean", "--dry-run"]
+            .into_iter().chain(extra.iter().copied()).collect();
+        serde_json::from_str(&success(frontend(&root.0, &root.0, &args))).unwrap()
+    };
+    let default = inspect(&[]);
+    assert_eq!(default["deployment"]["build-policy"], profile["build-policy"]);
+    assert_eq!(default["deployment"]["resource-budgets"]["registered-command"]["stack-bytes"], 32768);
+    assert!(default["deployment"]["resource-budgets"].get("startup-entry").is_none());
+    let diagnostic = inspect(&["--panic-diagnostics", "--stack-size", "8192"]);
+    assert_eq!(diagnostic["deployment"]["build-policy"]["panic-immediate-abort"]["value"], false);
+    assert_eq!(diagnostic["deployment"]["build-policy"]["panic-immediate-abort"]["origin"]["argument"], "--panic-diagnostics");
+    assert_eq!(diagnostic["deployment"]["resource-budgets"]["registered-command"]["stack-bytes"], 8192);
+
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[build]\ntrace-only-backtrace=true\n").unwrap();
+    let reporting = inspect(&[]);
+    assert_eq!(reporting["deployment"]["build-policy"]["panic-immediate-abort"]["value"], false);
+    assert_eq!(reporting["deployment"]["build-policy"]["panic-reporting"], true);
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[build]\nsize-optimized=false\n").unwrap();
+    let explicit = inspect(&["--size-optimized"]);
+    assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["value"], false);
+    assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["origin"]["kind"], "profile");
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
+fn dry_run_distinguishes_registered_command_and_startup_entry_budgets() {
+    let root = fixture();
+    let base = root.0.join("tests/profiles/startup-base.toml");
+    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[init]\n").unwrap();
+    fs::write(root.0.join("tests/profiles/startup.toml"), "extends='startup-base'\n").unwrap();
+    let inspect = || -> Value {
+        let report: Value = serde_json::from_str(&success(frontend(&root.0, &root.0,
+            &["build", "--app", "probe", "--profile", "startup", "--dry-run",
+                "--command", "boot_probe", "--stack-size", "16384", "--priority", "90"]))).unwrap();
+        report["deployment"]["resource-budgets"].clone()
+    };
+    let inherited = inspect();
+    assert_eq!(inherited["registered-command"]["command"], "boot_probe");
+    assert_eq!(inherited["registered-command"]["stack-bytes"], 16384);
+    assert_eq!(inherited["registered-command"]["priority"], 90);
+    assert_eq!(inherited["startup-entry"]["entrypoint"], "boot_probe_main");
+    assert_eq!(inherited["startup-entry"]["stack-bytes"], 16384);
+    assert_eq!(inherited["startup-entry"]["priority"], 90);
+    assert_eq!(inherited["startup-entry"]["origins"]["stack-bytes"]["kind"], "registered command");
+    assert_eq!(inherited["startup-entry"]["origins"]["priority"]["kind"], "registered command");
+
+    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[init]\nstack-bytes=8192\npriority=120\n").unwrap();
+    let explicit = inspect();
+    assert_eq!(explicit["registered-command"], inherited["registered-command"]);
+    assert_eq!(explicit["startup-entry"]["entrypoint"], "boot_probe_main");
+    assert_eq!(explicit["startup-entry"]["stack-bytes"], 8192);
+    assert_eq!(explicit["startup-entry"]["priority"], 120);
+    assert_eq!(explicit["startup-entry"]["origins"]["stack-bytes"],
+        json!({"kind":"profile", "source":base, "field":"init.stack-bytes"}));
+    assert_eq!(explicit["startup-entry"]["origins"]["priority"],
+        json!({"kind":"profile", "source":base, "field":"init.priority"}));
+    assert!(!root.0.join("target").exists());
 }
 
 #[test]

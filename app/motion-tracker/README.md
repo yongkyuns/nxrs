@@ -91,6 +91,15 @@ probe detects an owned message. The witness also checks that a failed collector
 frame retains its native I/O code and that replacement streams start a complete
 frame without renewing the spent report interval.
 
+Communications retains TLS initialization, BLE pairing, cellular lifecycle and
+execution-priority failures as typed causes too. Failed identity initialization
+leaves the shared slot empty, so a retry preserves the same admission behavior
+without allocating a diagnostic string or boxing another error. The isolated
+witness exercises all TLS initialization failures on first admission and retry,
+alongside native I/O-code and owned-source preservation. It injects the identity
+open result; successful SDK initialization and reservation remain separate TLS
+qualification.
+
 ```sh
 cargo test --locked -p nxrs-motion-tracker --test failure_paths
 cargo test --locked -p nxrs-telemetry-service --features collector-tls
@@ -100,8 +109,8 @@ This covers the stated error paths, not an allocation-free or panic-safe app.
 CLI validation, settings/battery setup, worker creation, shared TLS identity
 initialization and the TLS SDK retain their existing resource requirements.
 Logger installation and option parsing still precede runtime watchdog arming.
-Some setup failures still construct owned diagnostic errors, including a failed
-shared TLS identity initialization that may recur on retry. HALs that already
+Some CLI and battery setup failures still construct owned diagnostic errors.
+HALs that already
 reduce a native failure to a fieldless enum do not expose the discarded native
 code. Ordinary logging still formats on the caller; the production RAM syslog
 sink below removes its console dependency. The host failure witness installs

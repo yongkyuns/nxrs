@@ -1,7 +1,7 @@
-//! Allocation-free, independently owned mock LED state.
+//! Allocation-free mock state and exclusive acquisition of the configured LED.
 #![forbid(unsafe_code)]
 
-use crate::{DeviceError, Led, LedSet};
+use crate::{ownership::Lease, DeviceError, Led, LedSet};
 
 pub struct MockLeds {
     supported: LedSet,
@@ -43,8 +43,26 @@ impl Led for MockLeds {
     }
 }
 
+struct Acquired {
+    leds: MockLeds,
+    _lease: Lease,
+}
+
+impl Led for Acquired {
+    fn supported(&self) -> LedSet {
+        self.leds.supported()
+    }
+
+    fn set(&mut self, index: u8, on: bool) -> Result<(), DeviceError> {
+        self.leds.set(index, on)
+    }
+}
+
 pub fn open() -> Result<impl crate::Led + Send + 'static, crate::DeviceError> {
-    Ok(MockLeds::default())
+    Ok(Acquired {
+        leds: MockLeds::default(),
+        _lease: Lease::acquire()?,
+    })
 }
 
 #[cfg(test)]

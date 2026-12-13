@@ -5,7 +5,7 @@ mod relay;
 pub use relay::RelayStream;
 
 use super::{
-    export::{Capture, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX, Version},
+    export::{Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
     publication::Publisher,
     wire,
 };
@@ -54,19 +54,32 @@ impl Default for BleView {
     }
 }
 
-#[inline(never)]
-fn pairing_key_error(error: tls::Error) -> io::Error {
-    io::Error::other(format!("Pairing key: {error:?}"))
+/// BLE admission or pairing-key failure, retained without an owned diagnostic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairingError {
+    Ble(ble::Error),
+    Tls(tls::Error),
 }
+
+impl std::fmt::Display for PairingError {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ble(error) => write!(output, "BLE: {error:?}"),
+            Self::Tls(error) => write!(output, "Pairing key: {error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for PairingError {}
 
 /// Open the selected BLE services. The caller's identity outlives the session.
 pub fn pair<'a>(
     identity: &'a tls::Identity,
     services: BleServices,
     product: &'static str,
-) -> io::Result<Output<'a, impl Listener>> {
+) -> Result<Output<'a, impl Listener>, PairingError> {
     let listener = peripheral::open_with_notifications(services.pairing, services.telemetry)
-        .map_err(|error| io::Error::other(format!("BLE: {error:?}")))?;
+        .map_err(PairingError::Ble)?;
     Output::start(listener, identity, product)
 }
 
@@ -271,8 +284,8 @@ impl<'a, L: Listener> Output<'a, L> {
         listener: L,
         identity: &'a tls::Identity,
         product: &'static str,
-    ) -> io::Result<Self> {
-        let key = identity.pairing_key().map_err(pairing_key_error)?;
+    ) -> Result<Self, PairingError> {
+        let key = identity.pairing_key().map_err(PairingError::Tls)?;
         let now = Instant::now();
         Ok(Self {
             listener,

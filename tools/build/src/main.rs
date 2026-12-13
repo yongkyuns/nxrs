@@ -420,6 +420,9 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     let mut evidence = nxrs_build::deployment::validate(root, &app.manifest, &profile, os)?;
     if os == "nuttx" {
         evidence["mutex_policy"] = nxrs_build::mutex_policy::evidence(&app, &options)?;
+        let configuration = nxrs_build::nuttx::configuration_report(&profile, Some(&app), &options)?;
+        evidence["build-policy"] = configuration["build-policy"].clone();
+        evidence["resource-budgets"] = configuration["resource-budgets"].clone();
     }
     let out = out.unwrap_or_else(|| {
         root.join("target/build")
@@ -525,9 +528,15 @@ fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
             println!("{line}");
         }
     } else {
+        let mut report = profile.json()?;
+        if profile.data.get("board").is_some() {
+            let configuration = nxrs_build::nuttx::configuration_report(&profile, None, &Options::default())?;
+            report["build-policy"] = configuration["build-policy"].clone();
+            report["resource-budgets"] = configuration["resource-budgets"].clone();
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&profile.json()?).map_err(|error| error.to_string())?
+            serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
         );
     }
     Ok(ExitCode::SUCCESS)

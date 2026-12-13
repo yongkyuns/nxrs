@@ -34,6 +34,10 @@ diagnostics; normal consumers do not need it. Neither transport operation opens
 a modem, selects a route or creates a worker. `radio::pair` is a convenience for
 opening the caller-configured BLE services; `radio::Output::start` accepts an
 existing listener.
+Both return `radio::PairingError`: `Ble` retains the listener admission cause and
+`Tls` retains the exact pairing-key cause. These failures no longer construct an
+owned diagnostic or boxed I/O error. Display preserves the `BLE: ...` and
+`Pairing key: ...` prefixes; callers can match the variants directly.
 
 ## Compose a service
 

@@ -6,6 +6,11 @@ pub(crate) mod mock_tests;
 #[cfg(platform = "mock")]
 pub(crate) use crate::platform::mock as mock_tests;
 
+pub(crate) fn mock_fixture() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL.lock().unwrap()
+}
+
 #[cfg(unix)]
 #[path = "platform/nuttx/mod.rs"]
 mod physical;

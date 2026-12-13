@@ -19,3 +19,6 @@ nxrs-acquisition = { path = "../../shared/acquisition" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }
+
+[dev-dependencies]
+nxrs-acquisition = { path = "../../shared/acquisition" }

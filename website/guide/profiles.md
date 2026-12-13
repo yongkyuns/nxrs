@@ -62,6 +62,18 @@ The default configurations are under [the platform directories](../../platform/)
 
 The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings under `platform/nuttx/resources/` connect admitted native settings to Rust endpoints.
 
+The report includes authored-field `provenance`, effective NuttX `build-policy`
+values and their origins, and configured `resource-budgets`. Use the build's
+`--dry-run` with its actual flags to include the application entry budget and
+diagnostic overrides. `config show` also includes native stack settings after
+NuttX resolution. These settings do not establish actual stack use or account
+for every source-owned worker; use the product's memory qualification for that.
+
+Unknown profile fields fail early, including misspelled `[build]` or `[kconfig]`
+settings. Product annotations belong in `[metadata]` and do not configure the
+firmware. Ordinary top-level tables such as `[build]` replace the corresponding
+inherited table; device and resource records follow the merge rules below.
+
 Read the output in this order:
 
 1. Check the profile name, target, and board. Make sure this is the configuration you intend to build.

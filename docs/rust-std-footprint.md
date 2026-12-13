@@ -4,6 +4,35 @@ As a firmware application adds workers, its image can grow by a different amount
 
 Start with [Rust std costs on NuttX](rust-std-overhead.md) for examples and interpretation by API, including how NXRS addresses the measured costs.
 
+## Current firmware budget reports
+
+The Xtensa firmware CI retains `footprint.json` for the headless tracker, TLS
+upload, and BLE/cellular coexistence builds. Each report contains linked flash,
+packaged image, and static RAM usage against the existing limits, the section
+accounting, and SHA-256 identities for the actual ELF, image, and available build
+inputs. A failed size gate still writes its report. Missing inputs are listed;
+the report does not substitute the current checkout's revision for the source
+that produced an existing image.
+
+The companion `provider-selection.json` records the effective build policy and
+configured resource budgets. Keep it with `resolved-profile.json`, the native
+configuration, and `provenance.txt` when comparing reports. These files explain
+which configuration was measured; they do not measure runtime heap, dynamically
+allocated task stacks, stack high water, latency, or per-library contributions.
+Those remain separate qualification work in [#443](https://github.com/yongkyuns/nxrs/issues/443)
+and [#524](https://github.com/yongkyuns/nxrs/issues/524).
+
+For an existing upload fixture build, run the same gate as CI:
+
+```sh
+PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
+  --linked-flash 802816 --image 901120 --static-ram 104448 \
+  --report target/tracker-upload-sim/footprint.json
+```
+
+The measured studies below retain their original source and toolchain identities.
+They do not supply size or runtime results for a newer product image.
+
 <a id="matched-work-not-just-matching-names"></a>
 
 ## Test setup

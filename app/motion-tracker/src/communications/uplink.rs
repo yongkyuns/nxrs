@@ -1,5 +1,5 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
-use super::Endpoint;
+use super::{Endpoint, Error};
 use cellular::{LinkState, Status};
 use std::io;
 use std::thread;
@@ -29,23 +29,20 @@ pub struct Modem {
 }
 
 impl Modem {
-    pub fn start(config: Config) -> io::Result<Self> {
+    pub fn start(config: Config) -> Result<Self, Error> {
         if config.collector.is_some() && !tls::Identity::SUPPORTS_PINNED_CLIENT {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "collector TLS is unavailable",
-            ));
+            return Err(Error::TlsUnavailable("collector"));
         }
         let worker = thread::current();
         let link: Box<dyn cellular::Session> = if config.collector.is_some() {
             Box::new(
                 cellular::connect_managed_with_ingress(&config.apn, move || worker.unpark())
-                    .map_err(io::Error::other)?,
+                    .map_err(Error::Cellular)?,
             )
         } else {
             Box::new(
                 cellular::connect_managed(&config.apn, move |_| worker.unpark())
-                    .map_err(io::Error::other)?,
+                    .map_err(Error::Cellular)?,
             )
         };
         Ok(Self { link })
@@ -59,8 +56,8 @@ impl Modem {
         self.link.take_ingress()
     }
 
-    pub fn stop(&mut self) -> io::Result<()> {
-        self.link.stop().map_err(io::Error::other)
+    pub fn stop(&mut self) -> Result<(), Error> {
+        self.link.stop().map_err(Error::Cellular)
     }
 }
 
@@ -118,7 +115,7 @@ impl<'a> Output<'a> {
         link: LinkState,
         ingress: bool,
         now: Instant,
-        identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
+        identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
         snapshot: impl FnOnce() -> Snapshot,
     ) {
         if link.generation != self.generation {
@@ -167,7 +164,7 @@ impl<'a> Output<'a> {
                     .local_addr()
                     .is_ok_and(|local| local.ip() == std::net::IpAddr::V4(address));
                 match identity()
-                    .map_err(collector::UploadError::Io)
+                    .map_err(collector::UploadError::Tls)
                     .and_then(|identity| {
                         collector::Upload::open(identity, socket, self.endpoint.pin, self.product)
                     }) {
