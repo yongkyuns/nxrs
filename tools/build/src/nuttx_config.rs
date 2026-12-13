@@ -10,6 +10,9 @@ use crate::{
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
+const EXCLUSIVE_WIFI_CONFLICTS: &[&str] = &["NETINIT_DHCPC", "WIRELESS_WAPI", "SYSTEM_DHCPC_RENEW"];
+const EXCLUSIVE_WIFI_NSH_DISABLE: &[&str] = &["NSH_DISABLE_IFCONFIG", "NSH_DISABLE_IFUPDOWN"];
+
 fn array(value: &Value, key: &str) -> Result<Vec<String>> {
     match value.get(key) {
         None => Ok(vec![]),
@@ -365,6 +368,14 @@ fn check_ownership(
     for (key, value) in standard(profile, protected) {
         check(&key, &value, "builder")?;
     }
+    if profile.wifi_exclusive_station() {
+        for key in EXCLUSIVE_WIFI_CONFLICTS {
+            check(key, "n", "wifi.exclusive-station")?;
+        }
+        for key in EXCLUSIVE_WIFI_NSH_DISABLE {
+            check(key, "y", "wifi.exclusive-station")?;
+        }
+    }
     for (key, value) in diagnostic_settings {
         check(key, &value, "build.diagnostics")?;
     }
@@ -494,6 +505,12 @@ impl Configuration {
             values.insert(key.into(), value.into());
         }
         let mut requirements = array(k, "require")?;
+        if p.wifi_exclusive_station() {
+            // Keep network bring-up, but remove the shell's station controls.
+            for &key in EXCLUSIVE_WIFI_NSH_DISABLE {
+                values.insert(key.into(), "y".into());
+            }
+        }
         if signed {
             values.insert("ESP32S3_APP_FORMAT_MCUBOOT".into(), "y".into());
             requirements.extend([
@@ -651,6 +668,23 @@ impl Configuration {
     pub fn validate(&self, profile: &Profile, config: &str) -> Result<()> {
         self.mutex_policy.validate_config(config)?;
         required(config, &self.requirements, &self.forbid)?;
+        if profile.wifi_exclusive_station() {
+            let effective: BTreeMap<_, _> = config.lines().filter_map(assignment).collect();
+            for &key in EXCLUSIVE_WIFI_CONFLICTS {
+                if effective.get(key).copied().unwrap_or("n") != "n" {
+                    return Err(format!(
+                        "wifi.exclusive-station requires CONFIG_{key} to be disabled"
+                    ));
+                }
+            }
+            if effective.get("NSH_LIBRARY") == Some(&"y") {
+                for &key in EXCLUSIVE_WIFI_NSH_DISABLE {
+                    if effective.get(key) != Some(&"y") {
+                        return Err(format!("wifi.exclusive-station requires CONFIG_{key}=y"));
+                    }
+                }
+            }
+        }
         nxrs_build_support::nuttx_resources::validate_config(&profile.data, config)?;
         if self.protected
             && config
@@ -925,6 +959,57 @@ mod tests {
             report["mutex_policy"]["holder_tracking"],
             "embedded-single-holder"
         );
+    }
+
+    #[test]
+    fn exclusive_wifi_rejects_competing_native_station_owners() {
+        let app = App {
+            manifest: Default::default(),
+            package: "fixture".into(),
+            bin: "fixture".into(),
+            command: "fixture".into(),
+            priority: 100,
+            stack: 8192,
+        };
+        let profile = Profile::from_data(
+            json!({"hal":{"wifi":"nuttx"}, "wifi":{"interface":"wlan0", "exclusive-station":true}, "kconfig":{}}),
+            vec![],
+        );
+        let config = Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
+        let base = config
+            .values
+            .iter()
+            .map(|(k, v)| line(k, v) + "\n")
+            .collect::<String>()
+            + "CONFIG_BUILD_FLAT=y\n";
+        config.validate(&profile, &base).unwrap();
+        for &symbol in EXCLUSIVE_WIFI_CONFLICTS {
+            let enabled = format!("{base}CONFIG_{symbol}=y\n");
+            assert!(
+                config
+                    .validate(&profile, &enabled)
+                    .unwrap_err()
+                    .contains(symbol)
+            );
+            let options = Options {
+                enable: vec![symbol.into()],
+                ..Options::default()
+            };
+            assert!(
+                validate_overrides(&profile, &app, &options)
+                    .unwrap_err()
+                    .contains(symbol)
+            );
+        }
+        let shell = format!("{base}CONFIG_NSH_LIBRARY=y\n");
+        config.validate(&profile, &shell).unwrap();
+        for &symbol in EXCLUSIVE_WIFI_NSH_DISABLE {
+            let line = format!("CONFIG_{symbol}=y\n");
+            assert!(config
+                .validate(&profile, &shell.replace(&line, ""))
+                .unwrap_err()
+                .contains(symbol));
+        }
     }
 
     #[test]

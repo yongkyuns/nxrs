@@ -1135,10 +1135,18 @@ impl Profile {
                 let (required, optional): (&[&str], &[&str]) = match capability {
                     "audio" => (&[field, "slot"], &[]),
                     "watchdog" => (&[field], &["mode"]),
+                    "wifi" => (&[field], &["exclusive-station"]),
                     _ => (&[field], &[]),
                 };
                 if !keys(value, required, optional) || !valid {
                     return Err(format!("{capability} requires a valid profile {field}"));
+                }
+                if capability == "wifi"
+                    && value
+                        .get("exclusive-station")
+                        .is_some_and(|v| !v.is_boolean())
+                {
+                    return Err("wifi.exclusive-station must be a boolean".into());
                 }
                 if capability == "audio"
                     && (value["device"].as_str() != Some("/dev/audio/pcm_in0")
@@ -1231,6 +1239,9 @@ impl Profile {
             return Err("invalid network initialization policy".into());
         }
         Ok(n)
+    }
+    pub fn wifi_exclusive_station(&self) -> bool {
+        self.data["wifi"]["exclusive-station"] == true
     }
     fn configure_cpus(&mut self) -> Result<()> {
         let Some(c) = self.data.get("cpus") else {
@@ -1328,6 +1339,10 @@ impl Profile {
             }
             "wifi" if self.binding(capability) == "nuttx" => {
                 env("WIFI_INITIALIZATION", self.network_initialization()?.into());
+                env(
+                    "WIFI_EXCLUSIVE_STATION",
+                    self.wifi_exclusive_station().to_string(),
+                );
                 env(
                     "WIFI_INTERFACE",
                     self.data["wifi"]["interface"]
@@ -1571,6 +1586,29 @@ mod tests {
         profile.data["audio"]["slot"] = json!("right");
         profile.data["audio"]["device"] = json!("/dev/audio/pcm_in1");
         assert!(profile.validate_resources().is_err());
+    }
+
+    #[test]
+    fn wifi_station_exclusivity_is_explicit_and_boolean() {
+        let root = root();
+        for (name, exclusive) in [
+            ("esp32s3-camera-stream-startup", true),
+            ("esp32s3-camera-stream-ssh", false),
+            ("esp32s3-wifi", false),
+        ] {
+            let mut profile = Profile::resolve(&root, name).unwrap();
+            assert_eq!(profile.wifi_exclusive_station(), exclusive);
+            assert!(
+                profile
+                    .cargo_output(&root, "wifi", "nuttx")
+                    .unwrap()
+                    .contains(&format!(
+                        "cargo:rustc-env=WIFI_EXCLUSIVE_STATION={exclusive}"
+                    ))
+            );
+            profile.data["wifi"]["exclusive-station"] = json!("true");
+            assert!(profile.validate_resources().is_err());
+        }
     }
 
     #[test]

@@ -25,6 +25,7 @@ use self::ffi::{
 pub(super) struct Native {
     socket: UdpSocket,
     interface: CString,
+    exclusive_station: bool,
     owns_address: bool,
     lease_until: Option<Instant>,
     scan_buffer: Vec<u8>,
@@ -95,6 +96,7 @@ impl Native {
         Ok(Self {
             socket,
             interface,
+            exclusive_station: env!("WIFI_EXCLUSIVE_STATION") == "true",
             owns_address: false,
             lease_until: None,
             scan_buffer: Vec::new(),
@@ -179,14 +181,13 @@ impl Driver for Native {
                 status(unsafe { wifi_dhcp_request(client.0.as_ptr(), &mut lease) })?;
                 drop(client);
                 let seconds = station::install(&mut Control(self), lease)?;
-                self.lease_until = Some(
-                    started
-                        .checked_add(Duration::from_secs(u64::from(seconds)))
-                        .ok_or(Error::Protocol)?,
-                );
-                if self.link()? != LinkState::Addressed {
+                let until = started
+                    .checked_add(Duration::from_secs(u64::from(seconds)))
+                    .ok_or(Error::Protocol)?;
+                if !self.associated()? || Instant::now() >= until {
                     return Err(Error::Unavailable);
                 }
+                self.lease_until = Some(until);
                 Ok(())
             });
         if result.is_err() {
@@ -222,7 +223,15 @@ impl Driver for Native {
                     .lease_until
                     .is_some_and(|until| Instant::now() >= until))
         {
-            self.clear_address()?;
+            let cleared = self.clear_address();
+            if associated && self.exclusive_station {
+                // The product assigned the station to NXRS. Retire this join
+                // so the next Connect applies its own credentials before DHCP.
+                let disconnected = self.disassociate();
+                cleared.and(disconnected)?;
+                return Ok(LinkState::Disconnected);
+            }
+            cleared?;
         }
         Ok(if !associated {
             LinkState::Disconnected
