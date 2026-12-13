@@ -1,15 +1,16 @@
 use crate::{Error, LinkState, Session, Status};
 use frames::MTU;
 use ppproto::{
-    pppos::{PPPoS, PPPoSAction},
     Config, Phase,
+    pppos::{PPPoS, PPPoSAction},
 };
-use sim7080::{reply, Reply};
+use sim7080::{Reply, reply};
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::ops::Range;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -214,7 +215,7 @@ fn run(context: &str, shared: &Shared, stop: File) -> Result<(), Error> {
                 None,
                 None,
                 Some(&stop),
-                None,
+                ffi::Readiness::default(),
                 remaining.as_millis().max(1) as i32,
             )
             .map_err(io_error)?;
@@ -286,7 +287,7 @@ impl Modem<'_> {
     fn wait(
         &self,
         tun: Option<&File>,
-        write: Option<&File>,
+        interest: ffi::Readiness,
         deadline: Instant,
     ) -> Result<ffi::Readiness, Error> {
         if self.cancelled() {
@@ -298,10 +299,10 @@ impl Modem<'_> {
         }
         let ms = left.as_millis().clamp(1, i32::MAX as u128) as i32;
         let ready = ffi::wait(
-            write.is_none().then_some(&*self.uart),
+            Some(self.uart),
             tun,
             self.cancel.map(|(_, fd)| fd),
-            write,
+            interest,
             ms,
         )
         .map_err(io_error)?;
@@ -313,7 +314,14 @@ impl Modem<'_> {
 
     fn write(&mut self, mut bytes: &[u8], deadline: Instant) -> Result<(), Error> {
         while !bytes.is_empty() {
-            self.wait(None, Some(self.uart), deadline)?;
+            self.wait(
+                None,
+                ffi::Readiness {
+                    uart_write: true,
+                    ..Default::default()
+                },
+                deadline,
+            )?;
             match self.uart.write(bytes) {
                 Ok(0) => return Err(Error::Io),
                 Ok(count) => bytes = &bytes[count..],
@@ -339,7 +347,14 @@ impl Modem<'_> {
                 Ok(1) => (),
                 Ok(_) => return Err(Error::LinkLost),
                 Err(error) if retry(&error) => {
-                    self.wait(None, None, deadline)?;
+                    self.wait(
+                        None,
+                        ffi::Readiness {
+                            uart_read: true,
+                            ..Default::default()
+                        },
+                        deadline,
+                    )?;
                     continue;
                 }
                 Err(_) => return Err(Error::Io),
@@ -369,45 +384,6 @@ impl Modem<'_> {
         }
     }
 
-    fn receive_packet(
-        &mut self,
-        tun: &mut File,
-        packet: &[u8],
-        ppp: &mut PPPoS<'_>,
-        outgoing: &mut [u8],
-        tx: &mut [u8],
-    ) -> Result<(), Error> {
-        let deadline = Instant::now() + COMMAND;
-        loop {
-            if self.cancelled() {
-                return Err(Error::LinkLost);
-            }
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout);
-            }
-            match tun.write(packet) {
-                Ok(written) if written == packet.len() => return Ok(()),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => (),
-                _ => return Err(Error::Io),
-            }
-            // TUN retains a response until we read it. Send that packet before
-            // retrying the complete input, which remains borrowed from rx.
-            match tun.read(outgoing) {
-                Ok(0) => return Err(Error::LinkLost),
-                Ok(count) => {
-                    let count = ppp.send(&outgoing[..count], tx).map_err(|_| Error::Io)?;
-                    self.write(&tx[..count], deadline)?;
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    self.wait(None, Some(tun), deadline)?;
-                }
-                Err(_) => return Err(Error::Io),
-            }
-        }
-    }
-
     fn network(&mut self, shared: &Shared, online: &mut bool) -> Result<(), Error> {
         let mut tun = ffi::open("/dev/tun").map_err(io_error)?;
         let interface = ffi::Interface::create(&tun).map_err(io_error)?;
@@ -419,6 +395,7 @@ impl Modem<'_> {
         let mut rx = [0; MTU + 5];
         let mut tx = [0; frames::MAX_ENCODED];
         let mut input = [0; 512];
+        let mut input_bytes = 0..0;
         let mut packet = [0; MTU];
         let mut frames = frames::Frames::default();
         let deadline = Instant::now() + NEGOTIATION;
@@ -430,14 +407,108 @@ impl Modem<'_> {
             len: 0,
             retry_at: deadline,
         };
+
+        let mut sending: Option<UartWrite> = None;
+        let mut inbound: Option<(Range<usize>, Instant)> = None;
+        // When a UART write is pending, the disjoint TUN scratch space holds
+        // one control burst from ppp.poll. It needs at most three 265-byte frames.
+        let mut control = 0;
+        let mut closing = false;
+        let mut ready = ffi::Readiness::default();
         if let PPPoSAction::Transmit(count) = ppp.poll(&mut tx, &mut rx) {
             request.record(&tx[..count])?;
             self.write(&tx[..count], Instant::now() + COMMAND)?;
         }
+
         loop {
-            let now = Instant::now();
-            let until = if *online {
-                if now >= echo_at {
+            let mut now = Instant::now();
+            if (!*online && !closing && now >= deadline)
+                || sending.as_ref().is_some_and(|tx| now >= tx.deadline)
+                || inbound
+                    .as_ref()
+                    .is_some_and(|(_, deadline)| now >= *deadline)
+            {
+                return Err(Error::Timeout);
+            }
+            if let Some(write) = &mut sending {
+                if ready.uart_write && write.advance(self.uart, &tx)? {
+                    sending = None;
+                }
+            }
+            if sending.is_none() && control != 0 {
+                let count = std::mem::take(&mut control);
+                tx[..count].copy_from_slice(&packet[..count]);
+                sending = Some(UartWrite::new(count, now + COMMAND));
+            }
+            if ready.uart_read && input_bytes.is_empty() {
+                input_bytes = 0..read_ready(self.uart, &mut input)?.map_or(0, <[u8]>::len);
+            }
+            while !closing && control == 0 {
+                if let Some((range, _)) = &inbound {
+                    if !ready.tun_write || !write_packet(&mut tun, &rx[range.clone()])? {
+                        break;
+                    }
+                    inbound = None;
+                    ready.tun_read = true; // Ingress can create an immediate response.
+                    shared.received();
+                }
+                let Some(index) = input_bytes.next() else {
+                    break;
+                };
+                let Some(frame) = frames.push(input[index])? else {
+                    continue;
+                };
+                ppp.consume(frame, &mut rx);
+                let output: &mut [u8] = if sending.is_some() {
+                    &mut packet
+                } else {
+                    &mut tx
+                };
+                match ppp.poll(output, &mut rx) {
+                    PPPoSAction::Transmit(count) => {
+                        if !*online {
+                            request.record(&output[..count])?;
+                            // Complete the bounded negotiation reply before bringing TUN up.
+                            self.write(&output[..count], deadline.min(now + COMMAND))?;
+                            now = Instant::now();
+                        } else if sending.is_some() {
+                            control = count;
+                        } else {
+                            sending = Some(UartWrite::new(count, now + COMMAND));
+                        }
+                    }
+                    PPPoSAction::Received(range) if *online => {
+                        inbound = Some((range, now + COMMAND));
+                        ready.tun_write = true;
+                    }
+                    PPPoSAction::EchoReply(id) if *online && id == echo_id => unanswered = 0,
+                    _ => (),
+                }
+                let status = ppp.status();
+                // Flush a peer's final control reply before publishing link loss.
+                closing = status.phase == Phase::Dead || (*online && status.ipv4.is_none());
+                if !*online && status.phase == Phase::Open {
+                    if now >= deadline {
+                        return Err(Error::Timeout);
+                    }
+                    let ipv4 = status.ipv4.ok_or(Error::Rejected)?;
+                    let address = ipv4.address.ok_or(Error::Rejected)?;
+                    // A peer may omit its address. TUN carries IPv4 without ARP.
+                    interface
+                        .bring_up(address, ipv4.peer_address.unwrap_or(address))
+                        .map_err(io_error)?;
+                    *online = true;
+                    ready.tun_read = true;
+                    echo_at = now + ECHO_INTERVAL;
+                    shared.publish(Status::Online { address });
+                }
+            }
+
+            if closing && sending.is_none() {
+                return Err(Error::LinkLost);
+            }
+            if sending.is_none() && !closing {
+                if *online && now >= echo_at {
                     if unanswered == ECHO_MISSES {
                         return Err(Error::LinkLost);
                     }
@@ -446,88 +517,83 @@ impl Modem<'_> {
                         .echo_request(echo_id, &mut tx)
                         .map_err(|_| Error::Io)?
                         .ok_or(Error::LinkLost)?;
-                    self.write(&tx[..count], now + COMMAND)?;
+                    sending = Some(UartWrite::new(count, now + COMMAND));
                     unanswered += 1;
                     echo_at = now + ECHO_INTERVAL;
-                }
-                echo_at
-            } else {
-                if now >= deadline {
-                    return Err(Error::Timeout);
-                }
-                if now >= request.retry_at {
+                } else if !*online && now >= request.retry_at {
                     self.write(&request.bytes[..request.len], deadline.min(now + COMMAND))?;
-                    request.retry_at = Instant::now() + RETRY_REQUEST;
-                }
-                deadline.min(request.retry_at)
-            };
-            let ready = match self.wait((*online).then_some(&tun), None, until) {
-                Ok(ready) => ready,
-                Err(Error::Timeout) => continue,
-                Err(error) => return Err(error),
-            };
-            let mut tun_ready = ready.tun;
-            let bytes = if ready.uart {
-                read_ready(self.uart, &mut input)?
-            } else {
-                None
-            };
-            if let Some(bytes) = bytes {
-                for &byte in bytes {
-                    if let Some(frame) = frames.push(byte)? {
-                        ppp.consume(frame, &mut rx);
-                        // At this boundary only one complete frame is available.
-                        match ppp.poll(&mut tx, &mut rx) {
-                            PPPoSAction::Transmit(count) => {
-                                if !*online {
-                                    request.record(&tx[..count])?;
-                                }
-                                self.write(&tx[..count], Instant::now() + COMMAND)?
-                            }
-                            PPPoSAction::Received(range) if *online => {
-                                self.receive_packet(
-                                    &mut tun,
-                                    &rx[range],
-                                    &mut ppp,
-                                    &mut packet,
-                                    &mut tx,
-                                )?;
-                                // Ingress can queue a TUN response synchronously.
-                                tun_ready = true;
-                                shared.received();
-                            }
-                            PPPoSAction::EchoReply(id) if *online && id == echo_id => {
-                                unanswered = 0;
-                            }
-                            _ => (),
-                        }
+                    now = Instant::now();
+                    request.retry_at = now + RETRY_REQUEST;
+                } else if *online && ready.tun_read {
+                    // TUN gives priority to its pending ingress response.
+                    if let Some(bytes) = read_ready(&mut tun, &mut packet)? {
+                        let count = ppp.send(bytes, &mut tx).map_err(|_| Error::Io)?;
+                        sending = Some(UartWrite::new(count, now + COMMAND));
                     }
                 }
             }
-            let status = ppp.status();
-            if status.phase == Phase::Dead || (*online && status.ipv4.is_none()) {
-                return Err(Error::LinkLost);
+
+            let mut until = if closing || *online {
+                now + COMMAND
+            } else {
+                deadline
+            };
+            if let Some(write) = &sending {
+                until = until.min(write.deadline);
+            } else if *online {
+                until = echo_at;
+            } else {
+                until = until.min(request.retry_at);
             }
-            if !*online && status.phase == Phase::Open {
-                let ipv4 = status.ipv4.ok_or(Error::Rejected)?;
-                let address = ipv4.address.ok_or(Error::Rejected)?;
-                // Some peers omit their point-to-point address. The NuttX
-                // TUN interface still carries IPv4 datagrams without ARP.
-                interface
-                    .bring_up(address, ipv4.peer_address.unwrap_or(address))
-                    .map_err(io_error)?;
-                *online = true;
-                tun_ready = true;
-                echo_at = Instant::now() + ECHO_INTERVAL;
-                shared.publish(Status::Online { address });
+            if let Some((_, deadline)) = &inbound {
+                until = until.min(*deadline);
             }
-            if *online && tun_ready {
-                if let Some(bytes) = read_ready(&mut tun, &mut packet)? {
-                    let count = ppp.send(bytes, &mut tx).map_err(|_| Error::Io)?;
-                    self.write(&tx[..count], Instant::now() + COMMAND)?;
-                }
-            }
+            let interest = ffi::Readiness {
+                uart_read: !closing && control == 0 && inbound.is_none(),
+                uart_write: sending.is_some(),
+                tun_read: *online && !closing && sending.is_none(),
+                tun_write: !closing && inbound.is_some(),
+            };
+            ready = match self.wait((*online).then_some(&tun), interest, until) {
+                Ok(ready) => ready,
+                Err(Error::Timeout) => ffi::Readiness::default(),
+                Err(error) => return Err(error),
+            };
         }
+    }
+}
+
+struct UartWrite {
+    bytes: Range<usize>,
+    deadline: Instant,
+}
+
+impl UartWrite {
+    fn new(count: usize, deadline: Instant) -> Self {
+        Self {
+            bytes: 0..count,
+            deadline,
+        }
+    }
+
+    fn advance(&mut self, uart: &mut File, buffer: &[u8]) -> Result<bool, Error> {
+        match uart.write(&buffer[self.bytes.clone()]) {
+            Ok(0) => Err(Error::Io),
+            Ok(count) => {
+                self.bytes.start += count;
+                Ok(self.bytes.is_empty())
+            }
+            Err(error) if retry(&error) => Ok(false),
+            Err(_) => Err(Error::Io),
+        }
+    }
+}
+
+fn write_packet(tun: &mut File, packet: &[u8]) -> Result<bool, Error> {
+    match tun.write(packet) {
+        Ok(count) if count == packet.len() => Ok(true),
+        Err(error) if retry(&error) => Ok(false),
+        _ => Err(Error::Io),
     }
 }
 

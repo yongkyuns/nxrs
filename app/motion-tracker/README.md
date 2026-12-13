@@ -832,6 +832,12 @@ waits for acknowledgments even on a nonblocking socket, which can delay BLE
 when TCP retransmits. The buffered sender queues writes in a fixed kernel pool.
 A modem that cannot recover command mode reports the fault and stops redialing.
 
+The PPP worker services UART reads while a write is pending. It retains one
+partial write and one packet awaiting TUN in its existing buffers. At 115200
+8N1, the UART's 4,095 usable receive slots hold about 355 ms of unread data.
+Longer sustained backpressure can still cause receive loss. Paced duplex tests
+in ESP32-S3 QEMU cover this path. Live Stamp timing remains to be measured.
+
 Returned display, touch, USB diagnostic and communications-start errors disable
 the affected output and leave acquisition running. An unavailable modem does
 not prevent BLE pairing. Errors are logged; there is no automatic output restart.
