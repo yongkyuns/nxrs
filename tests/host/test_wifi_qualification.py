@@ -13,12 +13,12 @@ SPEC.loader.exec_module(WIFI)
 
 
 class WifiQualificationTests(unittest.TestCase):
-    def test_quiescence_flags_bindings_preserve_width_and_report_ioctl_failures(self):
+    def test_interface_flags_preserve_width_and_link_requires_up_and_carrier(self):
         native = (WIFI.ROOT / 'hal/wifi/src/platform/nuttx/ffi/wifi_station.c').read_text()
         helpers = native[native.index('static int named('):
                          native.index('int wifi_station_available(')]
         bindings = native[native.index('int wifi_quiescence_available('):
-                          native.index('int wifi_station_link(')]
+                          native.index('int wifi_station_disconnect(')]
         source = r'''
 #include <assert.h>
 #include <errno.h>
@@ -26,6 +26,8 @@ class WifiQualificationTests(unittest.TestCase):
 #include <string.h>
 #define IFNAMSIZ 16
 #define IFF_UP (1u << 1)
+#define IFF_RUNNING (1u << 2)
+#define IFF_POINTOPOINT (1u << 6)
 enum { SIOCGIFFLAGS, SIOCSIFFLAGS };
 struct iwreq { char ifr_name[IFNAMSIZ]; };
 struct ifreq { char ifr_name[IFNAMSIZ]; uint32_t ifr_flags; };
@@ -58,6 +60,19 @@ int main(void) {
   assert(wifi_interface_flags_get(37, "", &flags, &mask) == EINVAL);
   assert(wifi_interface_flags_set(37, "interface-too-long", 0) == EINVAL);
   assert(calls == 4);
+
+  uint32_t link = 123;
+  assert(wifi_station_link(37, "wlan0", &link) == EIO && link == 123);
+  failure = 0;
+  current = IFF_UP | IFF_RUNNING | IFF_POINTOPOINT | (1u << 29);
+  assert(wifi_station_link(37, "wlan0", &link) == 0 && link == 1);
+  /* A delayed carrier notification can leave RUNNING set after ifdown. */
+  current &= ~IFF_UP;
+  assert(wifi_station_link(37, "wlan0", &link) == 0 && link == 0);
+  current &= ~IFF_RUNNING;
+  assert(wifi_station_link(37, "wlan0", &link) == 0 && link == 0);
+  current |= IFF_UP;
+  assert(wifi_station_link(37, "wlan0", &link) == 0 && link == 0);
   return 0;
 }
 '''
@@ -75,7 +90,8 @@ int main(void) {
                                          str(path / 'flags.c'), '-o', str(path / 'flags')],
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                subprocess.run([str(path / 'flags')], check=True, capture_output=True)
+                result = subprocess.run([str(path / 'flags')], text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_station_configures_mode_before_authentication_and_stops_on_errors(self):
         native = (WIFI.ROOT / 'hal/wifi/src/platform/nuttx/ffi/wifi_station.c').read_text()
