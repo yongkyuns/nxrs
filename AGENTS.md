@@ -1,3 +1,15 @@
+# Plain language
+
+Use plain English in replies, documentation, issue and PR text, UI labels, and
+new names. Prefer familiar words that say what something does. Use "where each
+setting comes from" or "setting source" instead of "provenance", "resource
+breakdown" or "record" instead of "ledger", and "test" instead of "witness" when
+describing a test. Apply the same judgment to similar wording.
+
+Keep necessary technical terms precise and explain them when the reader needs
+help. Preserve exact existing filenames, commands, API names and machine-readable
+fields when referring to them; do not rename interfaces solely to simplify prose.
+
 # Embedded execution requirements
 
 NXRS runs on embedded devices. Reliable and predictable behavior, high
@@ -110,7 +122,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   Applications own their record formats; build settings live in product profiles.
   Catalogues supply concrete resource configuration; sensor HALs own acquisition policy; chip drivers
   consume bus traits without depending on the concrete adapter. Do not add speculative OS
-  backends, host stubs or another logical profile alias. Host witnesses inject
+  backends, host stubs or another logical profile alias. Host tests inject
   test-only bus bindings. IMU and GNSS drivers own their `bindings.toml` declarations;
   the composition crate in `platform/` or a product-owned catalogue imports them
   through normal Cargo path dependencies, including workspace inheritance.
@@ -174,7 +186,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
 - Calls between Rust modules use typed Rust functions or private traits. Do not
   export a C HAL API, opaque context pointers, numeric status protocols or raw
   command/event layouts merely to connect Rust providers to Rust callers.
-  C exports needed only by SDK witnesses belong under `tests/`, enabled only
+  C exports needed only by SDK tests belong under `tests/`, enabled only
   for those tests. Actual SDK callbacks still use the required native ABI.
 - Keep private ABI glue beside its owning Rust provider in that provider's
   `ffi/` directory, including the Rust foreign declarations. Shared SDK bindings
@@ -221,9 +233,9 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   BLE and Wi-Fi keep every `platform` condition in that selector, including the
   admission of shared Rust support modules. `hal/radio-types` is dependency-free
   and used directly only by BLE and Wi-Fi.
-  Keep constructors and unavailable stubs in those implementations, and host source-injection
-  witnesses in separate test wiring. Prefer fixed named exports. The selector
-  must not contain implementation bodies or force its entire public namespace
+  Keep constructors and unavailable stubs in those implementations. Keep host tests
+  that inject provider source in separate test wiring. Prefer fixed named exports.
+  The selector must not contain implementation bodies or force its entire public namespace
   into the crate root. A crate's public API should be explicit in `lib.rs`;
   private placeholder/backend types need not become public to support `open()`.
   Gate a coherent module once instead of repeating its condition on each type,
@@ -244,8 +256,9 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   directly, without model feature forwarding or compatibility facades.
   Qualification controls belong in fixtures and named experiment cases, not
   production platform APIs. Use one `probe` feature for optional diagnostics
-  and test witnesses. Select coherent tracing implementations at a module boundary;
-  keep cfg conditions out of acquisition logic and individual tracing fields/methods.
+  and the tests that need them. Select coherent tracing implementations at a
+  module boundary; keep cfg conditions out of acquisition logic and individual
+  tracing fields/methods.
   Ordinary tests and executables need no diagnostic feature.
   Product profiles select a detector model and execution budget; build frontends
   derive its internal dependency features automatically when the product consumes
@@ -300,8 +313,9 @@ acquisition independent of model execution: transfer bounded owned copies,
 discard excess work, and join workers before releasing their storage. Product
 wiring supplies execution budgets; shared inference and alert policy must not
 inspect platform identity. Expired/failed inference means unavailable, never
-clear. Keep model/weight provenance and independent engine, dataset and device
-measurements reproducible; video FPS and inference FPS are separate metrics.
+clear. Record the source, version and preparation of models and weights. Keep
+independent engine, dataset and device measurements reproducible; video FPS and
+inference FPS are separate metrics.
 On fixed-priority targets, nonblocking handoff must also avoid spinning behind
 a preempted lower-priority producer. Use bounded try-lock transfers or a
 qualified protocol; a channel method named `try_recv` alone is not that proof.
@@ -343,7 +357,7 @@ until callbacks, renderers, WHEP cleanup and capture finalization have joined.
 Full screen reuses its camera session; offscreen renderers release their surfaces.
 Do not trade exact decoded-image identity for timestamp or arrival-order guesses.
 Android MediaCodec input tokens and byte-buffer output require the independent
-alternating-pixel witness before changes; the SDK texture path is not qualified.
+alternating-pixel test before changes; the SDK texture path is not qualified.
 Run the shared core/native suites and `clients/tests/multicamera_reference.py` with
 the relevant native runner. Report actual rendered FPS separately from codec and
 source FPS, and label emulator/simulator results separately from physical devices.

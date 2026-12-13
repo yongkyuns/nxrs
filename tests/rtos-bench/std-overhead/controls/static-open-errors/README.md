@@ -27,3 +27,16 @@ This evidence does not qualify production adoption. APIs that inspect the
 owned error payload, including `io::Error::get_ref`, may observe the change
 in representation. Review that compatibility and run the affected backend
 targets before changing the shared SDK.
+
+## Compatibility decision
+
+Keep this candidate inactive. At the recorded Rust revision, the change makes
+`get_ref()`, `get_mut()` and `into_inner()` return `None` for these four errors
+and changes their `Debug` output. Error kind and displayed text stay the same.
+See the pinned [error accessors](https://github.com/rust-lang/rust/blob/6c709eb428d472a3c3d93681c1ba37d44a1c27cf/library/core/src/io/error.rs)
+and [owned-error methods](https://github.com/rust-lang/rust/blob/6c709eb428d472a3c3d93681c1ba37d44a1c27cf/library/alloc/src/io/error.rs).
+
+[Issue #524](https://github.com/yongkyuns/nxrs/issues/524) tracks the required API
+compatibility decision and fresh baseline/candidate target measurements. The
+current SDK build path does not enable this experiment. Its original patch,
+negative test and recorded measurements remain unchanged.

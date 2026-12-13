@@ -1,26 +1,10 @@
-# Typed LED capability: first device-access implementation
+# LED capability
 
-**Status: proposed implementation; no production board is enabled by this change.**
-This is the first executable slice of the device-access design in
-[PR #10](https://github.com/yongkyuns/EmbeddedRust/pull/10), not a migration of the
-existing camera/storage providers or evidence that their std file paths are qualified.
-
-```text
-portable caller -> nxrs-led -> selected Rust provider
-                                  | File / OpenOptions (ownership + open/close)
-                                  | two private controls -> NuttX ioctl -> USERLED
-```
-
-The single `nxrs-led` crate owns `Led`, `LedSet`, and shared `DeviceError`.
-`NXRS_PLATFORM` selects one private provider; unset builds select `none`.
-`mock` owns independent, allocation-free in-memory state. `nuttx` owns a
-standard `File`; only
-`ULEDIOC_SUPPORTED` and `ULEDIOC_SETLED` need C in `src/platform/nuttx/ffi/`.
-There is no shared device object, generic ioctl API, POSIX wrapper, additional
-runtime, or third-party dependency. C contains neither policy nor descriptor
-ownership. Rust validates supported indices and maps errors.
-
-A portable caller imports only the facade and trait:
+`led::open()` acquires the profile-selected LED set through a portable synchronous
+API. One owner controls the configured endpoint until it drops; a competing open
+returns `Busy`, including from another task. Unbound builds return `Unsupported`.
+The crate owns `Led`, `LedSet`, and `DeviceError`; callers use the same API for
+NuttX and mock providers:
 
 ```rust,ignore
 use led::Led;
@@ -32,17 +16,23 @@ leds.set(0, false)?;
 The mask denotes supported logical indices, not current output state. Invalid
 indices (32 or greater) produce `InvalidData`; absent indices produce
 `Unsupported` without calling the driver. The provider caches the supported mask
-at acquisition. Mutable access serializes calls through that Rust object, but is
-not a claim of system-wide exclusive hardware ownership. A second NuttX opener
-may still control the same LEDs. No polling thread or service is needed for these
-synchronous controls, and no hard latency bound is claimed.
+at acquisition.
+
+One atomic guard covers `led::open()` and `UserLeds::open()` before they open or
+query the native device. Failed setup releases it; normal Drop closes the `File`
+first. Native code opening the device directly is outside this contract. The guard
+adds no worker, queue or heap allocation. Timing depends on the native driver.
+
+Explicit `MockLeds::new()` values remain independent test fixtures, separate from
+the global `open()` API. On a core-only target without atomic compare/exchange,
+global mock acquisition returns `Unsupported`; independent fixtures still work.
 
 ## Target integration gate
 
 The `nuttx` provider compiles only for a NuttX target. The host
 unit-test exception supplies two fake controls; it is not a native provider.
 
-Before adding this provider to a production product platform:
+The product profile owns target integration:
 
 1. Configure/register the board's NuttX USERLED device and select the provider in
    that product platform, not in application/service manifests.
@@ -80,13 +70,11 @@ NXRS_PLATFORM=mock cargo check -p nxrs-led --target thumbv6m-none-eabi
 python3 tools/check-architecture.py
 ```
 
-The hosted workflow runs these checks and verifies the emitted mock provider
-cfg. Rust provider tests use a real host File with
-fake control functions; Linux additionally checks descriptor cleanup. C tests
-compile the actual helper against deliberately fake headers to check request,
-pointer/payload, success/stale errno, failure output, and no-retry behavior.
-Neither is a NuttX target ABI test. No NuttX execution, physical LED qualification,
-latency, binary-size delta, or allocation measurement is claimed by these tests.
+The hosted workflow runs these checks and verifies mock selection. Rust tests
+use real host files and fake controls to check competing opens, cleanup and reuse
+after failures. Linux also checks that descriptors close. C tests use fake headers
+to check request values, output arguments and error handling. These tests do not
+establish target ABI compatibility, physical timing or native driver allocation.
 
 For footprint qualification, compare the same target/config/toolchain with a
 std baseline, LED Rust path, and final helper/driver enabled. Record text/rodata,

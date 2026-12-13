@@ -97,6 +97,14 @@ Partial startup rolls back owners already started. Observation failure or comman
 expiry also joins all started owners before returning the error. An abandoned
 control reply cannot block the service's completion or teardown.
 
+IMU/GNSS startup and joined shutdown return `navigation::SensorError`. Its `Imu`
+and `Gnss` variants retain the HAL cause directly, while `Io` moves an existing
+worker-creation error with its native code and owned source intact. These wrappers
+create no diagnostic strings or additional error boxes. Startup still allocates
+its inbox and worker, and blocking CLI methods create reply channels. The Motion
+Tracker failure test checks first and repeated formatting into a fixed buffer;
+it does not measure native startup.
+
 IMU samples carry SI units, host receive time and nominal hardware sample
 interval. Fusion integrates consecutive samples using that interval, skips
 missing input intervals, and exposes `imu_discontinuities`; it does not extrapolate

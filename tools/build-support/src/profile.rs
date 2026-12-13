@@ -180,7 +180,72 @@ fn read_source(path: PathBuf, kind: InputKind, edits: &SourceEdits) -> Result<(S
 fn read_input(path: PathBuf, kind: InputKind, edits: &SourceEdits) -> Result<(Value, Input)> {
     let (contents, input) = read_source(path, kind, edits)?;
     let data = parse_manifest(&input.path, &contents)?;
+    if kind == InputKind::Profile {
+        validate_profile_fields(&data).map_err(|error| format!("{}: {error}", input.path.display()))?;
+    }
     Ok((data, input))
+}
+
+/// Validate authored fields before inheritance can hide a misspelling. Product
+/// annotations belong in metadata; they never configure firmware implicitly.
+fn validate_profile_fields(data: &Value) -> Result<()> {
+    for key in data.as_object().ok_or("profile must be a table")?.keys() {
+        if !matches!(key.as_str(),
+            "name" | "extends" | "target" | "target-os" | "execution" | "board" | "board-dir"
+            | "crossdev" | "machine" | "image" | "requires-qemu" | "hal" | "hal-features"
+            | "composition" | "resources" | "devices" | "aliases" | "simulation" | "overlays"
+            | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
+            | "build" | "kconfig" | "nuttx-config" | "cpus" | "scheduling" | "init"
+            | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
+            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular"
+            | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
+            | "iram-layout" | "radio-firmware" | "metadata")
+        {
+            return Err(format!("unknown profile field {key}; product annotations belong under [metadata]"));
+        }
+    }
+    if data.get("metadata").is_some_and(|value| !value.is_object()) {
+        return Err("metadata must be a table".into());
+    }
+    if let Some(config) = data.get("kconfig") {
+        for (key, value) in config.as_object().ok_or("kconfig must be a table")? {
+            let valid = match key.as_str() {
+                "enable" | "disable" | "set" | "require" => value.as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string)),
+                "forbid-regex" => value.is_string(),
+                _ => return Err(format!("unknown profile field kconfig.{key}")),
+            };
+            if !valid {
+                return Err(format!("invalid kconfig.{key} value"));
+            }
+        }
+    }
+    validate_build_settings(data.get("build").unwrap_or(&Value::Null))
+}
+
+/// Shared by source resolution and programmatic build-policy inspection.
+pub fn validate_build_settings(settings: &Value) -> Result<()> {
+    if settings.is_null() {
+        return Ok(());
+    }
+    for (key, value) in settings.as_object().ok_or("build must be a table")? {
+        let valid = match key.as_str() {
+            "abi-profile" => matches!(value.as_str(), Some("active" | "minimal")),
+            "size-optimized" | "compact-inlining" | "diagnostics" | "trace-only-backtrace"
+            | "panic-immediate-abort" | "protected-runtime" => {
+                if !value.is_boolean() {
+                    return Err(format!("build.{key} must be a boolean"));
+                }
+                true
+            },
+            "diagnostics-trace-bytes" | "diagnostics-heap-backtrace-depth" => value.as_u64().is_some(),
+            _ => return Err(format!("unknown profile field build.{key}")),
+        };
+        if !valid {
+            return Err(format!("invalid build.{key} value"));
+        }
+    }
+    Ok(())
 }
 fn matches(value: &str, pattern: &str) -> bool {
     Regex::new(pattern).expect("static pattern").is_match(value)
@@ -671,6 +736,38 @@ impl Profile {
         self.origins.get(field).map(PathBuf::as_path)
     }
 
+    /// Configured capability budgets. Admission is not evidence that Cargo
+    /// consumes a capability, and per-device stacks must not be summed here.
+    pub fn resource_budgets(&self) -> Result<Value> {
+        let mut fields = serde_json::Map::new();
+        let mut insert = |field: &str, value: Value, default: Option<&str>| {
+            let origin = match default {
+                Some(rule) => json!({"kind":"default", "rule":rule}),
+                None => json!({"kind":"profile", "source":self.source_of(field), "field":field}),
+            };
+            fields.insert(field.into(), json!({"value":value, "origin":origin}));
+        };
+        for capability in ["imu", "gnss"] {
+            if self.binding(capability) == "nuttx" {
+                let settings = &self.data[capability];
+                insert(&format!("{capability}.stack-bytes"), json!(sensor_stack(settings)?),
+                    settings.get("stack-bytes").is_none().then_some("sensor acquisition stack per device"));
+            }
+        }
+        for owner in ["detector", "pulse", "init"] {
+            if let Some(value) = self.data[owner].get("stack-bytes") {
+                insert(&format!("{owner}.stack-bytes"), value.clone(), None);
+            }
+        }
+        for (owner, key) in [("init", "priority"), ("scheduling", "background"), ("scheduling", "normal")] {
+            if let Some(value) = self.data[owner].get(key) {
+                insert(&format!("{owner}.{key}"), value.clone(), None);
+            }
+        }
+        Ok(json!({"scope":"Configured entry and profile budgets; excludes source-owned workers, linked instance counts and runtime measurements.",
+            "profile":fields}))
+    }
+
     pub fn with_source_edits(&self, root: &Path, edits: &SourceEdits) -> Result<Self> {
         Self::resolve_with_source_edits(
             root, self.name(), &self.cli_overlays, self.product_manifest.as_deref(), edits,
@@ -756,8 +853,10 @@ impl Profile {
                 && v != "nuttx"
             {
                 resolved.data.as_object_mut().unwrap().remove(k);
+                overlay::replace_origin(&mut resolved.origins, k, &Value::Null, &path);
             }
             resolved.data["hal"][k] = v.clone();
+            overlay::replace_origin(&mut resolved.origins, &format!("hal.{k}"), v, &path);
         }
         overlay::merge(
             &mut resolved.data,
@@ -774,12 +873,7 @@ impl Profile {
                 }
                 _ => {
                     resolved.data[k] = v.clone();
-                    if matches!(
-                        k.as_str(),
-                        "composition" | "imu" | "kconfig" | "nuttx-config" | "board-dir"
-                    ) {
-                        resolved.origins.insert(k.clone(), path.clone());
-                    }
+                    overlay::replace_origin(&mut resolved.origins, k, v, &path);
                 }
             }
         }
@@ -832,7 +926,7 @@ impl Profile {
             .chain(self.native_board.iter().map(|board| &board.directory))
     }
 
-    /// Ordered profile and overlay provenance for deployment reports.
+    /// Profile and overlay source files, in loading order, for build reports.
     pub fn source_hashes(&self) -> Result<Vec<Value>> {
         if self.inputs.is_empty() {
             return self
@@ -886,6 +980,8 @@ impl Profile {
             "sources".into(),
             json!(self.profile_source_paths().collect::<Vec<_>>()),
         );
+        fields.insert("setting-sources".into(), json!(self.origins.iter()
+            .filter(|(field, _)| !field.is_empty()).collect::<BTreeMap<_, _>>()));
         fields.remove("resolved-composition");
         if let Some(graph) = self.composition()? {
             fields.insert(
@@ -1446,6 +1542,51 @@ mod tests {
             .join("../..")
             .canonicalize()
             .unwrap()
+    }
+
+    #[test]
+    fn authored_profile_typos_fail_before_inheritance_and_allow_explicit_metadata() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = &temporary.0;
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::create_dir_all(root.join("tests/profiles")).unwrap();
+        let base = root.join("tests/profiles/base.toml");
+        fs::write(root.join("tests/profiles/child.toml"), "extends='base'\n[build]\nsize-optimized=true\n").unwrap();
+        for (source, field) in [
+            ("nuttx-confg='native.conf'\n", "nuttx-confg"),
+            ("[buid]\nsize-optimized=true\n", "buid"),
+            ("[build]\nsize_optimized=true\n", "build.size_optimized"),
+            ("[build]\nsize-optimized='true'\n", "build.size-optimized"),
+            ("[kconfig]\nenabel=['NET']\n", "kconfig.enabel"),
+        ] {
+            fs::write(&base, source).unwrap();
+            let error = Profile::resolve(root, "child").unwrap_err();
+            assert!(error.contains(field) && error.contains("base.toml"), "{error}");
+        }
+        fs::write(&base, "[metadata.product]\nrevision='A'\n[build]\nsize-optimized=false\n").unwrap();
+        let profile = Profile::resolve(root, "child").unwrap();
+        assert_eq!(profile.data["metadata"]["product"]["revision"], "A");
+        assert_eq!(profile.data["build"]["size-optimized"], true);
+    }
+
+    #[test]
+    fn profile_setting_sources_follow_whole_table_replacement() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = &temporary.0;
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::create_dir_all(root.join("tests/profiles")).unwrap();
+        let base = root.join("tests/profiles/base.toml");
+        let child = root.join("tests/profiles/child.toml");
+        fs::write(&base, "[build]\nsize-optimized=true\ntrace-only-backtrace=true\n[init]\nstack-bytes=8192\n").unwrap();
+        fs::write(&child, "extends='base'\n[build]\nsize-optimized=false\n").unwrap();
+        let base = base.canonicalize().unwrap();
+        let child = child.canonicalize().unwrap();
+        let profile = Profile::resolve(root, "child").unwrap();
+        assert_eq!(profile.source_of("build.size-optimized"), Some(child.as_path()));
+        assert_eq!(profile.source_of("build.trace-only-backtrace"), None);
+        assert_eq!(profile.source_of("init.stack-bytes"), Some(base.as_path()));
+        let report = profile.json().unwrap();
+        assert_eq!(report["setting-sources"]["init.stack-bytes"], json!(base));
     }
 
     #[test]

@@ -217,6 +217,12 @@ fn clear_origin_tree(origins: &mut Origins, field: &str) {
     origins.retain(|key, _| key != field && !key.starts_with(&prefix));
 }
 
+/// Record a whole-field replacement, removing origins for discarded children.
+pub(crate) fn replace_origin(origins: &mut Origins, field: &str, value: &Value, source: &Path) {
+    clear_origin_tree(origins, field);
+    note_tree(origins, field, value, source);
+}
+
 fn error(path: &Path, property: &str, message: &str) -> String {
     format!("{}: {property}: {message}", path.display())
 }

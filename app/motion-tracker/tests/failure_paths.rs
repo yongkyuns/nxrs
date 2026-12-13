@@ -7,6 +7,9 @@
 #[path = "../src/error.rs"]
 mod error;
 
+#[path = "../src/communications/identity.rs"]
+mod identity;
+
 mod health {
     // Exercise the production supervision flow with the existing watchdog traits.
     // No device is opened and the fixture adds no production test hook.
@@ -133,7 +136,7 @@ mod health {
     }
 }
 
-use error::Error;
+use error::{CommunicationsError, Error};
 use navigation::observations::SensorFault;
 use nxrs_allocation_probe::{begin_measurement, Tracking};
 use std::alloc::System;
@@ -268,6 +271,104 @@ fn settings_errors() {
     assert_eq!(source.raw_os_error(), Some(28));
 }
 
+fn communications_errors() {
+    for (error, expected) in [
+        (
+            CommunicationsError::ReaderInUse,
+            "communications reader is in use",
+        ),
+        (
+            CommunicationsError::Panicked,
+            "telemetry links task panicked",
+        ),
+        (
+            CommunicationsError::Priority(execution::Error::Io),
+            "telemetry links priority: Io",
+        ),
+        (
+            CommunicationsError::InvalidInterval("telemetry report interval"),
+            "telemetry report interval must be greater than zero and at most one day",
+        ),
+        (
+            CommunicationsError::TlsUnavailable("collector"),
+            "collector TLS is unavailable",
+        ),
+        (
+            CommunicationsError::Cellular(cellular::Error::RecoveryRequired),
+            "the modem did not return to command mode",
+        ),
+        (
+            CommunicationsError::Pairing(telemetry::radio::PairingError::Ble(ble::Error::Busy)),
+            "BLE: Busy",
+        ),
+        (
+            CommunicationsError::Pairing(telemetry::radio::PairingError::Tls(tls::Error::Entropy)),
+            "Pairing key: Entropy",
+        ),
+    ] {
+        let mut output = Text::<128>::new();
+        write!(output, "{error}").unwrap();
+        assert_eq!(output.bytes(), expected.as_bytes());
+    }
+}
+
+fn identity_retry() {
+    for cause in [
+        tls::Error::Unsupported,
+        tls::Error::Busy,
+        tls::Error::Entropy,
+        tls::Error::Poisoned,
+        tls::Error::InvalidInput,
+        tls::Error::Capacity,
+        tls::Error::Crypto,
+        tls::Error::Authentication,
+        tls::Error::Time,
+        tls::Error::Io,
+    ] {
+        let slot = std::cell::OnceCell::new();
+        let mut attempts = 0;
+        for expected in 1..=2 {
+            let result = identity::get(&slot, 3, || {
+                attempts += 1;
+                Err(cause)
+            });
+            let error = CommunicationsError::from(result.err().unwrap());
+            let CommunicationsError::Tls(actual) = error else {
+                panic!("identity failure lost its TLS cause");
+            };
+            assert_eq!(actual, cause);
+            assert_eq!(attempts, expected);
+            assert!(
+                slot.get().is_none(),
+                "failed identity must remain retryable"
+            );
+            let mut output = Text::<128>::new();
+            write!(output, "{error}").unwrap();
+            assert!(output.bytes().starts_with(b"TLS: "));
+        }
+    }
+}
+
+fn navigation_errors() {
+    use navigation::SensorError;
+    for (error, expected) in [
+        (SensorError::Imu(imu::DeviceError::Busy), "Imu HAL: Busy"),
+        (
+            SensorError::Gnss(gnss::DeviceError::Timeout),
+            "Gnss HAL: Timeout",
+        ),
+        (SensorError::ImuPanicked, "imu service panicked"),
+        (SensorError::GnssPanicked, "gnss service panicked"),
+    ] {
+        let mut output = Text::<128>::new();
+        write!(output, "{error}").unwrap();
+        assert_eq!(output.bytes(), expected.as_bytes());
+    }
+    let error = SensorError::from(io::Error::from_raw_os_error(28));
+    let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+    assert_eq!(source.raw_os_error(), Some(28));
+}
+
 #[derive(Debug)]
 struct Original {
     tag: u32,
@@ -295,8 +396,14 @@ fn retained_sources() {
                 "io-source-first"
             },
             || {
-                let error = Error::CommunicationsStop(original);
-                let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
+                let error = Error::CommunicationsStop(CommunicationsError::Io(original));
+                let source = error
+                    .source()
+                    .unwrap()
+                    .source()
+                    .unwrap()
+                    .downcast_ref::<io::Error>()
+                    .unwrap();
                 let actual = source
                     .get_ref()
                     .unwrap()
@@ -432,6 +539,11 @@ fn main() {
     measured("typed-errors-repeat", bounded_errors);
     measured("settings-errors-first", settings_errors);
     measured("settings-errors-repeat", settings_errors);
+    measured("communications-errors-first", communications_errors);
+    measured("communications-errors-repeat", communications_errors);
+    measured("tls-identity-first-and-retry", identity_retry);
+    measured("navigation-errors-first", navigation_errors);
+    measured("navigation-errors-repeat", navigation_errors);
     retained_sources();
     measured("collector-reset-first", collector_recovery);
     measured("collector-reset-repeat", collector_recovery);

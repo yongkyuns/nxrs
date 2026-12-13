@@ -1,5 +1,6 @@
+use super::events as nuttx;
 use crate::{Error, Event, Point, Session};
-use acquisition::{nuttx, readiness, Worker};
+use acquisition::{readiness, Worker};
 use std::{
     fs::OpenOptions,
     io::{self, Read},
@@ -11,6 +12,11 @@ use std::{
 mod ffi;
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
+
+#[cfg(not(test))]
+const DEVICE_PATH: &str = env!("TOUCH_DEVICE");
+#[cfg(test)]
+const DEVICE_PATH: &str = "/dev/null";
 
 struct Lease;
 impl Drop for Lease {
@@ -35,27 +41,37 @@ impl Session for Touch {
     }
 }
 
-pub fn open(mut sink: impl FnMut(Event) -> bool + Send + 'static) -> Result<impl Session, Error> {
+pub fn open(sink: impl FnMut(Event) -> bool + Send + 'static) -> Result<impl Session, Error> {
+    open_path(DEVICE_PATH, sink)
+}
+
+fn open_path(
+    path: &str,
+    sink: impl FnMut(Event) -> bool + Send + 'static,
+) -> Result<impl Session, Error> {
     if TAKEN.swap(true, Ordering::AcqRel) {
         return Err(Error::Busy);
     }
-    let lease = Lease;
+    // Retain ownership through sink destruction even when native setup fails.
+    let pending = (sink, Lease);
     let layout = ffi::layout();
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(layout.nonblock)
-        .open(env!("TOUCH_DEVICE"))
+        .open(path)
         .map_err(|_| Error::Io)?;
+    // Retire the sink, then its descriptor, before admitting another owner.
+    let delivery = (pending.0, file, pending.1);
     let cancel = readiness::Cancel::new(nuttx::pipe).map_err(|_| Error::Io)?;
     let wake = cancel.reader.clone();
     Worker::start("touch", 2560, cancel, (), move |stop, _| {
-        let _lease = lease;
-        let mut file = file;
+        let mut delivery = delivery;
+        let (sink, file, _lease) = &mut delivery;
         let mut bytes = [0; 64];
         let mut finger = None;
         let frame = &mut bytes[..layout.size.into()];
         while !stop.load(Ordering::Acquire) {
-            if !readiness::wait(&file, &wake, nuttx::wait).map_err(|_| Error::Io)? {
+            if !readiness::wait(file, &wake, nuttx::wait).map_err(|_| Error::Io)? {
                 break;
             }
             match file.read(frame) {
@@ -80,6 +96,9 @@ pub fn open(mut sink: impl FnMut(Event) -> bool + Send + 'static) -> Result<impl
     .map(Touch)
     .map_err(|_| Error::Io)
 }
+
+#[cfg(all(test, not(target_os = "nuttx")))]
+mod tests;
 
 fn report(
     frame: &[u8],

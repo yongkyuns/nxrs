@@ -278,6 +278,7 @@ fn queued_expiry_is_nonfatal_and_stop_rejects_new_requests_immediately() {
 
 #[test]
 fn handle_is_send_sync_and_unsupported_mock_is_honest() {
+    let _fixture = crate::test_support::mock_fixture();
     fn send_sync<T: Send + Sync>() {}
     send_sync::<AidingHandle>();
     let mut session: Box<dyn crate::Session> =

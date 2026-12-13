@@ -41,6 +41,9 @@ or next goal, why it matters, and what they need to know to follow the approach.
 Bring scope and limitations forward when they affect the reader’s decision. Explain
 each concept where it first becomes useful.
 
+Apply [plain language](../../../AGENTS.md#plain-language) to prose, headings,
+diagrams, UI labels and new names. Use exact existing identifiers when citing them.
+
 For a site-wide review, map the published sections first. Follow the new-reader path
 in order and enter each section as a returning reader arriving from search. Check
 that the preceding page supplies any assumed knowledge, each concept has a clear

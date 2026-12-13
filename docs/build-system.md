@@ -45,6 +45,12 @@ portable HAL contracts with hardware acquisition unbound.
 Use `--overlay` to adjust devices, resources, or aliases on a profile with
 [peripheral composition](peripheral-composition.md#bindings-and-overlays).
 
+Profile resolution rejects unknown top-level fields and unknown or mistyped
+`[build]` and `[kconfig]` fields before inheritance or SDK preparation. Keep
+product-owned annotations under `[metadata]`; NXRS retains them as source data
+but they do not select firmware behavior. This catches a misspelled `[build]`
+table in the same way for profile inspection, dry runs, configuration and builds.
+
 Platform admission does not imply every HAL is implemented or physically
 qualified. CoreS3 sensor wiring still needs physical qualification. Desktop
 camera replay, recording, and UDP use portable Cargo features. The Windows
@@ -229,6 +235,35 @@ this also applies to `profile` and `config`. Command help, including
 `config check --help` and `config explain --help`, needs no workspace.
 Application discovery reports malformed app manifests instead of hiding them.
 
+### Inspect effective policies and configured budgets
+
+`cargo nxrs profile --platform m5stack-cores3-dual-imu` includes `setting-sources`
+to show where each profile field was written, `build-policy` for the NuttX size, inlining,
+panic and ABI choices, and `resource-budgets` for profile-owned stacks and
+priorities. Each policy value identifies an explicit profile or command-line
+selection, or the default rule that supplied it. The policy resolver is shared
+with the real build. A `[build]` table in a child profile replaces the inherited
+table as a unit; omitted settings then use the frontend defaults.
+
+Use `cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu
+--dry-run` with the actual build flags to include the registered command's
+stack and priority and any diagnostic override. If `[init]` selects an application
+startup entry, `resource-budgets.startup-entry` separately reports the stack and
+priority selected by the real init resolver, including their origins. Explicit
+`[init]` values override the registered command defaults; `--stack-size` and
+`--priority` set those command defaults. Profile-only inspection uses the default
+build flags. `cargo nxrs config show` adds effective native
+stack settings, who controls them, and where their values come from after native
+resolution. The real build retains the selected policy and configured budgets
+in `provider-selection.json`.
+
+These are configured budgets, not a complete runtime memory inventory. A profile
+can admit a capability that the app does not link, and acquisition stacks are
+per physical device. Source-owned workers, actual task counts, observed stack
+use and remaining headroom require the product's runtime qualification. For
+example, Motion Tracker owns its communications stack in its application code;
+the configuration report does not infer that budget by parsing Rust source.
+
 ## NuttX configuration
 
 Use `cargo nxrs config --app event-demo --platform cores3` to edit the native
@@ -338,8 +373,8 @@ reserves 96 bytes for this opaque rwlock. Other layout-changing settings,
 including mutex backtrace storage, still require the effective target check.
 After linking, the ABI comparison gate checks the selected target libc types
 against the native headers before accepting the build. A rejected comparison
-still writes `abi-report.json` with the measured native/Rust values and build
-provenance. Its size and alignment
+still writes `abi-report.json` with the measured native/Rust values and the
+build inputs. Its size and alignment
 coverage of `pthread_rwlock_t` establishes layout compatibility, not priority
 donation behavior for Rust `RwLock`. The owner fixture exercises ordinary Rust
 mutex donation, nested ownership, release and reuse. A new or external SDK,
@@ -357,12 +392,14 @@ default. Use `cargo nxrs build --panic-diagnostics ...` for formatted panic
 reports and full backtrace support. An explicit trace-only setting retains
 panic reports unless immediate abort is also selected. When backtraces are
 enabled, trace-only reports show raw addresses. The effective settings are
-recorded in the build provenance.
+recorded with the build settings.
 
-The CoreS3 `m5stack-cores3-dual-imu` profile explicitly selects trace-only
-backtraces, inherited by `m5stack-cores3-stamp-catm`. These profiles retain
-formatted panic reporting with immediate abort disabled unless explicitly
-overridden. Do not infer their panic policy from the frontend default.
+The CoreS3 `m5stack-cores3-dual-imu` profile and its `m5stack-cores3-stamp-catm`
+child inherit the immediate-abort default. Their release images do not retain
+formatted panic reporting. `--panic-diagnostics` selects reporting for a
+diagnostic build. An explicit trace-only reporting selection has different
+defaults; check `build-policy` with the actual build flags instead of inferring
+the result from a profile name.
 
 `panic = "abort"` selects termination instead of unwinding; it does not itself
 skip payload formatting or the panic hook. In the pinned std source a dynamic panic
@@ -406,7 +443,7 @@ are rejected; repeating the same value is allowed. `--dry-run` reports the
 requested values as `kconfig_overrides`. A real build verifies them again after
 `olddefconfig` and retains the effective `resolved.config`; a dry run does not
 establish that the target's Kconfig admits a symbol or value. The requests also
-participate in native cache identity and build provenance.
+help identify cached native builds and are recorded with the build inputs.
 
 ## Firmware compiler optimization
 
@@ -466,7 +503,7 @@ Flat, unsigned ESP32-S3 NuttX Simple Boot builds automatically try to
 reduce flash padding. The build measures the ROM-loaded prefix and relinks
 flash code at the first suitable offset. It keeps the stock layout if that
 offset needs another MMU page, fails validation, or leaves the binary the
-same size or larger. Build provenance records the effective IROM page offset.
+same size or larger. The build record includes the selected IROM page offset.
 Encrypted images, PSRAM-mirrored code or data, and multi-image flash layouts
 use native packaging.
 
@@ -553,7 +590,7 @@ it does not treat absent symbol names as sufficient driver-exclusion evidence.
 Evidence from both build directories and the report is retained in the
 `event-demo-esp32s3-nuttx` CI artifact. See the
 [D5 evidence scope](peripheral-composition-plan.md#paired-cores3-linked-device-evidence)
-for the limits of this paired witness.
+for the limits of this paired test.
 
 A separate job in the same workflow builds a finite composition matrix using
 the qualification-only consumers under
@@ -608,7 +645,7 @@ reuse. A changed retained native header or private SDK file invalidates that
 completed state.
 
 Success evidence has a separate lifecycle. Each invocation removes prior image,
-ABI, source-selection and provenance results and regenerates them from its Cargo
+ABI, source-selection and build-input records and regenerates them from its Cargo
 messages and actual artifacts. If Cargo reuses the Rust executable, its previous
 linker receipt is accepted only with the completed cache and the exact executable
 digest; `link-reuse.json` identifies that reuse. The native image is inspected
@@ -631,7 +668,7 @@ BMI270 at address `0x68` on `/dev/i2c0` at 400 kHz. The existing LSM6DSO overlay
 selects address `0x6a` on `/dev/i2c1` at 100 kHz. Both retain the UBX GNSS on
 `/dev/ttyS1` at 38400 baud. The firmware application and service code is identical.
 
-Prepare the pinned toolchain and NuttX submodules before starting the witness,
+Prepare the pinned toolchain and NuttX submodules before starting the test,
 using the prerequisites of the existing ESP32-S3 CI job. Run from a clean Linux
 x86-64 checkout at the revision to be qualified:
 
@@ -657,9 +694,9 @@ resolved graph and generated construction against fixed case expectations,
 checks native bus/pin configuration and helper ownership, and requires the
 observed inputs to remain unchanged after both builds succeed. It also checks the configuration actually
 consumed by Cargo, selected and excluded target drivers, private SDK and linker
-paths, source provenance, final ELF types and artifact digests. A shared path,
+paths, source versions, final ELF types and file hashes. A shared path,
 wrong-profile configuration, early child exit, build failure or deadline expiry
-fails the witness. Failed or interrupted orchestration retires both process
+fails the test. Failed or interrupted orchestration retires both process
 groups and retains logs plus an incomplete diagnostic record.
 
 Successful runs publish `concurrent-builds.json` and a finite `evidence/` bundle
@@ -681,7 +718,7 @@ python3 tools/check-concurrent-builds.py \
 The event-demo ESP32-S3 CI job runs both profiles concurrently, applies the
 existing firmware footprint limits to the BMI270 image and checks device closure
 on both linked images. The `event-demo-concurrent-profiles` artifact retains the
-qualification bundle and its output ownership receipts. The witness verifies
+qualification bundle and its output ownership receipts. The test verifies
 that the builds overlap while their prepared inputs are isolated and that both
 link successfully. D5 and S8 cover CPU parallelism, speedup, static device
 sizes, runtime allocation and physical sensor concurrency separately.

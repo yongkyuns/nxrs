@@ -62,12 +62,24 @@ The default configurations are under [the platform directories](../../platform/)
 
 The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings under `platform/nuttx/resources/` connect admitted native settings to Rust endpoints.
 
+The report's `setting-sources` shows where each profile field was written.
+`build-policy` shows the selected NuttX build options and why they were selected;
+`resource-budgets` shows configured stack sizes and priorities. Use `--dry-run`
+with the actual build flags to include command settings and startup overrides.
+`config show` also includes the resulting native stack settings. Runtime tests
+are still needed to measure actual stack use and workers configured in code.
+
+Unknown top-level profile fields and unknown or mistyped `[build]` and `[kconfig]`
+settings fail early. Product annotations belong in `[metadata]` and do not configure the
+firmware. Ordinary top-level tables such as `[build]` replace the corresponding
+inherited table; device and resource records follow the merge rules below.
+
 Read the output in this order:
 
 1. Check the profile name, target, and board. Make sure this is the configuration you intend to build.
 2. Check capability bindings. Availability here does not prove the application actually depends on that capability.
 3. For a composed device, inspect its resource, address or endpoint, wake settings, and aliases.
-4. Check the source list and composition provenance to see which profile or overlay supplied the final value.
+4. Check the source list and setting sources to see which profile or overlay supplied the final value.
 5. Use `cargo nxrs config check` with the same application and profile selections to check native Kconfig resolution. After a real NuttX build, inspect the effective `resolved.config` retained with the image.
 
 Profile inspection uses `--platform` even when the argument is an explicit profile name. Use `cargo nxrs profile --help` for profile inspection, `cargo nxrs config --help` for native settings, and `cargo nxrs build --help` for builds. A dry run validates selection; native resolution, compilation, and physical acquisition are separate checks.

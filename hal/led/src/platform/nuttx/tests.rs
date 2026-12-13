@@ -52,6 +52,7 @@ unsafe extern "C" fn userled_set(fd: c_int, index: u8, on: c_int) -> c_int {
 // fixture opens. /proc assertions are Linux-host-only, never target evidence.
 #[test]
 fn provider_validation_errors_and_file_lifetime() {
+    let _fixture = crate::test_support::fixture();
     STATE.with(|s| {
         *s.borrow_mut() = State {
             mask: 0x8000_0005,
@@ -62,6 +63,20 @@ fn provider_validation_errors_and_file_lifetime() {
     let fd = STATE.with(|s| s.borrow().fd);
     assert!(fd >= 0);
     assert_eq!(leds.supported().bits(), 0x8000_0005);
+    assert!(matches!(
+        UserLeds::open_path("/dev/null"),
+        Err(DeviceError::Busy)
+    ));
+    // Contending tasks must fail before opening or querying another descriptor.
+    std::thread::spawn(|| {
+        assert!(matches!(
+            UserLeds::open_path("/dev/null"),
+            Err(DeviceError::Busy)
+        ));
+        STATE.with(|s| assert_eq!(s.borrow().queries, 0));
+    })
+    .join()
+    .unwrap();
     leds.set(31, true).unwrap();
     STATE.with(|s| {
         let s = s.borrow();
@@ -90,6 +105,12 @@ fn provider_validation_errors_and_file_lifetime() {
     // Interior NUL must be rejected by std, before reaching either helper.
     assert!(UserLeds::open_path("/dev/invalid\0node").is_err());
     assert_eq!(STATE.with(|s| s.borrow().queries), queries);
+    // Both query failure and std open failure must release their reservations.
+    STATE.with(|s| s.borrow_mut().query_error = 0);
+    let reopened = UserLeds::open_path("/dev/null").unwrap();
+    let reopened_fd = STATE.with(|s| s.borrow().fd);
+    drop(reopened);
+    assert_closed(reopened_fd);
 
     for (kind, expected) in [
         (io::ErrorKind::WouldBlock, DeviceError::Busy),

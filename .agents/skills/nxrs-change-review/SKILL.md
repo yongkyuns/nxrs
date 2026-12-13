@@ -107,6 +107,10 @@ from optional preferences and unanswered questions. Do not inflate stylistic tas
 into a correctness issue. If no defect is found, state the reviewed scope and limits,
 not a guarantee. Include tests run, unavailable evidence, and unresolved risks.
 
+Follow [plain language](../../../AGENTS.md#plain-language) in findings, issue and PR
+text. Name the behavior and consequence directly; keep exact existing identifiers
+when citing code, commands or files.
+
 If merging is already authorized, re-fetch the actual PR head and target state and
 confirm required checks and review disposition for those exact revisions. Explain
 whether evidence covers the head alone or its integration with the current base.

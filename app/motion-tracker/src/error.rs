@@ -16,7 +16,7 @@ pub(super) enum Error {
     ClockStop(time::Error),
     TouchStop(touch::Error),
     TouchJoin(touch::Error),
-    CommunicationsStop(io::Error),
+    CommunicationsStop(CommunicationsError),
     SettingsSave(settings::Error),
 }
 
@@ -52,9 +52,75 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Io(error) | Self::CommunicationsStop(error) => Some(error),
+            Self::Io(error) => Some(error),
+            Self::CommunicationsStop(error) => Some(error),
             // The HAL/service causes do not implement std::error::Error.
             // Those causes remain available in their typed variants above.
+            _ => None,
+        }
+    }
+}
+
+/// Communications failures keep their causes without allocating another error.
+#[derive(Debug)]
+pub(super) enum CommunicationsError {
+    Io(io::Error),
+    Tls(tls::Error),
+    Pairing(telemetry::radio::PairingError),
+    Cellular(cellular::Error),
+    Priority(execution::Error),
+    InvalidInterval(&'static str),
+    ReaderInUse,
+    TlsUnavailable(&'static str),
+    Panicked,
+}
+
+impl From<io::Error> for CommunicationsError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<io::ErrorKind> for CommunicationsError {
+    fn from(error: io::ErrorKind) -> Self {
+        Self::Io(error.into())
+    }
+}
+
+impl From<tls::Error> for CommunicationsError {
+    fn from(error: tls::Error) -> Self {
+        Self::Tls(error)
+    }
+}
+
+impl fmt::Display for CommunicationsError {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(output),
+            Self::Tls(error) => write!(output, "TLS: {error:?}"),
+            Self::Pairing(error) => error.fmt(output),
+            Self::Cellular(error) => error.fmt(output),
+            Self::Priority(error) => write!(output, "telemetry links priority: {error:?}"),
+            Self::InvalidInterval(name) => {
+                write!(
+                    output,
+                    "{name} must be greater than zero and at most one day"
+                )
+            }
+            Self::ReaderInUse => output.write_str("communications reader is in use"),
+            Self::TlsUnavailable(name) => write!(output, "{name} TLS is unavailable"),
+            Self::Panicked => output.write_str("telemetry links task panicked"),
+        }
+    }
+}
+
+impl std::error::Error for CommunicationsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Pairing(error) => Some(error),
+            Self::Cellular(error) => Some(error),
+            // TLS and execution causes remain typed, but do not implement Error.
             _ => None,
         }
     }

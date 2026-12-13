@@ -113,6 +113,24 @@ backpressure, dropped sessions and IRQ cleanup isolation. Same-output Cargo
 rebuilds exercise single/multiple instances and all four supported sensor/bus
 bindings. Target compile/link evidence is separate from physical qualification.
 
+### Current coverage and remaining native endpoints
+
+Generated device names currently cover IMU, GNSS and battery. IMU and GNSS
+hold exclusive sessions; battery serializes each synchronous status request
+through its shared instance. Applications use typed namespaces rather than a
+runtime tree that they enumerate.
+
+LED, display, touch, camera and audio still open the single endpoint selected
+by their profile section. Their HALs enforce ownership, but they do not yet
+provide generated device names and aliases. See each HAL's API documentation
+for cleanup and mock behavior.
+
+[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks extending the
+existing model to these endpoints. Reuse the current `[capability].device`
+settings. Names, aliases and default `open()` calls must share one instance and
+ownership state; check resource conflicts and omit unused capabilities. Keep
+lifecycle tests and target size checks with that work.
+
 ## Current implementation and migration boundary
 
 The baseline inspected for this decision is
@@ -153,7 +171,7 @@ that both drivers remain in the linked firmware.
 | Provider-local `ffi/` | Mechanical ABI source for the consuming provider |
 | Product profile and overlays | Physical devices, BSP resource/pin assignments, aliases, requirements and budgets |
 | BSP resource mapping | Supported registrations, native pin symbols/numbering, fixed reservations, endpoint paths and required Kconfig |
-| Shared build support/controller | Schema discovery, resolution, validation, generic Rust generation, feature requests, target/native compilation orchestration and provenance |
+| Shared build support/controller | Schema discovery, resolution, validation, generic Rust generation, feature requests, target/native compilation and records of build inputs |
 | Cargo | Software dependency and feature resolution |
 | OS/BSP | Controller registration, physical wiring, kernel facilities and qualified transaction behavior |
 
@@ -242,7 +260,7 @@ the same rules to detached consumers. No entry point may silently reuse the last
 product's configuration.
 
 Native compilation still follows the consumed Cargo graph and required features.
-Retain target compiler/flags/header provenance, freshness, archive ownership and
+Record the target compiler version, flags, header sources, freshness, archive ownership and
 unconsumed-helper exclusion. Central orchestration is not permission to compile
 every helper mentioned by a profile.
 

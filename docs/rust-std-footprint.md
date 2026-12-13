@@ -1,8 +1,28 @@
 # Rust std memory and image size
 
-As a firmware application adds workers, its image can grow by a different amount than its live memory. Shared code may link once. A new worker still needs a stack and may need its own inbox. This reference keeps the detailed WROOM worker and queue measurements, the native C RTOS control, and the matched packet image comparison.
+Firmware code size and runtime RAM use can grow at different rates. Shared code may link once; each worker needs a stack and often an inbox. This page compares measured worker, queue and application costs.
 
 Start with [Rust std costs on NuttX](rust-std-overhead.md) for examples and interpretation by API, including how NXRS addresses the measured costs.
+
+## Current firmware budget reports
+
+CI saves `footprint.json` for the headless, TLS upload and BLE/cellular tracker
+builds. Reports compare linked flash, image size and static RAM against their
+limits, including when a limit is exceeded. Hashes identify the actual firmware
+and build inputs; missing files are listed. Keep the reports with the build's
+configuration and `provider-selection.json`.
+
+Heap use, task stacks, latency and individual library costs still need separate
+measurements: [#443](https://github.com/yongkyuns/nxrs/issues/443) and
+[#524](https://github.com/yongkyuns/nxrs/issues/524). To check an upload test build:
+
+```sh
+PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
+  --linked-flash 802816 --image 901120 --static-ram 104448 \
+  --report target/tracker-upload-sim/footprint.json
+```
+
+The older studies below describe their recorded builds.
 
 <a id="matched-work-not-just-matching-names"></a>
 
@@ -74,7 +94,7 @@ After joined teardown, worker cases retained 112 bytes above the warmed baseline
 
 NuttX's 4,096-byte request yielded 3,864–3,872 usable bytes; its 4,336-byte request yielded 4,104–4,112. Zephyr provided exactly 4,096. The latter control therefore retains 8–16 extra aligned bytes per NuttX worker. All passes produced the same total RAM. NuttX totals combine ELF reservations and observed native heap high water; Zephyr's reserved stacks and heap arena already belong to its ELF. The lower apparent NuttX total with equal requests does not provide equal usable capacity.
 
-The final **19,672 B / 9.6%** difference reconciles to +27,656 B queue storage/controls, +6,864 B worker storage, −13,304 B RAM instructions/vectors, and −1,544 B net remaining reservations/baseline/measurement storage. Equal payload and usable stack budgets do not explain the difference. The [detailed ledger](../tests/rtos-characterization/WROOM-REVIEW.md#ram-separate-requests-usable-stacks-and-queue-costs) identifies queue headers, allocator alignment, descriptor-related creation and spare preallocated pool storage. These are configured native API costs, not a Rust tax or unavoidable fixed kernel memory. Code-placement policies also differ from each other and from the MPSC timing images.
+The final **19,672 B / 9.6%** difference reconciles to +27,656 B queue storage/controls, +6,864 B worker storage, −13,304 B RAM instructions/vectors, and −1,544 B net remaining reservations/baseline/measurement storage. Equal payload and usable stack budgets do not explain the difference. The [detailed breakdown](../tests/rtos-characterization/WROOM-REVIEW.md#ram-separate-requests-usable-stacks-and-queue-costs) identifies queue headers, allocator alignment, descriptor-related creation and spare preallocated pool storage. These are configured native API costs, not a Rust tax or unavoidable fixed kernel memory. Code-placement policies also differ from each other and from the MPSC timing images.
 
 For the cooperative Embassy results and the associated deadline behavior, see [service RAM and deadlines](rtos-comparison.md#service-ram-and-deadline-behavior).
 
@@ -105,9 +125,9 @@ Rust retained about 14.8% more linked code/data in this fixture. Its much smalle
 
 **Inline payload capacity dominates the added std inbox storage.** The 30,720 payload bytes account arithmetically for about 91% of the 33,616-byte increase above the thread-only control. Crossbeam adds 28,168 heap bytes and 4,320 linked resident bytes over the std-service image. Its three queues and selection machinery provide different admission isolation; these aggregate differences do not isolate selector overhead. Consolidating queues saves resources only if a shared FIFO preserves the required stop/control behavior.
 
-**The packet image difference is primarily instructions.** Of the 20,018 extra linked bytes, 19,262 are instructions, 676 read-only data and 80 initialized RAM data. The section ledger establishes where the bytes reside, but does not assign them all to formatting, runtime support or generic specialization. Shared support can link once, while each new type or handler may retain specialized code. The small flat-binary delta reflects padding, not free executable storage. [Section breakdown](history/rust-footprint-study.md#final-packet-fixture).
+**The packet image difference is primarily instructions.** Of the 20,018 extra linked bytes, 19,262 are instructions, 676 read-only data and 80 initialized RAM data. The section breakdown shows where the bytes reside, but does not assign them all to formatting, runtime support or generic specialization. Shared support can link once, while each new type or handler may retain specialized code. The small flat-binary delta reflects padding, not free executable storage. [Section breakdown](history/rust-footprint-study.md#final-packet-fixture).
 
-**The native control identifies recurring costs without calling the remainder fixed RTOS overhead.** Zephyr's separately linked images add 4,256 B per worker: 4,096 stack and 160 object/entry/observation bytes. NuttX's one-worker control adds 4,328 heap plus 28 static bytes for an equal request, before whole-section alignment. Raising NuttX's request to meet the usable-stack floor adds 4,800 B across twenty workers. Queue bookkeeping is still the largest positive cross-RTOS difference. Native POSIX message nodes and descriptor-backed queues have different storage policies from both Zephyr's static queue and Rust's typed ring. The older October ledger remains historical; its 15,728-byte difference must not be combined with these new values.
+**The native control identifies recurring costs without calling the remainder fixed RTOS overhead.** Zephyr's separately linked images add 4,256 B per worker: 4,096 stack and 160 object/entry/observation bytes. NuttX's one-worker control adds 4,328 heap plus 28 static bytes for an equal request, before whole-section alignment. Raising NuttX's request to meet the usable-stack floor adds 4,800 B across twenty workers. Queue bookkeeping is still the largest positive cross-RTOS difference. Native POSIX message nodes and descriptor-backed queues have different storage policies from both Zephyr's static queue and Rust's typed ring. The October results describe an older build; its 15,728-byte difference must not be combined with these new values.
 
 ## Conclusions
 

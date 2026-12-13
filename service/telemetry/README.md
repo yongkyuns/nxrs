@@ -34,6 +34,10 @@ diagnostics; normal consumers do not need it. Neither transport operation opens
 a modem, selects a route or creates a worker. `radio::pair` is a convenience for
 opening the caller-configured BLE services; `radio::Output::start` accepts an
 existing listener.
+Both return `radio::PairingError`, preserving the cause of a BLE-open or TLS
+pairing-key failure without a diagnostic string or boxed I/O error. Callers can
+match the variants directly; display keeps the `BLE: ...` and `Pairing key: ...`
+prefixes.
 
 ## Compose a service
 
@@ -159,7 +163,7 @@ qualification requirements.
 
 Focused host tests cover arbitrary bytes, admission, summary priority, partial
 writes, stream replacement, deadline expiry and legacy request compatibility.
-The isolated `syslog_allocation` witness checks first and repeated codec,
+The isolated `syslog_allocation` test checks first and repeated codec,
 publication and error cases with the Rust global allocator. It excludes native
 RAMLOG/TLS heap activity, scheduling and physical timing.
 The existing QEMU tracker fixtures keep their explicit console diagnostic

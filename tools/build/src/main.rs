@@ -420,6 +420,9 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     let mut evidence = nxrs_build::deployment::validate(root, &app.manifest, &profile, os)?;
     if os == "nuttx" {
         evidence["mutex_policy"] = nxrs_build::mutex_policy::evidence(&app, &options)?;
+        if dry {
+            nxrs_build::nuttx::add_configuration_report(&profile, Some(&app), &options, &mut evidence)?;
+        }
     }
     let out = out.unwrap_or_else(|| {
         root.join("target/build")
@@ -525,9 +528,13 @@ fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
             println!("{line}");
         }
     } else {
+        let mut report = profile.json()?;
+        if profile.data.get("board").is_some() {
+            nxrs_build::nuttx::add_configuration_report(&profile, None, &Options::default(), &mut report)?;
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&profile.json()?).map_err(|error| error.to_string())?
+            serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
         );
     }
     Ok(ExitCode::SUCCESS)

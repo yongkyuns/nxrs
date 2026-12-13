@@ -8,8 +8,8 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 
 use crate::fusion::{GnssInput, Submit};
-use crate::{control, ControlCompletion, ControlRequest, RequestError, RequestId};
-use gnss::{DeviceError, GnssFix, Session};
+use crate::{control, ControlCompletion, ControlRequest, RequestError, RequestId, SensorError};
+use gnss::{GnssFix, Session};
 use messaging::{bounded, Inbox, Sender};
 
 const INBOX_CAPACITY: usize = 32;
@@ -81,7 +81,7 @@ pub struct GnssHandle {
     control: Sender<Event>,
     replies: control::Client<GnssStatus>,
     aiding: Option<gnss::AidingHandle>,
-    join: Option<JoinHandle<io::Result<GnssStats>>>,
+    join: Option<JoinHandle<Result<GnssStats, SensorError>>>,
     stopping: Arc<AtomicBool>,
 }
 impl GnssService {
@@ -97,7 +97,7 @@ impl GnssService {
     }
     /// Start with a retained completion slot but no notification callback.
     /// Blocking compatibility requests are separate from that retained slot.
-    pub fn start_on(self, device: &'static impl gnss::Device) -> io::Result<GnssHandle> {
+    pub fn start_on(self, device: &'static impl gnss::Device) -> Result<GnssHandle, SensorError> {
         self.start_on_with_wake(device, || {})
     }
 
@@ -113,14 +113,14 @@ impl GnssService {
         self,
         device: &'static impl gnss::Device,
         wake: impl FnMut() + Send + 'static,
-    ) -> io::Result<GnssHandle> {
+    ) -> Result<GnssHandle, SensorError> {
         let (control, inbox) = bounded(INBOX_CAPACITY);
         // This endpoint only admits messages; acquisition invokes it in task context.
         let sink = crate::inbox_sink(control.clone(), |event| match event {
             gnss::Event::Time(_) => None,
             event => Some(Event::Device(event)),
         });
-        let device = device.open(sink).map_err(hal_error)?;
+        let device = device.open(sink).map_err(SensorError::Gnss)?;
         Self::start_device(self, device, control, inbox, wake)
     }
 
@@ -128,7 +128,7 @@ impl GnssService {
     pub(super) fn start_with_test_device<D: Session + Send + 'static>(
         self,
         device: D,
-    ) -> io::Result<(GnssHandle, TestInput)> {
+    ) -> Result<(GnssHandle, TestInput), SensorError> {
         let (control, inbox) = bounded(INBOX_CAPACITY);
         let inject = TestInput(control.clone());
         let handle = Self::start_device(self, device, control, inbox, || {})?;
@@ -152,7 +152,7 @@ impl GnssService {
         control: Sender<Event>,
         inbox: Inbox<Event>,
         wake: impl FnMut() + Send + 'static,
-    ) -> io::Result<GnssHandle> {
+    ) -> Result<GnssHandle, SensorError> {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
         let (replies, output) = control::channel(wake);
@@ -211,13 +211,13 @@ impl GnssHandle {
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "gnss status reply closed"))
     }
     /// Blocking joined teardown after the caller has resolved progress dependencies.
-    pub fn stop(mut self) -> io::Result<GnssStats> {
+    pub fn stop(mut self) -> Result<GnssStats, SensorError> {
         self.request_stop();
         self.join
             .take()
             .expect("owned join")
             .join()
-            .map_err(|_| io::Error::other("gnss service panicked"))?
+            .map_err(|_| SensorError::GnssPanicked)?
     }
     fn request_stop(&self) {
         // Shutdown has independent admission. A full inbox already wakes its owner.
@@ -237,16 +237,6 @@ impl GnssHandle {
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "gnss service stopped"))
     }
 }
-fn hal_error(error: DeviceError) -> io::Error {
-    let kind = match error {
-        DeviceError::Unsupported => io::ErrorKind::Unsupported,
-        DeviceError::Busy | DeviceError::Full => io::ErrorKind::WouldBlock,
-        DeviceError::Timeout => io::ErrorKind::TimedOut,
-        DeviceError::Io => io::ErrorKind::Other,
-        DeviceError::InvalidData => io::ErrorKind::InvalidData,
-    };
-    io::Error::new(kind, format!("Gnss HAL: {error:?}"))
-}
 impl Drop for GnssHandle {
     fn drop(&mut self) {
         self.request_stop();
@@ -258,7 +248,7 @@ fn run<D: Session>(
     inbox: Inbox<Event>,
     stopping: &AtomicBool,
     mut replies: control::Replies<GnssStatus, impl FnMut()>,
-) -> io::Result<GnssStats> {
+) -> Result<GnssStats, SensorError> {
     let mut stats = GnssStats::default();
     let mut sampling = true;
     let mut fault = None;
@@ -333,9 +323,9 @@ fn run<D: Session>(
     let stop = device.request_stop();
     let joined = device.join();
     stats.dropped = stats.dropped.saturating_add(u64::from(device.dropped()));
-    stop.and(joined).map_err(hal_error)?;
+    stop.and(joined).map_err(SensorError::Gnss)?;
     if let Some(error) = fault {
-        return Err(hal_error(error));
+        return Err(SensorError::Gnss(error));
     }
     Ok(stats)
 }

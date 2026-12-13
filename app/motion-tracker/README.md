@@ -81,15 +81,21 @@ app does not accumulate an error list. A nonquiescent shutdown leaves the
 watchdog armed. A quiescent shutdown attempts disarm before returning, including
 when the work failed. Dropping the watchdog handle does not implicitly disarm it.
 
-The focused host witness uses the real supervision code with the existing
+The focused host test uses the real supervision code with the existing
 watchdog traits. It exercises arm refusal, unsupported hardware, feed/disarm
 failures, primary-error precedence and nonquiescent shutdown. Separate first
 and repeated windows check zero Rust allocator calls for error construction,
 propagation and bounded rendering of the covered types, including exact TLS
 causes and retained I/O sources. An allocating positive control checks that the
-probe detects an owned message. The witness also checks that a failed collector
+probe detects an owned message. The test also checks that a failed collector
 frame retains its native I/O code and that replacement streams start a complete
 frame without renewing the spent report interval.
+
+Communications also keeps TLS, BLE pairing, cellular and priority failures as
+typed errors. A failed TLS open leaves the identity slot empty so the next attempt
+can retry. The test injects each TLS open error twice and checks the cause, empty
+slot and zero allocator calls. Successful SDK setup and buffer reservation are
+covered by separate TLS checks.
 
 ```sh
 cargo test --locked -p nxrs-motion-tracker --test failure_paths
@@ -100,11 +106,11 @@ This covers the stated error paths, not an allocation-free or panic-safe app.
 CLI validation, settings/battery setup, worker creation, shared TLS identity
 initialization and the TLS SDK retain their existing resource requirements.
 Logger installation and option parsing still precede runtime watchdog arming.
-Some setup failures still construct owned diagnostic errors, including a failed
-shared TLS identity initialization that may recur on retry. HALs that already
+Some CLI and battery setup failures still construct owned diagnostic errors.
+HALs that already
 reduce a native failure to a fieldless enum do not expose the discarded native
 code. Ordinary logging still formats on the caller; the production RAM syslog
-sink below removes its console dependency. The host failure witness installs
+sink below removes its console dependency. The host failure test installs
 no logger and establishes no physical latency, stack-watermark, native-heap or
 watchdog-reset timing guarantee.
 

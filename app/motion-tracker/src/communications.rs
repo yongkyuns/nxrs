@@ -1,11 +1,13 @@
 //! Motion Tracker's communications workflow and endpoint ownership.
 //! The product coordinates BLE, cellular summaries and map routing on one worker.
 mod aiding;
+mod identity;
 mod remote;
 #[cfg(test)]
 mod tests;
 mod uplink;
 
+use crate::error::CommunicationsError as Error;
 use aiding::Aiding;
 pub(super) use aiding::Config as AidingConfig;
 use ble::{peripheral::Service, Uuid};
@@ -213,7 +215,7 @@ impl Drop for TelemetryOwner<'_> {
 
 pub struct Communications {
     shared: Arc<Mutex<Shared>>,
-    task: Option<JoinHandle<io::Result<()>>>,
+    task: Option<JoinHandle<Result<(), Error>>>,
 }
 
 impl Communications {
@@ -221,7 +223,7 @@ impl Communications {
         config: Config,
         telemetry: &mut Option<Telemetry>,
         mut notify: impl FnMut() + Send + 'static,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, Error> {
         if let Some(telemetry) = telemetry.as_ref() {
             validate_interval(telemetry.interval, "telemetry report interval")?;
         }
@@ -253,14 +255,9 @@ impl Communications {
 
     fn start_owner(
         telemetry: &mut Option<Telemetry>,
-        spawn: impl FnOnce(Arc<Mutex<Shared>>) -> io::Result<JoinHandle<io::Result<()>>>,
-    ) -> io::Result<Self> {
-        let owned = telemetry.take().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "communications reader is in use",
-            )
-        })?;
+        spawn: impl FnOnce(Arc<Mutex<Shared>>) -> io::Result<JoinHandle<Result<(), Error>>>,
+    ) -> Result<Self, Error> {
+        let owned = telemetry.take().ok_or(Error::ReaderInUse)?;
         let shared = Arc::new(Mutex::new(Shared {
             telemetry: Some(owned),
             ..Shared::default()
@@ -272,7 +269,7 @@ impl Communications {
             }),
             Err(error) => {
                 *telemetry = shared.lock().unwrap().telemetry.take();
-                Err(error)
+                Err(error.into())
             }
         }
     }
@@ -282,8 +279,8 @@ impl Communications {
     pub fn pair_or_start(
         links: &mut Option<Self>,
         telemetry: &mut Option<Telemetry>,
-        start: impl FnOnce(&mut Option<Telemetry>) -> io::Result<Self>,
-    ) -> io::Result<()> {
+        start: impl FnOnce(&mut Option<Telemetry>) -> Result<Self, Error>,
+    ) -> Result<(), Error> {
         if links
             .as_ref()
             .is_some_and(|links| links.pair(Pairing::Start))
@@ -347,16 +344,14 @@ impl Communications {
         tile
     }
 
-    pub fn stop(&mut self) -> io::Result<()> {
+    pub fn stop(&mut self) -> Result<(), Error> {
         if let Some(task) = self.task.take() {
             self.shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .stopping = true;
             task.thread().unpark();
-            return task
-                .join()
-                .map_err(|_| io::Error::other("telemetry links task panicked"))?;
+            return task.join().map_err(|_| Error::Panicked)?;
         }
         Ok(())
     }
@@ -378,15 +373,12 @@ impl Communications {
     }
 }
 
-fn validate_interval(interval: Duration, name: &str) -> io::Result<()> {
+fn validate_interval(interval: Duration, name: &'static str) -> Result<(), Error> {
     if interval.is_zero()
         || interval > MAX_REPORT_INTERVAL
         || Instant::now().checked_add(interval).is_none()
     {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{name} must be greater than zero and at most one day"),
-        ));
+        return Err(Error::InvalidInterval(name));
     }
     Ok(())
 }
@@ -404,35 +396,17 @@ impl Drop for Communications {
     }
 }
 
-fn tls_identity(slot: &OnceCell<tls::Identity>, connections: usize) -> io::Result<&tls::Identity> {
-    if slot.get().is_none() {
-        let mut identity = tls::open().map_err(|error| match error {
-            tls::Error::Capacity => io::ErrorKind::OutOfMemory.into(),
-            error => io::Error::other(format!("TLS: {error:?}")),
-        })?;
-        identity
-            .reserve_connection_buffers(connections)
-            .map_err(|_| io::ErrorKind::OutOfMemory)?;
-        let _ = slot.set(identity);
-    }
-    Ok(slot.get().unwrap())
-}
-
 fn run(
     shared: &Mutex<Shared>,
     mut config: Config,
     telemetry: &mut Telemetry,
     notify: &mut impl FnMut(),
-) -> io::Result<()> {
+) -> Result<(), Error> {
     // Pairing from the display can spawn this worker after the display has
     // taken its fixed background priority.
     match execution::configure_current(execution::Priority::Normal) {
         Ok(()) | Err(execution::Error::Unsupported) => {}
-        Err(error) => {
-            return Err(io::Error::other(format!(
-                "telemetry links priority: {error:?}"
-            )))
-        }
+        Err(error) => return Err(Error::Priority(error)),
     }
     telemetry.capture.register_owner();
     let metered = config.cellular.is_some();
@@ -470,7 +444,7 @@ fn serve(
     modem: Option<(&uplink::Modem, Option<Collector>)>,
     telemetry: &mut Telemetry,
     notify: &mut impl FnMut(),
-) -> io::Result<()> {
+) -> Result<(), Error> {
     let identity = OnceCell::new();
     let capture_view = telemetry.capture.view();
     let capture = &mut telemetry.capture;
@@ -496,7 +470,7 @@ fn serve(
     let connections = usize::from(config.allow_ble)
         + usize::from(cellular.is_some())
         + usize::from(config.relays.map.is_some() || config.relays.time.is_some());
-    let tls = || tls_identity(&identity, connections);
+    let tls = || identity::get(&identity, connections, tls::open);
     let mut cellular_status = None;
     let mut reported_failure = false;
 
@@ -561,8 +535,9 @@ fn serve(
                 Pairing::Start => match radio.as_mut() {
                     Some(output) => output.show_pairing_code(),
                     None => {
-                        match tls().and_then(|identity| {
+                        match tls().map_err(Error::Tls).and_then(|identity| {
                             radio::pair(identity, config.ble, config.names.product)
+                                .map_err(Error::Pairing)
                         }) {
                             Ok(output) => radio = Some(output),
                             Err(error) => {
@@ -696,7 +671,7 @@ fn serve(
             }
             Ok(false)
         }) {
-            break Err(error);
+            break Err(error.into());
         }
         if collector_log_admitted {
             continue;

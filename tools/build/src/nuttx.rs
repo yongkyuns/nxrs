@@ -416,6 +416,101 @@ fn panic_policy(settings: &Value, options: &Options) -> Result<(bool, bool)> {
     })
 }
 
+/// The same effective policy is consumed by builds and all inspection paths.
+struct BuildPolicy {
+    size: bool,
+    compact_inlining: bool,
+    trace: bool,
+    immediate: bool,
+    abi: String,
+}
+
+impl BuildPolicy {
+    fn resolve(profile: &Profile, options: &Options) -> Result<Self> {
+        options.validate_for_backend("nuttx")?;
+        let settings = profile.data.get("build").unwrap_or(&Value::Null);
+        crate::profile::validate_build_settings(settings)?;
+        let target = profile.data["target"].as_str().unwrap_or("");
+        let (size, compact_inlining) = size_policy(settings, target, options)?;
+        let (trace, immediate) = panic_policy(settings, options)?;
+        let abi = settings.get("abi-profile").and_then(Value::as_str)
+            .or(options.abi.as_deref()).unwrap_or("active");
+        if !["active", "minimal"].contains(&abi)
+            || (profile.data.pointer("/build/protected-runtime") == Some(&json!(true)) && abi != "active")
+        {
+            return Err("invalid ABI profile".into());
+        }
+        Ok(Self { size, compact_inlining, trace, immediate, abi: abi.into() })
+    }
+
+    fn add_to_report(&self, profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
+        let origin = |key: &str, cli: Option<&str>, default: &str| {
+            if profile.data["build"].get(key).is_some() {
+                json!({"kind":"profile", "field":format!("build.{key}"),
+                    "source":profile.source_of(&format!("build.{key}"))})
+            } else if let Some(argument) = cli {
+                json!({"kind":"command line", "argument":argument})
+            } else {
+                json!({"kind":"default", "rule":default})
+            }
+        };
+        let panic_origin = |key, cli, default| if options.panic_diagnostics {
+            json!({"kind":"command line", "argument":"--panic-diagnostics"})
+        } else { origin(key, cli, default) };
+        report["build-policy"] = json!({
+            "size-optimized":{"value":self.size, "origin":origin("size-optimized", options.size.then_some("--size-optimized"), "disabled unless selected")},
+            "compact-inlining":{"value":self.compact_inlining, "origin":origin("compact-inlining", options.compact_inlining.then_some("--compact-inlining"), "enabled for size-optimized ESP32-S3")},
+            "trace-only-backtrace":{"value":self.trace, "origin":panic_origin("trace-only-backtrace", options.trace.then_some("--trace-only-backtrace"), "trace-only standard library")},
+            "panic-immediate-abort":{"value":self.immediate, "origin":panic_origin("panic-immediate-abort", options.immediate.then_some("--panic-immediate-abort"), "enabled unless trace-only reporting is explicitly selected or trace-only is disabled")},
+            "panic-reporting":!self.immediate,
+            "abi-profile":{"value":self.abi, "origin":origin("abi-profile", options.abi.as_ref().map(|_| "--abi-profile"), "active target ABI")},
+        });
+        report["resource-budgets"] = resource_budgets(profile, app)?;
+        Ok(())
+    }
+}
+
+/// Add the build's selected policy and configured budgets to an existing report.
+pub fn add_configuration_report(profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
+    BuildPolicy::resolve(profile, options)?.add_to_report(profile, app, options, report)
+}
+
+/// Configured budgets only: this does not inventory source-owned workers or
+/// establish runtime use, headroom, or the set of linked capability instances.
+fn resource_budgets(profile: &Profile, app: Option<&App>) -> Result<Value> {
+    let mut budgets = profile.resource_budgets()?;
+    if let Some(app) = app {
+        budgets["registered-command"] = json!({"manifest":app.manifest,"command":app.command,
+            "stack-bytes":app.stack,"priority":app.priority,
+            "selection":"registered command metadata, including command-line overrides"});
+        let init = boot::init_config(profile, &app.command, app.priority.into(), app.stack.into())?;
+        if !init.is_empty() {
+            let number = |symbol: &str| -> Result<u64> {
+                init.get(symbol)
+                    .ok_or_else(|| format!("missing generated {symbol}"))?
+                    .parse::<u64>()
+                    .map_err(|error| error.to_string())
+            };
+            let origin = |field: &str| {
+                if profile.data["init"].get(field).is_some() {
+                    let field = format!("init.{field}");
+                    json!({"kind":"profile", "source":profile.source_of(&field), "field":field})
+                } else {
+                    json!({"kind":"registered command", "field":field})
+                }
+            };
+            let entrypoint: String = serde_json::from_str(
+                init.get("INIT_ENTRYPOINT").ok_or("missing generated INIT_ENTRYPOINT")?,
+            ).map_err(|error| error.to_string())?;
+            budgets["startup-entry"] = json!({"entrypoint":entrypoint,
+                "stack-bytes":number("INIT_STACKSIZE")?,"priority":number("INIT_PRIORITY")?,
+                "origins":{"stack-bytes":origin("stack-bytes"),"priority":origin("priority")},
+                "selection":"generated NuttX init entry"});
+        }
+    }
+    Ok(budgets)
+}
+
 fn stage_sources(root: &Path, out: &Path) -> Result<()> {
     let nuttx = out.join("nuttx");
     let apps = out.join("apps");
@@ -514,6 +609,7 @@ impl Inspection {
     }
 
     pub fn inspect(&mut self, root: &Path, app: &App, p: &Profile, options: &Options) -> Result<Value> {
+        let policy = BuildPolicy::resolve(p, options)?;
         let deployment = deployment::validate(root, &app.manifest, p, "nuttx")?;
         let protected = deployment["nuttx-build-mode"] == "protected";
         let board = string(&p.data, "board")?;
@@ -564,6 +660,13 @@ impl Inspection {
         report["profile"] = json!(p.name());
         report["application"] = json!(app.bin);
         report["config"] = json!(config);
+        policy.add_to_report(p, Some(app), options, &mut report)?;
+        // These are the effective native settings, with the same source and
+        // ownership as `config explain`; no Rust source parsing is involved.
+        report["resource-budgets"]["native"] = json!(report["symbols"].as_object()
+            .into_iter().flatten().filter(|(name, _)|
+                name.ends_with("STACKSIZE") || name.ends_with("STACK_DEFAULT") || name.as_str() == "ARCH_INTERRUPTSTACK")
+            .collect::<BTreeMap<_, _>>());
         Ok(report)
     }
 }
@@ -616,7 +719,7 @@ fn build_or_prepare(
     preview: Option<&str>,
 ) -> Result<()> {
     let firmware = preview.is_none();
-    options.validate_for_backend("nuttx")?;
+    let policy = BuildPolicy::resolve(p, options)?;
     let requested = options.kconfig()?;
     let mut deployment = deployment::validate(root, &app.manifest, p, "nuttx")?;
     let protected = deployment["nuttx-build-mode"] == "protected";
@@ -624,36 +727,9 @@ fn build_or_prepare(
     let board = string(&p.data, "board")?;
     let machine = string(&p.data, "machine")?;
     let image = string(&p.data, "image")?;
-    let settings = p.data.get("build").unwrap_or(&Value::Null);
-    if !settings.is_null()
-        && !settings.as_object().is_some_and(|o| {
-            o.keys().all(|s| {
-                [
-                    "abi-profile",
-                    "size-optimized",
-                    "compact-inlining",
-                    "diagnostics",
-                    "diagnostics-trace-bytes",
-                    "diagnostics-heap-backtrace-depth",
-                    "trace-only-backtrace",
-                    "panic-immediate-abort",
-                    "protected-runtime",
-                ]
-                .contains(&s.as_str())
-            })
-        })
-    {
-        return Err("invalid platform build settings".into());
-    }
-    let (size, compact_inlining) = size_policy(settings, target, options)?;
-    let (trace, immediate) = panic_policy(settings, options)?;
-    let abi = match settings.get("abi-profile") {
-        Some(value) => value.as_str().ok_or("build.abi-profile must be a string")?,
-        None => options.abi.as_deref().unwrap_or("active"),
-    };
-    if !["active", "minimal"].contains(&abi) || (protected && abi != "active") {
-        return Err("invalid ABI profile".into());
-    }
+    let BuildPolicy { size, compact_inlining, trace, immediate, ref abi } = policy;
+    let abi = abi.as_str();
+    policy.add_to_report(p, Some(app), options, &mut deployment)?;
     let signed = p.data.get("mcuboot").is_some();
     let signing = if signed && firmware {
         Some(boot::Signing::environment()?)

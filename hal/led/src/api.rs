@@ -41,6 +41,7 @@ impl LedSet {
 
 /// Synchronous LED controls. No worker, queue or allocation is required by this
 /// contract. Execution time still depends on the selected provider/driver.
+/// `open()` exclusively acquires the configured LED set until the owner drops.
 /// Dropping a resource does not promise to turn the LEDs off.
 pub trait Led {
     fn supported(&self) -> LedSet;

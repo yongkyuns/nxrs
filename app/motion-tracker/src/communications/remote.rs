@@ -6,7 +6,7 @@ use maps::wire::{Key, Receiver, Response};
 
 use super::{
     aiding::{ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT},
-    Endpoint,
+    Endpoint, Error,
 };
 use navigation::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
@@ -151,7 +151,7 @@ impl<'a> Requests<'a> {
     #[cfg(test)]
     pub fn service(
         &mut self,
-        identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
+        identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
         phone_live: bool,
         phone: Option<Response>,
         time_at: Option<Instant>,
@@ -169,7 +169,7 @@ impl<'a> Requests<'a> {
 
     pub fn service_phone(
         &mut self,
-        identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
+        identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
         phone_live: bool,
         phone: Option<Response>,
         time_at: Option<Instant>,
@@ -213,7 +213,7 @@ impl<'a> Requests<'a> {
                     if let Some(endpoint) = self.relays.endpoint(query).copied() {
                         let started = if self.relays.phone_time {
                             let open = open_phone?;
-                            open(endpoint).and_then(|stream| {
+                            open(endpoint).map_err(Error::Io).and_then(|stream| {
                                 let relay = Relay::connected(
                                     identity()?,
                                     Transport::Phone(stream),
@@ -284,12 +284,9 @@ impl<'a> Requests<'a> {
         }
     }
 
-    fn start_relay(&mut self, query: Query, now: Instant) -> io::Result<()> {
+    fn start_relay(&mut self, query: Query, now: Instant) -> Result<(), Error> {
         if !tls::Identity::SUPPORTS_PINNED_CLIENT {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "relay TLS is unavailable",
-            ));
+            return Err(Error::TlsUnavailable("relay"));
         }
         // Admit the attempt before any socket work so immediate failures still
         // spend the metered aiding allowance, just like asynchronous failures.
@@ -369,7 +366,7 @@ impl<'a> Relay<'a> {
         stream: Transport,
         endpoint: Endpoint,
         query: Query,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, Error> {
         let exchange = Exchange::new(query)?;
         let connection = identity.connect_pinned(stream, endpoint.pin, query.limit())?;
         Ok(Self::Request {
@@ -384,8 +381,8 @@ impl<'a> Relay<'a> {
         query: Query,
         relays: &Relays,
         now: Instant,
-        identity: impl FnOnce() -> io::Result<&'a tls::Identity>,
-    ) -> io::Result<Option<Reply>> {
+        identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
+    ) -> Result<Option<Reply>, Error> {
         match self {
             Self::Connect => {
                 let endpoint = relays.endpoint(query).unwrap();
@@ -415,7 +412,9 @@ impl<'a> Relay<'a> {
                         return Ok(None);
                     }
                 }
-                return exchange.poll(connection, gnss::monotonic_us);
+                return exchange
+                    .poll(connection, gnss::monotonic_us)
+                    .map_err(Error::Io);
             }
         }
         Ok(None)

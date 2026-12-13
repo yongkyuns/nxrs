@@ -10,6 +10,9 @@ Read [AGENTS.md](../../../AGENTS.md), the current implementation and callers, an
 existing document that owns the decision. Continue routine work without repeated
 approval requests; ask only when an unresolved choice materially changes the result.
 
+Use [plain language](../../../AGENTS.md#plain-language) for proposed names, examples
+and decision text. Keep required technical terms precise and explain their effect.
+
 ## Establish the contract
 
 1. State the problem in terms of an observable failure, missing capability, or
@@ -134,7 +137,7 @@ Update the existing owning architecture/design page with the selected contract,
 why it was chosen, meaningful rejected alternatives, compatibility/migration, and
 remaining qualification. Use the source map in [docs/README.md](../../../docs/README.md).
 Keep historical plans clearly historical; do not create a competing architecture
-page or a separate decision ledger for a choice already owned elsewhere. Put terms
+page or a separate decision record for a choice already owned elsewhere. Put terms
 and rationale beside the contract so later changes can find them.
 
 Define acceptance evidence proportionate to the change: independent public-contract

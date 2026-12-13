@@ -7,8 +7,8 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 
 use crate::fusion::{ImuInput, Submit};
-use crate::{control, ControlCompletion, ControlRequest, RequestError, RequestId};
-use imu::{DeviceError, ImuSample, Session};
+use crate::{control, ControlCompletion, ControlRequest, RequestError, RequestId, SensorError};
+use imu::{ImuSample, Session};
 use messaging::{bounded, Inbox, Sender};
 
 const INBOX_CAPACITY: usize = 32;
@@ -65,7 +65,7 @@ enum Event {
 pub struct ImuHandle {
     control: Sender<Event>,
     replies: control::Client<ImuStatus>,
-    join: Option<JoinHandle<io::Result<ImuStats>>>,
+    join: Option<JoinHandle<Result<ImuStats, SensorError>>>,
     stopping: Arc<AtomicBool>,
 }
 impl ImuService {
@@ -82,7 +82,7 @@ impl ImuService {
     /// Acquire the caller's logical device while keeping service policy portable.
     /// Reserves the same retained completion slot as `start_on_with_wake`, with
     /// no notification callback. Blocking compatibility requests are separate.
-    pub fn start_on(self, selected: &'static impl imu::Device) -> io::Result<ImuHandle> {
+    pub fn start_on(self, selected: &'static impl imu::Device) -> Result<ImuHandle, SensorError> {
         self.start_on_with_wake(selected, || {})
     }
 
@@ -98,11 +98,11 @@ impl ImuService {
         self,
         selected: &'static impl imu::Device,
         wake: impl FnMut() + Send + 'static,
-    ) -> io::Result<ImuHandle> {
+    ) -> Result<ImuHandle, SensorError> {
         let (control, inbox) = bounded(INBOX_CAPACITY);
         // This endpoint only admits messages; acquisition invokes it in task context.
         let sink = crate::inbox_sink(control.clone(), |event| Some(Event::Device(event)));
-        let device = selected.open_default(sink).map_err(hal_error)?;
+        let device = selected.open_default(sink).map_err(SensorError::Imu)?;
         Self::start_device(self, device, control, inbox, wake)
     }
 
@@ -110,7 +110,7 @@ impl ImuService {
     pub(super) fn start_with_test_device<D: Session + Send + 'static>(
         self,
         device: D,
-    ) -> io::Result<(ImuHandle, TestInput)> {
+    ) -> Result<(ImuHandle, TestInput), SensorError> {
         let (control, inbox) = bounded(INBOX_CAPACITY);
         let inject = TestInput(control.clone());
         let handle = Self::start_device(self, device, control, inbox, || {})?;
@@ -134,7 +134,7 @@ impl ImuService {
         control: Sender<Event>,
         inbox: Inbox<Event>,
         wake: impl FnMut() + Send + 'static,
-    ) -> io::Result<ImuHandle> {
+    ) -> Result<ImuHandle, SensorError> {
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
         let (replies, output) = control::channel(wake);
@@ -185,13 +185,13 @@ impl ImuHandle {
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "imu status reply closed"))
     }
     /// Blocking joined teardown after the caller has resolved progress dependencies.
-    pub fn stop(mut self) -> io::Result<ImuStats> {
+    pub fn stop(mut self) -> Result<ImuStats, SensorError> {
         self.request_stop();
         self.join
             .take()
             .expect("owned join")
             .join()
-            .map_err(|_| io::Error::other("imu service panicked"))?
+            .map_err(|_| SensorError::ImuPanicked)?
     }
     fn request_stop(&self) {
         // Shutdown has independent admission. A full inbox already wakes its owner.
@@ -211,16 +211,6 @@ impl ImuHandle {
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "imu service stopped"))
     }
 }
-fn hal_error(error: DeviceError) -> io::Error {
-    let kind = match error {
-        DeviceError::Unsupported => io::ErrorKind::Unsupported,
-        DeviceError::Busy | DeviceError::Full => io::ErrorKind::WouldBlock,
-        DeviceError::Timeout => io::ErrorKind::TimedOut,
-        DeviceError::Io => io::ErrorKind::Other,
-        DeviceError::InvalidData => io::ErrorKind::InvalidData,
-    };
-    io::Error::new(kind, format!("Imu HAL: {error:?}"))
-}
 impl Drop for ImuHandle {
     fn drop(&mut self) {
         self.request_stop();
@@ -232,7 +222,7 @@ fn run<D: Session>(
     inbox: Inbox<Event>,
     stopping: &AtomicBool,
     mut replies: control::Replies<ImuStatus, impl FnMut()>,
-) -> io::Result<ImuStats> {
+) -> Result<ImuStats, SensorError> {
     let mut stats = ImuStats::default();
     let mut sampling = true;
     let mut fault = None;
@@ -300,9 +290,9 @@ fn run<D: Session>(
     let stop = device.request_stop();
     let joined = device.join();
     stats.dropped = stats.dropped.saturating_add(u64::from(device.dropped()));
-    stop.and(joined).map_err(hal_error)?;
+    stop.and(joined).map_err(SensorError::Imu)?;
     if let Some(error) = fault {
-        return Err(hal_error(error));
+        return Err(SensorError::Imu(error));
     }
     Ok(stats)
 }
@@ -310,10 +300,12 @@ fn run<D: Session>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use imu::DeviceError;
     use std::time::Duration;
     struct Source {
         stopped: bool,
         joined: SyncSender<()>,
+        terminal: Option<DeviceError>,
     }
     impl Session for Source {
         fn request_stop(&mut self) -> Result<(), DeviceError> {
@@ -323,13 +315,42 @@ mod tests {
         fn join(&mut self) -> Result<(), DeviceError> {
             assert!(self.stopped);
             self.joined.try_send(()).unwrap();
-            Ok(())
+            self.terminal.map_or(Ok(()), Err)
         }
         fn is_finished(&self) -> bool {
             false
         }
         fn dropped(&self) -> u32 {
             0
+        }
+    }
+
+    #[test]
+    fn terminal_sensor_error_survives_join_and_preserves_cleanup_precedence() {
+        for terminal in [None, Some(DeviceError::Timeout)] {
+            let (_fusion, inputs) = crate::FusionService::new();
+            let (control, inbox) = bounded(1);
+            assert!(control
+                .try_send(Event::Device(imu::Event::Failed(DeviceError::Io)))
+                .is_ok());
+            let (joined, retired) = sync_channel(1);
+            let (_client, replies) = control::channel(|| {});
+            let result = run(
+                ImuService::new(inputs.imu),
+                Source {
+                    stopped: false,
+                    joined,
+                    terminal,
+                },
+                inbox,
+                &AtomicBool::new(false),
+                replies,
+            );
+            retired.try_recv().unwrap();
+            let Err(SensorError::Imu(actual)) = result else {
+                panic!("joined failure lost its IMU cause");
+            };
+            assert_eq!(actual, terminal.unwrap_or(DeviceError::Io));
         }
     }
 
@@ -355,6 +376,7 @@ mod tests {
                 Source {
                     stopped: false,
                     joined,
+                    terminal: None,
                 },
                 inbox,
                 &stop,
@@ -415,6 +437,7 @@ mod tests {
                 Source {
                     stopped: false,
                     joined,
+                    terminal: None,
                 },
                 inbox,
                 &stop,

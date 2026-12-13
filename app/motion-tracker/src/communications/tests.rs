@@ -14,7 +14,10 @@ fn invalid_intervals_preserve_the_callers_endpoint_before_starting_io() {
         let error = Communications::start(test_config(), &mut pending, || {})
             .err()
             .unwrap();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(matches!(
+            error,
+            Error::InvalidInterval("telemetry report interval")
+        ));
         assert!(pending.is_some());
     }
 
@@ -31,7 +34,10 @@ fn invalid_intervals_preserve_the_callers_endpoint_before_starting_io() {
         let error = Communications::start(config, &mut pending, || {})
             .err()
             .unwrap();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(matches!(
+            error,
+            Error::InvalidInterval("collector report interval")
+        ));
         assert!(pending.is_some());
     }
 }
@@ -300,7 +306,7 @@ fn error_and_unwinding_workers_return_the_reader_after_join() {
                     let _control = incoming.lock().unwrap();
                     panic!("fixture worker failure");
                 }
-                Err(io::Error::other("fixture initialization failure"))
+                Err(io::Error::other("fixture initialization failure").into())
             })
         })
         .unwrap();
@@ -319,7 +325,7 @@ fn pairing_retry_restarts_an_exited_worker_with_the_existing_reader() {
         Communications::start_owner(&mut pending, |incoming| {
             thread::Builder::new().spawn(move || {
                 let _owner = TelemetryOwner::take(&incoming);
-                Err(io::Error::other("fixture worker failure"))
+                Err(io::Error::other("fixture worker failure").into())
             })
         })
         .unwrap(),

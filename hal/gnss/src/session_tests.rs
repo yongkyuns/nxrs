@@ -85,8 +85,9 @@ fn fault_survives_full_sink_and_repeated_join_even_when_stop_cancels_notificatio
     assert!(worker.is_finished());
 }
 #[test]
-fn mock_stop_wakes_its_wait_and_no_delivery_outlives_join() {
+fn mock_ownership_survives_stop_and_dropped_sessions_until_delivery_retires() {
     use crate::Session;
+    let _fixture = crate::test_support::mock_fixture();
     let (sender, receiver) = sync_channel(1);
     let mut session = crate::mock_tests::open(move |event| {
         sender.try_send(event).map_err(|error| Rejected {
@@ -98,6 +99,10 @@ fn mock_stop_wakes_its_wait_and_no_delivery_outlives_join() {
         })
     })
     .unwrap();
+    assert!(matches!(
+        crate::mock_tests::open(|_| Ok(())),
+        Err(DeviceError::Busy)
+    ));
     session.request_stop().unwrap();
     session.join().unwrap();
     assert!(session.is_finished());
@@ -107,6 +112,38 @@ fn mock_stop_wakes_its_wait_and_no_delivery_outlives_join() {
         receiver.try_recv(),
         Err(std::sync::mpsc::TryRecvError::Disconnected)
     ));
+
+    // Reopen starts a fresh acquisition on the same configured device.
+    crate::mock_tests::open(|_| Ok(())).unwrap().join().unwrap();
+
+    let (entered, seen) = sync_channel(1);
+    let (release, wait) = sync_channel(1);
+    let session = crate::mock_tests::open(move |_| {
+        entered.send(()).unwrap();
+        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    seen.recv_timeout(Duration::from_secs(2)).unwrap();
+    drop(session);
+    assert!(matches!(
+        crate::mock_tests::open(|_| Ok(())),
+        Err(DeviceError::Busy)
+    ));
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match crate::mock_tests::open(|_| Ok(())) {
+            Ok(mut session) => {
+                session.join().unwrap();
+                break;
+            }
+            Err(DeviceError::Busy) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            _ => panic!("mock receiver did not retire"),
+        }
+    }
 }
 
 #[test]
