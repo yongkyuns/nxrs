@@ -200,8 +200,17 @@ pub(crate) const ESP32S3_KERNEL_SIZE: u64 = 0x80000;
 // Match the pinned ESP32-S3 PREBUILD formula before compiling Rust helpers.
 pub(crate) const ESP32S3_USERSPACE: u64 = 0x3c000030 + ESP32S3_KERNEL_SIZE;
 
+const WIFI_ASSOCIATION_WAIT: &str = "ESPRESSIF_WIFI_ASSOCIATION_WAIT";
+
+fn wifi_association_wait(profile: &Profile) -> bool {
+    profile.data["target"] == "xtensa-esp32s3-nuttx" && profile.wifi_exclusive_station()
+}
+
 fn standard(profile: &Profile, protected: bool) -> BTreeMap<String, String> {
     let mut v = BTreeMap::new();
+    if wifi_association_wait(profile) {
+        v.insert(WIFI_ASSOCIATION_WAIT.into(), "y".into());
+    }
     if let Some(board) = profile.native_board() {
         v.extend([
             ("ARCH_BOARD_CUSTOM".into(), "y".into()),
@@ -367,6 +376,9 @@ fn check_ownership(
     let protected = profile.data.pointer("/build/protected-runtime") == Some(&json!(true));
     for (key, value) in standard(profile, protected) {
         check(&key, &value, "builder")?;
+    }
+    if !wifi_association_wait(profile) {
+        check(WIFI_ASSOCIATION_WAIT, "n", "wifi.exclusive-station")?;
     }
     if profile.wifi_exclusive_station() {
         for key in EXCLUSIVE_WIFI_CONFLICTS {
@@ -668,6 +680,12 @@ impl Configuration {
     pub fn validate(&self, profile: &Profile, config: &str) -> Result<()> {
         self.mutex_policy.validate_config(config)?;
         required(config, &self.requirements, &self.forbid)?;
+        let association_wait = line(WIFI_ASSOCIATION_WAIT, "y");
+        if !wifi_association_wait(profile) && config.lines().any(|entry| entry == association_wait) {
+            return Err(format!(
+                "CONFIG_{WIFI_ASSOCIATION_WAIT} requires exclusive ESP32-S3 station ownership"
+            ));
+        }
         if profile.wifi_exclusive_station() {
             let effective: BTreeMap<_, _> = config.lines().filter_map(assignment).collect();
             for &key in EXCLUSIVE_WIFI_CONFLICTS {
@@ -972,7 +990,7 @@ mod tests {
             stack: 8192,
         };
         let profile = Profile::from_data(
-            json!({"hal":{"wifi":"nuttx"}, "wifi":{"interface":"wlan0", "exclusive-station":true}, "kconfig":{}}),
+            json!({"target":"xtensa-esp32s3-nuttx", "hal":{"wifi":"nuttx"}, "wifi":{"interface":"wlan0", "exclusive-station":true}, "kconfig":{}}),
             vec![],
         );
         let config = Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
@@ -983,6 +1001,32 @@ mod tests {
             .collect::<String>()
             + "CONFIG_BUILD_FLAT=y\n";
         config.validate(&profile, &base).unwrap();
+        let symbol = line(WIFI_ASSOCIATION_WAIT, "y");
+        assert!(base.lines().any(|entry| entry == symbol));
+        let mut shared = profile.clone();
+        shared.data["wifi"]["exclusive-station"] = json!(false);
+        assert!(validate_overrides(
+            &shared,
+            &app,
+            &Options {
+                enable: vec![WIFI_ASSOCIATION_WAIT.into()],
+                ..Options::default()
+            },
+        )
+        .unwrap_err()
+        .contains(WIFI_ASSOCIATION_WAIT));
+        let shared_config =
+            Configuration::assemble(&shared, &app, false, &Options::default()).unwrap();
+        let shared_effective = shared_config
+            .values
+            .iter()
+            .map(|(k, v)| line(k, v) + "\n")
+            .collect::<String>()
+            + &format!("CONFIG_BUILD_FLAT=y\n{symbol}\n");
+        assert!(shared_config
+            .validate(&shared, &shared_effective)
+            .unwrap_err()
+            .contains(WIFI_ASSOCIATION_WAIT));
         for &symbol in EXCLUSIVE_WIFI_CONFLICTS {
             let enabled = format!("{base}CONFIG_{symbol}=y\n");
             assert!(

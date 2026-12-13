@@ -139,7 +139,8 @@
       "0165-xtensa-retire-wifi-scan-signal.patch",
       "0166-bluetooth-retain-tx-queue-per-slot.patch",
       "0167-bluetooth-rollback-tx-start.patch",
-      "0168-mqueue-allocate-before-publishing-inode.patch"
+      "0168-mqueue-allocate-before-publishing-inode.patch",
+      "0169-esp32s3-wifi-wait-for-live-association.patch"
     ]
   },
   "mcuboot": {
