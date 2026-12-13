@@ -683,7 +683,10 @@ proof. The linked fixtures retain the measured workload and limitations.
   guarantee. The combined-radio results below remain bounded functional checks.
   The direct-entry WROOM camera assigns station control to NXRS with
   `wifi.exclusive-station = true`. The builder excludes WAPI, boot-time DHCP,
-  and the shell's `ifconfig`, `ifup`, `ifdown`, and DHCP `renew` commands. If the worker's
+  and the shell's `ifconfig`, `ifup`, `ifdown`, and DHCP `renew` commands. On
+  ESP32-S3 this also enables the native association wait. The wait uses carrier
+  notifications and confirms that the radio has a live association before
+  completing. Stopping the interface retires a pending wait. If the worker's
   DHCP lease expires, it clears IPv4 and confirms disassociation before
   reporting the link down. The existing
   reconnect controller can then join with the current credentials. The profile
