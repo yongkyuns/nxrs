@@ -681,6 +681,15 @@ proof. The linked fixtures retain the measured workload and limitations.
   and exact UDP round trips, including negative controls followed by reconnect.
   The bounded ARP wait is not a packet-level root-cause proof or a reliability
   guarantee. The combined-radio results below remain bounded functional checks.
+  The direct-entry WROOM camera assigns station control to NXRS with
+  `wifi.exclusive-station = true`. The builder excludes WAPI, boot-time DHCP,
+  and the shell's `ifconfig`, `ifup`, `ifdown`, and DHCP `renew` commands. If the worker's
+  DHCP lease expires, it clears IPv4 and confirms disassociation before
+  reporting the link down. The existing
+  reconnect controller can then join with the current credentials. The profile
+  declaration assumes no other station controller. Shared profiles, including
+  WROOM SSH maintenance, clear the expired address and leave the association
+  for its owner to manage.
 - BLE scanning and the bounded portable GATT client have device results on
   both boards. The combined-radio images passed the versioned V1/V2 sequence
   in both directions: eight cases and 600 exact write/read pairs, including

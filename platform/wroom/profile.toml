@@ -18,3 +18,7 @@ size-optimized = true
 
 [watchdog]
 device = "/dev/watchdog2"
+
+[wifi]
+interface = "wlan0"
+exclusive-station = true
