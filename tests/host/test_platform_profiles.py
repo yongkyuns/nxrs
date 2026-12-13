@@ -190,6 +190,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-radio": {"wifi": "nuttx", "ble": "nuttx"},
                             "pico2w-wifi": {"wifi": "nuttx"},
                             "pico2w-ble": {"ble": "nuttx"}}
+                expected["wroom-pulse-smp-psram"] = expected["wroom-pulse"]
                 for name, bindings in expected.items():
                     if name.startswith("esp32s3-camera-stream") or name == "esp32s3-camera-tls":
                         bindings.update(console="nuttx", execution="nuttx")
