@@ -1,7 +1,7 @@
 # Device catalogue
 
 The `nxrs-device` package provides `device::imu`, `device::gnss`,
-`device::battery` and `device::led`. Applications select named devices and pass
+`device::battery`, `device::led` and `device::display`. Applications select named devices and pass
 their HAL references to services. Enable the Cargo features
 for the capabilities the application consumes. The build resolves compatible
 drivers, resources and aliases from the profile. Each selected physical endpoint
@@ -29,6 +29,12 @@ leds.set(0, true)?;
 LED access refers to the HAL's existing object, so named access and `led::open()`
 share one owner. The [profile guide](../website/guide/profiles.md#named-led-access)
 shows how to add an alias for the one configured LED set.
+
+Named display access uses the `display` feature and a direct `nxrs-display`
+dependency for its `Device` and `Display` traits.
+`device::display::primary_display().open()` acquires the same display as
+`display::open()`. The [display profile example](../website/guide/profiles.md#named-display-access)
+shows its required endpoint setting and aliases for the one configured panel.
 
 ## Register a driver
 
@@ -67,7 +73,7 @@ declares the mapping in its own metadata:
 
 ```toml
 [package.metadata.nxrs]
-device-capabilities = ["imu", "gnss", "battery", "led"]
+device-capabilities = ["imu", "gnss", "battery", "led", "display"]
 resource-features = { i2c = "i2c", spi = "spi" }
 
 [features]

@@ -51,3 +51,14 @@ cfg_if::cfg_if! {
         pub use ::battery::construction::devices as battery;
     }
 }
+
+#[cfg(feature = "display")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "display:nuttx")] {
+        #[path = "nuttx/display.rs"]
+        mod display_factory;
+        pub use display_factory::devices as display;
+    } else {
+        pub use ::display::construction::devices as display;
+    }
+}

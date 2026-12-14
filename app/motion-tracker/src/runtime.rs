@@ -3,6 +3,7 @@ use battery::Device as _;
 use communications::{
     AidingConfig, CellularConfig, Collector, Communications, Pairing, Relays, Telemetry,
 };
+use display::Device as _;
 use maps::Zoom;
 use messaging::{bounded, Sender};
 use navigation::observations::{
@@ -370,7 +371,8 @@ fn track(
     // Keep the reader through communications restarts.
     let logs = crate::diagnostics::Logs::open()?;
     let interval = crate::preferences(options.reports.interval)?.duration();
-    let mut screen = match display::open()
+    let mut screen = match device::display::primary_display()
+        .open()
         .and_then(|display| Screen::new(display, options.zoom.unwrap_or_default()))
     {
         Ok(screen) => Some(screen),

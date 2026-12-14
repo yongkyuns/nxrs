@@ -154,9 +154,10 @@ Borrow declarative bindings, ordered overlays and logical aliases from
 NuttX BSP/Kconfig remains authoritative for pins, controller initialization and
 device registration. Composition records dependencies and ownership constraints;
 they do not require a runtime chain of alias, device and resource wrappers.
-An integrated peripheral may use a direct native endpoint; a composite device may
-need several typed resources. Those extensions remain future schema work: v1
-currently models IMU/GNSS with a bus and optional interrupt wiring.
+Version 1 models IMU/GNSS with a bus and optional interrupt wiring, and derives
+native LED and display endpoints from their existing capability settings.
+Declarations for composite devices needing several typed resources remain
+future schema work.
 
 ## Profile composition v1
 
@@ -187,8 +188,9 @@ diagnostic settings fail. The build checks the effective configuration after
 
 The initial mappings cover CoreS3 I²C0/1 and UART1, and DevKit I²C0/1, its
 configurable GPIO IRQ and SPI2. CoreS3 UART1 keeps UART0 enabled and uses the USB
-console so `/dev/ttyS1` cannot change identity. CoreS3 does not register SPI and
-rejects that selection. Adding a binding requires checking BSP registration;
+console so `/dev/ttyS1` cannot change identity. The CoreS3 mappings for sensor
+buses reject SPI selection; the display profile configures its dedicated SPI
+bus separately. Adding a binding requires checking BSP registration;
 an entry cannot create missing bring-up support. Pins claimed by declared
 resources must not conflict. Other board peripherals, electrical suitability
 and hardware operation still require board qualification. Acquisition verifies
@@ -449,7 +451,7 @@ overlay rules without implicitly discarding stale address fields. See the
 [LSM6DSO](../tests/nuttx-std/imu-qualification/overlays/lsm6dso-spi.toml) examples.
 These DevKit overlays derive SPI2 registration and CS/SCK/MOSI/MISO pins
 10/4/5/6. They use the BSP's fixed single CS (`SPIDEV_USER(0)`). CoreS3 rejects
-these overlays because its bring-up does not register SPI. The acquisition loop
+these overlays through its sensor bus mappings. The acquisition loop
 and consumer API are unchanged; physical SPI qualification remains pending.
 The [SPI resource limitations](../driver/spi/README.md) still apply.
 
@@ -460,8 +462,9 @@ Composition/overlay version 1 uses the
 IMU and GNSS share the package-discovered generator and use canonical static
 instances in the composition crate. Chip and resource dependencies are selected
 before target compilation through ordinary additive Cargo features.
-The same generator exposes names for the native LED endpoint derived from
-`[led].device`; these accessors refer to the HAL's existing static object. See
+The same generator exposes names for native LED and display endpoints derived
+from `[led].device` and `[display].device`; these accessors refer to their HALs'
+existing static objects. See
 [current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints).
 
 Resolve once to a typed device/resource graph in `nxrs-build-support`. Both the

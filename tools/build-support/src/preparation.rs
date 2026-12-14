@@ -71,12 +71,14 @@ fn render(
 
     let composition = match profile.composition()? {
         Some(composition) => composition,
-        // Existing LED profiles can acquire their default endpoint without a
+        // Existing native profiles can acquire their default endpoint without a
         // composition header. Authored aliases still require version 1.
-        None if capability == "led" => {
+        None if crate::composition::NATIVE_CAPABILITIES.contains(&capability) => {
             return Ok(Some((
-                "led_config.rs".into(),
-                "pub mod devices { pub use ::led::construction::devices::{led, primary_led}; }\n".into(),
+                format!("{capability}_config.rs"),
+                format!(
+                    "pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
+                ),
             )));
         }
         None => return Err(format!("{name}/{provider} configuration requires a composition")),
@@ -490,93 +492,122 @@ mod tests {
     }
 
     #[test]
-    fn native_led_preparation_tracks_aliases_paths_and_consumed_features() {
+    fn native_preparation_tracks_aliases_paths_and_consumed_features() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .canonicalize()
             .unwrap();
         let directory = root.join("platform");
-        let mut profile = Profile::resolve(&root, "esp32s3-userled").unwrap();
-        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-        let cache = temp.0.join("configuration");
-        let out = temp.0.join("cargo");
-        let target = "xtensa-esp32s3-nuttx";
-        let features = BTreeSet::from(["led".into()]);
-        let prepare = |profile: &Profile| {
-            prepare_consumers(
-                [(directory.as_path(), &features)],
-                profile,
+        for (capability, name, other) in [
+            ("led", "esp32s3-userled", "display"),
+            ("display", "m5stack-cores3-display", "led"),
+        ] {
+            let mut profile = Profile::resolve(&root, name).unwrap();
+            if profile.data.get("composition").is_none() {
+                profile.data["composition"] = serde_json::json!({"version": 1, "mode": "hardware"});
+            }
+            profile.data["hal"][other] = serde_json::json!("nuttx");
+            profile.data[other] = serde_json::json!({"device": format!("/dev/{other}")});
+            profile.data["aliases"] =
+                serde_json::json!({(format!("{capability}_status")): capability});
+            profile.load_catalogs(&root).unwrap();
+            let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+            let cache = temp.0.join("configuration");
+            let out = temp.0.join("cargo");
+            let target = "xtensa-esp32s3-nuttx";
+            let features = BTreeSet::from([capability.into()]);
+            let prepare = |profile: &Profile| {
+                prepare_consumers(
+                    [(directory.as_path(), &features)],
+                    profile,
+                    target,
+                    "nuttx",
+                    &cache,
+                )
+                .unwrap()
+                .unwrap()
+            };
+            let apply = |path: &Path, profile: &Profile| {
+                consume(path, &directory, capability, profile, target, "nuttx", &out)
+            };
+            assert!(profile.driver_features(capability).unwrap().is_empty());
+            assert!(prepare_consumers(
+                [(directory.as_path(), &BTreeSet::new())],
+                &profile,
                 target,
                 "nuttx",
                 &cache,
             )
             .unwrap()
-            .unwrap()
-        };
-        let apply = |path: &Path, profile: &Profile| {
-            consume(path, &directory, "led", profile, target, "nuttx", &out)
-        };
-        assert!(profile.driver_features("led").unwrap().is_empty());
-        assert!(prepare_consumers(
-            [(directory.as_path(), &BTreeSet::new())],
-            &profile,
-            target,
-            "nuttx",
-            &cache
-        )
-        .unwrap()
-        .is_none());
-        let first = prepare(&profile);
-        apply(&first, &profile).unwrap().unwrap();
-        let original = fs::read_to_string(out.join("led_config.rs")).unwrap();
-        assert!(original.contains("as r#status;"));
-        assert!(
-            consume(&first, &directory, "imu", &profile, target, "nuttx", &out)
+            .is_none());
+            let first = prepare(&profile);
+            apply(&first, &profile).unwrap().unwrap();
+            let output = out.join(format!("{capability}_config.rs"));
+            let original = fs::read_to_string(&output).unwrap();
+            assert!(original.contains("as r#status;"));
+            assert!(
+                consume(&first, &directory, other, &profile, target, "nuttx", &out)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(!out.join(format!("{other}_config.rs")).exists());
+
+            profile.data["aliases"] =
+                serde_json::json!({(format!("{capability}_indicator")): capability});
+            let aliases = prepare(&profile);
+            assert_ne!(aliases, first);
+            assert!(apply(&first, &profile)
+                .unwrap_err()
+                .contains("stale prepared"));
+            apply(&aliases, &profile).unwrap().unwrap();
+            let changed = fs::read_to_string(&output).unwrap();
+            assert!(changed.contains("as r#indicator;") && !changed.contains("as r#status;"));
+
+            profile.data[capability]["device"] =
+                serde_json::json!(format!("/dev/another-{capability}"));
+            let path_changed = prepare(&profile);
+            assert_ne!(path_changed, aliases);
+            assert!(apply(&aliases, &profile)
+                .unwrap_err()
+                .contains("stale prepared"));
+            apply(&path_changed, &profile).unwrap().unwrap();
+            assert_eq!(fs::read_to_string(&output).unwrap(), changed);
+
+            for key in ["composition", "resources", "devices", "aliases"] {
+                profile.data.as_object_mut().unwrap().remove(key);
+            }
+            let default = prepare(&profile);
+            apply(&default, &profile).unwrap().unwrap();
+            assert_eq!(fs::read_to_string(&output).unwrap(), format!(
+                "pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
+            ));
+            profile.data["aliases"] =
+                serde_json::json!({(format!("{capability}_status")): capability});
+            assert!(prepare_consumers(
+                [(directory.as_path(), &features)],
+                &profile,
+                target,
+                "nuttx",
+                &cache,
+            )
+            .unwrap_err()
+            .contains("version header"));
+
+            profile.data.as_object_mut().unwrap().remove("aliases");
+            profile.data["hal"][capability] = serde_json::json!("none");
+            profile.data.as_object_mut().unwrap().remove(capability);
+            let disabled = prepare(&profile);
+            apply(&disabled, &profile).unwrap().unwrap();
+            assert!(!output.exists());
+            profile.data["hal"]
+                .as_object_mut()
                 .unwrap()
-                .is_none()
-        );
-
-        profile.data["aliases"] = serde_json::json!({"led_indicator": "led"});
-        let aliases = prepare(&profile);
-        assert_ne!(aliases, first);
-        assert!(apply(&first, &profile)
-            .unwrap_err()
-            .contains("stale prepared"));
-        apply(&aliases, &profile).unwrap().unwrap();
-        let changed = fs::read_to_string(out.join("led_config.rs")).unwrap();
-        assert!(changed.contains("as r#indicator;") && !changed.contains("as r#status;"));
-
-        profile.data["led"]["device"] = serde_json::json!("/dev/another-led");
-        let path_changed = prepare(&profile);
-        assert_ne!(path_changed, aliases);
-        assert!(apply(&aliases, &profile)
-            .unwrap_err()
-            .contains("stale prepared"));
-        apply(&path_changed, &profile).unwrap().unwrap();
-        assert_eq!(
-            fs::read_to_string(out.join("led_config.rs")).unwrap(),
-            changed
-        );
-
-        for key in ["composition", "resources", "devices", "aliases"] {
-            profile.data.as_object_mut().unwrap().remove(key);
+                .remove(capability);
+            profile.load_catalogs(&root).unwrap();
+            let unbound = prepare(&profile);
+            apply(&unbound, &profile).unwrap().unwrap();
+            assert!(!output.exists());
         }
-        let default = prepare(&profile);
-        apply(&default, &profile).unwrap().unwrap();
-        assert_eq!(
-            fs::read_to_string(out.join("led_config.rs")).unwrap(),
-            "pub mod devices { pub use ::led::construction::devices::{led, primary_led}; }\n"
-        );
-        profile.data["aliases"] = serde_json::json!({"led_status": "led"});
-        assert!(prepare_consumers(
-            [(directory.as_path(), &features)],
-            &profile,
-            target,
-            "nuttx",
-            &cache
-        )
-        .unwrap_err()
-        .contains("version header"));
     }
 
     #[test]

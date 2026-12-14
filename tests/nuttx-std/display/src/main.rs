@@ -1,7 +1,12 @@
-use display::{Display, Error, Rect, Size};
+use display::{Device, Display, Error, Rect, Size};
 
 fn main() {
-    let mut screen = display::open().expect("open display");
+    let primary = device::display::primary_display();
+    let named = device::display::display();
+    assert_eq!(primary.id(), "display");
+    assert!(std::ptr::eq(primary, named));
+    let mut screen = primary.open().expect("open named display");
+    assert!(matches!(named.open(), Err(Error::Busy)));
     assert!(matches!(display::open(), Err(Error::Busy)));
     let size = screen.size();
     assert_eq!(
@@ -59,5 +64,26 @@ fn main() {
             &[0; 64],
         )
         .unwrap();
+    screen
+        .draw_strip(
+            Rect {
+                x: 0,
+                y: 0,
+                size: Size {
+                    width: 4,
+                    height: 2,
+                },
+            },
+            &mut [0xf81f; 8],
+        )
+        .unwrap();
+    drop(screen);
+
+    let screen = display::open().expect("open default display after named drop");
+    assert!(matches!(primary.open(), Err(Error::Busy)));
+    assert!(matches!(named.open(), Err(Error::Busy)));
+    drop(screen);
+    drop(named.open().expect("reopen named display"));
+    println!("DISPLAY OWNERSHIP PASS named/default");
     println!("DISPLAY PASS {}x{} RGB565", size.width, size.height);
 }

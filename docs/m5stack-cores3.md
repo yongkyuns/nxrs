@@ -102,10 +102,12 @@ initialization sequence. Select the display profile on an ILI9342C unit.
 The profile dedicates SPI2 to the LCD because GPIO35 serves as both LCD D/C
 and microSD MISO. Touch input is separate from display output.
 
-Apps depend on `nxrs-display` and use `display::open()`, `Display::size()`
-and `Display::draw()`. Draw takes a borrowed row-major RGB565 rectangle and
-completes synchronously. The ILI9342C Rust driver uses a 640-byte scanline
-buffer. The BSP owns the SPI pins, AW9523B reset and AXP2101 backlight.
+Apps enable the `display` feature on `nxrs-device` and depend on `nxrs-display`
+for the `Device` and `Display` traits. `device::display::primary_display().open()`
+acquires the same panel as `display::open()`. `Display::draw()` takes a borrowed
+row-major RGB565 rectangle and completes synchronously using a 640-byte scanline
+buffer. `Display::draw_strip()` reuses the caller's mutable buffer and writes
+one window. The BSP owns the SPI pins, AW9523B reset and AXP2101 backlight.
 NuttX owns SPI transaction locking and the `/dev/spi2` endpoint.
 
 The [motion tracker profile](../app/motion-tracker/README.md) also enables the

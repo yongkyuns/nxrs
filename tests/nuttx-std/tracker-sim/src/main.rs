@@ -6,7 +6,7 @@ use std::{
 };
 
 use battery::Device as _;
-use display::Display as _;
+use display::{Device as _, Display as _};
 use gnss::{Device as _, Session as _};
 use imu::{Device as _, Session as _};
 use settings::Store as _;
@@ -34,7 +34,7 @@ fn devices() -> io::Result<()> {
     assert_eq!(status.battery.unwrap().percent, Some(73));
 
     println!("TRACKER_DEVICE battery");
-    let mut panel = display::open().map_err(error)?;
+    let mut panel = device::display::primary_display().open().map_err(error)?;
     panel
         .draw(
             display::Rect {
