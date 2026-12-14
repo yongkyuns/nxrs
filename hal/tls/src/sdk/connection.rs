@@ -963,20 +963,25 @@ impl<T: Stream> Connection<'_, T> {
         self.read_with_probe(output, true)
     }
 
+    /// Deadline for a stalled `read_when_input` while ingress remains empty.
+    /// Service transport readiness and faults earlier. Another TLS operation
+    /// or newly queued input invalidates the observation.
+    pub fn read_wait_until(&self) -> Option<Instant> {
+        (self.waiting_for_input
+            && self
+                .socket
+                .stream
+                .try_borrow()
+                .is_ok_and(|stream| stream.as_ref().is_some_and(Stream::input_is_empty)))
+        .then_some(self.until)
+    }
+
     /// Skip the SDK read when its last operation stalled on input and a live
     /// transport confirms that its receive queue is still empty.
     /// Callers continue to wake on transport readiness, errors and deadlines.
     pub fn read_when_input(&mut self, output: &mut [u8]) -> io::Result<usize> {
         use crate::ReadStep;
-        if !output.is_empty()
-            && self.waiting_for_input
-            && self
-                .socket
-                .stream
-                .get_mut()
-                .as_ref()
-                .is_some_and(Stream::input_is_empty)
-        {
+        if !output.is_empty() && self.read_wait_until().is_some() {
             let size = output.len().min(RECORD);
             output[..size].fill(0);
             self.epoch()?;
@@ -1239,6 +1244,7 @@ mod pairing_tests {
                                 client.read_step(&mut byte).unwrap(),
                                 crate::ReadStep::Pending
                             );
+                            assert_eq!(client.read_wait_until(), None);
                             client.socket.stream.get_mut().as_mut().unwrap().read_cap = 20;
                             assert!(matches!(
                                 client.read_step(&mut byte).unwrap(),
@@ -1249,6 +1255,7 @@ mod pairing_tests {
                                 client.read_when_input(&mut byte).unwrap_err().kind(),
                                 stalled
                             );
+                            assert_eq!(client.read_wait_until(), Some(client.until));
                             let reads = client.socket.stream.get_mut().as_ref().unwrap().reads;
                             let mut untouched = [0xff];
                             assert_eq!(
@@ -1307,6 +1314,7 @@ mod pairing_tests {
                         }
                         let mut bytes = [0; 9];
                         if !checked_budget && queues.borrow()[1].len() > 8 {
+                            assert_eq!(client.read_wait_until(), None);
                             let input = client.socket.stream.get_mut().as_mut().unwrap();
                             input.read_cap = 1;
                             let reads = input.reads;
@@ -1318,6 +1326,7 @@ mod pairing_tests {
                             assert_eq!(input.reads - reads, 8);
                             input.read_cap = 20;
                             assert!(!client.waiting_for_input);
+                            assert_eq!(client.read_wait_until(), None);
                             checked_budget = true;
                         }
                         match client.read_when_input(&mut bytes) {
