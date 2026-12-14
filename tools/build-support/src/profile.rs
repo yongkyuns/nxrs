@@ -1958,18 +1958,18 @@ mod tests {
                 .get(capability)
                 .is_none());
             let native = format!("extends='disabled'\n[hal]\n{capability}='nuttx'\n");
-            fs::write(profiles.join("native.toml"), &native).unwrap();
+            fs::write(profiles.join("restored.toml"), &native).unwrap();
             if capability == "display" {
-                assert!(Profile::resolve(root, "native")
+                assert!(Profile::resolve(root, "restored")
                     .unwrap_err()
                     .contains("display requires"));
                 fs::write(
-                    profiles.join("native.toml"),
+                    profiles.join("restored.toml"),
                     format!("{native}[display]\ndevice='{path}'\n"),
                 )
                 .unwrap();
             }
-            let native = Profile::resolve(root, "native").unwrap();
+            let native = Profile::resolve(root, "restored").unwrap();
             assert!(native.composition().unwrap().is_none());
             let expected = if capability == "led" {
                 "/dev/userleds"
