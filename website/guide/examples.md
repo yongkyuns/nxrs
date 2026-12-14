@@ -141,7 +141,7 @@ The same source can use mock inputs or supported physical drivers.
 
 Native host defaults and default WROOM/Pico 2 W profiles do not provide
 Motion Tracker's required IMU and GNSS. Use explicit sensor profiles.
-The [frontend tests](../../tools/build/tests/cli.rs) check representative
+The [frontend tests](../../tests/host/profile_applications.rs) check representative
 accepted and rejected plans; a dry run is not a target build or physical test.
 
 ## Add a second sensor on CoreS3
