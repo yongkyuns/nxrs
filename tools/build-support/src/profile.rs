@@ -1194,7 +1194,7 @@ impl Profile {
             }
         }
         if self.binding("led") == "nuttx" {
-            composition::led_path(&self.data)?;
+            composition::native_path(&self.data, "led")?;
         }
         let pulse = &self.data["pulse"];
         if self.binding("pulse") == "nuttx" {
@@ -1227,6 +1227,8 @@ impl Profile {
                             && v.bytes()
                                 .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
                     })
+                } else if composition::NATIVE_CAPABILITIES.contains(&capability) {
+                    composition::native_path(&self.data, capability).is_ok()
                 } else {
                     device(&value[field])
                 };
@@ -1449,7 +1451,7 @@ impl Profile {
                         .into(),
                 );
             }
-            "camera" | "audio" | "watchdog" | "rtc" | "flash" | "display" | "touch"
+            "camera" | "audio" | "watchdog" | "rtc" | "flash" | "touch"
                 if self.binding(capability) == "nuttx" =>
             {
                 env(
@@ -1476,10 +1478,17 @@ impl Profile {
                 "CONSOLE_DEVICE",
                 self.data["console"]["device"].as_str().unwrap().into(),
             ),
-            "led" if self.binding(capability) == "nuttx" => env(
-                "NXRS_USERLED_PATH",
-                composition::led_path(&self.data)?,
-            ),
+            capability
+                if composition::NATIVE_CAPABILITIES.contains(&capability)
+                    && self.binding(capability) == "nuttx" =>
+            {
+                let variable = if capability == "led" {
+                    "NXRS_USERLED_PATH".into()
+                } else {
+                    format!("{}_DEVICE", capability.to_uppercase())
+                };
+                env(&variable, composition::native_path(&self.data, capability)?);
+            }
             "pulse" if self.binding(capability) == "nuttx" => {
                 for (field, variable) in [
                     ("pwm-device", "NXRS_PULSE_PWM_DEVICE"),
@@ -1872,69 +1881,112 @@ mod tests {
         }
     }
     #[test]
-    fn userled_profile_owns_the_device_binding() {
-        let mut base = Profile::resolve(&root(), "esp32s3-userled").unwrap();
-        let output = base.cargo_output(&root(), "led", "nuttx").unwrap();
-        assert!(output.contains(&"cargo:rustc-env=NXRS_USERLED_PATH=/dev/nxrs-userled".into()));
-        base.data["led"]["device"] = json!("/dev//./nxrs-userled");
-        assert_eq!(base.cargo_output(&root(), "led", "nuttx").unwrap(), output);
-        for bad in [
-            json!(false),
-            json!("/dev/../userleds"),
-            json!("/tmp/userleds"),
+    fn native_profiles_emit_their_normalized_device_paths() {
+        for (capability, name, variable, path) in [
+            (
+                "led",
+                "esp32s3-userled",
+                "NXRS_USERLED_PATH",
+                "/dev/nxrs-userled",
+            ),
+            (
+                "display",
+                "m5stack-cores3-display",
+                "DISPLAY_DEVICE",
+                "/dev/spi2",
+            ),
         ] {
-            let mut profile = base.clone();
-            profile.data["led"]["device"] = bad;
-            assert!(profile.validate_resources().is_err());
+            let mut base = Profile::resolve(&root(), name).unwrap();
+            let output = base.cargo_output(&root(), capability, "nuttx").unwrap();
+            assert!(output.contains(&format!("cargo:rustc-env={variable}={path}")));
+            base.data[capability]["device"] = json!(path.replacen("/dev/", "/dev//./", 1));
+            assert_eq!(
+                base.cargo_output(&root(), capability, "nuttx").unwrap(),
+                output
+            );
+            for bad in [
+                json!(false),
+                json!("/dev/../endpoint"),
+                json!("/tmp/endpoint"),
+                json!("/dev//."),
+            ] {
+                let mut profile = base.clone();
+                profile.data[capability]["device"] = bad;
+                assert!(profile.validate_resources().is_err());
+            }
+            let mut missing = base.clone();
+            missing.data.as_object_mut().unwrap().remove(capability);
+            assert_eq!(missing.validate_resources().is_ok(), capability == "led");
+            let mut wrong_provider = base;
+            wrong_provider.data["hal"][capability] =
+                json!(if capability == "led" { "mock" } else { "none" });
+            assert!(wrong_provider.validate_resources().is_err());
         }
-        let mut wrong_provider = base;
-        wrong_provider.data["hal"]["led"] = json!("mock");
-        assert!(wrong_provider.validate_resources().is_err());
     }
 
     #[test]
-    fn led_provider_switch_drops_inherited_path_and_preserves_native_default() {
-        let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
-        let root = &temp.0;
-        let profiles = root.join("tests/profiles");
-        let led = root.join("hal/led");
-        fs::create_dir_all(&profiles).unwrap();
-        fs::create_dir_all(&led).unwrap();
-        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
-        fs::write(
-            led.join("Cargo.toml"),
-            "[package]\nname='nxrs-led'\n[package.metadata.nxrs]\nplatforms=['nuttx','mock']\n",
-        )
-        .unwrap();
-        fs::write(
-            profiles.join("base.toml"),
-            "[hal]\nled='nuttx'\n[led]\ndevice='/dev/board-led'\n",
-        )
-        .unwrap();
-        fs::write(
-            profiles.join("mock.toml"),
-            "extends='base'\n[hal]\nled='mock'\n",
-        )
-        .unwrap();
-        let mock = Profile::resolve(root, "mock").unwrap();
-        assert!(mock.data.get("led").is_none());
-        fs::write(
-            profiles.join("native-led.toml"),
-            "extends='mock'\n[hal]\nled='nuttx'\n",
-        )
-        .unwrap();
-        let native = Profile::resolve(root, "native-led").unwrap();
-        assert!(native.composition().unwrap().is_none());
-        assert!(native
-            .cargo_output(root, "led", "nuttx")
-            .unwrap()
-            .contains(&"cargo:rustc-env=NXRS_USERLED_PATH=/dev/userleds".into()));
-        fs::write(
-            profiles.join("mock.toml"),
-            "extends='base'\n[hal]\nled='mock'\n[led]\ndevice='/dev/board-led'\n",
-        )
-        .unwrap();
-        assert!(Profile::resolve(root, "mock").is_err());
+    fn native_provider_switches_drop_inherited_paths_and_preserve_required_settings() {
+        for (capability, provider, path, variable) in [
+            ("led", "mock", "/dev/board-led", "NXRS_USERLED_PATH"),
+            ("display", "none", "/dev/spi2", "DISPLAY_DEVICE"),
+        ] {
+            let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+            let root = &temp.0;
+            let profiles = root.join("tests/profiles");
+            let hal = root.join("hal").join(capability);
+            fs::create_dir_all(&profiles).unwrap();
+            fs::create_dir_all(&hal).unwrap();
+            fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+            let platforms = if capability == "led" {
+                "['nuttx','mock']"
+            } else {
+                "['nuttx']"
+            };
+            fs::write(hal.join("Cargo.toml"), format!(
+                "[package]\nname='nxrs-{capability}'\n[package.metadata.nxrs]\nplatforms={platforms}\n"
+            )).unwrap();
+            fs::write(
+                profiles.join("base.toml"),
+                format!("[hal]\n{capability}='nuttx'\n[{capability}]\ndevice='{path}'\n"),
+            )
+            .unwrap();
+            let disabled = format!("extends='base'\n[hal]\n{capability}='{provider}'\n");
+            fs::write(profiles.join("disabled.toml"), &disabled).unwrap();
+            assert!(Profile::resolve(root, "disabled")
+                .unwrap()
+                .data
+                .get(capability)
+                .is_none());
+            let native = format!("extends='disabled'\n[hal]\n{capability}='nuttx'\n");
+            fs::write(profiles.join("native.toml"), &native).unwrap();
+            if capability == "display" {
+                assert!(Profile::resolve(root, "native")
+                    .unwrap_err()
+                    .contains("display requires"));
+                fs::write(
+                    profiles.join("native.toml"),
+                    format!("{native}[display]\ndevice='{path}'\n"),
+                )
+                .unwrap();
+            }
+            let native = Profile::resolve(root, "native").unwrap();
+            assert!(native.composition().unwrap().is_none());
+            let expected = if capability == "led" {
+                "/dev/userleds"
+            } else {
+                path
+            };
+            assert!(native
+                .cargo_output(root, capability, "nuttx")
+                .unwrap()
+                .contains(&format!("cargo:rustc-env={variable}={expected}")));
+            fs::write(
+                profiles.join("disabled.toml"),
+                format!("{disabled}[{capability}]\ndevice='{path}'\n"),
+            )
+            .unwrap();
+            assert!(Profile::resolve(root, "disabled").is_err());
+        }
     }
 
     #[test]

@@ -242,6 +242,46 @@ without a composition header retain default accessors; configured aliases
 require version 1 and the NuttX provider. Mock and unbound builds expose the
 fixed default accessors.
 
+### Named display access
+
+Declare `nxrs-display` as a direct dependency for the HAL traits and enable the
+`display` feature on `nxrs-device`. Add these fields to the board's NuttX
+profile, using its registered display endpoint:
+
+```toml
+[composition]
+version = 1
+mode = "hardware"
+
+[hal]
+display = "nuttx"
+
+[display]
+device = "/dev/spi2"
+
+[aliases]
+display_panel = "display"
+```
+
+```rust,ignore
+use display::{Device, Display};
+
+let screen = device::display::panel().open()?;
+let size = screen.size();
+```
+
+`panel()`, `display()` and `primary_display()` return the same device with ID
+`display`. Their `open()` methods and `display::open()` share one owner; another
+open returns `Busy` until the handle drops. The current provider supports one
+panel on a dedicated SPI bus, and `[display].device` is required. The resolver
+rejects a path also claimed by another native endpoint or resource. See the
+[CoreS3 display setup](../../docs/m5stack-cores3.md#built-in-display) for its
+panel and wiring requirements.
+
+Profiles without a composition header retain `display()` and `primary_display()`;
+aliases require version 1 and the NuttX binding. An unbound build exposes the
+default accessors, whose `open()` returns `Unsupported`.
+
 ## Required and optional devices
 
 Cargo enables the capability APIs the app uses. The profile determines which

@@ -9,7 +9,8 @@
     "nxrs-device/imu",
     "nxrs-device/gnss",
     "nxrs-device/battery",
-    "nxrs-device/led"
+    "nxrs-device/led",
+    "nxrs-device/display"
   ],
   "groups": [
     {
@@ -64,7 +65,7 @@
       "id": "devices",
       "title": "Device selection",
       "packages": [
-        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery and LED accessors selected by product configuration."}
+        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery, LED and display accessors selected by product configuration."}
       ]
     },
     {

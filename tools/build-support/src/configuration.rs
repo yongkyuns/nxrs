@@ -107,11 +107,8 @@ pub(crate) fn render_instances(
     }
     for (accessor, id) in accessors {
         if graph.native_endpoints.contains_key(id) {
-            if capability != "led" {
-                return Err(format!("unsupported native endpoint capability {capability}"));
-            }
             source.push_str(&format!(
-                "pub use ::led::construction::primary as r#{accessor};\n"
+                "pub use ::{capability}::construction::primary as r#{accessor};\n"
             ));
             continue;
         }

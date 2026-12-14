@@ -1,6 +1,6 @@
 # Declarative builds and static device instances
 
-**Status: accepted November 8, 2026; named IMU, GNSS, battery and LED access implemented.**
+**Status: accepted November 8, 2026; named IMU, GNSS, battery, LED and display access implemented.**
 [Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks implementation.
 This decision extends the [peripheral composition architecture](peripheral-composition.md)
 and supersedes its HAL-local emission and singleton IMU construction approach.
@@ -19,7 +19,7 @@ application-facing distinction.
 
 HAL packages own runtime contracts and acquisition. The platform composition crate owns
 concrete sensor construction and imports driver-owned supported binding declarations.
-Native LED access refers to the HAL's existing static object so default opens and
+Native LED and display access refer to their HALs' existing static objects so default opens and
 generated aliases share ownership. The shared build system resolves profiles and generates
 validated configuration and instance declarations. Cargo features enable the
 required implementations. Every configured physical device in the firmware's
@@ -117,7 +117,7 @@ bindings. Target compile/link evidence is separate from physical qualification.
 
 ### Current coverage and remaining native endpoints
 
-Generated device names currently cover IMU, GNSS, battery and LED. IMU and GNSS
+Generated device names currently cover IMU, GNSS, battery, LED and display. IMU and GNSS
 hold exclusive sessions; battery serializes each synchronous status request
 through its shared instance. Applications use typed namespaces rather than a
 runtime tree that they enumerate.
@@ -132,7 +132,18 @@ Unversioned profiles retain the default accessors. The device remains in the HAL
 to preserve those existing open APIs without a dependency cycle or a second
 ownership flag. The acquired handle gains no fields, worker or queue.
 
-Display, touch, camera and audio still open the single endpoint selected
+Display supports one configured panel, identified as `display`.
+`device::display::display()`, `primary_display()` and profile-defined aliases
+return the same permanent `display::Device`. Its `open()` shares ownership with
+`display::open()`. A NuttX profile must supply `[display].device`, the current
+provider's dedicated SPI bus endpoint. Aliases name that one panel; the
+configuration does not add another panel or share its bus with another resource.
+The existing display handle is returned directly, preserving its synchronous
+`draw_strip()` implementation. Named access adds no handle fields, worker,
+queue or ownership flag. Composition v1 validates the endpoint and aliases;
+profiles without that header retain the fixed default accessors.
+
+Touch, camera and audio still open the single endpoint selected
 by their profile section. Their HALs enforce ownership, but they do not yet
 provide generated device names and aliases. See each HAL's API documentation
 for cleanup and mock behavior.
@@ -176,7 +187,7 @@ that both drivers remain in the linked firmware.
 
 | Owner | Responsibilities |
 | --- | --- |
-| `hal/<capability>` | Managed public contract, acquisition/lifecycle policy and OS resource integration; LED's shared static for named and default opens |
+| `hal/<capability>` | Managed public contract, acquisition/lifecycle policy and OS resource integration; static LED and display objects for named and default opens |
 | `platform/` composition crate | Portable named accessors, concrete sensor/resource wiring, sensor static declarations and their Cargo dependencies |
 | `driver/<device>` | Reusable chip protocol, supported settings/resource bindings, chip-specific API and direct implementation of shared device contracts; no dependency on HALs, services or profile resolution |
 | `driver/peripheral` | Synchronous per-peripheral contracts; no resource construction or acquisition runtime |

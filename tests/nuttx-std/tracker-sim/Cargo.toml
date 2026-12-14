@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 nxrs-cellular = { path = "../../../hal/cellular" }
-nxrs-device = { path = "../../../platform", features = ["battery", "gnss", "imu"] }
+nxrs-device = { path = "../../../platform", features = ["battery", "display", "gnss", "imu"] }
 nxrs-battery = { path = "../../../hal/battery" }
 nxrs-display = { path = "../../../hal/display" }
 nxrs-gnss = { path = "../../../hal/gnss" }

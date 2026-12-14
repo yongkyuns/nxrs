@@ -40,14 +40,18 @@ pub(crate) struct NativeEndpoint {
     pub(crate) device: String,
 }
 
-pub(crate) fn led_path(data: &Value) -> Result<String> {
-    let path = match data.get("led") {
+/// These HALs own one configured endpoint and expose its permanent instance.
+pub(crate) const NATIVE_CAPABILITIES: &[&str] = &["led", "display"];
+
+pub(crate) fn native_path(data: &Value, capability: &str) -> Result<String> {
+    let path = match data.get(capability) {
         Some(settings) => settings["device"]
             .as_str()
-            .ok_or("led.device must be a path")?,
-        None => "/dev/userleds",
+            .ok_or_else(|| format!("{capability}.device must be a path"))?,
+        None if capability == "led" => "/dev/userleds",
+        None => return Err(format!("{capability}.device must be a path")),
     };
-    normalized_path(path).map_err(|error| format!("led.device: {error}"))
+    normalized_path(path).map_err(|error| format!("{capability}.device: {error}"))
 }
 
 /// Seed and enabled endpoint identities for one coordinated simulation run.
@@ -438,6 +442,21 @@ pub(crate) fn resolve_with_providers_and_origins(
     if data.get("roles").is_some() {
         return Err(diagnostic(origins, "roles", "rename [roles] to [aliases]"));
     }
+    let mut native_endpoints = BTreeMap::new();
+    for &capability in NATIVE_CAPABILITIES {
+        if data["hal"][capability] != "nuttx" {
+            continue;
+        }
+        native_endpoints.insert(
+            capability.into(),
+            NativeEndpoint {
+                capability: capability.into(),
+                device: native_path(data, capability).map_err(|error| {
+                    diagnostic(origins, &format!("{capability}.device"), &error)
+                })?,
+            },
+        );
+    }
     let has_graph_fields = ["resources", "devices", "aliases"]
         .iter()
         .any(|key| data.get(*key).is_some());
@@ -475,6 +494,12 @@ pub(crate) fn resolve_with_providers_and_origins(
                 "sensor and simulation profiles require composition version 1 with explicit bindings",
             ));
         }
+        validate_resource_claims(
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &native_endpoints,
+            origins,
+        )?;
         return Ok(None);
     };
 
@@ -663,16 +688,6 @@ pub(crate) fn resolve_with_providers_and_origins(
             simulation,
         }));
     }
-    let mut native_endpoints = BTreeMap::new();
-    if data["hal"]["led"] == "nuttx" {
-        native_endpoints.insert(
-            "led".into(),
-            NativeEndpoint {
-                capability: "led".into(),
-                device: led_path(data).map_err(|error| diagnostic(origins, "led.device", &error))?,
-            },
-        );
-    }
     // A direct native endpoint needs no authored bus or chip table.
     let empty = Value::Object(Default::default());
     let empty_native_table = (!native_endpoints.is_empty()).then_some(&empty);
@@ -698,7 +713,8 @@ pub(crate) fn resolve_with_providers_and_origins(
     let other_devices = catalogs
         .packages()
         .filter(|(cap, package)| {
-            !matches!(*cap, "imu" | "gnss") && (!package.drivers.is_empty() || *cap == "led")
+            !matches!(*cap, "imu" | "gnss")
+                && (!package.drivers.is_empty() || NATIVE_CAPABILITIES.contains(cap))
         })
         .map(|(cap, _)| (cap, data["hal"][cap].as_str().unwrap_or("none")));
     for (capability, provider) in [("imu", imu_provider), ("gnss", gnss_provider)]
@@ -848,6 +864,7 @@ fn validate_resource_claims(
         }
     }
 
+    let mut native_claims = BTreeMap::new();
     for endpoint in native_endpoints.values() {
         let field = format!("{}.device", endpoint.capability);
         if let Some((resource, _)) = endpoints.get(endpoint.device.as_str()) {
@@ -856,6 +873,17 @@ fn validate_resource_claims(
                 &field,
                 &[&format!("resources.{resource}.device")],
                 &format!("native endpoint conflicts with resources.{resource}.device"),
+            ));
+        }
+        if let Some(previous) =
+            native_claims.insert(endpoint.device.as_str(), endpoint.capability.as_str())
+        {
+            let related = format!("{previous}.device");
+            return Err(diagnostic_related(
+                origins,
+                &field,
+                &[&related],
+                &format!("native endpoint conflicts with {related}"),
             ));
         }
     }
@@ -1430,7 +1458,7 @@ mod tests {
     fn fixture_catalogs() -> Catalogs {
         let sdk = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut catalogs = Catalogs::default();
-        for capability in ["imu", "gnss", "led"] {
+        for capability in ["imu", "gnss", "led", "display"] {
             catalogs
                 .insert(
                     capability,
@@ -1462,87 +1490,139 @@ mod tests {
     }
 
     #[test]
-    fn native_led_uses_one_normalized_endpoint_and_shared_alias_rules() {
+    fn native_endpoints_use_normalized_paths_and_shared_alias_rules() {
         let catalogs = fixture_catalogs();
-        let mut data = json!({
-            "composition": {"version": 1, "mode": "hardware"},
-            "hal": {"led": "nuttx"}, "resources": {}, "devices": {},
-            "led": {"device": "/dev//./userleds"},
-            "aliases": {"led_status": "led"},
-        });
-        let graph = resolve(&data, "none", &catalogs).unwrap().unwrap();
-        assert!(graph.devices.is_empty());
-        assert_eq!(graph.native_endpoints.len(), 1);
-        assert_eq!(graph.native_endpoints["led"].device, "/dev/userleds");
-        assert_eq!(
-            graph.accessors(&catalogs, "led").unwrap(),
-            BTreeMap::from([
-                ("led".into(), "led"),
-                ("primary_led".into(), "led"),
-                ("status".into(), "led"),
-            ])
-        );
-        let generated =
-            crate::configuration::render_instances(&graph, &catalogs, "led", 16384).unwrap();
-        assert_eq!(
-            generated.matches("::led::construction::primary as").count(),
-            3
-        );
-        assert!(!generated.contains("declare_device!"));
-        assert!(!generated
-            .lines()
-            .any(|line| line.trim_start().starts_with("static ")));
-        data.as_object_mut().unwrap().remove("resources");
-        data.as_object_mut().unwrap().remove("devices");
-        assert_eq!(resolve(&data, "none", &catalogs).unwrap().unwrap(), graph);
-        data.as_object_mut().unwrap().remove("led");
-        assert_eq!(resolve(&data, "none", &catalogs).unwrap().unwrap(), graph);
+        for (capability, path) in [("led", "/dev/userleds"), ("display", "/dev/spi2")] {
+            let mut data = json!({
+                "composition": {"version": 1, "mode": "hardware"},
+                "hal": {capability: "nuttx"}, "resources": {}, "devices": {},
+                capability: {"device": path.replacen("/dev/", "/dev//./", 1)},
+                "aliases": {(format!("{capability}_status")): capability},
+            });
+            let graph = resolve(&data, "none", &catalogs).unwrap().unwrap();
+            assert!(graph.devices.is_empty());
+            assert_eq!(graph.native_endpoints.len(), 1);
+            assert_eq!(graph.native_endpoints[capability].device, path);
+            assert_eq!(
+                graph.accessors(&catalogs, capability).unwrap(),
+                BTreeMap::from([
+                    (capability.into(), capability),
+                    (format!("primary_{capability}"), capability),
+                    ("status".into(), capability),
+                ])
+            );
+            let generated =
+                crate::configuration::render_instances(&graph, &catalogs, capability, 16384)
+                    .unwrap();
+            assert_eq!(
+                generated
+                    .matches(&format!("::{capability}::construction::primary as"))
+                    .count(),
+                3
+            );
+            assert!(!generated.contains("declare_device!"));
+            assert!(!generated
+                .lines()
+                .any(|line| line.trim_start().starts_with("static ")));
+            data.as_object_mut().unwrap().remove("resources");
+            data.as_object_mut().unwrap().remove("devices");
+            assert_eq!(resolve(&data, "none", &catalogs).unwrap().unwrap(), graph);
+            data.as_object_mut().unwrap().remove(capability);
+            if capability == "led" {
+                assert_eq!(resolve(&data, "none", &catalogs).unwrap().unwrap(), graph);
+            } else {
+                assert!(resolve(&data, "none", &catalogs)
+                    .unwrap_err()
+                    .contains("display.device"));
+                data[capability] = json!({"device": path});
+            }
 
-        data["aliases"]["led_status"] = json!("missing");
-        assert!(resolve(&data, "none", &catalogs)
-            .unwrap_err()
-            .contains("supported device"));
-        data["aliases"] = json!({});
-        for alias in ["led_primary", "led_primary_led", "led_self", "led_bad-name"] {
-            data["aliases"][alias] = json!("led");
-            assert!(resolve(&data, "none", &catalogs).is_err(), "{alias}");
-            data["aliases"].as_object_mut().unwrap().clear();
+            data["aliases"][format!("{capability}_status")] = json!("missing");
+            assert!(resolve(&data, "none", &catalogs)
+                .unwrap_err()
+                .contains("supported device"));
+            data["aliases"] = json!({});
+            for name in [
+                "primary",
+                &format!("primary_{capability}"),
+                "self",
+                "bad-name",
+            ] {
+                let alias = format!("{capability}_{name}");
+                data["aliases"][&alias] = json!(capability);
+                assert!(resolve(&data, "none", &catalogs).is_err(), "{alias}");
+                data["aliases"].as_object_mut().unwrap().clear();
+            }
+            data["resources"] = json!({});
+            data["devices"] = json!({});
+            data["aliases"][format!("{capability}_status")] = json!(capability);
+            data["hal"][capability] = json!("none");
+            assert!(resolve(&data, "none", &catalogs)
+                .unwrap_err()
+                .contains("nuttx provider"));
+            data["aliases"] = json!({});
+            let disabled = resolve(&data, "none", &catalogs).unwrap().unwrap();
+            assert!(disabled.native_endpoints.is_empty());
+            assert!(disabled
+                .accessors(&catalogs, capability)
+                .unwrap()
+                .is_empty());
+            data["hal"][capability] = json!("nuttx");
+            data["aliases"][format!("{capability}_status")] = json!(capability);
+            data.as_object_mut().unwrap().remove("composition");
+            assert!(resolve(&data, "none", &catalogs)
+                .unwrap_err()
+                .contains("version header"));
         }
-        data["resources"] = json!({});
-        data["devices"] = json!({});
-        data["aliases"]["led_status"] = json!("led");
-        data["hal"]["led"] = json!("none");
-        assert!(resolve(&data, "none", &catalogs)
-            .unwrap_err()
-            .contains("nuttx provider"));
-        data["hal"]["led"] = json!("nuttx");
-        data.as_object_mut().unwrap().remove("composition");
-        assert!(resolve(&data, "none", &catalogs)
-            .unwrap_err()
-            .contains("version header"));
     }
 
     #[test]
-    fn native_led_rejects_device_id_and_normalized_resource_conflicts() {
+    fn native_endpoints_reject_conflicting_ids_and_normalized_paths() {
         let catalogs = fixture_catalogs();
-        let mut data = profile("hardware", "/dev/i2c0", 104, json!({"kind":"periodic"}));
-        data["hal"] = json!({"led": "nuttx"});
-        data["led"] = json!({"device": "/dev//./i2c0"});
-        let origins = BTreeMap::from([
-            ("led.device".into(), PathBuf::from("board.toml")),
-            ("resources.i2c.device".into(), PathBuf::from("board.toml")),
-        ]);
-        let error = resolve_with_origins(&data, "nuttx", &origins, &catalogs).unwrap_err();
-        assert!(error.contains("native endpoint conflicts"), "{error}");
-        assert!(error.contains("led.device") && error.contains("resources.i2c.device"));
-        assert!(error.contains("board.toml"));
-        data["led"]["device"] = json!("/dev/userleds");
-        data["devices"]["led"] = data["devices"]["imu"].clone();
-        let error = resolve(&data, "nuttx", &catalogs).unwrap_err();
-        assert!(error.contains("cannot share an instance ID"), "{error}");
-        data["devices"].as_object_mut().unwrap().remove("led");
-        data["led"]["device"] = json!("/dev/../userleds");
-        assert!(resolve(&data, "nuttx", &catalogs).is_err());
+        for &capability in NATIVE_CAPABILITIES {
+            let mut data = profile("hardware", "/dev/i2c0", 104, json!({"kind":"periodic"}));
+            data["hal"] = json!({capability: "nuttx"});
+            data[capability] = json!({"device": "/dev//./i2c0"});
+            let field = format!("{capability}.device");
+            let origins = BTreeMap::from([
+                (field.clone(), PathBuf::from("board.toml")),
+                ("resources.i2c.device".into(), PathBuf::from("board.toml")),
+            ]);
+            let error = resolve_with_origins(&data, "nuttx", &origins, &catalogs).unwrap_err();
+            assert!(error.contains("native endpoint conflicts"), "{error}");
+            assert!(error.contains(&field) && error.contains("resources.i2c.device"));
+            assert!(error.contains("board.toml"));
+            data[capability]["device"] = json!("/dev/native-endpoint");
+            data["devices"][capability] = data["devices"]["imu"].clone();
+            let error = resolve(&data, "nuttx", &catalogs).unwrap_err();
+            assert!(error.contains("cannot share an instance ID"), "{error}");
+            data["devices"].as_object_mut().unwrap().remove(capability);
+            data[capability]["device"] = json!("/dev/../native-endpoint");
+            assert!(resolve(&data, "nuttx", &catalogs).is_err());
+        }
+        let data = json!({
+            "composition": {"version": 1, "mode": "hardware"},
+            "hal": {"led": "nuttx", "display": "nuttx"},
+            "led": {"device": "/dev//./shared"},
+            "display": {"device": "/dev/shared"},
+        });
+        for display_source in ["board.toml", "display.toml"] {
+            let origins = BTreeMap::from([
+                ("led.device".into(), PathBuf::from("board.toml")),
+                ("display.device".into(), PathBuf::from(display_source)),
+            ]);
+            for versioned in [true, false] {
+                let mut profile = data.clone();
+                if !versioned {
+                    profile.as_object_mut().unwrap().remove("composition");
+                }
+                let error = resolve_with_origins(&profile, "none", &origins, &catalogs).unwrap_err();
+                assert!(error.contains("native endpoint conflicts"), "{error}");
+                for expected in ["led.device", "display.device", "board.toml", display_source] {
+                    assert!(error.contains(expected), "{error}");
+                }
+            }
+        }
     }
 
     #[test]

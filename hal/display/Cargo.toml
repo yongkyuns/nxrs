@@ -19,3 +19,6 @@ nxrs-ili9342c = { path = "../../driver/ili9342c" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }
+
+[dev-dependencies]
+nxrs-ili9342c = { path = "../../driver/ili9342c" }
