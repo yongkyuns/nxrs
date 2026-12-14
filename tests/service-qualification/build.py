@@ -2,7 +2,7 @@
 """Local paired build. Reuse a pinned private SDK and frozen compiler package.
 
 No dependency changes, SDK installation, CI activation or flashing. The Rust
-compile can run in Linux; the final links can use the existing macOS SDK tree.
+compile and final links use the same measured native compiler and prepared tree.
 """
 import argparse
 import hashlib
@@ -123,11 +123,14 @@ def rust_input(args):
         if digest(ROOT / "upstream/rust-llvm" / folder / patch["name"]) != patch["sha256"]:
             raise ValueError("public patch bytes changed")
     out.mkdir(parents=True, exist_ok=False)
+    helpers = load("sq_relink", ROOT / "tests/service-footprint/relink_rust.py")
+    native_context = helpers.freeze_native_context(args.native_context.resolve(), out)
     wrapper = ROOT / "tests/nuttx-std/link.py"
     env = dict(os.environ, RUSTC_BOOTSTRAP="1", RUSTUP_TOOLCHAIN="1.90.0",
                RUSTC=str(sysroot / "bin/rustc"), RUSTDOC=str(sysroot / "bin/rustdoc"),
                NUTTX_STD_SYSROOT=str(sysroot), NUTTX_STD_GNU_LINKER=str(args.ld.resolve()),
                NUTTX_STD_LINK_LOG=str(out / "rust-link.json"),
+               NXRS_NUTTX_NATIVE_CONFIG=str(native_context),
                CARGO_TARGET_DIR=str(args.cargo_target.resolve()),
                RUSTFLAGS="-C panic=abort -C linker=" + str(wrapper))
     env["PATH"] = str(args.ld.resolve().parent) + os.pathsep + env.get("PATH", "")
@@ -137,7 +140,8 @@ def rust_input(args):
                "--message-format=json-render-diagnostics",
                # App-only root: C reaches this callback. Do not invalidate the
                # entire std build for an application's partial-link root.
-               "--", "-C", "link-arg=-unxrs_sq_worker"]
+               "--", "-C", "link-arg=-unxrs_sq_worker",
+               *helpers.fresh_link_arguments(native_context, out)]
     with (out / "cargo-messages.jsonl").open("w") as stream, (out / "cargo.log").open("w") as log:
         subprocess.run(list(map(str, command)), cwd=HERE, env=env, stdout=stream, stderr=log, check=True)
     messages = [json.loads(line) for line in (out / "cargo-messages.jsonl").read_text().splitlines()]
@@ -153,6 +157,7 @@ def rust_input(args):
         if "REL (Relocatable file)" not in header or "Xtensa" not in header:
             raise ValueError("Cargo cache hit is not a native relocatable Xtensa input")
         shutil.copy2(executable, out / "rust-input.elf")
+    math_input = helpers.validate_platform_link(out, native_context)
     after = {str(p.relative_to(library)): digest(p) for p in sorted(library.rglob("*")) if p.is_file()}
     if after != inventory:
         raise ValueError("std changed during compilation")
@@ -164,7 +169,7 @@ def rust_input(args):
         partial_linker_sha256=digest(args.ld), builder_sha256=digest(Path(__file__)),
         patch_ledger=ledger, std_features=arithmetic.STD_FEATURES,
         std_inventory_sha256=hashlib.sha256(json.dumps(inventory, sort_keys=True).encode()).hexdigest(),
-        compiler_driver_sha256=package["rustc_driver_library_sha256"], application_opt_level="2"))
+        compiler_driver_sha256=package["rustc_driver_library_sha256"], application_opt_level="2", **math_input))
     print("SERVICE_RUST_INPUT_PASS", out)
 
 
@@ -219,6 +224,21 @@ def prepare(args):
     print("SERVICE_KERNEL_PREPARED", out)
 
 
+def capture_context(args):
+    tree, out = args.tree.resolve(), args.out.resolve()
+    helpers = load("sq_relink", ROOT / "tests/service-footprint/relink_rust.py")
+    with helpers.lock_build_tree(tree):
+        out.mkdir(parents=True, exist_ok=False)
+        env = build_env(args.prefix)
+        for option, enable in (("CONFIG_EXAMPLES_NXRS_STD_APP", True), ("CONFIG_EXAMPLES_NXRS_BENCH", False)):
+            subprocess.run(["kconfig-tweak", "--enable" if enable else "--disable", option],
+                           cwd=tree / "nuttx", env=env, check=True)
+        _, native = stage_native_app(tree, "rust")
+        variables = make_variables(args.prefix, "rust", native, out)
+        helpers.capture_native_context(tree, variables, out, env)
+    print("SERVICE_NATIVE_CONTEXT", out / "native-context.json")
+
+
 def final_link(args):
     tree, out, baseline = args.tree.resolve(), args.out.resolve(), args.baseline.resolve()
     helpers = load("sq_relink", ROOT / "tests/service-footprint/relink_rust.py")
@@ -252,6 +272,9 @@ def final_link(args):
                                           faults=args.faults, pressure=args.pressure)
         variables = make_variables(prefix, args.language, native, args.bundle,
                                    faults=args.faults, pressure=args.pressure)
+        if rust:
+            native_context = helpers.capture_native_context(tree, variables, out, env)
+            helpers.validate_bundle_math(args.bundle, proof, native_context)
         with (out / "build.log").open("w") as log:
             helpers.refresh_registration(tree, variables, env, log)
             # App selection is a Makefile concern here. Preserve the compiled
@@ -264,6 +287,9 @@ def final_link(args):
         if config_helper.config_identity(tree / "nuttx/.config") != identity or kernel.kernel_inventory(tree, prefix) != libraries:
             raise ValueError("kernel config/archive inputs changed during application link")
         kernel.timestamp_only(uname_before, kernel.freeze_utsname(tree, prefix, out, "uname-after.o"), prefix)
+        if rust:
+            helpers.capture_native_context(tree, variables, out, env)
+            helpers.validate_bundle_math(args.bundle, proof, native_context)
         for original, saved in (("nuttx", "app.elf"), ("nuttx.bin", "image.bin"), (".config", "resolved.config"), ("nuttx.map", "final.map")):
             shutil.copy2(tree / "nuttx" / original, out / saved)
         symbol_text = subprocess.check_output([prefix + "nm", "-C", out / "app.elf"], text=True)
@@ -294,13 +320,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     phases = parser.add_subparsers(dest="phase", required=True)
     rust = phases.add_parser("rust")
-    for name in ("sysroot", "cargo", "ld", "ledger", "compiler-provenance", "target", "cargo-target", "out"):
+    for name in ("sysroot", "cargo", "ld", "ledger", "compiler-provenance", "target", "cargo-target", "native-context", "out"):
         rust.add_argument("--" + name, type=Path, required=True)
     prepare_parser = phases.add_parser("prepare")
     prepare_parser.add_argument("--no-psram", action="store_true",
                                 help="disable PSRAM before rebuilding the paired qualification kernel")
+    context = phases.add_parser("context", help="capture exact native flags before compiling the Rust bundle")
     link = phases.add_parser("link")
-    for phase in (prepare_parser, link):
+    for phase in (prepare_parser, context, link):
         phase.add_argument("--tree", type=Path, required=True)
         phase.add_argument("--prefix", required=True)
         phase.add_argument("--out", type=Path, required=True)
@@ -314,7 +341,7 @@ def main():
         parser.error("Rust link requires --bundle")
     if args.phase == "link" and args.faults and args.pressure:
         parser.error("--faults and --pressure require separate diagnostic images")
-    {"rust": rust_input, "prepare": prepare, "link": final_link}[args.phase](args)
+    {"rust": rust_input, "prepare": prepare, "context": capture_context, "link": final_link}[args.phase](args)
 
 
 if __name__ == "__main__":

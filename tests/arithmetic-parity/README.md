@@ -41,19 +41,35 @@ independent NuttX std snapshot in [the compiler build guide](../../upstream/rust
 The current compiler evaluation is frozen at `mul-range`; it produced no new
 full-corpus device run. The default application toolchain remains unchanged.
 Create fresh output directories for corpus, package, linked image and capture.
-Build the Rust bundle with its compiler ledger and provenance, then link it
-into a prepared private NuttX tree with the existing `nxrs_std_app` helper:
+Build the host tool with `cargo +1.100.0 build --locked -p nxrs-build`. Capture
+the actual native Make settings from the prepared private NuttX tree before
+building the Rust bundle. The Rust compile and final link must use this same
+accessible tree, compiler, flags and libraries; cross-host frozen bundles are
+rejected. The context step stages the arithmetic helpers and selects their app.
+The prepared kernel must already select `CONFIG_LIBM_TOOLCHAIN=y`, so C and
+Rust use the same native math library. Older trees with NuttX software math are
+rejected and require a kernel rebuild before these commands.
 
 ```sh
+python3 tests/arithmetic-parity/build.py context \
+  --generated "$AQ_GENERATED" --tree "$AQ_PRIVATE_NUTTX_TREE" \
+  --prefix "$AQ_GCC_PREFIX" --out "$AQ_NATIVE_CONTEXT"
 python3 tests/arithmetic-parity/build.py rust \
   --generated "$AQ_GENERATED" --sysroot "$AQ_SYSROOT" \
   --cargo "$AQ_CARGO" --target "$AQ_TARGET_JSON" --ld "$AQ_XTENSA_LD" \
   --ledger "$AQ_PATCH_LEDGER" --compiler-provenance "$AQ_COMPILER_PROVENANCE" \
+  --native-context "$AQ_NATIVE_CONTEXT/native-context.json" \
   --cargo-target "$AQ_CARGO_CACHE" --out "$AQ_RUST_BUNDLE"
 python3 tests/arithmetic-parity/build.py link \
   --generated "$AQ_GENERATED" --bundle "$AQ_RUST_BUNDLE" \
   --tree "$AQ_PRIVATE_NUTTX_TREE" --prefix "$AQ_GCC_PREFIX" --out "$AQ_LINKED"
 ```
+
+Each bundle keeps the measured native context and fresh partial-link report,
+including the selected platform `libm` and floating runtime hashes. The final
+link recaptures the Make settings and rejects changes. Application-only relinking
+prevents a Cargo cache hit from reusing an input built with different math
+libraries; dependency and standard-library compilation can still use the cache.
 
 For a device run, use a board intended for flashing, sole serial-port access,
 and a fresh protected **full 16 MiB flash backup**. The collector restores and

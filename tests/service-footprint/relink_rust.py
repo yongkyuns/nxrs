@@ -15,6 +15,9 @@ import re
 import shutil
 import subprocess
 
+ROOT = Path(__file__).resolve().parents[2]
+TARGET = 'xtensa-esp32s3-nuttx'
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -46,6 +49,94 @@ def selected_helpers(app, invocation_names):
     if any(not (app / name).is_file() for name in names):
         raise ValueError('prepared base or requested C helper is missing')
     return names
+
+
+def capture_native_context(tree, variables, out, env):
+    """Use the shared Make capture with the final application's exact flags."""
+    tool = ROOT / 'target/debug/nxrs-build'
+    if not tool.is_file():
+        raise ValueError('build the host tool with cargo +1.100.0 build -p nxrs-build first')
+    request = dict(action='native-context', data={}, root=str(ROOT), out=str(tree),
+                   app=str(tree / 'apps/examples/nxrs_std_app'), target=TARGET,
+                   make_args=list(variables))
+    result = subprocess.run([str(tool), '--workspace-root', str(ROOT), 'inspect-profile'],
+                            input=json.dumps(request), env=env, text=True,
+                            capture_output=True)
+    if result.returncode:
+        raise ValueError(result.stderr.strip())
+    captured = tree / 'native-context.json'
+    if not captured.is_file():
+        raise ValueError('native Make capture did not produce native-context.json')
+    return freeze_native_context(captured, out)
+
+
+def freeze_native_context(source, out):
+    """Keep the measured compiler input with each standalone Rust bundle."""
+    context = json.loads(source.read_text())
+    if context.get('schema') != 1 or context.get('target') != TARGET:
+        raise ValueError('native context must be captured from the prepared ESP32-S3 tree')
+    for field in ('cc', 'ar', 'cflags'):
+        words = context.get(field)
+        if not isinstance(words, list) or not words or any(not isinstance(word, str) for word in words):
+            raise ValueError(f'native context has no measured {field}')
+    for field in ('config_sha256', 'effective_config_sha256', 'headers_sha256'):
+        if not re.fullmatch(r'[0-9a-f]{64}', context.get(field, '')):
+            raise ValueError(f'native context has no measured {field}')
+    for field in ('directory', 'include'):
+        path = Path(context.get(field, ''))
+        if not path.is_absolute() or not path.is_dir():
+            raise ValueError('native context requires the same accessible prepared tree; recapture it on this host')
+    include = Path(context['include'])
+    config = include.parent / '.config'
+    if digest(config) != context['effective_config_sha256'] or \
+            digest(include / 'nuttx/config.h') != context['config_sha256']:
+        raise ValueError('native context configuration changed; recapture it from the prepared tree')
+    options = config.read_text().splitlines()
+    if 'CONFIG_LIBM_TOOLCHAIN=y' not in options or any(
+            'CONFIG_' + option + '=y' in options
+            for option in ('LIBM', 'LIBM_NEWLIB', 'LIBM_LIBMCS', 'LIBM_OPENLIBM', 'LIBM_NONE')):
+        raise ValueError('prepared Xtensa tree must select CONFIG_LIBM_TOOLCHAIN=y for both C and Rust; rebuild the kernel first')
+    destination = out / 'native-context.json'
+    if source.resolve() != destination.resolve():
+        shutil.copy2(source, destination)
+    return destination
+
+
+def fresh_link_arguments(context, out):
+    """Relink only this app; Cargo does not track linker environment inputs."""
+    identity = hashlib.sha256(context.read_bytes() + str(out.resolve()).encode()).hexdigest()
+    return ['-C', 'metadata=' + identity]
+
+
+def validate_platform_link(out, context):
+    """Reject cached or changed partial links without fresh provider evidence."""
+    path = out / 'rust-link.json'
+    if not path.is_file():
+        raise ValueError('fresh platform math link report required; rebuild the Rust input')
+    report = json.loads(path.read_text())
+    if report.get('platform_math', {}).get('native_context_sha256') != digest(context):
+        raise ValueError('Rust link used a different native compiler context')
+    if report.get('output_sha256') != digest(out / 'rust-input.elf'):
+        raise ValueError('Rust link output changed')
+    if report.get('partial_map_sha256') != digest(out / 'rust-partial.map'):
+        raise ValueError('Rust partial map changed')
+    for name in ('runtime', 'libm'):
+        provider = report['platform_math'].get(name, {})
+        archive = Path(provider.get('path', ''))
+        if not archive.is_file() or provider.get('sha256') != digest(archive):
+            raise ValueError(f'selected platform {name} changed or is unavailable on this host')
+    return dict(native_context_sha256=digest(context), rust_link_sha256=digest(path))
+
+
+def validate_bundle_math(bundle, proof, context):
+    """Final links must consume the exact captured tree, flags and libraries."""
+    expected = proof.get('native_context_sha256')
+    saved = bundle / 'native-context.json'
+    if not saved.is_file() or digest(saved) != expected or digest(context) != expected:
+        raise ValueError('Rust/final native context differs; recapture and rebuild on this prepared tree')
+    current = validate_platform_link(bundle, saved)
+    if current['rust_link_sha256'] != proof.get('rust_link_sha256'):
+        raise ValueError('Rust platform math link report changed')
 
 
 def freeze_partial(messages, binary_name, partial):
@@ -140,13 +231,23 @@ def main():
         shutil.copy2(source.resolve(), app / name)
         staged_names.append(name)
     helpers = selected_helpers(app, staged_names)
+    partial = out / 'rust-input.elf'
+    make = ['make', '-j2', 'CROSSDEV=xtensa-esp32s3-elf-',
+            f'NXRS_STD_ELF={partial}', f'NXRS_APP_COMMAND={args.command}',
+            'NXRS_APP_PRIORITY=100', 'NXRS_APP_STACKSIZE=8192',
+            'NXRS_TARGET_C_SOURCE=' + ' '.join(helpers),
+            'NXRS_TARGET_C_FLAGS=' + ' '.join('-D' + definition for definition in args.c_define)
+            + (f' -O{args.c_opt_level}' if args.c_opt_level else ''),
+            'ESPTOOL_BINDIR=.']
     env = dict(os.environ)
+    native_context = capture_native_context(tree, make[2:], out, env)
     env.update(RUSTUP_TOOLCHAIN='1.100.0', RUSTC_BOOTSTRAP='1',
                RUSTC=str(sysroot / 'bin/rustc'),
                RUSTDOC=str(sysroot / 'bin/rustdoc'),
                NUTTX_STD_SYSROOT=str(sysroot), CARGO_TARGET_DIR=str(target),
                NUTTX_STD_GNU_LINKER=shutil.which('xtensa-esp32s3-elf-ld'),
                NUTTX_STD_LINK_LOG=str(out / 'rust-link.json'),
+               NXRS_NUTTX_NATIVE_CONFIG=str(native_context),
                CARGO_PROFILE_RELEASE_LTO='fat', CARGO_PROFILE_RELEASE_DEBUG='0',
                CARGO_PROFILE_RELEASE_STRIP='none',
                RUSTFLAGS=f'-C panic=immediate-abort -Zunstable-options -C linker={root}/tests/nuttx-std/link.py')
@@ -158,13 +259,14 @@ def main():
     env['NXRS_FOOTPRINT_CASE'] = args.case
     command = [cargo, '--config', 'build.jobs=2', '--config',
                optimization_override(args.app_opt_level),
-               'build', '--locked', '--release',
+               'rustc', '--locked', '--release',
                '-p', 'nxrs-footprint-demo',
                '--features', ','.join(features), '--bin', args.bin,
                '--target', str(tree / 'xtensa-esp32s3-nuttx.json'),
                '-Zbuild-std=std,panic_abort', '-Zjson-target-spec',
                '-Zbuild-std-features=backtrace-trace-only,optimize_for_size',
-               '--message-format=json-render-diagnostics']
+               '--message-format=json-render-diagnostics',
+               '--', *fresh_link_arguments(native_context, out)]
     print('Cargo:', ','.join(features), flush=True)
     with (out / 'cargo-messages.jsonl').open('w') as log:
         subprocess.run(command, cwd=root, env=env, stdout=log, check=True)
@@ -181,25 +283,20 @@ def main():
     # Freeze the executable identified by this successful Cargo build, even on
     # a cache hit. Validate that it is our relocatable partial link, not a host
     # or final executable. Never infer a cached path from a previous experiment.
-    partial = out / 'rust-input.elf'
     cached = freeze_partial(messages, args.bin, partial)
+    math_input = validate_platform_link(out, native_context)
     binaries = [m for m in messages if m.get('reason') == 'compiler-artifact'
                 and m['target']['name'] == args.bin and m.get('executable')]
     assert len(binaries) == 1 and binaries[0]['profile']['opt_level'] == args.app_opt_level, \
         'Cargo selected a different application optimization level'
     print('Relinking final NuttX image', flush=True)
-    make = ['make', '-j2', 'CROSSDEV=xtensa-esp32s3-elf-',
-            f'NXRS_STD_ELF={partial}', f'NXRS_APP_COMMAND={args.command}',
-            'NXRS_APP_PRIORITY=100', 'NXRS_APP_STACKSIZE=8192',
-            'NXRS_TARGET_C_SOURCE=' + ' '.join(helpers),
-            'NXRS_TARGET_C_FLAGS=' + ' '.join('-D' + definition for definition in args.c_define)
-            + (f' -O{args.c_opt_level}' if args.c_opt_level else ''),
-            'ESPTOOL_BINDIR=.']
     with (out / 'make.log').open('w') as log:
         refresh_registration(tree, make[2:], env, log)
         subprocess.run(make, cwd=tree / 'nuttx', env=env, stdout=log,
                        stderr=subprocess.STDOUT, check=True)
     assert digest(config) == before, 'NuttX config changed during relink'
+    capture_native_context(tree, make[2:], out, env)
+    validate_bundle_math(out, math_input, native_context)
     artifacts = {'nuttx': 'rust.elf', 'nuttx.map': 'rust-final.map',
                  'System.map': 'rust-system.map', 'nuttx.bin': 'rust.unpadded.bin',
                  'nuttx.merged.bin': 'rust.merged.bin', '.config': 'resolved.config'}
@@ -219,7 +316,7 @@ def main():
                     helper_sha256={name: digest(app / name) for name in helpers},
                     header_sha256={header.name: digest(app / header.name)
                                    for header in args.target_c_header},
-                    std_source=std_proof,
+                    std_source=std_proof, **math_input,
                     artifacts={name: digest(out / name) for name in artifacts.values()})
     (out / 'relink-provenance.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('Saved:', out, flush=True)

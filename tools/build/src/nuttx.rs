@@ -1627,12 +1627,28 @@ fn native_context(
     target: &str,
     make_args: &[String],
 ) -> Result<(PathBuf, Finalized)> {
+    capture_native_context(&tools.path, nuttx, entry, out, target, make_args)
+}
+
+pub(crate) fn qualification_native_context(out: &Path, entry: &Path, target: &str, make_args: &[String]) -> Result<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    capture_native_context(&path, &out.join("nuttx"), entry, out, target, make_args).map(|(file, _)| file)
+}
+
+fn capture_native_context(
+    path: &std::ffi::OsStr, nuttx: &Path, entry: &Path, out: &Path,
+    target: &str, make_args: &[String],
+) -> Result<(PathBuf, Finalized)> {
     let temporary = crate::TempDir::new(out)?;
-    output(tools
-        .command("make")
+    let exporter = temporary.0.join("native-context.mk");
+    fs::write(&exporter, include_str!("../nuttx/native-context.mk")).map_err(|error| error.to_string())?;
+    output(Command::new("make")
+        .env("PATH", path).env("LC_ALL", "C")
         .arg("--no-print-directory")
         .arg("-C")
         .arg(entry)
+        .arg("-f").arg(entry.join("Makefile"))
+        .arg("-f").arg(&exporter)
         .arg("nxrs-native-context")
         .args(make_args)
         .arg(format!("TOPDIR={}", nuttx.display()))
@@ -1645,8 +1661,7 @@ fn native_context(
         let program = command
             .first_mut()
             .ok_or("empty native tool command from Make")?;
-        *program = tools
-            .program(program)?
+        *program = crate::find_program_on_path(program, path)?
             .to_str()
             .ok_or("native tool path UTF-8")?
             .to_owned();
@@ -2613,6 +2628,9 @@ mod rebuild_tests {
             path: env::var_os("PATH").unwrap(),
         };
         let (path, finalized) = native_context(&tools, &nuttx, &entry, out, "fixture-nuttx", &[]).unwrap();
+        let legacy = crate::inspect::query(json!({"action":"native-context", "root":out,
+            "data":{}, "out":out, "app":entry, "target":"fixture-nuttx", "make_args":[]})).unwrap();
+        assert_eq!(legacy, json!(path));
         assert_eq!(finalized.config, "CONFIG_DEVICE=y\n");
         let data = crate::read_json(&path).unwrap();
         assert_eq!(data["target"], "fixture-nuttx");

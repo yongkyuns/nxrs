@@ -1,6 +1,8 @@
 """Active build contracts; no SDK or device access."""
 import contextlib
 import io
+import shutil
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -14,6 +16,43 @@ with patch.object(sys, "path", sys.path.copy()):
 
 
 class BuildTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('make'), 'native context requires Make')
+    def test_diagnostic_links_preserve_the_measured_native_math_context(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = Path(folder)
+            (tree / 'apps').mkdir()
+            (tree / 'apps/Make.defs').write_text('CC = cc\nAR = ar\nCFLAGS = -DPLATFORM_ABI=1\nINCDIR_PREFIX = -I\n')
+            (tree / 'apps/Application.mk').write_text('')
+            measured = []
+            for index, options in enumerate(({}, {'faults': True}, {'pressure': True})):
+                _, native = build.stage_native_app(tree, 'rust', **options)
+                variables = build.make_variables('xtensa-', 'rust', native, tree / 'bundle', **options)
+                saved = tree / str(index)
+                saved.mkdir()
+                app = tree / 'apps/examples/nxrs_std_app'
+                subprocess.run(['make', '--no-print-directory', '-s', '-C', str(app),
+                                '-f', str(app / 'Makefile'),
+                                '-f', str(build.ROOT / 'tools/build/nuttx/native-context.mk'),
+                                'nxrs-native-context', 'TOPDIR=' + str(tree / 'nuttx'),
+                                'APPDIR=' + str(tree / 'apps'), 'NXRS_NATIVE_CONTEXT_DIR=' + str(saved),
+                                *variables], text=True, capture_output=True, check=True)
+                measured.append(tuple((saved / (name + '.txt')).read_text() for name in ('cc', 'ar', 'cflags')))
+            self.assertIn('-std=c11 -O2', measured[0][2])
+            self.assertEqual(measured, [measured[0]] * 3)
+
+    def test_rust_cli_requires_measured_native_context_before_building(self):
+        argv = ['build.py', 'rust']
+        for name in ('sysroot', 'cargo', 'target', 'ld', 'ledger',
+                     'compiler-provenance', 'cargo-target', 'out'):
+            argv.extend(['--' + name, '/unused'])
+        stderr = io.StringIO()
+        with patch.object(sys, 'argv', argv), patch.object(build, 'rust_input') as compile_input, \
+                contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+            build.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn('--native-context', stderr.getvalue())
+        compile_input.assert_not_called()
+
     def test_no_psram_preparation_changes_only_the_memory_controller_option(self):
         original = [("--enable", "CONFIG_DEV_GPIO"),
                     ("--enable", "CONFIG_ESP32S3_GPIO_IRQ"),

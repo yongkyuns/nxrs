@@ -397,6 +397,24 @@ a prior math report. The report establishes the checked instructions, ABI and
 library ownership. Numerical regression tests, target timing measurements and
 physical FPU context-switch qualification remain separate evidence.
 
+The legacy runners under `tests/nuttx-std` use the same Make context capture
+before their Rust partial link. They retain `native-context.json`,
+`qualification-math.json` and the selected archive paths and hashes in
+`rust-link.json`. ARM and Xtensa select toolchain math. The RV32IMAC test
+baseline explicitly selects NuttX's C software math library because that target
+has no FPU and its qualification SDK has no toolchain `libm`. It builds that
+archive before Rust and still requires the compiler's native `libgcc`.
+The exception requires the exact legacy target, a reason, matching configuration
+and header hashes, and the flat no-FPU NuttX math configuration. A supplied
+toolchain math archive makes the exception invalid. This is a compatibility
+baseline, not a supported product target or hardware-optimization result;
+`cargo nxrs` product profiles cannot select this exception.
+
+Staged arithmetic and service qualification also require a measured context
+from their prepared native tree. They reject stale Rust inputs and changed
+compiler, header or Make settings before relinking. Frozen bundles from another
+prepared tree must be rebuilt with the current explicit context contract.
+
 ### Resource mutex policy
 
 Ordinary NuttX builds through `cargo nxrs` enable priority inheritance for

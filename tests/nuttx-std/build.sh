@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 test "$#" -le 1 || { echo "usage: $0 [threads|resources|pico2|armv8m-qemu|esp32s3|integration-esp32s3|udp]" >&2; exit 1; }
 PROFILE="${1:-threads}"
-unset NXRS_PLATFORM NXRS_RESOLVED_PROFILE
+unset NXRS_PLATFORM NXRS_RESOLVED_PROFILE NXRS_NUTTX_NATIVE_CONFIG CARGO_ENCODED_RUSTFLAGS
 TARGET=riscv32imac-unknown-nuttx-elf
 CROSSDEV=riscv64-unknown-elf-
 BOARD=rv-virt:nsh
@@ -97,6 +97,7 @@ elif test "$PROFILE" != pico2; then
 fi
 mkdir -p "$OUT"
 rm -f "$OUT/std-parker.patch" "$OUT/std-fd-sanitization.patch" "$OUT/std-patch.json" "$OUT/std-sigign.patch" "$OUT/esp-hal-patches.json"
+rm -f "$OUT/native-context.json" "$OUT/qualification-math.json" "$OUT/rust-link.json" "$OUT/rust-partial.map" "$OUT/rust-input.elf"
 rm -rf "$OUT/nuttx" "$OUT/apps" "$OUT/cargo" "$OUT/toolchain"
 mkdir -p "$OUT/nuttx" "$OUT/apps"
 for pair in nuttx:nuttx nuttx-apps:apps; do
@@ -133,6 +134,17 @@ cd "$OUT/nuttx"
 for symbol in EXAMPLES_HELLO TESTING_OSTEST TESTING_GETPRIME ARCH_FPU SIG_DEFAULT; do
   kconfig-tweak --disable "CONFIG_$symbol"
 done
+# The legacy RV32IMAC SDK has no toolchain libm. Keep its no-FPU software
+# baseline explicit; other qualification targets use their compiler's libm.
+for symbol in LIBM LIBM_NEWLIB LIBM_LIBMCS LIBM_OPENLIBM LIBM_TOOLCHAIN LIBM_NONE; do
+  kconfig-tweak --disable "CONFIG_$symbol"
+done
+if test "$TARGET" = riscv32imac-unknown-nuttx-elf; then
+  kconfig-tweak --enable CONFIG_LIBM
+else
+  kconfig-tweak --enable CONFIG_LIBM_TOOLCHAIN
+fi
+kconfig-tweak --enable CONFIG_DEBUG_LINK_MAP
 if test "$PROFILE" = pico2; then
   # Match the product Cortex-M33 hard-float ABI and selected toolchain math.
   kconfig-tweak --enable CONFIG_ARCH_FPU
@@ -200,6 +212,11 @@ kconfig-tweak --set-val CONFIG_RR_INTERVAL 10
 make olddefconfig
 # Retain resolved settings even when a required option fails validation.
 cp .config "$OUT/resolved.config"
+if test "$TARGET" = riscv32imac-unknown-nuttx-elf; then
+  grep -qx 'CONFIG_LIBM=y' .config || { echo 'Unresolved RV32 software math baseline' >&2; exit 1; }
+else
+  grep -qx 'CONFIG_LIBM_TOOLCHAIN=y' .config || { echo 'Unresolved toolchain math selection' >&2; exit 1; }
+fi
 if test "$PROFILE" = resources; then
   grep -qx 'CONFIG_RAM_SIZE=33554432' .config || { echo "Resource probe requires the pinned 32-MiB heap profile" >&2; exit 1; }
 elif test "$PROFILE" = pico2; then
@@ -302,6 +319,44 @@ PY_TARGET
   ABI_ARGS=(--target-spec "$TARGET_ARG")
   cp "$ROOT/target/qemu-tools/downloads.sha256" "$OUT/downloads.sha256"
 fi
+# Capture the application's Make compiler and flags before the Rust partial
+# link. Context also prepares target headers and the pinned ESP HAL.
+make -C "$OUT/nuttx" context CROSSDEV="$CROSSDEV" \
+  NXRS_STD_ELF="$OUT/cargo/$TARGET/release/$BIN" ESPTOOL_BINDIR=.
+if test "$ESP32" = 1; then
+  "$ROOT/target/debug/nxrs-build" --workspace-root "$ROOT" patch-esp-hal \
+    --nuttx "$OUT/nuttx" --record "$OUT/esp-hal-patches.json"
+elif test "$TARGET" = riscv32imac-unknown-nuttx-elf; then
+  make -C "$OUT/nuttx/libs/libm" -j"${CARGO_BUILD_JOBS:-4}" \
+    TOPDIR="$OUT/nuttx" CROSSDEV="$CROSSDEV" context all
+fi
+python3 - "$ROOT" "$OUT" "$APP" "$TARGET" "$CROSSDEV" "$BIN" <<'PY_CONTEXT'
+import json, pathlib, subprocess, sys
+root, out, app = map(pathlib.Path, sys.argv[1:4])
+target, prefix, binary = sys.argv[4:]
+request = dict(action='native-context', root=str(root), data={}, out=str(out),
+               app=str(app), target=target,
+               make_args=['CROSSDEV=' + prefix, 'ESPTOOL_BINDIR=.',
+                          'NXRS_STD_ELF=' + str(out / 'cargo' / target / 'release' / binary)])
+result = subprocess.check_output([str(root / 'target/debug/nxrs-build'),
+                                  '--workspace-root', str(root), 'inspect-profile'],
+                                 input=json.dumps(request), text=True)
+context_path = pathlib.Path(json.loads(result))
+context = json.loads(context_path.read_text())
+soft = target in ('riscv32imac-unknown-nuttx-elf', 'thumbv8m.main-nuttx-eabi')
+requirements = dict(library='toolchain', f32='software' if soft else 'hardware', f64='software',
+                    reason='Legacy ABI compatibility baseline; software double precision is explicitly allowed.')
+if target == 'riscv32imac-unknown-nuttx-elf':
+    requirements.update(library='nuttx-software',
+                        reason='RV32IMAC has no FPU and this SDK lacks toolchain libm; intentional software compatibility baseline.')
+    context['qualification_math'] = requirements
+elif soft:
+    requirements['reason'] = 'Legacy Cortex-M33 soft-float ABI compatibility baseline; hardware optimization is not claimed.'
+context_path.write_text(json.dumps(context, indent=2) + '\n')
+(out / 'qualification-math.json').write_text(json.dumps(dict(requirements=requirements,
+    scope='Legacy ABI and runtime qualification; product instruction/provider checks are separate.'), indent=2) + '\n')
+PY_CONTEXT
+export NXRS_NUTTX_NATIVE_CONFIG="$OUT/native-context.json"
 export CARGO_TARGET_DIR="$OUT/cargo"
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=1
 export NUTTX_STD_LINK_LOG="$OUT/rust-link.json"
@@ -366,18 +421,11 @@ python3 tests/nuttx-std/check-abi.py --check-imports "$OUT/rust-symbols.txt"
 
 # Unset Rust-only settings before invoking NuttX's C build.
 unset RUSTFLAGS
-if test "$ESP32" = 1; then
-  # Context fetches the release-matched HAL. Apply the same registered series
-  # and isolated-checkout guards as the product frontend before compiling C.
-  make -C "$OUT/nuttx" context CROSSDEV="$CROSSDEV" NXRS_STD_ELF="$ELF" ESPTOOL_BINDIR=.
-  "$ROOT/target/debug/nxrs-build" --workspace-root "$ROOT" patch-esp-hal \
-    --nuttx "$OUT/nuttx" --record "$OUT/esp-hal-patches.json"
-fi
 make -C "$OUT/nuttx" -j"${CARGO_BUILD_JOBS:-4}" CROSSDEV="$CROSSDEV" NXRS_STD_ELF="$ELF" ESPTOOL_BINDIR=.
 
 # Compile the ABI witnesses against generated target headers before any boot.
 python3 tests/nuttx-std/check-abi.py --self-test
-python3 tests/nuttx-std/check-abi.py --out "$OUT" --target "$TARGET" "${ABI_ARGS[@]}"
+python3 tests/nuttx-std/check-abi.py --out "$OUT" --target "$TARGET" --require-finalized-context "${ABI_ARGS[@]}"
 if test "$PROFILE" = udp || test "$INTEGRATION" = 1; then
   # A thread ABI pass is not socket qualification. Fail before any runtime boot.
   python3 tests/nuttx-std/udp/check-abi.py --out "$OUT"

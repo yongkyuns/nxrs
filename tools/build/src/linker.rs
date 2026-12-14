@@ -57,6 +57,38 @@ fn link_sim(original: &[String], log: &Path) -> Result<()> {
     run(Command::new(linker).args(&effective))
 }
 
+fn qualification_software_math(context: &serde_json::Value, compiler_libm: &Path) -> Result<Option<PathBuf>> {
+    let Some(policy) = context.get("qualification_math") else { return Ok(None) };
+    if context["target"] != "riscv32imac-unknown-nuttx-elf"
+        || policy["library"] != "nuttx-software"
+        || policy["f32"] != "software" || policy["f64"] != "software"
+        || policy["reason"].as_str().is_none_or(|reason| reason.trim().is_empty())
+    {
+        return Err("software math is only admitted for the explicit RV32IMAC qualification baseline with a reason".into());
+    }
+    if compiler_libm.is_file() {
+        return Err("RV32 software qualification is only admitted when the selected SDK lacks toolchain libm".into());
+    }
+    let include = Path::new(context["include"].as_str().ok_or("missing native include directory")?);
+    let nuttx = include.parent().ok_or("missing NuttX directory")?;
+    let config = nuttx.join(".config");
+    if context["effective_config_sha256"] != hash(&config)?
+        || context["config_sha256"] != hash(&include.join("nuttx/config.h"))?
+    {
+        return Err("stale software qualification configuration".into());
+    }
+    let config = fs::read_to_string(config).map_err(|error| error.to_string())?;
+    if !["CONFIG_ARCH_RISCV=y", "CONFIG_BUILD_FLAT=y", "CONFIG_LIBM=y"].iter()
+        .all(|required| config.lines().any(|line| line == *required))
+        || ["CONFIG_ARCH_FPU=y", "CONFIG_LIBM_TOOLCHAIN=y"].iter()
+            .any(|forbidden| config.lines().any(|line| line == *forbidden))
+    {
+        return Err("software qualification requires the flat no-FPU RISC-V NuttX math configuration".into());
+    }
+    nuttx.join("libs/libm/libm.a").canonicalize().map(Some)
+        .map_err(|error| format!("build the selected NuttX software math archive before Rust: {error}"))
+}
+
 /// Resolve only math exports retained by the first Rust link. Selecting whole
 /// archives would merge unused routines into live sections on Xtensa.
 fn select_platform_math(linker: &Path, args: &mut Vec<String>, binary: &Path, context_path: &Path) -> Result<serde_json::Value> {
@@ -74,8 +106,11 @@ fn select_platform_math(linker: &Path, args: &mut Vec<String>, binary: &Path, co
     };
     let archive = directory.join(query("-print-libgcc-file-name")?.trim())
         .canonicalize().map_err(|error| format!("selected floating runtime: {error}"))?;
-    let libm = directory.join(query("-print-file-name=libm.a")?.trim())
-        .canonicalize().map_err(|error| format!("selected math library: {error}"))?;
+    let compiler_libm = directory.join(query("-print-file-name=libm.a")?.trim());
+    let libm = match qualification_software_math(&context, &compiler_libm)? {
+        Some(path) => path,
+        None => compiler_libm.canonicalize().map_err(|error| format!("selected math library: {error}"))?,
+    };
     let nm_name = query("-print-prog-name=nm")?;
     let nm_name = Path::new(nm_name.trim());
     let nm = if nm_name.components().count() > 1 {
@@ -111,6 +146,7 @@ fn select_platform_math(linker: &Path, args: &mut Vec<String>, binary: &Path, co
     }
     Ok(json!({"runtime":{"path":archive,"sha256":hash(&archive)?,"roots":retained},
         "libm":{"path":libm,"sha256":hash(&libm)?,"roots":math_roots},
+        "qualification":context.get("qualification_math"),
         "native_context_sha256":hash(context_path)?}))
 }
 
@@ -238,6 +274,41 @@ pub fn prune(binary: &Path, prefix: &str, evidence: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn software_math_permission_cannot_escape_the_legacy_rv32_baseline() {
+        let temporary = crate::TempDir::new(&env::temp_dir()).unwrap();
+        let nuttx = temporary.0.join("nuttx");
+        let include = nuttx.join("include");
+        fs::create_dir_all(include.join("nuttx")).unwrap();
+        fs::create_dir_all(nuttx.join("libs/libm")).unwrap();
+        let config = nuttx.join(".config");
+        let header = include.join("nuttx/config.h");
+        fs::write(&config, "CONFIG_ARCH_RISCV=y\nCONFIG_BUILD_FLAT=y\nCONFIG_LIBM=y\n").unwrap();
+        fs::write(&header, "#define CONFIG_LIBM 1\n").unwrap();
+        fs::write(nuttx.join("libs/libm/libm.a"), "qualification archive").unwrap();
+        let context = json!({"target":"riscv32imac-unknown-nuttx-elf","include":include,
+            "effective_config_sha256":hash(&config).unwrap(),"config_sha256":hash(&header).unwrap(),
+            "qualification_math":{"library":"nuttx-software","f32":"software","f64":"software",
+                "reason":"RV32IMAC has no FPU and this SDK lacks toolchain libm; compatibility baseline."}});
+        let compiler_libm = temporary.0.join("toolchain-libm.a");
+        assert!(qualification_software_math(&context, &compiler_libm).unwrap().is_some());
+        for target in ["xtensa-esp32s3-nuttx", "thumbv8m.main-nuttx-eabihf"] {
+            let mut invalid = context.clone();
+            invalid["target"] = json!(target);
+            assert!(qualification_software_math(&invalid, &compiler_libm).is_err());
+        }
+        let mut invalid = context.clone();
+        invalid["qualification_math"]["reason"] = json!("");
+        assert!(qualification_software_math(&invalid, &compiler_libm).is_err());
+        fs::write(&config, "CONFIG_ARCH_RISCV=y\nCONFIG_BUILD_FLAT=y\nCONFIG_LIBM=y\nCONFIG_ARCH_FPU=y\n").unwrap();
+        assert!(qualification_software_math(&context, &compiler_libm).unwrap_err().contains("stale"));
+        let mut invalid = context.clone();
+        invalid["effective_config_sha256"] = json!(hash(&config).unwrap());
+        assert!(qualification_software_math(&invalid, &compiler_libm).unwrap_err().contains("no-FPU"));
+        fs::write(&compiler_libm, "available toolchain library").unwrap();
+        assert!(qualification_software_math(&context, &compiler_libm).unwrap_err().contains("SDK lacks"));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

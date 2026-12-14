@@ -67,10 +67,49 @@ def validate_compiler(sysroot, inventory, ledger, provenance_path):
     return package
 
 
+def native_environment(prefix):
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join([str(Path(prefix).parent), str(ROOT / "target/zephyr-python/bin"),
+                                  "/usr/local/opt/gnu-sed/libexec/gnubin", env.get("PATH", "")])
+    return env
+
+
+def stage_native_app(tree, generated, prefix, env, bundle):
+    for option, state in (("CONFIG_EXAMPLES_NXRS_STD_APP", "enable"), ("CONFIG_EXAMPLES_NXRS_BENCH", "disable")):
+        subprocess.run(["kconfig-tweak", "--" + state, option], cwd=tree / "nuttx", env=env, check=True)
+    app = tree / "apps/examples/nxrs_std_app"
+    names = []
+    for index, source in enumerate((HERE / "driver.c", generated / "kernels.c", generated / "vectors.c")):
+        name = f"aq_source_{index}.c"
+        shutil.copy2(source, app / name)
+        names.append(name)
+    shutil.copy2(HERE / "contract.h", app / "contract.h")
+    variables = ["CROSSDEV=" + Path(prefix).name, "NXRS_STD_ELF=" + str(bundle / "rust-input.elf"),
+                 "NXRS_APP_COMMAND=arithmetic_suite", "NXRS_APP_PRIORITY=100", "NXRS_APP_STACKSIZE=8192",
+                 "NXRS_TARGET_C_SOURCE=" + " ".join(names),
+                 "NXRS_TARGET_C_FLAGS=-std=c11 -O2 -ffp-contract=off -fno-fast-math -fno-math-errno",
+                 "ESPTOOL_BINDIR=."]
+    return app, names, variables
+
+
+def capture_context(args):
+    generated, tree, out = (path.resolve() for path in (args.generated, args.tree, args.out))
+    validate_generated(generated)
+    helpers = load("aq_relink", ROOT / "tests/service-footprint/relink_rust.py")
+    with helpers.lock_build_tree(tree):
+        out.mkdir(parents=True, exist_ok=False)
+        env = native_environment(args.prefix)
+        _, _, variables = stage_native_app(tree, generated, args.prefix, env, out)
+        helpers.capture_native_context(tree, variables, out, env)
+    print("ARITHMETIC_NATIVE_CONTEXT", out / "native-context.json")
+
+
 def rust_input(args):
     generated, out, sysroot = args.generated.resolve(), args.out.resolve(), args.sysroot.resolve()
     validate_generated(generated)
     out.mkdir(parents=True, exist_ok=False)
+    helpers = load("aq_relink", ROOT / "tests/service-footprint/relink_rust.py")
+    native_context = helpers.freeze_native_context(args.native_context.resolve(), out)
     rustc, cargo = sysroot / "bin/rustc", args.cargo.resolve()
     library = sysroot / "lib/rustlib/src/rust/library"
     inventory = {str(path.relative_to(library)): digest(path) for path in sorted(library.rglob("*")) if path.is_file()}
@@ -87,11 +126,14 @@ def rust_input(args):
                RUSTC=str(rustc), RUSTDOC=str(sysroot / "bin/rustdoc"),
                NUTTX_STD_SYSROOT=str(sysroot), NUTTX_STD_GNU_LINKER=str(args.ld.resolve()),
                NUTTX_STD_LINK_LOG=str(out / "rust-link.json"),
+               NXRS_NUTTX_NATIVE_CONFIG=str(native_context),
                CARGO_TARGET_DIR=str(args.cargo_target.resolve()), RUSTFLAGS=flags)
+    env["PATH"] = str(args.ld.resolve().parent) + os.pathsep + env.get("PATH", "")
     command = [cargo, "--config", "build.jobs=1", "rustc", "--release", "--offline", "--locked",
                "--target", args.target.resolve(), "-Zbuild-std=std,panic_abort",
                "-Zbuild-std-features=" + ",".join(STD_FEATURES),
-               "--message-format=json-render-diagnostics", "--", "--emit=llvm-ir,asm,link"]
+               "--message-format=json-render-diagnostics", "--", "--emit=llvm-ir,asm,link",
+               *helpers.fresh_link_arguments(native_context, out)]
     # Std source is selected by Cargo, not inferred from compiler --sysroot.
     with (out / "cargo-messages.jsonl").open("w") as stream, (out / "cargo-build.log").open("w") as log:
         subprocess.run(list(map(str, command)), cwd=generated, env=env, stdout=stream, stderr=log, check=True)
@@ -104,6 +146,7 @@ def rust_input(args):
         raise ValueError("Cargo arithmetic optimization policy differs")
     if not (out / "rust-input.elf").exists(): shutil.copy2(binary[0]["executable"], out / "rust-input.elf")
     before = digest(out / "rust-input.elf")
+    math_input = helpers.validate_platform_link(out, native_context)
     if inventory != {str(path.relative_to(library)): digest(path) for path in sorted(library.rglob("*")) if path.is_file()}:
         raise ValueError("std snapshot changed during compilation")
     pins = json.loads((ROOT / "upstream/rust-llvm/upstream.json").read_text())
@@ -123,7 +166,7 @@ def rust_input(args):
                   compiler_package_provenance_sha256=digest(args.compiler_provenance),
                   compiler_qualification_tests=package["qualification_tests"],
                   std_inventory_sha256=hashlib.sha256(json.dumps(inventory,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
-                  std_features=STD_FEATURES, application_opt_level="2", patch_ledger=ledger)
+                  std_features=STD_FEATURES, application_opt_level="2", patch_ledger=ledger, **math_input)
     if "std_proposal_ledger" in package:
         record["std_proposal_ledger"] = package["std_proposal_ledger"]
     (out / "compiler-input.json").write_text(json.dumps(record,indent=2)+"\n")
@@ -142,31 +185,19 @@ def final_link(args):
     # The tree is an explicitly supplied, isolated, already-built SDK archive.
     lock = helpers.lock_build_tree(tree)
     prefix = str(args.prefix)
-    env = dict(os.environ)
-    env["PATH"] = os.pathsep.join([str(Path(prefix).parent),str(ROOT / "target/zephyr-python/bin"),
-                                  "/usr/local/opt/gnu-sed/libexec/gnubin",env.get("PATH","")])
+    env = native_environment(prefix)
     config = tree / "nuttx/.config"
-    for option, state in (("CONFIG_EXAMPLES_NXRS_STD_APP","enable"),("CONFIG_EXAMPLES_NXRS_BENCH","disable")):
-        subprocess.run(["kconfig-tweak","--"+state,option],cwd=tree/"nuttx",env=env,check=True)
+    app, names, variables = stage_native_app(tree, generated, prefix, env, bundle)
     before_config = digest(config)
     libraries = inventory_helper.kernel_inventory(tree,prefix)
     if not libraries: raise ValueError("prepared NuttX kernel archives missing")
     (out / "kernel-inputs-before.json").write_text(json.dumps(libraries,indent=2)+"\n")
     if digest(tree / "xtensa-esp32s3-nuttx.json") != proof["target_sha256"]:
         raise ValueError("final link target specification differs")
-    app = tree / "apps/examples/nxrs_std_app"
-    names = []
-    for index, source in enumerate((HERE / "driver.c",generated / "kernels.c",generated / "vectors.c")):
-        name = f"aq_source_{index}.c"
-        shutil.copy2(source,app / name);names.append(name)
-    shutil.copy2(HERE / "contract.h",app / "contract.h")
+    native_context = helpers.capture_native_context(tree, variables, out, env)
+    helpers.validate_bundle_math(bundle, proof, native_context)
     uname_before = inventory_helper.freeze_utsname(tree,prefix,out,"uname-before.o")
-    command = ["make","-j2","--old-file=arch/xtensa/src/.context","CROSSDEV="+Path(prefix).name,
-               "NXRS_STD_ELF="+str(bundle / "rust-input.elf"),"NXRS_APP_COMMAND=arithmetic_suite",
-               "NXRS_APP_PRIORITY=100","NXRS_APP_STACKSIZE=8192",
-               "NXRS_TARGET_C_SOURCE="+" ".join(names),
-               "NXRS_TARGET_C_FLAGS=-std=c11 -O2 -ffp-contract=off -fno-fast-math -fno-math-errno",
-               "ESPTOOL_BINDIR=."]
+    command = ["make", "-j2", "--old-file=arch/xtensa/src/.context", *variables]
     with (out / "make.log").open("w") as log:
         helpers.refresh_registration(tree,command[2:],env,log)
         subprocess.run(command,cwd=tree/"nuttx",env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
@@ -177,6 +208,8 @@ def final_link(args):
                          if libraries.get(name) != after_libraries.get(name))
         raise ValueError(f"kernel inputs changed during arithmetic final link: {changed}")
     inventory_helper.timestamp_only(uname_before,inventory_helper.freeze_utsname(tree,prefix,out,"uname-after.o"),prefix)
+    helpers.capture_native_context(tree, variables, out, env)
+    helpers.validate_bundle_math(bundle, proof, native_context)
     for src,dest in (("nuttx","app.elf"),("nuttx.bin","image.bin"),(".config","resolved.config")):
         shutil.copy2(tree/"nuttx"/src,out/dest)
     run([prefix+"objdump","-d",out/"app.elf"],out/"disassembly.txt")
@@ -205,14 +238,18 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     subs=parser.add_subparsers(dest="phase",required=True)
     rust=subs.add_parser("rust")
-    for arg in ("generated","sysroot","cargo","target","ld","ledger","compiler-provenance","cargo-target","out"):
+    for arg in ("generated","sysroot","cargo","target","ld","ledger","compiler-provenance","cargo-target","native-context","out"):
         rust.add_argument("--"+arg,type=Path,required=True)
+    context=subs.add_parser("context", help="capture exact native flags before compiling the Rust bundle")
+    for arg in ("generated", "tree", "out"):
+        context.add_argument("--" + arg, type=Path, required=True)
+    context.add_argument("--prefix", required=True)
     link=subs.add_parser("link")
     for arg in ("generated","bundle","tree","out"):
         link.add_argument("--"+arg,type=Path,required=True)
     link.add_argument("--prefix",required=True)
     args=parser.parse_args()
-    (rust_input if args.phase=="rust" else final_link)(args)
+    {"rust": rust_input, "context": capture_context, "link": final_link}[args.phase](args)
 
 
 if __name__=="__main__":main()
