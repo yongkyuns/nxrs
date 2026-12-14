@@ -386,8 +386,9 @@ impl<'a, L: Listener> Output<'a, L> {
         wake.min(self.expires)
     }
 
-    /// Like `next_service`, with readiness-driven waits during export. The
-    /// owner must service readiness promptly and reschedule newly queued work.
+    /// Like `next_service`, with readiness-driven waits while exporting or
+    /// waiting for the first export request on an authenticated connection.
+    /// The owner services readiness promptly and reschedules newly queued work.
     /// Use `next_service` when awaiting a map response.
     pub fn next_recording_service(&self, now: Instant, poll: Instant) -> Instant {
         if self.live
@@ -398,14 +399,20 @@ impl<'a, L: Listener> Output<'a, L> {
             && !self.relay.pending_read()
             && self.tile.at_response_boundary()
         {
-            // A blocked retransmission or empty overdue batch keeps a bounded
-            // retry instead of asking the owner to turn again immediately.
-            if let Some(batch) = self.export.next.filter(|&at| at > now) {
+            let deadline = self.export.next.or_else(|| {
+                self.connection
+                    .as_ref()
+                    .filter(|_| !self.export.requested())
+                    .and_then(tls::Connection::read_wait_until)
+            });
+            // An overdue batch, a blocked retransmission, and ongoing TLS
+            // work keep a bounded retry.
+            if let Some(deadline) = deadline.filter(|&at| at > now) {
                 let wake = self
                     .listener
                     .notification_retry_at(poll)
-                    .map_or(batch, |retry| {
-                        batch.min(if retry > now { retry } else { poll })
+                    .map_or(deadline, |retry| {
+                        deadline.min(if retry > now { retry } else { poll })
                     });
                 return wake.min(self.expires);
             }

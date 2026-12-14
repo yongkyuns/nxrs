@@ -81,6 +81,10 @@ impl Identity {
     }
 }
 impl<T: Stream> Connection<'_, T> {
+    pub fn read_wait_until(&self) -> Option<std::time::Instant> {
+        None
+    }
+
     pub fn read_when_input(&mut self, output: &mut [u8]) -> io::Result<usize> {
         self.read(output)
     }
