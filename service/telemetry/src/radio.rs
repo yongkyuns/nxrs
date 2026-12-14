@@ -386,6 +386,33 @@ impl<'a, L: Listener> Output<'a, L> {
         wake.min(self.expires)
     }
 
+    /// Like `next_service`, with readiness-driven waits during export. The
+    /// owner must service readiness promptly and reschedule newly queued work.
+    /// Use `next_service` when awaiting a map response.
+    pub fn next_recording_service(&self, now: Instant, poll: Instant) -> Instant {
+        if self.live
+            && self.listener.notifying()
+            && self.export.len == 0
+            && self.publication.is_idle()
+            && self.relay.has_slot()
+            && !self.relay.pending_read()
+            && self.tile.at_response_boundary()
+        {
+            // A blocked retransmission or empty overdue batch keeps a bounded
+            // retry instead of asking the owner to turn again immediately.
+            if let Some(batch) = self.export.next.filter(|&at| at > now) {
+                let wake = self
+                    .listener
+                    .notification_retry_at(poll)
+                    .map_or(batch, |retry| {
+                        batch.min(if retry > now { retry } else { poll })
+                    });
+                return wake.min(self.expires);
+            }
+        }
+        self.next_service(now, poll)
+    }
+
     /// Consume the listener's retained readiness hint. Capture publications
     /// have their own hint; the caller checks both before its logical wait.
     pub fn take_ready(&self) -> bool {

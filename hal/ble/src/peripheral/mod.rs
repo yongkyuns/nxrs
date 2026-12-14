@@ -30,6 +30,12 @@ pub trait Listener {
     fn idle_retry_at(&self) -> Option<Instant> {
         None
     }
+    /// The next time an active notification transport needs servicing without
+    /// a readiness hint. None requires reliable event delivery and no pending
+    /// retry. Providers that need polling default to the caller's bound.
+    fn notification_retry_at(&self, poll: Instant) -> Option<Instant> {
+        Some(poll)
+    }
     /// Progress bounded transport work from the owner's existing wait loop.
     fn service(&mut self) -> std::io::Result<()> {
         Ok(())

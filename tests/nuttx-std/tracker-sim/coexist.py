@@ -30,7 +30,7 @@ TCP_HOLD_MS = 3200
 SPACED_NOTIFICATION_LOSSES = 10
 EXPORT_SAMPLES_PER_MINUTE = 6_000
 STACK_TASKS = {
-    'motion_tracker': 1, 'tracker-links': 1,
+    'motion_tracker': 1, 'tracker-comms': 1,
     'imu-acquire': 2, 'gnss-acquire': 1, 'cellular': 1, 'touch': 1,
 }
 STACK_WARNING_PERCENT = 20
