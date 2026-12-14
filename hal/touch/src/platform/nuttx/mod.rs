@@ -1,29 +1,20 @@
 use super::events as nuttx;
-use crate::{Error, Event, Point, Session};
+use crate::{ownership::Lease, Error, Event, Point, Session};
 use acquisition::{readiness, Worker};
 use std::{
     fs::OpenOptions,
     io::{self, Read},
     os::unix::fs::OpenOptionsExt,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::Ordering,
 };
 
 #[allow(unsafe_code)]
 mod ffi;
 
-static TAKEN: AtomicBool = AtomicBool::new(false);
-
 #[cfg(not(test))]
 const DEVICE_PATH: &str = env!("TOUCH_DEVICE");
 #[cfg(test)]
 const DEVICE_PATH: &str = "/dev/null";
-
-struct Lease;
-impl Drop for Lease {
-    fn drop(&mut self) {
-        TAKEN.store(false, Ordering::Release);
-    }
-}
 
 struct Touch(Worker<readiness::Cancel, Error>);
 
@@ -49,11 +40,9 @@ fn open_path(
     path: &str,
     sink: impl FnMut(Event) -> bool + Send + 'static,
 ) -> Result<impl Session, Error> {
-    if TAKEN.swap(true, Ordering::AcqRel) {
-        return Err(Error::Busy);
-    }
+    let lease = Lease::acquire()?;
     // Retain ownership through sink destruction even when native setup fails.
-    let pending = (sink, Lease);
+    let pending = (sink, lease);
     let layout = ffi::layout();
     let file = OpenOptions::new()
         .read(true)

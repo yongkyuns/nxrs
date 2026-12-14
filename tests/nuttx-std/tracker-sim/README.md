@@ -50,6 +50,11 @@ stops cleanly in the same boot. The GNSS model verifies the requested configurat
 restoration. It sends the test fix when the qualification program confirms
 that the GNSS event stream is open. The device checks read both IMUs, verify
 battery state, draw a pixel, receive a touch and store a record through NVS.
+Touch checks that the default name and profile alias identify the same device,
+that named and default opens both return `Busy` while it is acquired, and that
+joining allows reopening while the old session value remains alive. The
+ESP32-S3 QEMU workflow runs this fixture through the native FT5x06/input driver;
+physical touchscreen timing remains separate qualification.
 
 Pass `--gnss-readiness` to run two focused readiness checks on the same image.
 The UART1 receiver model withholds a configuration readback after applying the

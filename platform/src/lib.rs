@@ -1,6 +1,17 @@
 //! Profile-selected devices. Applications pass normalized HAL references to services.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "audio")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "audio:nuttx")] {
+        #[path = "nuttx/audio.rs"]
+        mod audio_factory;
+        pub use audio_factory::devices as audio;
+    } else {
+        pub use ::audio::construction::devices as audio;
+    }
+}
+
 #[cfg(feature = "imu")]
 cfg_if::cfg_if! {
     if #[cfg(device_binding = "imu:nuttx")] {
@@ -60,5 +71,27 @@ cfg_if::cfg_if! {
         pub use display_factory::devices as display;
     } else {
         pub use ::display::construction::devices as display;
+    }
+}
+
+#[cfg(feature = "touch")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "touch:nuttx")] {
+        #[path = "nuttx/touch.rs"]
+        mod touch_factory;
+        pub use touch_factory::devices as touch;
+    } else {
+        pub use ::touch::construction::devices as touch;
+    }
+}
+
+#[cfg(feature = "camera")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "camera:nuttx")] {
+        #[path = "nuttx/camera.rs"]
+        mod camera_factory;
+        pub use camera_factory::devices as camera;
+    } else {
+        pub use ::camera::construction::devices as camera;
     }
 }

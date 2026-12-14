@@ -10,9 +10,19 @@ optional explicit replay. Read `src/lib.rs` for the public surface; the private
 
 | API | Selection and behavior |
 | --- | --- |
-| `Camera`, `Format`, `Capture`, errors | Always available; contract-only builds remain `no_std`. |
-| `camera::open()` | Uses the camera binding in `NXRS_PLATFORM`. NuttX selects live capture; an explicit mock selects a scripted source. Unbound or unsupported live acquisition returns `Unsupported`. |
+| `Device`, `Camera`, `Format`, `Capture`, errors | Always available; contract-only builds remain `no_std`. |
+| `device::camera::primary_camera().open()` | Uses the camera binding in `NXRS_PLATFORM`. NuttX selects live capture; an explicit mock selects a scripted source. Unbound or unsupported live acquisition returns `Unsupported`. |
+| `camera::open()` | Acquires the same configured object as named access, with the same ownership check. |
 | `camera::replay::open(...)`, `camera::replay::ReplayCamera` | Enabled by the ordinary Cargo `replay` feature. Loads packed Gray8/RGB565 files through Rust `std`, independently of camera admission. Not a physical camera driver. |
+
+For named access, enable the `camera` feature on `nxrs-device` and import
+`camera::Device`. All configured names refer to one object; aliases add no owner
+or capture buffer. A second open returns `Busy`. `stop()` stops capture but keeps
+the acquired handle reserved for another start; dropping it releases ownership
+after safe cleanup. If Drop cannot stop DMA safely, ownership and buffers remain
+reserved until reboot.
+Configured mock access follows the same open/drop ownership rule. Explicit
+`MockCamera::new(...)` fixtures and replay remain separate test sources.
 
 Replay has no default feature. Hardware-only and contract-only consumers do not
 compile the file replay module. A consumer that needs replay declares it in its

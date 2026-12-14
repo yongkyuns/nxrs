@@ -60,6 +60,7 @@ gnss = "navigation"
 imu = "onboard"
 imu_secondary = "module"
 battery = "fuel_gauge"
+touch_front = "touch"
 
 [gnss]
 stack-bytes = 4608

@@ -226,6 +226,17 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
     {
         let mut camera = camera();
         assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
+        // The host-selected mock also enters the same configured ownership
+        // check used by named native acquisition on the physical target.
+        #[cfg(platform = "mock")]
+        {
+            use crate::Device;
+            assert!(matches!(crate::open(), Err(DeviceError::Busy)));
+            assert!(matches!(
+                crate::construction::primary().open(),
+                Err(DeviceError::Busy)
+            ));
+        }
         start_jpeg(&mut camera);
         assert_eq!(
             driver().setup_calls.as_slice(),
@@ -254,6 +265,7 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         camera.stop().unwrap();
         camera.stop().unwrap();
         assert_eq!(driver().close_count, 1);
+        assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
         assert_eq!(camera.poll_frame(12, &mut output), Err(DeviceError::Io));
     }
 
@@ -509,6 +521,7 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         assert_eq!(camera.stop(), Err(DeviceError::Io));
         assert!(camera.buffers.iter().all(Option::is_some));
         assert_eq!(driver().close_count, 0);
+        assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
         driver().off_error = 0;
         camera.stop().unwrap();
         assert!(camera.buffers.iter().all(Option::is_none));
@@ -541,5 +554,24 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         camera.poll_frame(0, &mut output).unwrap().unwrap();
         assert_eq!(output, [2, 1, 4, 3, 6, 5, 8, 7]);
         camera.stop().unwrap();
+    }
+
+    // Keep this last: unknown DMA quiescence intentionally reserves ownership
+    // and retains the synthetic descriptor and two tiny buffers until exit.
+    {
+        let mut camera = camera();
+        start_jpeg(&mut camera);
+        driver().off_error = -6;
+        drop(camera);
+        assert_eq!(driver().close_count, 0);
+        assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
+        #[cfg(platform = "mock")]
+        {
+            use crate::Device;
+            assert!(matches!(
+                crate::construction::primary().open(),
+                Err(DeviceError::Busy)
+            ));
+        }
     }
 }

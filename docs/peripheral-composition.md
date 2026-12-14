@@ -155,7 +155,8 @@ NuttX BSP/Kconfig remains authoritative for pins, controller initialization and
 device registration. Composition records dependencies and ownership constraints;
 they do not require a runtime chain of alias, device and resource wrappers.
 Version 1 models IMU/GNSS with a bus and optional interrupt wiring, and derives
-native LED and display endpoints from their existing capability settings.
+native LED, display, touch, audio and camera endpoints from their existing
+capability settings.
 Declarations for composite devices needing several typed resources remain
 future schema work.
 
@@ -462,9 +463,9 @@ Composition/overlay version 1 uses the
 IMU and GNSS share the package-discovered generator and use canonical static
 instances in the composition crate. Chip and resource dependencies are selected
 before target compilation through ordinary additive Cargo features.
-The same generator exposes names for native LED and display endpoints derived
-from `[led].device` and `[display].device`; these accessors refer to their HALs'
-existing static objects. See
+The same generator exposes names for native LED, display, touch, audio and camera
+endpoints derived from each capability's existing `device` setting. These accessors
+refer to their HALs' existing static objects. See
 [current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints).
 
 Resolve once to a typed device/resource graph in `nxrs-build-support`. Both the

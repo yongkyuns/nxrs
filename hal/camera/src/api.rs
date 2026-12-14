@@ -136,8 +136,12 @@ pub trait Camera {
         None
     }
 
-    /// Success releases the device. On failure it may still be active; the
-    /// owner retains it and retries. Implementations must support that retry.
+    /// Success stops capture and releases streaming resources. A configured
+    /// camera remains acquired so the same handle can start again. On failure
+    /// capture may still be active; retain the handle and retry. Implementations
+    /// must support that retry. Dropping the handle releases ownership after
+    /// safe cleanup; if DMA cannot be stopped, ownership and buffers remain
+    /// reserved until reboot.
     fn stop(&mut self) -> Result<(), DeviceError>;
 }
 

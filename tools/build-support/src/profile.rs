@@ -1306,7 +1306,7 @@ impl Profile {
                     return Err("wifi.exclusive-station must be a boolean".into());
                 }
                 if capability == "audio"
-                    && (value["device"].as_str() != Some("/dev/audio/pcm_in0")
+                    && (composition::native_path(&self.data, capability)? != "/dev/audio/pcm_in0"
                         || !matches!(value["slot"].as_str(), Some("left" | "right")))
                 {
                     return Err("audio requires the I2S0 capture endpoint and a left or right slot".into());
@@ -1508,7 +1508,7 @@ impl Profile {
                         .into(),
                 );
             }
-            "camera" | "audio" | "watchdog" | "rtc" | "flash" | "touch"
+            "watchdog" | "rtc" | "flash"
                 if self.binding(capability) == "nuttx" =>
             {
                 env(
@@ -1518,15 +1518,6 @@ impl Profile {
                         .ok_or("missing device path")?
                         .into(),
                 );
-                if capability == "audio" {
-                    env(
-                        "AUDIO_SLOT",
-                        self.data["audio"]["slot"]
-                            .as_str()
-                            .ok_or("missing audio slot")?
-                            .into(),
-                    );
-                }
                 if capability == "watchdog" {
                     env("WATCHDOG_MODE", self.watchdog_mode().into());
                 }
@@ -1545,6 +1536,15 @@ impl Profile {
                     format!("{}_DEVICE", capability.to_uppercase())
                 };
                 env(&variable, composition::native_path(&self.data, capability)?);
+                if capability == "audio" {
+                    env(
+                        "AUDIO_SLOT",
+                        self.data["audio"]["slot"]
+                            .as_str()
+                            .ok_or("missing audio slot")?
+                            .into(),
+                    );
+                }
             }
             "pulse" if self.binding(capability) == "nuttx" => {
                 for (field, variable) in [
@@ -1952,6 +1952,24 @@ mod tests {
                 "DISPLAY_DEVICE",
                 "/dev/spi2",
             ),
+            (
+                "touch",
+                "m5stack-cores3-dual-imu",
+                "TOUCH_DEVICE",
+                "/dev/input0",
+            ),
+            (
+                "audio",
+                "esp32s3-camera-microphone",
+                "AUDIO_DEVICE",
+                "/dev/audio/pcm_in0",
+            ),
+            (
+                "camera",
+                "esp32s3-camera",
+                "CAMERA_DEVICE",
+                "/dev/video0",
+            ),
         ] {
             let mut base = Profile::resolve(&root(), name).unwrap();
             let output = base.cargo_output(&root(), capability, "nuttx").unwrap();
@@ -1986,6 +2004,8 @@ mod tests {
         for (capability, provider, path, variable) in [
             ("led", "mock", "/dev/board-led", "NXRS_USERLED_PATH"),
             ("display", "none", "/dev/spi2", "DISPLAY_DEVICE"),
+            ("touch", "none", "/dev/input0", "TOUCH_DEVICE"),
+            ("camera", "none", "/dev/video0", "CAMERA_DEVICE"),
         ] {
             let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
             let root = &temp.0;
@@ -2016,13 +2036,13 @@ mod tests {
                 .is_none());
             let native = format!("extends='disabled'\n[hal]\n{capability}='nuttx'\n");
             fs::write(profiles.join("restored.toml"), &native).unwrap();
-            if capability == "display" {
+            if capability != "led" {
                 assert!(Profile::resolve(root, "restored")
                     .unwrap_err()
-                    .contains("display requires"));
+                    .contains(&format!("{capability} requires")));
                 fs::write(
                     profiles.join("restored.toml"),
-                    format!("{native}[display]\ndevice='{path}'\n"),
+                    format!("{native}[{capability}]\ndevice='{path}'\n"),
                 )
                 .unwrap();
             }

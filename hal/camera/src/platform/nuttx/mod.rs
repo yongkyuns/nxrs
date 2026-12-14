@@ -7,7 +7,6 @@ use std::fs::{File, OpenOptions};
 use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 mod ffi;
 use self::ffi::{
@@ -15,7 +14,6 @@ use self::ffi::{
     camera_stream, rc_nx_close,
 };
 
-static ACQUIRED: AtomicBool = AtomicBool::new(false);
 const BUFFER_COUNT: usize = 2;
 
 #[cfg(not(test))]
@@ -82,9 +80,7 @@ struct ReadyFrame {
 
 impl LiveCamera {
     pub fn acquire() -> Result<Self, DeviceError> {
-        ACQUIRED
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| DeviceError::Busy)?;
+        crate::ownership::acquire()?;
         Ok(Self {
             file: None,
             buffers: [None, None],
@@ -395,7 +391,7 @@ impl Drop for LiveCamera {
             }
             return;
         }
-        ACQUIRED.store(false, Ordering::Release);
+        crate::ownership::release();
     }
 }
 

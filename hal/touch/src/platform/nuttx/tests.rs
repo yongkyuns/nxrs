@@ -79,6 +79,10 @@ fn setup_rollback_and_sink_retirement_preserve_exclusive_ownership() {
         match open(|_| true) {
             Ok(mut session) => {
                 session.join().unwrap();
+                // Joining releases acquisition even while the old Session exists.
+                let mut reopened = open(|_| true).unwrap();
+                reopened.join().unwrap();
+                assert!(session.is_finished());
                 break;
             }
             Err(Error::Busy) if Instant::now() < deadline => {
