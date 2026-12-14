@@ -56,8 +56,9 @@ host profiles return `Unsupported`; they do not acquire a microphone.
 
 ## Retirement and resource costs
 
-Capture retains admission until stop, unsubscribe, buffer release and descriptor
-cleanup succeed. A stop timeout retains ownership. Drop saves unfinished native
+Capture retains ownership until stop, unsubscribe and buffer release succeed
+and its descriptor fields are dropped. A stop timeout retains ownership.
+Drop saves unfinished native
 resources for a later open to retry; a failed retry cannot admit another owner.
 Stream shutdown wakes and joins its existing worker before returning, and failed
 native cleanup remains retained after that join.

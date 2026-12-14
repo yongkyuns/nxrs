@@ -248,7 +248,7 @@ class ExternalConsumerTests(unittest.TestCase):
                         cwd=self.directory, env=self.environment, capture_output=True, text=True, timeout=180,
                     )
                     self.assertNotEqual(rejected.returncode, 0)
-                    self.assertIn("src/main.rs:1", rejected.stderr)
+                    self.assertIn(f"{source}:1", rejected.stderr)
                     self.assertIn("uses the construction API", rejected.stderr)
                     self.assertIn("named device accessors", rejected.stderr)
         finally:
