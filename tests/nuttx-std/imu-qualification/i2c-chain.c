@@ -11,7 +11,7 @@
 static int read_id(int fd, uint16_t addr, size_t length)
 {
   uint8_t reg = 0;
-  uint8_t data[33];
+  uint8_t data[33] = {0};
   struct i2c_msg_s messages[] =
   {
     { .frequency = 400000, .addr = addr, .flags = I2C_M_NOSTOP,

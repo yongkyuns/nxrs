@@ -223,9 +223,10 @@ I²C physical qualification requirements remain unchanged.
 ## CoreS3 I²C command chain
 
 The dual-IMU profile opts into the ESP32-S3 command chain for 7-bit
-register reads with a one-byte register address and up to 31 returned bytes. The I²C controller sends
-the repeated START and STOP itself and posts one completion. Transfers
-that exceed the FIFO limits use the existing command path. The driver
+register reads with a one-byte register address and up to 31 returned bytes.
+The I²C controller sends the repeated START and STOP and posts one completion.
+Reads of 32 bytes or more and other transfer shapes use the existing command
+path. The driver
 keeps ownership through a failed transfer and resets the controller
 before the next caller can use it. SMP, polled and traced builds use the
 existing implementation. [ESP32-S3 I²C controller](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=993)
