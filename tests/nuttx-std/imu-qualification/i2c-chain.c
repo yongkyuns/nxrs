@@ -32,7 +32,7 @@ int i2c_chain_witness(void)
       return -errno;
     }
 
-  /* 32 is the chain limit. 33 selects the legacy path. On this fixture,
+  /* 31 is the chain limit. 32 and 33 take the legacy path. On this fixture,
    * 0x6f is unpopulated and 0x68/0x69 are BMI270s with chip ID 0x24.
    */
 
@@ -40,8 +40,9 @@ int i2c_chain_witness(void)
   for (int i = 0; i < 16; i++)
     {
       if (read_id(fd, 0x68, 1) != 0x24 ||
-          read_id(fd, 0x69, 32) != 0x24 ||
-          read_id(fd, 0x68, 33) != 0x24 ||
+          read_id(fd, 0x69, 31) != 0x24 ||
+          read_id(fd, 0x68, 32) != 0x24 ||
+          read_id(fd, 0x69, 33) != 0x24 ||
           read_id(fd, 0x6f, 1) != -EIO ||
           read_id(fd, 0x69, 33) != 0x24 ||
           read_id(fd, 0x6f, 33) != -EIO ||
