@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 nxrs-audio = { path = "../../../hal/audio" }
+nxrs-device = { path = "../../../platform", features = ["audio"] }
 
 [package.metadata.nxrs]
 required-capabilities = ["audio"]

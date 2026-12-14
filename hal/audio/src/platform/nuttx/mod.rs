@@ -1,11 +1,13 @@
+use super::events as nuttx;
+use crate::ownership::Lease;
 use crate::session::{decode_slots, Session, Source, BUFFER_COUNT};
 use crate::{Capture, DeviceError, Stream, SAMPLES_PER_BLOCK, SAMPLE_RATE_HZ};
-use acquisition::nuttx::{self, Readiness};
 use acquisition::readiness::Cancel;
+use nuttx::Readiness;
 use std::ffi::CString;
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -13,18 +15,19 @@ use std::time::Instant;
 mod ffi;
 
 const STEREO_BYTES: u16 = (SAMPLES_PER_BLOCK * 8) as u16;
-static IN_USE: AtomicBool = AtomicBool::new(false);
 static QUEUE_NUMBER: AtomicU32 = AtomicU32::new(0);
 static RETIRING: Mutex<Option<Device>> = Mutex::new(None);
 
 pub const AVAILABLE: bool = true;
 
-struct Lease;
-impl Drop for Lease {
-    fn drop(&mut self) {
-        IN_USE.store(false, Ordering::Release);
-    }
-}
+#[cfg(not(test))]
+const DEVICE_PATH: Option<&str> = option_env!("AUDIO_DEVICE");
+#[cfg(test)]
+const DEVICE_PATH: Option<&str> = Some("/dev/null");
+#[cfg(not(test))]
+const DEVICE_SLOT: Option<&str> = option_env!("AUDIO_SLOT");
+#[cfg(test)]
+const DEVICE_SLOT: Option<&str> = Some("left");
 
 struct Device {
     file: File,
@@ -50,8 +53,8 @@ pub fn stream(stack_bytes: usize) -> Result<impl Stream, DeviceError> {
 }
 
 fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError> {
-    let path = option_env!("AUDIO_DEVICE").ok_or(DeviceError::Unsupported)?;
-    let slot = match option_env!("AUDIO_SLOT") {
+    let path = DEVICE_PATH.ok_or(DeviceError::Unsupported)?;
+    let slot = match DEVICE_SLOT {
         Some("left") => 0,
         Some("right") => 1,
         _ => return Err(DeviceError::Unsupported),
@@ -65,10 +68,7 @@ fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError
             *retiring = None;
         }
     }
-    if IN_USE.swap(true, Ordering::AcqRel) {
-        return Err(DeviceError::Busy);
-    }
-    let lease = Lease;
+    let lease = Lease::acquire()?;
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -206,3 +206,6 @@ impl Source for Device {
         *retiring = Some(self);
     }
 }
+
+#[cfg(all(test, not(target_os = "nuttx")))]
+mod tests;

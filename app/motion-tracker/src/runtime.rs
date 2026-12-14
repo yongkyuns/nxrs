@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
 use telemetry::{BleView, Capture, CapturePublisher, CaptureView, Endpoint};
-use touch::Session as _;
+use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
 
 struct Options {
@@ -444,7 +444,7 @@ fn track(
     let mut touch = screen
         .is_some()
         .then(|| {
-            touch::open(move |event| {
+            device::touch::primary_touch().open(move |event| {
                 match events.try_send(Event::Touch { event, missed }) {
                     Ok(()) => missed = false,
                     Err(TrySendError::Full(_)) => missed = true,

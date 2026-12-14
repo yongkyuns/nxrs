@@ -8,7 +8,7 @@ build = "../tools/build-support/cargo/composition.rs"
 name = "device"
 
 [package.metadata.nxrs]
-device-capabilities = ["imu", "gnss", "battery", "led", "display"]
+device-capabilities = ["imu", "gnss", "battery", "led", "display", "touch", "audio", "camera"]
 resource-features = { i2c = "i2c", spi = "spi", "gnss/gpio-interrupt" = "gnss-pps" }
 diagnostic-features = ["probe"]
 
@@ -21,18 +21,24 @@ gnss-pps = ["nxrs-gnss?/pps"]
 battery = ["dep:nxrs-battery"]
 led = ["dep:nxrs-led"]
 display = ["dep:nxrs-display"]
+touch = ["dep:nxrs-touch"]
+audio = ["dep:nxrs-audio"]
+camera = ["dep:nxrs-camera"]
 # Diagnostics follow selected capabilities; weak edges never acquire another HAL.
 probe = ["nxrs-imu?/probe", "nxrs-gnss?/probe"]
 
 [dependencies]
 cfg-if = "=1.0.5"
+nxrs-audio = { path = "../hal/audio", optional = true }
 nxrs-acquisition = { path = "../shared/acquisition", optional = true }
 nxrs-battery = { path = "../hal/battery", optional = true }
+nxrs-camera = { path = "../hal/camera", optional = true }
 nxrs-display = { path = "../hal/display", optional = true }
 nxrs-gnss = { path = "../hal/gnss", optional = true }
 nxrs-imu = { path = "../hal/imu", optional = true }
 nxrs-led = { path = "../hal/led", optional = true }
 nxrs-messaging = { path = "../shared/messaging", optional = true, default-features = false }
+nxrs-touch = { path = "../hal/touch", optional = true }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
 embedded-hal = { version = "=1.0.0", optional = true }

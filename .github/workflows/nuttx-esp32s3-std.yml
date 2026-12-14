@@ -33,11 +33,17 @@ on:
       - 'tools/build-mcuboot.py'
       - 'tools/prepare-protected-factory.py'
       - 'hal/boot/**'
+      - 'hal/audio/**'
+      - 'platform/Cargo.toml'
+      - 'platform/src/**'
+      - 'tools/build-support/**'
       - 'tools/build/**'
       - 'tools/build-nuttx-std-app.sh'
       - 'platform/wroom/**'
       - 'tests/profiles/nuttx-std.toml'
       - 'tests/profiles/esp32s3-camera-stream-protected-build.toml'
+      - 'tests/profiles/esp32s3-camera-microphone.*'
+      - 'tests/profiles/esp32s3-camera-stream-startup.toml'
       - 'tests/host/test_mcuboot_image.py'
       - 'tests/host/test_mcuboot_build.py'
       - 'tests/host/test_netdev_lifecycle.py'
@@ -144,6 +150,19 @@ jobs:
             --hal-repo target/nuttx-esp32s3-std/nuttx/arch/xtensa/src/esp32s3/esp-hal-3rdparty \
             --root target/mcuboot-test-root.pem --rom-key target/mcuboot-rom-test-key.pem \
             --rom-root target/mcuboot-rom-test-root.pem --out target/mcuboot-protected-build-only
+      - name: Build and link named microphone access for physical hardware
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          export NXRS_FIRMWARE_SIGNING_KEY="$GITHUB_WORKSPACE/target/mcuboot-test-key.pem"
+          export NXRS_FIRMWARE_VERIFY_KEY="$GITHUB_WORKSPACE/target/mcuboot-test-root.pem"
+          export NXRS_FIRMWARE_VERSION="1.0.0"
+          export NXRS_FIRMWARE_SECURITY_COUNTER="0"
+          cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
+            --profile esp32s3-camera-microphone --bin audio-capture \
+            --command audio_capture --priority 100 --stack-size 8192 \
+            --out target/audio-device 2>&1 | tee target/audio-device-build.log
       - name: Execute three fresh kernels and deliberate failure
         run: |
           source target/qemu-tools/environment.sh
@@ -167,4 +186,13 @@ jobs:
             target/nuttx-esp32s3-std/nuttx/nuttx
             target/nuttx-esp32s3-std/nuttx/nuttx.merged.bin
             target/nuttx-esp32s3-std/nuttx/nuttx.map
+            target/audio-device-build.log
+            target/audio-device/*.json
+            target/audio-device/*.txt
+            target/audio-device/*.config
+            target/audio-device/*.sha256
+            target/audio-device/nuttx/nuttx
+            target/audio-device/nuttx/nuttx.map
+            target/audio-device/nuttx/nuttx.bin
+            target/audio-device/nuttx/.config
           if-no-files-found: warn

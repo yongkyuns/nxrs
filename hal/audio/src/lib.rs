@@ -16,6 +16,21 @@ pub enum DeviceError {
     Closed,
 }
 
+/// The permanent identity of the configured microphone. Names and aliases
+/// share this object; obtaining a reference does not start capture.
+pub trait Device: ownership::Sealed + Sync {
+    fn id(&self) -> &'static str;
+
+    /// Acquire capture through the same owner as [`open`] and [`stream`].
+    /// Ownership lasts until all native buffers and callbacks have retired.
+    fn open(&'static self) -> Result<impl Capture, DeviceError>;
+
+    /// Start the existing latest-block worker with the requested stack size.
+    /// Acquisition happens in the worker. A competing owner or startup failure
+    /// is reported by [`Stream::take`] or [`Stream::stop`].
+    fn stream(&'static self, stack_bytes: usize) -> Result<impl Stream, DeviceError>;
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frame {
     /// Offset in samples from the beginning of this capture session.
@@ -51,10 +66,48 @@ pub trait Stream {
     fn stop(&mut self) -> Result<(), DeviceError>;
 }
 
+#[allow(dead_code, reason = "Unbound profiles do not acquire devices.")]
+mod ownership;
+pub use ownership::construction;
 mod platform;
+/// Default capture and streaming share ownership with named device access.
 pub use platform::{open, stream, AVAILABLE};
 
 #[cfg(any(test, platform = "nuttx"))]
 mod session;
 #[cfg(any(test, platform = "nuttx"))]
 mod worker;
+
+#[cfg(test)]
+mod test_support;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_accessors_share_one_permanent_device() {
+        let primary = construction::primary();
+        assert_eq!(primary.id(), "audio");
+        assert!(std::ptr::eq(primary, construction::devices::audio()));
+        assert!(std::ptr::eq(
+            primary,
+            construction::devices::primary_audio()
+        ));
+    }
+
+    #[cfg(not(platform = "nuttx"))]
+    #[test]
+    fn unconfigured_named_and_default_capture_are_unavailable() {
+        assert!(matches!(open(), Err(DeviceError::Unsupported)));
+        assert!(matches!(stream(16 * 1024), Err(DeviceError::Unsupported)));
+        assert!(matches!(
+            construction::primary().open(),
+            Err(DeviceError::Unsupported)
+        ));
+        assert!(matches!(
+            construction::primary().stream(16 * 1024),
+            Err(DeviceError::Unsupported)
+        ));
+    }
+}

@@ -92,6 +92,8 @@ An unmute command starts one microphone worker with a 16 KiB stack and receives
 an acknowledgement once the first PCM block is available. Mute stops capture
 and drops pending blocks before acknowledging. JPEG-only requests leave the
 microphone idle.
+The application selects `device::audio::primary_audio()`, sharing the existing
+capture owner and retained-cleanup behavior with the default audio functions.
 The worker waits for DMA completions independently of TLS and keeps one latest
 block. Sample offsets identify blocks skipped by a slow writer. Disconnect
 cancels the native wait and joins the worker before accepting another session.

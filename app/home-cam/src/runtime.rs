@@ -1,7 +1,7 @@
 //! Fixed product lifecycle; qualification controls stay in the stream fixture.
 #![forbid(unsafe_code)]
 use crate::commissioning;
-use camera::{Camera, JpegQuality};
+use camera::{Camera, Device, JpegQuality};
 use home_cam::{update::Update, LiveCamera, StreamOutput, TlsOptions};
 
 use std::{
@@ -287,7 +287,7 @@ pub(crate) fn run() -> Result<(), String> {
                         remaining.min(Duration::from_millis(50))
                     });
                 }
-                let mut camera = match camera::open() {
+                let mut camera = match device::camera::primary_camera().open() {
                     Ok(camera) => camera,
                     Err(error) => return camera_failure("open", error),
                 };

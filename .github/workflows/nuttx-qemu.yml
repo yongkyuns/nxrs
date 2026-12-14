@@ -82,6 +82,13 @@ jobs:
             --out target/display-qualification
           source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/display/run.py --output target/display-qualification
+      - name: Build and link the physical camera fixture (no hardware execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          mkdir -p target/camera-device
+          bash tests/nuttx-std/camera/build.sh 2>&1 | tee target/camera-device/build.log
       - name: Run one-IMU Motion Tracker and archive service logs
         shell: bash
         run: |
@@ -96,6 +103,21 @@ jobs:
 
       - name: Build the tracker emulator with UART2 and user networking
         run: bash tools/build-tracker-qemu.sh
+      - name: Verify named and default touch ownership through native input
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/Cargo.toml \
+            --profile esp32s3-qemu-tracker \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/gnss_readiness.c \
+            --out target/tracker-devices
+          python3 tests/nuttx-std/tracker-sim/run.py \
+            target/tracker-devices/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa \
+            --qemu-data target/tracker-qemu \
+            --log target/tracker-devices/devices.log
       - name: Qualify ESP32-S3 periodic clock adjustment
         run: |
           source target/qemu-tools/environment.sh
@@ -246,6 +268,24 @@ jobs:
             target/display-qualification/nuttx/nuttx.map
             target/display-qualification/nuttx/nuttx.merged.bin
             target/display-qualification/nuttx/.config
+            target/tracker-devices/*.json
+            target/tracker-devices/*.txt
+            target/tracker-devices/*.config
+            target/tracker-devices/*.log
+            target/tracker-devices/*.sha256
+            target/tracker-devices/nuttx/nuttx
+            target/tracker-devices/nuttx/nuttx.map
+            target/tracker-devices/nuttx/nuttx.merged.bin
+            target/tracker-devices/nuttx/.config
+            target/camera-device/*.json
+            target/camera-device/*.txt
+            target/camera-device/*.config
+            target/camera-device/*.log
+            target/camera-device/*.sha256
+            target/camera-device/nuttx/nuttx
+            target/camera-device/nuttx/nuttx.map
+            target/camera-device/nuttx/nuttx.bin
+            target/camera-device/nuttx/.config
             target/esp32s3-time-contract/captures/
             target/nuttx-qemu/tracker-report.json
             target/nuttx-qemu/tracker/nuttx/nuttx

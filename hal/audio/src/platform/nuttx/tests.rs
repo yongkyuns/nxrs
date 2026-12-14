@@ -1,0 +1,230 @@
+//! Test the real Rust owner and FFI calls; target DMA and ABI remain separate checks.
+#![allow(unsafe_code)]
+use super::*;
+use std::{
+    os::fd::IntoRawFd,
+    sync::{Condvar, LazyLock, MutexGuard},
+    time::Duration,
+};
+
+#[derive(Default)]
+struct State {
+    fail_configure: bool,
+    stop_result: i32,
+    reserved: bool,
+    running: bool,
+    buffers: usize,
+    next_buffer: usize,
+    descriptors: Vec<i32>,
+    hold_submit: bool,
+    submitted: bool,
+}
+
+static STATE: LazyLock<(Mutex<State>, Condvar)> =
+    LazyLock::new(|| (Mutex::new(State::default()), Condvar::new()));
+
+fn state() -> MutexGuard<'static, State> {
+    STATE.0.lock().unwrap()
+}
+
+fn still_owned() {
+    assert!(matches!(Lease::acquire(), Err(DeviceError::Busy)));
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_queue(_: *const std::ffi::c_char, capacity: u32) -> i32 {
+    still_owned();
+    assert_eq!(capacity, (BUFFER_COUNT + 2) as u32);
+    let fd = File::open("/dev/null").unwrap().into_raw_fd();
+    state().descriptors.push(fd);
+    fd
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_unlink(_: *const std::ffi::c_char) -> i32 {
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_reserve(fd: i32) -> i32 {
+    still_owned();
+    let mut state = state();
+    assert!(!state.reserved);
+    state.reserved = true;
+    state.descriptors.push(fd);
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_release(_: i32) -> i32 {
+    still_owned();
+    let mut state = state();
+    assert!(state.reserved && !state.running && state.buffers == 0);
+    state.reserved = false;
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_configure(_: i32, rate: u32) -> i32 {
+    assert_eq!(rate, SAMPLE_RATE_HZ);
+    if state().fail_configure {
+        -1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_subscribe(_: i32, _: i32) -> i32 {
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_unsubscribe(_: i32) -> i32 {
+    still_owned();
+    assert!(!state().running);
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_start(_: i32) -> i32 {
+    let mut state = state();
+    assert_eq!(state.buffers, BUFFER_COUNT);
+    state.running = true;
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_stop(_: i32) -> i32 {
+    still_owned();
+    let mut state = state();
+    if state.stop_result == 0 {
+        state.running = false;
+    }
+    state.stop_result
+}
+
+#[no_mangle]
+unsafe extern "C" fn audio_capture_alloc(_: i32, bytes: u16, buffer: *mut usize) -> i32 {
+    assert_eq!(bytes, STEREO_BYTES);
+    let mut state = state();
+    state.buffers += 1;
+    state.next_buffer += 1;
+    // SAFETY: the production caller supplies a live, initialized output slot.
+    unsafe {
+        *buffer = state.next_buffer;
+    }
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_free(_: i32, _: usize) -> i32 {
+    still_owned();
+    let mut state = state();
+    assert!(!state.running);
+    state.buffers -= 1;
+    0
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_submit(_: i32, _: usize) -> i32 {
+    let mut state = state();
+    state.submitted = true;
+    STATE.1.notify_all();
+    let (state, _) = STATE
+        .1
+        .wait_timeout_while(state, Duration::from_secs(2), |state| state.hold_submit)
+        .unwrap();
+    if state.hold_submit {
+        -1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_event(_: i32, _: *mut usize) -> i32 {
+    2
+}
+
+#[no_mangle]
+extern "C" fn audio_capture_samples(_: usize, _: u16) -> *const u8 {
+    static SAMPLES: [u8; STEREO_BYTES as usize] = [0; STEREO_BYTES as usize];
+    SAMPLES.as_ptr()
+}
+
+#[test]
+fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
+    state().fail_configure = true;
+    assert!(matches!(open(), Err(DeviceError::Io)));
+    assert!(!state().reserved);
+    drop(Lease::acquire().expect("partial setup must release admission"));
+
+    state().fail_configure = false;
+    let mut capture = open().unwrap();
+    assert!(matches!(open(), Err(DeviceError::Busy)));
+    state().stop_result = 1;
+    assert_eq!(capture.stop(Instant::now()), Err(DeviceError::Timeout));
+    assert_eq!(state().buffers, BUFFER_COUNT);
+    drop(capture);
+    assert!(matches!(open(), Err(DeviceError::Busy)));
+    still_owned();
+    {
+        let state = state();
+        assert!(state.reserved && state.running);
+    }
+
+    state().stop_result = 0;
+    drop(open().expect("a new open retries retained cleanup first"));
+    assert_eq!(state().buffers, 0);
+    assert!(!state().reserved);
+
+    // Hold startup inside the real provider so the competing opens do not
+    // depend on the host's scheduling or the capture read deadline.
+    {
+        let mut state = state();
+        state.hold_submit = true;
+        state.submitted = false;
+    }
+    let mut stream = stream(64 * 1024).unwrap();
+    let (started, _) = STATE
+        .1
+        .wait_timeout_while(state(), Duration::from_secs(2), |state| !state.submitted)
+        .unwrap();
+    assert!(started.submitted);
+    drop(started);
+    assert!(matches!(open(), Err(DeviceError::Busy)));
+    let mut competing = super::stream(64 * 1024).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match competing.take() {
+            Err(DeviceError::Busy) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::yield_now(),
+            _ => panic!("competing stream did not report Busy"),
+        }
+    }
+    assert_eq!(competing.stop(), Err(DeviceError::Busy));
+    drop(competing);
+    {
+        let mut state = state();
+        state.stop_result = -1;
+        state.hold_submit = false;
+        STATE.1.notify_all();
+    }
+    assert_eq!(stream.stop(), Err(DeviceError::Io));
+    drop(stream);
+    assert!(matches!(open(), Err(DeviceError::Io)));
+    still_owned();
+    assert_eq!(state().buffers, BUFFER_COUNT);
+
+    state().stop_result = 0;
+    let mut reopened = open().unwrap();
+    reopened.stop(Instant::now()).unwrap();
+    assert_eq!(state().buffers, 0);
+    assert!(!state().reserved);
+    drop(Lease::acquire().expect("completed retirement releases admission"));
+    #[cfg(target_os = "linux")]
+    for fd in &state().descriptors {
+        assert!(std::fs::read_link(format!("/proc/self/fd/{fd}")).is_err());
+    }
+}

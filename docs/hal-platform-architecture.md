@@ -86,9 +86,25 @@ complete physical hardware hierarchy.
 through the same named-access pattern. Each HAL owns its static object so
 generated aliases and its existing default open share one ownership flag.
 Both capabilities remain synchronous. Named display access returns the existing
-handle directly, including its `draw_strip()` implementation. See
+handle directly, including its `draw_strip()` implementation.
+`device::touch` follows the same naming and default-open rule while retaining
+touch's existing event worker. Its session releases acquisition only after the
+sink and descriptor retire; dropping a session requests cancellation and
+`join()` waits for cleanup. Named access adds no owner, worker or queue. See
 [current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints)
 for supported capabilities and remaining work.
+
+`device::audio` uses the same permanent identity and admission for synchronous
+capture and the existing streaming worker. Failed native retirement keeps
+ownership across stop or Drop; a later open retries cleanup before acquisition.
+The [audio contract](../hal/audio/README.md) describes its asynchronous startup
+errors and existing buffer and worker costs.
+
+`device::camera` likewise shares acquisition with `camera::open()`. Stopping
+capture keeps the acquired handle reserved for another start. Drop releases
+ownership after safe cleanup; if DMA cannot be stopped, ownership and buffers
+remain reserved until reboot. Named access preserves the existing native camera
+handle and adds no worker, queue or second ownership flag.
 
 Opaque access does not require dynamic dispatch or heap boxing. IMU's named
 accessors preserve concrete driver and sink types. The generated-input and
@@ -389,9 +405,10 @@ exists. Providers are not public namespaces. Product code uses the capability
 contract and `open()`; private provider contracts are typed Rust too.
 Some older capabilities still export selected types for qualification fixtures.
 
-The camera crate now defines its fixed public factory explicitly in `lib.rs`.
-`open() -> Result<impl Camera, DeviceError>` hides both live and unavailable
-implementation types. Its selector contains only acquisition wiring and named
+The camera crate defines its `Device` contract and fixed public factory in
+`lib.rs`. Named access and `open() -> Result<impl Camera, DeviceError>` hide both
+live and unavailable implementation types and share acquisition state. Its
+selector contains only acquisition wiring and named
 exports; replay is not a desktop backend or an unavailable stub.
 The additive, opt-in `replay` Cargo feature exposes `camera::replay::open` and
 `camera::replay::ReplayCamera` on std-capable targets, independently of a camera

@@ -41,7 +41,7 @@ pub(crate) struct NativeEndpoint {
 }
 
 /// These HALs own one configured endpoint and expose its permanent instance.
-pub(crate) const NATIVE_CAPABILITIES: &[&str] = &["led", "display"];
+pub(crate) const NATIVE_CAPABILITIES: &[&str] = &["led", "display", "touch", "audio", "camera"];
 
 pub(crate) fn native_path(data: &Value, capability: &str) -> Result<String> {
     let path = match data.get(capability) {
@@ -1475,7 +1475,7 @@ mod tests {
     fn fixture_catalogs() -> Catalogs {
         let sdk = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut catalogs = Catalogs::default();
-        for capability in ["imu", "gnss", "led", "display"] {
+        for capability in ["imu", "gnss", "led", "display", "touch", "audio", "camera"] {
             catalogs
                 .insert(
                     capability,
@@ -1509,7 +1509,13 @@ mod tests {
     #[test]
     fn native_endpoints_use_normalized_paths_and_shared_alias_rules() {
         let catalogs = fixture_catalogs();
-        for (capability, path) in [("led", "/dev/userleds"), ("display", "/dev/spi2")] {
+        for (capability, path) in [
+            ("led", "/dev/userleds"),
+            ("display", "/dev/spi2"),
+            ("touch", "/dev/input0"),
+            ("audio", "/dev/audio/pcm_in0"),
+            ("camera", "/dev/video0"),
+        ] {
             let mut data = json!({
                 "composition": {"version": 1, "mode": "hardware"},
                 "hal": {capability: "nuttx"}, "resources": {}, "devices": {},
@@ -1550,7 +1556,7 @@ mod tests {
             } else {
                 assert!(resolve(&data, "none", &catalogs)
                     .unwrap_err()
-                    .contains("display.device"));
+                    .contains(&format!("{capability}.device")));
                 data[capability] = json!({"device": path});
             }
 
@@ -1617,26 +1623,31 @@ mod tests {
             data[capability]["device"] = json!("/dev/../native-endpoint");
             assert!(resolve(&data, "nuttx", &catalogs).is_err());
         }
-        let data = json!({
-            "composition": {"version": 1, "mode": "hardware"},
-            "hal": {"led": "nuttx", "display": "nuttx"},
-            "led": {"device": "/dev//./shared"},
-            "display": {"device": "/dev/shared"},
-        });
-        for display_source in ["board.toml", "display.toml"] {
-            let origins = BTreeMap::from([
-                ("led.device".into(), PathBuf::from("board.toml")),
-                ("display.device".into(), PathBuf::from(display_source)),
-            ]);
-            for versioned in [true, false] {
-                let mut profile = data.clone();
-                if !versioned {
-                    profile.as_object_mut().unwrap().remove("composition");
-                }
-                let error = resolve_with_origins(&profile, "none", &origins, &catalogs).unwrap_err();
-                assert!(error.contains("native endpoint conflicts"), "{error}");
-                for expected in ["led.device", "display.device", "board.toml", display_source] {
-                    assert!(error.contains(expected), "{error}");
+        for (first, second) in [("led", "display"), ("led", "touch"), ("display", "touch")] {
+            let data = json!({
+                "composition": {"version": 1, "mode": "hardware"},
+                "hal": {first: "nuttx", second: "nuttx"},
+                first: {"device": "/dev//./shared"},
+                second: {"device": "/dev/shared"},
+            });
+            for second_source in ["board.toml", "overlay.toml"] {
+                let first_field = format!("{first}.device");
+                let second_field = format!("{second}.device");
+                let origins = BTreeMap::from([
+                    (first_field.clone(), PathBuf::from("board.toml")),
+                    (second_field.clone(), PathBuf::from(second_source)),
+                ]);
+                for versioned in [true, false] {
+                    let mut profile = data.clone();
+                    if !versioned {
+                        profile.as_object_mut().unwrap().remove("composition");
+                    }
+                    let error =
+                        resolve_with_origins(&profile, "none", &origins, &catalogs).unwrap_err();
+                    assert!(error.contains("native endpoint conflicts"), "{error}");
+                    for expected in [&*first_field, &*second_field, "board.toml", second_source] {
+                        assert!(error.contains(expected), "{error}");
+                    }
                 }
             }
         }

@@ -27,6 +27,16 @@ pub struct MockCamera {
     pub polls: usize,
     pub active: bool,
     actual: Format,
+    // Explicit scripted fixtures remain independent of the configured camera.
+    lease: Option<Lease>,
+}
+
+struct Lease;
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        crate::ownership::release();
+    }
 }
 
 impl MockCamera {
@@ -41,6 +51,7 @@ impl MockCamera {
             polls: 0,
             active: false,
             actual: FORMAT,
+            lease: None,
         }
     }
 }
@@ -100,5 +111,8 @@ impl Camera for MockCamera {
 }
 
 pub fn open() -> Result<impl crate::Camera, crate::DeviceError> {
-    Ok(MockCamera::new([]))
+    crate::ownership::acquire()?;
+    let mut camera = MockCamera::new([]);
+    camera.lease = Some(Lease);
+    Ok(camera)
 }
