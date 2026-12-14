@@ -146,7 +146,7 @@ fn write_imu_profile(root: &Path, name: &str, body: &str) {
     fs::write(
         root.join(format!("tests/profiles/{name}.toml")),
         format!(
-            "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n[hal]\nimu = \"nuttx\"\n{body}"
+            "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\nimu = \"nuttx\"\n{body}"
         ),
     )
     .unwrap();
@@ -316,10 +316,38 @@ fn configuration_entry_points_reject_profile_typos_without_preparing_an_sdk() {
 }
 
 #[test]
+fn nuttx_preflight_requires_explicit_math_and_rejects_conflicting_overrides() {
+    let root = fixture();
+    let path = root.0.join("tests/profiles/math-test.toml");
+    let target = "thumbv8m.main-nuttx-eabihf";
+    let base = format!("execution='nuttx'\nboard='fixture:board'\ntarget='{target}'\n");
+    let args = ["build", "--app", "probe", "--profile", "math-test", "--dry-run"];
+    fs::write(&path, &base).unwrap();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("must explicitly declare [math]"), "{error}");
+
+    fs::write(&path, format!("{base}[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Cortex-M33 has no hardware double precision.'\n")).unwrap();
+    let report: Value = serde_json::from_str(&success(frontend(&root.0, &root.0, &args))).unwrap();
+    assert_eq!(report["deployment"]["math"]["requirements"]["f32"], "hardware");
+    assert_eq!(report["deployment"]["math"]["requirements"]["library"], "toolchain");
+    for override_args in [
+        ["--kconfig-disable", "ARCH_FPU"],
+        ["--kconfig-enable", "ARM_FPU_ABI_SOFT"],
+        ["--kconfig-enable", "LIBM"],
+        ["--kconfig-disable", "LIBM_TOOLCHAIN"],
+    ] {
+        let request: Vec<_> = args.into_iter().chain(override_args).collect();
+        let error = failure(frontend(&root.0, &root.0, &request));
+        assert!(error.contains("math"), "{error}");
+    }
+    assert!(!root.0.join("target").exists(), "preflight must not prepare an SDK");
+}
+
+#[test]
 fn configuration_inspection_rejects_invalid_policy_before_native_preparation() {
     let root = fixture();
     fs::write(root.0.join("tests/profiles/invalid-policy.toml"),
-        "board='fixture:nsh'\ntarget='thumbv8m.main-nuttx-eabi'\n[build]\nsize-optimized=true\ncompact-inlining=true\n").unwrap();
+        "board='fixture:nsh'\ntarget='thumbv8m.main-nuttx-eabi'\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\nsize-optimized=true\ncompact-inlining=true\n").unwrap();
     let error = failure(frontend(&root.0, &root.0,
         &["config", "show", "--app", "probe", "--profile", "invalid-policy"]));
     assert!(error.contains("compact inlining requires a size-optimized ESP32-S3 NuttX build"), "{error}");
@@ -331,7 +359,7 @@ fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
     let root = fixture();
     // Keep the written path different from the resolved path on every host.
     let path = root.0.join("tests/profiles/../profiles/lean.toml");
-    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[build]\nsize-optimized=true\n").unwrap();
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\nsize-optimized=true\n").unwrap();
     let profile: Value = serde_json::from_str(&success(frontend(&root.0, &root.0,
         &["profile", "--platform", "lean"]))).unwrap();
     assert_eq!(profile["build-policy"]["panic-immediate-abort"]["value"], true);
@@ -353,11 +381,11 @@ fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
     assert_eq!(diagnostic["deployment"]["build-policy"]["panic-immediate-abort"]["origin"]["argument"], "--panic-diagnostics");
     assert_eq!(diagnostic["deployment"]["resource-budgets"]["registered-command"]["stack-bytes"], 8192);
 
-    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[build]\ntrace-only-backtrace=true\n").unwrap();
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\ntrace-only-backtrace=true\n").unwrap();
     let reporting = inspect(&[]);
     assert_eq!(reporting["deployment"]["build-policy"]["panic-immediate-abort"]["value"], false);
     assert_eq!(reporting["deployment"]["build-policy"]["panic-reporting"], true);
-    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[build]\nsize-optimized=false\n").unwrap();
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\nsize-optimized=false\n").unwrap();
     let explicit = inspect(&["--size-optimized"]);
     assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["value"], false);
     assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["origin"]["kind"], "profile");
@@ -368,7 +396,7 @@ fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
 fn dry_run_distinguishes_registered_command_and_startup_entry_budgets() {
     let root = fixture();
     let base = root.0.join("tests/profiles/../profiles/startup-base.toml");
-    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[init]\n").unwrap();
+    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[init]\n").unwrap();
     fs::write(root.0.join("tests/profiles/startup.toml"), "extends='startup-base'\n").unwrap();
     let inspect = || -> Value {
         let report: Value = serde_json::from_str(&success(frontend(&root.0, &root.0,
@@ -386,7 +414,7 @@ fn dry_run_distinguishes_registered_command_and_startup_entry_budgets() {
     assert_eq!(inherited["startup-entry"]["origins"]["stack-bytes"]["kind"], "registered command");
     assert_eq!(inherited["startup-entry"]["origins"]["priority"]["kind"], "registered command");
 
-    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[init]\nstack-bytes=8192\npriority=120\n").unwrap();
+    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[init]\nstack-bytes=8192\npriority=120\n").unwrap();
     let explicit = inspect();
     assert_eq!(explicit["registered-command"], inherited["registered-command"]);
     assert_eq!(explicit["startup-entry"]["entrypoint"], "boot_probe_main");
@@ -467,7 +495,7 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
         format!(
             "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\n\
              target = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n\
-             nuttx-config = \"base.conf\"\noverlays = [\"patches/ancestor.toml\", \"patches/declared.conf\"]\n[hal]\nimu = \"nuttx\"\n{}",
+             nuttx-config = \"base.conf\"\noverlays = [\"patches/ancestor.toml\", \"patches/declared.conf\"]\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\nimu = \"nuttx\"\n{}",
             typed_imu_profile("hardware")
         ),
     )
@@ -688,7 +716,7 @@ fn cli_overlay_repairs_a_removed_alias_and_dry_run_matches_inspection() {
         format!(
             "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\n\
              target = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n\
-             overlays = [\"overlays/invalid.toml\"]\n[hal]\nimu = \"nuttx\"\n{}",
+             overlays = [\"overlays/invalid.toml\"]\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\nimu = \"nuttx\"\n{}",
             typed_imu_profile("hardware")
         ),
     )
@@ -1175,7 +1203,7 @@ fn malformed_and_conflicting_kconfig_requests_fail_before_reading_build_inputs()
 fn diagnostic_profile_validates_target_and_owns_native_settings() {
     let root = fixture();
     let path = root.0.join("tests/profiles/diagnostic-test.toml");
-    let profile = "execution = 'nuttx'\nboard = 'fixture:board'\ntarget = 'thumbv8m.main-nuttx-eabi'\n[hal]\n[build]\n";
+    let profile = "execution = 'nuttx'\nboard = 'fixture:board'\ntarget = 'thumbv8m.main-nuttx-eabi'\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[build]\n";
     let args = [
         "build", "--app", "probe", "--profile", "diagnostic-test", "--dry-run",
     ];
@@ -1236,7 +1264,7 @@ fn diagnostic_profile_validates_target_and_owns_native_settings() {
 fn esp32s3_diagnostics_reject_explicit_smp_before_native_preparation() {
     let root = fixture();
     let path = root.0.join("tests/profiles/diagnostic-test.toml");
-    let profile = "execution = 'nuttx'\nboard = 'fixture:board'\ntarget = 'xtensa-esp32s3-nuttx'\n[hal]\n[build]\ndiagnostics = true\n";
+    let profile = "execution = 'nuttx'\nboard = 'fixture:board'\ntarget = 'xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[build]\ndiagnostics = true\n";
     fs::write(&path, profile).unwrap();
     let args = ["build", "--app", "probe", "--profile", "diagnostic-test", "--dry-run"];
     for request in [["--kconfig-enable", "SMP"], ["--kconfig-set", "SMP=y"]] {
@@ -1264,7 +1292,7 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
     fs::write(
         root.0.join("tests/profiles/native-test.toml"),
         "execution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\n\
-         [hal]\n[kconfig]\nrequire = [\"CONFIG_REQUIRED_SIZE=4096\"]\n\
+         [math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[kconfig]\nrequire = [\"CONFIG_REQUIRED_SIZE=4096\"]\n\
          forbid-regex = \"^CONFIG_FORBIDDEN=y$\"\n",
     )
     .unwrap();

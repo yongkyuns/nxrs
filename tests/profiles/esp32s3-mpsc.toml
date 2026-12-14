@@ -8,6 +8,12 @@ requires-qemu = false
 hal = {}
 iram-layout = "platform/nuttx/linker/esp32s3-mpsc.ld"
 
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
 [build]
 trace-only-backtrace = true
 

@@ -22,7 +22,7 @@ case "$PROFILE" in
     ENTRY=rust_std_main
     if test "$PROFILE" = pico2; then
       OUT="$ROOT/target/nuttx-pico2"
-      TARGET=thumbv8m.main-nuttx-eabi
+      TARGET=thumbv8m.main-nuttx-eabihf
       CROSSDEV=arm-none-eabi-
       BOARD=raspberrypi-pico-2:nsh
       MACHINE=ARM
@@ -134,6 +134,13 @@ for symbol in EXAMPLES_HELLO TESTING_OSTEST TESTING_GETPRIME ARCH_FPU SIG_DEFAUL
   kconfig-tweak --disable "CONFIG_$symbol"
 done
 if test "$PROFILE" = pico2; then
+  # Match the product Cortex-M33 hard-float ABI and selected toolchain math.
+  kconfig-tweak --enable CONFIG_ARCH_FPU
+  kconfig-tweak --disable CONFIG_ARM_FPU_ABI_SOFT
+  kconfig-tweak --enable CONFIG_LIBM_TOOLCHAIN
+  for symbol in LIBM LIBM_NEWLIB LIBM_LIBMCS LIBM_OPENLIBM LIBM_NONE; do
+    kconfig-tweak --disable "CONFIG_$symbol"
+  done
   # This first board gate emits an ELF/bin, not an unqualified UF2 package.
   kconfig-tweak --disable CONFIG_RP23XX_UF2_BINARY
   kconfig-tweak --enable CONFIG_RAW_BINARY
@@ -198,12 +205,12 @@ if test "$PROFILE" = resources; then
 elif test "$PROFILE" = pico2; then
   for required in CONFIG_ARCH_BOARD_RASPBERRYPI_PICO_2=y CONFIG_RAM_SIZE=532480 CONFIG_RAW_BINARY=y \
       CONFIG_RP23XX_RNG=y CONFIG_DEV_RANDOM=y CONFIG_DEV_URANDOM_ARCH=y \
-      CONFIG_RP23XX_RNG_POLL_TIMEOUT=100000 '# CONFIG_ARCH_FPU is not set'; do
+      CONFIG_RP23XX_RNG_POLL_TIMEOUT=100000 CONFIG_ARCH_FPU=y CONFIG_LIBM_TOOLCHAIN=y; do
     grep -qx "$required" .config || { echo "Pico 2 profile mismatch: $required" >&2; exit 1; }
   done
   # Invisible disabled Kconfig symbols may be absent, not an explicit unset line.
-  if grep -Eq '^CONFIG_(SMP|DEV_URANDOM_XORSHIFT128|DEV_URANDOM_CONGRUENTIAL|DEV_URANDOM_RANDOM_POOL)=y$' .config; then
-    echo "Pico 2 qualification requires SMP disabled and the hardware urandom source" >&2; exit 1
+  if grep -Eq '^CONFIG_(ARM_FPU_ABI_SOFT|LIBM|LIBM_NEWLIB|LIBM_LIBMCS|LIBM_OPENLIBM|LIBM_NONE|SMP|DEV_URANDOM_XORSHIFT128|DEV_URANDOM_CONGRUENTIAL|DEV_URANDOM_RANDOM_POOL)=y$' .config; then
+    echo "Pico 2 qualification requires hard-float toolchain math, SMP disabled, and hardware urandom" >&2; exit 1
   fi
 elif test "$PROFILE" = armv8m-qemu; then
   for required in CONFIG_ARCH_BOARD_MPS2_AN521=y CONFIG_ARCH_CHIP_MPS2_AN521=y CONFIG_RAM_SIZE=2097152 CONFIG_PTHREAD_STACK_DEFAULT=65536; do

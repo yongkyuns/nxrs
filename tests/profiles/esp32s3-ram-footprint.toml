@@ -8,6 +8,12 @@ image = "nuttx.merged.bin"
 requires-qemu = false
 hal = {}
 
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
 [kconfig]
 enable = [
   "ESP32S3_QEMU_IMAGE", "ESP32S3_USBSERIAL", "ESP32S3_DEFAULT_CPU_FREQ_240",

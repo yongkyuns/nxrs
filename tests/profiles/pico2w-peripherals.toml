@@ -1,11 +1,17 @@
 # Scratch partition in the final 64 KiB of the Pico 2 W's 4 MiB flash.
 board = "raspberrypi-pico-2:usbnsh"
-target = "thumbv8m.main-nuttx-eabi"
+target = "thumbv8m.main-nuttx-eabihf"
 crossdev = "arm-none-eabi-"
 machine = "ARM"
 image = "nuttx.bin"
 requires-qemu = false
 hal = { boot = "nuttx", rtc = "nuttx", watchdog = "nuttx", flash = "nuttx", pulse = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "Cortex-M33 has no f64 FPU. RP2350 DCP helpers are not integrated; software f64 is explicit."
 
 [build]
 size-optimized = true
@@ -21,7 +27,7 @@ enable = [
   "RP23XX_PWM", "RP23XX_PWM7", "ANALOG", "ADC", "RP23XX_ADC", "RP23XX_ADC_TEMPERATURE",
 ]
 disable = [
-  "BOOT_COPYTORAM", "RP23XX_UF2_BINARY", "ARCH_FPU", "SMP", "NET",
+  "BOOT_COPYTORAM", "RP23XX_UF2_BINARY", "SMP", "NET",
   "DISABLE_PTHREAD", "ARCH_LEDS", "USERLED", "SYSLOG_CONSOLE", "SYSLOG_DEFAULT",
   "SYSLOG_CDCACM", "FS_XIPFS", "WATCHDOG_AUTOMONITOR", "WATCHDOG_PANIC_NOTIFIER",
   "RP23XX_PWM0", "RP23XX_PWM_MULTICHAN", "GPIO_LOWER_HALF", "RTC_ALARM", "LIBC_LOCALTIME", "NSH_PIPELINE",

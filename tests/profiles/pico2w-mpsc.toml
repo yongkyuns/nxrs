@@ -1,11 +1,17 @@
 # Single-core Cortex-M33 channel qualification; radios remain inactive.
 board = "raspberrypi-pico-2:usbnsh"
-target = "thumbv8m.main-nuttx-eabi"
+target = "thumbv8m.main-nuttx-eabihf"
 crossdev = "arm-none-eabi-"
 machine = "ARM"
 image = "nuttx.bin"
 requires-qemu = false
 hal = {}
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "Cortex-M33 has no f64 FPU. RP2350 DCP helpers are not integrated; software f64 is explicit."
 
 [build]
 trace-only-backtrace = true
@@ -21,7 +27,7 @@ enable = [
   "RP23XX_USB_BOOTSEL_DISABLE_MSD", "RAMLOG", "RAMLOG_SYSLOG", "RAMLOG_NONBLOCKING",
 ]
 disable = [
-  "SYSTEM_NSH", "NSH_LIBRARY", "SYSTEM_DD", "FS_PROCFS", "FS_PROCFS_REGISTER", "LIBC_FLOATINGPOINT", "ARCH_LEDS", "USERLED", "BOOT_COPYTORAM", "RP23XX_UF2_BINARY", "ARCH_FPU", "SMP", "NET",
+  "SYSTEM_NSH", "NSH_LIBRARY", "SYSTEM_DD", "FS_PROCFS", "FS_PROCFS_REGISTER", "LIBC_FLOATINGPOINT", "ARCH_LEDS", "USERLED", "BOOT_COPYTORAM", "RP23XX_UF2_BINARY", "SMP", "NET",
   "DISABLE_PTHREAD", "DISABLE_MQUEUE", "SCHED_CRITMONITOR",
   "SCHED_INSTRUMENTATION", "SYSLOG_CONSOLE", "SYSLOG_DEFAULT", "SYSLOG_CDCACM",
   "EXAMPLES_HELLO", "TESTING_GETPRIME", "TESTING_OSTEST",
@@ -36,4 +42,4 @@ require = [
   "CONFIG_BOARD_USBDEV_BOOTLOADER=y",
   "CONFIG_MQ_MAXMSGSIZE=64",
 ]
-forbid-regex = "^CONFIG_(SMP|ARCH_FPU|NET|DISABLE_MQUEUE|BOOT_COPYTORAM)=y$"
+forbid-regex = "^CONFIG_(SMP|NET|DISABLE_MQUEUE|BOOT_COPYTORAM)=y$"

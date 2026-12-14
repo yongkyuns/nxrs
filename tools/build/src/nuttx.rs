@@ -238,7 +238,7 @@ impl Tools {
     fn select(root: &Path, target: &str, profile: &Profile, firmware: bool) -> Result<Self> {
         let esp = target == "xtensa-esp32s3-nuttx";
         let sim = target == "aarch64-nuttx-sim-darwin";
-        if !esp && !sim && target != "thumbv8m.main-nuttx-eabi" {
+        if !esp && !sim && !matches!(target, "thumbv8m.main-nuttx-eabi" | "thumbv8m.main-nuttx-eabihf") {
             return Err("unsupported NuttX std target".into());
         }
         if sim
@@ -312,7 +312,7 @@ impl Tools {
         let required: &[_] = if sim {
             &["cc", "ar", "ld", "nm", "xcrun"]
         } else if firmware {
-            &["gcc", "ld", "objcopy", "readelf", "nm", "size"]
+            &["gcc", "ld", "objcopy", "objdump", "readelf", "nm", "size"]
         } else {
             &["gcc", "ld", "ar"]
         };
@@ -423,6 +423,7 @@ struct BuildPolicy {
     trace: bool,
     immediate: bool,
     abi: String,
+    math: crate::math::Policy,
 }
 
 impl BuildPolicy {
@@ -440,7 +441,8 @@ impl BuildPolicy {
         {
             return Err("invalid ABI profile".into());
         }
-        Ok(Self { size, compact_inlining, trace, immediate, abi: abi.into() })
+        let math = crate::math::Policy::resolve(profile)?;
+        Ok(Self { size, compact_inlining, trace, immediate, abi: abi.into(), math })
     }
 
     fn add_to_report(&self, profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
@@ -466,6 +468,7 @@ impl BuildPolicy {
             "abi-profile":{"value":self.abi, "origin":origin("abi-profile", options.abi.as_ref().map(|_| "--abi-profile"), "active target ABI")},
         });
         report["resource-budgets"] = resource_budgets(profile, app)?;
+        report["math"] = self.math.report();
         Ok(())
     }
 }
@@ -727,7 +730,7 @@ fn build_or_prepare(
     let board = string(&p.data, "board")?;
     let machine = string(&p.data, "machine")?;
     let image = string(&p.data, "image")?;
-    let BuildPolicy { size, compact_inlining, trace, immediate, ref abi } = policy;
+    let BuildPolicy { size, compact_inlining, trace, immediate, ref abi, ref math } = policy;
     let abi = abi.as_str();
     policy.add_to_report(p, Some(app), options, &mut deployment)?;
     let signed = p.data.get("mcuboot").is_some();
@@ -1176,6 +1179,7 @@ fn build_or_prepare(
         cargo.arg("--config").arg(config);
     }
     let selection = crate::cargo_graph::resolve(&mut cargo, p)?;
+    math.validate_packages(&selection.packages)?;
     deployment["configuration"] = json!(
         build::configure_preparation(&mut cargo, &out, p, &selection, target, "nuttx")?
     );
@@ -1325,6 +1329,14 @@ fn build_or_prepare(
     }
     check.arg("--require-finalized-context");
     run(&mut check)?;
+    let mut check_math = tools.command("python3");
+    check_math.current_dir(root).arg("tools/build/nuttx/check-math.py")
+        .arg("--out").arg(&out).arg("--target").arg(target)
+        .env("RUSTC", &rustc);
+    if tools.esp || tools.sim {
+        check_math.arg("--target-spec").arg(&target_arg);
+    }
+    run(&mut check_math)?;
     if let Some(signing) = signing {
         signing.sign(
             p,
@@ -1497,6 +1509,7 @@ fn build_or_prepare(
         native_config,
         nuttx.join("include/nuttx/config.h"),
         out.join("provider-selection.json"),
+        out.join("math-report.json"),
     ];
     if compact_simple_boot && merged && image.ends_with("nuttx.merged.bin") {
         inputs.push(nuttx.join("nuttx.bin"));
@@ -2330,6 +2343,8 @@ mod tests {
         let profile = Profile::from_data(
             json!({
                 "init": {},
+                "target": "xtensa-esp32s3-nuttx",
+                "math": {"library":"toolchain", "f32":"hardware", "f64":"software", "software-reason":"Explicit test arithmetic selection."},
                 "resolved-nuttx-resources": {"kconfig": {"ESP32S3_I2C0_SDAPIN": "8"}}
             }),
             vec![],

@@ -199,13 +199,26 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
             | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
-            | "iram-layout" | "radio-firmware" | "metadata")
+            | "iram-layout" | "radio-firmware" | "math" | "metadata")
         {
             return Err(format!("unknown profile field {key}; product annotations belong under [metadata]"));
         }
     }
     if data.get("metadata").is_some_and(|value| !value.is_object()) {
         return Err("metadata must be a table".into());
+    }
+    if let Some(math) = data.get("math") {
+        for (key, value) in math.as_object().ok_or("math must be a table")? {
+            let valid = match key.as_str() {
+                "library" => value.as_str() == Some("toolchain"),
+                "f32" | "f64" => matches!(value.as_str(), Some("hardware" | "software")),
+                "software-reason" => value.as_str().is_some_and(|s| !s.trim().is_empty()),
+                _ => return Err(format!("unknown profile field math.{key}")),
+            };
+            if !valid {
+                return Err(format!("invalid math.{key} value"));
+            }
+        }
     }
     if let Some(config) = data.get("kconfig") {
         for (key, value) in config.as_object().ok_or("kconfig must be a table")? {

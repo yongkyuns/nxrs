@@ -560,8 +560,8 @@ jobs:
           target/event-demo-arm-venv/bin/pip install kconfiglib==14.1.0
           echo "$GITHUB_WORKSPACE/target/event-demo-arm-venv/bin" >> "$GITHUB_PATH"
           printf '#include <math.h>\n' \
-            | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -E -x c - >/dev/null
-          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -print-file-name=libm.a)"
+            | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -E -x c - >/dev/null
+          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -print-file-name=libm.a)"
 
       - name: Check Cargo firmware frontend and common backend
         shell: bash
