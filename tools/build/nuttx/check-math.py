@@ -21,7 +21,21 @@ def output(command, cwd=None):
 
 
 def bodies(text):
-    return dict(re.findall(r'^[0-9a-f]+ <_?math_probe_(\w+)>:\n(.*?)(?=^[0-9a-f]+ <|\Z)', text, re.M | re.S))
+    blocks = dict(re.findall(r'^[0-9a-f]+ <([^>\n]+)>:\n(.*?)(?=^[0-9a-f]+ <|^Disassembly of section |\Z)', text, re.M | re.S))
+    functions = {}
+    for symbol, body in blocks.items():
+        probe = re.fullmatch(r'_?math_probe_(\w+)', symbol)
+        if probe is None:
+            continue
+        # Xtensa LLVM loads long-call addresses from a literal pool. Follow
+        # only this function's section+offset relocation, never unrelated pools.
+        for section, offset in re.findall(r'\bR_XTENSA_SLOT0_OP\s+(\.literal(?:\.[\w.$]+)?)(?:\+0x([0-9a-f]+))?(?=\s|$)', body):
+            literals = {int(address, 16): name for address, name in
+                        re.findall(r'^\s*([0-9a-f]+):\s+R_XTENSA_32\s+([A-Za-z_][A-Za-z0-9_]*)(?=\s|$)', blocks.get(section, ''), re.M)}
+            if name := literals.get(int(offset or '0', 16)):
+                body += f'\nresolved literal {section}+0x{offset or "0"}: {name}\n'
+        functions[probe[1]] = body
+    return functions
 
 
 def sqrt_instruction(target, width):
@@ -41,21 +55,22 @@ def check_instructions(text, target, modes, strict_sqrt=True):
                            rf'\b{operation}\.s\b' if xtensa and width == 32 else
                            rf'\bf{operation}\s+{"s" if width == 32 else "d"}\d')
             if hardware:
-                assert re.search(instruction, body), f'{name}: required hardware instruction missing'
+                assert re.search(instruction, body), f'{name}: required hardware instruction missing\n{body}'
             else:
                 helper = rf'__(?:aeabi_{"f" if width == 32 else "d"}{operation}|{operation}{"sf" if width == 32 else "df"}3)\b'
-                assert re.search(helper, body), f'{name}: explicit software helper missing'
+                assert re.search(helper, body), f'{name}: explicit software helper missing\n{body}'
+        body = functions.get(f'sqrt{width}', '')
         if hardware and not xtensa:
-            body = functions.get(f'sqrt{width}', '')
             direct = re.search(sqrt_instruction(target, width), body)
             platform = re.search(rf'\b_?{"sqrtf" if width == 32 else "sqrt"}\b', body)
-            assert direct or (not strict_sqrt and platform), f'sqrt{width}: required hardware square root missing'
+            assert direct or (not strict_sqrt and platform), f'sqrt{width}: required hardware square root missing\n{body}'
         elif hardware and xtensa:
-            assert re.search(r'\bsqrt0\.s\b|\bsqrtf\b', functions.get(f'sqrt{width}', '')), f'sqrt{width}: platform square-root path missing'
+            assert re.search(r'\bsqrt0\.s\b|\bsqrtf\b', body), f'sqrt{width}: platform square-root path missing\n{body}'
         else:
-            assert re.search(rf'\b_?{"sqrtf" if width == 32 else "sqrt"}\b', functions.get(f'sqrt{width}', '')), f'sqrt{width}: platform square-root routine missing'
+            assert re.search(rf'\b_?{"sqrtf" if width == 32 else "sqrt"}\b', body), f'sqrt{width}: platform square-root routine missing\n{body}'
     for width, symbol in [(32, 'sinf'), (64, 'sin')]:
-        assert re.search(rf'\b_?{symbol}\b', functions.get(f'sin{width}', '')), f'sin{width} did not use the platform C math symbol'
+        body = functions.get(f'sin{width}', '')
+        assert re.search(rf'\b_?{symbol}\b', body), f'sin{width} did not use the platform C math symbol\n{body}'
 
 
 def cross_references(text):

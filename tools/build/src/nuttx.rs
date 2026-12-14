@@ -1323,10 +1323,6 @@ fn build_or_prepare(
     };
     let linked = finalized.verify(&nuttx)?;
     configuration.validate(p, &linked.config)?;
-    if tools.sim {
-        let kernel = tools.symbols(&nuttx.join("arch/sim/src/nuttx.rel"))?;
-        verify_sim_imports(&symbols, &kernel)?;
-    }
     check.arg("--require-finalized-context");
     run(&mut check)?;
     let mut check_math = tools.command("python3");
@@ -1337,6 +1333,11 @@ fn build_or_prepare(
         check_math.arg("--target-spec").arg(&target_arg);
     }
     run(&mut check_math)?;
+    if tools.sim {
+        let kernel = tools.symbols(&nuttx.join("arch/sim/src/nuttx.rel"))?;
+        let math_report = crate::read_json(&out.join("math-report.json"))?;
+        verify_sim_imports(&symbols, &kernel, &math_report)?;
+    }
     if let Some(signing) = signing {
         signing.sign(
             p,
@@ -1818,18 +1819,30 @@ fn runtime_symbol_requirements(symbols: &str) -> Vec<(&'static str, &'static str
         .collect()
 }
 
-fn verify_sim_imports(application: &str, kernel: &str) -> Result<()> {
+fn verify_sim_imports(application: &str, kernel: &str, math_report: &Value) -> Result<()> {
+    // The completed artifact check establishes these exact libSystem imports.
+    // Normalize one Mach-O prefix, as Tools::symbols does for the app and kernel.
+    let math = math_report.pointer("/provider/symbols")
+        .and_then(Value::as_object).ok_or("SIM math report has no verified provider symbols")?;
+    let mut platform_math = Vec::new();
+    for (symbol, provider) in math {
+        if provider != "libSystem" {
+            return Err(format!("SIM math report has an unverified provider for {symbol}"));
+        }
+        platform_math.push(symbol.strip_prefix('_').ok_or("invalid Mach-O math symbol")?);
+    }
     // The SIM host half supplies the architecture's IRQ entry points. The
     // compiler and configured toolchain supply memory, math and unwind helpers.
     // LLVM can lower a repeated non-byte pattern to Darwin's memset_pattern16.
     const HOST_HELPERS: &[&str] = &[
-        "up_irq_save", "up_irq_restore", "bzero", "memset_pattern16", "cos",
+        "up_irq_save", "up_irq_restore", "bzero", "memset_pattern16",
         "_Unwind_Backtrace", "_Unwind_GetIP",
     ];
     for line in application.lines() {
         let mut words = line.split_whitespace();
         if let (Some("U"), Some(name)) = (words.next(), words.next()) {
-            if !HOST_HELPERS.contains(&name) && !has_symbol(kernel, name, "TtWwDdBbSsRr") {
+            if !HOST_HELPERS.contains(&name) && !platform_math.contains(&name)
+                && !has_symbol(kernel, name, "TtWwDdBbSsRr") {
                 return Err(format!("SIM app import {name} did not resolve inside NuttX"));
             }
         }
@@ -2015,9 +2028,22 @@ mod tests {
     fn sim_requires_application_posix_imports_inside_the_kernel() {
         let app = "         U memset_pattern16\n         U read\n         U pthread_create\n         U up_irq_save\n";
         let kernel = "00000000 t read\n00000001 t pthread_create\n         U up_irq_save\n";
-        assert!(verify_sim_imports(app, kernel).is_ok());
-        assert!(verify_sim_imports(app, "         U read\n00000001 t pthread_create\n")
+        let math = json!({"provider":{"symbols":{}}});
+        assert!(verify_sim_imports(app, kernel, &math).is_ok());
+        assert!(verify_sim_imports(app, "         U read\n00000001 t pthread_create\n", &math)
             .unwrap_err().contains("import read"));
+    }
+
+    #[test]
+    fn sim_admits_only_math_imports_verified_in_the_final_image() {
+        let math = json!({"provider":{"symbols":{"_log":"libSystem","_hypotf":"libSystem"}}});
+        assert!(verify_sim_imports("         U log\n         U hypotf\n", "", &math).is_ok());
+        for name in ["cos", "read", "pthread_create"] {
+            let error = verify_sim_imports(&format!("         U {name}\n"), "", &math).unwrap_err();
+            assert!(error.contains(&format!("import {name}")));
+        }
+        assert!(verify_sim_imports("         U log\n", "", &json!({})).is_err());
+        assert!(verify_sim_imports("         U log\n", "", &json!({"provider":{"symbols":{"_log":"replacement"}}})).is_err());
     }
 
     #[test]

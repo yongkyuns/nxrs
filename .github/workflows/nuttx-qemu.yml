@@ -205,6 +205,7 @@ jobs:
           name: nuttx-esp32s3-qemu-qualification
           include-hidden-files: true
           path: |
+            target/**/math-*
             target/nuttx-qemu/nuttx/nuttx
             target/nuttx-qemu/nuttx/nuttx.merged.bin
             target/nuttx-qemu/nuttx/nuttx.map
@@ -215,6 +216,12 @@ jobs:
             target/nuttx-qemu/esp-hal-patches.json
             target/imu-qemu/*.log
             target/imu-qemu/abi-report.json
+            target/imu-qemu/native-context.json
+            target/imu-qemu/provider-selection.json
+            target/imu-qemu/xtensa-esp32s3-nuttx.json
+            target/imu-qemu/resolved.config
+            target/imu-qemu/nuttx/nuttx
+            target/imu-qemu/nuttx/nuttx.map
             target/imu-qemu/results.json
             target/imu-qemu/resolved-profile.json
             target/imu-qemu/provenance.txt

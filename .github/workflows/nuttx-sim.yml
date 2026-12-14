@@ -130,6 +130,10 @@ jobs:
           name: nuttx-sim-tracker
           path: |
             target/nuttx-sim-tracker/abi-report.json
+            target/nuttx-sim-tracker/math-report.json
+            target/nuttx-sim-tracker/math-*.txt
+            target/nuttx-sim-tracker/native-context.json
+            target/nuttx-sim-tracker/provider-selection.json
             target/nuttx-sim-tracker/provenance.txt
             target/nuttx-sim-tracker/console.log
             target/nuttx-sim-tracker/replay-console.log

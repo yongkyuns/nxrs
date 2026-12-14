@@ -118,6 +118,220 @@ class InstructionTests(unittest.TestCase):
                 self.assertRegex(result.stdout + result.stderr, r'(?i)python optimization')
 
 
+
+# Captured from the pinned Espressif Rust compiler for xtensa-esp32s3-nuttx.
+# Only the temporary object pathname is normalized; instruction/relocation
+# records retain the compiler's per-function literal-pool layout.
+XTENSA_RUST_PROBES = r"""math-probes.o: file format elf32-xtensa-le
+
+
+Disassembly of section .text.math_probe_add32:
+
+00000000 <math_probe_add32>:
+   0:	004136        	entry	a1, 32
+   3:	fa8350        	wfr	f8, a3
+   6:	fa9250        	wfr	f9, a2
+   9:	0a8980        	add.s	f8, f9, f8
+   c:	fa2840        	rfr	a2, f8
+   f:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_add64:
+
+00000000 <.literal.math_probe_add64>:
+   0:	000000        	ill
+			0: R_XTENSA_32	__adddf3
+	...
+
+Disassembly of section .text.math_probe_add64:
+
+00000000 <math_probe_add64>:
+   0:	004136        	entry	a1, 32
+   3:	05dd      	mov.n	a13, a5
+   5:	04cd      	mov.n	a12, a4
+   7:	03bd      	mov.n	a11, a3
+   9:	02ad      	mov.n	a10, a2
+   b:	ffff81        	l32r	a8, 8 <math_probe_add64+0x8> (8102ad03 <math_probe_add64+0x8102ad03>)
+			b: R_XTENSA_SLOT0_OP	.literal.math_probe_add64
+   e:	0008e0        	callx8	a8
+  11:	0a2d      	mov.n	a2, a10
+  13:	0b3d      	mov.n	a3, a11
+  15:	f01d      	retw.n
+
+Disassembly of section .text.math_probe_mul32:
+
+00000000 <math_probe_mul32>:
+   0:	004136        	entry	a1, 32
+   3:	fa8350        	wfr	f8, a3
+   6:	fa9250        	wfr	f9, a2
+   9:	2a8980        	mul.s	f8, f9, f8
+   c:	fa2840        	rfr	a2, f8
+   f:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_mul64:
+
+00000000 <.literal.math_probe_mul64>:
+   0:	000000        	ill
+			0: R_XTENSA_32	__muldf3
+	...
+
+Disassembly of section .text.math_probe_mul64:
+
+00000000 <math_probe_mul64>:
+   0:	004136        	entry	a1, 32
+   3:	05dd      	mov.n	a13, a5
+   5:	04cd      	mov.n	a12, a4
+   7:	03bd      	mov.n	a11, a3
+   9:	02ad      	mov.n	a10, a2
+   b:	ffff81        	l32r	a8, 8 <math_probe_mul64+0x8> (8102ad03 <math_probe_mul64+0x8102ad03>)
+			b: R_XTENSA_SLOT0_OP	.literal.math_probe_mul64
+   e:	0008e0        	callx8	a8
+  11:	0a2d      	mov.n	a2, a10
+  13:	0b3d      	mov.n	a3, a11
+  15:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_sin32:
+
+00000000 <.literal.math_probe_sin32>:
+   0:	000000        	ill
+			0: R_XTENSA_32	sinf
+	...
+
+Disassembly of section .text.math_probe_sin32:
+
+00000000 <math_probe_sin32>:
+   0:	004136        	entry	a1, 32
+   3:	02ad      	mov.n	a10, a2
+   5:	ffff81        	l32r	a8, 4 <math_probe_sin32+0x4> (ffff8102 <math_probe_sin32+0xffff8102>)
+			5: R_XTENSA_SLOT0_OP	.literal.math_probe_sin32
+   8:	0008e0        	callx8	a8
+   b:	0a2d      	mov.n	a2, a10
+   d:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_sin64:
+
+00000000 <.literal.math_probe_sin64>:
+   0:	000000        	ill
+			0: R_XTENSA_32	sin
+	...
+
+Disassembly of section .text.math_probe_sin64:
+
+00000000 <math_probe_sin64>:
+   0:	004136        	entry	a1, 32
+   3:	03bd      	mov.n	a11, a3
+   5:	02ad      	mov.n	a10, a2
+   7:	ffff81        	l32r	a8, 4 <math_probe_sin64+0x4> (8102ad03 <math_probe_sin64+0x8102ad03>)
+			7: R_XTENSA_SLOT0_OP	.literal.math_probe_sin64
+   a:	0008e0        	callx8	a8
+   d:	0a2d      	mov.n	a2, a10
+   f:	0b3d      	mov.n	a3, a11
+  11:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_sqrt32:
+
+00000000 <.literal.math_probe_sqrt32>:
+   0:	000000        	ill
+			0: R_XTENSA_32	sqrtf
+	...
+
+Disassembly of section .text.math_probe_sqrt32:
+
+00000000 <math_probe_sqrt32>:
+   0:	004136        	entry	a1, 32
+   3:	02ad      	mov.n	a10, a2
+   5:	ffff81        	l32r	a8, 4 <math_probe_sqrt32+0x4> (ffff8102 <math_probe_sqrt32+0xffff8102>)
+			5: R_XTENSA_SLOT0_OP	.literal.math_probe_sqrt32
+   8:	0008e0        	callx8	a8
+   b:	0a2d      	mov.n	a2, a10
+   d:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_sqrt64:
+
+00000000 <.literal.math_probe_sqrt64>:
+   0:	000000        	ill
+			0: R_XTENSA_32	sqrt
+	...
+
+Disassembly of section .text.math_probe_sqrt64:
+
+00000000 <math_probe_sqrt64>:
+   0:	004136        	entry	a1, 32
+   3:	03bd      	mov.n	a11, a3
+   5:	02ad      	mov.n	a10, a2
+   7:	ffff81        	l32r	a8, 4 <math_probe_sqrt64+0x4> (8102ad03 <math_probe_sqrt64+0x8102ad03>)
+			7: R_XTENSA_SLOT0_OP	.literal.math_probe_sqrt64
+   a:	0008e0        	callx8	a8
+   d:	0a2d      	mov.n	a2, a10
+   f:	0b3d      	mov.n	a3, a11
+  11:	f01d      	retw.n
+"""
+
+
+class XtensaLiteralTests(unittest.TestCase):
+    TARGET = 'xtensa-esp32s3-nuttx'
+    MODES = {'f32': 'hardware', 'f64': 'software'}
+    ENTRY = '0: R_XTENSA_32\tsqrtf'
+    REFERENCE = 'R_XTENSA_SLOT0_OP\t.literal.math_probe_sqrt32'
+
+    def check(self, text):
+        MATH.check_instructions(text, self.TARGET, self.MODES)
+
+    def reject(self, text):
+        with self.assertRaisesRegex(AssertionError, 'sqrt32'):
+            self.check(text)
+
+    def test_captured_vendor_output_reaches_all_six_indirect_helpers(self):
+        self.check(XTENSA_RUST_PROBES)
+        functions = MATH.bodies(XTENSA_RUST_PROBES)
+        for name, symbol in [('sqrt32', 'sqrtf'), ('sqrt64', 'sqrt'),
+                             ('sin32', 'sinf'), ('sin64', 'sin'),
+                             ('add64', '__adddf3'), ('mul64', '__muldf3')]:
+            with self.subTest(probe=name):
+                self.assertRegex(functions[name], rf'\b{symbol}\b')
+
+    def test_exact_nonzero_referenced_offset_is_followed(self):
+        text = XTENSA_RUST_PROBES.replace(
+            self.ENTRY, '0: R_XTENSA_32\tcosf\n   4:\t000000        \till\n'
+                        '\t\t\t4: R_XTENSA_32\tsqrtf')
+        text = text.replace(self.REFERENCE, self.REFERENCE + '+0x4')
+        self.check(text)
+
+    def test_expected_symbol_in_neighboring_pool_is_not_evidence(self):
+        text = XTENSA_RUST_PROBES.replace(self.ENTRY, '0: R_XTENSA_32\tcosf')
+        text = text.replace('0: R_XTENSA_32\tsqrt\n', '0: R_XTENSA_32\tsqrtf\n')
+        self.reject(text)
+
+    def test_expected_symbol_at_unused_offset_is_not_evidence(self):
+        text = XTENSA_RUST_PROBES.replace(
+            self.ENTRY, '0: R_XTENSA_32\tcosf\n   4:\t000000        \till\n'
+                        '\t\t\t4: R_XTENSA_32\tsqrtf')
+        self.reject(text)
+
+    def test_wrong_referenced_offset_is_rejected(self):
+        self.reject(XTENSA_RUST_PROBES.replace(self.REFERENCE, self.REFERENCE + '+0x4'))
+
+    def test_wrong_referenced_section_is_rejected(self):
+        self.reject(XTENSA_RUST_PROBES.replace(
+            self.REFERENCE, 'R_XTENSA_SLOT0_OP\t.literal.math_probe_sqrt64'))
+
+    def test_missing_literal_entry_relocation_is_rejected(self):
+        self.reject(XTENSA_RUST_PROBES.replace(self.ENTRY, '0: R_XTENSA_NONE\tsqrtf'))
+
+    def test_missing_function_literal_reference_is_rejected(self):
+        self.reject(XTENSA_RUST_PROBES.replace(
+            self.REFERENCE, 'R_XTENSA_NONE\t.literal.math_probe_sqrt32'))
+
+    def test_wrong_referenced_math_symbol_is_rejected(self):
+        self.reject(XTENSA_RUST_PROBES.replace(self.ENTRY, '0: R_XTENSA_32\tcosf'))
+
+    def test_expected_symbol_in_trailing_section_header_is_not_evidence(self):
+        text = XTENSA_RUST_PROBES.replace(self.ENTRY, '0: R_XTENSA_32\tcosf')
+        # A following section name is not an instruction or a referenced entry.
+        text = text.replace('.literal.math_probe_sqrt64', '.literal.sqrtf')
+        self.reject(text)
+
+
+
 class SimulatorImportTests(unittest.TestCase):
     def test_math_imports_name_platform_library(self):
         names = ['_sin', '_sinf', '_hypotf', '_hypotl', '___sincosf_stret']
