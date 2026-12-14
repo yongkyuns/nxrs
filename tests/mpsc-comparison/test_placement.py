@@ -56,6 +56,35 @@ class SymbolPlacementTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'could not demangle'):
                 placement.rust_names(['_RNnot_a_supported_rust_symbol'])
 
+    def test_fpu_initialization_stays_in_flash_while_context_helpers_move(self):
+        from elftools.elf.elffile import ELFFile
+        names = ('arm_fpuconfig', 'arm_doirq', 'up_saveusercontext')
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            obj = directory / 'arm_helpers.o'
+            self.object(obj, names)
+            before = {name: data for _, name, data, _, _ in placement.sections(obj.read_bytes())}
+            with patch.object(placement, 'OBJCOPY', 'objcopy'):
+                result = placement.transform(obj, 'nuttx')
+            self.assertEqual({row['old'] for row in result['sections']},
+                             {'.text.arm_doirq', '.text.up_saveusercontext'})
+            after = {name: data for _, name, data, _, _ in placement.sections(obj.read_bytes())}
+            self.assertEqual(after['.text.arm_fpuconfig'], before['.text.arm_fpuconfig'])
+            # Match Pico's flash text and SRAM .time_critical collection. This
+            # checks the linked placement, without executing the host stubs.
+            script = directory / 'layout.ld'
+            script.write_text('SECTIONS { .text 0x10000000 : { *(.text .text.*) } '
+                              '.data 0x20000000 : { *(.time_critical*) } }\n')
+            image = directory / 'image.elf'
+            subprocess.run(['ld', '-T', str(script), str(obj), '-o', str(image)],
+                           check=True, capture_output=True)
+            with image.open('rb') as stream:
+                symbols = ELFFile(stream).get_section_by_name('.symtab')
+                for name in names:
+                    address = symbols.get_symbol_by_name(name)[0]['st_value']
+                    self.assertEqual(placement.memory_kind(address, 'pico2w'),
+                                     'flash' if name == 'arm_fpuconfig' else 'internal-code')
+
     def test_known_type_methods_preserve_hot_and_cold_boundaries(self):
         for symbol in (
             '<std::sys::thread_local::key::racy::LazyKey>::force',

@@ -35,6 +35,9 @@ def rust_names(names):
  return dict(zip(names,demangled))
 
 def selected(name,kind):
+ # FPU initialization runs only at boot. Keep reset calls in flash while
+ # retaining the runtime exception and context-switch helpers in SRAM.
+ if kind=='nuttx' and name=='arm_fpuconfig':return False
  return bool(COMMON.search(name) or (kind=='nuttx' and (NRUST.search(name) or NATIVE.search(name)))
              or (kind=='zephyr' and ZARCH.search(name)))
 
