@@ -427,6 +427,17 @@ impl Listener for Peripheral {
             .then_some(self.retry_advertise)
     }
 
+    fn notification_retry_at(&self, poll: Instant) -> Option<Instant> {
+        let stamp = STAMP.load(Ordering::Acquire);
+        let Ok(output) = output(stamp) else {
+            return Some(poll);
+        };
+        if output.repair.is_none() && output.next < output.queue.bytes.len() {
+            return Some(output.replay_at.map_or(poll, |replay| replay.min(poll)));
+        }
+        output.replay_at
+    }
+
     fn service(&mut self) -> io::Result<()> {
         let stamp = STAMP.load(Ordering::Acquire);
         // Let accept() retire a failed link even if its notification

@@ -53,7 +53,7 @@ pub fn config(
         relays,
         names: Names {
             product: "motion-tracker",
-            worker: "tracker-links",
+            worker: "tracker-comms",
         },
     }
 }
@@ -557,22 +557,26 @@ fn serve(
             summaries.sensor_failed();
         }
         requests.select(tile, now);
+        let phone_request = requests.phone_request();
         let mut phone_tile = None;
         let view = match radio.as_mut() {
             Some(output) => {
                 let capture_changed = capture.take_ready();
                 if output.take_ready() || capture_changed || now >= next_radio {
-                    phone_tile = output.service(capture, now, requests.phone_request());
-                    next_radio = output.next_service(now, now + ACTIVE_POLL);
+                    phone_tile = output.service(capture, now, phone_request);
+                    let poll = now + ACTIVE_POLL;
+                    next_radio = if phone_request.is_some() {
+                        output.next_service(now, poll)
+                    } else {
+                        output.next_recording_service(now, poll)
+                    };
                 }
                 if output.live()
-                    && summaries.due(
-                        now,
-                        output.needs_tile_advertisement(requests.phone_request()),
-                    )
+                    && summaries.due(now, output.needs_tile_advertisement(phone_request))
                     && output.offer(|| snapshot(now))
                 {
                     summaries.accepted(now);
+                    next_radio = now;
                 }
                 output.view()
             }
@@ -617,10 +621,14 @@ fn serve(
             phone_tile,
             time_at,
             Instant::now(),
-            radio
-                .as_mut()
-                .filter(|_| phone_can_open)
-                .map(|output| move |endpoint: Endpoint| output.open_relay(endpoint.address)),
+            radio.as_mut().filter(|_| phone_can_open).map(|output| {
+                let next_radio = &mut next_radio;
+                move |endpoint: Endpoint| {
+                    let stream = output.open_relay(endpoint.address)?;
+                    *next_radio = now;
+                    Ok(stream)
+                }
+            }),
         ) {
             Some(Reply::TimeStarted) => {
                 if let Some(seed) = aiding.as_mut() {
@@ -647,6 +655,9 @@ fn serve(
             }
             _ => {}
         }
+        if requests.phone_request() != phone_request {
+            next_radio = now;
+        }
         // Ordinary summaries, export and map work take their turn first.
         // Read once only after a destination admits a complete chunk into its
         // existing frame storage. Prefer negotiated BLE; otherwise use the
@@ -659,6 +670,7 @@ fn serve(
                     read = true;
                     source.read(bytes)
                 })? {
+                    next_radio = now;
                     return Ok(true);
                 }
             }
@@ -689,11 +701,10 @@ fn serve(
         {
             wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }
-        let active_radio = radio.as_ref().is_some_and(radio::Output::active);
         if radio.is_some() {
             wake = Some(wake.map_or(next_radio, |deadline| deadline.min(next_radio)));
         }
-        if active_radio || capture.retirement_pending() {
+        if capture.retirement_pending() {
             let poll = Instant::now() + ACTIVE_POLL;
             wake = Some(wake.map_or(poll, |deadline| deadline.min(poll)));
         }

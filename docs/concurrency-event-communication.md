@@ -303,12 +303,13 @@ pending until its complete bytes have been written. Partial requests, writes,
 `WouldBlock`, disconnect and reconnect use the same session code in the app and
 its host behavioral tests.
 
-The communications worker checks ordinary publications at its existing 15 ms
-active transport poll or an earlier batch deadline. Publishing a sample leaves
-its complete record available without waking the worker. Overflow, cancellation,
-retirement of an admitted publication during close, and source failure retain
-state before attempting a wake. The active and retirement deadlines cover a
-contended wake attempt. Registration prewarms the wake destination's mutex
+The communications worker checks ordinary publications on transport readiness
+and at the export batch deadline. Active operations that need polling retain a
+15 ms retry. Publishing a sample leaves its complete record available without
+waking the worker. Overflow, cancellation, retirement of an admitted publication
+during close, and source failure retain state before attempting a wake. The
+batch, retry, and retirement deadlines cover a contended wake attempt.
+Registration prewarms the wake destination's mutex
 and retires the replaced thread handle outside it after the previous worker
 joins. Acquisition only tries this lock for a terminal wake. The scalar pool
 depends on qualified atomics, and its allocation scan and admission retries
@@ -508,8 +509,8 @@ crossed sensor sampling boundaries. A CoreS3 trace separated the bus lock,
 controller interrupts and dispatch after the interrupt. In one 12.50 ms read,
 the controller phases took 0.52 ms and the acquisition worker waited another
 11.90 ms to resume. The bus lock took 8 µs. Dispatch dominated 106 of the
-first 112 retained slow reads, and `tracker-links` was the most frequent
-running task at completion.
+first 112 retained slow reads, and the tracker’s communications worker was
+the most frequent running task at completion.
 
 The dual-IMU profile gives communications priority 99 and keeps acquisition
 at 100. The physical control in [#461](https://github.com/yongkyuns/nxrs/pull/461),
