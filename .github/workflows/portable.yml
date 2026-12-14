@@ -203,13 +203,19 @@ jobs:
           python tests/host/test_linux_radio_native.py
       - name: Detached consumers use declared Cargo dependencies
         run: python -m unittest discover -s tests/host -p test_external_consumers.py -v
-      - name: Native simulator and bounded worker
+      - name: Native simulator, navigation and demo lifecycle
         env:
           NXRS_PLATFORM: mock
         run: |
           cargo test --locked -p nxrs-simulator
-          cargo test --locked -p nxrs-navigation-services --lib --test active
+          cargo test --locked -p nxrs-navigation-services --lib --test active --test estimator_allocations
+          cargo test --locked -p nxrs-event-demo -p nxrs-dual-imu-demo
           cargo run --locked -p nxrs-simulator --bin nxrs-simulator
+      - name: Navigation with the release worker stack budget
+        if: runner.os == 'Linux'
+        env:
+          NXRS_PLATFORM: mock
+        run: cargo test --locked --release -p nxrs-navigation-services --lib --test active --test estimator_allocations
       - name: Lint capability APIs, services and test composition
         env:
           NXRS_PLATFORM: ${{ matrix.platform }}
@@ -251,6 +257,8 @@ jobs:
           node-version: '22'
       - name: Compile the same scenario registry to WebAssembly
         run: NXRS_PLATFORM=mock cargo build --locked --release --lib -p nxrs-simulator --target wasm32-unknown-unknown
+      - name: Check portable navigation for WebAssembly
+        run: NXRS_PLATFORM=mock cargo check --locked --lib -p nxrs-navigation-services --target wasm32-unknown-unknown --features portable-math
       - name: Install pinned browser test harness
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1

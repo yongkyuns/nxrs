@@ -35,6 +35,8 @@ impl SyntheticGnss {
             receiver_utc_ms: None,
             latitude_deg: f64::from(self.north_m) / 111_319.490_793,
             longitude_deg: f64::from(self.east_m) / 111_319.490_793,
+            altitude_m: None,
+            velocity_ned_mps: None,
             speed_mps: 4.0,
             course_rad: Some(0.08),
             quality: None,

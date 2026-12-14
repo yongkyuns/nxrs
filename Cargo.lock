@@ -2305,11 +2305,13 @@ name = "nxrs-navigation-services"
 version = "0.1.0"
 dependencies = [
  "log",
+ "nxrs-allocation-probe",
  "nxrs-device",
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-messaging",
  "nxrs-simulation",
+ "sensor_fusion",
 ]
 
 [[package]]
@@ -3481,6 +3483,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
+name = "sensor_fusion"
+version = "0.1.0"
+source = "git+https://github.com/yongkyuns/imu_gnss_fusion?rev=9be33dfec980dbbaf318963bf9887f994bbef403#9be33dfec980dbbaf318963bf9887f994bbef403"
+dependencies = [
+ "stack-algebra",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3721,10 +3731,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "stack-algebra"
+version = "0.4.0"
+source = "git+https://github.com/yongkyuns/stack-algebra?rev=1b56af6c405ebca63554683be78f2456662e61bf#1b56af6c405ebca63554683be78f2456662e61bf"
+dependencies = [
+ "approx",
+ "num-traits",
+ "stride",
+ "vectrix-macro",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "stride"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66fbe380626ec180138f45d13b4afa4e458ab14ea199a603649f3d84a75ac254"
 
 [[package]]
 name = "strsim"
@@ -3783,6 +3810,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
 dependencies = [
  "proc-macro2",
+ "quote",
  "unicode-ident",
 ]
 
@@ -4098,6 +4126,17 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "vectrix-macro"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "961b790783162926255834ddd57ccb307006cbcf99efc8d3545e018234bf8bf5"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
+]
 
 [[package]]
 name = "version_check"

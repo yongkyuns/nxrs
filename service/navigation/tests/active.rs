@@ -125,6 +125,7 @@ fn start_services() -> (
         inbox_capacity: 8,
         output_capacity: 4,
         publish_every_imu: 2,
+        ..FusionConfig::default()
     });
 
     let imu = ImuService::new(inputs.imu);
@@ -142,9 +143,7 @@ fn active_services_own_hal_threads_and_lifecycle() {
     let _primary = PRIMARY.lock().unwrap();
     let (fusion, imu, gnss) = start_services();
     assert_eq!(
-        device::imu::primary_imu()
-            .open_default(|_| Ok(()))
-            .err(),
+        device::imu::primary_imu().open_default(|_| Ok(())).err(),
         Some(imu::DeviceError::Busy)
     );
     let (other_fusion, other_inputs) = FusionService::new();
@@ -158,20 +157,28 @@ fn active_services_own_hal_threads_and_lifecycle() {
     let state = loop {
         let state = fusion
             .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-            .unwrap();
-        if state.imu_sequence != 0 && state.gnss_sequence != 0 {
+            .unwrap()
+            .estimates[0]
+            .expect("primary estimator");
+        if (state.imu_sequence != 0 || state.rejected_imu != 0)
+            && (state.gnss_sequence != 0 || state.rejected_gnss != 0)
+        {
             break state;
         }
         assert!(std::time::Instant::now() < deadline);
     };
     let snapshot = health.observe(state);
-    assert!(snapshot.imu_alive && snapshot.gnss_alive);
+    assert!(snapshot.observations > 0);
+    // Mock receiver has no captured 3D fix; receiving it must not claim navigation.
+    assert!(!state.navigation_usable);
 
     assert!(
         other_fusion
             .recv_timeout(Duration::from_secs(2))
             .unwrap()
-            .imu_sequence
+            .estimates[0]
+            .expect("primary estimator")
+            .rejected_imu
             > 0
     );
     assert!(other_imu.stop().unwrap().produced > 0);

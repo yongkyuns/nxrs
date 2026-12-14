@@ -60,11 +60,13 @@ in catalogue diagnostics, with HAL cleanup retained on setup failure. Mock,
 simulation, unbound and non-probe acquisition reject physical diagnostics.
 
 Samples use SI units and one `timestamp_us` on the device's monotonic clock.
-BMI270 uses its internal counter to estimate each FIFO frame's capture time.
-Accuracy depends on host clock resolution, bus timing and sensor clock drift.
-Other drivers can report reception time by leaving `is_capture_time` false.
-Fusion uses consecutive capture times when available and the nominal interval
-for reception-timed providers.
+BMI270 uses its internal counter to estimate each sample's capture time.
+Accuracy depends on host clock resolution, bus timing, sensor clock error and
+in-sensor filtering delay. Other providers can
+report reception time by leaving `is_capture_time` false. The navigation estimator
+requires captured timestamps and every physical IMU interval; reception-timed
+data remains available for raw display and recording but cannot initialize fusion.
+Each estimator keeps its sensor's actual independent capture epochs.
 Queue-full losses accumulate in `dropped()`; terminal errors remain observable
 through `join()`, independently of delivery. Bus wait, scheduling and sink
 backpressure affect observed latency separately from requested sampling rate.

@@ -723,10 +723,94 @@ software portability rather than physical IMU/GNSS behavior.
 
 See [event-driven-demo.md](event-driven-demo.md).
 
+## IMU/GNSS estimation
+
+`service/navigation::Estimator` adapts one ordered IMU stream and receiver fixes
+to the pinned `sensor_fusion::SensorFusion` API. Each physical IMU owns separate
+bias corrections, mounting, covariance, initialization and timestamp history.
+`FusionService` processes one or two such instances sequentially on one worker.
+Motion Tracker selects this explicitly with `--fusion primary` or `--fusion dual`;
+its [application guide](../app/motion-tracker/README.md#optional-vehicle-navigation) records
+startup requirements and operating limits.
+
+Acquisition callbacks continue publishing raw readings and capture records, then
+submit the same physical samples directly to the fusion inbox. Latest-value
+readers are unsuitable because losing an IMU interval cannot be hidden by
+extending the next interval. Queue overflow or a sequence gap resets only that
+sensor's estimator. Retained input-loss generations and estimator revisions
+invalidate old queued results, and retained terminal failures remain visible even
+when the inbox is full. A cached result must be revalidated with
+`FusionHandle::refresh` before use; Motion Tracker does this when polling and
+reporting. Capture-clock conversion preserves the age of delayed FIFO samples; arrival
+does not make old data fresh. External monotonic freshness expires a stopped
+source even if its last filter health report was usable. The worker wakes at the
+earlier of the source and numerical-solution expiry times.
+
+Each valid GNSS observation is supplied once to both enabled instances at its
+receiver acquisition epoch. The adapter requires finite WGS84 ellipsoid height,
+north/east/down velocity, positive receiver accuracy estimates and capture timing.
+It uses a documented diagonal approximation for the receiver's scalar accuracy
+estimates, without inventing full covariance or additional confidence. Ordinary
+movement course is never passed as an independent heading. UART reception time,
+missing height and unavailable velocity are explicit input problems. The UBX
+path preserves the actual 3D NAV-PVT data; 2D fixes remain useful to raw clients
+but do not become fictitious 3D filter observations.
+
+The selector initially prefers the primary sensor, keeps a healthy selected
+instance, and changes only when that result is unavailable. Eligibility requires
+fresh input, a nominal solution, acceptable filter health, and independent tilt
+and yaw readiness. Results use geodetic position and NED velocity/car attitude at
+the reported position, avoiding different local initialization origins. The
+selected source and every selection change are visible. This is availability
+selection, not bias-fault diagnosis or majority voting: two disagreeing IMUs
+cannot by themselves identify the wrong sensor. Shared GNSS also correlates the
+two solutions, so their positions/covariances are not averaged.
+
+Two instances reuse one numerical stack and need no raw-IMU resampling. Combining
+raw sensors would instead require common sample epochs and axes, separate bias
+calibration, sensor-separation handling and a model for changes in effective bias
+when a sensor disappears. It remains a distinct estimator design, not an
+integration shortcut. The independent-instance design permits primary-only
+qualification when the target cannot sustain two filters.
+
+The dependency is pinned to merged source with explicit standard target math.
+Bare WebAssembly requires the service's explicit `portable-math` feature because
+that runtime has no system math library; native and NuttX builds keep standard
+target math. There is no implicit fallback, native sensor code, thread or heap
+allocator inside that numerical library. The service allocates its one or two
+persistent estimators and bounded queues at startup. Its default inbox has 64
+events, output has four snapshots, and the numerical worker reserves 128 KiB in
+release (2 MiB for unoptimized debug frames). These are declared resource budgets,
+not demonstrated CoreS3 limits. Large construction/reset work runs on the
+numerical worker, outside the display task's existing 16 KiB stack. Output uses
+nominal state without constructing a full display covariance. The default
+publication interval is ten IMU samples; prediction still consumes every sample.
+The pin includes the merged compact prediction and observation algebra; the
+upstream correction-cadence work is not selected through an unmerged branch.
+
+The isolated `estimator_allocations` test measured the pinned revision on
+x86-64 Linux with Rust 1.100.0. `Estimator` occupied 15,224 bytes (30,448 bytes for
+two), `FusionSnapshot` 336 bytes, and `GnssFix` 128 bytes. The measured lifecycle
+included construction, two initializations, 220 IMU updates and 22 GNSS admissions
+after a solution existed, invalid input, numerical failure, missing-sample
+recovery, terminal failure and reset. It made zero Rust allocator calls. These
+counts exclude startup queues, thread/owner allocations, allocator overhead and
+native-library internals; host type sizes are not target RAM measurements.
+
+Host unit tests check adapters, independent sample histories, receiver mapping,
+selection, loss, reset, lifecycle and capture continuity. Firmware linkage, actual
+stack high-water, worst observed work with coincident GNSS updates, sustained CPU,
+sensor timing and physical outage accuracy require target qualification before
+enabling this mode by default. Raw acquisition and display retain their existing
+behavior when fusion is disabled. The current CoreS3 dual-IMU profile uses two
+BMI270s with existing hardware-derived capture timing. Reception-timed providers,
+including the current LSM6DSO driver, remain available to raw clients and are
+explicitly rejected by the navigation adapter.
+
 ## Multi-app and multi-instance proof
 
-There are now two distinct ordinary application binaries using
-`nxrs-navigation-services`:
+The demonstration binaries exercise service ownership independently of Motion
+Tracker's optional production integration:
 
 | Application | Constructed services |
 | --- | --- |

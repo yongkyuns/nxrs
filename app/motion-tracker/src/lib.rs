@@ -5,6 +5,7 @@ mod clock;
 mod communications;
 mod diagnostics;
 mod error;
+mod fusion;
 mod health;
 mod preferences;
 mod runtime;

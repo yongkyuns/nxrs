@@ -7,18 +7,33 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use navigation::{FusionConfig, FusionHandle, FusionService, ImuHandle, ImuService};
+use navigation::{FusionConfig, FusionHandle, FusionService, ImuHandle, ImuService, NavState};
 
-fn first_state(fusion: &FusionHandle, name: &str) -> io::Result<u64> {
-    fusion
-        .recv_timeout(Duration::from_secs(1))
-        .map(|state| state.imu_sequence)
-        .map_err(|error| {
-            io::Error::new(
+fn first_state(fusion: &FusionHandle, name: &str) -> io::Result<NavState> {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                format!("{name} did not publish an IMU state: {error}"),
-            )
-        })
+                format!("{name} did not process an IMU sample"),
+            ));
+        }
+        let snapshot = fusion
+            .recv_timeout(remaining)
+            .map_err(|error| {
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("{name} did not publish an IMU state: {error}"),
+                )
+            })?;
+        let state = snapshot.estimates[0].expect("primary estimator");
+        // Missing capture timing is a valid rejection. Acquisition independence
+        // is established by the pause/progress/resume checks below.
+        if state.imu_sequence != 0 || state.rejected_imu != 0 {
+            return Ok(state);
+        }
+    }
 }
 
 fn wait_for_progress(
@@ -59,6 +74,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         inbox_capacity: 8,
         output_capacity: 8,
         publish_every_imu: 1,
+        ..FusionConfig::default()
     };
 
     let (fusion_a, inputs_a) = FusionService::with_config(fusion_config);
@@ -80,12 +96,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let first_a = first_state(&fusion_a, "pipeline A")?;
     let first_b = first_state(&fusion_b, "pipeline B")?;
-    if first_a != 1 || first_b != 1 {
-        return Err(format!(
-            "HAL instances are not independent: first sequences were ({first_a}, {first_b})"
-        )
-        .into());
-    }
 
     imu_a.pause()?;
     let paused_a = imu_a.status()?;
@@ -122,7 +132,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     println!(
-        "DUAL_IMU PASS first=({first_a},{first_b}) paused_a={} b_progress={}->{} resumed_a={} final=({},{})",
+        "DUAL_IMU PASS first_accepted=({},{}) rejected=({},{}) paused_a={} b_progress={}->{} resumed_a={} final=({},{})",
+        first_a.imu_sequence,
+        first_b.imu_sequence,
+        first_a.rejected_imu,
+        first_b.rejected_imu,
         paused_a.stats.produced,
         b_before.stats.produced,
         b_after,

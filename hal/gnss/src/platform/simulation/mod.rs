@@ -45,6 +45,8 @@ pub fn open<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static
                 receiver_utc_ms: None,
                 latitude_deg: f64::from(fix.latitude_e7) / 10_000_000.0,
                 longitude_deg: f64::from(fix.longitude_e7) / 10_000_000.0,
+                altitude_m: Some(f64::from(fix.altitude_mm) / 1_000.0),
+                velocity_ned_mps: Some(fix.velocity_ned_mm_s.map(|value| value as f32 / 1_000.0)),
                 speed_mps: fix.speed_mm_s as f32 / 1_000.0,
                 course_rad: fix.course_mrad.map(|value| value as f32 / 1_000.0),
                 quality: None,

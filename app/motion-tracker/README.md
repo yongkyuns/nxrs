@@ -22,6 +22,7 @@ and redraw deadlines.
 
 | Reusable component | Responsibility | Execution |
 | --- | --- | --- |
+| [Navigation](../../service/navigation/src/lib.rs) | One complete `imu_gnss_fusion` estimator per selected IMU, shared GNSS input, readiness and selected output | One optional computation worker for both estimators |
 | [Telemetry](../../service/telemetry/README.md) | Fixed-schema snapshots, capture/export, bounded publication, optional paired BLE and collector TLS operations | Synchronous calls on the application's communications worker |
 | [Maps](../../shared/map/README.md) | Tile protocol, Mercator projection, viewport selection and bounded cache | Synchronous calls by the communications and presentation owners |
 | [UI](../../service/ui/README.md) | Reusable strip buffer, bitmap text, gesture recognition, bounded history and chart damage | Synchronous calls on the application's event loop |
@@ -32,6 +33,64 @@ includes wire encoders, capture, publication and `collector::Reports`; `ble` and
 `collector-tls` independently add transport operations. A one-IMU consumer can
 adapt its observation reader to the fixed two-slot wire format without creating
 a second source. Arbitrary sensor counts require a deliberate protocol extension.
+
+## Optional vehicle navigation
+
+Enable the filter explicitly when starting Motion Tracker:
+
+```sh
+motion_tracker --fusion primary
+motion_tracker --fusion dual --ble
+```
+
+The existing `m5stack-cores3-dual-imu` profile supplies the onboard BMI270 and
+the M135 BMI270, with GNSS PPS on GPIO10. Follow the existing
+[CoreS3 PPS wiring instructions](../../docs/m5stack-cores3.md) so receiver fixes
+have capture epochs. Both `primary` and `dual` can run on that profile.
+
+`primary` runs one estimator from the primary IMU. `dual` requires a configured
+secondary IMU and runs one complete estimator for each sensor. Each keeps its
+own bias, mounting, alignment and covariance state. Every receiver fix is offered
+to both; their outputs are correlated because they share GNSS. The navigation
+service selects one fresh, usable, aligned output and retains that selection
+while it remains eligible. It does not average the two solutions. Losing one
+IMU invalidates that estimator without transferring its calibration to the other.
+
+Acquisition callbacks continue publishing unchanged raw readings and recording
+the same capture stream. They also offer every physical sample to the bounded
+fusion inbox without waiting. Both estimators execute sequentially on **one**
+worker, independent of display SPI transfers and communications. Inbox loss
+invalidates the affected estimator's continuity; it cannot silently skip motion.
+Shutdown first stops and joins acquisition, then drains and joins fusion.
+
+The filter requires IMU capture epochs and captured 3D GNSS fixes with altitude,
+NED velocity and positive accuracy estimates. Missing timing or measurements are
+reported as unavailable inputs. Receiver reception time is not relabelled as a
+capture epoch, and missing altitude or vertical velocity is not replaced by zero.
+Initial gravity, subsequent vehicle motion and GNSS drive the estimator's own
+alignment. A nominal position during alignment is not a selected navigation
+output; tilt and yaw readiness are both required.
+
+At the normal report opportunity, at most once per second, the existing system
+log reports both estimators' state, alignment readiness, input problems and the
+selected solution's timestamp, WGS84 latitude/longitude, ellipsoid altitude and
+north/east/down velocity. These records use the existing RAM log and relay path.
+The navigation service also exposes the same output as a typed `FusionSnapshot`.
+Existing USB/BLE capture formats and the dashboard continue showing raw sensors
+and receiver fixes; they do not label those measurements as fused navigation.
+
+Navigation is disabled by default. When enabled, the worker requests a 128 KiB
+release stack (2 MiB in debug), a 64-event input inbox, four output snapshots and
+one or two persistent estimators. A small app-owned state object is allocated at
+startup to keep its retained output off the display task's stack. Both numerical
+calls share the computation worker's stack.
+These are configured reservations, not measured CoreS3 requirements. The selected
+library's standard configuration is a starting point; per-IMU noise and mounting
+configuration are available through `FusionConfig` in Rust. CPU, linked flash,
+stack high-water and sensor-delay behavior still need qualification on the
+intended CoreS3 build before this becomes a default product path.
+
+## Communications
 
 Motion Tracker's communications worker owns one lazily initialized TLS identity,
 one logical wait point and a 19 KiB stack reservation. It advances collector,

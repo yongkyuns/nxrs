@@ -1,6 +1,7 @@
 //! IMU contract and capability-local acquisition.
 #![deny(unsafe_code)]
 mod api;
+mod clock;
 #[allow(dead_code, reason = "Unbound profiles do not acquire devices.")]
 mod device_state;
 mod platform;

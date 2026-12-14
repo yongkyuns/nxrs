@@ -145,17 +145,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let wake = owner.clone();
     let fusion = fusion.start_with_wake(move || wake.unpark())?;
     let wake = owner.clone();
-    let mut imu =
-        match imu.start_on_with_wake(device::imu::primary_imu(), move || wake.unpark()) {
-            Ok(imu) => imu,
-            Err(error) => {
-                // Roll back the owner that was already started.
-                if let Err(cleanup) = fusion.stop() {
-                    eprintln!("event-demo: fusion rollback failed: {cleanup}");
-                }
-                return Err(error.into());
+    let mut imu = match imu.start_on_with_wake(device::imu::primary_imu(), move || wake.unpark()) {
+        Ok(imu) => imu,
+        Err(error) => {
+            // Roll back the owner that was already started.
+            if let Err(cleanup) = fusion.stop() {
+                eprintln!("event-demo: fusion rollback failed: {cleanup}");
             }
-        };
+            return Err(error.into());
+        }
+    };
     let mut gnss =
         match gnss.start_on_with_wake(device::gnss::primary_gnss(), move || owner.unpark()) {
             Ok(gnss) => gnss,
@@ -190,8 +189,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // completion cannot block a producer, so these joins need no reply draining.
     let imu_result = imu.stop();
     let gnss_result = gnss.stop();
-    while let Ok(state) = fusion.try_recv() {
-        observation.health.observe(state);
+    while let Ok(snapshot) = fusion.try_recv() {
+        observation
+            .health
+            .observe(snapshot.estimates[0].expect("primary estimator configured"));
         observation.observed = observation.observed.saturating_add(1);
     }
     let fusion_result = fusion.stop();
@@ -284,19 +285,23 @@ fn observe(
         let mut drained = 0;
         while drained < OUTPUTS_PER_TURN {
             match fusion.try_recv() {
-                Ok(state) => {
+                Ok(snapshot) => {
                     drained += 1;
                     observation.observed = observation.observed.saturating_add(1);
+                    let state = snapshot.estimates[0].expect("primary estimator configured");
                     let status = observation.health.observe(state);
                     println!(
-                        "NAV t={:4}ms imu={:3} gnss={:2} pos=({:5.2},{:5.2}) speed={:4.2} heading={:5.3} health=({},{})",
-                        state.timestamp_ms,
+                        "NAV imu={} gnss={} state={:?} tilt={} yaw={} usable={} rejected=({},{}) issue={:?} solution={:?} health=({},{})",
                         state.imu_sequence,
                         state.gnss_sequence,
-                        state.north_m,
-                        state.east_m,
-                        state.speed_mps,
-                        state.heading_rad,
+                        state.state,
+                        state.tilt_ready,
+                        state.yaw_ready,
+                        state.navigation_usable,
+                        state.rejected_imu,
+                        state.rejected_gnss,
+                        state.issue,
+                        state.solution,
                         status.imu_alive,
                         status.gnss_alive,
                     );

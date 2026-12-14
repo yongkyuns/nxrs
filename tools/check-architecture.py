@@ -69,8 +69,11 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     'nxrs-map-service': {'log'},
     # Fixed-buffer PPP framing and negotiation with no host/native runtime.
     'nxrs-cellular': {'ppproto'},
-    # Navigation uses the portable log facade; latest storage belongs to messaging.
-    'nxrs-navigation-services': {'log'},
+    # The pinned sensor_fusion and stack-algebra graph is shared Rust numerical
+    # code: fixed storage, no device/OS calls, std used only for target math.
+    # Numerical stack, timing and linked cost remain separately target-qualified.
+    # Latest storage and acquisition ownership stay in NXRS.
+    'nxrs-navigation-services': {'log', 'sensor_fusion'},
     'nxrs-log-router': {'log'},
 }
 

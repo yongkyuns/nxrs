@@ -1,0 +1,779 @@
+//! One ordered IMU stream and receiver fixes adapted to the navigation filter.
+//!
+//! This synchronous owner has no thread, queue, or allocation. Each physical
+//! IMU needs its own instance: its learned corrections and mounting must never
+//! be reused for another sensor. Callers retain source freshness and select an
+//! output only when it is usable and both alignment criteria are satisfied.
+
+use gnss::GnssFix;
+use imu::ImuSample;
+use sensor_fusion::navigation::math::{self, Ned, Sensor, Vector, Vector3};
+use sensor_fusion::{Config, FusionState, RuntimeError, SensorFusion, VelocityMode};
+
+/// Last reported input problem. Successful inputs do not erase this history;
+/// current usability is reported separately from this retained diagnostic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EstimatorIssue {
+    ImuCaptureTimeUnavailable,
+    InvalidImu,
+    ImuOutOfOrder,
+    ImuDiscontinuity,
+    GnssCaptureTimeUnavailable,
+    GnssAltitudeUnavailable,
+    GnssVelocityUnavailable,
+    GnssAccuracyUnavailable,
+    InvalidGnss,
+    GnssOutOfOrder,
+    Filter(RuntimeError),
+    SourceFailed,
+}
+
+/// Nominal solution at the processed physical epoch, including buffering lag.
+///
+/// Position and velocity refer to this IMU's origin, not the antenna or rear
+/// axle. NED is north/east/down at the reported geodetic position, so separately
+/// initialized instances do not expose incompatible local position anchors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Solution {
+    pub timestamp_us: u64,
+    pub latitude_deg: f64,
+    pub longitude_deg: f64,
+    /// WGS84 ellipsoid altitude, metres.
+    pub altitude_m: f64,
+    pub velocity_ned_mps: [f32; 3],
+    /// Scalar-first Hamilton quaternion rotating car forward/right/down to NED.
+    pub car_to_ned_wxyz: [f32; 4],
+}
+
+/// State of one estimator. A nominal solution may exist during alignment or
+/// after uncertainty becomes unacceptable; check the explicit readiness fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NavState {
+    pub solution: Option<Solution>,
+    pub state: FusionState,
+    pub navigation_usable: bool,
+    pub tilt_ready: bool,
+    pub yaw_ready: bool,
+    pub imu_sequence: u64,
+    pub gnss_sequence: u64,
+    pub imu_discontinuities: u64,
+    pub rejected_imu: u64,
+    pub rejected_gnss: u64,
+    pub issue: Option<EstimatorIssue>,
+}
+
+#[derive(Clone, Copy)]
+struct ImuStamp {
+    sequence: u64,
+    timestamp_us: u64,
+    interval_us: u32,
+}
+
+/// Portable, synchronous owner of one sensor's complete estimator state.
+///
+/// Inputs must preserve every physical IMU sample and its acquisition epoch.
+/// Latest-value observations and reception timestamps do not meet this contract.
+/// Construction and resets reuse fixed storage; the owner's task still needs
+/// the complete filter's qualified numerical and initialization stack budget.
+pub struct Estimator {
+    fusion: SensorFusion,
+    last_imu: Option<ImuStamp>,
+    last_gnss: Option<(u64, u64)>,
+    imu_discontinuities: u64,
+    rejected_imu: u64,
+    rejected_gnss: u64,
+    issue: Option<EstimatorIssue>,
+    interrupted: bool,
+    failed: bool,
+    revision: u32,
+}
+
+impl Estimator {
+    pub fn new(config: Config) -> Result<Self, RuntimeError> {
+        Ok(Self {
+            fusion: SensorFusion::with_config(config)?,
+            last_imu: None,
+            last_gnss: None,
+            imu_discontinuities: 0,
+            rejected_imu: 0,
+            rejected_gnss: 0,
+            issue: None,
+            interrupted: false,
+            failed: false,
+            revision: 0,
+        })
+    }
+
+    /// History identity for invalidating queued outputs after replacement.
+    /// Compare for equality; this wrapping value is not a lifetime reset count.
+    pub const fn revision(&self) -> u32 {
+        self.revision
+    }
+
+    /// Start a new acquisition lifetime without transferring old calibration.
+    /// Lifetime counters remain available; sequence numbers may restart.
+    pub fn reset(&mut self) {
+        if self.last_imu.is_some() && !self.interrupted {
+            self.imu_discontinuities = self.imu_discontinuities.saturating_add(1);
+        }
+        self.clear_filter();
+        self.last_imu = None;
+        self.last_gnss = None;
+        self.issue = None;
+        self.interrupted = false;
+        self.failed = false;
+    }
+
+    /// Retire a failed source. Subsequent inputs cannot revive it; its owner
+    /// must start a new acquisition lifetime and call [`Self::reset`].
+    pub fn fail(&mut self) {
+        self.interrupt(EstimatorIssue::SourceFailed);
+        self.failed = true;
+    }
+
+    /// Returns true only when a new captured sample is admitted. A missing
+    /// physical sample restarts this instance, even below the core's gap limit.
+    pub fn on_imu(&mut self, sample: ImuSample) -> bool {
+        if self.failed {
+            return self.reject_imu(EstimatorIssue::SourceFailed);
+        }
+        if self.last_imu.is_some_and(|last| {
+            sample.sequence <= last.sequence
+                || (sample.is_capture_time && sample.timestamp_us <= last.timestamp_us)
+        }) {
+            // A late duplicate does not erase a newer valid trajectory. If a
+            // real subsequent sample is now missing, its sequence reveals that.
+            return self.reject_imu(EstimatorIssue::ImuOutOfOrder);
+        }
+        let problem = if !sample.is_capture_time {
+            Some(EstimatorIssue::ImuCaptureTimeUnavailable)
+        } else if sample.sample_interval_us == 0
+            || !sample
+                .accel_mps2
+                .iter()
+                .chain(sample.gyro_rps.iter())
+                .all(|value| value.is_finite())
+        {
+            Some(EstimatorIssue::InvalidImu)
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            self.interrupt(problem);
+            return self.reject_imu(problem);
+        }
+        if !self.interrupted
+            && self.last_imu.is_some_and(|last| {
+                last.sequence.checked_add(1) != Some(sample.sequence)
+                    || sample.sample_interval_us != last.interval_us
+                    || (sample.timestamp_us - last.timestamp_us) as f64 * 1e-6
+                        > f64::from(self.fusion.config().filter.max_interval_s)
+            })
+        {
+            self.interrupt(EstimatorIssue::ImuDiscontinuity);
+        }
+        let update = self.fusion.process_imu(sensor_fusion::ImuSample {
+            t_s: sample.timestamp_us as f64 * 1e-6,
+            gyro_radps: Vector3::<Sensor>::from_array(sample.gyro_rps),
+            accel_mps2: Vector3::<Sensor>::from_array(sample.accel_mps2),
+        });
+        if let Some(error) = update.error {
+            let problem = EstimatorIssue::Filter(error);
+            // Once an interval cannot be processed, dropping it and continuing
+            // would invent a measurement spanning that missing interval.
+            self.interrupt(problem);
+            return self.reject_imu(problem);
+        }
+        self.last_imu = Some(ImuStamp {
+            sequence: sample.sequence,
+            timestamp_us: sample.timestamp_us,
+            interval_us: sample.sample_interval_us,
+        });
+        self.interrupted = false;
+        true
+    }
+
+    /// Returns true only for a new, captured 3D receiver fix admitted by the
+    /// filter. Missing/rejected fixes leave the inertial trajectory intact.
+    pub fn on_gnss(&mut self, fix: GnssFix) -> bool {
+        if self.failed {
+            return self.reject_gnss(EstimatorIssue::SourceFailed);
+        }
+        if self.last_gnss.is_some_and(|(sequence, timestamp)| {
+            fix.sequence <= sequence || fix.timestamp_us <= timestamp
+        }) {
+            return self.reject_gnss(EstimatorIssue::GnssOutOfOrder);
+        }
+        let sample = match receiver_sample(fix) {
+            Ok(sample) => sample,
+            Err(problem) => return self.reject_gnss(problem),
+        };
+        let update = self.fusion.process_gnss(sample);
+        if let Some(error) = update.error {
+            let problem = EstimatorIssue::Filter(error);
+            // A numerical receiver-input error alone does not mean the prior
+            // failed. Only a stopped core or a lost initialization contract
+            // requires replacing history and invalidating retained outputs.
+            if update.state == FusionState::AwaitingGnssReseed
+                || error == RuntimeError::RequiresInitialization
+            {
+                self.interrupt(problem);
+            }
+            return self.reject_gnss(problem);
+        }
+        self.last_gnss = Some((fix.sequence, fix.timestamp_us));
+        true
+    }
+
+    /// Computes nominal presentation only at the caller's publication cadence.
+    /// No full covariance snapshot is constructed.
+    pub fn snapshot(&self) -> NavState {
+        let health = self.fusion.health();
+        let alignment = self.fusion.alignment_readiness();
+        let solution = self.nominal_solution();
+        NavState {
+            solution,
+            state: health.state,
+            navigation_usable: health.navigation_usable
+                && solution.is_some()
+                && !self.interrupted
+                && !self.failed,
+            tilt_ready: alignment.tilt_ready,
+            yaw_ready: alignment.yaw_ready,
+            imu_sequence: self.last_imu.map_or(0, |last| last.sequence),
+            gnss_sequence: self.last_gnss.map_or(0, |last| last.0),
+            imu_discontinuities: self.imu_discontinuities,
+            rejected_imu: self.rejected_imu,
+            rejected_gnss: self.rejected_gnss,
+            issue: self.issue,
+        }
+    }
+
+    /// Processed epoch without constructing a nominal or covariance snapshot.
+    pub(crate) fn timestamp_us(&self) -> Option<u64> {
+        epoch_us(self.fusion.navigation()?.epoch_s())
+    }
+
+    fn nominal_solution(&self) -> Option<Solution> {
+        let filter = self.fusion.navigation()?;
+        let state = filter.state();
+        let [latitude, longitude, altitude] = math::ecef_to_geodetic(state.x_e)?;
+        let q_ne = math::ned_to_ecef(latitude, longitude)?.inverse();
+        Some(Solution {
+            timestamp_us: epoch_us(filter.epoch_s())?,
+            latitude_deg: latitude.to_degrees(),
+            longitude_deg: longitude.to_degrees(),
+            altitude_m: altitude,
+            velocity_ned_mps: (q_ne * state.v_e).into_array(),
+            car_to_ned_wxyz: (q_ne * state.car_attitude()).quaternion().into_array(),
+        })
+    }
+
+    fn clear_filter(&mut self) {
+        self.fusion = SensorFusion::with_config(*self.fusion.config())
+            .expect("an estimator retains its validated immutable configuration");
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    fn interrupt(&mut self, problem: EstimatorIssue) {
+        if !self.interrupted || self.fusion.navigation().is_some() {
+            if self.last_imu.is_some() {
+                self.imu_discontinuities = self.imu_discontinuities.saturating_add(1);
+            }
+            self.clear_filter();
+            self.interrupted = true;
+        }
+        self.issue = Some(problem);
+    }
+
+    fn reject_imu(&mut self, problem: EstimatorIssue) -> bool {
+        self.rejected_imu = self.rejected_imu.saturating_add(1);
+        self.issue = Some(problem);
+        false
+    }
+
+    fn reject_gnss(&mut self, problem: EstimatorIssue) -> bool {
+        self.rejected_gnss = self.rejected_gnss.saturating_add(1);
+        self.issue = Some(problem);
+        false
+    }
+}
+
+fn epoch_us(seconds: f64) -> Option<u64> {
+    let micros = (seconds * 1e6).round();
+    // u64::MAX rounds up to 2^64 as f64; exclude that unrepresentable endpoint.
+    (micros.is_finite() && micros >= 0.0 && micros < u64::MAX as f64).then_some(micros as u64)
+}
+
+fn receiver_sample(fix: GnssFix) -> Result<sensor_fusion::GnssSample, EstimatorIssue> {
+    if !fix.is_capture_time {
+        return Err(EstimatorIssue::GnssCaptureTimeUnavailable);
+    }
+    let altitude = fix
+        .altitude_m
+        .ok_or(EstimatorIssue::GnssAltitudeUnavailable)?;
+    let velocity = fix
+        .velocity_ned_mps
+        .ok_or(EstimatorIssue::GnssVelocityUnavailable)?;
+    let quality = fix.quality.ok_or(EstimatorIssue::GnssAccuracyUnavailable)?;
+    if ![
+        quality.horizontal_accuracy_m,
+        quality.vertical_accuracy_m,
+        quality.speed_accuracy_mps,
+    ]
+    .iter()
+    .all(|value| value.is_finite() && *value > 0.0)
+    {
+        return Err(EstimatorIssue::GnssAccuracyUnavailable);
+    }
+    if !fix.latitude_deg.is_finite()
+        || !(-90.0..=90.0).contains(&fix.latitude_deg)
+        || !fix.longitude_deg.is_finite()
+        || !(-180.0..=180.0).contains(&fix.longitude_deg)
+        || !altitude.is_finite()
+        || !velocity.iter().all(|value| value.is_finite())
+    {
+        return Err(EstimatorIssue::InvalidGnss);
+    }
+    Ok(sensor_fusion::GnssSample {
+        t_s: fix.timestamp_us as f64 * 1e-6,
+        lat_deg: fix.latitude_deg,
+        lon_deg: fix.longitude_deg,
+        height_m: altitude,
+        vel_ned_mps: Vector3::<Ned>::from_array(velocity),
+        velocity_mode: VelocityMode::ThreeDimensional,
+        // The HAL supplies scalar receiver estimates, not a full covariance.
+        // Use an explicit diagonal approximation without inferring precision
+        // improvements or unavailable position/velocity cross-correlation.
+        pos_std_m: Vector::from_array([
+            quality.horizontal_accuracy_m,
+            quality.horizontal_accuracy_m,
+            quality.vertical_accuracy_m,
+        ]),
+        vel_std_mps: Vector::from_array([quality.speed_accuracy_mps; 3]),
+        velocity_covariance_ned: None,
+        // Movement course from this same receiver is not independent heading.
+        heading_rad: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sensor_fusion::navigation::covariance::Udu;
+    use sensor_fusion::navigation::math::{Car, Ecef, Rotation, EARTH_RATE};
+    use sensor_fusion::navigation::{prediction, NominalState};
+    use sensor_fusion::MountMode;
+
+    fn config() -> Config {
+        let mut config = Config::default();
+        config.constraints.rear_axle = false;
+        config.constraints.gyro_turn = false;
+        config.timing.buffer_latency_s = 0.0;
+        config
+    }
+
+    fn initialized(config: Config) -> Estimator {
+        let position = math::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
+        let q_en = math::ned_to_ecef(0.0, 0.0).unwrap();
+        let state = NominalState {
+            x_e: position,
+            v_e: Vector3::<Ecef>::from_array([0.0; 3]),
+            q_es: q_en * Rotation::<Ned, Sensor>::identity(),
+            b_f: Vector3::<Sensor>::from_array([0.0; 3]),
+            b_omega: Vector3::<Sensor>::from_array([0.0; 3]),
+            q_cs: Rotation::<Car, Sensor>::identity(),
+            delay_s: 0.0,
+            height_m: 0.0,
+            rear_distance_m: 0.0,
+        };
+        let prior = Udu::from_diagonal(Vector::from_array([1e-4; 21])).unwrap();
+        let mut estimator = Estimator::new(config).unwrap();
+        estimator.fusion = SensorFusion::from_prior(config, state, prior, 1.0).unwrap();
+        estimator
+    }
+
+    fn sample(sequence: u64, timestamp_us: u64) -> ImuSample {
+        let position = math::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
+        let q_se =
+            (math::ned_to_ecef(0.0, 0.0).unwrap() * Rotation::<Ned, Sensor>::identity()).inverse();
+        ImuSample {
+            sequence,
+            timestamp_us,
+            is_capture_time: true,
+            sample_interval_us: 10_000,
+            accel_mps2: (q_se * -prediction::gravity(position).0).into_array(),
+            gyro_rps: (q_se * EARTH_RATE).into_array(),
+        }
+    }
+
+    fn fix(sequence: u64, timestamp_us: u64) -> GnssFix {
+        GnssFix {
+            sequence,
+            timestamp_us,
+            is_capture_time: true,
+            receiver_utc_ms: Some(1_799_999_999_999),
+            latitude_deg: 0.0,
+            longitude_deg: 0.0,
+            altitude_m: Some(123.0),
+            velocity_ned_mps: Some([0.0; 3]),
+            speed_mps: 0.0,
+            course_rad: Some(1.2),
+            quality: Some(gnss::FixQuality {
+                satellites_used: 12,
+                horizontal_accuracy_m: 2.0,
+                vertical_accuracy_m: 3.0,
+                speed_accuracy_mps: 0.2,
+                position_dop: None,
+                satellites: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn receiver_fields_preserve_epoch_ellipsoid_height_and_ned_units() {
+        let mut input = fix(7, 1_234_567);
+        input.latitude_deg = 43.0;
+        input.longitude_deg = -79.0;
+        input.altitude_m = Some(-23.5);
+        input.velocity_ned_mps = Some([3.0, -4.0, 1.5]);
+        let actual = receiver_sample(input).unwrap();
+        assert_eq!(actual.t_s, 1_234_567.0 * 1e-6);
+        assert_eq!((actual.lat_deg, actual.lon_deg), (43.0, -79.0));
+        assert_eq!(actual.height_m, -23.5);
+        assert_eq!(actual.vel_ned_mps.into_array(), [3.0, -4.0, 1.5]);
+        assert_eq!(actual.velocity_mode, VelocityMode::ThreeDimensional);
+        assert_eq!(actual.pos_std_m.into_array(), [2.0, 2.0, 3.0]);
+        assert_eq!(actual.vel_std_mps.into_array(), [0.2; 3]);
+        assert_eq!(actual.heading_rad, None);
+        assert_eq!(actual.velocity_covariance_ned, None);
+    }
+
+    #[test]
+    fn unavailable_or_invalid_receiver_data_does_not_invent_observations() {
+        let mut estimator = initialized(config());
+        let before = estimator.snapshot().solution;
+        let valid = fix(1, 1_010_000);
+        let cases = [
+            (
+                GnssFix {
+                    is_capture_time: false,
+                    ..valid
+                },
+                EstimatorIssue::GnssCaptureTimeUnavailable,
+            ),
+            (
+                GnssFix {
+                    altitude_m: None,
+                    ..valid
+                },
+                EstimatorIssue::GnssAltitudeUnavailable,
+            ),
+            (
+                GnssFix {
+                    velocity_ned_mps: None,
+                    ..valid
+                },
+                EstimatorIssue::GnssVelocityUnavailable,
+            ),
+            (
+                GnssFix {
+                    quality: None,
+                    ..valid
+                },
+                EstimatorIssue::GnssAccuracyUnavailable,
+            ),
+            (
+                GnssFix {
+                    altitude_m: Some(f64::NAN),
+                    ..valid
+                },
+                EstimatorIssue::InvalidGnss,
+            ),
+            (
+                GnssFix {
+                    velocity_ned_mps: Some([0.0, 0.0, f32::NAN]),
+                    ..valid
+                },
+                EstimatorIssue::InvalidGnss,
+            ),
+            (
+                GnssFix {
+                    latitude_deg: 91.0,
+                    ..valid
+                },
+                EstimatorIssue::InvalidGnss,
+            ),
+        ];
+        for (input, issue) in cases {
+            assert!(!estimator.on_gnss(input));
+            assert_eq!(estimator.snapshot().issue, Some(issue));
+            assert_eq!(estimator.snapshot().solution, before);
+        }
+        let mut invalid_accuracy = valid;
+        invalid_accuracy
+            .quality
+            .as_mut()
+            .unwrap()
+            .speed_accuracy_mps = 0.0;
+        assert!(!estimator.on_gnss(invalid_accuracy));
+        assert_eq!(estimator.snapshot().rejected_gnss, 8);
+        assert_eq!(estimator.snapshot().imu_discontinuities, 0);
+        assert!(estimator.on_gnss(valid));
+        assert_eq!(estimator.snapshot().gnss_sequence, 1);
+    }
+
+    #[test]
+    fn physical_acceleration_and_gyro_rates_retain_si_scale_and_direction() {
+        let mut accelerating = initialized(config());
+        let mut turning = initialized(config());
+        for i in 0..=50 {
+            let mut forward = sample(i, 1_000_000 + i * 10_000);
+            forward.accel_mps2[0] += 2.0;
+            assert!(accelerating.on_imu(forward));
+            let mut turn = sample(i, forward.timestamp_us);
+            turn.gyro_rps[2] += 0.2;
+            assert!(turning.on_imu(turn));
+        }
+        let forward = accelerating.snapshot().solution.unwrap();
+        assert_eq!(forward.timestamp_us, 1_500_000);
+        assert!((forward.velocity_ned_mps[0] - 1.0).abs() < 0.002);
+        assert!(forward.velocity_ned_mps[1].abs() < 0.002);
+        assert!(forward.velocity_ned_mps[2].abs() < 0.002);
+        let attitude = turning.snapshot().solution.unwrap().car_to_ned_wxyz;
+        let yaw = 2.0 * attitude[3].atan2(attitude[0]);
+        assert!((yaw - 0.1).abs() < 0.0002);
+    }
+
+    #[test]
+    fn one_missing_sample_reinitializes_only_the_affected_source() {
+        let mut primary = initialized(config());
+        let mut secondary = initialized(config());
+        assert_eq!(primary.revision(), 0);
+        assert!(primary.on_imu(sample(10, 1_000_000)));
+        assert!(secondary.on_imu(sample(20, 1_000_000)));
+        assert!(primary.on_imu(sample(12, 1_020_000)));
+        assert!(secondary.on_imu(sample(21, 1_010_000)));
+        assert_eq!(primary.snapshot().solution, None);
+        assert_eq!(primary.snapshot().imu_discontinuities, 1);
+        assert_eq!(
+            primary.snapshot().issue,
+            Some(EstimatorIssue::ImuDiscontinuity)
+        );
+        assert_eq!(primary.snapshot().imu_sequence, 12);
+        assert_eq!(primary.revision(), 1);
+        assert!(secondary.snapshot().solution.is_some());
+        assert_eq!(secondary.snapshot().imu_discontinuities, 0);
+        assert_eq!(secondary.revision(), 0);
+        assert!(primary.on_imu(sample(13, 1_030_000)));
+        assert_eq!(primary.snapshot().imu_discontinuities, 1);
+        assert_eq!(primary.revision(), 1);
+    }
+
+    #[test]
+    fn duplicate_or_reordered_inputs_do_not_erase_a_newer_trajectory() {
+        let mut estimator = initialized(config());
+        assert!(estimator.on_imu(sample(10, 1_000_000)));
+        assert!(estimator.on_imu(sample(11, 1_010_000)));
+        let before = estimator.snapshot().solution;
+        for stale in [
+            sample(10, 1_000_000),
+            sample(11, 1_010_000),
+            sample(9, 1_020_000),
+        ] {
+            assert!(!estimator.on_imu(stale));
+            assert_eq!(estimator.snapshot().solution, before);
+            assert_eq!(estimator.snapshot().imu_sequence, 11);
+        }
+        assert_eq!(estimator.snapshot().imu_discontinuities, 0);
+        assert_eq!(estimator.snapshot().rejected_imu, 3);
+        assert_eq!(estimator.revision(), 0);
+        let receiver = fix(3, 1_020_000);
+        assert!(estimator.on_gnss(receiver));
+        assert!(!estimator.on_gnss(receiver));
+        assert_eq!(estimator.snapshot().solution, before);
+        assert_eq!(
+            estimator.snapshot().issue,
+            Some(EstimatorIssue::GnssOutOfOrder)
+        );
+        assert_eq!(estimator.revision(), 0);
+    }
+
+    #[test]
+    fn reception_time_samples_suspend_once_and_preserve_new_startup_fixes() {
+        let mut profile = config();
+        profile.initialization.mount_mode = MountMode::Manual(Rotation::identity());
+        profile.initialization.heading_prior_rad = Some(0.0);
+        profile.initialization.gravity_duration_s = 0.02;
+        let mut estimator = Estimator::new(profile).unwrap();
+        let mut uncaptured = sample(0, 0);
+        uncaptured.is_capture_time = false;
+        assert!(!estimator.on_imu(uncaptured));
+        assert_eq!(estimator.revision(), 1);
+        assert!(estimator.on_gnss(fix(1, 50_000)));
+        uncaptured.sequence = 1;
+        uncaptured.timestamp_us = 10_000;
+        assert!(!estimator.on_imu(uncaptured));
+        assert_eq!(estimator.revision(), 1);
+        // A repeated unsupported sample must not reconstruct the filter and
+        // discard the valid receiver fix already retained for fresh startup.
+        for sequence in 2..=10 {
+            assert!(estimator.on_imu(sample(sequence, sequence * 10_000)));
+        }
+        assert!(estimator.snapshot().solution.is_some());
+        assert_eq!(estimator.snapshot().rejected_imu, 2);
+        assert_eq!(estimator.snapshot().gnss_sequence, 1);
+    }
+
+    #[test]
+    fn receiver_lateness_uses_acquisition_epoch_without_rewriting_it() {
+        let mut profile = config();
+        profile.timing.buffer_latency_s = 0.05;
+        let mut estimator = initialized(profile);
+        for sequence in 0..=10 {
+            assert!(estimator.on_imu(sample(sequence, 1_000_000 + sequence * 10_000)));
+        }
+        assert!(estimator.on_gnss(fix(1, 1_080_000)));
+        for sequence in 11..=15 {
+            assert!(estimator.on_imu(sample(sequence, 1_000_000 + sequence * 10_000)));
+        }
+        let before = estimator.snapshot().solution;
+        assert!(!estimator.on_gnss(fix(2, 1_090_000)));
+        assert_eq!(estimator.snapshot().solution, before);
+        assert_eq!(
+            estimator.snapshot().issue,
+            Some(EstimatorIssue::Filter(RuntimeError::ObservationTooLate))
+        );
+        assert_eq!(estimator.revision(), 0);
+        assert!(estimator.on_gnss(fix(3, 1_140_000)));
+    }
+
+    #[test]
+    fn numerical_receiver_input_errors_preserve_history_but_sticky_failures_retire_it() {
+        let mut estimator = initialized(config());
+        let before = estimator.snapshot().solution;
+        let mut oversized = fix(1, 1_010_000);
+        oversized.quality.as_mut().unwrap().horizontal_accuracy_m = f32::MAX;
+        assert!(!estimator.on_gnss(oversized));
+        assert!(matches!(
+            estimator.snapshot().issue,
+            Some(EstimatorIssue::Filter(RuntimeError::Filter(_)))
+        ));
+        assert_eq!(estimator.snapshot().solution, before);
+        assert_eq!(estimator.revision(), 0);
+
+        // Exercise an actual stopped upstream core, rather than synthesizing
+        // an error enum. Its prior remains present but can no longer propagate.
+        let failed = estimator.fusion.process_imu(sensor_fusion::ImuSample {
+            t_s: 1.01,
+            gyro_radps: Vector3::from_array(sample(0, 0).gyro_rps),
+            accel_mps2: Vector3::from_array([f32::MAX; 3]),
+        });
+        assert!(matches!(failed.error, Some(RuntimeError::Filter(_))));
+        assert_eq!(failed.state, FusionState::AwaitingGnssReseed);
+        assert!(!estimator.on_gnss(fix(2, 1_020_000)));
+        assert_eq!(estimator.snapshot().solution, None);
+        assert_eq!(estimator.revision(), 1);
+    }
+
+    #[test]
+    fn asynchronous_instances_match_their_individual_filter_runs() {
+        let mut profile = config();
+        profile.timing.buffer_latency_s = 0.03;
+        let mut primary = initialized(profile);
+        let mut secondary = initialized(profile);
+        let mut reference_primary = initialized(profile).fusion;
+        let mut reference_secondary = initialized(profile).fusion;
+        let receiver = fix(1, 1_025_000);
+        for i in 0..20 {
+            if i == 3 {
+                assert!(primary.on_gnss(receiver));
+                assert!(secondary.on_gnss(receiver));
+                assert_eq!(
+                    reference_primary
+                        .process_gnss(receiver_sample(receiver).unwrap())
+                        .error,
+                    None
+                );
+                assert_eq!(
+                    reference_secondary
+                        .process_gnss(receiver_sample(receiver).unwrap())
+                        .error,
+                    None
+                );
+            }
+            let mut a = sample(10 + i, 1_000_000 + i * 10_000);
+            let mut b = sample(100 + i, 1_000_000 + i * 9_616);
+            b.sample_interval_us = 9_616;
+            a.gyro_rps[2] += 0.1;
+            b.gyro_rps[2] -= 0.2;
+            if i % 2 == 0 {
+                assert!(primary.on_imu(a));
+                assert!(secondary.on_imu(b));
+            } else {
+                assert!(secondary.on_imu(b));
+                assert!(primary.on_imu(a));
+            }
+            for (reference, input) in [(&mut reference_primary, a), (&mut reference_secondary, b)] {
+                assert_eq!(
+                    reference
+                        .process_imu(sensor_fusion::ImuSample {
+                            t_s: input.timestamp_us as f64 * 1e-6,
+                            gyro_radps: Vector3::from_array(input.gyro_rps),
+                            accel_mps2: Vector3::from_array(input.accel_mps2),
+                        })
+                        .error,
+                    None
+                );
+            }
+        }
+        for (actual, expected) in [
+            (&primary, &reference_primary),
+            (&secondary, &reference_secondary),
+        ] {
+            let actual = actual.fusion.navigation().unwrap();
+            let expected = expected.navigation().unwrap();
+            assert_eq!(actual.epoch_s(), expected.epoch_s());
+            assert_eq!(actual.state().to_array(), expected.state().to_array());
+            assert_eq!(
+                actual.covariance().to_covariance(),
+                expected.covariance().to_covariance()
+            );
+        }
+        assert_ne!(primary.snapshot().solution, secondary.snapshot().solution);
+        assert_eq!(primary.snapshot().imu_sequence, 29);
+        assert_eq!(secondary.snapshot().imu_sequence, 119);
+    }
+
+    #[test]
+    fn terminal_failure_requires_explicit_reset_and_keeps_counters() {
+        let mut estimator = initialized(config());
+        assert!(estimator.on_imu(sample(10, 1_000_000)));
+        estimator.fail();
+        assert_eq!(estimator.revision(), 1);
+        assert!(!estimator.on_imu(sample(11, 1_010_000)));
+        assert!(!estimator.on_gnss(fix(1, 1_010_000)));
+        assert_eq!(estimator.snapshot().solution, None);
+        assert_eq!(
+            estimator.snapshot().issue,
+            Some(EstimatorIssue::SourceFailed)
+        );
+        estimator.reset();
+        assert_eq!(estimator.revision(), 2);
+        assert!(estimator.on_imu(sample(0, 2_000_000)));
+        assert_eq!(estimator.snapshot().rejected_imu, 1);
+        assert_eq!(estimator.snapshot().rejected_gnss, 1);
+        assert_eq!(estimator.snapshot().imu_discontinuities, 1);
+        assert_eq!(estimator.snapshot().solution, None);
+    }
+
+    #[test]
+    fn solution_epoch_conversion_rejects_invalid_or_out_of_range_values() {
+        assert_eq!(epoch_us(1.234_567), Some(1_234_567));
+        assert_eq!(epoch_us(0.0), Some(0));
+        assert_eq!(epoch_us(-1.0), None);
+        assert_eq!(epoch_us(f64::NAN), None);
+        assert_eq!(epoch_us(f64::INFINITY), None);
+        assert_eq!(epoch_us(u64::MAX as f64 / 1e6), None);
+    }
+}

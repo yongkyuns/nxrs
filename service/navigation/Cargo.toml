@@ -8,13 +8,21 @@ name = "navigation"
 
 [features]
 probe = ["dep:log"]
+# Explicit fallback for runtimes without system math, such as bare WebAssembly.
+portable-math = ["sensor_fusion/portable-math"]
 
 [dependencies]
 log = { version = "0.4", optional = true }
 nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-gnss = { path = "../../hal/gnss" }
+sensor_fusion = { git = "https://github.com/yongkyuns/imu_gnss_fusion", rev = "9be33dfec980dbbaf318963bf9887f994bbef403", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }
 nxrs-simulation = { path = "../../shared/simulation" }
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "estimator_allocations"
+harness = false

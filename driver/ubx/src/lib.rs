@@ -23,6 +23,10 @@ pub struct NavPvt {
     pub receiver_utc_ms: Option<i64>,
     pub latitude_deg: f64,
     pub longitude_deg: f64,
+    /// WGS84 ellipsoid altitude, available only for a valid 3D fix.
+    pub altitude_m: Option<f64>,
+    /// North, east and down velocity, available only for a valid 3D fix.
+    pub velocity_ned_mps: Option<[f32; 3]>,
     pub speed_mps: f32,
     pub speed_accuracy_mps: f32,
     pub horizontal_accuracy_m: f32,
@@ -396,6 +400,8 @@ impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
                     receiver_utc_ms: report.receiver_utc_ms,
                     latitude_deg: report.latitude_deg,
                     longitude_deg: report.longitude_deg,
+                    altitude_m: report.altitude_m,
+                    velocity_ned_mps: report.velocity_ned_mps,
                     speed_mps: report.speed_mps,
                     course_rad: report.heading_rad,
                     quality: Some(FixQuality {

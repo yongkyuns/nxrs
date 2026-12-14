@@ -94,6 +94,8 @@ impl<R: Protocol> Receiver<R> {
                     receiver_utc_ms: report.receiver_utc_ms,
                     latitude_deg: report.latitude_deg,
                     longitude_deg: report.longitude_deg,
+                    altitude_m: report.altitude_m,
+                    velocity_ned_mps: report.velocity_ned_mps,
                     speed_mps: report.speed_mps,
                     course_rad: report.course_rad,
                     quality: report.quality.map(|quality| FixQuality {

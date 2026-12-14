@@ -7,7 +7,13 @@ active acquisition. Receiver protocol operations remain in the UBX driver.
 fix API. `driver/peripheral::gnss::Receiver` defines bounded synchronous
 configuration, restoration and measurement operations. `driver/ubx` implements
 it. Services receive WGS84 coordinates, speed in m/s, and optional course in
-radians. `timestamp_us` uses the same monotonic clock as IMU samples.
+radians. `altitude_m` is optional WGS84 ellipsoid altitude, and
+`velocity_ned_mps` is optional north/east/down velocity in m/s. Positive down
+means descending. The M9 driver preserves both fields for valid 3D NAV-PVT
+fixes; a 2D fix leaves them absent. Mean-sea-level height and an assumed zero
+vertical velocity cannot replace missing measurements.
+
+`timestamp_us` uses the same monotonic clock as IMU samples.
 `is_capture_time` identifies PPS-aligned fixes. Other fixes use reception time.
 
 `GnssFix::quality` reports satellites used, estimated horizontal and vertical
@@ -114,8 +120,9 @@ these stamps across a reboot or an unaccounted suspend. Time advances from that
 observation and its uncertainty grows with drift. Position uncertainty grows
 with elapsed time and the supplied speed bound; zero speed explicitly asserts
 stationary operation through the allowed age. Provider confidence radii need a
-documented conversion to the position contract. The existing 2D `GnssFix` is
-insufficient to supply ellipsoid altitude; do not silently substitute zero.
+documented conversion to the position contract. A `GnssFix` without
+`altitude_m` cannot supply an ellipsoid altitude; do not silently substitute
+zero. A receiver's own fix is not an independent external position seed.
 
 The caller supplies validated estimates. The HAL does not acquire network
 time, infer a position, persist hints, or add another clock service. Navigation's
