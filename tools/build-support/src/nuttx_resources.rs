@@ -429,7 +429,36 @@ mod tests {
         resolve(&mut data, &mapping).unwrap();
         assert_eq!(data["kconfig"], config);
         assert!(data["resolved-nuttx-resources"]["kconfig"].as_object().unwrap().is_empty());
-        assert_eq!(data["resolved-nuttx-resources"]["native-reservations"]["display"]["device"], "/dev/spi2");
+        assert_eq!(
+            data["resolved-nuttx-resources"]["native-reservations"]["display"]["device"],
+            "/dev/spi2"
+        );
+
+        // No declared sensor bus supplies these native I2C claims.
+        for pin in [11, 12, 13] {
+            let mut data =
+                manifest(&root().join("platform/cores3/profiles/m5stack-cores3-display.toml"))
+                    .unwrap();
+            data["resources"] = json!({"modem_uart": {
+                "binding": "uart2", "baud": 115200,
+                "kconfig": {"ESP32S3_UART2_TXPIN": pin, "ESP32S3_UART2_RXPIN": 7}
+            }});
+            resolve(&mut data, &mapping).unwrap();
+            let config = BTreeMap::from([
+                ("ESP32S3_M5_CORES3_LCD", "y"),
+                ("ESP32S3_I2C0_SDAPIN", "12"),
+                ("ESP32S3_I2C0_SCLPIN", "11"),
+                ("ESP32S3_SPI2_CSPIN", "3"),
+                ("ESP32S3_SPI2_CLKPIN", "36"),
+                ("ESP32S3_SPI2_MOSIPIN", "37"),
+            ]);
+            let result = validate_native_pins(&data, &config, true);
+            if pin == 13 {
+                result.unwrap();
+            } else {
+                assert!(result.unwrap_err().contains(&format!("pin {pin}")));
+            }
+        }
     }
 
     #[test]

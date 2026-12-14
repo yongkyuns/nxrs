@@ -106,15 +106,18 @@ def check_stack_headroom(console):
 def memory_inputs(image):
     build = image.parent.parent
     image_name = image.relative_to(build).as_posix()
+    elf = image.with_name('nuttx')
+    elf_name = elf.relative_to(build).as_posix()
     artifacts, missing = build_artifacts(build)
-    artifacts[image_name] = file_identity(image)
-    assert 'nuttx/nuttx' in artifacts, 'missing firmware ELF'
+    for name, path in ((image_name, image), (elf_name, elf)):
+        if name not in artifacts:
+            artifacts[name] = file_identity(path)
     footprint = build / 'footprint.json'
     if footprint.is_file():
         recorded = json.loads(footprint.read_text())
         assert recorded['schema'] == 'nxrs-firmware-footprint-v1' and recorded['passed'], (
             'expected a successful static footprint report')
-        assert {image_name, 'nuttx/nuttx'} <= recorded['artifacts'].keys(), (
+        assert {image_name, elf_name} <= recorded['artifacts'].keys(), (
             'regenerate footprint.json with the merged firmware')
         for name, identity in recorded['artifacts'].items():
             assert artifacts.get(name) == identity, f'static footprint report does not match {name}'

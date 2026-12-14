@@ -840,7 +840,9 @@ impl Profile {
             .map_err(|e| format!("BSP resource mapping for {board}: {e}"))?;
         let (_, input) = read_input(path, InputKind::BspResources, &SourceEdits::new())?;
         crate::nuttx_resources::resolve(&mut self.data, &input.path)?;
-        self.inputs.push(input);
+        if self.data.get("resolved-nuttx-resources").is_some() {
+            self.inputs.push(input);
+        }
         Ok(())
     }
 

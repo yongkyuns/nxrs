@@ -1608,21 +1608,26 @@ fn native_display_reservations_follow_ordered_kconfig_fragments() {
     let outside = TempDir::new(&env::temp_dir()).unwrap();
     let overlay = outside.0.join("lcd.conf");
     let resources = outside.0.join("uart.toml");
+    let disable = outside.0.join("disable.conf");
     let out = outside.0.join("firmware");
     fs::write(&overlay, "CONFIG_ESP32S3_M5_CORES3_LCD=y\nCONFIG_ESP32S3_SPI2_CSPIN=3\nCONFIG_ESP32S3_SPI2_CLKPIN=36\nCONFIG_ESP32S3_SPI2_MOSIPIN=37\n").unwrap();
-    let run = |pin| {
+    let run = |pin, disabled| {
         fs::write(&resources, format!("[resources.modem_uart]\nbinding='uart2'\nbaud=115200\nkconfig={{ESP32S3_UART2_TXPIN={pin},ESP32S3_UART2_RXPIN=7}}\n")).unwrap();
-        frontend(&root, &outside.0, &[
+        let mut args = vec![
             "build", "--app", "event-demo", "--profile", "m5stack-cores3-gnss",
             "--overlay", resources.to_str().unwrap(), "--overlay", overlay.to_str().unwrap(),
             "--out", out.to_str().unwrap(), "--dry-run",
-        ])
+        ];
+        if disabled {
+            args.extend(["--overlay", disable.to_str().unwrap()]);
+        }
+        frontend(&root, &outside.0, &args)
     };
     for pin in [4, 35, 36] {
-        assert!(failure(run(pin)).contains(&format!("pin {pin}")));
+        assert!(failure(run(pin, false)).contains(&format!("pin {pin}")));
     }
-    success(run(13));
-    fs::write(&overlay, "# CONFIG_ESP32S3_M5_CORES3_LCD is not set\n").unwrap();
-    success(run(35));
+    success(run(13, false));
+    fs::write(&disable, "# CONFIG_ESP32S3_M5_CORES3_LCD is not set\n").unwrap();
+    success(run(35, true));
     assert!(!out.exists());
 }
