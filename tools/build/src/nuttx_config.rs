@@ -377,6 +377,9 @@ fn check_ownership(
     for (key, value) in standard(profile, protected) {
         check(&key, &value, "builder")?;
     }
+    for (key, value) in crate::math::Policy::resolve(profile)?.native_settings() {
+        check(&key, &value, "math")?;
+    }
     if !wifi_association_wait(profile) {
         check(WIFI_ASSOCIATION_WAIT, "n", "wifi.exclusive-station")?;
     }
@@ -495,7 +498,6 @@ impl Configuration {
             "EXAMPLES_HELLO",
             "TESTING_OSTEST",
             "TESTING_GETPRIME",
-            "ARCH_FPU",
             "SIG_DEFAULT",
         ] {
             values.insert(key.into(), "n".into());
@@ -567,6 +569,10 @@ impl Configuration {
             requirements.push("CONFIG_BUILD_FLAT=y".into());
         }
         values.extend(standard);
+        let math = crate::math::Policy::resolve(p)?.native_settings();
+        requirements.extend(math.iter().filter(|(_, value)| value.as_str() == "y")
+            .map(|(key, value)| line(key, value)));
+        values.extend(math);
         values.extend(mutex_policy.values());
         let forbid = match k.get("forbid-regex") {
             None => String::new(),
@@ -704,6 +710,7 @@ impl Configuration {
             }
         }
         nxrs_build_support::nuttx_resources::validate_config(&profile.data, config)?;
+        crate::math::Policy::resolve(profile)?.validate_config(config)?;
         if self.protected
             && config
                 .lines()
@@ -940,7 +947,8 @@ mod tests {
             priority: 100,
             stack: 8192,
         };
-        let profile = Profile::from_data(json!({"kconfig":{}}), vec![]);
+        let profile = Profile::from_data(json!({"target":"xtensa-esp32s3-nuttx", "kconfig":{},
+            "math":{"library":"toolchain","f32":"hardware","f64":"software","software-reason":"test input"}}), vec![]);
         let configuration =
             Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
         let config = configuration
@@ -990,7 +998,8 @@ mod tests {
             stack: 8192,
         };
         let profile = Profile::from_data(
-            json!({"target":"xtensa-esp32s3-nuttx", "hal":{"wifi":"nuttx"}, "wifi":{"interface":"wlan0", "exclusive-station":true}, "kconfig":{}}),
+            json!({"target":"xtensa-esp32s3-nuttx", "hal":{"wifi":"nuttx"}, "wifi":{"interface":"wlan0", "exclusive-station":true}, "kconfig":{},
+                "math":{"library":"toolchain","f32":"hardware","f64":"software","software-reason":"test input"}}),
             vec![],
         );
         let config = Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
@@ -1191,6 +1200,7 @@ mod tests {
                 json!({
                     "target": target,
                     "build": { "diagnostics": diagnostics },
+                    "math":{"library":"toolchain","f32":if target.starts_with("thumb") {"software"} else {"hardware"},"f64":"software","software-reason":"test input"},
                     "kconfig": { "enable": ["SMP"] }
                 }),
                 vec![],

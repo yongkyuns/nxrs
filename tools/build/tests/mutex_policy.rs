@@ -20,6 +20,18 @@ fn write(root: &Path, path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+fn board_profile(root: &Path, settings: &str) {
+    write(
+        root,
+        "tests/profiles/board.toml",
+        &format!(
+            "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n{settings}\
+             [math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\n\
+             software-reason='Xtensa fixture uses software double-precision arithmetic.'\n"
+        ),
+    );
+}
+
 fn fixture(qualification: bool) -> TempDir {
     let temp = TempDir::new(&env::temp_dir()).unwrap();
     write(&temp.0, "Cargo.toml", "[workspace]\nresolver='2'\n");
@@ -28,11 +40,7 @@ fn fixture(qualification: bool) -> TempDir {
         "[package]\nname='probe'\nversion='0.1.0'\n[package.metadata.nxrs]\nqualification-only={qualification}\n[workspace]\n"
     ));
     write(&temp.0, "app/probe/src/main.rs", "fn main() {}\n");
-    write(
-        &temp.0,
-        "tests/profiles/board.toml",
-        "board='fixture:nsh'\n[hal]\n",
-    );
+    board_profile(&temp.0, "[hal]\n");
     write(
         &temp.0,
         "tests/profiles/host.toml",
@@ -100,11 +108,7 @@ fn ordinary_and_detached_entries_receive_default_policy() {
 #[test]
 fn diagnostic_profiles_preserve_mutex_and_instrumentation_requirements() {
     let root = fixture(false);
-    write(
-        &root.0,
-        "tests/profiles/board.toml",
-        "board='fixture:nsh'\n[build]\ndiagnostics=true\n[hal]\n",
-    );
+    board_profile(&root.0, "[build]\ndiagnostics=true\n[hal]\n");
     let selection = ["build", "--app", "probe", "--profile", "board", "--dry-run"];
     let output = frontend(&root.0, &selection);
     assert!(
@@ -166,11 +170,7 @@ fn profile_defaults_fragments_and_overlays_cannot_disable_policy() {
         "[kconfig]\nforbid-regex='^CONFIG_PRIORITY_INHERITANCE=y$'\n",
         "nuttx-config='native.conf'\n",
     ] {
-        write(
-            &root.0,
-            "tests/profiles/board.toml",
-            &format!("board='fixture:nsh'\n{config}"),
-        );
+        board_profile(&root.0, config);
         write(
             &root.0,
             "tests/profiles/native.conf",
@@ -184,11 +184,7 @@ fn profile_defaults_fragments_and_overlays_cannot_disable_policy() {
             "NXRS resource-mutex policy",
         );
     }
-    write(
-        &root.0,
-        "tests/profiles/board.toml",
-        "board='fixture:nsh'\n[hal]\n",
-    );
+    board_profile(&root.0, "[hal]\n");
     write(&root.0, "override.conf", "CONFIG_SEM_PREALLOCHOLDERS=32\n");
     failure(
         frontend(

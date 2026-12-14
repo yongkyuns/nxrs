@@ -8,6 +8,12 @@ requires-qemu = false
 cpus = 1
 hal = { boot = "nuttx", rtc = "nuttx", watchdog = "nuttx", flash = "nuttx", pulse = "nuttx" }
 
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
 [kconfig]
 enable = [
   "RAW_BINARY", "ARCH_CHIP_ESP32S3WROOM2N16R8V", "RTC", "RTC_DRIVER", "WATCHDOG", "ESP32S3_MWDT0",

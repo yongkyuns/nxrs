@@ -2,12 +2,18 @@
 # the generic NuttX builder from this declarative selection.
 radio-firmware = "cyw43439"
 board = "raspberrypi-pico-2:usbnsh"
-target = "thumbv8m.main-nuttx-eabi"
+target = "thumbv8m.main-nuttx-eabihf"
 crossdev = "arm-none-eabi-"
 machine = "ARM"
 image = "nuttx.bin"
 requires-qemu = false
 hal = { wifi = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "Cortex-M33 has no f64 FPU. RP2350 DCP helpers are not integrated; software f64 is explicit."
 
 [kconfig]
 enable = [
@@ -31,7 +37,7 @@ enable = [
   "NETUTILS_DHCPC", "NET_BROADCAST", "NET_SOCKOPTS", "NET_BINDTODEVICE", "NETDB_DNSCLIENT",
 ]
 disable = [
-  "RP23XX_UF2_BINARY", "ARCH_FPU", "SMP", "DISABLE_PTHREAD",
+  "RP23XX_UF2_BINARY", "SMP", "DISABLE_PTHREAD",
   "ARCH_LEDS", "USERLED", "NETINIT_DHCPC", "WIRELESS_WAPI",
   "DEBUG_WIRELESS_INFO", "DEBUG_NET_INFO",
   "DEV_CONSOLE", "SYSLOG_CONSOLE", "SYSLOG_DEFAULT",
@@ -76,7 +82,7 @@ require = [
   "CONFIG_IOB_NBUFFERS=100", "CONFIG_IOB_BUFSIZE=400",
   "CONFIG_NET_ETH_PKTSIZE=1514",
 ]
-forbid-regex = "^CONFIG_(ARCH_FPU|SMP|DISABLE_PTHREAD|ARCH_LEDS|USERLED|NETINIT_DHCPC|WIRELESS_WAPI|DEBUG_WIRELESS_INFO|DEBUG_NET_INFO)=y$"
+forbid-regex = "^CONFIG_(SMP|DISABLE_PTHREAD|ARCH_LEDS|USERLED|NETINIT_DHCPC|WIRELESS_WAPI|DEBUG_WIRELESS_INFO|DEBUG_NET_INFO)=y$"
 
 [wifi]
 interface = "wlan0"

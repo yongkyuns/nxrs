@@ -123,12 +123,14 @@ jobs:
         with:
           name: nuttx-gdb-${{ matrix.arch }}
           path: |
+            target/gdb-qualification/firmware/math-*
             target/gdb-qualification/*.txt
             target/gdb-qualification/*.log
             target/gdb-qualification/firmware/*.json
             target/gdb-qualification/firmware/resolved.config
             target/gdb-qualification/firmware/nuttx/.config
             target/gdb-qualification/firmware/nuttx/nuttx
+            target/gdb-qualification/firmware/nuttx/nuttx.map
             target/gdb-qualification/firmware/nuttx/nuttx.merged.bin
             target/gdb-qualification/firmware/nuttx/tools/pynuttx/nxgdb/thread.py
             target/gdb-qualification/firmware/nuttx/tools/pynuttx/nxgdb/utils.py

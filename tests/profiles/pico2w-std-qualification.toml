@@ -1,11 +1,17 @@
 # Ordinary Rust qualification through USB NSH; no radio or sensor simulation.
 board = "raspberrypi-pico-2:usbnsh"
-target = "thumbv8m.main-nuttx-eabi"
+target = "thumbv8m.main-nuttx-eabihf"
 crossdev = "arm-none-eabi-"
 machine = "ARM"
 image = "nuttx.bin"
 requires-qemu = false
 hal = {}
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "Cortex-M33 has no f64 FPU. RP2350 DCP helpers are not integrated; software f64 is explicit."
 
 [build]
 trace-only-backtrace = true
@@ -18,7 +24,7 @@ enable = [
   "NSH_LIBRARY", "CDCACM_1200BPS_BOOTLOADER", "RP23XX_USB_BOOTSEL_DISABLE_MSD",
 ]
 disable = [
-  "ARCH_FPU", "SMP", "NET", "DISABLE_PTHREAD",
+  "SMP", "NET", "DISABLE_PTHREAD",
   "BOOT_COPYTORAM", "RP23XX_UF2_BINARY", "ARCH_LEDS", "USERLED",
   "SCHED_CRITMONITOR", "SCHED_INSTRUMENTATION", "EXAMPLES_HELLO",
   "TESTING_GETPRIME", "TESTING_OSTEST",
@@ -31,4 +37,4 @@ require = [
   "CONFIG_STACK_COLORATION=y", "CONFIG_CDCACM_1200BPS_BOOTLOADER=y",
   "CONFIG_BOARD_USBDEV_BOOTLOADER=y",
 ]
-forbid-regex = "^CONFIG_(SMP|ARCH_FPU|NET|DISABLE_PTHREAD|BOOT_COPYTORAM)=y$"
+forbid-regex = "^CONFIG_(SMP|NET|DISABLE_PTHREAD|BOOT_COPYTORAM)=y$"

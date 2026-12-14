@@ -1,4 +1,5 @@
 use acquisition::{Wake, Worker};
+use std::hint::black_box;
 use std::process::ExitCode;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -41,6 +42,7 @@ enum RuntimeError {
     WorkerPanic,
     Timeout,
     TlsDestructor,
+    Math,
 }
 
 fn run_cycle(cycle: usize) -> Result<(), RuntimeError> {
@@ -59,6 +61,13 @@ fn run_cycle(cycle: usize) -> Result<(), RuntimeError> {
                 .map_err(|_| RuntimeError::Timeout)?;
             if !stop.load(Ordering::Acquire) {
                 return Err(RuntimeError::WorkerPanic);
+            }
+            let quotient = black_box(7.5_f32) / black_box(2.5_f32);
+            let rounded = black_box(-1.25_f64).ceil();
+            if quotient.to_bits() != 3.0_f32.to_bits()
+                || rounded.to_bits() != (-1.0_f64).to_bits()
+            {
+                return Err(RuntimeError::Math);
             }
             Ok(())
         },
@@ -95,6 +104,7 @@ fn main() -> ExitCode {
                 RuntimeError::WorkerPanic => "worker",
                 RuntimeError::Timeout => "timeout",
                 RuntimeError::TlsDestructor => "tls-destructor",
+                RuntimeError::Math => "math",
             };
             println!("S8_PROTECTED_RUST_FAIL cycle={cycle} reason={reason}");
             return ExitCode::FAILURE;

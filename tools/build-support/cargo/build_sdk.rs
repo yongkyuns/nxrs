@@ -78,7 +78,11 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
             (
                 "arm-none-eabi-gcc",
                 "arm-none-eabi-ar",
-                vec!["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft"],
+                if target.ends_with("eabihf") {
+                    vec!["-mcpu=cortex-m33", "-mthumb", "-mfpu=fpv5-sp-d16", "-mfloat-abi=hard"]
+                } else {
+                    vec!["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft"]
+                },
             )
         } else if target.starts_with("xtensa-esp32s3-") {
             ("xtensa-esp32s3-elf-gcc", "xtensa-esp32s3-elf-ar", vec!["-mlongcalls"])

@@ -104,6 +104,15 @@ pub fn query(request: Value) -> Result<Value> {
             )?;
             Ok(Value::Null)
         }
+        "native-context" => {
+            let args = request["make_args"].as_array().ok_or("missing native Make arguments")?
+                .iter().map(|arg| arg.as_str().map(str::to_owned).ok_or("invalid native Make argument".into()))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(json!(crate::nuttx::qualification_native_context(
+                Path::new(request["out"].as_str().ok_or("missing native output directory")?),
+                Path::new(request["app"].as_str().ok_or("missing native application directory")?),
+                request["target"].as_str().ok_or("missing native target")?, &args)?))
+        }
         "kconfig" => {
             let values = request["values"]
                 .as_object()

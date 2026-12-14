@@ -322,11 +322,21 @@ jobs:
           bash tests/nuttx-std/imu-protected/build.sh target/firmware/event-demo/imu-protected
 
       - name: Cross-link the protected Rust runtime witness
-        run: >-
-          cargo +1.100.0 nxrs build
-          --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml
-          --profile cores3-protected-qualification
-          --out target/firmware/event-demo/rust-protected
+        run: |
+          cargo +1.100.0 nxrs build \
+            --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \
+            --profile cores3-protected-qualification \
+            --out target/firmware/event-demo/rust-protected
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('target/firmware/event-demo/rust-protected/math-report.json').read_text())
+          for library, symbol in ((report['provider'], 'ceil'), (report['provider']['runtime'], '__divsf3')):
+              proof = library['images']['nuttx_user.elf'][symbol]
+              if proof['kind'] != 'rust-input' or proof['runtime_provider'] != library['partial_providers'][symbol]:
+                  raise SystemExit(f'{symbol}: missing selected native provider in the protected Rust input')
+              print(f'Protected user math {symbol}: {proof}')
+          PY
 
       - name: Cross-link the protected wired IMU sensor-reference fixture
         run: >-
@@ -560,8 +570,8 @@ jobs:
           target/event-demo-arm-venv/bin/pip install kconfiglib==14.1.0
           echo "$GITHUB_WORKSPACE/target/event-demo-arm-venv/bin" >> "$GITHUB_PATH"
           printf '#include <math.h>\n' \
-            | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -E -x c - >/dev/null
-          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -print-file-name=libm.a)"
+            | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -E -x c - >/dev/null
+          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -print-file-name=libm.a)"
 
       - name: Check Cargo firmware frontend and common backend
         shell: bash

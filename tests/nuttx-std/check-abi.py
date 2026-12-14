@@ -22,6 +22,7 @@ SIM_TARGET = 'aarch64-nuttx-sim-darwin'
 TARGETS = {
     TARGET: ('riscv64-unknown-elf-', ['-march=rv32imac', '-mabi=ilp32']),
     'thumbv8m.main-nuttx-eabi': ('arm-none-eabi-', ['-mcpu=cortex-m33', '-mthumb', '-mfloat-abi=soft']),
+    'thumbv8m.main-nuttx-eabihf': ('arm-none-eabi-', ['-mcpu=cortex-m33', '-mthumb', '-mfpu=fpv5-sp-d16', '-mfloat-abi=hard']),
     'xtensa-esp32s3-nuttx': ('xtensa-esp32s3-elf-', ['-mlongcalls', '-mtext-section-literals']),
     SIM_TARGET: ('', []),
 }

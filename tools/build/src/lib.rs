@@ -17,6 +17,7 @@ pub mod inspect;
 pub mod linker;
 pub mod mutex_policy;
 pub mod nuttx;
+mod math;
 pub mod nuttx_config;
 pub mod radio;
 pub mod reuse;

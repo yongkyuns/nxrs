@@ -7,6 +7,12 @@ machine = "ARM"
 image = "nuttx"
 hal = { imu = "mock", gnss = "mock" }
 
+[math]
+library = "toolchain"
+f32 = "software"
+f64 = "software"
+software-reason = "Explicit software-float test baseline; not a hardware-accelerated product profile."
+
 [kconfig]
 enable = [
   "DEBUG_FEATURES",

@@ -1,13 +1,19 @@
 board = "raspberrypi-pico-2:nsh"
-target = "thumbv8m.main-nuttx-eabi"
+target = "thumbv8m.main-nuttx-eabihf"
 crossdev = "arm-none-eabi-"
 machine = "ARM"
 image = "nuttx.bin"
 hal = { imu = "mock", gnss = "mock" }
 
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "Cortex-M33 has no f64 FPU. RP2350 DCP helpers are not integrated; software f64 is explicit."
+
 [kconfig]
 enable = ["RAW_BINARY"]
-disable = ["RP23XX_UF2_BINARY", "ARCH_FPU", "SMP", "NET", "DISABLE_PTHREAD"]
+disable = ["RP23XX_UF2_BINARY", "SMP", "NET", "DISABLE_PTHREAD"]
 set = ["PTHREAD_STACK_DEFAULT=65536"]
 require = [
   "CONFIG_ARCH_ARM=y",
@@ -17,4 +23,4 @@ require = [
   "CONFIG_RAW_BINARY=y",
   "CONFIG_PTHREAD_STACK_DEFAULT=65536",
 ]
-forbid-regex = "^CONFIG_(ARCH_FPU|SMP|NET|DISABLE_PTHREAD)=y$"
+forbid-regex = "^CONFIG_(SMP|NET|DISABLE_PTHREAD)=y$"
