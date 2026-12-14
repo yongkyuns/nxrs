@@ -322,11 +322,21 @@ jobs:
           bash tests/nuttx-std/imu-protected/build.sh target/firmware/event-demo/imu-protected
 
       - name: Cross-link the protected Rust runtime witness
-        run: >-
-          cargo +1.100.0 nxrs build
-          --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml
-          --profile cores3-protected-qualification
-          --out target/firmware/event-demo/rust-protected
+        run: |
+          cargo +1.100.0 nxrs build \
+            --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \
+            --profile cores3-protected-qualification \
+            --out target/firmware/event-demo/rust-protected
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('target/firmware/event-demo/rust-protected/math-report.json').read_text())
+          for library, symbol in ((report['provider'], 'ceil'), (report['provider']['runtime'], '__divsf3')):
+              proof = library['images']['nuttx_user.elf'][symbol]
+              if proof['kind'] != 'rust-input' or proof['runtime_provider'] != library['partial_providers'][symbol]:
+                  raise SystemExit(f'{symbol}: missing selected native provider in the protected Rust input')
+              print(f'Protected user math {symbol}: {proof}')
+          PY
 
       - name: Cross-link the protected wired IMU sensor-reference fixture
         run: >-
