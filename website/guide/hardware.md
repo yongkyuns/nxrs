@@ -52,7 +52,9 @@ For example, a data logger can separate input acquisition from formatting, recor
 
 ### Device identity and acquisition
 
-For capabilities using the static device catalogue, a named accessor identifies a canonical configured device. Several aliases can refer to that same device; an alias is not an additional physical instance. Sharing the reference does not create another active acquisition. The device's acquisition API enforces its ownership contract.
+For capabilities using the static device catalogue, a named accessor identifies one configured device. Several aliases can refer to that same device; an alias is not an additional physical instance. Sharing the reference does not acquire the hardware. Competing exclusive acquisitions can both compile; the second returns `Busy` at runtime while the first remains active or is cleaning up. Rust's type rules govern the acquired handle.
+
+This protects callers using the configured NXRS object. Direct native opens and independently constructed objects are outside that guarantee. The [ownership contract](../../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions) explains those limits. The [NuttX path comparison](../../docs/nuttx-device-access.md#paths-and-device-ownership) explains how typed access builds on the existing native driver.
 
 Other capabilities have operation-specific factories. Do not assume every HAL has a universal `open()` method or identical exclusivity semantics. Read the owning API: a synchronous output, a packet sink and an acquisition session have different resource needs. The [static-device reference](../../docs/static-device-composition.md) describes the catalogue's implemented scope and ownership rules.
 

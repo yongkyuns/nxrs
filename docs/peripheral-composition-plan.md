@@ -542,6 +542,15 @@ configuration, persistent instance storage and ownership/fault state. Common HAL
 machinery controls construction; aliases return the same object. Keep the
 session's stop/join and typed callback contract independent from permanent identity.
 
+The [current ownership limits](static-device-composition.md#permanent-device-objects-and-temporary-sessions)
+remain part of issue #246: duplicate acquisition is checked at runtime, while
+repository rules constrain the public IMU/GNSS/battery construction APIs.
+Review that boundary for external catalogues before claiming uniqueness for all
+safe Rust callers. Record the limits of BSP endpoint identity and direct native
+access. Named capability groups alone do not complete the physical hierarchy
+goal; define the remaining configuration/inspection relationships and application
+needs without adding a runtime registry merely to complete a tree.
+
 Migrate `hal/imu/src/platform/nuttx/{mod,device,irq}.rs`, session integration and
 every global poison path. Define private runtime access and prove that Drop cannot
 allow reacquisition while old workers/callbacks can still use the instance.
@@ -571,6 +580,12 @@ GNSS-only detached dependency closures; retain camera-only and other existing
 external-consumer witnesses. Do not let a fixture that includes both sensor HALs
 hide undeclared sibling catalog access. Preserve explicit simulation/qualification
 profiles and portable service logic.
+
+Demonstrate reuse with a stable logical alias and unchanged application/service
+source across supported board or chip selections. Each selected device must meet
+the same required capability contract; a shared name cannot provide a missing
+driver, sample rate or timing guarantee. Keep this evidence separate from native
+and physical qualification.
 
 The external product witness additionally selects a product-owned catalogue,
 inherits a renamed optional path driver through Cargo workspace metadata,

@@ -64,16 +64,23 @@ optional driver dependencies. Gate uniquely named implementation modules once
 with additive features; the existing OS/provider `selected` boundary does not
 require sensor implementations to be mutually exclusive.
 
-An active physical device has one permanent static allocation with private
-configuration, instance storage and ownership/fault state. Aliases refer to that
-object, and acquisition creates a separate exclusive session. Common HAL
-machinery must enforce uniqueness and quiescent release. Different devices can
-run independently, including two of the same model; aliases cannot create new
-ownership guards. IMU implements this through `imu::Device` references returned by
+The validated device configuration gives each active physical endpoint one
+permanent static object with private configuration, instance storage and the
+state required by its capability. Aliases refer to that object. IMU and GNSS
+acquisition creates an exclusive session, with duplicate acquisition checked at
+runtime. Battery protects each status request and returns `Busy` on overlap.
+Different devices can run independently, including two of the same model;
+aliases cannot create new ownership guards. IMU implements this through `imu::Device` references returned by
 `device::imu::primary_imu()` and profile-defined `device::imu::<name>()`; acquisition uses
 `Device::open` or `Device::open_default`. Its worker retains storage and ownership through final
 delivery, sink destruction and resource cleanup. GNSS uses the same named-device
 pattern through `device::gnss`, with per-receiver UART restoration and quarantine.
+
+The [ownership contract](static-device-composition.md#permanent-device-objects-and-temporary-sessions)
+separates build validation, Rust type rules, runtime checks and repository rules.
+Public IMU/GNSS/battery constructors and direct native access remain outside a
+global exclusion guarantee. Named capability groups do not yet provide a
+complete physical hardware hierarchy.
 
 `device::led` and `device::display` expose the configured LED set and display
 through the same named-access pattern. Each HAL owns its static object so

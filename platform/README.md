@@ -7,6 +7,13 @@ for the capabilities the application consumes. The build resolves compatible
 drivers, resources and aliases from the profile. Each selected physical endpoint
 has one static object; aliases share its ownership state.
 
+Obtaining a reference identifies the device. Exclusive acquisition checks its
+state at runtime and can return `Busy`; Rust's type rules then govern the acquired
+handle. Battery instead protects each status query. These guarantees apply to
+the configured objects, with limits for public construction and direct native
+access. See the [ownership contract](../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions)
+and [NuttX path comparison](../docs/nuttx-device-access.md#paths-and-device-ownership).
+
 To migrate existing callers, replace the `nxrs-composition` dependency with
 `nxrs-device` and change `composition::` paths to `device::`; profile fields and
 catalogue paths are unchanged.
