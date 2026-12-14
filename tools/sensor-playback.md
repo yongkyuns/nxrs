@@ -255,8 +255,12 @@ equal independent replay histories and zero rejected inputs.
 
 ### Recorded host result
 
-The complete numerical regression passed with the pinned filter revision
-`baa0f38a4a5168c05c1c1f57549d67da115b54cc` and the prepared fixture above.
+NXRS uses fusion revision `cdffcecb30ae43e8f5c11290747067793d66e6a0`.
+Its default covariance batch spans up to five prediction-only IMU intervals and starts again after each
+covariance commit. Vehicle constraints retain their independent ten-interval
+stride. The recorded baseline below was measured with revision
+`baa0f38a4a5168c05c1c1f57549d67da115b54cc`.
+
 Both estimators consumed all 213,790 IMU records and 3,710 GNSS
 records with default configuration, no reference inputs, no rejected measurements
 and no IMU discontinuities. Their observed histories matched throughout.
