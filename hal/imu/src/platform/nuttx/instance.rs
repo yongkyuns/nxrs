@@ -7,7 +7,7 @@ use acquisition::{probe::Trace, readiness};
 use peripheral::imu::{Error, Imu};
 use std::sync::Mutex;
 
-/// Canonical storage for platform composition. Declare each physical endpoint
+/// Permanent storage for catalogue wiring. Declare each physical endpoint
 /// once, after profile validation; aliases must share that same static instance.
 /// Applications acquire devices through their catalogue, never construct them.
 pub struct Instance<S: Imu + Send + 'static, R: 'static> {
@@ -20,6 +20,10 @@ pub struct Instance<S: Imu + Send + 'static, R: 'static> {
     initialize: fn(R, S::Settings) -> Result<S, Error>,
 }
 impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
+    /// Construct one owner for a validated catalogue declaration or HAL test.
+    /// `cargo nxrs build` checks construction-module use in production consumers.
+    /// This remains a public, safe factory; it does not reserve an endpoint
+    /// against another handwritten factory or a native caller.
     pub const fn new(
         id: &'static str,
         irq_path: Option<&'static str>,

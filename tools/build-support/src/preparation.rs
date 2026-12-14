@@ -12,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod construction;
+
 pub const ENVIRONMENT: &str = "NXRS_PREPARED_CONFIGURATION";
 
 /// Generate the selected provider's configuration and return every source input.
@@ -142,7 +144,9 @@ fn identity(
     ))
 }
 
-/// Render consumed path catalogues before Cargo and publish an immutable handoff.
+/// Check selected production consumers, render their catalogues and publish an
+/// immutable handoff. Pass Cargo's normal dependency graph, without build or dev
+/// dependencies; host generators and explicit qualification are separate callers.
 pub fn prepare_consumers<'a>(
     consumers: impl IntoIterator<Item = (&'a Path, &'a BTreeSet<String>)>,
     profile: &Profile,
@@ -154,13 +158,16 @@ pub fn prepare_consumers<'a>(
     reject_symlink(&out)?;
     let mut selected = BTreeMap::new();
     for (directory, features) in consumers {
-        let manifest = crate::profile::manifest(&directory.join("Cargo.toml"))?;
-        let Some(declarations) = device_capabilities(&manifest)? else {
-            continue;
-        };
         let directory = directory
             .canonicalize()
             .map_err(|error| error.to_string())?;
+        let manifest = crate::profile::manifest(&directory.join("Cargo.toml"))?;
+        if !construction_owner(&directory, &manifest, profile)? {
+            construction::check(&directory, &manifest, &out)?;
+        }
+        let Some(declarations) = device_capabilities(&manifest)? else {
+            continue;
+        };
         let mut capabilities = BTreeMap::new();
         for capability in declarations
             .into_iter()
@@ -198,6 +205,37 @@ pub fn prepare_consumers<'a>(
     reject_symlink(&path)?;
     write_if_changed(&path, &text)?;
     Ok(Some(path))
+}
+
+fn construction_owner(
+    directory: &Path,
+    manifest: &serde_json::Value,
+    profile: &Profile,
+) -> Result<bool> {
+    let name = manifest["package"]["name"].as_str().unwrap_or("");
+    if manifest
+        .pointer("/package/metadata/nxrs/kind")
+        .and_then(serde_json::Value::as_str)
+        == Some("hal-capability")
+        && name
+            .strip_prefix("nxrs-")
+            .is_some_and(|capability| crate::profile::CAPABILITIES.contains(&capability))
+    {
+        // Preserve standalone and detached copies of the actual capability
+        // packages. Merely adding HAL metadata to a consumer is not sufficient.
+        return Ok(true);
+    }
+    for capability in device_capabilities(manifest)?.unwrap_or_default() {
+        let Some(expected) = profile.consumer_catalogue(capability)? else {
+            continue;
+        };
+        if name == expected.name
+            && same_declarations(&Package::load_capability(directory, capability)?, &expected)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Validate the selected catalogue's inputs and copy its output into Cargo's OUT_DIR.
@@ -365,6 +403,55 @@ fn write_if_changed(path: &Path, contents: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn construction_requires_the_selected_catalogue_not_just_its_metadata() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let profile = Profile::resolve(&root, "mock").unwrap();
+        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+        let directory = temp.0.join("wiring");
+        fs::create_dir_all(directory.join("src")).unwrap();
+        fs::write(
+            directory.join("Cargo.toml"),
+            r#"
+[package]
+name = "external-wiring"
+version = "0.1.0"
+[package.metadata.nxrs]
+device-capabilities = ["imu"]
+[features]
+imu = []
+"#,
+        )
+        .unwrap();
+        fs::write(
+            directory.join("src/lib.rs"),
+            "use motion::{construction::Instance};\n",
+        )
+        .unwrap();
+        let features = BTreeSet::from(["imu".to_owned()]);
+        let prepare = |profile: &Profile| {
+            prepare_consumers(
+                [(directory.as_path(), &features)],
+                profile,
+                "x86_64-unknown-linux-gnu",
+                "linux",
+                &temp.0.join("configuration"),
+            )
+        };
+        let error = prepare(&profile).unwrap_err();
+        assert!(
+            error.contains("external-wiring uses the construction API"),
+            "{error}"
+        );
+
+        let mut catalogues = crate::bindings::Catalogs::default();
+        catalogues
+            .insert("imu", Package::load_capability(&directory, "imu").unwrap())
+            .unwrap();
+        let selected = Profile::from_data_with_catalogs(profile.data, vec![], catalogues);
+        assert!(prepare(&selected).unwrap().is_some());
+    }
 
     #[test]
     fn detached_catalogues_must_preserve_resource_feature_declarations() {

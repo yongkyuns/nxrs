@@ -62,6 +62,20 @@ The default configurations are under [the platform directories](../../platform/)
 
 The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings under `platform/nuttx/resources/` connect admitted native settings to Rust endpoints.
 
+The `hardware` section groups declared devices under their controller paths.
+It covers composed devices and named NuttX endpoints.
+Each controller lists its resource IDs and available BSP binding and pin settings,
+with device addresses or chip selects and aliases underneath. Wake and PPS
+references point to the separate `signals` entries. Named native endpoints appear
+as leaves because their underlying bus connections are not described by the
+composition. Their profiles can be inspected without a composition header.
+
+Its `scope: "declared"` includes board devices the application may not use. The
+report describes the validated configuration; it is not a runtime device tree or
+proof that a device is present or linked into the firmware. The same view appears
+under `deployment.hardware` in build reports, including dry runs. It is built on
+the host and adds no runtime registry.
+
 The report's `setting-sources` shows where each profile field was written.
 `build-policy` shows the selected NuttX build options and why they were selected;
 `resource-budgets` shows configured stack sizes and priorities. Use `--dry-run`
@@ -78,7 +92,7 @@ Read the output in this order:
 
 1. Check the profile name, target, and board. Make sure this is the configuration you intend to build.
 2. Check capability bindings. Availability here does not prove the application actually depends on that capability.
-3. For a composed device, inspect its resource, address or endpoint, wake settings, and aliases.
+3. Follow the device's controller and aliases in `hardware`, then check its resource settings and any wake or PPS signal references.
 4. Check the source list and setting sources to see which profile or overlay supplied the final value.
 5. Use `cargo nxrs config check` with the same application and profile selections to check native Kconfig resolution. After a real NuttX build, inspect the effective `resolved.config` retained with the image.
 

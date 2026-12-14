@@ -2,6 +2,7 @@ use crate::{Device, Error, Status};
 use peripheral::battery::Gauge;
 use std::sync::{Mutex, TryLockError};
 
+/// One gauge owner. Catalogue aliases must share this object's query gate.
 pub struct Instance<G, B> {
     binding: B,
     open: fn(B) -> Result<G, Error>,
@@ -9,6 +10,10 @@ pub struct Instance<G, B> {
 }
 
 impl<G, B> Instance<G, B> {
+    /// Construct one owner for a validated catalogue declaration or HAL test.
+    /// `cargo nxrs build` checks construction-module use in production consumers.
+    /// This remains a public, safe factory; it does not reserve an endpoint
+    /// against another handwritten factory or a native caller.
     pub const fn new(binding: B, open: fn(B) -> Result<G, Error>) -> Self {
         Self {
             binding,

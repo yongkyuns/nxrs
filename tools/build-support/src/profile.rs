@@ -525,6 +525,30 @@ impl Profile {
         &self.catalogs
     }
 
+    /// Identify a consumed catalogue even when this profile leaves its
+    /// capability unbound. Reuse the normal product/SDK selection rules.
+    pub(crate) fn consumer_catalogue(
+        &self,
+        capability: &str,
+    ) -> Result<Option<crate::bindings::Package>> {
+        if let Some(package) = self.catalogs.package(capability) {
+            return Ok(Some(package.clone()));
+        }
+        let Some(root) = self
+            .sdk_root
+            .as_deref()
+            .filter(|_| CAPABILITIES.contains(&capability))
+        else {
+            return Ok(None);
+        };
+        let catalogs = Catalogs::load(
+            root,
+            std::iter::once(capability),
+            self.product_manifest.as_deref(),
+        )?;
+        Ok(catalogs.package(capability).cloned())
+    }
+
     pub fn resolve(root: &Path, name: &str) -> Result<Self> {
         Self::resolve_with_overlays(root, name, &[])
     }
@@ -996,13 +1020,33 @@ impl Profile {
         fields.insert("setting-sources".into(), json!(self.origins.iter()
             .filter(|(field, _)| !field.is_empty()).collect::<BTreeMap<_, _>>()));
         fields.remove("resolved-composition");
-        if let Some(graph) = self.composition()? {
+        let graph = self.composition()?;
+        fields.insert("hardware".into(), self.hardware_report(graph.as_ref())?);
+        if let Some(graph) = graph {
             fields.insert(
                 "resolved-composition".into(),
                 self.composition_report(&graph),
             );
         }
         Ok(value)
+    }
+    /// Inspect declared connections using the same validated graph as the build.
+    /// This does not resolve the application's consumed Cargo packages.
+    pub fn hardware_report(&self, graph: Option<&Composition>) -> Result<Value> {
+        let native;
+        let endpoints = match graph {
+            Some(graph) => &graph.native_endpoints,
+            None => {
+                native = composition::native_endpoints(&self.data, &self.origins)?;
+                &native
+            }
+        };
+        Ok(crate::hardware::report(
+            &self.data,
+            graph,
+            endpoints,
+            &self.catalogs,
+        ))
     }
     pub fn composition_report(&self, graph: &Composition) -> Value {
         let binding_sources = self

@@ -160,6 +160,7 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
     if os == "nuttx" {
         evidence["nuttx-build-mode"] = json!(if protected { "protected" } else { "flat" });
     }
+    evidence["hardware"] = profile.hardware_report(composition.as_ref())?;
     if let Some(graph) = composition {
         evidence["resolved-composition"] = profile.composition_report(&graph);
     }

@@ -310,7 +310,7 @@ fn acquire<R: Protocol + AsRef<Serial> + AsMut<Serial>>(
     })
 }
 
-/// One canonical physical receiver. Aliases must return this same static object.
+/// One physical receiver. Catalogue aliases must return this same static object.
 pub struct Instance<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> {
     id: &'static str,
     path: &'static str,
@@ -322,6 +322,10 @@ pub struct Instance<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static
     construct: fn(Serial) -> R,
 }
 impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> Instance<R> {
+    /// Construct one owner for a validated catalogue declaration or HAL test.
+    /// `cargo nxrs build` checks construction-module use in production consumers.
+    /// This remains a public, safe factory; it does not reserve the UART against
+    /// another handwritten factory or a native caller.
     pub const fn new(
         id: &'static str,
         path: &'static str,

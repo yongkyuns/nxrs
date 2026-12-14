@@ -116,8 +116,17 @@ The renderer emits typed I²C, SPI, or UART bindings and one static instance per
 configured endpoint. Named accessors and aliases borrow that instance. The HAL
 owns acquisition and releases the instance only after delivery and cleanup retire.
 
-After Cargo resolves the production graph, the build controller renders the
-consumed path catalogues through shared binding validation. It publishes
+After Cargo resolves the production graph, the build controller checks its local
+production consumers for direct construction-module use. The selected catalogue
+must match the resolved binding declarations; adding `device-capabilities` to an
+application does not exempt it. HAL capability packages retain their construction
+and qualification APIs. The source check excludes host build dependencies, comments,
+string literals, build output and nested packages, and does not expand macros or
+generated consumer code. It reserves `construction` paths/imports in checked local
+consumer source, as the repository audit does, including unrelated local modules
+with that name. See the [ownership boundary](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
+
+The controller renders consumed path catalogues through shared binding validation. It publishes
 immutable configuration files and a handoff keyed by profile, compiler target,
 package inputs and generator revision. `provider-selection.json` records the
 handoff path. The common `configure_composition()` adapter verifies those inputs and
