@@ -95,6 +95,35 @@ Conceptually:
 
 This is the preferred path because it has no Nxrs-specific translation layer.
 
+### Paths and device ownership
+
+A BSP can register a logical name such as `/dev/ttyGnss`, keeping that name stable
+across boards. NuttX already provides naming and driver dispatch through its
+[device registrations](https://nuttx.apache.org/docs/latest/os/filesystem/special_files_dev_num.html).
+The driver may reject additional opens or implement its own sharing and locking
+rules; enabled [filesystem permissions](https://nuttx.apache.org/docs/latest/os/filesystem/file_permission.html)
+can also restrict access.
+
+Opening a `File` owns a descriptor, without automatically reserving a complete
+GNSS protocol session. In the
+[pinned NuttX UART implementation](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/serial/serial.c),
+multiple opens share the receiver buffer. Competing readers can consume different
+parts of the byte stream. Locking individual reads does not protect a command,
+response and configuration sequence across calls.
+
+NXRS adds a portable typed capability, checked configuration and an explicit
+ownership lifetime around that native endpoint. One receiver owner can deliver
+parsed observations to several consumers. Its Rust ownership flag applies to
+callers using the configured NXRS object; direct native opens follow the native
+driver's rules. See [device ownership checks and limits](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
+
+The provider still uses `File` and NuttX VFS operations. Path lookup happens at
+[open](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/fs/vfs/fs_open.c);
+later [I/O](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/fs/vfs/fs_read.c)
+uses the descriptor's registered operations. A named static
+accessor does not remove that dispatch, native buffering, synchronization or std
+cost. Measure the complete selected path when making performance claims.
+
 ## 3. Typed Rust APIs, not OS APIs
 
 The public HAL contract describes the hardware capability, not how NuttX

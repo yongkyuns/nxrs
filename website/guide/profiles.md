@@ -204,6 +204,12 @@ The [peripheral composition reference](../../docs/peripheral-composition.md) con
 
 References and aliases point to configured objects. They do not independently acquire the hardware. The capability's acquisition method establishes an active lifetime and can report busy, unsupported, or initialization failure. Two aliases for the same physical device share ownership state; separate configured devices can have independent lifetimes while sharing a serialized bus.
 
+Keep the logical alias stable when changing a supported chip or its board wiring.
+The application can keep using the same capability API if the replacement meets
+its requirements. These capability groups are not yet a complete physical device
+tree. See [ownership checks](../../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions)
+and [how devicetree enables reuse](../../docs/static-device-composition.md#portability-and-the-zephyr-comparison).
+
 ### Named LED access
 
 Declare `nxrs-led` as a direct application dependency for the HAL traits, and

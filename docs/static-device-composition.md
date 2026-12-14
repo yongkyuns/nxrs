@@ -23,9 +23,9 @@ Native LED and display access refer to their HALs' existing static objects so de
 generated aliases share ownership. The shared build system resolves profiles and generates
 validated configuration and instance declarations. Cargo features enable the
 required implementations. Every configured physical device in the firmware's
-active instance set has one canonical, statically allocated, opaque object with
-its own configuration, persistent
-instance storage and ownership/fault state. Aliases refer to those objects.
+active instance set has one shared, statically allocated, opaque object with
+its own configuration, persistent instance storage and the ownership/fault state
+required by its capability. Aliases refer to those objects.
 
 Applications keep using capability contracts and logical aliases. Fixed hardware
 is bound to concrete implementations at build time. Multiple devices, including
@@ -38,7 +38,7 @@ multiple devices using the same implementation, are supported by construction.
 | Capability | A portable API with observations, requirements, errors and lifecycle semantics | IMU measurements and acquisition |
 | Implementation | Runtime code that implements the capability using a chip driver or OS facility | IMU acquisition using the BMI270 driver’s shared device contract |
 | Resource | An OS/controller facility needed by an implementation | I2C controller, UART, GPIO interrupt or SPI chip select |
-| Device instance | One configured physical endpoint with canonical identity and state | BMI270 at address 0x68 on the sensor bus |
+| Device instance | One configured physical endpoint whose identity and state are shared by its aliases | BMI270 at address 0x68 on the sensor bus |
 | Alias | A logical name that refers to a device for a product purpose | Default IMU, front IMU or backup IMU |
 | Acquisition session | A temporary, exclusive owner of active use of a device | A running sample worker with stop/join operations |
 
@@ -117,10 +117,12 @@ bindings. Target compile/link evidence is separate from physical qualification.
 
 ### Current coverage and remaining native endpoints
 
-Generated device names currently cover IMU, GNSS, battery, LED and display. IMU and GNSS
-hold exclusive sessions; battery serializes each synchronous status request
-through its shared instance. Applications use typed namespaces rather than a
-runtime tree that they enumerate.
+Generated device names currently cover IMU, GNSS, battery, LED and display. IMU
+and GNSS hold exclusive sessions. Battery guards each synchronous status request
+and returns `Busy` on overlap; it has no long-lived acquisition session.
+Applications use names grouped by capability. This is not yet a complete physical
+hierarchy that applications can traverse. Configuration describes supported
+device/resource relationships; named access does not require a runtime registry.
 
 LED supports one configured set, identified as `led`. `device::led::led()`,
 `primary_led()` and profile-defined aliases return that same permanent
@@ -336,23 +338,40 @@ part of the evidence.
 
 Provide one actual `static` object for every device in the active instance set. Its
 private storage contains immutable identity/configuration, persistent instance
-state and an ownership/fault record. Initialize hardware at boot or first
+state and any ownership/fault state required by its capability. Initialize hardware at boot or first
 acquisition according to the documented policy; compile-time allocation does
 not perform I/O.
 
-Common HAL instance machinery must enforce construction and acquisition
-invariants. Applications use catalogue accessors. The HAL construction API is exposed for
-platform wiring and qualification; architecture checks reject its use in app or
-service code. External consumers must honor the same canonical-instance requirement. Generated alias accessors refer
-to the canonical object. Avoid copyable `const DeviceSlot` values and statics
+Applications use catalogue accessors. Generated aliases refer to the same object.
+The safe public construction APIs for
+[IMU](../hal/imu/src/platform/nuttx/instance.rs),
+[GNSS](../hal/gnss/src/platform/nuttx/mod.rs) and
+[battery](../hal/battery/src/platform/nuttx/mod.rs) exist for platform wiring and
+qualification. Code using those constructors can create two objects for the same
+endpoint, each with independent ownership state. The repository's
+[architecture checks](../tools/check-architecture.py) reject construction in app
+and service code; external catalogues must follow the same one-instance rule.
+The sealed IMU/GNSS `Device` traits restrict new trait implementations, but do not
+prevent duplicate use of an existing public constructor. LED and display keep
+their configured objects private and expose references to those objects.
+
+Avoid copyable `const DeviceSlot` values and statics
 hidden inside generic functions: Rust defines one such generic-scope static,
 not a separate allocation for each monomorphization.
 
-Shared references to a device may be copied. The acquisition lease is exclusive
-and non-Clone. Reacquiring the same device returns Busy while its previous use
-is active or retiring. A different device can be acquired independently.
+Shared references to a device may be copied without acquiring it. For exclusive
+capabilities, the acquisition lease is non-Clone. Both competing `open()` calls
+can compile; reacquiring the same object returns `Busy` at runtime while its
+previous use is active or retiring. A different device can be acquired independently.
 Fault/poison state belongs to the affected device, including partial startup,
 IRQ registration rollback and IRQ unregister failures.
+
+| Check | What it enforces |
+| --- | --- |
+| Build preparation | Validates declared devices, aliases and known endpoint conflicts; generates one object per selected physical device |
+| Rust type checking | Enforces the handle's move, borrow and type rules; does not prove that two calls cannot acquire the same physical endpoint |
+| Runtime acquisition | Checks the configured object's ownership state and retains ownership through its required cleanup |
+| Repository architecture checks | Reject native paths and device construction in app/service code; external consumers need the same discipline |
 
 Keep the `imu::Session` contract:
 cancellation, observable terminal failure, dropped-event accounting, completion
@@ -393,6 +412,8 @@ device owners. Reject duplicate device declarations for one endpoint; express
 legitimate aliases as aliases referring to one device. Detect exclusive IRQ/CS and
 pin claims where metadata supports that proof, including console/UART conflicts.
 State the limits when BSP metadata or path aliases cannot establish identity.
+Normalizing path spelling does not prove that two different native paths reach
+different hardware. These checks cover the declared graph and known BSP mapping.
 
 | Resource | Ownership and sharing policy |
 | --- | --- |
@@ -407,6 +428,11 @@ reservation and transaction facilities. Descriptor lifetime, physical resource
 reservation, device/session ownership and transaction atomicity are separate
 guarantees. Rust cooperative ownership does not exclude arbitrary native code,
 another process or another independently linked image.
+Direct native opens do not consult the Rust ownership flag; the native driver's
+policy determines whether they succeed. The current guarantee is one active
+owner through each configured exclusive NXRS object. See
+[NuttX paths and device ownership](nuttx-device-access.md#paths-and-device-ownership)
+for the native contract and the costs that remain underneath it.
 
 Preserve rollback, quarantine, cancellable waits, bounded typed delivery and
 retained terminal faults. ISR code only performs qualified bounded notification;
@@ -423,19 +449,48 @@ policy. The HAL must report accepted rate/range/timing and reject unsupported
 requirements; a common API does not make different sensors physically identical.
 Coordinate frames, calibration and timestamp meaning remain explicit contracts.
 
-Zephyr separates software support in Kconfig from hardware instances in
-devicetree. Its device model holds build-time configuration and per-instance
-runtime data, and applications can use common subsystem APIs and logical
-devicetree aliases. Nxrs borrows the separation and permanent physical identity.
-See [devicetree versus Kconfig](https://docs.zephyrproject.org/latest/build/dts/dt-vs-kconfig.html)
-and the [device driver model](https://docs.zephyrproject.org/latest/kernel/drivers/index.html).
+Zephyr separates reusable hardware descriptions from software support. Its
+[devicetree inputs](https://docs.zephyrproject.org/latest/build/dts/intro-input-output.html)
+and [Kconfig choices](https://docs.zephyrproject.org/latest/build/dts/dt-vs-kconfig.html)
+serve different purposes:
 
-Zephyr's shared device pointer does not itself provide a Rust exclusive lease.
-Its common driver APIs normally dispatch through function pointers. Devicetree
-generation supplies macros; driver code still maps properties into its private
-configuration/data structures. Nxrs need not copy those mechanisms to obtain
-static identity and portable capability use. See
-[devicetree API usage](https://docs.zephyrproject.org/latest/build/dts/api-usage.html).
+| Input | Reuse it provides |
+| --- | --- |
+| SoC `.dtsi` | Common controller, register and interrupt descriptions shared by boards |
+| Board `.dts` | Board wiring and installed components using those SoC definitions |
+| `.overlay` | Product selections and changes without copying the board description |
+| YAML binding and `compatible` | Required properties and types for matching hardware; validation does not implement a driver |
+| Logical alias | A stable application role that can select a different device on another board |
+| Kconfig and driver code | Software support and code that create enabled device instances from generated properties |
+
+The build produces the resolved `zephyr.dts` and C definitions. Drivers use those
+definitions to create their configuration, state and device objects; ordinary
+access does not parse the tree at runtime. A node alone does not ensure its driver
+is built. See [device instantiation](https://docs.zephyrproject.org/latest/build/dts/howtos.html)
+and [missing-driver errors](https://docs.zephyrproject.org/latest/build/dts/troubleshooting.html).
+
+`DEVICE_DT_GET(DT_ALIAS(primary_imu))` obtains a static device address.
+`device_is_ready()` checks initialization, without reserving the device.
+The shared pointer is not an exclusive owner. For example, Zephyr's
+[sensor Fetch/Get contract](https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/fetch_and_get.html)
+requires caller locking for concurrent fetch/get operations; most such drivers
+do not provide exclusivity across those calls. Driver and bus locking must be
+evaluated for the operation's lifetime. Common subsystem APIs normally use
+function-pointer tables; static identity alone does not prove zero dispatch or
+linked-code cost. See the [device driver model](https://docs.zephyrproject.org/latest/kernel/drivers/index.html).
+
+NXRS profiles, overlays, driver bindings, selected Cargo features and generated
+names provide related reuse. A board can change an IMU's bus/address, or select
+another supported IMU, while its app still uses `device::imu::primary_imu()` and
+the same required capability contract. Several physical instances reuse one driver
+implementation; several aliases of one instance share its state. Zephyr permits
+devicetree use in applications; NXRS keeps hardware choices in configuration and
+wiring below the portable app/service boundary.
+
+This is not full devicetree support or a complete hardware hierarchy. Reusing a
+Zephyr `.dts` does not by itself configure a NuttX BSP or register its drivers.
+Keep one source for each hardware setting and qualify native support; adopting
+DTS syntax or a second runtime registry is not required for these reuse benefits.
 
 Source portability, identical firmware binaries and support across operating
 systems are separate properties. This decision claims a portable source/API

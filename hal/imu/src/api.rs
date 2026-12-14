@@ -17,7 +17,8 @@ pub use peripheral::imu::{AppliedConfig, Config};
 pub trait Sealed {}
 
 /// A permanent, profile-selected device. References may be shared; acquisition
-/// is exclusive. Construction and physical resources stay private to the HAL.
+/// is exclusive and checked at runtime. Public construction is reserved for
+/// catalogue wiring and qualification; applications use named catalogue accessors.
 pub trait Device: Sealed + Sync {
     /// Canonical profile device ID; aliases return the same identity.
     fn id(&self) -> &'static str;
