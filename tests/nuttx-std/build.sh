@@ -330,6 +330,9 @@ elif test "$TARGET" = riscv32imac-unknown-nuttx-elf; then
   make -C "$OUT/nuttx/libs/libm" -j"${CARGO_BUILD_JOBS:-4}" \
     TOPDIR="$OUT/nuttx" CROSSDEV="$CROSSDEV" context all
 fi
+# Header generation marks BASE_DEFCONFIG dirty; retain the actual prepared
+# configuration before Rust, then require it to survive the final native link.
+cp "$OUT/nuttx/.config" "$OUT/resolved.config"
 python3 - "$ROOT" "$OUT" "$APP" "$TARGET" "$CROSSDEV" "$BIN" <<'PY_CONTEXT'
 import json, pathlib, subprocess, sys
 root, out, app = map(pathlib.Path, sys.argv[1:4])
@@ -424,6 +427,7 @@ unset RUSTFLAGS
 make -C "$OUT/nuttx" -j"${CARGO_BUILD_JOBS:-4}" CROSSDEV="$CROSSDEV" NXRS_STD_ELF="$ELF" ESPTOOL_BINDIR=.
 
 # Compile the ABI witnesses against generated target headers before any boot.
+cmp "$OUT/nuttx/.config" "$OUT/resolved.config"
 python3 tests/nuttx-std/check-abi.py --self-test
 python3 tests/nuttx-std/check-abi.py --out "$OUT" --target "$TARGET" --require-finalized-context "${ABI_ARGS[@]}"
 if test "$PROFILE" = udp || test "$INTEGRATION" = 1; then
