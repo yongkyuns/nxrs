@@ -133,6 +133,14 @@ files. No SDK chip registry or generator model branch is needed. The product
 application declares the composition as a direct dependency, with the portable
 capability feature enabled; renaming and workspace inheritance are supported.
 
+The product build checks construction-module use in its selected local production
+packages. Only HAL capability packages and a catalogue matching the resolved
+profile may use that API. Applications and services use the named accessors;
+adding catalogue metadata to a consumer does not bypass the check. Catalogue
+factories must still create owners only from the prepared declarations and keep
+aliases on the same object. The check does not inspect macro-generated consumer
+code or prevent native code from opening the same endpoint.
+
 From the NXRS checkout, use the same build frontend with the external application
 manifest:
 

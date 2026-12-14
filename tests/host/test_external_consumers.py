@@ -228,6 +228,32 @@ class ExternalConsumerTests(unittest.TestCase):
                              env=self.environment, capture_output=True, text=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+        # Recheck ordinary source edits even when prepared inputs and compiled
+        # artifacts already exist. Renaming or grouping a HAL import must not
+        # let an application create a separate physical-device owner.
+        source = self.directory / "src/main.rs"
+        manifest = self.directory / "Cargo.toml"
+        original_source = source.read_text()
+        try:
+            for imported in (
+                "use motion::construction::Instance;",
+                "use position::{construction as factory};",
+                "use motion::*; use construction::Instance;",
+            ):
+                with self.subTest(imported=imported):
+                    source.write_text(imported + "\n" + original_source)
+                    rejected = subprocess.run(
+                        [str(frontend), "--workspace-root", str(ROOT), "build", "--profile", "mock",
+                         "--manifest-path", str(manifest), "--out", str(output)],
+                        cwd=self.directory, env=self.environment, capture_output=True, text=True, timeout=180,
+                    )
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(f"{source}:1", rejected.stderr)
+                    self.assertIn("uses the construction API", rejected.stderr)
+                    self.assertIn("named device accessors", rejected.stderr)
+        finally:
+            source.write_text(original_source)
+
         # Cargo must fail before acquisition if given the right profile for the wrong target.
         data = json.loads(receipt.read_text())
         data["target"] = "wrong-target"

@@ -54,6 +54,28 @@ pub(crate) fn native_path(data: &Value, capability: &str) -> Result<String> {
     normalized_path(path).map_err(|error| format!("{capability}.device: {error}"))
 }
 
+pub(crate) fn native_endpoints(
+    data: &Value,
+    origins: &BTreeMap<String, PathBuf>,
+) -> Result<BTreeMap<String, NativeEndpoint>> {
+    let mut endpoints = BTreeMap::new();
+    for &capability in NATIVE_CAPABILITIES {
+        if data["hal"][capability] != "nuttx" {
+            continue;
+        }
+        endpoints.insert(
+            capability.into(),
+            NativeEndpoint {
+                capability: capability.into(),
+                device: native_path(data, capability).map_err(|error| {
+                    diagnostic(origins, &format!("{capability}.device"), &error)
+                })?,
+            },
+        );
+    }
+    Ok(endpoints)
+}
+
 /// Seed and enabled endpoint identities for one coordinated simulation run.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -307,6 +329,15 @@ pub(crate) enum Resource {
 }
 
 impl Resource {
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            Self::I2c { device, .. }
+            | Self::Spi { device, .. }
+            | Self::GpioInterrupt { device, .. }
+            | Self::Uart { device, .. } => device,
+        }
+    }
+
     pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::I2c { .. } => "i2c",
@@ -442,21 +473,7 @@ pub(crate) fn resolve_with_providers_and_origins(
     if data.get("roles").is_some() {
         return Err(diagnostic(origins, "roles", "rename [roles] to [aliases]"));
     }
-    let mut native_endpoints = BTreeMap::new();
-    for &capability in NATIVE_CAPABILITIES {
-        if data["hal"][capability] != "nuttx" {
-            continue;
-        }
-        native_endpoints.insert(
-            capability.into(),
-            NativeEndpoint {
-                capability: capability.into(),
-                device: native_path(data, capability).map_err(|error| {
-                    diagnostic(origins, &format!("{capability}.device"), &error)
-                })?,
-            },
-        );
-    }
+    let native_endpoints = native_endpoints(data, origins)?;
     let has_graph_fields = ["resources", "devices", "aliases"]
         .iter()
         .any(|key| data.get(*key).is_some());

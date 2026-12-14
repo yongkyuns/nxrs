@@ -6,6 +6,7 @@ pub mod archive;
 pub mod bindings;
 pub mod composition;
 mod configuration;
+mod hardware;
 pub mod native;
 mod native_nuttx;
 pub mod nuttx_resources;

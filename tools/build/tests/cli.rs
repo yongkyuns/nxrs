@@ -703,6 +703,11 @@ fn cli_overlay_repairs_a_removed_alias_and_dry_run_matches_inspection() {
         plan["deployment"]["resolved-composition"]["semantic-digest"],
         inspected["resolved-composition"]["semantic-digest"]
     );
+    assert_eq!(plan["deployment"]["hardware"], inspected["hardware"]);
+    assert_eq!(inspected["hardware"]["scope"], "declared");
+    let devices = &inspected["hardware"]["controllers"]["/dev/i2c0"]["devices"];
+    assert_eq!(devices["replacement"]["aliases"], serde_json::json!(["imu"]));
+    assert!(devices.get("imu").is_none());
 
     // A named overlay is resolved before a normal build reaches Cargo too.
     fs::create_dir_all(root.0.join("tests/profiles/overlays")).unwrap();

@@ -123,6 +123,10 @@ and returns `Busy` on overlap; it has no long-lived acquisition session.
 Applications use names grouped by capability. This is not yet a complete physical
 hierarchy that applications can traverse. Configuration describes supported
 device/resource relationships; named access does not require a runtime registry.
+The existing profile and build reports expose these connections in a
+[`hardware` view](../website/guide/profiles.md#inspect-a-profile-before-changing-it).
+It groups declared devices by controller path and links their aliases and signals;
+native endpoints without recorded controller connections remain separate leaves.
 
 LED supports one configured set, identified as `led`. `device::led::led()`,
 `primary_led()` and profile-defined aliases return that same permanent
@@ -342,18 +346,31 @@ state and any ownership/fault state required by its capability. Initialize hardw
 acquisition according to the documented policy; compile-time allocation does
 not perform I/O.
 
-Applications use catalogue accessors. Generated aliases refer to the same object.
+Applications use catalogue accessors. The generator validates declared endpoint
+claims and creates one object per declaration; generated aliases share that object.
+The HAL rejects overlapping acquisition through each object's runtime state.
 The safe public construction APIs for
 [IMU](../hal/imu/src/platform/nuttx/instance.rs),
 [GNSS](../hal/gnss/src/platform/nuttx/mod.rs) and
 [battery](../hal/battery/src/platform/nuttx/mod.rs) exist for platform wiring and
-qualification. Code using those constructors can create two objects for the same
-endpoint, each with independent ownership state. The repository's
-[architecture checks](../tools/check-architecture.py) reject construction in app
-and service code; external catalogues must follow the same one-instance rule.
+HAL qualification. Handwritten factories can use those constructors to create
+two objects for the same endpoint, each with independent ownership state.
 The sealed IMU/GNSS `Device` traits restrict new trait implementations, but do not
 prevent duplicate use of an existing public constructor. LED and display keep
 their configured objects private and expose references to those objects.
+
+Repository [architecture checks](../tools/check-architecture.py) reject
+construction-module use above the HAL.
+`cargo nxrs build` also checks Rust source in the selected production path-package
+graph, including external consumers and renamed or grouped imports. HAL capability
+packages and catalogues whose declarations match the resolved profile are allowed
+to use construction. Merely declaring catalogue metadata does not grant access.
+Like the repository audit, this check reserves `construction` paths and imports
+in consumer source, including a local module with that name; it does not resolve
+Rust names. It does not expand macros, inspect generated consumer code, or reserve
+resources against native callers. Catalogue factory code remains
+responsible for using the prepared declarations and their resource bindings.
+The check adds no firmware state or runtime work.
 
 Avoid copyable `const DeviceSlot` values and statics
 hidden inside generic functions: Rust defines one such generic-scope static,
@@ -371,7 +388,8 @@ IRQ registration rollback and IRQ unregister failures.
 | Build preparation | Validates declared devices, aliases and known endpoint conflicts; generates one object per selected physical device |
 | Rust type checking | Enforces the handle's move, borrow and type rules; does not prove that two calls cannot acquire the same physical endpoint |
 | Runtime acquisition | Checks the configured object's ownership state and retains ownership through its required cleanup |
-| Repository architecture checks | Reject native paths and device construction in app/service code; external consumers need the same discipline |
+| Repository architecture checks | Reject native paths, target selection and device construction in app/service code |
+| Product build source check | Reject reserved construction paths and imports in selected local production consumers, including external apps and services; allow HALs and the selected catalogue |
 
 Keep the `imu::Session` contract:
 cancellation, observable terminal failure, dropped-event accounting, completion

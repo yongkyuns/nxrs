@@ -213,8 +213,13 @@ paths or platform inspection. Apps may select named devices through portable
 capability modules in `nxrs-device`; services receive HAL references.
 All other app/service dependencies on platform code remain forbidden. Catalogue
 construction depends on HAL runtime and concrete drivers, never the reverse.
-`imu::construction` is reserved for catalogue wiring and qualification, with
-architecture checks rejecting app/service use. Unbound HAL factories keep
+HAL construction modules are reserved for catalogue wiring and qualification.
+Repository architecture checks and the product build's selected-consumer source
+check reject direct app/service use, including external consumers. Public safe
+constructors remain available to trusted catalogue factories; these checks do not
+reserve resources against handwritten duplicate factories or native opens. See
+the [ownership boundary](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
+Unbound HAL factories keep
 the same API and return `Unsupported`; applications never select a provider to
 compile. The architecture audit rejects these violations without app exceptions.
 

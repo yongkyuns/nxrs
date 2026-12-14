@@ -335,6 +335,14 @@ mod tests {
             p.composition().unwrap().unwrap().imu().unwrap().path,
             "/dev/i2c1"
         );
+        let report = p.json().unwrap();
+        let hardware = &report["hardware"];
+        assert!(hardware["controllers"].get("/dev/i2c0").is_none());
+        assert_eq!(hardware["signals"], json!({}));
+        let bus = &hardware["controllers"]["/dev/i2c1"];
+        assert_eq!(bus["resources"]["sensor_bus"]["binding"], "i2c1");
+        assert_eq!(bus["resources"]["sensor_bus"]["kconfig"]["ESP32S3_I2C1_SDAPIN"], 38);
+        assert_eq!(bus["devices"]["imu"]["aliases"], json!(["imu"]));
         let config = &p.data["resolved-nuttx-resources"]["kconfig"];
         assert_eq!(config["ESP32S3_I2C1"], "y");
         assert_eq!(config["ESP32S3_I2C1_SDAPIN"], "38");
