@@ -219,3 +219,30 @@ in one Cargo output directory. Local flat/protected checks compile production
 Rust and the enabled native SPI header layout and relocatably link the selected
 path; they do not boot the firmware or exercise an electrical bus. GPIO and
 I²C physical qualification requirements remain unchanged.
+
+## CoreS3 I²C command chain
+
+The dual-IMU profile opts into the ESP32-S3 command chain for 7-bit
+register reads with a one-byte register address and up to 31 returned bytes.
+The I²C controller sends the repeated START and STOP and posts one completion.
+Reads of 32 bytes or more and other transfer shapes use the existing command
+path. The driver
+keeps ownership through a failed transfer and resets the controller
+before the next caller can use it. SMP, polled and traced builds use the
+existing implementation. [ESP32-S3 I²C controller](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=993)
+
+Run the witness on a CoreS3 with both BMI270s installed and no acquisition
+session open. Verify that address `0x6f` is unused on this fixture.
+The boot-time witness checks the actual chip IDs after alternating
+short and long reads and injecting an address NACK in both paths.
+
+```sh
+EXTRALINKCMDS=--wrap=init_main cargo +1.100.0 nxrs build \
+  --app motion-tracker --profile m5stack-cores3-dual-imu \
+  --target-c-source tests/nuttx-std/imu-qualification/i2c-chain.c \
+  --out target/cores3-i2c-witness
+```
+
+The boot console should report `CoreS3 I2C chain witness: 0`. After
+checking the transfer witness, use the normal Motion Tracker BLE recording
+to verify both sensor sequences under load.
