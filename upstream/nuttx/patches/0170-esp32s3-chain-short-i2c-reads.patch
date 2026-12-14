@@ -1,0 +1,207 @@
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -1594,6 +1594,14 @@
+ 	int "Timeout milliseconds"
+ 	default 500
+ 	depends on ESP32S3_I2C_PERIPH_MASTER_MODE
++
++config ESP32S3_I2C_COMMAND_CHAIN
++	bool "Chain short write/read transactions"
++	depends on ESP32S3_I2C_PERIPH_MASTER_MODE
++	depends on !SMP && !I2C_POLLED && !I2C_TRACE
++	---help---
++		Use one hardware command sequence for short 7-bit write/read
++		pairs that fit both FIFOs, with one interrupt-driven completion.
+ 
+ endmenu # I2C Configuration
+ 
+--- a/arch/xtensa/src/esp32s3/esp32s3_i2c.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_i2c.c
+@@ -149,6 +149,10 @@
+   I2CSTATE_STOP,
+ #ifndef CONFIG_I2C_POLLED
+   I2CSTATE_FINISH,
++#endif
++#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
++  I2CSTATE_CHAIN,
++  I2CSTATE_NACK,
+ #endif
+   I2CSTATE_ERROR
+ };
+@@ -1124,6 +1128,98 @@
+ }
+ #endif
+ 
++#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
++/* The caller holds the bus mutex and PM reference. Retire the ISR and any
++ * late completion before a failed transfer releases its caller's buffers.
++ */
++
++static void i2c_recover_transfer(struct esp32s3_i2c_priv_s *priv)
++{
++  irqstate_t flags = enter_critical_section();
++  i2c_intr_disable(priv);
++  priv->msgv = NULL;
++  priv->i2cstate = I2CSTATE_IDLE;
++  nxsem_trywait(&priv->sem_isr);
++
++  /* Reset the command engine and FIFOs, including cached clock setup. */
++
++  modifyreg32(SYSTEM_PERIP_RST_EN0_REG, 0, priv->config->rst_bit);
++  priv->clk_freq = 0;
++  leave_critical_section(flags);
++
++  i2c_init(priv);
++}
++
++/* A short 7-bit register read fits both FIFOs and at most seven commands
++ * (START, address/write, repeated START, read address, ACKed bytes, final
++ * NACKed byte, STOP). One completion wakes the owner to drain the RX FIFO.
++ */
++
++static int i2c_short_read(struct esp32s3_i2c_priv_s *priv,
++                          struct i2c_msg_s *msgs)
++{
++  unsigned int id = priv->id;
++  unsigned int addr = msgs[0].addr << 1;
++  unsigned int readlen = msgs[1].length;
++  uintptr_t cmd = I2C_COMD0_REG(id);
++  irqstate_t flags;
++  int ret;
++
++  i2c_reset_fifo(priv);
++  i2c_init_clock(priv, msgs[0].frequency);
++  putreg32(addr, I2C_DATA_REG(id));
++  for (int i = 0; i < msgs[0].length; i++)
++    {
++      putreg32(msgs[0].buffer[i], I2C_DATA_REG(id));
++    }
++
++  putreg32(addr | 1, I2C_DATA_REG(id));
++  putreg32(I2C_BASE_CMD(I2C_CMD_RESTART, 0), cmd);
++  putreg32(I2C_SEND_CMD(I2C_CMD_WRITE, 1, msgs[0].length + 1), cmd += 4);
++  putreg32(I2C_BASE_CMD(I2C_CMD_RESTART, 0), cmd += 4);
++  putreg32(I2C_SEND_CMD(I2C_CMD_WRITE, 1, 1), cmd += 4);
++  if (readlen > 1)
++    {
++      putreg32(I2C_RECV_CMD(I2C_CMD_READ, 0, readlen - 1), cmd += 4);
++    }
++
++  putreg32(I2C_RECV_CMD(I2C_CMD_READ, 1, 1), cmd += 4);
++  cmd += 4;
++  putreg32(I2C_BASE_CMD(I2C_CMD_STOP, 0), cmd);
++
++  flags = enter_critical_section();
++  i2c_intr_disable(priv);
++  priv->error = 0;
++  priv->i2cstate = I2CSTATE_CHAIN;
++  putreg32(I2C_TRANS_COMPLETE_INT_ENA | I2C_INT_ERR_MASK, I2C_INT_ENA_REG(id));
++  modifyreg32(I2C_CTR_REG(id), 0, I2C_CONF_UPGATE);
++  modifyreg32(I2C_CTR_REG(id), 0, I2C_TRANS_START);
++  leave_critical_section(flags);
++
++  ret = i2c_sem_waitdone(priv);
++  if (ret < 0)
++    {
++      return -ETIMEDOUT;
++    }
++
++  /* DONE is bit 31 in each command register, including this STOP slot. */
++
++  if (priv->error != 0 || (getreg32(cmd) & I2C_COMMAND0_DONE) == 0 ||
++      ((getreg32(I2C_SR_REG(id)) & I2C_RXFIFO_CNT_M) >>
++       I2C_RXFIFO_CNT_S) != readlen)
++    {
++      return -EIO;
++    }
++
++  for (unsigned int i = 0; i < readlen; i++)
++    {
++      msgs[1].buffer[i] = getreg32(I2C_DATA_REG(id));
++    }
++
++  return OK;
++}
++#endif
++
+ /****************************************************************************
+  * Name: i2c_transfer
+  *
+@@ -1179,6 +1275,19 @@
+       i2c_reset_fsmc(priv);
+       priv->i2cstate = I2CSTATE_IDLE;
+     }
++
++#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
++  if (count == 2 && msgs[0].flags == I2C_M_NOSTOP &&
++      msgs[1].flags == I2C_M_READ && msgs[0].addr == msgs[1].addr &&
++      msgs[0].addr <= 0x7f && msgs[0].frequency != 0 &&
++      msgs[0].frequency == msgs[1].frequency &&
++      msgs[0].length > 0 && msgs[0].length <= I2C_FIFO_SIZE - 2 &&
++      msgs[1].length > 0 && msgs[1].length <= I2C_FIFO_SIZE)
++    {
++      ret = i2c_short_read(priv, msgs);
++      goto complete;
++    }
++#endif
+ 
+   /* Transfer the messages to the internal struct
+    * and loop count times to make all transfers.
+@@ -1287,6 +1396,16 @@
+       i2cinfo("Message %" PRIu8 " transfer complete.\n", priv->msgid);
+     }
+ 
++#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
++complete:
++  if (ret < 0)
++    {
++      i2c_recover_transfer(priv);
++    }
++
++  priv->msgv = NULL;
++#endif
++
+ #ifdef CONFIG_I2C_SCHED_NOTES
+   sched_note_endex(NOTE_TAG_DRIVERS, "nxrs.i2c.esp32s3_service");
+ #endif
+@@ -1568,6 +1687,40 @@
+   uint32_t irq_status = getreg32(I2C_INT_STATUS_REG(priv->id));
+ 
+   putreg32(irq_status, I2C_INT_CLR_REG(priv->id));
++
++#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
++  uint32_t terminal = I2C_TRANS_COMPLETE_INT_ST | I2C_TIME_OUT_INT_ST |
++                      I2C_ARBITRATION_LOST_INT_ST;
++
++  if (irq_status == 0 || priv->i2cstate == I2CSTATE_IDLE ||
++      priv->i2cstate == I2CSTATE_ERROR)
++    {
++      return OK;
++    }
++
++  if (priv->i2cstate == I2CSTATE_CHAIN ||
++      priv->i2cstate == I2CSTATE_NACK ||
++      (irq_status & I2C_INT_ERR_MASK) != 0)
++    {
++      priv->error |= irq_status & I2C_INT_ERR_MASK;
++      if ((irq_status & terminal) != 0)
++        {
++          i2c_intr_disable(priv);
++          priv->i2cstate = I2CSTATE_IDLE;
++          nxsem_post(&priv->sem_isr);
++        }
++      else if ((irq_status & I2C_NACK_INT_ST) != 0)
++        {
++          /* Preserve a STOP arriving while the mask changes after NACK. */
++
++          priv->i2cstate = I2CSTATE_NACK;
++          putreg32(I2C_TRANS_COMPLETE_INT_ENA | I2C_TIME_OUT_INT_ENA |
++                   I2C_ARBITRATION_LOST_INT_ENA, I2C_INT_ENA_REG(priv->id));
++        }
++
++      return OK;
++    }
++#endif
+ 
+   i2c_process(priv, irq_status);
+ 

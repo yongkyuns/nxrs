@@ -140,7 +140,8 @@
       "0166-bluetooth-retain-tx-queue-per-slot.patch",
       "0167-bluetooth-rollback-tx-start.patch",
       "0168-mqueue-allocate-before-publishing-inode.patch",
-      "0169-esp32s3-wifi-wait-for-live-association.patch"
+      "0169-esp32s3-wifi-wait-for-live-association.patch",
+      "0170-esp32s3-chain-short-i2c-reads.patch"
     ]
   },
   "mcuboot": {
