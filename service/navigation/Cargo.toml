@@ -16,5 +16,5 @@ nxrs-imu = { path = "../../hal/imu" }
 nxrs-gnss = { path = "../../hal/gnss" }
 
 [dev-dependencies]
-nxrs-composition = { path = "../../platform", features = ["imu", "gnss"] }
+nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }
 nxrs-simulation = { path = "../../shared/simulation" }

@@ -178,8 +178,8 @@ The navigation services are the first implementation of this rule:
 
 | Service construction | Acquired resource | Lifetime owner |
 | --- | --- | --- |
-| `imu.start_on(composition::imu::primary_imu())` | HAL IMU acquisition | The service owner retains the session through shutdown and join |
-| `gnss.start_on(composition::gnss::primary_gnss())` | HAL GNSS acquisition | The service owner retains the session through shutdown and join |
+| `imu.start_on(device::imu::primary_imu())` | HAL IMU acquisition | The service owner retains the session through shutdown and join |
+| `gnss.start_on(device::gnss::primary_gnss())` | HAL GNSS acquisition | The service owner retains the session through shutdown and join |
 
 Their public constructors contain only service configuration and service
 connections.
@@ -738,7 +738,7 @@ app-to-app production dependencies.
 
 The dual-IMU app proves that a capability may supply more than one resource
 instance when its selected provider supports that operation. The app passes
-`composition::imu::primary_imu()` and `composition::imu::secondary()`
+`device::imu::primary_imu()` and `device::imu::secondary()`
 to `ImuService::start_on`;
 each service owns an exclusive session for its selected device. Starting two
 services on the same device returns Busy. Pausing one does not affect the other.

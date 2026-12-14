@@ -8,7 +8,7 @@ Applications select a named device and pass it to a service, or use the HAL API:
 
 ```rust,ignore
 use imu::{Device, Session};
-let device = composition::imu::primary_imu();
+let device = device::imu::primary_imu();
 let mut session = device.open_default(sink)?;
 session.request_stop()?;
 session.join()?;
@@ -53,7 +53,7 @@ Resource packages own native ABI glue; this HAL contains no C/FFI implementation
 
 `probe` enables optional tracing. Ordinary builds use zero-sized tracing and
 unwrapped resources, with no observer checks or timing reads. The catalogue's
-`composition::probe::open_configured` selects a physical device and activates an
+`device::probe::open_configured` selects a physical device and activates an
 observer. Shared timing events and bus wrappers live in `acquisition::probe`;
 the catalogue reexports `Timing` for diagnostic callers. Sensor-reference setup remains
 in catalogue diagnostics, with HAL cleanup retained on setup failure. Mock,

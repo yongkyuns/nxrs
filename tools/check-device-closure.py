@@ -48,7 +48,7 @@ MATRIX_CASES = {
 }
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 OBJECT = re.compile(
-    r"composition::(imu|gnss)_factory::(PRIMARY_DEVICE|DEVICE_[0-9]+)"
+    r"device::(imu|gnss)_factory::(PRIMARY_DEVICE|DEVICE_[0-9]+)"
     r"(?:::h[0-9a-f]{16})?(?:\.llvm\.[0-9A-Fa-f]+)?\Z")
 
 
@@ -112,7 +112,7 @@ def expected_case(case):
                  for cap in capabilities}
     drivers = {driver for _, _, driver, _ in imus} if "imu" in capabilities else set()
     features = drivers | ({"i2c"} if "imu" in capabilities else set()) | ({"ubx"} if "gnss" in capabilities else set())
-    required = {app["package"], "nxrs-composition", "nxrs-acquisition"} | {"nxrs-" + cap for cap in capabilities}
+    required = {app["package"], "nxrs-device", "nxrs-acquisition"} | {"nxrs-" + cap for cap in capabilities}
     required |= {"nxrs-" + driver for driver in drivers}
     required |= {"nxrs-i2c", "nxrs-gpio"} if "imu" in capabilities else set()
     if "gnss" in capabilities:
@@ -354,7 +354,7 @@ def validate_selection(evidence, case, revision):
     require(set(composition["binding-inputs"]) == {"imu", "gnss"}, "wrong declared capability catalogues")
     for cap in ("imu", "gnss"):
         catalog = composition["binding-inputs"][cap]
-        require(catalog["package"] == "nxrs-composition"
+        require(catalog["package"] == "nxrs-device"
                 and catalog["manifest"]["path"] == str(e.workspace / "platform/Cargo.toml"),
                 "unexpected composition catalogue")
         for item in [catalog["manifest"], *catalog["bindings"], *catalog["dependencies"]]:
@@ -391,7 +391,7 @@ def validate_cargo(e, case):
     required, forbidden = expected["required"], expected["forbidden"]
     require(required <= normal.keys() and not forbidden.intersection(normal),
             "wrong selected/unselected driver or resource in normal Cargo graph")
-    features = {"nxrs-composition/" + f for f in expected["features"]}
+    features = {"nxrs-device/" + f for f in expected["features"]}
     for value in (e.selection, e.selection["dependency_resolution"]):
         require(set(value["driver_features"]) == features and value["model_features"] == [],
                 "wrong derived driver/resource features")
@@ -418,7 +418,7 @@ def validate_cargo(e, case):
         by_name[name] = artifact
     require(set(by_name) == {name for name in normal if name.startswith("nxrs-")},
             "normal Nxrs target graph and compiler artifacts differ")
-    composition = by_name["nxrs-composition"]
+    composition = by_name["nxrs-device"]
     require(set(composition["features"]) == expected["features"] | expected["capabilities"],
             "compiled composition has wrong driver/resource features")
     require(e.app["profile"]["test"] is False and e.app["profile"]["opt_level"] == "z"
@@ -588,7 +588,7 @@ def check_case(out, root, case, revision, run=command):
     e = Evidence(out, root, case)
     provenance = validate_selection(e, case, revision)
     artifacts, scopes = validate_cargo(e, case)
-    native = validate_preparation(e, case, artifacts["nxrs-composition"])
+    native = validate_preparation(e, case, artifacts["nxrs-device"])
     tools, identities = inspection_tools(e, run)
     rust_hash = e.success.get(e.app["executable"])
     require(isinstance(rust_hash, str) and SHA.fullmatch(rust_hash), "missing Cargo executable success hash")

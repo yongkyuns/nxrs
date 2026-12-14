@@ -1,6 +1,6 @@
 # GNSS capability
 
-`composition::gnss::primary_gnss().open(sink)` returns a `gnss::Session`: stop, join, completion and drop accounting for
+`device::gnss::primary_gnss().open(sink)` returns a `gnss::Session`: stop, join, completion and drop accounting for
 active acquisition. Receiver protocol operations remain in the UBX driver.
 
 `nxrs-gnss` owns acquisition, resource lifetime and the hardware-independent

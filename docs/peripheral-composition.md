@@ -263,8 +263,8 @@ stack-bytes = 16384
 The `[hal] imu = "nuttx"` binding selects NuttX integration for this capability.
 The device's `compatible` selects the sensor. The capability API owns ODR and
 full-scale requests. The device is named `imu`, so firmware can access it through
-`composition::imu::imu()`. This single-IMU profile needs no alias;
-`composition::imu::primary_imu().open_default(sink)` acquires that same device.
+`device::imu::imu()`. This single-IMU profile needs no alias;
+`device::imu::primary_imu().open_default(sink)` acquires that same device.
 
 Composition version 1 is the migration boundary for physical sensor profiles.
 Move legacy IMU driver, address and wake settings into the device record,
@@ -293,11 +293,11 @@ sensor ODR. An interrupt acquisition failure remains an error. The M135 stock
 module uses periodic wakes because its interrupts are unwired.
 
 Device names identify configured instances: `[devices.imu]` generates
-`composition::imu::imu()`. Names use lowercase snake case; `self`, `super` and
+`device::imu::imu()`. Names use lowercase snake case; `self`, `super` and
 `crate` are reserved. Each physical IMU has one canonical static object with its
 own driver storage and ownership/fault record. `aliases.imu` selects
-`composition::imu::primary_imu()` for default acquisition. Additional
-`imu_<name>` aliases generate `composition::imu::<name>()` accessors:
+`device::imu::primary_imu()` for default acquisition. Additional
+`imu_<name>` aliases generate `device::imu::<name>()` accessors:
 
 ```toml
 [aliases]
@@ -315,7 +315,7 @@ Applications import `imu::Device` and call `device.open(config, sink)` or
 `device.open_default(sink)`. References do not acquire hardware. Different devices
 may acquire independently; aliases share Busy/fault state until the prior worker,
 terminal delivery, sink and resource cleanup retire. GNSS follows the same
-ownership pattern through `composition::gnss::primary_gnss()` and
+ownership pattern through `device::gnss::primary_gnss()` and
 `gnss_<name>` aliases. The OS/resource adapter retains transaction serialization
 for a shared bus. See the
 [static-device contract](static-device-composition.md#permanent-device-objects-and-temporary-sessions)

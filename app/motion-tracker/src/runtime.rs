@@ -273,8 +273,8 @@ fn start_sensors(
     quiescent: &mut bool,
 ) -> io::Result<StartedSensors<impl time::Control>> {
     use imu::Device as _;
-    let primary = composition::imu::primary_imu();
-    let secondary = composition::imu::secondary();
+    let primary = device::imu::primary_imu();
+    let secondary = device::imu::secondary();
     let primary_scale = primary
         .default_config()
         .and_then(|config| primary.resolve(config));
@@ -317,7 +317,7 @@ fn start_sensors(
             }),
         ),
         sensors.start_gnss_with(
-            composition::gnss::primary_gnss(),
+            device::gnss::primary_gnss(),
             events.clone(),
             move |event| {
                 let sample = clock_source
@@ -733,7 +733,7 @@ fn track(
 }
 
 fn report_battery() -> io::Result<()> {
-    let status = composition::battery::primary_battery()
+    let status = device::battery::primary_battery()
         .status()
         .map_err(|error| io::Error::other(format!("battery status: {error:?}")))?;
     let input = if status.external_power {

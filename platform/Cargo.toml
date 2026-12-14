@@ -1,11 +1,11 @@
 [package]
-name = "nxrs-composition"
+name = "nxrs-device"
 version.workspace = true
 edition.workspace = true
 build = "../tools/build-support/cargo/composition.rs"
 
 [lib]
-name = "composition"
+name = "device"
 
 [package.metadata.nxrs]
 device-capabilities = ["imu", "gnss", "battery", "led"]

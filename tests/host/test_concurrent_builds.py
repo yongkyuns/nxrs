@@ -183,7 +183,7 @@ class Witness:
                 "out_dir": str(out / "cargo" / TARGET / "release/build" / (owner + "-fixture") / "out"),
                 "linked_paths": [f"native={archive.parent}"], "linked_libs": [f"static={owner[5:]}_native"], "env": []})
         save(out / "native-resources/packages.json", sorted(str(source / value) for value in CHECK.NATIVE.values()))
-        packages = ["nxrs-" + case, "nxrs-composition", "nxrs-event-demo", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver"]
+        packages = ["nxrs-" + case, "nxrs-device", "nxrs-event-demo", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver"]
         save(out / "provider-selection.json", {"app_manifest": str(source / "app/event-demo/Cargo.toml"),
             "app_package": "nxrs-event-demo", "platform": "m5stack-cores3-gnss", "target_os": "nuttx", "nuttx-build-mode": "flat",
             "profiles": [{"path": name, "sha256": sha(Path(name))} for name in profiles],
@@ -192,7 +192,7 @@ class Witness:
             "configuration": str(configuration), "native-resources": native_resources})
         cargo_binary = write(out / "cargo" / TARGET / "release/event-demo", elf(1))
         messages = []
-        library_sources = {"nxrs-" + case: "driver/" + case, "nxrs-composition": "platform",
+        library_sources = {"nxrs-" + case: "driver/" + case, "nxrs-device": "platform",
                            "nxrs-imu": "hal/imu", "nxrs-gnss": "hal/gnss", "nxrs-ubx-driver": "driver/ubx"}
         for package in packages:
             main = package == "nxrs-event-demo"
@@ -207,11 +207,11 @@ class Witness:
                 "fresh": False, "executable": str(cargo_binary) if main else None,
                 "target": {"kind": ["bin"] if main else ["lib"], "src_path": str(source / "app/event-demo/src/main.rs")
                            if main else str(source / library_sources[package] / "src/lib.rs")}})
-        composition_out = out / "cargo" / TARGET / "release/build/nxrs-composition-fixture/out"
+        composition_out = out / "cargo" / TARGET / "release/build/nxrs-device-fixture/out"
         for capability, contents in generated.items():
             write(composition_out / f"{capability}_config.rs", contents)
-            save(composition_out / f"nxrs-composition-{capability}.configuration.json", {"version": 1, "file": f"{capability}_config.rs"})
-        messages += [{"reason": "build-script-executed", "package_id": f"path+{(source / 'platform').as_uri()}#nxrs-composition@0.1.0",
+            save(composition_out / f"nxrs-device-{capability}.configuration.json", {"version": 1, "file": f"{capability}_config.rs"})
+        messages += [{"reason": "build-script-executed", "package_id": f"path+{(source / 'platform').as_uri()}#nxrs-device@0.1.0",
                       "out_dir": str(composition_out), "linked_paths": [], "linked_libs": [], "env": []},
                      *native_messages, {"reason": "build-finished", "success": True}]
         write(out / "cargo-messages.jsonl", "\n".join(json.dumps(row) for row in messages) + "\n")
@@ -413,7 +413,7 @@ class ConcurrentCheckerTests(unittest.TestCase):
                     write(misplaced, previous.read_bytes())
                     rows[0]["filenames"] = [str(misplaced)]
                 elif mutation == "missing-configuration":
-                    rows = [row for row in rows if not (row["reason"] == "build-script-executed" and "nxrs-composition@" in row["package_id"])]
+                    rows = [row for row in rows if not (row["reason"] == "build-script-executed" and "nxrs-device@" in row["package_id"])]
                 else:
                     next(row for row in rows if row.get("linked_libs"))["linked_paths"] = [f"native={self.out / 'native-resources/wrong'}"]
                 write(path, "\n".join(json.dumps(row) for row in rows) + "\n")

@@ -111,7 +111,7 @@ class HalBoundariesTests(unittest.TestCase):
         ''')
         self.write('platform/Cargo.toml', '''
             [package]
-            name = "nxrs-composition"
+            name = "nxrs-device"
             build = "../tools/build-support/cargo/composition.rs"
             [features]
             imu = []

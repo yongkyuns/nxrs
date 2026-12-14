@@ -7,14 +7,14 @@ NuttX implementation (`hal/led/src/platform/nuttx/mod.rs`), its C helper under
 Only the hardware lower half is an instrumented test implementation. It records
 output state and callback counts; this is not physical GPIO/LED qualification.
 
-The target binary checks that `composition::led::led()`, `primary_led()` and
+The target binary checks that `device::led::led()`, `primary_led()` and
 the profile's `status()` alias return the same permanent device with ID `led`.
 It acquires that device through each accessor, `led::open()` and the native
 `UserLeds::open()` compatibility entry point. All five routes must reject
 another acquisition until the current handle drops.
 
 The builder selects `NXRS_PLATFORM=esp32s3-userled`. The fixture enables only
-composition's optional `led` feature; the profile selects the NuttX provider.
+the `nxrs-device` package's optional `led` feature; the profile selects the NuttX provider.
 No host FFI stubs or mock Rust provider are linked. `[led].device` binds the
 test path, and `[aliases].led_status` names the same LED set. The package build
 script emits the path as `NXRS_USERLED_PATH`.
@@ -49,7 +49,7 @@ concurrently in that directory.
 The GitHub workflow retains the final ELF, unpadded and merged images, config, toolchain records,
 compiler-artifact evidence for the unified `nxrs-led` crate root target `led`,
 and the NuttX build-script cfg `platform="nuttx"` in
-`userled-hal-selection.json`, including the composition library's sole `led`
+`userled-hal-selection.json`, including the `device` library's sole `led`
 feature, plus native ABI results, updated
 `userled-sources.sha256`/image hashes and console transcripts. Successful
 source compilation alone does not pass this gate.

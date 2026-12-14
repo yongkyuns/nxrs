@@ -165,7 +165,7 @@ imu_secondary = "backup_imu"
 ```
 
 The first alias keeps the existing sensor primary. The second makes the new
-device available as `composition::imu::secondary()`. With periodic wake, the
+device available as `device::imu::secondary()`. With periodic wake, the
 HAL wakes at the configured delivery interval and drains available FIFO samples.
 The two devices share the bus and have separate acquisition sessions.
 
@@ -190,9 +190,10 @@ use `ls /dev` to check for `i2c0`, then run `dual_imu_demo`. It reports
 producing output while the other sensor's service is paused. See the
 [demo source](../../app/dual-imu-demo/src/main.rs).
 
-An app with an optional IMU can use `composition::imu::primary_imu()` on a
+An app with an optional IMU can use `device::imu::primary_imu()` on a
 profile without an IMU binding. Keep the `imu` Cargo feature enabled and
-handle `io::ErrorKind::Unsupported` from `ImuService::start_on()`.
+handle `navigation::SensorError::Imu(imu::DeviceError::Unsupported)` from
+`ImuService::start_on()`.
 The dual-IMU demo declares IMU as required, so the build rejects an unbound
 profile. See [Required and optional devices](profiles.md#required-and-optional-devices).
 

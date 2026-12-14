@@ -70,12 +70,12 @@ object, and acquisition creates a separate exclusive session. Common HAL
 machinery must enforce uniqueness and quiescent release. Different devices can
 run independently, including two of the same model; aliases cannot create new
 ownership guards. IMU implements this through `imu::Device` references returned by
-`composition::imu::primary_imu()` and profile-defined `composition::imu::<name>()`; acquisition uses
+`device::imu::primary_imu()` and profile-defined `device::imu::<name>()`; acquisition uses
 `Device::open` or `Device::open_default`. Its worker retains storage and ownership through final
 delivery, sink destruction and resource cleanup. GNSS uses the same named-device
-pattern through `composition::gnss`, with per-receiver UART restoration and quarantine.
+pattern through `device::gnss`, with per-receiver UART restoration and quarantine.
 
-`composition::led` exposes the one configured native LED set through the same
+`device::led` exposes the one configured native LED set through the same
 named-access pattern. Its HAL owns the static object so generated aliases and
 the existing default opens share one ownership flag. LED operations remain
 synchronous. See [current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints)
@@ -201,7 +201,7 @@ Inventory checks support review; they cannot prove that C code is mechanical.
 Applications own their ordinary `main()` and workflows. App and service source,
 manifests and build scripts contain no OS/board cfgs, native imports, device
 paths or platform inspection. Apps may select named devices through portable
-composition modules in `nxrs-composition`; services receive HAL references.
+capability modules in `nxrs-device`; services receive HAL references.
 All other app/service dependencies on platform code remain forbidden. Catalogue
 construction depends on HAL runtime and concrete drivers, never the reverse.
 `imu::construction` is reserved for catalogue wiring and qualification, with

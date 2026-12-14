@@ -56,7 +56,7 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # buffer ownership. Target atomic progress is qualified separately.
     'nxrs-messaging': {'triple_buffer'},
     # Concrete resource construction uses the same portable bus traits.
-    'nxrs-composition': {'embedded-hal'},
+    'nxrs-device': {'embedded-hal'},
     'nxrs-detector': {'microflow', 'nalgebra', 'zune-jpeg'},
     # Fixed-capacity camera/gateway wire protocol, with bounded JSON buffers.
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.

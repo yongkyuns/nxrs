@@ -198,7 +198,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   internal cfg names and files. Retain namespacing only where an external
   interface or global symbol collision makes it necessary.
 - App and service source, manifests and build scripts must contain no OS/board
-  cfg, native imports, device paths or platform inspection. Apps may use the portable `nxrs-composition` capability modules to select named devices.
+  cfg, native imports, device paths or platform inspection. Apps may use the portable `nxrs-device` capability modules to select named devices.
   Services receive normalized HAL references from callers. Other app/service platform dependencies remain forbidden. Only catalogue
   wiring and qualification may use `imu::construction`; apps/services cannot create
   a second instance for an endpoint. Catalogues contain no acquisition/runtime policy.

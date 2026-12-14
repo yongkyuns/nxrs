@@ -130,7 +130,7 @@ jobs:
             -p nxrs-navigation-services --test unconfigured
           NXRS_PLATFORM=mock cargo +1.100.0 test --locked \
             -p nxrs-navigation-services -p nxrs-messaging --test active
-          NXRS_PLATFORM=mock cargo +1.100.0 test --locked -p nxrs-composition --features imu
+          NXRS_PLATFORM=mock cargo +1.100.0 test --locked -p nxrs-device --features imu
           cargo +1.100.0 check --locked \
             -p nxrs-gnss \
             --target thumbv6m-none-eabi
@@ -211,7 +211,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo +1.100.0 test --locked -p nxrs-simulation
-          NXRS_PLATFORM=simulation cargo +1.100.0 test --locked -p nxrs-composition --features imu
+          NXRS_PLATFORM=simulation cargo +1.100.0 test --locked -p nxrs-device --features imu
           cargo +1.100.0 nxrs build --app event-demo --profile simulation \
             --out target/event-demo/simulation
           target/event-demo/simulation/cargo/release/event-demo --duration-ms 1200 \
@@ -376,8 +376,8 @@ jobs:
             target/firmware/event-demo/concurrent-profiles/*/nuttx/nuttx.bin
             target/firmware/event-demo/concurrent-profiles/*/nuttx/nuttx.map
             target/firmware/event-demo/concurrent-profiles/*/cargo/xtensa-esp32s3-nuttx/release/event-demo
-            target/firmware/event-demo/concurrent-profiles/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-composition-*/out/*_config.rs
-            target/firmware/event-demo/concurrent-profiles/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-composition-*/out/*.configuration.json
+            target/firmware/event-demo/concurrent-profiles/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-device-*/out/*_config.rs
+            target/firmware/event-demo/concurrent-profiles/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-device-*/out/*.configuration.json
             target/firmware/event-demo/concurrent-profiles/*/*.elf
             target/firmware/event-demo/concurrent-profiles/*/*.map
             target/firmware/event-demo/concurrent-profiles/*/*.txt
@@ -507,8 +507,8 @@ jobs:
             target/firmware/device-composition/*/nuttx/nuttx.bin
             target/firmware/device-composition/*/nuttx/nuttx.map
             target/firmware/device-composition/*/cargo/xtensa-esp32s3-nuttx/release/device-composition-*
-            target/firmware/device-composition/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-composition-*/out/*_config.rs
-            target/firmware/device-composition/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-composition-*/out/*.configuration.json
+            target/firmware/device-composition/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-device-*/out/*_config.rs
+            target/firmware/device-composition/*/cargo/xtensa-esp32s3-nuttx/release/build/nxrs-device-*/out/*.configuration.json
             target/firmware/device-composition/*/*.elf
             target/firmware/device-composition/*/*.map
             target/firmware/device-composition/*/*.txt

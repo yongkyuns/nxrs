@@ -1,24 +1,28 @@
-# Platform composition
+# Device catalogue
 
-Applications use `composition::imu`, `composition::gnss`, `composition::battery`
-and `composition::led` to select named
-devices and pass their HAL references to services. Enable the Cargo features
+The `nxrs-device` package provides `device::imu`, `device::gnss`,
+`device::battery` and `device::led`. Applications select named devices and pass
+their HAL references to services. Enable the Cargo features
 for the capabilities the application consumes. The build resolves compatible
 drivers, resources and aliases from the profile. Each selected physical endpoint
 has one static object; aliases share its ownership state.
 
+To migrate existing callers, replace the `nxrs-composition` dependency with
+`nxrs-device` and change `composition::` paths to `device::`; profile fields and
+catalogue paths are unchanged.
+
 ```rust,ignore
 let session = navigation::ImuService::new(inputs.imu)
-    .start_on(composition::imu::primary_imu())?;
+    .start_on(device::imu::primary_imu())?;
 ```
 
-For named LED access, enable the composition crate's `led` feature and declare
+For named LED access, enable the `nxrs-device` crate's `led` feature and declare
 `nxrs-led` as a direct application dependency for the HAL traits:
 
 ```rust,ignore
 use led::{Device, Led};
 
-let mut leds = composition::led::primary_led().open()?;
+let mut leds = device::led::primary_led().open()?;
 leds.set(0, true)?;
 ```
 
@@ -47,7 +51,7 @@ typed constructor reference. Each HAL owns acquisition, lifecycle and cleanup.
 
 Mock and simulation devices come from their HALs. With no profile, the primary
 accessors return unavailable devices. Use the `imu` and `probe` features and
-`composition::probe` for physical IMU diagnostics. Drivers that support the
+`device::probe` for physical IMU diagnostics. Drivers that support the
 sensor-reference diagnostic declare `sensor-reference = true` and export
 `enable_sensor_reference`.
 

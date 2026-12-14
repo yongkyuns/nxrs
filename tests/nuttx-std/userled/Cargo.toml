@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 nxrs-led = { path = "../../../hal/led" }
-nxrs-composition = { path = "../../../platform", default-features = false, features = ["led"] }
+nxrs-device = { path = "../../../platform", default-features = false, features = ["led"] }
 
 [package.metadata.nxrs]
 required-capabilities = ["led"]
