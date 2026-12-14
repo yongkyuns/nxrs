@@ -178,7 +178,8 @@ use motion::{construction::Instance};
         )
         .unwrap();
         let error = check(&temp.0, &manifest, &generated).unwrap_err();
-        assert!(error.contains("src/owner.rs:1"), "{error}");
+        let expected = format!("{}:1", temp.0.join("src").join("owner.rs").display());
+        assert!(error.contains(&expected), "{error}");
         assert!(error.contains("named device accessors"), "{error}");
     }
 }
