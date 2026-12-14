@@ -1993,10 +1993,12 @@ dependencies = [
  "cfg-if",
  "embedded-hal",
  "nxrs-acquisition",
+ "nxrs-audio",
  "nxrs-axp2101",
  "nxrs-battery",
  "nxrs-bmi270",
  "nxrs-build-support",
+ "nxrs-camera",
  "nxrs-display",
  "nxrs-gnss",
  "nxrs-i2c",
@@ -2006,6 +2008,7 @@ dependencies = [
  "nxrs-messaging",
  "nxrs-peripheral",
  "nxrs-spi",
+ "nxrs-touch",
  "nxrs-ubx-driver",
 ]
 
@@ -2121,6 +2124,7 @@ dependencies = [
  "nxrs-console",
  "nxrs-detection-service",
  "nxrs-detector",
+ "nxrs-device",
  "nxrs-enrollment",
  "nxrs-execution",
  "nxrs-firmware-update",
@@ -2449,6 +2453,7 @@ name = "nxrs-std-audio"
 version = "0.1.0"
 dependencies = [
  "nxrs-audio",
+ "nxrs-device",
 ]
 
 [[package]]
@@ -2463,6 +2468,7 @@ name = "nxrs-std-camera"
 version = "0.1.0"
 dependencies = [
  "nxrs-camera",
+ "nxrs-device",
 ]
 
 [[package]]

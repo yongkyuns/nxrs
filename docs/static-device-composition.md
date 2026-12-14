@@ -1,6 +1,6 @@
 # Declarative builds and static device instances
 
-**Status: accepted November 8, 2026; named IMU, GNSS, battery, LED and display access implemented.**
+**Status: accepted November 8, 2026; named IMU, GNSS, battery, LED, display, touch, audio and camera access implemented.**
 [Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks implementation.
 This decision extends the [peripheral composition architecture](peripheral-composition.md)
 and supersedes its HAL-local emission and singleton IMU construction approach.
@@ -19,7 +19,7 @@ application-facing distinction.
 
 HAL packages own runtime contracts and acquisition. The platform composition crate owns
 concrete sensor construction and imports driver-owned supported binding declarations.
-Native LED and display access refer to their HALs' existing static objects so default opens and
+Native LED, display, touch, audio and camera access refer to their HALs' existing static objects so default opens and
 generated aliases share ownership. The shared build system resolves profiles and generates
 validated configuration and instance declarations. Cargo features enable the
 required implementations. Every configured physical device in the firmware's
@@ -117,7 +117,7 @@ bindings. Target compile/link evidence is separate from physical qualification.
 
 ### Current coverage and remaining native endpoints
 
-Generated device names currently cover IMU, GNSS, battery, LED and display. IMU
+Generated device names currently cover IMU, GNSS, battery, LED, display, touch, audio and camera. IMU
 and GNSS hold exclusive sessions. Battery guards each synchronous status request
 and returns `Busy` on overlap; it has no long-lived acquisition session.
 Applications use names grouped by capability. This is not yet a complete physical
@@ -149,16 +149,50 @@ The existing display handle is returned directly, preserving its synchronous
 queue or ownership flag. Composition v1 validates the endpoint and aliases;
 profiles without that header retain the fixed default accessors.
 
-Touch, camera and audio still open the single endpoint selected
-by their profile section. Their HALs enforce ownership, but they do not yet
-provide generated device names and aliases. See each HAL's API documentation
-for cleanup and mock behavior.
+Touch supports one configured touchscreen, identified as `touch`.
+`device::touch::touch()`, `primary_touch()` and profile-defined aliases return
+the same permanent `touch::Device`. Its `open(sink)` and `touch::open(sink)`
+share the existing owner and worker. A NuttX profile must supply `[touch].device`;
+the shared resolver normalizes that path and rejects conflicting endpoint claims.
+Aliases refer to the whole touchscreen and require composition v1; unversioned
+profiles retain the default accessors. Obtaining a device reference does no I/O.
+Acquisition stays `Busy` through failed-setup cleanup and through sink and
+descriptor destruction after cancellation or sink completion. Dropping the
+session requests cancellation; `join()` waits for retirement and permits a new
+open even while the joined session value remains alive. The static object
+contains the existing atomic flag; the session handle and event path gain no
+fields, allocations, workers or queues. Host lifetime tests and the native
+tracker-device fixture cover these guarantees. Firmware size and physical touch
+timing remain target qualification, separate from source inspection.
 
-[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks extending the
-existing model to these endpoints. Reuse the current `[capability].device`
-settings. Names, aliases and default `open()` calls must share one instance and
-ownership state; check resource conflicts and omit unused capabilities. Keep
-lifecycle tests and target size checks with that work.
+Audio supports one configured capture endpoint, identified as `audio`.
+`device::audio::audio()`, `primary_audio()` and profile-defined aliases refer to
+the same permanent `audio::Device`. Its `open()` and `stream(stack_bytes)` use
+the existing admission shared with `audio::open()` and `audio::stream()`. Stream
+acquisition occurs in the worker; admission errors remain stream results.
+Failed stop or Drop retains native buffers and admission for a later open to
+retry. Named access adds no handle fields, allocation, queue or worker. The
+existing `[audio].device` and `slot` settings select the endpoint and input slot;
+composition v1 adds aliases and profiles without that header keep default names.
+See the [audio contract](../hal/audio/README.md) for cleanup and test boundaries.
+
+Camera supports one configured endpoint, identified as `camera`.
+`device::camera::camera()`, `primary_camera()` and profile-defined aliases
+return the same permanent `camera::Device`. Its `open()` shares ownership with
+`camera::open()` and returns the existing camera implementation directly. A
+NuttX profile supplies `[camera].device`; the shared generator validates its
+endpoint and aliases. Unversioned profiles retain the default accessors.
+`stop()` retains ownership for another start on the same handle. Drop releases
+ownership after safe cleanup; failed DMA shutdown keeps ownership and buffers
+reserved until reboot. The native handle gains no fields, worker, queue or
+ownership flag. Configured mock access shares this open/drop rule, while
+explicit scripted fixtures and replay remain independent.
+
+[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks the remaining
+hardware hierarchy and qualification work. These native capabilities reuse
+their existing `[capability].device` settings, share identity across named and
+default access, and omit unconsumed capabilities. Target size, physical timing
+and whole-product resource measurements remain separate from the naming API.
 
 ## Current implementation and migration boundary
 
@@ -193,7 +227,7 @@ that both drivers remain in the linked firmware.
 
 | Owner | Responsibilities |
 | --- | --- |
-| `hal/<capability>` | Managed public contract, acquisition/lifecycle policy and OS resource integration; static LED and display objects for named and default opens |
+| `hal/<capability>` | Managed public contract, acquisition/lifecycle policy and OS resource integration; static LED, display, touch, audio and camera objects for named and default opens |
 | `platform/` composition crate | Portable named accessors, concrete sensor/resource wiring, sensor static declarations and their Cargo dependencies |
 | `driver/<device>` | Reusable chip protocol, supported settings/resource bindings, chip-specific API and direct implementation of shared device contracts; no dependency on HALs, services or profile resolution |
 | `driver/peripheral` | Synchronous per-peripheral contracts; no resource construction or acquisition runtime |
@@ -356,8 +390,9 @@ The safe public construction APIs for
 HAL qualification. Handwritten factories can use those constructors to create
 two objects for the same endpoint, each with independent ownership state.
 The sealed IMU/GNSS `Device` traits restrict new trait implementations, but do not
-prevent duplicate use of an existing public constructor. LED and display keep
-their configured objects private and expose references to those objects.
+prevent duplicate use of an existing public constructor. LED, display, touch,
+audio and camera keep their configured objects private and expose references
+to those objects.
 
 Repository [architecture checks](../tools/check-architecture.py) reject
 construction-module use above the HAL.
@@ -378,8 +413,10 @@ not a separate allocation for each monomorphization.
 
 Shared references to a device may be copied without acquiring it. For exclusive
 capabilities, the acquisition lease is non-Clone. Both competing `open()` calls
-can compile; reacquiring the same object returns `Busy` at runtime while its
-previous use is active or retiring. A different device can be acquired independently.
+can compile; the provider reports `Busy` at runtime for competing use. An
+unfinished cleanup can instead report its cleanup error. Audio streams acquire
+in their worker and report startup errors through the stream. A different
+device can be acquired independently.
 Fault/poison state belongs to the affected device, including partial startup,
 IRQ registration rollback and IRQ unregister failures.
 

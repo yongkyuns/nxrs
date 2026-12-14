@@ -262,6 +262,16 @@ without a composition header retain default accessors; configured aliases
 require version 1 and the NuttX provider. Mock and unbound builds expose the
 fixed default accessors.
 
+### Named audio access
+
+Enable `audio` on `nxrs-device` and depend directly on `nxrs-audio` for its
+`Device`, `Capture` and `Stream` traits. `device::audio::primary_audio().open()`
+and `.stream(stack_bytes)` share the same microphone as the default audio
+functions. Add `audio_<name> = "audio"` under `[aliases]` in a composition v1
+profile to name that endpoint. The [audio guide](../../hal/audio/README.md)
+shows the complete profile and explains slot selection, asynchronous stream
+startup and ownership retained after failed cleanup.
+
 ### Named display access
 
 Declare `nxrs-display` as a direct dependency for the HAL traits and enable the
@@ -301,6 +311,97 @@ panel and wiring requirements.
 Profiles without a composition header retain `display()` and `primary_display()`;
 aliases require version 1 and the NuttX binding. An unbound build exposes the
 default accessors, whose `open()` returns `Unsupported`.
+
+### Named touch access
+
+Enable the `touch` feature on `nxrs-device` and declare `nxrs-touch` as a direct
+dependency for the HAL traits. Add the registered touch endpoint and an alias
+to the NuttX profile:
+
+```toml
+[composition]
+version = 1
+mode = "hardware"
+
+[hal]
+touch = "nuttx"
+
+[touch]
+device = "/dev/input0"
+
+[aliases]
+touch_front = "touch"
+```
+
+For example, receive one event and wait for the worker to finish:
+
+```rust,ignore
+use touch::{Device, Session};
+
+let (events, received) = std::sync::mpsc::sync_channel(1);
+let mut session = device::touch::front().open(move |event| {
+    let _ = events.try_send(event);
+    false
+})?;
+let first = received.recv()?;
+session.join()?;
+```
+
+`front()`, `touch()` and `primary_touch()` return the same device with ID `touch`.
+Obtaining that reference does no I/O. Opening it starts the existing touch
+worker, sharing ownership with `touch::open(sink)`. The sink runs in task context
+and must return promptly; returning false stops acquisition. Another open
+returns `Busy` until the sink, descriptor and worker have retired, including
+after the session is dropped. `join()` requests stop and waits for cleanup.
+
+The current provider supports one touchscreen. `[touch].device` is required;
+the resolver normalizes the path and rejects a conflicting resource or native
+endpoint claim. Aliases require composition version 1 and the NuttX binding.
+Profiles without that header retain `touch()` and `primary_touch()`. An unbound
+build exposes those defaults, whose `open()` returns `Unsupported`.
+
+### Named camera access
+
+Declare `nxrs-camera` as a direct dependency for the HAL traits and enable the
+`camera` feature on `nxrs-device`. Use the camera endpoint registered by the
+board's NuttX profile:
+
+```toml
+[composition]
+version = 1
+mode = "hardware"
+
+[hal]
+camera = "nuttx"
+
+[camera]
+device = "/dev/video0"
+
+[aliases]
+camera_front = "camera"
+```
+
+```rust,ignore
+use camera::Device;
+
+let camera = device::camera::front().open()?;
+```
+
+`front()`, `camera()` and `primary_camera()` return the same device with ID
+`camera`. Their `open()` methods and `camera::open()` share one owner. Another
+open returns `Busy` while the handle exists, including after `Camera::stop()`;
+the same handle can start capture again. Dropping it releases ownership after
+safe cleanup. If DMA cannot be stopped safely, ownership and buffers stay
+reserved until reboot. See the [camera HAL](../../hal/camera/README.md) for the
+capture lifecycle.
+
+The current provider supports one camera and requires `[camera].device`.
+Composition v1 validates the endpoint and aliases, including conflicts with
+other native endpoints and resources. Profiles without a composition header
+retain `camera()` and `primary_camera()`; aliases require version 1 and the
+NuttX binding. Mock and unbound builds expose the default accessors. Configured
+mock access shares the open/drop ownership rule; explicit `MockCamera::new(...)`
+fixtures and file replay remain independent. Unbound opens return `Unsupported`.
 
 ## Required and optional devices
 

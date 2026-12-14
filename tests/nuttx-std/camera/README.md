@@ -1,7 +1,9 @@
 # Physical camera qualification
 
 Targets the Freenove ESP32-S3-WROOM board with OV3660. Board wiring is selected
-by `esp32s3-camera`; the application uses only `camera::open()` and `Camera`.
+by `esp32s3-camera`; the application uses `device::camera::primary_camera()` and
+the portable `Device` and `Camera` traits. It checks that the default name shares
+identity and that `camera::open()` returns `Busy` while capture owns the device.
 No Wi-Fi credentials, desktop camera framework or second RTOS is required.
 
 The acquisition-only results below describe the earlier single-DMA-buffer
@@ -25,6 +27,11 @@ single-threaded fixture imports pthread create/join; native ABI checks still run
 ```sh
 bash tests/nuttx-std/camera/build.sh
 ```
+
+The ESP32-S3 QEMU CI job builds and links this physical-camera fixture and
+archives its image, map, resolved configuration and build log. It does not run
+the camera image in QEMU. The ownership and capture assertions require the
+physical board when running the fixture.
 
 Back up the connected board before replacing its firmware. The `nuttx.bin`
 image uses ESP simple boot at offset 0; flash only the verified ESP32-S3 device,

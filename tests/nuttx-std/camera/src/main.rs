@@ -1,5 +1,5 @@
 //! Physical-frame qualification. No synthetic source can satisfy this target.
-use camera::{Camera, DeviceError, Format, PixelFormat};
+use camera::{Camera, Device, DeviceError, Format, PixelFormat};
 use std::time::{Duration, Instant};
 
 const FORMAT: Format = Format {
@@ -95,7 +95,12 @@ fn main() {
             }
         }
     }
-    let result = camera::open().and_then(|camera| capture(camera, format, dump));
+    let device = device::camera::primary_camera();
+    assert!(core::ptr::eq(device, device::camera::camera()));
+    let result = device.open().and_then(|camera| {
+        assert!(matches!(camera::open(), Err(DeviceError::Busy)));
+        capture(camera, format, dump)
+    });
     if let Err(error) = result {
         eprintln!("NXRS_CAMERA_FAIL error={error:?}");
         std::process::exit(1);

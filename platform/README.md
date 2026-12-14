@@ -1,8 +1,8 @@
 # Device catalogue
 
 The `nxrs-device` package provides `device::imu`, `device::gnss`,
-`device::battery`, `device::led` and `device::display`. Applications select named devices and pass
-their HAL references to services. Enable the Cargo features
+`device::battery`, `device::led`, `device::display`, `device::touch`, `device::audio` and `device::camera`.
+Applications select named devices and pass their HAL references to services. Enable the Cargo features
 for the capabilities the application consumes. The build resolves compatible
 drivers, resources and aliases from the profile. Each selected physical endpoint
 has one static object; aliases share its ownership state.
@@ -43,6 +43,30 @@ dependency for its `Device` and `Display` traits.
 `display::open()`. The [display profile example](../website/guide/profiles.md#named-display-access)
 shows its required endpoint setting and aliases for the one configured panel.
 
+Named touch access uses the `touch` feature and a direct `nxrs-touch` dependency
+for its `Device` and `Session` traits.
+`device::touch::primary_touch().open(sink)` shares acquisition with
+`touch::open(sink)`. Other opens stay `Busy` until the worker has retired its
+sink and descriptor. Dropping the session requests cancellation; `join()` waits
+for cleanup. See the [touch profile example](../website/guide/profiles.md#named-touch-access)
+for its required endpoint and aliases.
+
+Named microphone access uses the `audio` feature and a direct `nxrs-audio`
+dependency for its `Device`, `Capture` and `Stream` traits.
+`device::audio::primary_audio().open()` and `.stream(stack_bytes)` share admission
+with the default audio functions. Streaming acquires inside its worker and
+reports startup errors through the stream. The [audio guide](../hal/audio/README.md)
+describes aliases, slot selection and retained ownership after failed cleanup.
+
+Named camera access uses the `camera` feature and a direct `nxrs-camera`
+dependency for its `Device` and `Camera` traits.
+`device::camera::primary_camera().open()` and `camera::open()` share ownership.
+Stopping capture retains the handle's reservation for another start. Dropping
+the handle releases ownership after safe cleanup; if DMA cannot be stopped,
+ownership and buffers remain reserved until reboot. The
+[camera profile example](../website/guide/profiles.md#named-camera-access)
+shows its endpoint and aliases.
+
 ## Register a driver
 
 To add a sensor on a supported bus, export its driver type and declare the
@@ -80,7 +104,7 @@ declares the mapping in its own metadata:
 
 ```toml
 [package.metadata.nxrs]
-device-capabilities = ["imu", "gnss", "battery", "led", "display"]
+device-capabilities = ["imu", "gnss", "battery", "led", "display", "touch", "audio", "camera"]
 resource-features = { i2c = "i2c", spi = "spi" }
 
 [features]

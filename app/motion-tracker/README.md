@@ -719,6 +719,7 @@ the live dashboard.
 The CoreS3 sends the latest dashboard snapshot at up to 1 Hz. Current iPhone
 builds use the notification service and request binary sensor data after
 TLS pairing. The authenticated notification stream carries both record types.
+Between dashboard snapshots it waits on BLE progress and transport deadlines.
 With older firmware, the app shows **Dashboard only**. Earlier clients can
 still read the dashboard using the original service and 20-byte GATT reads.
 
@@ -726,9 +727,8 @@ The export sends each received IMU sample at the configured 100 Hz and each
 valid GNSS fix at 2 Hz on the dual-IMU CoreS3 profiles. The GNSS driver verifies
 a 500 ms navigation period in receiver RAM and restores the previous
 configuration on shutdown. The phone shows acceleration and gyroscope for
-both IMUs, recent fixes on the map, observed rates, and sequence gaps. Export
-starts with each authenticated connection. A 512-sample buffer covers about
-2.5 seconds of acquisition at these rates while a connected receiver catches
+both IMUs, recent fixes on the map, observed rates, and sequence gaps. A
+512-sample buffer covers about 2.5 seconds of acquisition while a receiver catches
 up. If the buffer fills, the tracker delivers queued samples and reports an
 incomplete export. Sensor acquisition and the display continue. The phone
 also marks an export incomplete if it detects a sequence gap.

@@ -10,7 +10,7 @@ use display::{Device as _, Display as _};
 use gnss::{Device as _, Session as _};
 use imu::{Device as _, Session as _};
 use settings::Store as _;
-use touch::Session as _;
+use touch::{Device as _, Session as _};
 
 unsafe extern "C" {
     fn tracker_sim_devices() -> i32;
@@ -68,12 +68,22 @@ fn devices() -> io::Result<()> {
     assert_eq!(&stored, b"tracker");
 
     println!("TRACKER_DEVICE settings");
+    let touch_device = device::touch::primary_touch();
+    assert_eq!(touch_device.id(), "touch");
+    assert!(std::ptr::eq(touch_device, device::touch::touch()));
+    assert!(std::ptr::eq(touch_device, device::touch::front()));
     let (send_touch, recv_touch) = std::sync::mpsc::sync_channel(4);
-    let mut touchscreen = touch::open(move |event| {
-        let _ = send_touch.try_send(event);
-        true
-    })
-    .map_err(error)?;
+    let mut touchscreen = touch_device
+        .open(move |event| {
+            let _ = send_touch.try_send(event);
+            true
+        })
+        .map_err(error)?;
+    assert!(matches!(touch::open(|_| true), Err(touch::Error::Busy)));
+    assert!(matches!(
+        device::touch::front().open(|_| true),
+        Err(touch::Error::Busy)
+    ));
     // SAFETY: the fixture sets simulated touch input under its I2C lock.
     unsafe { tracker_sim_touch() };
     let start = Instant::now();
@@ -89,6 +99,13 @@ fn devices() -> io::Result<()> {
     }
     touchscreen.request_stop().map_err(error)?;
     touchscreen.join().map_err(error)?;
+    // The joined Session can remain alive while the default route reacquires.
+    let mut reopened = touch::open(|_| true).map_err(error)?;
+    assert!(matches!(
+        touch_device.open(|_| true),
+        Err(touch::Error::Busy)
+    ));
+    reopened.join().map_err(error)?;
 
     println!("TRACKER_DEVICE touch");
     let (first_tx, first_rx) = std::sync::mpsc::sync_channel(2);

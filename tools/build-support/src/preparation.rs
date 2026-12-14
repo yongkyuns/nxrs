@@ -613,6 +613,9 @@ imu = []
         for (capability, name, other) in [
             ("led", "esp32s3-userled", "display"),
             ("display", "m5stack-cores3-display", "led"),
+            ("touch", "m5stack-cores3-dual-imu", "display"),
+            ("audio", "esp32s3-camera-microphone", "display"),
+            ("camera", "esp32s3-camera", "display"),
         ] {
             let mut profile = Profile::resolve(&root, name).unwrap();
             if profile.data.get("composition").is_none() {
@@ -620,8 +623,8 @@ imu = []
             }
             profile.data["hal"][other] = serde_json::json!("nuttx");
             profile.data[other] = serde_json::json!({"device": format!("/dev/{other}")});
-            profile.data["aliases"] =
-                serde_json::json!({(format!("{capability}_status")): capability});
+            profile.data["aliases"][format!("{capability}_status")] =
+                serde_json::json!(capability);
             profile.load_catalogs(&root).unwrap();
             let temp = TempDir::new(&std::env::temp_dir()).unwrap();
             let cache = temp.0.join("configuration");
@@ -664,8 +667,12 @@ imu = []
             );
             assert!(!out.join(format!("{other}_config.rs")).exists());
 
-            profile.data["aliases"] =
-                serde_json::json!({(format!("{capability}_indicator")): capability});
+            profile.data["aliases"]
+                .as_object_mut()
+                .unwrap()
+                .remove(&format!("{capability}_status"));
+            profile.data["aliases"][format!("{capability}_indicator")] =
+                serde_json::json!(capability);
             let aliases = prepare(&profile);
             assert_ne!(aliases, first);
             assert!(apply(&first, &profile)
@@ -675,8 +682,12 @@ imu = []
             let changed = fs::read_to_string(&output).unwrap();
             assert!(changed.contains("as r#indicator;") && !changed.contains("as r#status;"));
 
-            profile.data[capability]["device"] =
-                serde_json::json!(format!("/dev/another-{capability}"));
+            if capability == "audio" {
+                profile.data[capability]["slot"] = serde_json::json!("right");
+            } else {
+                profile.data[capability]["device"] =
+                    serde_json::json!(format!("/dev/another-{capability}"));
+            }
             let path_changed = prepare(&profile);
             assert_ne!(path_changed, aliases);
             assert!(apply(&aliases, &profile)
@@ -687,6 +698,12 @@ imu = []
 
             for key in ["composition", "resources", "devices", "aliases"] {
                 profile.data.as_object_mut().unwrap().remove(key);
+            }
+            // Sensor composition still requires version 1. Check the native
+            // defaults after removing those independent sensor bindings.
+            for sensor in ["imu", "gnss", "battery"] {
+                profile.data["hal"].as_object_mut().unwrap().remove(sensor);
+                profile.data.as_object_mut().unwrap().remove(sensor);
             }
             let default = prepare(&profile);
             apply(&default, &profile).unwrap().unwrap();

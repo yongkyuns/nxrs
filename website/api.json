@@ -10,7 +10,10 @@
     "nxrs-device/gnss",
     "nxrs-device/battery",
     "nxrs-device/led",
-    "nxrs-device/display"
+    "nxrs-device/display",
+    "nxrs-device/touch",
+    "nxrs-device/audio",
+    "nxrs-device/camera"
   ],
   "groups": [
     {
@@ -24,7 +27,8 @@
         {"package": "nxrs-storage", "crate": "storage", "path": "hal/storage", "summary": "Frame storage, explicit file recording, and configured record-file acquisition."},
         {"package": "nxrs-wifi", "crate": "wifi", "path": "hal/wifi", "summary": "Wi-Fi commands, link events, station lifecycle, and reconnection."},
         {"package": "nxrs-ble", "crate": "ble", "path": "hal/ble", "summary": "BLE commands, GATT operations, events, and lifecycle control."},
-        {"package": "nxrs-camera", "crate": "camera", "path": "hal/camera", "summary": "Camera acquisition, bounded frame history, and explicit file replay."},
+        {"package": "nxrs-camera", "crate": "camera", "path": "hal/camera", "summary": "Named camera acquisition, bounded frame history, and explicit file replay."},
+        {"package": "nxrs-audio", "crate": "audio", "path": "hal/audio", "summary": "Named microphone access, exclusive PCM capture, latest-block streaming, and retained native cleanup."},
         {"package": "nxrs-detector", "crate": "detector", "path": "hal/detector", "summary": "Detection inputs, results, capabilities, and configured execution budgets."},
         {"package": "nxrs-imu", "crate": "imu", "path": "hal/imu", "summary": "IMU device configuration, samples, and acquisition sessions."},
         {"package": "nxrs-gnss", "crate": "gnss", "path": "hal/gnss", "summary": "GNSS devices, fixes, events, and acquisition sessions."},
@@ -34,6 +38,7 @@
         {"package": "nxrs-boot", "crate": "boot", "path": "hal/boot", "summary": "Reset diagnostics, image staging, trial requests, confirmation, and reboot control."},
         {"package": "nxrs-watchdog", "crate": "watchdog", "path": "hal/watchdog", "summary": "Inherited watchdog cancellation and explicit runtime watchdog control."},
         {"package": "nxrs-display", "crate": "display", "path": "hal/display", "summary": "Exclusive display ownership and synchronous RGB565 rectangle output."},
+        {"package": "nxrs-touch", "crate": "touch", "path": "hal/touch", "summary": "Named touchscreen access, exclusive event acquisition, and joined shutdown."},
         {"package": "nxrs-execution", "crate": "execution", "path": "hal/execution", "summary": "Configured scheduling policy for the calling thread."}
       ]
     },
@@ -65,7 +70,7 @@
       "id": "devices",
       "title": "Device selection",
       "packages": [
-        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery, LED and display accessors selected by product configuration."}
+        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery, LED, display, touch, audio and camera accessors selected by product configuration."}
       ]
     },
     {

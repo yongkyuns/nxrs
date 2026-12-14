@@ -1,10 +1,13 @@
-//! Explicit capture and reopen witness. Never print or persist household audio.
-use audio::{Capture, Frame, SAMPLES_PER_BLOCK};
+//! Explicit capture and reopen test. Never print or persist household audio.
+use audio::{Capture, Device, DeviceError, Frame, SAMPLES_PER_BLOCK};
 use std::time::{Duration, Instant};
 
 fn main() {
     for cycle in 0..2 {
-        let mut capture = audio::open().expect("open microphone capture");
+        let mut capture = device::audio::primary_audio()
+            .open()
+            .expect("open microphone capture");
+        assert!(matches!(audio::open(), Err(DeviceError::Busy)));
         let mut samples = [0; SAMPLES_PER_BLOCK];
         for block in 0..4 {
             let Frame { first_sample, .. } = capture

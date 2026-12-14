@@ -15,7 +15,20 @@ pub mod capture;
 mod platform;
 pub use api::{Camera, Capture, DeviceError, Format, Frame, JpegQuality, PixelFormat};
 
-/// Acquire the configured camera, or report that acquisition is unavailable.
+/// The permanent identity of the configured camera. Names and aliases share
+/// this object; a reference does not acquire it. Opening reserves ownership
+/// until the handle drops after safe cleanup. If drop cannot stop DMA safely,
+/// ownership and DMA buffers remain reserved until reboot.
+pub trait Device: ownership::Sealed + Sync {
+    fn id(&self) -> &'static str;
+    fn open(&'static self) -> Result<impl Camera + 'static, DeviceError>;
+}
+
+#[allow(dead_code, reason = "Unbound profiles do not acquire devices.")]
+mod ownership;
+pub use ownership::construction;
+
+/// Acquire the configured camera, sharing ownership with named device access.
 /// The implementation type is private on every platform.
 pub fn open() -> Result<impl Camera, DeviceError> {
     platform::open()
@@ -38,3 +51,29 @@ mod test_support;
 #[cfg(test)]
 #[allow(unused_imports)]
 use test_support::mock_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_accessors_share_one_permanent_device() {
+        let primary = construction::primary();
+        assert_eq!(primary.id(), "camera");
+        assert!(core::ptr::eq(primary, construction::devices::camera()));
+        assert!(core::ptr::eq(
+            primary,
+            construction::devices::primary_camera()
+        ));
+    }
+
+    #[cfg(not(any(platform = "mock", platform = "nuttx")))]
+    #[test]
+    fn unconfigured_named_and_default_opens_are_unavailable() {
+        assert!(matches!(open(), Err(DeviceError::Unsupported)));
+        assert!(matches!(
+            construction::primary().open(),
+            Err(DeviceError::Unsupported)
+        ));
+    }
+}
