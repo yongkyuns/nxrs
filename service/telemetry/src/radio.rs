@@ -482,7 +482,10 @@ impl<'a, L: Listener> Output<'a, L> {
                     return Err(io::ErrorKind::NotConnected.into());
                 }
                 if notifications && !self.export.requested() && self.publication.is_idle() {
-                    self.export.read_request(conn)?;
+                    self.export.read_request(&mut Receive {
+                        connection: conn,
+                        defer_empty_input: true,
+                    })?;
                 }
                 if notifications && self.export.start(capture, now)? {
                     self.last_export_service = Some(now);
