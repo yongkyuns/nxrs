@@ -182,6 +182,7 @@ mod tests {
             physical.driver_features("battery").unwrap()
         );
         assert!(profile.watch_paths().any(|path| path == &playback.dataset));
+        let overlay = overlay.canonicalize().unwrap();
         assert_eq!(
             profile.source_of("playback.dataset"),
             Some(overlay.as_path())
