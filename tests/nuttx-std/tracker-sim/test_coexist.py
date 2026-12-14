@@ -1,5 +1,7 @@
 import asyncio
 import contextlib
+from dataclasses import replace
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -10,8 +12,12 @@ import unittest
 from unittest.mock import AsyncMock, call, patch
 
 from bumble.hci import HCI_Reset_Command
-from coexist import STACK_GUARD_ASSERTION, STACK_TASKS, check_stack_headroom
+from coexist import (
+    EXPORT_HEAP_FLOOR, STACK_GUARD_ASSERTION, STACK_TASKS,
+    check_heap_samples, check_stack_headroom, main, retain_memory,
+)
 from dashboard import Guest, GuestFaultError, H4Controller, Qmp, resume_guest, retain_failure
+from test_nuttx_memory import HeapRow
 
 
 def snapshot(used, tracker_size=1000):
@@ -20,6 +26,15 @@ def snapshot(used, tracker_size=1000):
             f'{used if name == "motion_tracker" else 700} {name}'
             for pid, name in enumerate(names, 1)]
     return ('\n'.join(['PID   SIZE   USED   THREAD NAME', *rows]) + '\n').encode()
+
+
+def heap_samples():
+    baseline = HeapRow(131072, 16384, 114688, 32768, 65536, 16, 2)
+    warm = replace(baseline, used=16640, free=114432, maxused=40000, maxfree=65280)
+    return {'Umem': baseline}, [
+        {'Umem': warm},
+        *[{'Umem': replace(warm, maxused=40000 + cycle)} for cycle in range(1, 4)],
+    ]
 
 
 class StackHeadroomTests(unittest.TestCase):
@@ -61,6 +76,196 @@ class StackHeadroomTests(unittest.TestCase):
         incomplete = snapshot(800).replace(b' imu-acquire\n', b' absent\n', 1)
         with self.assertRaisesRegex(AssertionError, 'never observed all tracker tasks'):
             check_stack_headroom(incomplete)
+
+
+class MemoryReportTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.build = Path(folder.name)
+        nuttx = self.build / 'nuttx'
+        nuttx.mkdir()
+        for name, content in [('nuttx.merged.bin', b'merged firmware'), ('nuttx', b'ELF'),
+                              ('nuttx.bin', b'packaged firmware')]:
+            (nuttx / name).write_bytes(content)
+        (self.build / 'resolved-profile.json').write_text('{"profile":"fixture"}\n')
+        self.args = SimpleNamespace(
+            image=nuttx / 'nuttx.merged.bin', log=self.build / 'coexist.log',
+            export=True, tiles=False, wall_clock=True, shift=None,
+            export_seconds=60, tile_write_loss=False,
+        )
+        self.args.log.write_bytes(b'console from this run\n')
+        self.destination = self.args.log.with_suffix('.memory.json')
+
+    def measurements(self, memory):
+        memory['stack'] = check_stack_headroom(snapshot(850) + snapshot(700))
+        if self.args.export:
+            memory['heap'] = check_heap_samples(*heap_samples())
+
+    def write_footprint(self):
+        artifacts = {}
+        for name in ('nuttx/nuttx', 'nuttx/nuttx.bin', 'resolved-profile.json'):
+            content = (self.build / name).read_bytes()
+            artifacts[name] = {'bytes': len(content), 'sha256': hashlib.sha256(content).hexdigest()}
+        path = self.build / 'footprint.json'
+        path.write_text(json.dumps({'schema': 'nxrs-firmware-footprint-v1', 'artifacts': artifacts}))
+        return path
+
+    def write_binary_hashes(self):
+        path = self.build / 'binaries.sha256'
+        path.write_text(''.join(
+            f'{hashlib.sha256((self.build / name).read_bytes()).hexdigest()}  /old/build/{name}\n'
+            for name in ('nuttx/nuttx', 'nuttx/nuttx.merged.bin')
+        ))
+        return path
+
+    def test_export_retains_peaks_each_imu_and_heap_checkpoints(self):
+        with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+            self.measurements(memory)
+        report = json.loads(self.destination.read_text())
+        self.assertTrue(report['passed'])
+        self.assertEqual(report['scenario'], 'export')
+        self.assertEqual(report['stack']['complete_samples'], 2)
+        tracker, = [row for row in report['stack']['tasks'] if row['name'] == 'motion_tracker']
+        self.assertEqual(tracker, {
+            'pid': 1, 'name': 'motion_tracker', 'capacity_bytes': 1000,
+            'peak_used_bytes': 850, 'free_bytes': 150, 'samples': 2, 'below_target': True,
+        })
+        imus = [row for row in report['stack']['tasks'] if row['name'] == 'imu-acquire']
+        self.assertEqual({row['pid'] for row in imus}, {3, 4})
+        heap = report['heap']
+        self.assertEqual(heap['baseline']['Umem']['used'], 16384)
+        self.assertEqual(heap['warmup']['Umem']['used'], 16640)
+        self.assertEqual([cycle['Umem']['maxused'] for cycle in heap['checked_cycles']],
+                         [40001, 40002, 40003])
+        result, = heap['results']
+        self.assertEqual(result['cycles'], 3)
+        self.assertEqual(result['first_use_used_delta'], 256)
+        self.assertEqual(result['first_use_maxfree_delta'], -256)
+        self.assertTrue(result['stable_after_warmup'])
+        self.assertEqual(heap['largest_free_block_floor_bytes'], EXPORT_HEAP_FLOOR)
+        self.assertEqual(report['artifacts']['nuttx/nuttx.merged.bin']['sha256'],
+                         hashlib.sha256(b'merged firmware').hexdigest())
+        self.assertEqual(report['console']['sha256'], hashlib.sha256(b'console from this run\n').hexdigest())
+        self.assertIn('footprint.json', report['missing_inputs'])
+        self.assertIn('nuttx/.config', report['missing_inputs'])
+
+    def test_tiles_retains_only_its_stack_measurements(self):
+        self.args.export, self.args.tiles, self.args.tile_write_loss = False, True, True
+        with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+            self.measurements(memory)
+        report = json.loads(self.destination.read_text())
+        self.assertEqual(report['scenario'], 'tiles')
+        self.assertEqual(report['options'], {'tile_write_loss': True})
+        self.assertIsNone(report['heap'])
+        self.assertIn('heap recovery in the map scenario', report['not_measured'])
+
+    def test_failure_after_memory_checks_removes_old_success_and_keeps_new_diagnostics(self):
+        self.destination.write_text('{"passed":true}\n')
+        failure = self.args.log.with_suffix('.failure.json')
+        failure.write_text('old diagnostics')
+        error = RuntimeError('original scenario failure')
+        with self.assertRaisesRegex(RuntimeError, 'original scenario failure') as caught:
+            with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+                self.assertFalse(self.destination.exists())
+                self.assertFalse(failure.exists())
+                self.measurements(memory)
+                failure.write_text('current diagnostics')
+                raise error
+        self.assertIs(caught.exception, error)
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(failure.read_text(), 'current diagnostics')
+
+    def test_incomplete_memory_checks_cannot_produce_a_success_report(self):
+        with self.assertRaisesRegex(AssertionError, 'did not finish its memory checks'):
+            with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+                memory['stack'] = check_stack_headroom(snapshot(800))
+        self.assertFalse(self.destination.exists())
+
+    def test_image_or_build_change_during_the_run_rejects_the_report(self):
+        for path in (self.args.image, self.build / 'resolved-profile.json'):
+            with self.subTest(path=path.name):
+                with self.assertRaisesRegex(AssertionError, 'changed during the scenario'):
+                    with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+                        self.measurements(memory)
+                        path.write_bytes(path.read_bytes() + b'changed')
+                self.assertFalse(self.destination.exists())
+
+    def test_matching_footprint_is_identified_and_stale_footprint_is_rejected(self):
+        footprint = self.write_footprint()
+        with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+            self.measurements(memory)
+        report = json.loads(self.destination.read_text())
+        self.assertEqual(report['artifacts']['footprint.json']['sha256'],
+                         hashlib.sha256(footprint.read_bytes()).hexdigest())
+        self.assertNotIn('footprint.json', report['missing_inputs'])
+        (self.build / 'nuttx/nuttx').write_bytes(b'rebuilt ELF')
+        with self.assertRaisesRegex(AssertionError, 'footprint report does not match nuttx/nuttx'):
+            with retain_memory(self.args):
+                self.fail('a stale footprint must be rejected before starting QEMU')
+        self.assertFalse(self.destination.exists())
+
+    def test_relocated_binary_hashes_match_but_a_swapped_image_cannot_pass(self):
+        self.write_binary_hashes()
+        self.write_footprint()
+        with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+            self.measurements(memory)
+        report = json.loads(self.destination.read_text())
+        self.assertNotIn('binaries.sha256', report['missing_inputs'])
+        self.args.image.write_bytes(b'different merged firmware with the old ELF')
+        with self.assertRaisesRegex(AssertionError, 'binary hash record does not match nuttx/nuttx.merged.bin'):
+            with retain_memory(self.args):
+                self.fail('the executed image must match the build hash record')
+        self.assertFalse(self.destination.exists())
+
+    def test_binary_hashes_reject_ambiguous_suffixes_and_basename_only_matches(self):
+        for replacement in ('duplicate', 'basename only'):
+            with self.subTest(replacement=replacement):
+                path = self.write_binary_hashes()
+                if replacement == 'duplicate':
+                    path.write_text(path.read_text() + path.read_text().replace('/old/build/', '/other/build/'))
+                else:
+                    path.write_text(path.read_text().replace('/old/build/nuttx/', '/other/'))
+                with self.assertRaisesRegex(AssertionError, 'binary hash record must identify'):
+                    with retain_memory(self.args):
+                        self.fail('the full artifact path suffix must identify one build entry')
+                self.assertFalse(self.destination.exists())
+
+    def test_rejected_scenario_arguments_remove_old_reports_before_setup(self):
+        for options in (['--tile-write-loss'], ['--export', '--export-seconds', '59']):
+            with self.subTest(options=options):
+                self.destination.write_text('{"passed":true}\n')
+                failure = self.args.log.with_suffix('.failure.json')
+                failure.write_text('old diagnostics')
+                command = ['coexist.py', str(self.args.image), '--log', str(self.args.log), *options]
+                with patch('sys.argv', command), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as caught:
+                        main()
+                self.assertEqual(caught.exception.code, 2)
+                self.assertFalse(self.destination.exists())
+                self.assertFalse(failure.exists())
+
+    def test_unmeasured_scenario_removes_previous_report_without_inventing_results(self):
+        self.destination.write_text('{"passed":true}\n')
+        self.args.export = False
+        with retain_memory(self.args):
+            pass
+        self.assertFalse(self.destination.exists())
+
+    def test_failed_report_write_cannot_leave_a_success_report(self):
+        self.destination.write_text('{"passed":true}\n')
+        with self.assertRaisesRegex(OSError, 'storage unavailable'):
+            with patch.object(Path, 'replace', side_effect=OSError('storage unavailable')):
+                with contextlib.redirect_stdout(io.StringIO()), retain_memory(self.args) as memory:
+                    self.measurements(memory)
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(self.destination.with_suffix('.json.tmp').exists())
+
+    def test_heap_samples_still_enforce_the_largest_free_block_floor(self):
+        baseline, samples = heap_samples()
+        samples = [{'Umem': replace(row['Umem'], maxfree=EXPORT_HEAP_FLOOR - 1)} for row in samples]
+        with self.assertRaisesRegex(AssertionError, 'largest free block cannot accommodate'):
+            check_heap_samples(baseline, samples)
 
 
 class StartupDiagnosticsTests(unittest.IsolatedAsyncioTestCase):

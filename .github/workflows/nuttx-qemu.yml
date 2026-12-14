@@ -339,6 +339,7 @@ jobs:
             target/tracker-coexist-sim/provider-selection.json
             target/tracker-coexist-sim/*tiles*.log
             target/tracker-coexist-sim/coexist.log
+            target/tracker-coexist-sim/*.memory.json
             target/tracker-coexist-sim/time-aiding-*.log
             target/tracker-coexist-sim/*.failure.json
             target/tracker-coexist-sim/resolved.config

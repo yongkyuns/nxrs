@@ -1,6 +1,6 @@
 # NuttX heap and stack qualification
 
-A Rust allocator counter can tell you what a Rust operation requested. It cannot show how much heap NuttX reclaimed, or how close a worker came to exhausting its stack. This qualification uses NuttX’s process filesystem diagnostics on a Cortex-M33/MPS2 image to measure those operating-system resources. [Rust allocator measurements](memory-qualification.md) cover the complementary application view.
+A Rust allocator counter can tell you what a Rust operation requested. It cannot show how much heap NuttX reclaimed, or how close a worker came to exhausting its stack. NXRS uses NuttX’s process filesystem diagnostics to measure those operating-system resources in the Cortex-M33/MPS2 fixtures and the ESP32-S3 Motion Tracker tests. Each result describes its own image and workload. [Rust allocator measurements](memory-qualification.md) cover the complementary application view.
 
 ## Diagnostic builds
 
@@ -176,6 +176,27 @@ Use a separate [recording tab](../tools/memory-explorer/README.md#keep-several-r
 for each run. Repeat `--session` or use **+ New** to keep a baseline and a
 diagnostic capture open together. Each tab retains its own time axis, filters,
 memory position, and validated evidence; switching tabs does not combine runs.
+
+## Motion Tracker runtime memory reports
+
+The existing ESP32-S3 QEMU coexistence tests save `coexist.memory.json` after
+the BLE export scenario and `tiles.memory.json` after the map scenario. Both
+record each observed task's usable stack capacity and peak touched bytes. The
+export report also retains heap snapshots before restart, after warm-up and
+after three checked restart/export/shutdown cycles. The map report does not
+claim a heap recovery measurement.
+
+These reports identify the executed image, available build inputs and console
+log by hash. They accompany the separate `footprint.json` static size report;
+stack reservations and heap allocations must not be added to static RAM without
+checking where NuttX stores them. A successful report is written only after the
+scenario and cleanup finish, and a new attempt removes the previous report.
+See the [tracker test procedure](../tests/nuttx-std/tracker-sim/README.md) for the
+commands and acceptance checks.
+
+Observed stack peaks are not worst-case bounds. Heap recovery at the checked
+shutdown points does not measure allocation frequency or transient TLS peaks.
+These emulator results also do not establish physical CPU load or timing.
 
 ## What is measured
 

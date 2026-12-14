@@ -3,6 +3,10 @@ import argparse
 import asyncio
 import base64
 from collections import Counter
+from contextlib import contextmanager
+from dataclasses import asdict
+import hashlib
+import json
 from pathlib import Path
 import re
 import struct
@@ -53,7 +57,8 @@ EXPORT_FAULTS = (
 
 def check_stack_headroom(console):
     peaks = {}
-    complete = False
+    samples = Counter()
+    complete = 0
     for snapshot in re.split(rb'(?m)^PID +SIZE +USED +THREAD NAME\n', console)[1:]:
         tasks = Counter()
         for pid, size, used, name in STACK_ROW.findall(snapshot):
@@ -68,10 +73,12 @@ def check_stack_headroom(console):
             capacity, peak = peaks.get(key, (size, 0))
             assert size == capacity, f'{name}: stack size changed for TID {int(pid)}'
             peaks[key] = size, max(peak, used)
+            samples[key] += 1
             tasks[name] += 1
-        complete |= tasks == STACK_TASKS
+        complete += tasks == STACK_TASKS
     assert complete, 'stack monitor never observed all tracker tasks in one sample'
 
+    results = []
     for (pid, name), (size, used) in peaks.items():
         free = size - used
         result = f'{name} (TID {int(pid)}) has {free}/{size} B free ({free / size:.1%})'
@@ -81,6 +88,113 @@ def check_stack_headroom(console):
             print(f'WARN: {result}, below the {STACK_WARNING_PERCENT}% stack headroom target', flush=True)
         else:
             print(f'PASS: {result}', flush=True)
+        results.append({
+            'pid': int(pid), 'name': name, 'capacity_bytes': size,
+            'peak_used_bytes': used, 'free_bytes': free,
+            'samples': samples[(pid, name)],
+            'below_target': 100 * free < STACK_WARNING_PERCENT * size,
+        })
+    return {
+        'complete_samples': complete,
+        'minimum_free_percent': STACK_MINIMUM_PERCENT,
+        'target_free_percent': STACK_WARNING_PERCENT,
+        'tasks': results,
+    }
+
+
+def file_identity(path):
+    with path.open('rb') as source:
+        digest = hashlib.file_digest(source, 'sha256').hexdigest()
+    return {'bytes': path.stat().st_size, 'sha256': digest}
+
+
+def memory_inputs(image):
+    """Identify the actual firmware and available build records before execution."""
+    build = image.parent.parent
+    image_name = image.relative_to(build).as_posix()
+    elf_name = image.with_name('nuttx').relative_to(build).as_posix()
+    artifacts = {name: file_identity(build / name) for name in (image_name, elf_name)}
+    missing = []
+    for name in (
+        'nuttx/nuttx.bin', 'nuttx/.config', 'resolved.config', 'resolved-profile.json',
+        'provider-selection.json', 'provenance.txt', 'abi-report.json', 'binaries.sha256',
+    ):
+        path = build / name
+        if path.is_file():
+            artifacts[name] = file_identity(path)
+        else:
+            missing.append(name)
+    binaries = build / 'binaries.sha256'
+    if binaries.is_file():
+        entries = [line.split(maxsplit=1) for line in binaries.read_text().splitlines() if line.strip()]
+        for name in (image_name, elf_name):
+            suffix = Path(name).parts
+            matches = [digest for digest, recorded in entries
+                       if Path(recorded).parts[-len(suffix):] == suffix]
+            assert len(matches) == 1, f'binary hash record must identify {name} exactly once'
+            assert matches[0] == artifacts[name]['sha256'], f'binary hash record does not match {name}'
+    footprint = build / 'footprint.json'
+    if footprint.is_file():
+        recorded = json.loads(footprint.read_text())
+        assert recorded['schema'] == 'nxrs-firmware-footprint-v1', 'unknown static footprint report'
+        assert {elf_name, 'nuttx/nuttx.bin'} <= recorded['artifacts'].keys(), (
+            'static footprint report does not identify the ELF and packaged image')
+        for name, identity in recorded['artifacts'].items():
+            assert artifacts.get(name) == identity, f'static footprint report does not match {name}'
+        artifacts['footprint.json'] = file_identity(footprint)
+    else:
+        missing.append('footprint.json')
+    return {'image': image_name, 'artifacts': artifacts, 'missing_inputs': missing}
+
+
+def clear_run_reports(log):
+    for suffix in ('.memory.json', '.failure.json'):
+        log.with_suffix(suffix).unlink(missing_ok=True)
+
+
+@contextmanager
+def retain_memory(args):
+    """Save checked measurements only after the whole scenario and cleanup pass."""
+    clear_run_reports(args.log)
+    destination = args.log.with_suffix('.memory.json')
+    measured = args.export or args.tiles
+    inputs = memory_inputs(args.image) if measured else None
+    measurements = {}
+    yield measurements
+    if not measured:
+        return
+    expected = {'stack', 'heap'} if args.export else {'stack'}
+    assert measurements.keys() == expected, 'scenario did not finish its memory checks'
+    assert memory_inputs(args.image) == inputs, 'firmware or build records changed during the scenario'
+    report = {
+        'schema': 'nxrs-tracker-memory-v1',
+        'scenario': 'export' if args.export else 'tiles',
+        'passed': True,
+        'environment': 'ESP32-S3 QEMU',
+        'clock': {'mode': 'wall-clock'} if args.wall_clock else {
+            'mode': 'instruction-count', 'shift': args.shift,
+        },
+        'options': {'export_seconds': args.export_seconds} if args.export else {
+            'tile_write_loss': args.tile_write_loss,
+        },
+        'build': str(args.image.parent.parent),
+        **inputs,
+        'console': {'path': str(args.log), **file_identity(args.log)},
+        'stack': measurements['stack'],
+        'heap': measurements.get('heap'),
+        'not_measured': [
+            'worst-case stack use and untracked task stacks',
+            'heap allocation rate and per-operation transient peaks',
+            'per-library memory costs', 'physical hardware timing',
+        ] + ([] if args.export else ['heap recovery in the map scenario']),
+    }
+    temporary = destination.with_suffix('.json.tmp')
+    try:
+        temporary.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    print(f'Memory report: {destination}', flush=True)
 
 
 async def start_stack_monitor(guest):
@@ -167,13 +281,24 @@ async def check_heap_recovery(guest, panel, phone, previous_key):
         await tracker_exit(guest, offset, frames, 15)
         snapshots.append(await read_heap(guest))
 
+    return check_heap_samples(baseline, snapshots)
+
+
+def check_heap_samples(baseline, snapshots):
     warm, *checked = snapshots
-    validate_heap_cycles('motion-tracker', baseline, warm, checked)
+    results = validate_heap_cycles('motion-tracker', baseline, warm, checked)
     assert all(snapshot['Umem'].maxfree >= EXPORT_HEAP_FLOOR for snapshot in snapshots), (
         'largest free block cannot accommodate the next BLE export capture allocation')
     heap = checked[-1]['Umem']
     print(f'PASS: {len(checked)} tracker restart and BLE export cycles returned to '
           f'{heap.free} B free, largest free block {heap.maxfree} B', flush=True)
+    return {
+        'baseline': {name: asdict(row) for name, row in baseline.items()},
+        'warmup': {name: asdict(row) for name, row in warm.items()},
+        'checked_cycles': [{name: asdict(row) for name, row in snapshot.items()} for snapshot in checked],
+        'results': results,
+        'largest_free_block_floor_bytes': EXPORT_HEAP_FLOOR,
+    }
 
 
 class RamUart:
@@ -277,7 +402,7 @@ class OutageStamp(TcpStamp):
 
 
 class Scenario:
-    def __init__(self, server, pin, ethernet):
+    def __init__(self, server, pin, ethernet, memory=None):
         self.server = server
         self.pin = pin
         self.ethernet = ethernet
@@ -285,6 +410,7 @@ class Scenario:
         self.collector_samples = {}
         self.tls_connections = set()
         self.collector_closures = []
+        self.memory = {} if memory is None else memory
 
     async def attach(self, panel, modem_reader, modem_writer, receive_hci, tasks):
         host_reader, host_writer = await asyncio.open_connection(sock=self.ethernet)
@@ -597,7 +723,7 @@ class Scenario:
         exit_offset = len(guest.buffer)
         guest.command('echo tile-exit:$?')
         await guest.wait_text(b'tile-exit:0', exit_offset)
-        check_stack_headroom(bytes(guest.buffer[offset:]))
+        self.memory['stack'] = check_stack_headroom(bytes(guest.buffer[offset:]))
 
     async def exercise(self, guest, panel, phone, args):
         stamp = self.stamp
@@ -617,8 +743,8 @@ class Scenario:
             await self.sample_export(guest, panel, phone, key, args.export_seconds)
             await tracker_exit(guest, offset, frames, args.timeout)
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
-            check_stack_headroom(bytes(guest.buffer[offset:]))
-            await check_heap_recovery(guest, panel, phone, key)
+            self.memory['stack'] = check_stack_headroom(bytes(guest.buffer[offset:]))
+            self.memory['heap'] = await check_heap_recovery(guest, panel, phone, key)
             await check_stack_guard(guest, panel)
             return
         stamp.begin_hold()
@@ -773,17 +899,18 @@ def main():
     parser.add_argument('--timeout', default=100, type=float)
     parser.add_argument('--log', type=Path, default=Path('target/tracker-coexist-sim/coexist.log'))
     args = parser.parse_args()
+    clear_run_reports(args.log)
     if args.tile_write_loss and not args.tiles:
         parser.error('--tile-write-loss requires --tiles')
     if args.export and args.export_seconds < 60:
         parser.error('--export-seconds must be at least 60 for the three credit-stall controls')
     args.wall_clock = args.shift is None
     args.log.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='nxrs-coexist-', dir='/tmp') as folder:
+    with retain_memory(args) as memory, tempfile.TemporaryDirectory(prefix='nxrs-coexist-', dir='/tmp') as folder:
         directory = Path(folder)
         with collector(directory, close_first=False, idle_timeout=15) as (server, pin), network(
                 directory, args.network_qemu, server.server_address[1]) as ethernet, args.log.open('wb') as log:
-            scenario = Scenario(server, pin, ethernet)
+            scenario = Scenario(server, pin, ethernet, memory)
             test = scenario.exercise_tiles if args.tiles else scenario.exercise
             asyncio.run(run(args, log, test, scenario.attach))
 

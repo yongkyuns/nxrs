@@ -47,13 +47,29 @@ pub(crate) fn report(
             }
         }
     }
+    let connections = data["resolved-nuttx-resources"]["native-endpoints"].as_object();
+    for connection in connections.into_iter().flat_map(|entries| entries.values()) {
+        let path = connection["device"].as_str().unwrap();
+        let controller = controllers
+            .entry(path)
+            .or_insert_with(|| json!({"kind": connection["kind"], "resources": {}, "devices": {}}));
+        controller["kconfig"] = connection["kconfig"].clone();
+        controller["reserved-pins"] = connection["reserved-pins"].clone();
+    }
     for (id, endpoint) in native_endpoints {
         let mut entry = json!(endpoint);
         entry["aliases"] = json!(match graph {
             Some(graph) => aliases(graph, id),
             None => vec![id.as_str()],
         });
-        native.insert(id, entry);
+        if connections
+            .and_then(|connections| connections.get(id))
+            .is_some_and(|connection| connection["device"] == endpoint.device)
+        {
+            controllers.get_mut(endpoint.device.as_str()).unwrap()["devices"][id] = entry;
+        } else {
+            native.insert(id, entry);
+        }
     }
     let mut report = json!({
         "scope": "declared",
@@ -97,7 +113,7 @@ mod tests {
         assert_eq!(hardware["scope"], "declared");
         assert_eq!(hardware["pin-namespace"], "esp32s3-gpio");
         let controllers = hardware["controllers"].as_object().unwrap();
-        assert_eq!(controllers.len(), 2);
+        assert_eq!(controllers.len(), 3);
         let bus = &controllers["/dev/i2c0"];
         assert_eq!(bus["kind"], "i2c");
         assert_eq!(bus["resources"]["sensor_bus"]["binding"], "i2c0");
@@ -123,10 +139,20 @@ mod tests {
         assert_eq!(hardware["signals"]["gnss_pps"]["device"], "/dev/gpio10");
         assert!(hardware["signals"]["gnss_pps"].get("devices").is_none());
         assert_eq!(
-            hardware["native-endpoints"]["display"]["device"],
+            controllers["/dev/spi2"]["devices"]["display"]["device"],
             "/dev/spi2"
         );
-        assert!(!controllers.contains_key("/dev/spi2"));
+        assert_eq!(controllers["/dev/spi2"]["kind"], "spi");
+        assert_eq!(controllers["/dev/spi2"]["reserved-pins"], json!([4, 35]));
+        assert_eq!(
+            controllers["/dev/spi2"]["kconfig"]["ESP32S3_SPI2_CLKPIN"],
+            "36"
+        );
+        assert!(hardware["native-endpoints"].get("display").is_none());
+        assert_eq!(
+            hardware["native-endpoints"]["touch"]["device"],
+            "/dev/input0"
+        );
     }
 
     #[test]
@@ -167,16 +193,50 @@ mod tests {
     }
 
     #[test]
-    fn unversioned_native_endpoints_are_leaves_without_an_inferred_bus() {
+    fn native_only_profile_uses_checked_bsp_connections_without_composition() {
         let profile = Profile::resolve(&root(), "m5stack-cores3-display").unwrap();
         let report = profile.json().unwrap();
         assert!(report.get("resolved-composition").is_none());
-        assert_eq!(report["hardware"]["controllers"], json!({}));
+        assert!(report.get("resources").is_none());
+        assert_eq!(report["hardware"]["native-endpoints"], json!({}));
+        let controller = &report["hardware"]["controllers"]["/dev/spi2"];
+        assert_eq!(controller["kind"], "spi");
+        assert_eq!(controller["resources"], json!({}));
         assert_eq!(
-            report["hardware"]["native-endpoints"],
+            controller["devices"],
             json!({
                 "display": {"capability": "display", "device": "/dev/spi2", "aliases": ["display"]}
             })
+        );
+        assert!(profile
+            .source_paths()
+            .any(|path| path.ends_with("resources/esp32s3-m5-cores3.toml")));
+    }
+
+    #[test]
+    fn different_native_path_stays_a_leaf_while_active_bsp_pins_remain_reported() {
+        let mut profile = Profile::resolve(&root(), "m5stack-cores3-display").unwrap();
+        profile.data["display"]["device"] = json!("/dev/another-display");
+        let hardware = profile.json().unwrap()["hardware"].clone();
+        assert_eq!(hardware["controllers"]["/dev/spi2"]["devices"], json!({}));
+        assert_eq!(
+            hardware["controllers"]["/dev/spi2"]["reserved-pins"],
+            json!([4, 35])
+        );
+        assert_eq!(
+            hardware["native-endpoints"]["display"]["device"],
+            "/dev/another-display"
+        );
+    }
+
+    #[test]
+    fn unknown_native_connection_stays_a_leaf() {
+        let profile = Profile::resolve(&root(), "esp32s3-camera").unwrap();
+        let hardware = profile.json().unwrap()["hardware"].clone();
+        assert_eq!(hardware["controllers"], json!({}));
+        assert_eq!(
+            hardware["native-endpoints"]["camera"]["device"],
+            "/dev/video0"
         );
     }
 }

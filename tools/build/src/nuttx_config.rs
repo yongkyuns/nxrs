@@ -599,12 +599,33 @@ impl Configuration {
             .ok_or("missing Kconfig catalog")?;
         let bsp = profile.data.pointer("/resolved-nuttx-resources/kconfig");
         let selections = profile.data.pointer("/resolved-nuttx-resources/selections");
+        let native = profile
+            .data
+            .pointer("/resolved-nuttx-resources/native-endpoints");
+        let bsp_source = profile.bsp_resource_source();
         for (name, symbol) in symbols {
             let mut provenance = Vec::new();
             let exists = |field: &str| profile.data["kconfig"][field].as_array();
             let bsp_owned = bsp.is_some_and(|settings| settings.get(name).is_some());
+            let resource = selections
+                .and_then(Value::as_object)
+                .and_then(|selections| {
+                    selections
+                        .iter()
+                        .find(|(_, selected)| selected["kconfig"].get(name).is_some())
+                });
+            let native_pin = resource.is_none()
+                && native
+                    .and_then(Value::as_object)
+                    .is_some_and(|connections| {
+                        connections.values().any(|connection| {
+                            connection["pin-settings"]
+                                .as_array()
+                                .is_some_and(|pins| pins.iter().any(|pin| pin == name.as_str()))
+                        })
+                    });
             for (field, value) in [("enable", "y"), ("disable", "n")] {
-                if !bsp_owned
+                if (!bsp_owned || native_pin)
                     && exists(field)
                         .is_some_and(|items| items.iter().any(|item| item == name.as_str()))
                 {
@@ -613,7 +634,7 @@ impl Configuration {
             }
             for item in exists("set").into_iter().flatten() {
                 if let Some((key, value)) = item.as_str().and_then(|s| s.split_once('=')) {
-                    if !bsp_owned && key == name {
+                    if (!bsp_owned || native_pin) && key == name {
                         provenance.push(json!({"kind":"profile default", "source":profile.source_of("kconfig"), "value":value}));
                     }
                 }
@@ -642,15 +663,14 @@ impl Configuration {
             } else if preparation_owned(name) {
                 symbol["ownership"] = json!({"owner":"NuttX board preparation"});
             } else if bsp_owned {
-                let resource = selections
-                    .and_then(Value::as_object)
-                    .and_then(|selections| {
-                        selections
-                            .iter()
-                            .find(|(_, selected)| selected["kconfig"].get(name).is_some())
-                    });
                 let (owner, source) = resource.map_or_else(
-                    || ("BSP resource".to_owned(), None),
+                    || {
+                        if native_pin {
+                            (format!("kconfig.{name}"), profile.source_of("kconfig"))
+                        } else {
+                            ("BSP resource".to_owned(), bsp_source)
+                        }
+                    },
                     |(id, _)| {
                         (
                             format!("resources.{id}.kconfig.{name}"),
@@ -936,6 +956,45 @@ impl Finalized {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_display_settings_keep_their_profile_and_bsp_sources() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let profile = Profile::resolve(&root, "m5stack-cores3-display").unwrap();
+        let app = App {
+            manifest: Default::default(),
+            package: "fixture".into(),
+            bin: "fixture".into(),
+            command: "fixture".into(),
+            priority: 100,
+            stack: 8192,
+        };
+        let configuration =
+            Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
+        let mut report = json!({"symbols": {
+            "ESP32S3_SPI2_CLKPIN": {}, "ESP32S3_I2C0_SDAPIN": {}, "ESP32S3_M5_CORES3_LCD": {},
+        }});
+        configuration.add_provenance(&profile, &mut report).unwrap();
+        for name in ["ESP32S3_SPI2_CLKPIN", "ESP32S3_I2C0_SDAPIN"] {
+            let symbol = &report["symbols"][name];
+            assert_eq!(symbol["ownership"]["owner"], format!("kconfig.{name}"));
+            assert_eq!(
+                symbol["ownership"]["source"],
+                json!(profile.source_of("kconfig").unwrap())
+            );
+            assert_eq!(
+                symbol["provenance"][0]["source"],
+                symbol["ownership"]["source"]
+            );
+        }
+        assert_eq!(
+            report["symbols"]["ESP32S3_M5_CORES3_LCD"]["ownership"]["source"],
+            json!(root.join("platform/nuttx/resources/esp32s3-m5-cores3.toml"))
+        );
+    }
 
     #[test]
     fn mutex_policy_is_required_after_resolution_and_owned_in_the_editor() {

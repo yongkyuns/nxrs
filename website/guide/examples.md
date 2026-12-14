@@ -126,6 +126,52 @@ The repository also contains [event-demo](../../app/event-demo/) and [dual-imu-d
 
 Read `main.rs` to see component construction and shutdown, then follow the linked service and HAL contracts. Copy a pattern only after deciding which component should own each resource in your own application. The application examples do not define a mandatory set of services or a required event bus.
 
+## Application and profile support
+
+Choose profiles by the capabilities the application needs. The platform list
+names available board and host families; each family's default profile provides
+a particular configuration. These existing applications illustrate the choices:
+
+| Application | Profiles | Configuration supplied |
+| --- | --- | --- |
+| [Event demo](../../docs/event-driven-demo.md) | `mock`, `simulation`, `m5stack-cores3-gnss`, `esp32s3-qemu-mock`, `pico2-mock` | IMU and GNSS. Host and emulator profiles use test inputs; `pico2-mock` builds ARM firmware with mock sensors. The CoreS3 profile selects physical sensor drivers. |
+| [Motion Tracker](../../app/motion-tracker/README.md) | `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm`, or host `mock` | Primary IMU and GNSS are required. Display, touch and a secondary IMU are optional. The host smoke test runs with mock sensors and no display on Linux/macOS. |
+| [Pulse controller](pulse-controller.md) | `wroom-pulse`, `pico2w-pulse`, or host `mock` | The same controller source uses the pulse capability on either board or with mock input. See its guide for target and physical test procedures. |
+| [Home Cam](../../app/home-cam/README.md) | `esp32s3-camera-stream-startup`, also selected by `--platform wroom` | Camera, Wi-Fi, TLS, settings, boot, watchdog, console and execution bindings. Other board defaults do not supply this complete product configuration. |
+| [Browser thread test](../../tests/browser-threads/) | `web` | The Emscripten pthread runtime for an ordinary Rust program. This profile has no hardware providers. |
+
+The native `linux`, `macos` and `windows` profiles do not supply IMU or GNSS.
+Use the explicit `mock` or `simulation` profile for host sensor tests. The default
+WROOM, Pico 2 W and web profiles also lack Motion Tracker's required sensors;
+selecting those families does not create a tracker hardware configuration.
+
+From the repository root, compare the same Event demo with two sensor selections:
+
+```sh
+cargo nxrs build --app event-demo --profile m5stack-cores3-gnss --dry-run
+cargo nxrs build --app event-demo --profile m5stack-cores3-gnss \
+  --overlay tests/host/fixtures/lsm6dso-overlay.toml --dry-run
+```
+
+Both plans use the same manifest, entry point and calls to
+`device::imu::primary_imu()` and `device::gnss::primary_gnss()`. The overlay changes
+the IMU chip and bus in the profile. It is a replacement-sensor build test;
+the stock CoreS3 wiring does not contain that replacement. The
+`m5stack-cores3-dual-imu` profile instead maps the primary IMU role to its
+`onboard` device, preserving the same application calls.
+
+An unsupported combination fails before target preparation. For example:
+
+```sh
+cargo nxrs build --app motion-tracker --platform pico2w --dry-run
+```
+
+The error includes `pico2w-radio: missing required capability imu`. The
+[frontend tests](../../tests/host/profile_applications.rs) check these real selections,
+alias changes and missing-capability errors. Their dry runs do not compile or
+execute the applications; use each application's linked qualification guide for
+target and hardware evidence.
+
 ## Add a second sensor on CoreS3
 
 The [CoreS3 profile](../../platform/cores3/profile.toml) configures a CoreS3

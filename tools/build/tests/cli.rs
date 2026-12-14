@@ -7,6 +7,10 @@ use std::{
     process::{Command, Output},
 };
 
+#[cfg(test)]
+#[path = "../../../tests/host/profile_applications.rs"]
+mod profile_applications;
+
 fn host_profile(root: &Path) -> std::path::PathBuf {
     root.join("platform").join(env::consts::OS).join("profile.toml")
 }
@@ -842,6 +846,37 @@ fn build_dry_run_admits_v1_required_imu_without_sdk_and_rejects_bad_default_alia
     .unwrap();
     assert_eq!(plan["backend"], "nuttx");
     assert_eq!(plan["deployment"]["providers"][0]["capability"], "imu");
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
+fn every_required_sensor_is_checked_independently() {
+    let root = fixture();
+    for capability in ["imu", "gnss"] {
+        let directory = root.0.join("hal").join(capability);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("Cargo.toml"), format!(
+            "[package]\nname = \"nxrs-{capability}\"\n[package.metadata.nxrs]\nplatforms = [\"mock\"]\n"
+        )).unwrap();
+    }
+    let manifest = root.0.join("app/probe/Cargo.toml");
+    let original = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!(
+        "{original}\n[package.metadata.nxrs]\nrequired-capabilities = [\"imu\", \"gnss\"]\n"
+    )).unwrap();
+    let profile = root.0.join("tests/profiles/sensors.toml");
+    let args = ["build", "--app", "probe", "--profile", "sensors", "--dry-run"];
+    for missing in ["imu", "gnss"] {
+        let present = if missing == "imu" { "gnss" } else { "imu" };
+        fs::write(&profile, format!("[hal]\n{present} = \"mock\"\n")).unwrap();
+        let output = frontend(&root.0, &root.0, &args);
+        assert!(output.stdout.is_empty());
+        let error = failure(output);
+        assert!(error.contains(&format!("missing required capability {missing}")), "{error}");
+        assert!(!root.0.join("target").exists());
+    }
+    fs::write(&profile, "[hal]\nimu = \"mock\"\ngnss = \"mock\"\n").unwrap();
+    success(frontend(&root.0, &root.0, &args));
     assert!(!root.0.join("target").exists());
 }
 
