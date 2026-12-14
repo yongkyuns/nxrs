@@ -211,7 +211,7 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
     require(selected["dependency_resolution"]["status"] == "resolved", "unresolved Cargo graph")
     production = {value.split()[0] for value in selected["dependency_resolution"]["packages"]}
     wanted, excluded = ("nxrs-bmi270", "nxrs-lsm6dso") if case == "bmi270" else ("nxrs-lsm6dso", "nxrs-bmi270")
-    require({"nxrs-event-demo", "nxrs-composition", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver", wanted}
+    require({"nxrs-event-demo", "nxrs-device", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver", wanted}
             <= production and excluded not in production, "wrong production driver selection")
     handoff = ctx.output(selected["configuration"], "configuration")
     ctx.evidence(handoff, hashes)
@@ -415,7 +415,7 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
     require(not any(row.get("reason") == "build-finished" and row.get("success") is not True
                     for row in messages), "failed target Cargo completion")
     target_packages = set()
-    selected_libraries = {"nxrs-" + case: "driver/" + case, "nxrs-composition": "platform",
+    selected_libraries = {"nxrs-" + case: "driver/" + case, "nxrs-device": "platform",
                           "nxrs-imu": "hal/imu", "nxrs-gnss": "hal/gnss", "nxrs-ubx-driver": "driver/ubx"}
     retained_libraries = set()
     consumed = {}
@@ -455,7 +455,7 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
             for path in row.get("linked_paths", []):
                 ctx.output(path.split("=", 1)[-1])
             name = package_name(row)
-            if name == "nxrs-composition":
+            if name == "nxrs-device":
                 require(absolute(row["out_dir"], "composition OUT_DIR").is_relative_to(
                     ctx.original_out / "cargo" / TARGET), "configuration consumed by host build")
                 for capability in ("imu", "gnss"):
@@ -463,7 +463,7 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
                     ctx.evidence(path, hashes)
                     require(capability not in consumed and path.read_text() == GENERATED[case][capability],
                             "wrong/duplicate consumed configuration")
-                    receipt = directory / f"nxrs-composition-{capability}.configuration.json"
+                    receipt = directory / f"nxrs-device-{capability}.configuration.json"
                     ctx.evidence(receipt, hashes)
                     require(json_file(receipt) == {"version": 1, "file": path.name},
                             "incorrect Cargo configuration receipt")
@@ -483,7 +483,7 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
             and root_artifacts[0]["target"]["src_path"] == str(ctx.original_source / "app/event-demo/src/main.rs"),
             "missing fresh source-bound event-demo target artifact")
     wanted, excluded = ("nxrs-bmi270", "nxrs-lsm6dso") if case == "bmi270" else ("nxrs-lsm6dso", "nxrs-bmi270")
-    require({wanted, "nxrs-composition", "nxrs-event-demo", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver"}
+    require({wanted, "nxrs-device", "nxrs-event-demo", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver"}
             <= target_packages and excluded not in target_packages, "wrong actual target driver artifacts")
     std = json_file(ctx.out / "std-source.json")
     expected_std = str(ctx.original_out / "toolchain/lib/rustlib/src/rust/library/std/src/lib.rs")

@@ -2125,7 +2125,7 @@ mod tests {
         ).unwrap();
         fs::write(
             directory.join("Cargo.toml"),
-            "[package]\nname='nxrs-composition'\nversion='0.1.0'\n\
+            "[package]\nname='nxrs-device'\nversion='0.1.0'\n\
              [features]\nimu=[]\ngnss=[]\n[package.metadata.nxrs]\ndevice-capabilities=['imu','gnss']\n\
              [target.'cfg(target_os = \"nuttx\")'.dependencies]\nfixture={package='fixture-driver',path='../../driver',optional=true}\nother={package='other-driver',path='../../other',optional=true}\n",
         )

@@ -13,7 +13,7 @@ fn publication_open_failure_remains_terminal_after_the_callback_is_dropped() {
     use imu::Session;
     use navigation::observations::{publication, ObservationService, Reading, SensorFault};
     let _primary = PRIMARY.lock().unwrap();
-    let device = composition::imu::primary_imu();
+    let device = device::imu::primary_imu();
     let mut occupied = device.open_default(|_| Ok(())).unwrap();
     let (publishers, [owner, mut other]) = publication::<1, 2>(Duration::from_secs(1), None);
     let [mut publisher] = publishers.imu;
@@ -51,10 +51,10 @@ fn retained_commands_share_the_callers_existing_wait_point() {
     let (fusion, inputs) = FusionService::new();
     let fusion = fusion.start_with_wake(wake.clone()).unwrap();
     let mut imu = ImuService::new(inputs.imu)
-        .start_on_with_wake(composition::imu::primary_imu(), wake.clone())
+        .start_on_with_wake(device::imu::primary_imu(), wake.clone())
         .unwrap();
     let mut gnss = GnssService::new(inputs.gnss)
-        .start_on_with_wake(composition::gnss::primary_gnss(), wake)
+        .start_on_with_wake(device::gnss::primary_gnss(), wake)
         .unwrap();
 
     for request in [
@@ -132,8 +132,8 @@ fn start_services() -> (
 
     (
         fusion.start().unwrap(),
-        imu.start_on(composition::imu::primary_imu()).unwrap(),
-        gnss.start_on(composition::gnss::primary_gnss()).unwrap(),
+        imu.start_on(device::imu::primary_imu()).unwrap(),
+        gnss.start_on(device::gnss::primary_gnss()).unwrap(),
     )
 }
 
@@ -142,7 +142,7 @@ fn active_services_own_hal_threads_and_lifecycle() {
     let _primary = PRIMARY.lock().unwrap();
     let (fusion, imu, gnss) = start_services();
     assert_eq!(
-        composition::imu::primary_imu()
+        device::imu::primary_imu()
             .open_default(|_| Ok(()))
             .err(),
         Some(imu::DeviceError::Busy)
@@ -150,7 +150,7 @@ fn active_services_own_hal_threads_and_lifecycle() {
     let (other_fusion, other_inputs) = FusionService::new();
     let other_fusion = other_fusion.start().unwrap();
     let other_imu = ImuService::new(other_inputs.imu)
-        .start_on(composition::imu::secondary())
+        .start_on(device::imu::secondary())
         .unwrap();
 
     let mut health = HealthService::default();
@@ -187,7 +187,7 @@ fn active_services_own_hal_threads_and_lifecycle() {
 
     // A completed service shutdown releases the same device for its next owner.
     use imu::Session;
-    composition::imu::primary_imu()
+    device::imu::primary_imu()
         .open_default(|_| Ok(()))
         .unwrap()
         .join()

@@ -6,8 +6,10 @@
     "nxrs-storage/recording",
     "nxrs-telemetry-service/ble",
     "nxrs-telemetry-service/collector-tls",
-    "nxrs-composition/imu",
-    "nxrs-composition/gnss"
+    "nxrs-device/imu",
+    "nxrs-device/gnss",
+    "nxrs-device/battery",
+    "nxrs-device/led"
   ],
   "groups": [
     {
@@ -25,6 +27,7 @@
         {"package": "nxrs-detector", "crate": "detector", "path": "hal/detector", "summary": "Detection inputs, results, capabilities, and configured execution budgets."},
         {"package": "nxrs-imu", "crate": "imu", "path": "hal/imu", "summary": "IMU device configuration, samples, and acquisition sessions."},
         {"package": "nxrs-gnss", "crate": "gnss", "path": "hal/gnss", "summary": "GNSS devices, fixes, events, and acquisition sessions."},
+        {"package": "nxrs-battery", "crate": "battery", "path": "hal/battery", "summary": "Battery charge and power source snapshots."},
         {"package": "nxrs-tls", "crate": "tls", "path": "hal/tls", "summary": "Device TLS identity, certificates, time leases, and connection ownership."},
         {"package": "nxrs-settings", "crate": "settings", "path": "hal/settings", "summary": "Settings storage for small persistent records, such as Wi-Fi settings and device enrollment."},
         {"package": "nxrs-boot", "crate": "boot", "path": "hal/boot", "summary": "Reset diagnostics, image staging, trial requests, confirmation, and reboot control."},
@@ -54,14 +57,14 @@
         {"package": "nxrs-map-service", "crate": "maps", "path": "shared/map", "summary": "Bounded tile decoding, map projection, viewport selection and tile ownership."},
         {"package": "nxrs-text", "crate": "text", "path": "shared/text", "summary": "Allocation-free, fixed-capacity UTF-8 formatting for frames and labels."},
         {"package": "nxrs-radio-types", "crate": "radio_types", "path": "hal/radio-types", "summary": "Supporting radio request identities and bounded payload types."},
-        {"package": "nxrs-peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous IMU and GNSS contracts shared by chip drivers and consumers."}
+        {"package": "nxrs-peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous IMU, GNSS and battery contracts shared by chip drivers and consumers."}
       ]
     },
     {
       "id": "devices",
       "title": "Device selection",
       "packages": [
-        {"package": "nxrs-composition", "crate": "composition", "path": "platform", "summary": "Named IMU and GNSS device accessors selected by product configuration."}
+        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery and LED accessors selected by product configuration."}
       ]
     },
     {

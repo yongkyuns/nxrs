@@ -36,7 +36,7 @@ fn observe(mut args: impl Iterator<Item = String>) -> io::Result<()> {
     let (sender, inbox) = messaging::bounded(32);
     let mut sensor = ObservationService::<1>::new(Duration::from_millis(500), None);
     sensor
-        .start_imu(0, composition::imu::primary_imu(), sender, |event| event)
+        .start_imu(0, device::imu::primary_imu(), sender, |event| event)
         .map_err(|error| io::Error::other(format!("open IMU: {error:?}")))?;
     let result = (|| {
         let mut deadline = Instant::now();

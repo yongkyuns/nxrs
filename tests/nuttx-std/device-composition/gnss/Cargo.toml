@@ -15,7 +15,7 @@ priority = 100
 stack-size = 8192
 
 [dependencies]
-nxrs-composition = { path = "../../../../platform", features = ["gnss"] }
+nxrs-device = { path = "../../../../platform", features = ["gnss"] }
 nxrs-gnss = { path = "../../../../hal/gnss" }
 
 [[bin]]

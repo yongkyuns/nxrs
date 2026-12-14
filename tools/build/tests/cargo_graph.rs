@@ -308,7 +308,7 @@ fn an_unknown_frontend_option_cannot_silently_change_the_resolved_graph() {
 #[test]
 fn profile_driver_features_are_additive_and_unused_drivers_leave_the_graph() {
     let fixture = Fixture::new(
-        "[dependencies]\ndevices={package=\"nxrs-composition\",path=\"../../sdk/devices\",features=[\"imu\"]}\n\
+        "[dependencies]\ndevices={package=\"nxrs-device\",path=\"../../sdk/devices\",features=[\"imu\"]}\n\
          model={package=\"nxrs-detector\",path=\"../../sdk/hal/detector\"}\n",
     );
     fixture.write(
@@ -319,7 +319,7 @@ fn profile_driver_features_are_additive_and_unused_drivers_leave_the_graph() {
         "sdk/devices/Cargo.toml",
         r#"
 [package]
-name = "nxrs-composition"
+name = "nxrs-device"
 version = "0.1.0"
 edition = "2021"
 [features]
@@ -416,7 +416,7 @@ lsm6dso = { package = "nxrs-lsm6dso", path = "../lsm6dso", optional = true }
     assert!(!unconsumed
         .packages
         .iter()
-        .any(|p| p.starts_with("nxrs-composition v")));
+        .any(|p| p.starts_with("nxrs-device v")));
     // A missing second feature must not partially modify the original command.
     fixture.write("consumer/app/Cargo.toml", &manifest);
     let catalogue = fs::read_to_string(fixture.0.join("sdk/devices/Cargo.toml")).unwrap();
@@ -449,7 +449,7 @@ fn physical_resource_features_follow_only_consumed_device_buses() {
         .unwrap();
     let catalogue = sdk.join("platform");
     let fixture = Fixture::new(&format!(
-        "[dependencies]\ndevices={{package=\"nxrs-composition\",path={catalogue:?},features=[\"imu\"]}}\n"
+        "[dependencies]\ndevices={{package=\"nxrs-device\",path={catalogue:?},features=[\"imu\"]}}\n"
     ));
     fixture.lock();
     let base = Profile::resolve(&sdk, "m5stack-cores3-gnss").unwrap();
@@ -641,7 +641,7 @@ fn diagnostic_probes_follow_real_composition_in_a_detached_consumer() {
     let fixture = Fixture::new(&format!(
         r#"
 [dependencies]
-catalogue = {{ package = "nxrs-composition", path = {}, optional = true }}
+catalogue = {{ package = "nxrs-device", path = {}, optional = true }}
 [features]
 catalogue-only = ["dep:catalogue"]
 with-gnss = ["dep:catalogue", "catalogue/gnss"]
@@ -694,7 +694,7 @@ with-imu = ["dep:catalogue", "catalogue/imu"]
         );
         for (identity, _, selected) in selection.path_packages() {
             if [
-                "nxrs-composition",
+                "nxrs-device",
                 "nxrs-imu",
                 "nxrs-gnss",
                 "nxrs-acquisition",

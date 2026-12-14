@@ -13,7 +13,7 @@ leds.set(0, true)?;
 leds.set(0, false)?;
 ```
 
-Catalogues expose `composition::led::primary_led()`, `composition::led::led()` and
+Catalogues expose `device::led::primary_led()`, `device::led::led()` and
 configured aliases. Each returns the same permanent `Device`, whose `id()` is
 `"led"`. Import `led::Device` to call its `open()` method. One profile selects one
 LED set; aliases name that whole set, and do not create another owner or endpoint.

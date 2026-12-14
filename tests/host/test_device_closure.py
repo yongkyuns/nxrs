@@ -42,8 +42,8 @@ Section Headers:
   [ 1] .text PROGBITS 42000000 000100 000100 00 AX 0 0 4
   [ 2] .data PROGBITS 3fc90000 000200 000400 00 WA 0 0 4
 Symbol table '.symtab' contains 7 entries:
-  1: 3fc90000 {size} OBJECT LOCAL DEFAULT 2 composition::imu_factory::PRIMARY_DEVICE
-  2: 3fc90200 48 OBJECT LOCAL DEFAULT 2 composition::gnss_factory::PRIMARY_DEVICE
+  1: 3fc90000 {size} OBJECT LOCAL DEFAULT 2 device::imu_factory::PRIMARY_DEVICE
+  2: 3fc90200 48 OBJECT LOCAL DEFAULT 2 device::gnss_factory::PRIMARY_DEVICE
   3: 42000000 16 FUNC GLOBAL DEFAULT 1 i2c_resource_transfer
   4: 42000010 16 FUNC GLOBAL DEFAULT 1 main
   5: 42000020 16 FUNC GLOBAL DEFAULT 1 event_demo_main
@@ -162,7 +162,7 @@ class DeviceClosureFixture(unittest.TestCase):
                    "product_manifest": manifest, "data": data, "graph": graph, "semantic_digest": semantic,
                    "raw_fingerprint": sha(case.encode()), "dependencies": dependencies}
         write_json(out / "resolved-profile.json", receipt)
-        sources = {app_package: app_path, "nxrs-composition": "platform", "nxrs-acquisition": "shared/acquisition"}
+        sources = {app_package: app_path, "nxrs-device": "platform", "nxrs-acquisition": "shared/acquisition"}
         if "imu" in caps:
             sources.update({"nxrs-imu": "hal/imu", "nxrs-i2c": "driver/i2c", "nxrs-gpio": "driver/gpio"})
         if "gnss" in caps:
@@ -174,18 +174,18 @@ class DeviceClosureFixture(unittest.TestCase):
         app["target"].update(name=app_bin, kind=["bin"], crate_types=["bin"])
         executable = str(old / "cargo" / TARGET / "release" / app_bin)
         app.update(executable=executable, filenames=[executable])
-        composition = next(a for a in artifacts if "nxrs-composition@" in a["package_id"])
-        composition["target"]["name"] = "composition"
+        composition = next(a for a in artifacts if "nxrs-device@" in a["package_id"])
+        composition["target"]["name"] = "device"
         features = drivers | ({"i2c"} if "imu" in caps else set()) | ({"ubx"} if "gnss" in caps else set())
         composition["features"] = sorted(features | caps)
         artifacts.append(self.artifact(case, "nxrs-build-support", RECORDED / "tools/build-support", "host"))
-        artifacts.append(self.artifact(case, "nxrs-composition", RECORDED / "platform", "host", "custom-build"))
+        artifacts.append(self.artifact(case, "nxrs-device", RECORDED / "platform", "host", "custom-build"))
         std_root = old / "toolchain/lib/rustlib/src/rust/library/std"
         std = self.artifact(case, "std", std_root)
         std["package_id"] = std_root.as_uri().replace("file:", "path+file:", 1) + "#0.0.0"
         std["target"].update(name="std", kind=["rlib"], crate_types=["rlib"])
         artifacts.append(std)
-        copied = old / "cargo" / TARGET / "release/build/nxrs-composition-f1/out"
+        copied = old / "cargo" / TARGET / "release/build/nxrs-device-f1/out"
         self.write_records(case, [*artifacts,
             {"reason": "build-script-executed", "package_id": composition["package_id"], "out_dir": str(copied)},
             {"reason": "build-finished", "success": True}])
@@ -229,11 +229,11 @@ class DeviceClosureFixture(unittest.TestCase):
         for name in sorted(native_packages):
             path = self.put(case, "native-resources/" + name + ".a", "archive " + name + case)
             native.append({"package": packages[name], "archive": str(old / path.relative_to(out)), "sha256": CHECK.digest(path)})
-        catalog = {"package": "nxrs-composition", "manifest": self.source_hash("platform/Cargo.toml"),
+        catalog = {"package": "nxrs-device", "manifest": self.source_hash("platform/Cargo.toml"),
                    "dependencies": [self.source_hash(f"driver/{driver}/Cargo.toml") for driver in ("bmi270", "lsm6dso", "ubx")]}
         binding_inputs = {cap: {**catalog, "bindings": [self.source_hash(f"driver/{driver}/bindings.toml") for driver in drivers]}
                           for cap, drivers in (("imu", ("bmi270", "lsm6dso")), ("gnss", ("ubx",)))}
-        features = ["nxrs-composition/" + f for f in sorted(features)]
+        features = ["nxrs-device/" + f for f in sorted(features)]
         selection = {"app_manifest": manifest, "app_package": app_package, "platform": "m5stack-cores3-gnss",
                      "target_os": "nuttx", "nuttx-build-mode": "flat", "configuration": str(old / handoff_name),
                      "providers": [{"capability": c, "implementation": "nuttx", "package": "nxrs-" + c} for c in ("gnss", "imu")],
@@ -268,10 +268,10 @@ class DeviceClosureFixture(unittest.TestCase):
                 text = self.elf_output[str(path)].replace("event_demo_main", app_bin.replace("-", "_") + "_main")
                 if "imu" in caps:
                     size = 144 if case == "two-bmi270" else 168
-                    text = text.replace("3fc90200 48 OBJECT LOCAL DEFAULT 2 composition::gnss_factory::PRIMARY_DEVICE",
-                                        f"3fc90200 {size} OBJECT LOCAL DEFAULT 2 composition::imu_factory::DEVICE_1")
+                    text = text.replace("3fc90200 48 OBJECT LOCAL DEFAULT 2 device::gnss_factory::PRIMARY_DEVICE",
+                                        f"3fc90200 {size} OBJECT LOCAL DEFAULT 2 device::imu_factory::DEVICE_1")
                 else:
-                    text = text.replace("  1: 3fc90000 144 OBJECT LOCAL DEFAULT 2 composition::imu_factory::PRIMARY_DEVICE\n", "")
+                    text = text.replace("  1: 3fc90000 144 OBJECT LOCAL DEFAULT 2 device::imu_factory::PRIMARY_DEVICE\n", "")
                     text = text.replace("i2c_resource_transfer", "gnss_serial_configure")
                     text += " 7: 42000040 16 FUNC GLOBAL DEFAULT 1 gnss_serial_restore\n"
                 self.elf_output[str(path)] = text
@@ -508,7 +508,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         with self.assertRaisesRegex(ValueError, "stale configuration handoff"):
             self.check()
         handoff.write_bytes(before)
-        copied = out / "cargo" / TARGET / "release/build/nxrs-composition-f1/out/imu_config.rs"
+        copied = out / "cargo" / TARGET / "release/build/nxrs-device-f1/out/imu_config.rs"
         copied.write_text(copied.read_text().replace("::r#bmi270", "::r#lsm6dso"))
         with self.assertRaisesRegex(ValueError, "stale or mismatched"):
             self.check()
@@ -525,7 +525,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         path = str(self.outputs["bmi270"] / "nuttx/nuttx")
         before = self.elf_output[path]
         for text in (before.replace("Tensilica Xtensa Processor", "Advanced Micro Devices X86-64"),
-                     before.replace("composition::imu_factory::PRIMARY_DEVICE", "unrelated_static")):
+                     before.replace("device::imu_factory::PRIMARY_DEVICE", "unrelated_static")):
             with self.subTest(text=text):
                 self.elf_output[path] = text
                 with self.assertRaises(ValueError):
@@ -536,7 +536,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         before = self.elf_output[path]
         for text in (before.replace("144 OBJECT", "144 FUNC"), before.replace("144 OBJECT", "0 OBJECT"),
                      before.replace("::imu_factory::PRIMARY_DEVICE", "::imu_factory::PRIMARY_DEVICE::{{closure}}"),
-                     before + " 7: 3fc90300 144 OBJECT LOCAL DEFAULT 2 composition::imu_factory::DEVICE_0\n"):
+                     before + " 7: 3fc90300 144 OBJECT LOCAL DEFAULT 2 device::imu_factory::DEVICE_0\n"):
             with self.subTest(text=text):
                 self.elf_output[path] = text
                 with self.assertRaisesRegex(ValueError, "static data|linked primary device objects"):
@@ -637,7 +637,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         same, mixed, gnss = (report["cases"][name] for name in ("two-bmi270", "mixed-imu", "gnss-only"))
         self.assertNotIn("nxrs-lsm6dso", same["cargo_packages"]["target"])
         self.assertIn("nxrs-lsm6dso", mixed["cargo_packages"]["target"])
-        self.assertEqual(gnss["driver_features"], ["nxrs-composition/ubx"])
+        self.assertEqual(gnss["driver_features"], ["nxrs-device/ubx"])
         self.assertEqual(mixed["semantic_digest"], gnss["semantic_digest"])
 
     def test_second_selected_driver_must_be_a_target_library(self):
@@ -679,7 +679,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         original = read_json(path)
         selection = read_json(path)
         for value in (selection, selection["dependency_resolution"]):
-            value["driver_features"].append("nxrs-composition/i2c")
+            value["driver_features"].append("nxrs-device/i2c")
         self.rewrite_selection(case, selection)
         with self.assertRaisesRegex(ValueError, "derived driver/resource features"):
             self.check()
@@ -714,7 +714,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
                 "r#primary_alias() -> &'static impl super::Device { &super::PRIMARY_DEVICE }",
                 "r#primary_alias() -> &'static impl super::Device { &super::DEVICE_1 }")
             self.put(case, name, text)
-            self.put(case, "cargo/" + TARGET + "/release/build/nxrs-composition-f1/out/imu_config.rs", text)
+            self.put(case, "cargo/" + TARGET + "/release/build/nxrs-device-f1/out/imu_config.rs", text)
             prepared["output"]["sha256"] = sha(text.encode())
         self.rewrite_handoff(case, redirect)
         with self.assertRaisesRegex(ValueError, "canonical aliases"):
@@ -724,7 +724,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         path = str(self.outputs["mixed-imu"] / "nuttx/nuttx")
         before = self.elf_output[path]
         for text in (before.replace("::imu_factory::DEVICE_1", "::unrelated::DEVICE_1"),
-                     before + " 8: 3fc90300 48 OBJECT LOCAL DEFAULT 2 composition::gnss_factory::PRIMARY_DEVICE\n"):
+                     before + " 8: 3fc90300 48 OBJECT LOCAL DEFAULT 2 device::gnss_factory::PRIMARY_DEVICE\n"):
             self.elf_output[path] = text
             with self.assertRaisesRegex(ValueError, "linked primary device objects"):
                 self.check()
@@ -845,15 +845,15 @@ class RealElfParserTests(unittest.TestCase):
             root = Path(directory)
             assembly = root / "fixture.s"
             assembly.write_text('''.data
-.globl "composition::imu_factory::PRIMARY_DEVICE"
-.type "composition::imu_factory::PRIMARY_DEVICE", @object
-.size "composition::imu_factory::PRIMARY_DEVICE", 144
-"composition::imu_factory::PRIMARY_DEVICE":
+.globl "device::imu_factory::PRIMARY_DEVICE"
+.type "device::imu_factory::PRIMARY_DEVICE", @object
+.size "device::imu_factory::PRIMARY_DEVICE", 144
+"device::imu_factory::PRIMARY_DEVICE":
 .zero 144
-.globl "composition::gnss_factory::PRIMARY_DEVICE"
-.type "composition::gnss_factory::PRIMARY_DEVICE", @object
-.size "composition::gnss_factory::PRIMARY_DEVICE", 48
-"composition::gnss_factory::PRIMARY_DEVICE":
+.globl "device::gnss_factory::PRIMARY_DEVICE"
+.type "device::gnss_factory::PRIMARY_DEVICE", @object
+.size "device::gnss_factory::PRIMARY_DEVICE", 48
+"device::gnss_factory::PRIMARY_DEVICE":
 .zero 48
 .text
 .globl i2c_resource_transfer

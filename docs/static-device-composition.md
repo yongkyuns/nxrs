@@ -87,9 +87,9 @@ receiver/serial rollback and per-instance quarantine through sink retirement.
 
 ### Implemented IMU device access
 
-`composition::imu::<device_name>()` returns the configured device directly.
-`aliases.imu` selects `composition::imu::primary_imu()`; `imu_<alias>` adds another accessor in
-`composition::imu`. All return `&'static impl imu::Device` for the same canonical
+`device::imu::<device_name>()` returns the configured device directly.
+`aliases.imu` selects `device::imu::primary_imu()`; `imu_<alias>` adds another accessor in
+`device::imu`. All return `&'static impl imu::Device` for the same canonical
 object. A single IMU needs no alias; multiple IMUs require an explicit default.
 Accessor name collisions between different devices are rejected. `Device::open`
 accepts configuration and a typed sink; `open_default` uses the driver's default.
@@ -122,7 +122,7 @@ hold exclusive sessions; battery serializes each synchronous status request
 through its shared instance. Applications use typed namespaces rather than a
 runtime tree that they enumerate.
 
-LED supports one configured set, identified as `led`. `composition::led::led()`,
+LED supports one configured set, identified as `led`. `device::led::led()`,
 `primary_led()` and profile-defined aliases return that same permanent
 `led::Device`. Its synchronous `open()` shares ownership with `led::open()` and
 native `UserLeds::open()`. The existing `[led].device` setting supplies the path,
@@ -358,8 +358,8 @@ requests cancellation; it does not establish that retirement has completed.
 Opaque means private representation. It does not require `dyn` dispatch, a
 vtable, heap boxing or a heterogeneous runtime registry. Private typed instances
 and named accessors returning an opaque implementation can preserve static
-dispatch. The implemented IMU API is `Device`, `composition::imu::primary_imu()` and
-`composition::imu::<name>()`; its `Instance<S, R>` fields stay private. A uniform collection
+dispatch. The implemented IMU API is `Device`, `device::imu::primary_imu()` and
+`device::imu::<name>()`; its `Instance<S, R>` fields stay private. A uniform collection
 of unlike devices needs a separately reviewed dispatch/storage choice. Preserve
 the generic typed callback contract without silently boxing sinks.
 

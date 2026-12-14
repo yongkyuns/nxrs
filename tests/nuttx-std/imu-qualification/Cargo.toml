@@ -4,12 +4,12 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nxrs-composition = { path = "../../../platform", features = ["imu"] }
+nxrs-device = { path = "../../../platform", features = ["imu"] }
 nxrs-imu = { path = "../../../hal/imu" }
 nxrs-messaging = { path = "../../../shared/messaging" }
 
 [features]
-probe = ["nxrs-composition/probe"]
+probe = ["nxrs-device/probe"]
 
 [package.metadata.nxrs]
 qualification-only = true

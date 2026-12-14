@@ -25,7 +25,7 @@ The catalog lists any additional features selected for each library from the
 Rustdoc build record. Check the package’s own feature requirements before
 using a feature-gated API in your application.
 
-The named devices available through `composition` follow the selected product profile. The public `imu::construction` and `gnss::construction` modules serve platform catalogues and qualification; applications use the catalogue's device accessors and the capability APIs. Detector model features and diagnostic probes are not enabled in this view. Private provider and build-tooling interfaces are outside the public catalog.
+The named devices available through `device` follow the selected product profile. Capability `construction` modules serve platform catalogues and qualification; applications use the catalogue's device accessors and the capability APIs. Detector model features and diagnostic probes are not enabled in this view. Private provider and build-tooling interfaces are outside the public catalog.
 
 ## NuttX resource interfaces
 

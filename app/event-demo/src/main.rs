@@ -146,7 +146,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let fusion = fusion.start_with_wake(move || wake.unpark())?;
     let wake = owner.clone();
     let mut imu =
-        match imu.start_on_with_wake(composition::imu::primary_imu(), move || wake.unpark()) {
+        match imu.start_on_with_wake(device::imu::primary_imu(), move || wake.unpark()) {
             Ok(imu) => imu,
             Err(error) => {
                 // Roll back the owner that was already started.
@@ -157,7 +157,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         };
     let mut gnss =
-        match gnss.start_on_with_wake(composition::gnss::primary_gnss(), move || owner.unpark()) {
+        match gnss.start_on_with_wake(device::gnss::primary_gnss(), move || owner.unpark()) {
             Ok(gnss) => gnss,
             Err(error) => {
                 let imu_cleanup = imu.stop();

@@ -5,13 +5,13 @@ use gnss::{Device, Session};
 use std::{hint::black_box, process::ExitCode};
 
 fn main() -> ExitCode {
-    let receiver = black_box(composition::gnss::primary_gnss());
+    let receiver = black_box(device::gnss::primary_gnss());
 
     // The hardware profile alias must select the canonical receiver object.
     #[cfg(target_os = "nuttx")]
     assert_eq!(
         black_box(receiver as *const _ as *const ()),
-        black_box(composition::gnss::primary_alias() as *const _ as *const ())
+        black_box(device::gnss::primary_alias() as *const _ as *const ())
     );
 
     println!("device={}", receiver.id());

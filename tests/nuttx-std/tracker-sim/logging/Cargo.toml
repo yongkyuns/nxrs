@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 log = "0.4"
 nxrs-navigation-services = { path = "../../../../service/navigation", features = ["probe"] }
-nxrs-composition = { path = "../../../../platform", features = ["imu"] }
+nxrs-device = { path = "../../../../platform", features = ["imu"] }
 nxrs-messaging = { path = "../../../../shared/messaging" }
 nxrs-log-router = { path = "../../../../service/logging" }
 

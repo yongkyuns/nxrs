@@ -100,7 +100,7 @@ pub(crate) fn render_instances(
     if capability == "imu"
         && catalogs
             .package(capability)
-            .is_some_and(|catalogue| catalogue.name == "nxrs-composition")
+            .is_some_and(|catalogue| catalogue.name == "nxrs-device")
         && !accessors.contains_key("secondary")
     {
         source.push_str("pub use super::unavailable_secondary as secondary;\n");

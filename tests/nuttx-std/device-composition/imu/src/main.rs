@@ -33,8 +33,8 @@ fn join(id: &str, session: &mut Result<impl Session, DeviceError>) -> bool {
 }
 
 fn main() -> ExitCode {
-    let primary = black_box(composition::imu::primary_imu());
-    let secondary = black_box(composition::imu::secondary());
+    let primary = black_box(device::imu::primary_imu());
+    let secondary = black_box(device::imu::secondary());
     let primary_address = black_box(primary as *const _ as *const ());
     let secondary_address = black_box(secondary as *const _ as *const ());
     assert_ne!(primary_address, secondary_address);
@@ -45,11 +45,11 @@ fn main() -> ExitCode {
     {
         assert_eq!(
             primary_address,
-            black_box(composition::imu::primary_alias() as *const _ as *const ())
+            black_box(device::imu::primary_alias() as *const _ as *const ())
         );
         assert_eq!(
             primary_address,
-            black_box(composition::imu::imu() as *const _ as *const ())
+            black_box(device::imu::imu() as *const _ as *const ())
         );
     }
 

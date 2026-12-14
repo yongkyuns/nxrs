@@ -27,7 +27,7 @@ fn devices() -> io::Result<()> {
     // SAFETY: the fixture registers its static models exactly once at startup.
     assert_eq!(unsafe { tracker_sim_devices() }, 0);
     println!("TRACKER_DEVICE registered");
-    let status = composition::battery::primary_battery()
+    let status = device::battery::primary_battery()
         .status()
         .map_err(error)?;
     assert!(status.external_power);
@@ -93,10 +93,10 @@ fn devices() -> io::Result<()> {
     println!("TRACKER_DEVICE touch");
     let (first_tx, first_rx) = std::sync::mpsc::sync_channel(2);
     let (second_tx, second_rx) = std::sync::mpsc::sync_channel(2);
-    let mut first = composition::imu::primary_imu()
+    let mut first = device::imu::primary_imu()
         .open_default(events(first_tx))
         .map_err(error)?;
-    let mut second = composition::imu::secondary()
+    let mut second = device::imu::secondary()
         .open_default(events(second_tx))
         .map_err(error)?;
     for (receiver, positive) in [(first_rx, false), (second_rx, true)] {
@@ -123,7 +123,7 @@ fn devices() -> io::Result<()> {
 
 fn gnss_fix() -> io::Result<()> {
     let (fix_tx, fix_rx) = std::sync::mpsc::sync_channel(2);
-    let mut gnss = composition::gnss::primary_gnss()
+    let mut gnss = device::gnss::primary_gnss()
         .open(events(fix_tx))
         .map_err(error)?;
     println!("TRACKER_GNSS_READY");
@@ -146,7 +146,7 @@ fn gnss_readiness() -> io::Result<()> {
     assert_eq!(unsafe { tracker_sim_poll_direction() }, 0);
     let start = Instant::now();
     assert!(matches!(
-        composition::gnss::primary_gnss().open(|_| Ok(())),
+        device::gnss::primary_gnss().open(|_| Ok(())),
         Err(gnss::DeviceError::Timeout)
     ));
     let elapsed_ms = start.elapsed().as_millis();

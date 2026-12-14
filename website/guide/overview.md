@@ -133,7 +133,7 @@ when you need bounded frame records and rollback after a partial write.
 ### IMU
 
 Open a named IMU from the product composition. This example needs the
-`imu` feature of `nxrs-composition` and a profile that supplies the primary
+`imu` feature of `nxrs-device` and a profile that supplies the primary
 IMU. Import `imu` and `messaging` from the `nxrs-imu` and `nxrs-messaging`
 packages. The caller provides a sink that admits typed events without waiting
 for queue capacity.
@@ -144,7 +144,7 @@ use imu::{Device, Event, Session};
 fn start_imu(
     sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
 ) -> Result<impl Session + Send, imu::DeviceError> {
-    composition::imu::primary_imu().open_default(sink)
+    device::imu::primary_imu().open_default(sink)
 }
 ```
 

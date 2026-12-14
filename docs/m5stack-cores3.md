@@ -116,7 +116,7 @@ events in its sensor inbox and owns gesture recognition, hit testing, plots
 and pairing controls.
 
 The motion tracker profile also binds the AXP2101 fuel gauge on I²C0. The
-app reads `battery::Device::status()` through `composition::battery`. The
+app reads `battery::Device::status()` through `device::battery`. The
 AXP2101 driver implements the synchronous gauge contract over the existing
 Rust I²C adapter. Reads leave the PMIC configuration untouched and use the
 caller's task. Run `motion_tracker --battery` for a console snapshot.

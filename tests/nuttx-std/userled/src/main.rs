@@ -30,9 +30,9 @@ fn exercise(mut leds: impl Led, baseline: c_int, calls: &mut u32) -> (u32, u32) 
     let competitors = [
         led::open().err(),
         led::UserLeds::open().err(),
-        composition::led::led().open().err(),
-        composition::led::primary_led().open().err(),
-        composition::led::status().open().err(),
+        device::led::led().open().err(),
+        device::led::primary_led().open().err(),
+        device::led::status().open().err(),
     ];
     assert_eq!(competitors, [Some(DeviceError::Busy); 5]);
     assert_eq!(fds(), baseline + 1);
@@ -61,9 +61,9 @@ fn main() {
     println!("NXRS_USERLED_MAIN");
     let mode = std::env::args().nth(1).unwrap_or_default();
     assert!(mode == "pass" || mode == "fail");
-    let device = composition::led::led();
-    let primary = composition::led::primary_led();
-    let status = composition::led::status();
+    let device = device::led::led();
+    let primary = device::led::primary_led();
+    let status = device::led::status();
     assert_eq!([device.id(), primary.id(), status.id()], ["led"; 3]);
     let address = std::ptr::from_ref(device).cast::<()>();
     assert_eq!(address, std::ptr::from_ref(primary).cast::<()>());

@@ -1954,28 +1954,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-composition"
-version = "0.1.0"
-dependencies = [
- "cfg-if",
- "embedded-hal",
- "nxrs-acquisition",
- "nxrs-axp2101",
- "nxrs-battery",
- "nxrs-bmi270",
- "nxrs-build-support",
- "nxrs-gnss",
- "nxrs-i2c",
- "nxrs-imu",
- "nxrs-led",
- "nxrs-lsm6dso",
- "nxrs-messaging",
- "nxrs-peripheral",
- "nxrs-spi",
- "nxrs-ubx-driver",
-]
-
-[[package]]
 name = "nxrs-console"
 version = "0.1.0"
 dependencies = [
@@ -2012,10 +1990,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-device"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "embedded-hal",
+ "nxrs-acquisition",
+ "nxrs-axp2101",
+ "nxrs-battery",
+ "nxrs-bmi270",
+ "nxrs-build-support",
+ "nxrs-gnss",
+ "nxrs-i2c",
+ "nxrs-imu",
+ "nxrs-led",
+ "nxrs-lsm6dso",
+ "nxrs-messaging",
+ "nxrs-peripheral",
+ "nxrs-spi",
+ "nxrs-ubx-driver",
+]
+
+[[package]]
 name = "nxrs-device-composition-gnss"
 version = "0.1.0"
 dependencies = [
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-gnss",
 ]
 
@@ -2023,7 +2023,7 @@ dependencies = [
 name = "nxrs-device-composition-imu"
 version = "0.1.0"
 dependencies = [
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-imu",
 ]
 
@@ -2047,7 +2047,7 @@ dependencies = [
 name = "nxrs-dual-imu-demo"
 version = "0.1.0"
 dependencies = [
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-navigation-services",
 ]
 
@@ -2059,7 +2059,7 @@ version = "0.1.0"
 name = "nxrs-event-demo"
 version = "0.1.0"
 dependencies = [
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-navigation-services",
 ]
 
@@ -2167,7 +2167,7 @@ dependencies = [
 name = "nxrs-imu-qemu"
 version = "0.1.0"
 dependencies = [
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-imu",
  "nxrs-messaging",
 ]
@@ -2177,7 +2177,7 @@ name = "nxrs-imu-qualification"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-imu",
  "nxrs-messaging",
 ]
@@ -2268,8 +2268,8 @@ dependencies = [
  "nxrs-ble",
  "nxrs-boot",
  "nxrs-cellular",
- "nxrs-composition",
  "nxrs-console",
+ "nxrs-device",
  "nxrs-display",
  "nxrs-execution",
  "nxrs-gnss",
@@ -2305,7 +2305,7 @@ name = "nxrs-navigation-services"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-messaging",
@@ -2528,7 +2528,7 @@ version = "0.1.0"
 name = "nxrs-std-userled"
 version = "0.1.0"
 dependencies = [
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-led",
 ]
 
@@ -2615,7 +2615,7 @@ name = "nxrs-tracker-log-qualification"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-log-router",
  "nxrs-messaging",
  "nxrs-navigation-services",
@@ -2627,7 +2627,7 @@ version = "0.1.0"
 dependencies = [
  "nxrs-battery",
  "nxrs-cellular",
- "nxrs-composition",
+ "nxrs-device",
  "nxrs-display",
  "nxrs-gnss",
  "nxrs-imu",

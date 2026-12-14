@@ -4,11 +4,11 @@ use navigation::{FusionService, GnssService, ImuService, SensorError};
 fn sensor_services_fail_without_selected_providers() {
     let (_fusion, inputs) = FusionService::new();
 
-    let imu_error = match ImuService::new(inputs.imu).start_on(composition::imu::primary_imu()) {
+    let imu_error = match ImuService::new(inputs.imu).start_on(device::imu::primary_imu()) {
         Ok(_) => panic!("IMU unexpectedly started without a selected provider"),
         Err(error) => error,
     };
-    let gnss_error = match GnssService::new(inputs.gnss).start_on(composition::gnss::primary_gnss())
+    let gnss_error = match GnssService::new(inputs.gnss).start_on(device::gnss::primary_gnss())
     {
         Ok(_) => panic!("GNSS unexpectedly started without a HAL platform"),
         Err(error) => error,

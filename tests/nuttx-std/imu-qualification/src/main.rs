@@ -217,14 +217,14 @@ fn main() -> ExitCode {
         let observer = timing.clone();
         let observe = move |event| observer.record(event);
         let opened = if sensor_reference {
-            composition::probe::open_sensor_reference_configured(CONFIG, sink, observe)
+            device::probe::open_sensor_reference_configured(CONFIG, sink, observe)
         } else {
-            composition::probe::open_configured(CONFIG, sink, observe)
+            device::probe::open_configured(CONFIG, sink, observe)
         };
         (timing, opened)
     };
     #[cfg(not(feature = "probe"))]
-    let opened = composition::imu::primary_imu().open(CONFIG, sink);
+    let opened = device::imu::primary_imu().open(CONFIG, sink);
     let (mut device, applied) = match opened {
         Ok(opened) => opened,
         Err(error) => return report("open_failed", 0, Duration::ZERO, seen, 0, Some(error)),

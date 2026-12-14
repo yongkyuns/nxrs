@@ -207,7 +207,7 @@ References and aliases point to configured objects. They do not independently ac
 ### Named LED access
 
 Declare `nxrs-led` as a direct application dependency for the HAL traits, and
-enable the `led` feature on the application's `nxrs-composition` dependency.
+enable the `led` feature on the application's `nxrs-device` dependency.
 For a NuttX profile, add an alias to the existing LED configuration:
 
 ```toml
@@ -228,7 +228,7 @@ led_status = "led"
 ```rust,ignore
 use led::{Device, Led};
 
-let mut leds = composition::led::status().open()?;
+let mut leds = device::led::status().open()?;
 leds.set(0, true)?;
 ```
 

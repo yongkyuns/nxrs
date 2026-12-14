@@ -19,7 +19,7 @@ const FRAMES: u64 = 6;
 
 fn open() -> (impl Session, Inbox<Event>) {
     let (sender, inbox) = bounded(FRAMES as usize);
-    let session = composition::imu::primary_imu()
+    let session = device::imu::primary_imu()
         .open_default(move |event| {
             sender.try_send(event).map_err(|error| match error {
                 TrySendError::Full(value) => Rejected {

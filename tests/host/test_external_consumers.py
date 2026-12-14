@@ -199,7 +199,7 @@ class ExternalConsumerTests(unittest.TestCase):
                                     if item.get("reason") == "compiler-artifact"}
                         self.assertIn(capability, compiled)
                         if capability == "imu":
-                            self.assertTrue(compiled.isdisjoint({"composition", "nxrs_bmi270",
+                            self.assertTrue(compiled.isdisjoint({"device", "nxrs_bmi270",
                                                                "nxrs_lsm6dso", "i2c", "spi"}))
                         for other in {"imu", "gnss", "camera"} - {capability}:
                             self.assertNotIn(other, compiled)
