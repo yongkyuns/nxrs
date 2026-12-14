@@ -162,9 +162,29 @@ fn stop_interrupts_both_the_start_barrier_and_a_long_outage() {
         }
         let before = Instant::now();
         stop.store(true, Ordering::Release);
-        rec.cancellation().wake().unwrap();
+        endpoint.wake().unwrap();
         assert_eq!(worker.join().unwrap(), Ok(None));
         assert!(before.elapsed() < Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn stopping_one_worker_ends_the_recording_without_faulting_its_peers() {
+    for stop_observed_before_wake in [false, true] {
+        let rec = recording(bytes(&[0], &[0], 50_000), 1);
+        let imu = rec.lease_imu(0).unwrap();
+        let gnss = rec.lease_gnss().unwrap();
+        let endpoint = imu.endpoint();
+        if stop_observed_before_wake {
+            assert_eq!(endpoint.wait(0, &AtomicBool::new(true)), Ok(None));
+        } else {
+            endpoint.wake().unwrap();
+        }
+        drop(imu);
+        assert_eq!(gnss.endpoint().wait(0, &AtomicBool::new(false)), Ok(None));
+        assert!(matches!(rec.lease_imu(0), Err(Error::Busy)));
+        drop(gnss);
+        assert!(rec.lease_imu(0).is_ok());
     }
 }
 
@@ -182,6 +202,7 @@ fn failed_setup_releases_the_group_and_old_endpoints_cannot_rejoin() {
     assert!(matches!(rec.lease_gnss(), Err(Error::Busy)));
     drop(imu);
     let _reopened = rec.lease_imu(0).unwrap();
+    old.wake().unwrap();
     assert_eq!(
         old.wait(0, &AtomicBool::new(false)),
         Err(Error::Interrupted)

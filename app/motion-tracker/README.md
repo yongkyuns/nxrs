@@ -83,17 +83,18 @@ The navigation service also exposes the same output as a typed `FusionSnapshot`.
 Existing USB/BLE capture formats and the dashboard continue showing raw sensors
 and receiver fixes; they do not label those measurements as fused navigation.
 
-The navigation worker requests a 128 KiB release stack (2 MiB in debug), a
-64-event input inbox, four output snapshots and one or two persistent estimators.
-A small app-owned state object is allocated at startup to keep its retained
-output off the display task's stack. Both numerical calls share the computation
-worker's stack.
-These are configured reservations, not measured CoreS3 requirements. The selected
-library's standard configuration is a starting point; per-IMU noise and mounting
-configuration are available through `FusionConfig` in Rust. CPU, linked flash,
-stack high-water and sensor-delay behavior still need qualification on the
-intended CoreS3 build before merge or release. That qualification must cover the
-full estimator count selected by the profile.
+Motion Tracker reserves 24 KiB for its firmware task and 96 KiB for its release
+navigation worker. Debug builds keep the navigation service's 2 MiB default.
+The worker shares one stack between the configured estimators and uses a
+64-event input inbox and a four-snapshot output queue. The app allocates its
+retained snapshot at startup to keep it off the display task's stack.
+
+In the no-PSRAM CoreS3 playback test, stack usage at the active sample was
+16,928 bytes for the app and 48,848 bytes for the navigation worker. These
+measurements cover the recorded sensor workload; communications and later GNSS
+outages can exercise other paths. The output queue can reject a snapshot when
+its consumer falls behind. Per-IMU noise and mounting configuration are supplied
+through `FusionConfig` in Rust.
 
 ### Recorded sensor playback
 

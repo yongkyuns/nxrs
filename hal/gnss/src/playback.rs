@@ -38,7 +38,7 @@ impl crate::Device for Instance {
         let endpoint = lease.endpoint();
         session::start(
             self.stack_bytes,
-            self.recording.cancellation(),
+            endpoint,
             (sink, lease),
             move |stop, emit| {
                 for index in 0..header.gnss_records {

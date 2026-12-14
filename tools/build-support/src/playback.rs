@@ -161,7 +161,8 @@ mod tests {
             Profile::resolve_with_overlays(&root, physical.name(), &[overlay.clone()]).unwrap();
         let playback = profile.playback().unwrap();
         assert_eq!(playback.imu_count, 2);
-        assert_eq!(playback.dataset, temp.0.join("recording.bin"));
+        let dataset = temp.0.join("recording.bin").canonicalize().unwrap();
+        assert_eq!(playback.dataset, dataset);
         assert_eq!(profile.binding("imu"), "nuttx");
         assert_eq!(profile.binding("gnss"), "nuttx");
         assert_eq!(

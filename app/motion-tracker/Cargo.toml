@@ -11,7 +11,7 @@ diagnostic-features = ["probe"]
 bin = "motion-tracker"
 command = "motion_tracker"
 priority = 100
-stack-size = 16384
+stack-size = 24576
 
 [[bin]]
 name = "motion-tracker"

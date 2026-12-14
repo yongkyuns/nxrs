@@ -27,10 +27,16 @@ impl Fusion {
         secondary_present: bool,
         wake: impl FnMut() + Send + 'static,
     ) -> io::Result<(Box<Self>, FusionInputs)> {
+        let defaults = FusionConfig::default();
         let config = FusionConfig {
             secondary: secondary_present.then(EstimatorConfig::default),
             fresh_for: crate::tracker::IMU_FRESH,
-            ..FusionConfig::default()
+            worker_stack_size: if cfg!(debug_assertions) {
+                defaults.worker_stack_size
+            } else {
+                96 * 1024
+            },
+            ..defaults
         };
         let output_capacity = config.output_capacity;
         let (service, inputs) = FusionService::with_config(config);

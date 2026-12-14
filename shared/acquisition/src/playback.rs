@@ -42,8 +42,14 @@ struct State {
     active: u8,
     ready: u8,
     finished: u8,
-    interrupted: bool,
+    termination: Option<Termination>,
     epoch: Option<Epoch>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Termination {
+    Cancelled,
+    Interrupted,
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +68,7 @@ impl Recording {
                 active: 0,
                 ready: 0,
                 finished: 0,
-                interrupted: false,
+                termination: None,
                 epoch: None,
             }),
             changed: Condvar::new(),
@@ -87,10 +93,10 @@ impl Recording {
             state.generation = state.generation.checked_add(1).ok_or(Error::Interrupted)?;
             state.ready = 0;
             state.finished = 0;
-            state.interrupted = false;
+            state.termination = None;
             state.epoch = None;
         }
-        if state.active & bit != 0 || state.interrupted || state.epoch.is_some() {
+        if state.active & bit != 0 || state.termination.is_some() || state.epoch.is_some() {
             return Err(Error::Busy);
         }
         state.active |= bit;
@@ -101,10 +107,6 @@ impl Recording {
                 generation: state.generation,
             },
         })
-    }
-
-    pub fn cancellation(&'static self) -> Cancellation {
-        Cancellation(self)
     }
 }
 
@@ -122,8 +124,8 @@ impl Drop for Lease {
         let recording = self.endpoint.recording;
         if let Ok(mut state) = recording.state.lock() {
             if state.generation == self.endpoint.generation {
-                if state.finished & self.endpoint.bit == 0 {
-                    state.interrupted = true;
+                if state.finished & self.endpoint.bit == 0 && state.termination.is_none() {
+                    state.termination = Some(Termination::Interrupted);
                 }
                 state.active &= !self.endpoint.bit;
                 recording.changed.notify_all();
@@ -146,14 +148,18 @@ impl Endpoint {
         let recording = self.recording;
         let mut state = recording.state.lock().map_err(|_| Error::Interrupted)?;
         loop {
+            if state.generation != self.generation || state.active & self.bit == 0 {
+                return Err(Error::Interrupted);
+            }
             if stop.load(Ordering::Acquire) {
+                // The worker can observe its stop flag before the owner wakes it.
+                self.cancel(&mut state);
                 return Ok(None);
             }
-            if state.generation != self.generation
-                || state.interrupted
-                || state.active & self.bit == 0
-            {
-                return Err(Error::Interrupted);
+            match state.termination {
+                Some(Termination::Cancelled) => return Ok(None),
+                Some(Termination::Interrupted) => return Err(Error::Interrupted),
+                None => {}
             }
             state.ready |= self.bit;
             let expected = ((1 << recording.imu_count) - 1) | GNSS_BIT;
@@ -203,21 +209,35 @@ impl Endpoint {
                 .state
                 .lock()
                 .map_err(|_| Error::Interrupted)?;
-            if state.generation != self.generation || state.interrupted {
+            if state.generation != self.generation
+                || state.termination == Some(Termination::Interrupted)
+            {
                 return Err(Error::Interrupted);
             }
             state.finished |= self.bit;
         }
         Ok(())
     }
+
+    fn cancel(&self, state: &mut State) {
+        if state.termination.is_none() {
+            state.termination = Some(Termination::Cancelled);
+            self.recording.changed.notify_all();
+        }
+    }
 }
 
-pub struct Cancellation(&'static Recording);
-impl Wake for Cancellation {
+impl Wake for Endpoint {
     fn wake(&self) -> io::Result<()> {
         // Share wait()'s lock so a stop cannot race past its notification.
-        let _state = self.0.state.lock().map_err(|_| io::ErrorKind::Other)?;
-        self.0.changed.notify_all();
+        let mut state = self
+            .recording
+            .state
+            .lock()
+            .map_err(|_| io::ErrorKind::Other)?;
+        if state.generation == self.generation && state.active & self.bit != 0 {
+            self.cancel(&mut state);
+        }
         Ok(())
     }
 }
