@@ -1997,6 +1997,7 @@ dependencies = [
  "nxrs-battery",
  "nxrs-bmi270",
  "nxrs-build-support",
+ "nxrs-display",
  "nxrs-gnss",
  "nxrs-i2c",
  "nxrs-imu",
@@ -2037,6 +2038,7 @@ dependencies = [
 name = "nxrs-display-qualification"
 version = "0.1.0"
 dependencies = [
+ "nxrs-device",
  "nxrs-display",
 ]
 
@@ -2226,6 +2228,7 @@ dependencies = [
 name = "nxrs-lvgl-qualification"
 version = "0.1.0"
 dependencies = [
+ "nxrs-device",
  "nxrs-display",
 ]
 

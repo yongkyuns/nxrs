@@ -70,6 +70,18 @@ jobs:
             --out "$out" 2>&1 | tee "$out/build-wrapper.log"
           source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/imu-qemu/run.py "$out"
+      - name: Verify named and default display ownership through native SPI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
+            --profile esp32s3-qemu-tracker-devices \
+            --overlay tests/nuttx-std/display/init.conf \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
+            --out target/display-qualification
+          source target/qemu-tools/environment.sh
+          python3 tests/nuttx-std/display/run.py --output target/display-qualification
       - name: Run one-IMU Motion Tracker and archive service logs
         shell: bash
         run: |
@@ -225,6 +237,15 @@ jobs:
             target/imu-qemu/results.json
             target/imu-qemu/resolved-profile.json
             target/imu-qemu/provenance.txt
+            target/display-qualification/*.json
+            target/display-qualification/*.txt
+            target/display-qualification/*.config
+            target/display-qualification/*.log
+            target/display-qualification/*.sha256
+            target/display-qualification/nuttx/nuttx
+            target/display-qualification/nuttx/nuttx.map
+            target/display-qualification/nuttx/nuttx.merged.bin
+            target/display-qualification/nuttx/.config
             target/esp32s3-time-contract/captures/
             target/nuttx-qemu/tracker-report.json
             target/nuttx-qemu/tracker/nuttx/nuttx

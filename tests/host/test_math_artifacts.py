@@ -22,10 +22,12 @@ def disassembly(target, modes):
     xtensa = target.startswith('xtensa')
     for width in (32, 64):
         hardware = modes[f'f{width}'] == 'hardware'
-        for operation in ('add', 'mul'):
+        for operation in ('add', 'mul', 'div'):
             if hardware:
                 if arm:
                     instruction = f'v{operation}.f{width} s0, s0, s1'
+                elif xtensa and operation == 'div':
+                    instruction = f'call8 __div{"sf" if width == 32 else "df"}3'
                 elif xtensa:
                     instruction = f'{operation}.s f0, f0, f1'
                 else:
@@ -64,7 +66,7 @@ class InstructionTests(unittest.TestCase):
 
     def test_missing_instruction_or_software_helper_is_rejected(self):
         for target, modes in self.CASES:
-            for name in ('add32', 'mul32', 'add64', 'mul64'):
+            for name in ('add32', 'mul32', 'div32', 'add64', 'mul64', 'div64'):
                 with self.subTest(target=target, probe=name):
                     code = disassembly(target, modes)
                     body = MATH.bodies(code)[name]
@@ -77,6 +79,24 @@ class InstructionTests(unittest.TestCase):
         code = disassembly(target, modes).replace('<math_probe_mul32>', '<unrelated>')
         with self.assertRaisesRegex(AssertionError, 'missing compiled mul32'):
             MATH.check_instructions(code, target, modes)
+
+    def test_missing_division_function_is_rejected(self):
+        for target, modes in self.CASES:
+            for name in ('div32', 'div64'):
+                with self.subTest(target=target, probe=name):
+                    code = disassembly(target, modes).replace(
+                        f'<math_probe_{name}>', '<unrelated>')
+                    with self.assertRaisesRegex(AssertionError, f'missing compiled {name}'):
+                        MATH.check_instructions(code, target, modes)
+
+    def test_hardware_division_cannot_silently_use_software_helper(self):
+        for target, modes in (self.CASES[0], self.CASES[3]):
+            with self.subTest(target=target):
+                code = disassembly(target, modes)
+                body = MATH.bodies(code)['div32']
+                code = code.replace(body, '  0:  0000  bl __divsf3\n')
+                with self.assertRaisesRegex(AssertionError, 'div32'):
+                    MATH.check_instructions(code, target, modes)
 
     def test_transcendental_probe_must_reach_platform_symbol(self):
         target, modes = self.CASES[0]
@@ -152,6 +172,47 @@ Disassembly of section .text.math_probe_add64:
    9:	02ad      	mov.n	a10, a2
    b:	ffff81        	l32r	a8, 8 <math_probe_add64+0x8> (8102ad03 <math_probe_add64+0x8102ad03>)
 			b: R_XTENSA_SLOT0_OP	.literal.math_probe_add64
+   e:	0008e0        	callx8	a8
+  11:	0a2d      	mov.n	a2, a10
+  13:	0b3d      	mov.n	a3, a11
+  15:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_div32:
+
+00000000 <.literal.math_probe_div32>:
+   0:	000000        	ill
+			0: R_XTENSA_32	__divsf3
+	...
+
+Disassembly of section .text.math_probe_div32:
+
+00000000 <math_probe_div32>:
+   0:	004136        	entry	a1, 32
+   3:	03bd      	mov.n	a11, a3
+   5:	02ad      	mov.n	a10, a2
+   7:	ffff81        	l32r	a8, 4 <math_probe_div32+0x4> (8102ad03 <math_probe_div32+0x8102ad03>)
+			7: R_XTENSA_SLOT0_OP	.literal.math_probe_div32
+   a:	0008e0        	callx8	a8
+   d:	0a2d      	mov.n	a2, a10
+   f:	f01d      	retw.n
+
+Disassembly of section .literal.math_probe_div64:
+
+00000000 <.literal.math_probe_div64>:
+   0:	000000        	ill
+			0: R_XTENSA_32	__divdf3
+	...
+
+Disassembly of section .text.math_probe_div64:
+
+00000000 <math_probe_div64>:
+   0:	004136        	entry	a1, 32
+   3:	05dd      	mov.n	a13, a5
+   5:	04cd      	mov.n	a12, a4
+   7:	03bd      	mov.n	a11, a3
+   9:	02ad      	mov.n	a10, a2
+   b:	ffff81        	l32r	a8, 8 <math_probe_div64+0x8> (8102ad03 <math_probe_div64+0x8102ad03>)
+			b: R_XTENSA_SLOT0_OP	.literal.math_probe_div64
    e:	0008e0        	callx8	a8
   11:	0a2d      	mov.n	a2, a10
   13:	0b3d      	mov.n	a3, a11
@@ -280,14 +341,42 @@ class XtensaLiteralTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'sqrt32'):
             self.check(text)
 
-    def test_captured_vendor_output_reaches_all_six_indirect_helpers(self):
+    def test_captured_vendor_output_reaches_all_eight_indirect_helpers(self):
         self.check(XTENSA_RUST_PROBES)
         functions = MATH.bodies(XTENSA_RUST_PROBES)
         for name, symbol in [('sqrt32', 'sqrtf'), ('sqrt64', 'sqrt'),
                              ('sin32', 'sinf'), ('sin64', 'sin'),
-                             ('add64', '__adddf3'), ('mul64', '__muldf3')]:
+                             ('add64', '__adddf3'), ('mul64', '__muldf3'),
+                             ('div32', '__divsf3'), ('div64', '__divdf3')]:
             with self.subTest(probe=name):
                 self.assertRegex(functions[name], rf'\b{symbol}\b')
+
+    def test_division_wrong_width_helper_is_rejected(self):
+        for width, expected, wrong in [(32, '__divsf3', '__divdf3'),
+                                       (64, '__divdf3', '__divsf3')]:
+            with self.subTest(width=width):
+                text = XTENSA_RUST_PROBES.replace(
+                    f'0: R_XTENSA_32\t{expected}', f'0: R_XTENSA_32\t{wrong}')
+                with self.assertRaisesRegex(AssertionError, f'div{width}'):
+                    self.check(text)
+
+    def test_division_helper_at_unused_offset_is_not_evidence(self):
+        for width, symbol in [(32, '__divsf3'), (64, '__divdf3')]:
+            with self.subTest(width=width):
+                text = XTENSA_RUST_PROBES.replace(
+                    f'0: R_XTENSA_32\t{symbol}',
+                    '0: R_XTENSA_32\t__muldf3\n   4:\t000000        \till\n'
+                    f'\t\t\t4: R_XTENSA_32\t{symbol}')
+                with self.assertRaisesRegex(AssertionError, f'div{width}'):
+                    self.check(text)
+
+    def test_division_without_literal_relocation_is_rejected(self):
+        for width, symbol in [(32, '__divsf3'), (64, '__divdf3')]:
+            with self.subTest(width=width):
+                text = XTENSA_RUST_PROBES.replace(
+                    f'0: R_XTENSA_32\t{symbol}', f'0: R_XTENSA_NONE\t{symbol}')
+                with self.assertRaisesRegex(AssertionError, f'div{width}'):
+                    self.check(text)
 
     def test_exact_nonzero_referenced_offset_is_followed(self):
         text = XTENSA_RUST_PROBES.replace(
@@ -330,6 +419,72 @@ class XtensaLiteralTests(unittest.TestCase):
         text = text.replace('.literal.math_probe_sqrt64', '.literal.sqrtf')
         self.reject(text)
 
+
+
+# Captured from a Rust 1.100 AArch64 Mach-O object using LLVM's explicit
+# --disassemble-symbols selection. This retains the exported probe name even
+# when a local ltmp0 label shares its address.
+MACHO_RUST_PROBES = r"""math-probes.o:	file format mach-o arm64
+
+Disassembly of section __TEXT,__text:
+
+0000000000000000 <_math_probe_add32>:
+       0: 1e212800     	fadd	s0, s0, s1
+       4: d65f03c0     	ret
+
+0000000000000008 <_math_probe_add64>:
+       8: 1e612800     	fadd	d0, d0, d1
+       c: d65f03c0     	ret
+
+0000000000000010 <_math_probe_div32>:
+      10: 1e211800     	fdiv	s0, s0, s1
+      14: d65f03c0     	ret
+
+0000000000000018 <_math_probe_div64>:
+      18: 1e611800     	fdiv	d0, d0, d1
+      1c: d65f03c0     	ret
+
+0000000000000020 <_math_probe_mul32>:
+      20: 1e210800     	fmul	s0, s0, s1
+      24: d65f03c0     	ret
+
+0000000000000028 <_math_probe_mul64>:
+      28: 1e610800     	fmul	d0, d0, d1
+      2c: d65f03c0     	ret
+
+0000000000000030 <_math_probe_sin32>:
+      30: 14000000     	b	0x30 <_math_probe_sin32>
+		0000000000000030:  ARM64_RELOC_BRANCH26	_sinf
+
+0000000000000034 <_math_probe_sin64>:
+      34: 14000000     	b	0x34 <_math_probe_sin64>
+		0000000000000034:  ARM64_RELOC_BRANCH26	_sin
+
+0000000000000038 <_math_probe_sqrt32>:
+      38: 1e21c000     	fsqrt	s0, s0
+      3c: d65f03c0     	ret
+
+0000000000000040 <_math_probe_sqrt64>:
+      40: 1e61c000     	fsqrt	d0, d0
+      44: d65f03c0     	ret"""
+
+
+class MachOProbeTests(unittest.TestCase):
+    TARGET = 'aarch64-nuttx-sim-darwin'
+    MODES = {'f32': 'hardware', 'f64': 'hardware'}
+
+    def test_explicitly_selected_exported_probes_use_native_instructions(self):
+        MATH.check_instructions(MACHO_RUST_PROBES, self.TARGET, self.MODES)
+
+    def test_unnamed_local_alias_does_not_establish_the_exported_probe(self):
+        text = MACHO_RUST_PROBES.replace('<_math_probe_add32>:', '<ltmp0>:')
+        with self.assertRaisesRegex(AssertionError, 'missing compiled add32 probe'):
+            MATH.check_instructions(text, self.TARGET, self.MODES)
+
+    def test_named_probe_still_requires_its_own_hardware_instruction(self):
+        text = MACHO_RUST_PROBES.replace('fadd\ts0, s0, s1', 'add\tw0, w0, w1')
+        with self.assertRaisesRegex(AssertionError, 'add32: required hardware instruction missing'):
+            MATH.check_instructions(text, self.TARGET, self.MODES)
 
 
 class SimulatorImportTests(unittest.TestCase):
@@ -415,6 +570,132 @@ class SquareRootPathTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(AssertionError, 'lacks hardware square root'):
             MATH.check_sqrt_path(providers.__getitem__, 'thumbv8m.main-nuttx-eabihf', 32)
+
+
+class RuntimeSymbolTests(unittest.TestCase):
+    def test_arithmetic_conversions_and_comparisons_are_in_scope(self):
+        names = ['__divsf3', '__divdf3', '__adddf3', '__ieee754_sqrtf',
+                 '__fixdfsi', '__fixunssfdi', '__floatdisf', '__floatundidf',
+                 '__extendsfdf2', '__truncdfsf2', '__lesf2', '__unorddf2',
+                 '__aeabi_fdiv', '__aeabi_d2iz', '__aeabi_ui2f', '__aeabi_cdcmpeq']
+        text = '\n'.join(f'{index + 16:08x} T {name}' for index, name in enumerate(names))
+        expected = {name: ('T', index + 16) for index, name in enumerate(names)}
+        self.assertEqual(MATH.runtime_symbols(text), expected)
+
+    def test_weak_and_absolute_runtime_definitions_keep_address_and_kind(self):
+        text = '00000100 W __divsf3\n40002204 A __divdf3\n'
+        self.assertEqual(MATH.runtime_symbols(text), {
+            '__divsf3': ('W', 0x100), '__divdf3': ('A', 0x40002204)})
+
+    def test_unrelated_integer_local_and_undefined_symbols_are_out_of_scope(self):
+        text = ('00000100 T __divsi3\n00000110 T __muldi3\n'
+                '00000120 t __divsf3\n         U __divdf3\n'
+                '00000130 T application_divsf3\n00000140 T __divsf3_extra\n'
+                '00000150 T memcpy\n')
+        self.assertEqual(MATH.runtime_symbols(text), {})
+
+
+class RuntimeProviderTests(unittest.TestCase):
+    def setUp(self):
+        self.archive = Path('/selected/toolchain/libgcc.a')
+        self.directory = Path('/firmware/nuttx')
+        self.available = {'__divsf3', '__divdf3', '__fixdfsi', '__lesf2'}
+        self.aggregate = '/firmware/nuttx/staging/libapps.a(nxrs_app_1.o)'
+
+    def link_map(self, providers):
+        return ('Cross Reference Table\n\nSymbol  File\n' +
+                '\n'.join(f'{name}  {provider}' for name, provider in providers.items()) + '\n')
+
+    def check(self, symbols, providers, partial=None, matches=None, rom=None):
+        return MATH.check_runtime_providers(
+            symbols, self.available, self.link_map(providers), self.archive,
+            self.directory, partial or {}, matches or (lambda _: False), rom or {})
+
+    def test_selected_runtime_archive_supplies_retained_helper(self):
+        provider = str(self.archive) + '(_divsf3.o)'
+        for kind in ('T', 'W'):
+            with self.subTest(kind=kind):
+                result = self.check({'__divsf3': (kind, 0x100)}, {'__divsf3': provider})
+                self.assertEqual(result['__divsf3']['kind'], 'archive')
+
+    def test_native_backed_measured_rust_input_is_accepted(self):
+        native = str(self.archive) + '(_divsf3.o)'
+        result = self.check({'__divsf3': ('T', 0x100)}, {'__divsf3': self.aggregate},
+                            partial={'__divsf3': native},
+                            matches=lambda owner: owner == self.aggregate)
+        self.assertEqual(result['__divsf3']['kind'], 'rust-input')
+
+    def test_ceil_from_measured_input_requires_selected_libm_proof(self):
+        self.archive = Path('/selected/toolchain/libm.a')
+        self.available = {'ceil'}
+        native = str(self.archive) + '(s_ceil.o)'
+        result = self.check({'ceil': ('T', 0x100)}, {'ceil': self.aggregate},
+                            partial={'ceil': native},
+                            matches=lambda owner: owner == self.aggregate)
+        self.assertEqual(result['ceil']['kind'], 'rust-input')
+        self.assertEqual(result['ceil']['runtime_provider'], native)
+
+    def test_generic_ceil_is_rejected_even_in_measured_input(self):
+        self.archive = Path('/selected/toolchain/libm.a')
+        self.available = {'ceil'}
+        for provider in (self.aggregate, '/rust/libcompiler_builtins.rlib(ceil.o)'):
+            with self.subTest(provider=provider):
+                with self.assertRaisesRegex(AssertionError, 'ceil'):
+                    self.check({'ceil': ('W', 0x100)}, {'ceil': provider},
+                               matches=lambda owner: owner == self.aggregate)
+
+    def test_generic_weak_compiler_builtin_cannot_replace_platform_runtime(self):
+        provider = '/rust/libcompiler_builtins.rlib(divsf3.o)'
+        with self.assertRaisesRegex(AssertionError, '__divsf3'):
+            self.check({'__divsf3': ('W', 0x100)}, {'__divsf3': provider})
+
+    def test_same_archive_name_from_another_toolchain_is_rejected(self):
+        with self.assertRaisesRegex(AssertionError, '__divsf3'):
+            self.check({'__divsf3': ('T', 0x100)},
+                       {'__divsf3': '/other/toolchain/libgcc.a(_divsf3.o)'})
+
+    def test_unmeasured_aggregate_is_rejected_even_with_native_partial_provider(self):
+        with self.assertRaisesRegex(AssertionError, '__divsf3'):
+            self.check({'__divsf3': ('T', 0x100)}, {'__divsf3': self.aggregate},
+                       partial={'__divsf3': str(self.archive) + '(_divsf3.o)'},
+                       matches=lambda _: False)
+
+    def test_measured_aggregate_without_native_partial_provider_is_rejected(self):
+        with self.assertRaisesRegex(AssertionError, '__divsf3'):
+            self.check({'__divsf3': ('T', 0x100)}, {'__divsf3': self.aggregate},
+                       matches=lambda owner: owner == self.aggregate)
+
+    def test_exact_declared_rom_address_is_accepted(self):
+        result = self.check({'__divdf3': ('A', 0x40002204)}, {},
+                            rom={'__divdf3': 0x40002204})
+        self.assertEqual(result['__divdf3']['kind'], 'rom')
+
+    def test_wrong_or_unlisted_rom_address_is_rejected(self):
+        for rom in ({}, {'__divdf3': 0x40002208}, {'__divsf3': 0x40002204}):
+            with self.subTest(rom=rom):
+                with self.assertRaisesRegex(AssertionError, '__divdf3'):
+                    self.check({'__divdf3': ('A', 0x40002204)}, {}, rom=rom)
+
+    def test_text_symbol_cannot_claim_absolute_rom_ownership(self):
+        with self.assertRaisesRegex(AssertionError, '__divdf3'):
+            self.check({'__divdf3': ('T', 0x40002204)}, {},
+                       rom={'__divdf3': 0x40002204})
+
+    def test_retained_conversion_and_comparison_require_provider_evidence(self):
+        symbols = {'__fixdfsi': ('T', 0x100), '__lesf2': ('W', 0x200)}
+        providers = {name: str(self.archive) + f'({name}.o)' for name in symbols}
+        self.assertEqual(set(self.check(symbols, providers)), set(symbols))
+        for symbol in symbols:
+            with self.subTest(symbol=symbol):
+                unproved = dict(providers)
+                unproved[symbol] = '/rust/libcompiler_builtins.rlib(generic.o)'
+                with self.assertRaisesRegex(AssertionError, symbol):
+                    self.check(symbols, unproved)
+
+    def test_retained_helper_missing_from_selected_runtime_is_rejected(self):
+        with self.assertRaisesRegex(AssertionError, '__floatunsidf'):
+            self.check({'__floatunsidf': ('T', 0x100)},
+                       {'__floatunsidf': str(self.archive) + '(missing.o)'})
 
 
 class StaleInputTests(unittest.TestCase):

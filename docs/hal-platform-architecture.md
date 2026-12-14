@@ -75,10 +75,12 @@ ownership guards. IMU implements this through `imu::Device` references returned 
 delivery, sink destruction and resource cleanup. GNSS uses the same named-device
 pattern through `device::gnss`, with per-receiver UART restoration and quarantine.
 
-`device::led` exposes the one configured native LED set through the same
-named-access pattern. Its HAL owns the static object so generated aliases and
-the existing default opens share one ownership flag. LED operations remain
-synchronous. See [current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints)
+`device::led` and `device::display` expose the configured LED set and display
+through the same named-access pattern. Each HAL owns its static object so
+generated aliases and its existing default open share one ownership flag.
+Both capabilities remain synchronous. Named display access returns the existing
+handle directly, including its `draw_strip()` implementation. See
+[current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints)
 for supported capabilities and remaining work.
 
 Opaque access does not require dynamic dispatch or heap boxing. IMU's named
@@ -862,8 +864,8 @@ adapters revalidate the same construction. The SDK catalogue remains the default
 See the [composition guide](../platform/README.md) for the declaration contract
 and current source limitations.
 
-NuttX profiles explicitly supply `[camera].device`, `[watchdog].device`,
-`[rtc].device`, `[flash].device` and `[wifi].interface` for selected capabilities,
+NuttX profiles explicitly supply `[camera].device`, `[display].device`,
+`[watchdog].device`, `[rtc].device`, `[flash].device` and `[wifi].interface` for selected capabilities,
 alongside console and LED configuration. These are
 registered OS resources, not new sensor drivers or pin descriptions. The build
 validates their form and emits private constants; NuttX still owns registration.

@@ -47,14 +47,16 @@ def check_instructions(text, target, modes, strict_sqrt=True):
     arm, xtensa = target.startswith('thumb'), target.startswith('xtensa')
     for width in (32, 64):
         hardware = modes[f'f{width}'] == 'hardware'
-        for operation in ('add', 'mul'):
+        for operation in ('add', 'mul', 'div'):
             name = f'{operation}{width}'
             body = functions.get(name, '')
             assert body, f'missing compiled {name} probe'
             instruction = (rf'\bv{operation}\.f{width}\b' if arm else
                            rf'\b{operation}\.s\b' if xtensa and width == 32 else
                            rf'\bf{operation}\s+{"s" if width == 32 else "d"}\d')
-            if hardware:
+            if hardware and xtensa and operation == 'div':
+                assert re.search(r'\b__divsf3\b', body), f'{name}: platform division helper missing\n{body}'
+            elif hardware:
                 assert re.search(instruction, body), f'{name}: required hardware instruction missing\n{body}'
             else:
                 helper = rf'__(?:aeabi_{"f" if width == 32 else "d"}{operation}|{operation}{"sf" if width == 32 else "df"}3)\b'
@@ -87,6 +89,35 @@ def cross_references(text):
 def defined(text):
     return {fields[-1] for line in text.splitlines()
             if len(fields := line.split()) >= 3 and fields[-2] in ('T', 'W')}
+
+
+def runtime_symbols(text):
+    pattern = re.compile(Path(__file__).with_name('float-runtime-symbols.txt').read_text().strip())
+    return {fields[-1]: (fields[-2], int(fields[-3], 16)) for line in text.splitlines()
+            if len(fields := line.split()) >= 3 and fields[-2] in ('T', 'W', 'A')
+            and pattern.fullmatch(fields[-1])}
+
+
+def check_runtime_providers(symbols, archive_symbols, map_text, archive, directory,
+                            partial_providers, aggregate_matches, rom_symbols):
+    references = cross_references(map_text)
+    providers = {}
+    for symbol, (kind, address) in sorted(symbols.items()):
+        if kind == 'A':
+            assert rom_symbols.get(symbol) == address, f'{symbol}: unqualified ROM runtime address {address:#x}'
+            providers[symbol] = {'kind': 'rom', 'address': hex(address)}
+            continue
+        assert symbol in archive_symbols, f'{symbol}: no selected platform runtime; generic fallback is not admitted'
+        provider = references.get(symbol)
+        assert provider, f'no defining library recorded for {symbol}'
+        owner = provider.split('(', 1)[0]
+        if '(' in provider and (directory / owner).resolve() == archive:
+            providers[symbol] = {'kind': 'archive', 'provider': provider}
+        else:
+            assert symbol in partial_providers and aggregate_matches(provider), f'{symbol}: unqualified floating runtime provider {provider}'
+            providers[symbol] = {'kind': 'rust-input', 'provider': provider,
+                                 'runtime_provider': partial_providers[symbol]}
+    return providers
 
 
 def sim_math_imports(text):
@@ -166,7 +197,7 @@ def run(out, target, target_spec):
     directories = sorted({str(Path(item['path']).parent) for item in metadata})
     rust, native = ['#![feature(rustc_private)]', '#![allow(unused_variables)]'], ['#include <math.h>']
     for width, c_type in [(32, 'float'), (64, 'double')]:
-        for operation, expression in [('add', 'a + b'), ('mul', 'a * b'), ('sqrt', 'a.sqrt()'), ('sin', 'a.sin()')]:
+        for operation, expression in [('add', 'a + b'), ('mul', 'a * b'), ('div', 'a / b'), ('sqrt', 'a.sqrt()'), ('sin', 'a.sin()')]:
             name = f'math_probe_{operation}{width}'
             rust.append(f'#[no_mangle] pub extern "C" fn {name}(a: f{width}, b: f{width}) -> f{width} {{ {expression} }}')
             c_expression = expression.replace('a.sqrt()', 'sqrtf(a)' if width == 32 else 'sqrt(a)').replace('a.sin()', 'sinf(a)' if width == 32 else 'sin(a)')
@@ -183,12 +214,17 @@ def run(out, target, target_spec):
     sim = target == 'aarch64-nuttx-sim-darwin'
     prefix = 'arm-none-eabi-' if target.startswith('thumb') else 'xtensa-esp32s3-elf-'
     disassemble = ['xcrun', 'llvm-objdump', '-dr'] if sim else [prefix + 'objdump', '-dr']
+    probe_names = [f'_math_probe_{operation}{width}' for width in (32, 64)
+                   for operation in ('add', 'mul', 'div', 'sqrt', 'sin')]
     inputs = {name: digest(out / name) for name in ('resolved.config', 'native-context.json', 'abi-report.json', 'provider-selection.json', 'nuttx/include/nuttx/config.h')}
     if target_spec is not None:
         inputs[target_spec.name] = digest(target_spec)
     for role in ('rust', 'native'):
         obj = out / f'math-{role}.o'
-        code = output([*disassemble, str(obj)])
+        # Mach-O's first function can share its address with a local ltmp label.
+        # Ask LLVM for exact exported names, never infer aliases by position.
+        names = ['--disassemble-symbols=' + ','.join(probe_names)] if sim else []
+        code = output([*disassemble, *names, str(obj)])
         (out / f'math-{role}.txt').write_text(code)
         check_instructions(code, target, modes, strict_sqrt=role == 'rust')
         inputs[obj.name] = digest(obj)
@@ -205,7 +241,7 @@ def run(out, target, target_spec):
     report = {'schema': 1, 'target': target, 'requirements': modes, 'inputs': inputs,
               'compiler': {'path': rustc, 'sha256': digest(rustc)},
               'commands': [rust_command, native_command],
-              'scope': 'add/mul arithmetic, sqrt/sin paths, float ABI, FPU context and retained math providers in all linked images; no cycle-time or numerical accuracy claim'}
+              'scope': 'add/mul/div arithmetic, sqrt/sin paths, float ABI, FPU context and retained math providers in all linked images; no cycle-time or numerical accuracy claim'}
     if sim:
         libraries = output(['otool', '-L', str(elf)])
         assert '/usr/lib/libSystem.B.dylib' in libraries, 'simulator does not link platform libSystem'
@@ -219,10 +255,70 @@ def run(out, target, target_spec):
         assert {'sinf', 'sin', 'sqrtf', 'sqrt'} <= archive_symbols, 'toolchain math archive lacks required routines'
         runtime = (Path(context['directory']) / output([*compiler, '-print-libgcc-file-name'], cwd=context['directory']).strip()).resolve()
         assert runtime.is_file(), 'selected compiler has no runtime archive'
-        runtime_symbols = defined(output([prefix + 'nm', '-g', '--defined-only', str(runtime)]))
+        runtime_nm = output([prefix + 'nm', '-g', '--defined-only', str(runtime)])
+        runtime_exports = defined(runtime_nm)
+        # Match libm-first native group ownership, including internal helpers
+        # that different targets put in different archives.
+        float_exports = set(runtime_symbols(runtime_nm)) - archive_symbols
+
+        # Weak compiler_builtins definitions can otherwise survive the partial
+        # link. Verify their selected replacement before the native final link.
+        partial = out / 'rust-input.elf'
+        partial_map = out / 'rust-partial.map'
+        link = json.loads((out / 'rust-link.json').read_text())
+        measured = link.get('platform_math', {})
+        for name, library in [('runtime', runtime), ('libm', archive)]:
+            assert measured.get(name, {}).get('path') == str(library) and measured[name]['sha256'] == digest(library), f'partial link used a different {name} library'
+        assert measured.get('native_context_sha256') == digest(out / 'native-context.json'), 'stale partial-link native context'
+        assert link.get('output_sha256') == digest(partial), 'stale Rust math input'
+        assert link.get('partial_map_sha256') == digest(partial_map), 'stale Rust partial map'
+        partial_nm = output([prefix + 'nm', '-g', '--defined-only', str(partial)])
+        partial_symbols = {name: value for name, value in runtime_symbols(partial_nm).items()
+                           if name not in archive_symbols}
+        partial_math = defined(partial_nm) & archive_symbols
+        assert set(partial_symbols) <= float_exports, 'Rust input retains an unqualified floating helper'
+        assert set(measured['runtime']['roots']) <= set(partial_symbols), 'selected floating helper is missing from Rust input'
+        assert set(measured['libm']['roots']) <= partial_math, 'selected math routine is missing from Rust input'
+        partial_providers = check_providers(set(partial_symbols), float_exports,
+                                           partial_map.read_text(), runtime, out / 'nuttx')
+        partial_math_providers = check_providers(partial_math, archive_symbols,
+                                                partial_map.read_text(), archive, out / 'nuttx')
+        for name in ('rust-link.json', 'rust-input.elf', 'rust-partial.map'):
+            inputs[name] = digest(out / name)
+        entry = selection['resource-budgets']['registered-command']['command'] + '_main'
+        renamed = out / 'math-rust-input.o'
+        subprocess.run([prefix + 'objcopy', '--redefine-sym', 'main=' + entry,
+                        str(partial), str(renamed)], check=True)
+        expected_input = digest(renamed)
+        inputs[renamed.name] = expected_input
+        aggregate_inputs = {}
+
+        def aggregate_matches(provider):
+            if provider not in aggregate_inputs:
+                match = re.fullmatch(r'(.+)\(([^()]+)\)', provider)
+                path = (out / 'nuttx' / (match[1] if match else provider)).resolve()
+                data = (subprocess.check_output([prefix + 'ar', 'p', str(path), match[2]])
+                        if match else path.read_bytes())
+                aggregate_inputs[provider] = {'path': str(path), 'sha256': digest(path),
+                                              'object_sha256': hashlib.sha256(data).hexdigest()}
+            return aggregate_inputs[provider]['object_sha256'] == expected_input
+
+        rom, rom_report = {}, None
+        if target.startswith('xtensa'):
+            script = out / 'nuttx/arch/xtensa/src/chip/esp-hal-3rdparty/components/esp_rom/esp32s3/ld/esp32s3.rom.libgcc.ld'
+            # Qualified ESP32-S3 ROM ABI from pinned esp-hal. A changed table
+            # needs review; an arbitrary absolute symbol is not proof.
+            assert digest(script) == '12f69326e7449fe102b7df3d1d6582c4d7220daed6e852b129dc2c3ed77d7685', 'unqualified ESP32-S3 ROM runtime table'
+            rom = {name: int(address, 16) for name, address in
+                   re.findall(r'^(__\w+)\s*=\s*(0x[0-9a-f]+);', script.read_text(), re.M)}
+            rom_report = {'path': str(script), 'sha256': digest(script)}
+            code = output([*disassemble, '--disassemble=__divsf3', str(runtime)])
+            (out / 'math-__divsf3.txt').write_text(code)
+            for instruction in ('div0.s', 'divn.s'):
+                assert re.search(r'\b' + re.escape(instruction) + r'\b', code), 'selected Xtensa division runtime lacks hardware assistance'
 
         def disassemble_sqrt(symbol):
-            for library, exports in [(archive, archive_symbols), (runtime, runtime_symbols)]:
+            for library, exports in [(archive, archive_symbols), (runtime, runtime_exports)]:
                 if symbol in exports:
                     code = output([*disassemble, '--disassemble=' + symbol, str(library)])
                     (out / ('math-' + symbol + '.txt')).write_text(code)
@@ -231,16 +327,21 @@ def run(out, target, target_spec):
 
         sqrt_paths = {f'f{width}': check_sqrt_path(disassemble_sqrt, target, width)
                       for width in (32, 64) if modes[f'f{width}'] == 'hardware'}
-        runtime_sqrt = {symbol for path in sqrt_paths.values() for symbol, library in path.items()
-                        if library == str(runtime)}
-        providers = {}
+        providers, runtime_providers = {}, {}
         for name, map_name in images:
             linked = out / 'nuttx' / name
-            symbols = defined(output([prefix + 'nm', '-g', '--defined-only', str(linked)]))
+            symbol_text = output([prefix + 'nm', '-g', '--defined-only', str(linked)])
+            symbols = defined(symbol_text)
             link_map = out / 'nuttx' / map_name
             map_text = link_map.read_text()
-            providers[name] = check_providers(symbols, archive_symbols, map_text, archive, out / 'nuttx')
-            providers[name].update(check_providers(symbols, runtime_sqrt, map_text, runtime, out / 'nuttx'))
+            providers[name] = check_runtime_providers(
+                {symbol: ('T', 0) for symbol in symbols & archive_symbols}, archive_symbols,
+                map_text, archive, out / 'nuttx', partial_math_providers, aggregate_matches, {})
+            runtime_providers[name] = check_runtime_providers(
+                {symbol: value for symbol, value in runtime_symbols(symbol_text).items()
+                 if symbol not in archive_symbols or value[0] == 'A'},
+                float_exports, map_text, runtime, out / 'nuttx',
+                partial_providers, aggregate_matches, rom)
             inputs[str(link_map.relative_to(out))] = digest(link_map)
             if target.endswith('eabihf'):
                 attributes = output([prefix + 'readelf', '-A', str(linked)])
@@ -258,8 +359,12 @@ def run(out, target, target_spec):
                 for register in range(16):
                     assert re.search(rf'\b{instruction}\s+f{register},', context_code), 'linked Xtensa context lacks FPU register save/restore'
         report['provider'] = {'path': str(archive), 'sha256': digest(archive), 'images': providers,
+                              'partial_providers': partial_math_providers,
                               'sqrt_paths': sqrt_paths,
-                              'runtime': {'path': str(runtime), 'sha256': digest(runtime)}}
+                              'runtime': {'path': str(runtime), 'sha256': digest(runtime),
+                                          'partial_providers': partial_providers,
+                                          'images': runtime_providers,
+                                          'aggregate_inputs': aggregate_inputs, 'rom': rom_report}}
     report_path.write_text(json.dumps(report, indent=2) + '\n')
     print('PASS: explicit target math instructions, ABI and platform provider')
 

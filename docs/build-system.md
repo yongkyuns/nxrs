@@ -351,19 +351,44 @@ software operations under their declared allowance. The policy verifies the
 selected implementation; it makes no claim that every toolchain routine is
 the fastest possible implementation for a board.
 
+For embedded targets, the Rust partial link first identifies the C math
+functions and floating-point runtime helpers that the application retains,
+including arithmetic, conversions and comparisons. A second partial link
+selects those definitions from the native compiler's selected `libm.a` and
+`libgcc.a`, before Rust's generic weak definitions. An internal helper exported
+by both libraries belongs to `libm.a`, matching the native archive order.
+A retained runtime helper
+without a native implementation stops the build. This selects only the required
+functions; it does not force entire archives or add roots to the final firmware
+link.
+
 After the final firmware link, the
 [artifact check](../tools/build/nuttx/check-math.py) compiles arithmetic probes
 against the measured Rust SDK and native compiler context. It verifies emitted
-addition and multiplication for both widths, Cortex-M and AArch64 square-root
-instructions, platform sine calls, and the hard-float ABI where required.
+addition, multiplication and division for both widths, Cortex-M and AArch64
+square-root instructions, platform sine calls, and the hard-float ABI where
+required. ESP32-S3 division calls `__divsf3`; the check also verifies the selected
+native archive's `div0.s` and `divn.s` assistance instructions.
 For embedded hardware square root it follows the selected toolchain routine
 and its named helpers, including the ESP32-S3 square-root assist instruction
-in its compiler runtime. Each retained toolchain math symbol must name the
-selected archive in its native link map. Protected builds check both the kernel
-and user image. The check also verifies the linked FPU context save and restore
-instructions. The Darwin simulator checks that its retained standard math
-symbols import `libSystem`, rejecting application definitions and imports from
-another library.
+in its compiler runtime.
+
+Every retained platform math function and floating-point runtime helper must
+name its selected archive in the native link map, or come from the measured
+Rust input whose partial link map records that native provider. This includes
+functions such as `ceil`, for which Rust can otherwise retain a generic builtin
+definition. The check compares the packaged object bytes with the measured
+input. On ESP32-S3, an absolute ROM helper is accepted only at its exact address
+in the pinned vendor ROM table. This verifies the same platform provider
+available to native C; ROM instructions are outside the firmware ELF and are
+not disassembled by this check.
+
+Protected builds check both the kernel and user image. The check also verifies
+the linked FPU context save and restore instructions. The Darwin simulator
+checks that its retained standard math symbols import `libSystem`, rejecting
+application definitions and imports from another library. Its probes request
+the exact exported names from LLVM so local Mach-O aliases cannot hide a
+required function.
 
 A successful build writes `math-report.json` with the requirements, input hashes,
 probe commands and selected provider. A dry run records requirements only.

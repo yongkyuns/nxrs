@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+nxrs-device = { path = "../../../platform", features = ["display"] }
 nxrs-display = { path = "../../../hal/display" }
 
 [package.metadata.nxrs]

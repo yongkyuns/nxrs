@@ -2,7 +2,22 @@
 //! are checked after linking; a configuration choice alone is not evidence.
 use crate::{profile::Profile, Result};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// GCC/AEABI floating helpers, including comparisons and integer conversions.
+/// The final artifact checker reads the same classification.
+pub(crate) fn runtime_symbols(nm: &str) -> BTreeSet<String> {
+    let pattern = regex::Regex::new(include_str!("../nuttx/float-runtime-symbols.txt").trim()).unwrap();
+    defined_symbols(nm).into_iter().filter(|symbol| pattern.is_match(symbol)).collect()
+}
+
+pub(crate) fn defined_symbols(nm: &str) -> BTreeSet<String> {
+    nm.lines().filter_map(|line| {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        (fields.len() >= 3 && matches!(fields[fields.len() - 2], "T" | "W"))
+            .then(|| fields[fields.len() - 1].to_owned())
+    }).collect()
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct Policy {
