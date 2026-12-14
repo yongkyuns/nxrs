@@ -89,6 +89,9 @@ replacing pending frame bytes. The protocol operation owns export batching
 and session deadlines. A pending export request or an idle map or relay
 receive can defer a TLS read when TLS is waiting for input and the live BLE
 queue is empty. Ingress readiness and the existing retry deadline resume reads.
+An owner that services readiness promptly and reschedules newly queued work
+can use `next_recording_service` to avoid idle transport polls during export.
+The provider still supplies retry deadlines for pending transport work.
 
 ## Diagnostic byte stream
 
