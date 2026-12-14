@@ -27,9 +27,12 @@ class WorkflowTests(unittest.TestCase):
 
 """
         self.assertEqual(placement.check_nuttx_bootstrap(safe), ['mp_boot_memset', 'nx_start'])
-        for target in ('__memset_veneer', 'memset'):
+        for target in ('__memset_veneer', 'memset', '__arm_fpuconfig_veneer'):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'unsafe bootstrap'):
                 placement.check_nuttx_bootstrap(safe.replace('<mp_boot_memset>', f'<{target}>', 1))
+        with self.assertRaisesRegex(ValueError, 'unsafe bootstrap'):
+            placement.check_nuttx_bootstrap(safe.replace('10000180 <mp_boot_memset>',
+                                                        '20000000 <arm_fpuconfig>', 1))
 
     def test_native_simpleboot_parser_handles_legacy_and_digest_offsets(self):
         """Execute the actual SDK parser block before/after the carried patch."""

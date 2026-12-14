@@ -6,6 +6,12 @@ machine = "Tensilica Xtensa Processor"
 image = "nuttx.merged.bin"
 hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx", console = "nuttx" }
 
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
 [console]
 device = "/dev/console"
 

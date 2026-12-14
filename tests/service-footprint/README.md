@@ -80,6 +80,16 @@ python3 tests/service-footprint/run_transport_paired.py \
 ```
 
 Use fresh, serial output directories and matched C/Rust kernel inputs.
+The relinker captures the exact native Make compiler and flags before compiling
+Rust, then passes that context to the shared platform-math linker. Each output
+keeps `native-context.json` and `rust-link.json`, including the selected `libm`
+and floating runtime hashes. Changed native settings or libraries fail the
+relink. The application is freshly linked for each output so a Cargo cache hit
+cannot reuse a different math provider; standard-library and dependency caches
+remain reusable.
+The prepared kernel must already select `CONFIG_LIBM_TOOLCHAIN=y`. Older trees
+with NuttX software math are rejected, so a paired C/Rust comparison cannot
+silently use different libraries. Rebuild those kernels before starting a run.
 The historical GCC/compiler identity is in the result record, and a different
 compiler needs new evidence. The explicit panic flags document the experiment's
 panic policy. The PSRAM-enabled board configuration does

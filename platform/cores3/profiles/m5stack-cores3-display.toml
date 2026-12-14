@@ -8,6 +8,12 @@ image = "nuttx.bin"
 requires-qemu = false
 hal = { display = "nuttx" }
 
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
 [display]
 device = "/dev/spi2"
 

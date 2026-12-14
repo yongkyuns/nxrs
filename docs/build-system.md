@@ -295,6 +295,126 @@ The next ordinary build reads the same sources; their content hashes participate
 in preparation and cache identity. Generated `resolved.config` and native
 headers are outputs, not configuration sources.
 
+### Explicit math requirements
+
+Every NuttX profile must declare its math requirements, directly or through
+profile inheritance. Platform math uses the selected toolchain's C math library
+and the instructions admitted by its Rust target and native compiler flags.
+For example, a Pico 2 profile declares:
+
+```toml
+target = "thumbv8m.main-nuttx-eabihf"
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "Cortex-M33 has a single-precision FPU; double-precision arithmetic uses toolchain routines."
+```
+
+The software setting is an explicit allowance. The build requires a nonempty
+`software-reason` whenever either width uses software arithmetic, and rejects
+missing requirements or modes that contradict the target. The supported
+combinations are:
+
+| Rust target | `f32` arithmetic | `f64` arithmetic |
+| --- | --- | --- |
+| `thumbv8m.main-nuttx-eabihf` | Hardware | Explicit software allowance |
+| `xtensa-esp32s3-nuttx` | Hardware | Explicit software allowance |
+| `thumbv8m.main-nuttx-eabi` | Explicit software allowance | Explicit software allowance |
+| `aarch64-nuttx-sim-darwin` | Hardware | Hardware |
+
+Pico 2 product profiles use the hard-float target, matching C calling
+conventions and enabled NuttX FPU context handling. The soft-float Cortex-M33
+target remains available for explicitly selected qualification baselines.
+ESP32-S3 context handling comes from the Xtensa coprocessor configuration.
+
+The [math policy](../tools/build/src/math.rs) owns the native library and
+floating-point settings. It selects `CONFIG_LIBM_TOOLCHAIN=y`, rejects competing
+math libraries and conflicting overrides, and requires a native link map.
+The selected normal target dependency graph must also exclude the portable
+Rust `libm` package. Math dependencies must enable their platform implementation;
+for the fusion and algebra libraries that means their existing `std` feature.
+Host build dependencies and development dependencies are outside that firmware
+graph check.
+
+The UBX driver selects the existing `std` implementations of `kinavis-kernel`
+and `kinavis-ubx`, replacing its previous explicit `libm` choice. A dependency
+that only supplies portable math is unsupported by these toolchain-math
+profiles until it provides a platform implementation. The build reports the
+dependency conflict instead of silently changing the declared requirements.
+
+Hardware arithmetic does not imply a processor instruction for every math
+function. Transcendental functions such as sine use the platform C library.
+Double-precision operations on the two embedded hardware targets remain
+software operations under their declared allowance. The policy verifies the
+selected implementation; it makes no claim that every toolchain routine is
+the fastest possible implementation for a board.
+
+For embedded targets, the Rust partial link first identifies the C math
+functions and floating-point runtime helpers that the application retains,
+including arithmetic, conversions and comparisons. A second partial link
+selects those definitions from the native compiler's selected `libm.a` and
+`libgcc.a`, before Rust's generic weak definitions. An internal helper exported
+by both libraries belongs to `libm.a`, matching the native archive order.
+A retained runtime helper
+without a native implementation stops the build. This selects only the required
+functions; it does not force entire archives or add roots to the final firmware
+link.
+
+After the final firmware link, the
+[artifact check](../tools/build/nuttx/check-math.py) compiles arithmetic probes
+against the measured Rust SDK and native compiler context. It verifies emitted
+addition, multiplication and division for both widths, Cortex-M and AArch64
+square-root instructions, platform sine calls, and the hard-float ABI where
+required. ESP32-S3 division calls `__divsf3`; the check also verifies the selected
+native archive's `div0.s` and `divn.s` assistance instructions.
+For embedded hardware square root it follows the selected toolchain routine
+and its named helpers, including the ESP32-S3 square-root assist instruction
+in its compiler runtime.
+
+Every retained platform math function and floating-point runtime helper must
+name its selected archive in the native link map, or come from the measured
+Rust input whose partial link map records that native provider. This includes
+functions such as `ceil`, for which Rust can otherwise retain a generic builtin
+definition. The check compares the packaged object bytes with the measured
+input. On ESP32-S3, an absolute ROM helper is accepted only at its exact address
+in the pinned vendor ROM table. This verifies the same platform provider
+available to native C; ROM instructions are outside the firmware ELF and are
+not disassembled by this check.
+
+Protected builds check both the kernel and user image. The check also verifies
+the linked FPU context save and restore instructions. The Darwin simulator
+checks that its retained standard math symbols import `libSystem`, rejecting
+application definitions and imports from another library. Its probes request
+the exact exported names from LLVM so local Mach-O aliases cannot hide a
+required function.
+
+A successful build writes `math-report.json` with the requirements, input hashes,
+probe commands and selected provider. A dry run records requirements only.
+A failed check stops the build before successful image publication and removes
+a prior math report. The report establishes the checked instructions, ABI and
+library ownership. Numerical regression tests, target timing measurements and
+physical FPU context-switch qualification remain separate evidence.
+
+The legacy runners under `tests/nuttx-std` use the same Make context capture
+before their Rust partial link. They retain `native-context.json`,
+`qualification-math.json` and the selected archive paths and hashes in
+`rust-link.json`. ARM and Xtensa select toolchain math. The RV32IMAC test
+baseline explicitly selects NuttX's C software math library because that target
+has no FPU and its qualification SDK has no toolchain `libm`. It builds that
+archive before Rust and still requires the compiler's native `libgcc`.
+The exception requires the exact legacy target, a reason, matching configuration
+and header hashes, and the flat no-FPU NuttX math configuration. A supplied
+toolchain math archive makes the exception invalid. This is a compatibility
+baseline, not a supported product target or hardware-optimization result;
+`cargo nxrs` product profiles cannot select this exception.
+
+Staged arithmetic and service qualification also require a measured context
+from their prepared native tree. They reject stale Rust inputs and changed
+compiler, header or Make settings before relinking. Frozen bundles from another
+prepared tree must be rebuilt with the current explicit context contract.
+
 ### Resource mutex policy
 
 Ordinary NuttX builds through `cargo nxrs` enable priority inheritance for

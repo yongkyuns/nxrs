@@ -60,6 +60,14 @@ ran once. Both profiles directly start one application. The protected build
 uses group-local pthread keys. The fixture exercises worker lifecycle without a
 sensor.
 
+After each wake, the worker also checks single-precision division and
+double-precision ceiling with inputs hidden from constant folding. The target
+build requires `__divsf3` and `ceil` in the protected user image, with their
+selected native runtime and math-library definitions recorded in the measured
+Rust input. This exercises native replacement of Rust's generic definitions in
+the user link, which has no kernel ROM-symbol fallback. Host execution checks
+the expected arithmetic results; target cross-linking checks the providers.
+
 ```sh
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \

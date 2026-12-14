@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/scripts/install-ubuntu-packages.sh'
       - 'tests/nuttx-std/**'
+      - 'tests/host/test_math_artifacts.py'
       - 'tests/mpsc-comparison/**'
       - 'tests/tls/endpoint.rs'
       - 'tests/browser-threads/src/main.rs'
@@ -26,10 +27,8 @@ on:
       - 'driver/pwm/**'
       - 'website/examples/pulse-controller/**'
       - 'upstream/mbedtls/**'
-      - 'tests/profiles/pico2-tls.toml'
-      - 'tests/profiles/pico2w-mpsc.toml'
-      - 'tests/profiles/pico2w-peripherals.toml'
-      - 'platform/pico2w/profiles/pico2w-pulse.toml'
+      - 'tests/profiles/pico2*.toml'
+      - 'platform/pico2w/**'
       - 'rust-toolchain.toml'
       - 'tools/build-support/**'
       - 'tools/build-nuttx-std-app.sh'
@@ -61,12 +60,13 @@ jobs:
           bash .github/scripts/install-ubuntu-packages.sh gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi bison flex gperf kconfig-frontends genromfs libncurses-dev
           python3 -m pip install --break-system-packages kconfiglib==14.1.0 pyelftools==0.32
           # NuttX's selected board uses the cross-toolchain math headers/library.
-          printf '#include <math.h>\n' | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -E -x c - >/dev/null
-          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -print-file-name=libm.a)"
+          printf '#include <math.h>\n' | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -E -x c - >/dev/null
+          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -print-file-name=libm.a)"
       - name: Check syntax and ABI rejection controls
         run: |
           bash -n tests/nuttx-std/build.sh
           python3 tests/nuttx-std/check-abi.py --self-test
+          python3 tests/host/test_math_artifacts.py -v
           python3 tests/nuttx-std/prepare-std.py --self-test
           RUSTUP_TOOLCHAIN=nightly-2026-11-26 python3 -m unittest discover -s tests/mpsc-comparison -p 'test_*.py'
       - name: Build ordinary-main TLS endpoint image and compare target ABI

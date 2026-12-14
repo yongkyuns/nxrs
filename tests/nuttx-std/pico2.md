@@ -2,8 +2,10 @@
 
 This is a build/link/ABI gate, not a physical-board runtime pass. It uses the
 pinned `raspberrypi-pico-2:nsh` ARM Cortex-M33 configuration and Rust's existing
-`thumbv8m.main-nuttx-eabi` target. FPU and SMP are disabled; the resolved board
-profile must retain 532480 bytes of RAM. The wireless-specific Pico 2 W
+`thumbv8m.main-nuttx-eabihf` target. The single-precision FPU is enabled with
+the hard-float C ABI; SMP remains disabled. The resolved board profile must
+retain 532480 bytes of RAM and select toolchain math. Double-precision arithmetic
+uses the toolchain software routines; the RP2350 DCP helpers are not integrated. The wireless-specific Pico 2 W
 integration, radio and production HALs are not covered by this Pico 2 baseline.
 
 The same handwritten main, bounded channels, TLS-destructor checks and CPU-peer
@@ -55,7 +57,9 @@ existing startup correction; descriptor sanitization retains the `fcntl`
 fallback.
 
 An earlier clean Pico radio build passed all 77 observations in its ABI gate.
-This is build-only evidence: physical Pico execution is still required. The
+That run used the previous soft-float configuration and does not qualify the
+current hard-float selection. This is build-only evidence: physical Pico
+execution with floating-point task switching is still required. The
 earlier Pico 2 build/link result at `3b4df480639ccaccc4c7c05a9732b754d91f430b` is historical
 and used the 47-observation gate.
 

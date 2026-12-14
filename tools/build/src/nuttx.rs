@@ -238,7 +238,7 @@ impl Tools {
     fn select(root: &Path, target: &str, profile: &Profile, firmware: bool) -> Result<Self> {
         let esp = target == "xtensa-esp32s3-nuttx";
         let sim = target == "aarch64-nuttx-sim-darwin";
-        if !esp && !sim && target != "thumbv8m.main-nuttx-eabi" {
+        if !esp && !sim && !matches!(target, "thumbv8m.main-nuttx-eabi" | "thumbv8m.main-nuttx-eabihf") {
             return Err("unsupported NuttX std target".into());
         }
         if sim
@@ -312,7 +312,7 @@ impl Tools {
         let required: &[_] = if sim {
             &["cc", "ar", "ld", "nm", "xcrun"]
         } else if firmware {
-            &["gcc", "ld", "objcopy", "readelf", "nm", "size"]
+            &["gcc", "ld", "objcopy", "objdump", "readelf", "nm", "size"]
         } else {
             &["gcc", "ld", "ar"]
         };
@@ -423,6 +423,7 @@ struct BuildPolicy {
     trace: bool,
     immediate: bool,
     abi: String,
+    math: crate::math::Policy,
 }
 
 impl BuildPolicy {
@@ -440,7 +441,8 @@ impl BuildPolicy {
         {
             return Err("invalid ABI profile".into());
         }
-        Ok(Self { size, compact_inlining, trace, immediate, abi: abi.into() })
+        let math = crate::math::Policy::resolve(profile)?;
+        Ok(Self { size, compact_inlining, trace, immediate, abi: abi.into(), math })
     }
 
     fn add_to_report(&self, profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
@@ -466,6 +468,7 @@ impl BuildPolicy {
             "abi-profile":{"value":self.abi, "origin":origin("abi-profile", options.abi.as_ref().map(|_| "--abi-profile"), "active target ABI")},
         });
         report["resource-budgets"] = resource_budgets(profile, app)?;
+        report["math"] = self.math.report();
         Ok(())
     }
 }
@@ -727,7 +730,7 @@ fn build_or_prepare(
     let board = string(&p.data, "board")?;
     let machine = string(&p.data, "machine")?;
     let image = string(&p.data, "image")?;
-    let BuildPolicy { size, compact_inlining, trace, immediate, ref abi } = policy;
+    let BuildPolicy { size, compact_inlining, trace, immediate, ref abi, ref math } = policy;
     let abi = abi.as_str();
     policy.add_to_report(p, Some(app), options, &mut deployment)?;
     let signed = p.data.get("mcuboot").is_some();
@@ -1176,6 +1179,7 @@ fn build_or_prepare(
         cargo.arg("--config").arg(config);
     }
     let selection = crate::cargo_graph::resolve(&mut cargo, p)?;
+    math.validate_packages(&selection.packages)?;
     deployment["configuration"] = json!(
         build::configure_preparation(&mut cargo, &out, p, &selection, target, "nuttx")?
     );
@@ -1319,12 +1323,21 @@ fn build_or_prepare(
     };
     let linked = finalized.verify(&nuttx)?;
     configuration.validate(p, &linked.config)?;
-    if tools.sim {
-        let kernel = tools.symbols(&nuttx.join("arch/sim/src/nuttx.rel"))?;
-        verify_sim_imports(&symbols, &kernel)?;
-    }
     check.arg("--require-finalized-context");
     run(&mut check)?;
+    let mut check_math = tools.command("python3");
+    check_math.current_dir(root).arg("tools/build/nuttx/check-math.py")
+        .arg("--out").arg(&out).arg("--target").arg(target)
+        .env("RUSTC", &rustc);
+    if tools.esp || tools.sim {
+        check_math.arg("--target-spec").arg(&target_arg);
+    }
+    run(&mut check_math)?;
+    if tools.sim {
+        let kernel = tools.symbols(&nuttx.join("arch/sim/src/nuttx.rel"))?;
+        let math_report = crate::read_json(&out.join("math-report.json"))?;
+        verify_sim_imports(&symbols, &kernel, &math_report)?;
+    }
     if let Some(signing) = signing {
         signing.sign(
             p,
@@ -1497,6 +1510,7 @@ fn build_or_prepare(
         native_config,
         nuttx.join("include/nuttx/config.h"),
         out.join("provider-selection.json"),
+        out.join("math-report.json"),
     ];
     if compact_simple_boot && merged && image.ends_with("nuttx.merged.bin") {
         inputs.push(nuttx.join("nuttx.bin"));
@@ -1613,12 +1627,28 @@ fn native_context(
     target: &str,
     make_args: &[String],
 ) -> Result<(PathBuf, Finalized)> {
+    capture_native_context(&tools.path, nuttx, entry, out, target, make_args)
+}
+
+pub(crate) fn qualification_native_context(out: &Path, entry: &Path, target: &str, make_args: &[String]) -> Result<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    capture_native_context(&path, &out.join("nuttx"), entry, out, target, make_args).map(|(file, _)| file)
+}
+
+fn capture_native_context(
+    path: &std::ffi::OsStr, nuttx: &Path, entry: &Path, out: &Path,
+    target: &str, make_args: &[String],
+) -> Result<(PathBuf, Finalized)> {
     let temporary = crate::TempDir::new(out)?;
-    output(tools
-        .command("make")
+    let exporter = temporary.0.join("native-context.mk");
+    fs::write(&exporter, include_str!("../nuttx/native-context.mk")).map_err(|error| error.to_string())?;
+    output(Command::new("make")
+        .env("PATH", path).env("LC_ALL", "C")
         .arg("--no-print-directory")
         .arg("-C")
         .arg(entry)
+        .arg("-f").arg(entry.join("Makefile"))
+        .arg("-f").arg(&exporter)
         .arg("nxrs-native-context")
         .args(make_args)
         .arg(format!("TOPDIR={}", nuttx.display()))
@@ -1631,8 +1661,7 @@ fn native_context(
         let program = command
             .first_mut()
             .ok_or("empty native tool command from Make")?;
-        *program = tools
-            .program(program)?
+        *program = crate::find_program_on_path(program, path)?
             .to_str()
             .ok_or("native tool path UTF-8")?
             .to_owned();
@@ -1805,18 +1834,30 @@ fn runtime_symbol_requirements(symbols: &str) -> Vec<(&'static str, &'static str
         .collect()
 }
 
-fn verify_sim_imports(application: &str, kernel: &str) -> Result<()> {
+fn verify_sim_imports(application: &str, kernel: &str, math_report: &Value) -> Result<()> {
+    // The completed artifact check establishes these exact libSystem imports.
+    // Normalize one Mach-O prefix, as Tools::symbols does for the app and kernel.
+    let math = math_report.pointer("/provider/symbols")
+        .and_then(Value::as_object).ok_or("SIM math report has no verified provider symbols")?;
+    let mut platform_math = Vec::new();
+    for (symbol, provider) in math {
+        if provider != "libSystem" {
+            return Err(format!("SIM math report has an unverified provider for {symbol}"));
+        }
+        platform_math.push(symbol.strip_prefix('_').ok_or("invalid Mach-O math symbol")?);
+    }
     // The SIM host half supplies the architecture's IRQ entry points. The
     // compiler and configured toolchain supply memory, math and unwind helpers.
     // LLVM can lower a repeated non-byte pattern to Darwin's memset_pattern16.
     const HOST_HELPERS: &[&str] = &[
-        "up_irq_save", "up_irq_restore", "bzero", "memset_pattern16", "cos",
+        "up_irq_save", "up_irq_restore", "bzero", "memset_pattern16",
         "_Unwind_Backtrace", "_Unwind_GetIP",
     ];
     for line in application.lines() {
         let mut words = line.split_whitespace();
         if let (Some("U"), Some(name)) = (words.next(), words.next()) {
-            if !HOST_HELPERS.contains(&name) && !has_symbol(kernel, name, "TtWwDdBbSsRr") {
+            if !HOST_HELPERS.contains(&name) && !platform_math.contains(&name)
+                && !has_symbol(kernel, name, "TtWwDdBbSsRr") {
                 return Err(format!("SIM app import {name} did not resolve inside NuttX"));
             }
         }
@@ -2002,9 +2043,22 @@ mod tests {
     fn sim_requires_application_posix_imports_inside_the_kernel() {
         let app = "         U memset_pattern16\n         U read\n         U pthread_create\n         U up_irq_save\n";
         let kernel = "00000000 t read\n00000001 t pthread_create\n         U up_irq_save\n";
-        assert!(verify_sim_imports(app, kernel).is_ok());
-        assert!(verify_sim_imports(app, "         U read\n00000001 t pthread_create\n")
+        let math = json!({"provider":{"symbols":{}}});
+        assert!(verify_sim_imports(app, kernel, &math).is_ok());
+        assert!(verify_sim_imports(app, "         U read\n00000001 t pthread_create\n", &math)
             .unwrap_err().contains("import read"));
+    }
+
+    #[test]
+    fn sim_admits_only_math_imports_verified_in_the_final_image() {
+        let math = json!({"provider":{"symbols":{"_log":"libSystem","_hypotf":"libSystem"}}});
+        assert!(verify_sim_imports("         U log\n         U hypotf\n", "", &math).is_ok());
+        for name in ["cos", "read", "pthread_create"] {
+            let error = verify_sim_imports(&format!("         U {name}\n"), "", &math).unwrap_err();
+            assert!(error.contains(&format!("import {name}")));
+        }
+        assert!(verify_sim_imports("         U log\n", "", &json!({})).is_err());
+        assert!(verify_sim_imports("         U log\n", "", &json!({"provider":{"symbols":{"_log":"replacement"}}})).is_err());
     }
 
     #[test]
@@ -2330,6 +2384,8 @@ mod tests {
         let profile = Profile::from_data(
             json!({
                 "init": {},
+                "target": "xtensa-esp32s3-nuttx",
+                "math": {"library":"toolchain", "f32":"hardware", "f64":"software", "software-reason":"Explicit test arithmetic selection."},
                 "resolved-nuttx-resources": {"kconfig": {"ESP32S3_I2C0_SDAPIN": "8"}}
             }),
             vec![],
@@ -2572,6 +2628,9 @@ mod rebuild_tests {
             path: env::var_os("PATH").unwrap(),
         };
         let (path, finalized) = native_context(&tools, &nuttx, &entry, out, "fixture-nuttx", &[]).unwrap();
+        let legacy = crate::inspect::query(json!({"action":"native-context", "root":out,
+            "data":{}, "out":out, "app":entry, "target":"fixture-nuttx", "make_args":[]})).unwrap();
+        assert_eq!(legacy, json!(path));
         assert_eq!(finalized.config, "CONFIG_DEVICE=y\n");
         let data = crate::read_json(&path).unwrap();
         assert_eq!(data["target"], "fixture-nuttx");
