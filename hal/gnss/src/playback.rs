@@ -42,7 +42,11 @@ impl crate::Device for Instance {
             (sink, lease),
             move |stop, emit| {
                 for index in 0..header.gnss_records {
-                    let record = self.recording.gnss(index).map_err(map_error)?;
+                    let record = self
+                        .recording
+                        .gnss(index)
+                        .inspect_err(|_| endpoint.fail())
+                        .map_err(map_error)?;
                     let Some(timestamp_us) =
                         endpoint.wait(record.offset_us, stop).map_err(map_error)?
                     else {

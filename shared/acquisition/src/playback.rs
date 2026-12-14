@@ -153,7 +153,7 @@ impl Endpoint {
             }
             if stop.load(Ordering::Acquire) {
                 // The worker can observe its stop flag before the owner wakes it.
-                self.cancel(&mut state);
+                self.terminate(&mut state, Termination::Cancelled);
                 return Ok(None);
             }
             match state.termination {
@@ -219,25 +219,35 @@ impl Endpoint {
         Ok(())
     }
 
-    fn cancel(&self, state: &mut State) {
+    /// Retire a bad stream before its terminal event is delivered. Its peers
+    /// must see an interruption even if delivery waits for sink capacity.
+    pub fn fail(&self) {
+        let _ = self.terminate_current(Termination::Interrupted);
+    }
+
+    fn terminate(&self, state: &mut State, termination: Termination) {
         if state.termination.is_none() {
-            state.termination = Some(Termination::Cancelled);
+            state.termination = Some(termination);
             self.recording.changed.notify_all();
         }
     }
-}
 
-impl Wake for Endpoint {
-    fn wake(&self) -> io::Result<()> {
-        // Share wait()'s lock so a stop cannot race past its notification.
+    fn terminate_current(&self, termination: Termination) -> io::Result<()> {
+        // Share wait()'s lock so termination cannot race past its notification.
         let mut state = self
             .recording
             .state
             .lock()
             .map_err(|_| io::ErrorKind::Other)?;
         if state.generation == self.generation && state.active & self.bit != 0 {
-            self.cancel(&mut state);
+            self.terminate(&mut state, termination);
         }
         Ok(())
+    }
+}
+
+impl Wake for Endpoint {
+    fn wake(&self) -> io::Result<()> {
+        self.terminate_current(Termination::Cancelled)
     }
 }
