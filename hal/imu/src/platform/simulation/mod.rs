@@ -1,5 +1,7 @@
 //! Normalize observations from the profile's shared simulation session.
 use crate::device_state;
+#[cfg(feature = "playback")]
+pub use crate::playback::construction as playback;
 use peripheral::imu::select_rate;
 
 use crate::session;

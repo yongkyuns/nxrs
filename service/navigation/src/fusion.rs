@@ -414,9 +414,19 @@ struct FusionCore {
 
 impl FusionCore {
     fn new(config: FusionConfig) -> Result<Self, sensor_fusion::RuntimeError> {
+        #[allow(
+            clippy::question_mark,
+            reason = "The explicit match avoids another estimator-sized optimized stack temporary."
+        )]
         fn lane(config: sensor_fusion::Config) -> Result<Lane, sensor_fusion::RuntimeError> {
+            // Matching directly lets optimized code box the large success value
+            // without another estimator-sized temporary from `?`.
+            let estimator = match Estimator::new(config) {
+                Ok(estimator) => Box::new(estimator),
+                Err(error) => return Err(error),
+            };
             Ok(Lane {
-                estimator: Box::new(Estimator::new(config)?),
+                estimator,
                 captured: None,
                 capture_us: None,
                 failed: false,
@@ -768,7 +778,7 @@ mod integration_tests {
     fn stationary_profile() -> sensor_fusion::Config {
         let mut config = sensor_fusion::Config::default();
         config.initialization.mount_mode =
-            sensor_fusion::MountMode::Manual(sensor_fusion::navigation::math::Rotation::identity());
+            sensor_fusion::MountMode::Manual(stack_algebra::robotics::Rotation::identity());
         config.initialization.heading_prior_rad = Some(0.0);
         config.initialization.gravity_duration_s = 0.05;
         config.timing.buffer_latency_s = 0.1;
@@ -778,11 +788,12 @@ mod integration_tests {
     }
 
     fn stationary_sample() -> ImuSample {
-        use sensor_fusion::navigation::math::{self, Ned, Rotation, Sensor, EARTH_RATE};
+        use sensor_fusion::navigation::geodetic::{self, Ned, Sensor, EARTH_RATE};
         use sensor_fusion::navigation::prediction;
-        let position = math::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
-        let q_se =
-            (math::ned_to_ecef(0.0, 0.0).unwrap() * Rotation::<Ned, Sensor>::identity()).inverse();
+        use stack_algebra::robotics::Rotation;
+        let position = geodetic::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
+        let q_se = (geodetic::ned_to_ecef(0.0, 0.0).unwrap() * Rotation::<Ned, Sensor>::identity())
+            .inverse();
         ImuSample {
             accel_mps2: (q_se * -prediction::gravity(position).0).into_array(),
             gyro_rps: (q_se * EARTH_RATE).into_array(),

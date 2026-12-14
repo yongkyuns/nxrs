@@ -57,6 +57,9 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     'nxrs-messaging': {'triple_buffer'},
     # Concrete resource construction uses the same portable bus traits.
     'nxrs-device': {'embedded-hal'},
+    # Playback emits one startup record through the existing portable logger;
+    # it does not add a sink or log measurements from the sampling loop.
+    'nxrs-imu': {'log'},
     'nxrs-detector': {'microflow', 'nalgebra', 'zune-jpeg'},
     # Fixed-capacity camera/gateway wire protocol, with bounded JSON buffers.
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.
@@ -73,7 +76,7 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # code: fixed storage, no device/OS calls, std used only for target math.
     # Numerical stack, timing and linked cost remain separately target-qualified.
     # Latest storage and acquisition ownership stay in NXRS.
-    'nxrs-navigation-services': {'log', 'sensor_fusion'},
+    'nxrs-navigation-services': {'log', 'sensor_fusion', 'stack-algebra'},
     'nxrs-log-router': {'log'},
 }
 

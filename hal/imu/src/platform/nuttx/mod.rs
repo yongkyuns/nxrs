@@ -2,6 +2,8 @@
 #[cfg(not(test))]
 use super::{events, gpio_resource};
 use crate::device_state;
+#[cfg(feature = "playback")]
+pub use crate::playback::construction as playback;
 #[cfg(test)]
 use test_support::{ffi as events, gpio_resource};
 mod device;

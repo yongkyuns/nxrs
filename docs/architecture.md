@@ -436,9 +436,9 @@ For example, Fusion has one private event type:
 <figure class="architecture-art">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-event-communication-dark.svg">
-    <img src="assets/nxrs-event-communication.svg" alt="IMU, GNSS and lifecycle inputs share one sixteen-slot fusion inbox. The fusion owner waits, handles one event and returns to its wait with private state." loading="lazy">
+    <img src="assets/nxrs-event-communication.svg" alt="IMU, GNSS and lifecycle inputs share one 64-slot fusion inbox. One fusion worker waits for input or a freshness deadline, updates its private estimators and returns to the same wait." loading="lazy">
   </picture>
-  <figcaption>The navigation demo uses the default sixteen-slot fusion inbox. Source-specific input types map into its private event enum. <a href="assets/nxrs-event-communication.svg">Open SVG</a>.</figcaption>
+  <figcaption>The navigation demo uses the default 64-slot fusion inbox. One worker owns the estimators and expires stale results even when sensors stop sending data. <a href="assets/nxrs-event-communication.svg">Open SVG</a>.</figcaption>
 </figure>
 
 `ImuInput` and `GnssInput` are typed public endpoints, but both wrap clones
@@ -459,9 +459,9 @@ The owner always calls the same operation:
 
 The wrapper uses std `recv` or `recv_timeout` underneath. An owner with an
 internal deadline can handle timeout expiry through its normal dispatch logic.
-The current IMU, GNSS and Fusion service loops use `inbox.wait(None)`; hardware
-readiness and acquisition deadlines belong to their HAL providers, not service
-polling timers.
+The IMU and GNSS service loops use `inbox.wait(None)`. Fusion uses a timed wait
+when input freshness or a retained solution must expire. Hardware readiness and
+acquisition deadlines belong to the HAL providers.
 
 Device readiness, callbacks and IRQ notifications are adapted by the HAL before
 typed delivery wakes the service owner. They must not mutate service state from
@@ -506,9 +506,10 @@ be safe, such as top-level lifecycle/control code. A handler must not acquire an
 unbounded dependency on downstream progress merely to publish data.
 
 Different traffic classes may intentionally use different policies. High-rate
-IMU samples can be dropped and counted when Fusion is saturated; shutdown or
-configuration control generally requires a reliable path. Reliability does not
-mean introducing an unbounded queue.
+IMU samples can be rejected and counted when Fusion is saturated; that loss also
+invalidates the affected estimator's history. Shutdown or configuration control
+generally requires a reliable path. Reliability does not mean introducing an
+unbounded queue.
 
 ### Ordering and determinism
 
@@ -711,7 +712,7 @@ in the navigation services keep those injected sessions out of production
 construction. Production applications acquire their selected devices through
 the same public service lifecycle.
 
-The same app/service graph is qualified on:
+The acquisition and service-lifecycle graph has qualification evidence on:
 
 - native host execution;
 - ESP32-S3 NuttX/QEMU;
@@ -719,7 +720,8 @@ The same app/service graph is qualified on:
 - Raspberry Pi Pico 2 board build/link/ABI.
 
 Those deployments currently bind mock IMU/GNSS implementations, so they establish
-software portability rather than physical IMU/GNSS behavior.
+software portability rather than physical IMU/GNSS behavior. The numerical
+integration below still requires its own target qualification.
 
 See [event-driven-demo.md](event-driven-demo.md).
 
@@ -729,9 +731,11 @@ See [event-driven-demo.md](event-driven-demo.md).
 to the pinned `sensor_fusion::SensorFusion` API. Each physical IMU owns separate
 bias corrections, mounting, covariance, initialization and timestamp history.
 `FusionService` processes one or two such instances sequentially on one worker.
-Motion Tracker selects this explicitly with `--fusion primary` or `--fusion dual`;
-its [application guide](../app/motion-tracker/README.md#optional-vehicle-navigation) records
-startup requirements and operating limits.
+Motion Tracker starts fusion with sensor acquisition. The selected profile
+determines the estimator count: one for the primary IMU and a second when a
+secondary IMU is configured. Its
+[application guide](../app/motion-tracker/README.md#vehicle-navigation) records
+normal startup and operating limits.
 
 Acquisition callbacks continue publishing raw readings and capture records, then
 submit the same physical samples directly to the fusion inbox. Latest-value
@@ -746,7 +750,7 @@ does not make old data fresh. External monotonic freshness expires a stopped
 source even if its last filter health report was usable. The worker wakes at the
 earlier of the source and numerical-solution expiry times.
 
-Each valid GNSS observation is supplied once to both enabled instances at its
+Each valid GNSS observation is supplied once to each configured instance at its
 receiver acquisition epoch. The adapter requires finite WGS84 ellipsoid height,
 north/east/down velocity, positive receiver accuracy estimates and capture timing.
 It uses a documented diagonal approximation for the receiver's scalar accuracy
@@ -770,8 +774,7 @@ Two instances reuse one numerical stack and need no raw-IMU resampling. Combinin
 raw sensors would instead require common sample epochs and axes, separate bias
 calibration, sensor-separation handling and a model for changes in effective bias
 when a sensor disappears. It remains a distinct estimator design, not an
-integration shortcut. The independent-instance design permits primary-only
-qualification when the target cannot sustain two filters.
+integration shortcut.
 
 The dependency is pinned to merged source with explicit standard target math.
 Bare WebAssembly requires the service's explicit `portable-math` feature because
@@ -797,20 +800,32 @@ recovery, terminal failure and reset. It made zero Rust allocator calls. These
 counts exclude startup queues, thread/owner allocations, allocator overhead and
 native-library internals; host type sizes are not target RAM measurements.
 
+The first Xtensa upload fixture linked with the filter measured 1,008,687 bytes
+of loaded flash, a 1,032,388-byte packaged image and 94,180 bytes of static RAM
+([CI job](https://github.com/yongkyuns/nxrs/actions/runs/49300141896/job/151689983246),
+commit `b50c4edd`). Its older flash gate stopped the run before the full workload.
+The upload and coexistence fixtures now reserve an additional 256 KiB of flash
+for navigation code; their static RAM limits remain unchanged. This is a code
+budget with one measured linked image, not evidence that the new mandatory
+worker fits the runtime heap or meets its deadlines. Recorded playback data is
+a separate, build-selected flash payload; see the
+[playback guide](../tools/sensor-playback.md).
+
 Host unit tests check adapters, independent sample histories, receiver mapping,
 selection, loss, reset, lifecycle and capture continuity. Firmware linkage, actual
 stack high-water, worst observed work with coincident GNSS updates, sustained CPU,
 sensor timing and physical outage accuracy require target qualification before
-enabling this mode by default. Raw acquisition and display retain their existing
-behavior when fusion is disabled. The current CoreS3 dual-IMU profile uses two
-BMI270s with existing hardware-derived capture timing. Reception-timed providers,
+merge or release, using the selected profile's full estimator count. Raw readings
+and receiver fixes remain available during alignment or when no estimate is
+eligible. The current CoreS3 dual-IMU profile uses two BMI270s with existing
+hardware-derived capture timing. Reception-timed providers,
 including the current LSM6DSO driver, remain available to raw clients and are
 explicitly rejected by the navigation adapter.
 
 ## Multi-app and multi-instance proof
 
 The demonstration binaries exercise service ownership independently of Motion
-Tracker's optional production integration:
+Tracker's product runtime:
 
 | Application | Constructed services |
 | --- | --- |

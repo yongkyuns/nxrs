@@ -18,6 +18,100 @@ env:
   RUSTUP_TOOLCHAIN: 1.100.0
 
 jobs:
+  cores3-playback:
+    name: CoreS3 recorded IMU and GNSS build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: yongkyuns/imu_gnss_fusion
+          ref: 9be33dfec980dbbaf318963bf9887f994bbef403
+          path: target/playback-source
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.100.0
+      - name: Prepare the pinned target tools
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs xxd cmake ninja-build libncurses-dev zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+          python3 -m venv target/playback-venv
+          target/playback-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          echo "$GITHUB_WORKSPACE/target/playback-venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - name: Install verified Xtensa tools
+        run: bash tools/install-qemu-tools.sh
+      - name: Prepare the complete recorded drive
+        run: python3 tools/prepare-sensor-playback.py --source target/playback-source
+      - name: Verify both estimators through the recorded GNSS outage
+        env:
+          NXRS_PLATFORM: mock
+        run: |
+          set -o pipefail
+          cargo test --locked --release -p nxrs-native-integration --test device_playback \
+            full_recording_initializes_and_recovers_navigation_without_reference_inputs \
+            -- --ignored --nocapture 2>&1 | tee target/playback/full-recording-host.log
+      - name: Build the physical CoreS3 profile with its playback overlay
+        run: |
+          set -o pipefail
+          source target/qemu-tools/environment.sh
+          cargo nxrs fetch tls
+          cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu \
+            --overlay target/playback/covered-parking-urban-drive-gnss-outage-001.toml \
+            --out target/cores3-playback 2>&1 | tee target/cores3-playback-build.log
+          python3 - <<'PY' | tee -a target/cores3-playback-build.log
+          import hashlib
+          import json
+          from pathlib import Path
+
+          build = Path('target/cores3-playback')
+          dataset = Path('target/playback/covered-parking-urban-drive-gnss-outage-001.bin').resolve()
+          recording = dataset.read_bytes()
+          digest = hashlib.sha256(recording).hexdigest()
+          metadata = json.loads(dataset.with_suffix('.json').read_text())
+          assert len(recording) == metadata['output']['bytes'], 'prepared recording size changed'
+          assert digest == metadata['output']['sha256'], 'prepared recording content changed'
+          receipt = json.loads((build / 'resolved-profile.json').read_text())
+          assert Path(receipt['data']['playback']['dataset']).name == dataset.name, 'playback overlay not selected'
+          assert any(Path(item['path']) == dataset and item['sha256'] == digest
+                     for item in receipt['dependencies']), 'recording absent from build input receipt'
+          providers = json.loads((build / 'provider-selection.json').read_text())
+          assert 'nxrs-device/playback' in providers['dependency_resolution']['driver_features'], 'playback catalogue not selected'
+          image = (build / 'nuttx/nuttx.bin').read_bytes()
+          assert image.count(recording) == 1, 'firmware must contain exactly one complete recording'
+          print(f'PASS: one complete recording in firmware, {len(recording)} bytes, SHA-256 {digest}')
+          PY
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/cores3-playback/nuttx/nuttx
+          # The Simple Boot image must end before the settings partition.
+          # This checks linkage/static size; it does not qualify runtime RAM.
+          PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/cores3-playback \
+            --report target/cores3-playback/footprint.json \
+            --linked-flash 15728640 --image 15728640 --static-ram 327680
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: cores3-sensor-playback-build
+          include-hidden-files: true
+          path: |
+            target/cores3-playback-build.log
+            target/playback/*.json
+            target/playback/*.toml
+            target/playback/*.log
+            target/cores3-playback/nuttx/nuttx
+            target/cores3-playback/nuttx/nuttx.bin
+            target/cores3-playback/nuttx/nuttx.map
+            target/cores3-playback/nuttx/.config
+            target/cores3-playback/*.json
+            target/cores3-playback/*.sha256
+            target/cores3-playback/*.config
+            target/cores3-playback/*.txt
   esp32s3:
     name: Xtensa firmware execution (qualification)
     runs-on: ubuntu-24.04
@@ -131,9 +225,12 @@ jobs:
             --linked-flash 470016 --image 540672 --static-ram 61440 | tee -a "$GITHUB_STEP_SUMMARY"
           # The packager rounds the flash rodata offset up to a 64 KiB boundary.
           # Linked flash retains its separate limit. See the qualification report.
+          # The navigation filter adds a 256 KiB code allowance. The first
+          # linked upload image measured 1,008,687 B; static RAM gates stay fixed.
+          # Runtime stack/heap and numerical playback remain separate gates.
           python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
             --report target/tracker-upload-sim/footprint.json \
-            --linked-flash 802816 --image 901120 --static-ram 104448 | tee -a "$GITHUB_STEP_SUMMARY"
+            --linked-flash 1064960 --image 1163264 --static-ram 104448 | tee -a "$GITHUB_STEP_SUMMARY"
           python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-upload-sim/nuttx/nuttx
       - name: Verify live reports and TLS recovery after explicit and silent PPP loss
         run: |
@@ -174,7 +271,7 @@ jobs:
           # Fixed aiding allocation and retained evidence: tests/gnss-aiding-integration/RESULTS.md.
           PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-coexist-sim \
             --report target/tracker-coexist-sim/footprint.json \
-            --linked-flash 737280 --image 819200 --static-ram 151552 | tee -a "$GITHUB_STEP_SUMMARY"
+            --linked-flash 999424 --image 1081344 --static-ram 151552 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         id: tracker-python
         with:

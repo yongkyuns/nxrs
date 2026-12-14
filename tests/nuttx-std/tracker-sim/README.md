@@ -481,3 +481,89 @@ Samples with repeated timestamps retain their source order and share a due time.
 The fixture accepts finalized recordings marked incomplete and preserves their
 missing intervals. It rejects empty archives and requires a valid footer.
 NuttX scheduling and device-read timing still affect when tasks observe samples.
+
+## Recorded navigation and resource qualification
+
+`fusion_playback.py` checks the measured IMU/GNSS playback overlay prepared by
+`tools/prepare-sensor-playback.py`. The overlay uses normal Motion Tracker
+startup and the two existing IMU acquisition workers. Each estimator processes
+the same recorded IMU stream, so this qualifies two-lane compute load and
+lifecycle. It does not establish independent-sensor redundancy or navigation
+accuracy. The older iPhone replay above does not retain the velocity, accuracy
+and capture timing required by this check.
+
+Retain the exact firmware, its SHA-256, resolved profile/configuration, source
+revision and exporter JSON sidecar. Run the whole recording at its original
+rate. Capture decoded production RAM-log text continuously through the existing
+diagnostic transport; a final dump of the 4 KiB ring cannot cover the drive.
+For a console-only diagnostic run with no communications reader, drain
+`cat /dev/kmsg` from the existing shell at least once a second. Do not add a
+console syslog sink or run two readers against the same ring.
+
+For NuttX resource observations, use the existing
+[CoreS3 diagnostic build and shell](../tracker-hardware/tracing.md). Enable
+`SYSTEM_STACKMONITOR` in the qualification configuration and retain its effective
+setting. Keep stack coloration enabled and start `stackmonitor_start` before
+the tracker. Retain the following shell output before startup, while both
+estimators have initialized, and after acquisition and fusion have joined:
+
+```text
+echo NXRS_PLAYBACK_HEAP before
+cat /proc/meminfo
+motion_tracker --interval-ms 200 --frames 10800 &
+echo NXRS_PLAYBACK_HEAP active
+cat /proc/meminfo
+echo NXRS_PLAYBACK_HEAP after
+cat /proc/meminfo
+stackmonitor_stop
+```
+
+The commands show observation boundaries; wait for initialization before the
+active sample. The bounded tracker command runs for about 36 minutes, allowing
+the complete recording to finish before the app exits. Wait for that exit and
+the joined fusion summary before taking the after sample. Continue draining the
+RAM log throughout. Playback completion retires the sources through the HAL's
+existing EOF path; an unbounded `motion_tracker` invocation keeps running after
+that point. The bounded run's unavailable-sensor exit status is expected at EOF.
+The validator accepts that termination only with the exact complete input count
+and joined fusion summary. A premature EOF, reset or dropped output fails. Keep
+initialization, outage and recovered-navigation stack-monitor samples. The
+existing 15% rejection floor and 20% warning threshold include the fusion worker
+as well as both acquisition workers and the app owner.
+
+```sh
+python3 tests/nuttx-std/tracker-sim/fusion_playback.py \
+  --metadata target/playback/covered-parking-urban-drive-gnss-outage-001.json \
+  --receipt target/cores3-playback/resolved-profile.json \
+  --log target/cores3-playback/ramlog.txt --target cores3 \
+  --console target/cores3-playback/console.txt \
+  --report target/cores3-playback/qualification.json
+python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_playback.py -v
+python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stack_headroom.py -v
+```
+
+Use `--target nuttx-qemu` for an emulator capture or `--target host` for a native
+host run; host mode does not require the NuttX console file. The check requires
+advancing initialized poses from both estimators, usable solutions before and
+after the recording's longest GNSS outage, advancing IMU poses during the outage
+while GNSS sequences pause, and final poses close to the recording's end. Health
+may withhold selection during a long outage without stopping the nominal pose.
+The two startup IDs identify configured IMU devices, such as `onboard` and `imu`;
+their shared clock and counts must agree. The separate dataset identity is bound
+to the exporter metadata and the recording digest in the build receipt.
+The result retains actual heap rows and task stack peaks. These are observations
+from that run, not worst-case bounds.
+
+CPU and restart qualification remain separate. Capture short scheduler-trace
+windows during initialization, ordinary navigation, GNSS loss and recovery using
+the existing tracing guide; verify coverage and loss before calculating worker
+CPU time and idle margin. The diagnostic trace buffer and tasks consume memory,
+so use a matched ordinary build for final throughput. The pinned
+[scheduler configuration](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/sched/Kconfig)
+warns that system-tick CPU sampling can alias timer-driven workloads; it is not
+a substitute for those traces.
+Repeat the existing warmup plus three joined restart/heap checks, including the
+largest free block. If the selected target uses separate internal and PSRAM
+heaps, retain both `Kmem` and `Umem`; a large external heap cannot establish
+internal capacity. Physical CoreS3 startup, full replay, CPU and heap/stack
+qualification are pending until an exact image has completed these checks.

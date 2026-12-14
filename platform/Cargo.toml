@@ -23,6 +23,8 @@ led = ["dep:nxrs-led"]
 display = ["dep:nxrs-display"]
 # Diagnostics follow selected capabilities; weak edges never acquire another HAL.
 probe = ["nxrs-imu?/probe", "nxrs-gnss?/probe"]
+# Selected by a validated playback overlay, independently of the OS binding.
+playback = ["dep:nxrs-acquisition", "nxrs-acquisition/playback", "nxrs-imu?/playback", "nxrs-gnss?/playback"]
 
 [dependencies]
 cfg-if = "=1.0.5"

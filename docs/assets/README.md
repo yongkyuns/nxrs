@@ -45,7 +45,7 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [Independent inbox capacities](nxrs-priority-inboxes.svg) | Stop, important and ordinary queues feeding one selection point |
 | [NuttX device access](nxrs-device-access.svg) | Qualified std operations and private native controls reaching VFS drivers |
 | [Navigation data flow](nxrs-navigation-dataflow.svg) | Acquisition workers, sensor services, fusion and command inputs |
-| [Navigation event communication](nxrs-event-communication.svg) | The demo's sixteen-slot fusion inbox and owner loop |
+| [Navigation event communication](nxrs-event-communication.svg) | The 64-slot fusion inbox, shared estimator worker and freshness deadlines |
 | [Service qualification dependencies](nxrs-service-dependencies.svg) | Camera test composition and navigation capability dependencies |
 | [Active-object stress](nxrs-ao-stress.svg) | Configurable producers, worker inboxes and collector overload boundaries |
 | [Camera pipeline](nxrs-camera-pipeline.svg) | Independent streaming and one-frame inference ownership |

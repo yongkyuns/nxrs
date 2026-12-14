@@ -80,6 +80,17 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
     let composed = profile.composition()?.is_some();
     // A successful feature trial is the graph for the updated command.
     let mut graph = Query::from_build(&trial)?.graph(&trial, None)?;
+    if profile.playback().is_some() {
+        for capability in ["imu", "gnss"] {
+            let catalogue = profile
+                .catalogs()
+                .package(capability)
+                .ok_or("playback requires a shared IMU/GNSS catalogue")?;
+            if !graph.values().any(|package| package.consumes(catalogue)) {
+                return Err("playback requires the product to consume both IMU and GNSS from its shared catalogue".into());
+            }
+        }
+    }
     let mut driver_features = Vec::new();
     if composed {
         for (capability, catalogue) in profile.catalogs().packages() {

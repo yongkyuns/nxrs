@@ -2150,6 +2150,7 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "embedded-hal",
+ "log",
  "nxrs-acquisition",
  "nxrs-bmi270",
  "nxrs-build-support",
@@ -2295,8 +2296,13 @@ dependencies = [
 name = "nxrs-native-integration"
 version = "0.1.0"
 dependencies = [
+ "nxrs-acquisition",
  "nxrs-camera",
  "nxrs-camera-test-support",
+ "nxrs-gnss",
+ "nxrs-imu",
+ "nxrs-messaging",
+ "nxrs-navigation-services",
  "nxrs-storage",
 ]
 
@@ -2312,6 +2318,7 @@ dependencies = [
  "nxrs-messaging",
  "nxrs-simulation",
  "sensor_fusion",
+ "stack-algebra",
 ]
 
 [[package]]
@@ -3485,7 +3492,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 [[package]]
 name = "sensor_fusion"
 version = "0.1.0"
-source = "git+https://github.com/yongkyuns/imu_gnss_fusion?rev=9be33dfec980dbbaf318963bf9887f994bbef403#9be33dfec980dbbaf318963bf9887f994bbef403"
+source = "git+https://github.com/yongkyuns/imu_gnss_fusion?rev=baa0f38a4a5168c05c1c1f57549d67da115b54cc#baa0f38a4a5168c05c1c1f57549d67da115b54cc"
 dependencies = [
  "stack-algebra",
 ]

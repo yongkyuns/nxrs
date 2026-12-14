@@ -26,7 +26,6 @@ struct Options {
     relays: Relays,
     aiding: Option<AidingConfig>,
     zoom: Option<Zoom>,
-    fusion: Option<fusion::Mode>,
 }
 
 impl Options {
@@ -39,7 +38,6 @@ impl Options {
             relays: Relays::default(),
             aiding: None,
             zoom: None,
-            fusion: None,
         };
         let mut apn = None;
         let mut collector = None;
@@ -61,13 +59,6 @@ impl Options {
             };
             match arg.as_str() {
                 "--ble" => options.ble = true,
-                "--fusion" => {
-                    options.fusion = Some(match value(&mut args)?.as_str() {
-                        "primary" => fusion::Mode::Primary,
-                        "dual" => fusion::Mode::Dual,
-                        _ => return Err(io::ErrorKind::InvalidInput.into()),
-                    });
-                }
                 "--aiding-via-phone" => {
                     options.ble = true;
                     options.relays.phone_time = true;
@@ -214,7 +205,6 @@ impl Options {
                 || options.relays.map.is_some()
                 || options.relays.time.is_some()
                 || options.aiding.is_some()
-                || options.fusion.is_some()
                 || options.zoom.is_some())
         {
             return Err(io::Error::new(
@@ -236,24 +226,20 @@ enum Event {
 
 fn sensor_event(
     mut capture: CapturePublisher,
-    fusion: Option<navigation::FusionInputs>,
+    fusion: navigation::FusionInputs,
     mut record: impl FnMut(&Observation) -> Result<Option<Measurement>, SensorFault> + Send + 'static,
 ) -> impl FnMut(Observation) -> Option<Event> + Send + 'static {
     move |event| {
         match record(&event) {
             Ok(Some(sample)) => {
                 capture.record(sample);
-                if let Some(fusion) = &fusion {
-                    if fusion::submit(fusion, sample) == navigation::Submit::Disconnected {
-                        return Some(Event::FusionUpdated);
-                    }
+                if fusion::submit(&fusion, sample) == navigation::Submit::Disconnected {
+                    return Some(Event::FusionUpdated);
                 }
             }
             Ok(None) => {}
             Err(fault) => {
-                if let Some(fusion) = &fusion {
-                    fusion::fail(fusion, fault);
-                }
+                fusion::fail(&fusion, fault);
                 capture.sensor_failed();
                 return Some(Event::SensorChanged);
             }
@@ -268,7 +254,6 @@ pub(super) const USAGE: &[&str] = &[
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery",
-    "  [--fusion primary|dual]",
 ];
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> Result<(), Error> {
@@ -287,7 +272,7 @@ struct StartedSensors<C> {
     secondary_present: bool,
     required: Result<(), Error>,
     clock: Option<clock::Clock<C>>,
-    fusion: Option<Box<fusion::Fusion>>,
+    fusion: Box<fusion::Fusion>,
 }
 
 // Release setup temporaries before drawing or servicing the event loop.
@@ -295,9 +280,8 @@ struct StartedSensors<C> {
 fn start_sensors(
     events: &Sender<Event>,
     reserve_export: bool,
-    fusion_mode: Option<fusion::Mode>,
     quiescent: &mut bool,
-) -> io::Result<StartedSensors<impl time::Control>> {
+) -> Result<StartedSensors<impl time::Control>, Error> {
     use imu::Device as _;
     let primary = device::imu::primary_imu();
     let secondary = device::imu::secondary();
@@ -328,16 +312,11 @@ fn start_sensors(
     ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
     let mut gnss_publisher = gnss.expect("GNSS publication configured");
     let mut sensors = ObservationService::with_reader(display_readings);
-    let (fusion, fusion_inputs) = match fusion_mode {
-        Some(mode) => {
-            let notify = events.clone();
-            let (fusion, inputs) = fusion::Fusion::start(mode, secondary_present, move || {
-                let _ = notify.try_send(Event::FusionUpdated);
-            })?;
-            (Some(fusion), Some(inputs))
-        }
-        None => (None, None),
-    };
+    let notify = events.clone();
+    let (fusion, fusion_inputs) = fusion::Fusion::start(secondary_present, move || {
+        let _ = notify.try_send(Event::FusionUpdated);
+    })
+    .map_err(Error::Fusion)?;
     *quiescent = false;
     let mut required = Ok(());
     let clock = clock::open();
@@ -362,9 +341,7 @@ fn start_sensors(
         }),
     ] {
         if let Err(fault) = result {
-            if let Some(inputs) = &fusion_inputs {
-                fusion::fail(inputs, fault);
-            }
+            fusion::fail(&fusion_inputs, fault);
             capture_view.sensor_failed();
             report_fault(fault);
             required = Err(Error::SensorStart(fault));
@@ -379,9 +356,7 @@ fn start_sensors(
                 secondary_publisher.record(event)
             }),
         ) {
-            if let Some(inputs) = &fusion_inputs {
-                fusion::fail(inputs, fault);
-            }
+            fusion::fail(&fusion_inputs, fault);
             capture_view.sensor_failed();
             report_fault(fault);
         }
@@ -451,12 +426,7 @@ fn track(
         required,
         mut clock,
         mut fusion,
-    } = start_sensors(
-        &events,
-        options.ble || screen.is_some(),
-        options.fusion,
-        quiescent,
-    )?;
+    } = start_sensors(&events, options.ble || screen.is_some(), quiescent)?;
     let mut view = BleView::default();
     let start_links = options.ble
         || options.cellular.is_some()
@@ -530,10 +500,7 @@ fn track(
         }
         loop {
             let now = Instant::now();
-            let fusion_pending = match &mut fusion {
-                Some(fusion) => fusion.poll().map_err(Error::Fusion)?,
-                None => false,
-            };
+            let fusion_pending = fusion.poll().map_err(Error::Fusion)?;
             if let Some(clock) = &mut clock {
                 if clock.deadline().is_some_and(|deadline| now >= deadline) {
                     if let Some(links) = &communications {
@@ -579,9 +546,7 @@ fn track(
                     }
                 }
                 sensors.reap_finished(|fault| {
-                    if let Some(fusion) = &fusion {
-                        fusion.fail_source(fault);
-                    }
+                    fusion.fail_source(fault);
                     capture_view.sensor_failed();
                     report_fault(fault);
                 });
@@ -592,9 +557,7 @@ fn track(
                 }
             }
             if report_due {
-                if let Some(fusion) = &mut fusion {
-                    fusion.report(now);
-                }
+                fusion.report(now);
                 if let Some(output) = &mut serial {
                     let mut snapshot = Snapshot::from(sensors.snapshot(now));
                     snapshot.clock = capture_view.clock();
@@ -744,7 +707,7 @@ fn track(
     sensors.join(report);
     // No acquisition callback can enqueue another sample after successful join.
     // Fusion then drains its admitted inputs before joining the one worker.
-    let stop_fusion = fusion.take().map(fusion::Fusion::stop);
+    let stop_fusion = fusion.stop();
     let join_touch = touch.as_mut().map(touch::Session::join);
     let stop_links = communications.as_mut().map(|links| {
         let result = links.stop();
@@ -775,7 +738,7 @@ fn track(
         ),
         (
             "stop navigation filter",
-            stop_fusion.transpose().map(|_| ()).map_err(Error::Fusion),
+            stop_fusion.map(|_| ()).map_err(Error::Fusion),
         ),
         (
             "stop communications",
@@ -831,24 +794,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vehicle_fusion_is_explicit_and_has_primary_and_dual_modes() {
+    fn tracking_and_battery_commands_need_no_fusion_option() {
         let parse = |args: &[&str]| Options::parse(args.iter().map(ToString::to_string));
-        assert_eq!(parse(&[]).unwrap().fusion, None);
-        assert_eq!(
-            parse(&["--fusion", "primary"]).unwrap().fusion,
-            Some(fusion::Mode::Primary),
-        );
-        assert_eq!(
-            parse(&["--fusion", "dual"]).unwrap().fusion,
-            Some(fusion::Mode::Dual),
-        );
+        assert!(!parse(&[]).unwrap().battery);
+        assert!(parse(&["--battery"]).unwrap().battery);
         for args in [
             vec!["--fusion"],
-            vec!["--fusion", "average"],
-            vec!["--fusion", "dual", "--battery"],
+            vec!["--fusion", "primary"],
+            vec!["--fusion", "dual"],
         ] {
             assert!(parse(&args).is_err());
         }
+        assert!(!USAGE.iter().any(|usage| usage.contains("--fusion")));
     }
 
     #[test]
@@ -861,7 +818,7 @@ mod tests {
             Capture::new(communications::capture([None; 2], [None; 2], false)).unwrap();
         let (publishers, [mut readings]) = publication::<2, 1>(IMU_FRESH, None);
         let [mut primary, _] = publishers.imu;
-        let mut callback = sensor_event(primary_capture, Some(inputs), move |event| {
+        let mut callback = sensor_event(primary_capture, inputs, move |event| {
             primary.record(event)
         });
         let sample = imu::ImuSample {

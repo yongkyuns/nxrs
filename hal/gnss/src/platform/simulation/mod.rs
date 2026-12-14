@@ -1,5 +1,7 @@
 //! Normalize fixes from the profile's shared simulation session.
 pub use crate::fixtures::devices;
+#[cfg(feature = "playback")]
+pub use crate::playback::construction as playback;
 use crate::session;
 use crate::{DeviceError, Event, GnssFix, Session};
 use nxrs_simulation::{self as simulation, runtime, CancelHandle, Error, Observation, Source};

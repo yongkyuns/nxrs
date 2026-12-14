@@ -51,7 +51,7 @@ fn graph(profile: &Profile) -> Result<Value> {
 
 fn semantic_digest(profile: &Profile, graph: &Value) -> String {
     hash_bytes(
-        json!({ "graph": graph, "target": profile.data.get("target"), "nuttx-resources": profile.data.get("resolved-nuttx-resources") })
+        json!({ "graph": graph, "target": profile.data.get("target"), "nuttx-resources": profile.data.get("resolved-nuttx-resources"), "playback": profile.playback() })
             .to_string()
             .as_bytes(),
     )

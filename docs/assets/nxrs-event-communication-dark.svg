@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="644" viewBox="0 0 680 644" role="img" aria-labelledby="title description">
   <title id="title">Event-driven communication in the navigation demo</title>
-  <desc id="description">The IMU service, GNSS service and application control send typed events to a bounded inbox with sixteen slots reserved at setup. While running, the Fusion owner blocks at one receive point, handles one event to completion with its private state, and returns to the same wait.</desc>
+  <desc id="description">The IMU service, GNSS service and application control send typed events to a bounded inbox with 64 slots reserved at setup. One Fusion worker owns one or two independent estimators. It waits at one receive point for input or a freshness deadline, handles the input or expiry, and returns to the same wait.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8199B1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -48,39 +48,87 @@
   <g id="node-inbox">
     <rect x="96" y="166" width="488" height="124" rx="15" class="card" filter="url(#shadow)"/>
     <text x="340" y="205" text-anchor="middle" class="label" font-size="29">Bounded inbox</text>
-    <rect x="110" y="221" width="25" height="23" rx="4" fill="#83C5EA" stroke="#3B5066"/>
-    <rect x="139" y="221" width="25" height="23" rx="4" fill="#83C5EA" stroke="#3B5066"/>
-    <rect x="168" y="221" width="25" height="23" rx="4" fill="#83C5EA" stroke="#3B5066"/>
-    <rect x="197" y="221" width="25" height="23" rx="4" fill="#83C5EA" stroke="#3B5066"/>
-    <rect x="226" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="255" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="284" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="313" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="342" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="371" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="400" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="429" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="458" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="487" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="516" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <rect x="545" y="221" width="25" height="23" rx="4" fill="#141E2B" stroke="#3B5066"/>
-    <text x="340" y="272" text-anchor="middle" class="subtitle">16 slots reserved at setup</text>
+    <rect x="110" y="218" width="25" height="6" rx="2" fill="#83C5EA" stroke="#3B5066"/>
+    <rect x="139" y="218" width="25" height="6" rx="2" fill="#83C5EA" stroke="#3B5066"/>
+    <rect x="168" y="218" width="25" height="6" rx="2" fill="#83C5EA" stroke="#3B5066"/>
+    <rect x="197" y="218" width="25" height="6" rx="2" fill="#83C5EA" stroke="#3B5066"/>
+    <rect x="226" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="255" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="284" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="313" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="342" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="371" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="400" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="429" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="458" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="487" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="516" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="545" y="218" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="110" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="139" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="168" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="197" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="226" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="255" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="284" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="313" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="342" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="371" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="400" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="429" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="458" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="487" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="516" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="545" y="227" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="110" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="139" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="168" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="197" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="226" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="255" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="284" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="313" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="342" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="371" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="400" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="429" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="458" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="487" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="516" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="545" y="236" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="110" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="139" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="168" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="197" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="226" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="255" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="284" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="313" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="342" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="371" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="400" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="429" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="458" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="487" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="516" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <rect x="545" y="245" width="25" height="6" rx="2" fill="#141E2B" stroke="#3B5066"/>
+    <text x="340" y="280" text-anchor="middle" class="subtitle">64 slots reserved at setup</text>
   </g>
 
   <g id="node-owner">
     <rect x="96" y="332" width="488" height="288" rx="21" fill="#141E2B" stroke="#3B5066" stroke-width="1.2"/>
-    <text x="122" y="369" class="label" font-size="28">Fusion owner</text>
-    <text x="558" y="369" text-anchor="end" class="subtitle">Private state</text>
+    <text x="122" y="369" class="label" font-size="28">Fusion worker</text>
+    <text x="558" y="369" text-anchor="end" class="subtitle">1–2 estimators</text>
     <g id="node-wait">
       <rect x="166" y="390" width="348" height="80" rx="15" class="card" filter="url(#shadow)"/>
       <rect x="186" y="414" width="4" height="32" rx="2" fill="#83C5EA"/>
       <text x="348" y="425" text-anchor="middle" class="label" font-size="28">One wait point</text>
-      <text x="348" y="455" text-anchor="middle" class="subtitle">Block in recv()</text>
+      <text x="348" y="455" text-anchor="middle" class="subtitle">Input or freshness expiry</text>
     </g>
     <g id="node-handle">
       <rect x="166" y="514" width="348" height="80" rx="15" class="card" filter="url(#shadow)"/>
       <rect x="186" y="538" width="4" height="32" rx="2" fill="#F2A06A"/>
-      <text x="348" y="549" text-anchor="middle" class="label" font-size="28">Handle one event</text>
+      <text x="348" y="549" text-anchor="middle" class="label" font-size="28">Handle input or expiry</text>
       <text x="348" y="579" text-anchor="middle" class="subtitle">Run to completion</text>
     </g>
     <path id="edge-wait-handle" data-from="wait" data-to="handle" d="M340 470 V512" class="edge"/>

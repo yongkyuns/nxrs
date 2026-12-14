@@ -11,12 +11,13 @@ pub mod native;
 mod native_nuttx;
 pub mod nuttx_resources;
 mod overlay;
+pub mod playback;
 pub mod preparation;
 pub mod prepared_resource;
 pub mod profile;
 pub mod resolved;
-pub mod source_transaction;
 pub mod source;
+pub mod source_transaction;
 
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
@@ -244,7 +245,13 @@ pub fn configure_composition() -> Result<()> {
         bindings::device_capabilities(&manifest)?.ok_or("missing nxrs.device-capabilities")?;
     let cfg_values = capabilities
         .iter()
-        .map(|cap| format!("{:?}", format!("{cap}:nuttx")))
+        .flat_map(|cap| {
+            let mut values = vec![format!("{:?}", format!("{cap}:nuttx"))];
+            if ["imu", "gnss"].contains(cap) {
+                values.push(format!("{:?}", format!("{cap}:playback")));
+            }
+            values
+        })
         .collect::<Vec<_>>();
     println!(
         "cargo:rustc-check-cfg=cfg(device_binding, values({}))",
@@ -268,6 +275,17 @@ pub fn configure_composition() -> Result<()> {
         ))
         .is_some()
     };
+    if profile.playback().is_some()
+        && capabilities
+            .iter()
+            .any(|capability| ["imu", "gnss"].contains(capability))
+        && (!cargo_feature("imu") || !cargo_feature("gnss"))
+    {
+        return Err(
+            "playback requires the product to consume both IMU and GNSS from its shared catalogue"
+                .into(),
+        );
+    }
     for capability in capabilities.into_iter().filter(|cap| cargo_feature(cap)) {
         let physical = os == "nuttx" && profile.binding(capability) == os;
         if physical {
@@ -276,9 +294,14 @@ pub fn configure_composition() -> Result<()> {
                     return Err(format!("{capability} is missing the profile-derived {feature} dependency; rerun cargo nxrs build"));
                 }
             }
+            let source = if profile.playback().is_some() && ["imu", "gnss"].contains(&capability) {
+                "playback"
+            } else {
+                &os
+            };
             println!(
                 "cargo:rustc-cfg=device_binding={:?}",
-                format!("{capability}:{os}")
+                format!("{capability}:{source}")
             );
         }
         let prepared = match &handoff {
@@ -289,9 +312,11 @@ pub fn configure_composition() -> Result<()> {
         };
         let inputs = match prepared {
             Some(inputs) => inputs,
-            None if physical => return Err(format!(
+            None if physical => {
+                return Err(format!(
                 "missing prepared device configuration for {capability}; rerun cargo nxrs build"
-            )),
+            ))
+            }
             None => preparation::prepare_package(&directory, capability, &profile, &os, &out)?,
         };
         for path in inputs {

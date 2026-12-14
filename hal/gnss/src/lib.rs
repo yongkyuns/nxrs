@@ -19,11 +19,19 @@ pub use messaging::{DeliveryError, Rejected};
 #[cfg(not(platform = "nuttx"))]
 mod fixtures;
 mod platform;
+#[cfg(feature = "playback")]
+mod playback;
 #[cfg(any(test, platform = "nuttx"))]
 mod pps;
 #[cfg(any(test, platform = "nuttx"))]
 mod receiver;
-#[cfg(any(test, platform = "mock", platform = "nuttx", platform = "simulation"))]
+#[cfg(any(
+    test,
+    feature = "playback",
+    platform = "mock",
+    platform = "nuttx",
+    platform = "simulation"
+))]
 mod session;
 /// Construction is reserved for platform catalogues and qualification.
 pub use platform::construction;

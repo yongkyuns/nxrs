@@ -7,3 +7,10 @@ edition.workspace = true
 nxrs-camera-test-support = { path = "../camera-support", features = ["udp"] }
 nxrs-camera = { path = "../../hal/camera", features = ["replay"] }
 nxrs-storage = { path = "../../hal/storage", features = ["recording"] }
+
+[dev-dependencies]
+nxrs-acquisition = { path = "../../shared/acquisition", features = ["playback"] }
+nxrs-imu = { path = "../../hal/imu", features = ["playback"] }
+nxrs-gnss = { path = "../../hal/gnss", features = ["playback"] }
+nxrs-messaging = { path = "../../shared/messaging" }
+nxrs-navigation-services = { path = "../../service/navigation" }

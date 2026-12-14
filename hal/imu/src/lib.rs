@@ -5,7 +5,15 @@ mod clock;
 #[allow(dead_code, reason = "Unbound profiles do not acquire devices.")]
 mod device_state;
 mod platform;
-#[cfg(any(test, platform = "mock", platform = "nuttx", platform = "simulation"))]
+#[cfg(feature = "playback")]
+mod playback;
+#[cfg(any(
+    test,
+    feature = "playback",
+    platform = "mock",
+    platform = "nuttx",
+    platform = "simulation"
+))]
 mod session;
 #[cfg(test)]
 mod test_support;

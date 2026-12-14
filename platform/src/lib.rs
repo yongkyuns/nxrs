@@ -3,7 +3,11 @@
 
 #[cfg(feature = "imu")]
 cfg_if::cfg_if! {
-    if #[cfg(device_binding = "imu:nuttx")] {
+    if #[cfg(device_binding = "imu:playback")] {
+        #[path = "playback/imu.rs"]
+        mod imu_factory;
+        pub use imu_factory::devices as imu;
+    } else if #[cfg(device_binding = "imu:nuttx")] {
         #[cfg(feature = "i2c")]
         use ::i2c as resource;
         #[cfg(feature = "spi")]
@@ -18,7 +22,11 @@ cfg_if::cfg_if! {
 
 #[cfg(feature = "gnss")]
 cfg_if::cfg_if! {
-    if #[cfg(device_binding = "gnss:nuttx")] {
+    if #[cfg(device_binding = "gnss:playback")] {
+        #[path = "playback/gnss.rs"]
+        mod gnss_factory;
+        pub use gnss_factory::devices as gnss;
+    } else if #[cfg(device_binding = "gnss:nuttx")] {
         #[path = "nuttx/gnss.rs"]
         mod gnss_factory;
         pub use gnss_factory::devices as gnss;

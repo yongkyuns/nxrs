@@ -1,4 +1,4 @@
-//! Optional navigation runs on one computation worker, independent of drawing.
+//! Navigation runs on one computation worker, independent of drawing.
 
 use navigation::observations::{Measurement, SensorFault};
 use navigation::{
@@ -12,25 +12,6 @@ use text::FixedDecimal;
 
 const LOG_INTERVAL: Duration = Duration::from_secs(1);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Mode {
-    Primary,
-    Dual,
-}
-
-impl Mode {
-    fn config(self, secondary_present: bool) -> io::Result<FusionConfig> {
-        if self == Self::Dual && !secondary_present {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
-        Ok(FusionConfig {
-            secondary: (self == Self::Dual).then(EstimatorConfig::default),
-            fresh_for: crate::tracker::IMU_FRESH,
-            ..FusionConfig::default()
-        })
-    }
-}
-
 pub(super) struct Fusion {
     handle: FusionHandle,
     inputs: FusionInputs,
@@ -43,11 +24,14 @@ impl Fusion {
     // Keep setup and the retained snapshot off the small display-task frame.
     #[inline(never)]
     pub(super) fn start(
-        mode: Mode,
         secondary_present: bool,
         wake: impl FnMut() + Send + 'static,
     ) -> io::Result<(Box<Self>, FusionInputs)> {
-        let config = mode.config(secondary_present)?;
+        let config = FusionConfig {
+            secondary: secondary_present.then(EstimatorConfig::default),
+            fresh_for: crate::tracker::IMU_FRESH,
+            ..FusionConfig::default()
+        };
         let output_capacity = config.output_capacity;
         let (service, inputs) = FusionService::with_config(config);
         let handle = service.start_with_wake(wake)?;
@@ -98,13 +82,16 @@ impl Fusion {
             if let Some(estimate) = estimate {
                 log::info!(
                     target: "motion-tracker::fusion",
-                    "IMU {} {:?}, fresh_at_update={}, usable={}, tilt={}, yaw={}, gaps={}, rejected IMU/GNSS={}/{}, issue={:?}",
+                    "IMU {} {:?}, fresh={}, usable={}, tilt={}, yaw={}, t_us={:?}, seq={}/{}, gaps={}, rejected={}/{}, issue={:?}",
                     index + 1,
                     estimate.state,
                     snapshot.fresh[index],
                     estimate.navigation_usable,
                     estimate.tilt_ready,
                     estimate.yaw_ready,
+                    estimate.solution.map(|solution| solution.timestamp_us),
+                    estimate.imu_sequence,
+                    estimate.gnss_sequence,
                     estimate.imu_discontinuities,
                     estimate.rejected_imu,
                     estimate.rejected_gnss,
@@ -144,7 +131,13 @@ impl Fusion {
     }
 
     pub(super) fn stop(self: Box<Self>) -> io::Result<FusionStats> {
-        self.handle.stop()
+        let stats = self.handle.stop()?;
+        log::info!(
+            target: "motion-tracker::fusion",
+            "stopped inputs={} outputs={} dropped_outputs={} continuity_resets={}",
+            stats.inputs, stats.outputs, stats.dropped_outputs, stats.continuity_resets,
+        );
+        Ok(stats)
     }
 }
 
@@ -173,21 +166,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dual_mode_requires_a_configured_second_sensor() {
-        assert!(Mode::Primary.config(false).unwrap().secondary.is_none());
-        assert!(Mode::Primary.config(true).unwrap().secondary.is_none());
-        assert!(Mode::Dual.config(true).unwrap().secondary.is_some());
-        assert_eq!(
-            Mode::Dual.config(false).unwrap_err().kind(),
-            io::ErrorKind::Unsupported,
-        );
-    }
-
-    #[test]
     fn measurement_routing_preserves_both_independent_imu_streams() {
         let config = FusionConfig {
             publish_every_imu: 1,
-            ..Mode::Dual.config(true).unwrap()
+            secondary: Some(EstimatorConfig::default()),
+            ..FusionConfig::default()
         };
         let (service, inputs) = FusionService::with_config(config);
         let sample = imu::ImuSample {
@@ -230,8 +213,8 @@ mod tests {
     }
 
     #[test]
-    fn primary_mode_does_not_feed_secondary_samples_to_the_primary_filter() {
-        let (_service, inputs) = FusionService::with_config(Mode::Primary.config(true).unwrap());
+    fn an_unconfigured_secondary_cannot_feed_the_primary_estimator() {
+        let (fusion, inputs) = Fusion::start(false, || {}).unwrap();
         let sample = imu::ImuSample {
             sequence: 1,
             timestamp_us: 10_000,
@@ -248,11 +231,12 @@ mod tests {
             submit(&inputs, Measurement::Imu(0, sample)),
             Submit::Accepted
         );
+        assert_eq!(fusion.stop().unwrap().inputs, 1);
     }
 
     #[test]
     fn owner_reported_failure_retires_only_its_imu_without_a_sensor_callback() {
-        let (fusion, inputs) = Fusion::start(Mode::Dual, true, || {}).unwrap();
+        let (fusion, inputs) = Fusion::start(true, || {}).unwrap();
         // An acquisition can fail during join without delivering Failed. The
         // app owner's reaping path must still retire the affected estimator.
         fusion.fail_source(SensorFault::Imu(1, imu::DeviceError::Io));

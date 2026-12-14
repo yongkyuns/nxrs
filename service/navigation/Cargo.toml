@@ -16,7 +16,8 @@ log = { version = "0.4", optional = true }
 nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-gnss = { path = "../../hal/gnss" }
-sensor_fusion = { git = "https://github.com/yongkyuns/imu_gnss_fusion", rev = "9be33dfec980dbbaf318963bf9887f994bbef403", default-features = false, features = ["std"] }
+sensor_fusion = { git = "https://github.com/yongkyuns/imu_gnss_fusion", rev = "baa0f38a4a5168c05c1c1f57549d67da115b54cc", default-features = false, features = ["std"] }
+stack-algebra = { git = "https://github.com/yongkyuns/stack-algebra", rev = "1b56af6c405ebca63554683be78f2456662e61bf", default-features = false, features = ["robotics"] }
 
 [dev-dependencies]
 nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }

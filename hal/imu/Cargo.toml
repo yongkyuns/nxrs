@@ -14,8 +14,10 @@ platforms = ["mock", "nuttx", "simulation"]
 
 [features]
 probe = ["nxrs-acquisition/probe"]
+playback = ["nxrs-acquisition/playback", "dep:log"]
 
 [dependencies]
+log = { version = "0.4", optional = true }
 cfg-if = "=1.0.5"
 nxrs-peripheral = { path = "../../driver/peripheral" }
 nxrs-messaging = { path = "../../shared/messaging", default-features = false }

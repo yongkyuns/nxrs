@@ -1,4 +1,6 @@
 //! NuttX UART resource ownership. Receiver protocol stays in ordinary Rust.
+#[cfg(feature = "playback")]
+pub use crate::playback::construction as playback;
 use crate::session;
 #[cfg(test)]
 use crate::test_support::{events, ffi};

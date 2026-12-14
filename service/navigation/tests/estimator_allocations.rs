@@ -8,9 +8,10 @@ use gnss::GnssFix;
 use imu::ImuSample;
 use navigation::{Estimator, EstimatorIssue, FusionSnapshot};
 use nxrs_allocation_probe::{begin_measurement, Tracking};
-use sensor_fusion::navigation::math::{self, Ned, Rotation, Sensor, EARTH_RATE};
+use sensor_fusion::navigation::geodetic::{self, Ned, Sensor, EARTH_RATE};
 use sensor_fusion::navigation::prediction;
 use sensor_fusion::{Config, MountMode, RuntimeError, SensorFusion};
+use stack_algebra::robotics::Rotation;
 use std::alloc::System;
 use std::hint::black_box;
 use std::mem::size_of;
@@ -26,9 +27,9 @@ struct QuietInput {
 
 impl QuietInput {
     fn new() -> Self {
-        let position = math::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
-        let q_se =
-            (math::ned_to_ecef(0.0, 0.0).unwrap() * Rotation::<Ned, Sensor>::identity()).inverse();
+        let position = geodetic::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
+        let q_se = (geodetic::ned_to_ecef(0.0, 0.0).unwrap() * Rotation::<Ned, Sensor>::identity())
+            .inverse();
         Self {
             acceleration: (q_se * -prediction::gravity(position).0).into_array(),
             angular_rate: (q_se * EARTH_RATE).into_array(),

@@ -2,7 +2,6 @@
 import argparse
 import asyncio
 import base64
-from collections import Counter
 from pathlib import Path
 import re
 import struct
@@ -16,6 +15,7 @@ from bumble.gatt import GATT_CLIENT_CHARACTERISTIC_CONFIGURATION_DESCRIPTOR
 from dashboard import SecureStream, Stream, connect, pump, run, wait_until, connect_map_export, luminance
 import tile_fixture
 from sensors import check_fix, check_live
+from stack_headroom import STACK_TASKS, check_stack_headroom
 from upload import CELLULAR_INTERVAL_S, COLLECTOR, TcpStamp, collector, is_live, network
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / 'host'))
@@ -29,17 +29,10 @@ MAX_WALL_BLE_GAP = 2.5
 TCP_HOLD_MS = 3200
 SPACED_NOTIFICATION_LOSSES = 10
 EXPORT_SAMPLES_PER_MINUTE = 6_000
-STACK_TASKS = {
-    'motion_tracker': 1, 'tracker-comms': 1,
-    'imu-acquire': 2, 'gnss-acquire': 1, 'cellular': 1, 'touch': 1,
-}
-STACK_WARNING_PERCENT = 20
-STACK_MINIMUM_PERCENT = 15
 STACK_GUARD_BYTES = 256
 STACK_GUARD_ASSERTION = re.compile(
     rb'Assertion failed stack margin overwritten[^\n]+task(?:\(CPU\d+\))?: tracker_sim_init\b')
 EXPORT_HEAP_FLOOR = 20 * 1024
-STACK_ROW = re.compile(rb'(?m)^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]+([\w-]+)[ \t]*$')
 EXPORT_FAULTS = (
     (500, 'hold credits'),
     (1_400, 'slow link'),
@@ -49,38 +42,6 @@ EXPORT_FAULTS = (
     (4_500, 'hold credits'),
     (5_850, 'check recovery'),
 )
-
-
-def check_stack_headroom(console):
-    peaks = {}
-    complete = False
-    for snapshot in re.split(rb'(?m)^PID +SIZE +USED +THREAD NAME\n', console)[1:]:
-        tasks = Counter()
-        for pid, size, used, name in STACK_ROW.findall(snapshot):
-            name = name.decode()
-            assert name not in ('tracker-collector', 'tracker-relay-dial'), (
-                f'unexpected extra TCP dial worker {name}')
-            if name not in STACK_TASKS:
-                continue
-            size, used = int(size), int(used)
-            assert 0 < used <= size, f'{name}: invalid stack sample {used}/{size} B'
-            key = (pid, name)
-            capacity, peak = peaks.get(key, (size, 0))
-            assert size == capacity, f'{name}: stack size changed for TID {int(pid)}'
-            peaks[key] = size, max(peak, used)
-            tasks[name] += 1
-        complete |= tasks == STACK_TASKS
-    assert complete, 'stack monitor never observed all tracker tasks in one sample'
-
-    for (pid, name), (size, used) in peaks.items():
-        free = size - used
-        result = f'{name} (TID {int(pid)}) has {free}/{size} B free ({free / size:.1%})'
-        assert 100 * free >= STACK_MINIMUM_PERCENT * size, (
-            f'{result}, below the {STACK_MINIMUM_PERCENT}% stack headroom floor')
-        if 100 * free < STACK_WARNING_PERCENT * size:
-            print(f'WARN: {result}, below the {STACK_WARNING_PERCENT}% stack headroom target', flush=True)
-        else:
-            print(f'PASS: {result}', flush=True)
 
 
 async def start_stack_monitor(guest):

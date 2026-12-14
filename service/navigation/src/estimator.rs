@@ -7,8 +7,10 @@
 
 use gnss::GnssFix;
 use imu::ImuSample;
-use sensor_fusion::navigation::math::{self, Ned, Sensor, Vector, Vector3};
+use sensor_fusion::navigation::geodetic::{self, Ned, Sensor};
 use sensor_fusion::{Config, FusionState, RuntimeError, SensorFusion, VelocityMode};
+use stack_algebra::robotics::Vector3;
+use stack_algebra::Vector;
 
 /// Last reported input problem. Successful inputs do not erase this history;
 /// current usability is reported separately from this retained diagnostic.
@@ -257,8 +259,8 @@ impl Estimator {
     fn nominal_solution(&self) -> Option<Solution> {
         let filter = self.fusion.navigation()?;
         let state = filter.state();
-        let [latitude, longitude, altitude] = math::ecef_to_geodetic(state.x_e)?;
-        let q_ne = math::ned_to_ecef(latitude, longitude)?.inverse();
+        let [latitude, longitude, altitude] = geodetic::ecef_to_geodetic(state.x_e)?;
+        let q_ne = geodetic::ned_to_ecef(latitude, longitude)?.inverse();
         Some(Solution {
             timestamp_us: epoch_us(filter.epoch_s())?,
             latitude_deg: latitude.to_degrees(),
@@ -361,9 +363,10 @@ fn receiver_sample(fix: GnssFix) -> Result<sensor_fusion::GnssSample, EstimatorI
 mod tests {
     use super::*;
     use sensor_fusion::navigation::covariance::Udu;
-    use sensor_fusion::navigation::math::{Car, Ecef, Rotation, EARTH_RATE};
+    use sensor_fusion::navigation::geodetic::{Car, Ecef, EARTH_RATE};
     use sensor_fusion::navigation::{prediction, NominalState};
     use sensor_fusion::MountMode;
+    use stack_algebra::robotics::Rotation;
 
     fn config() -> Config {
         let mut config = Config::default();
@@ -374,8 +377,8 @@ mod tests {
     }
 
     fn initialized(config: Config) -> Estimator {
-        let position = math::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
-        let q_en = math::ned_to_ecef(0.0, 0.0).unwrap();
+        let position = geodetic::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
+        let q_en = geodetic::ned_to_ecef(0.0, 0.0).unwrap();
         let state = NominalState {
             x_e: position,
             v_e: Vector3::<Ecef>::from_array([0.0; 3]),
@@ -394,9 +397,9 @@ mod tests {
     }
 
     fn sample(sequence: u64, timestamp_us: u64) -> ImuSample {
-        let position = math::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
-        let q_se =
-            (math::ned_to_ecef(0.0, 0.0).unwrap() * Rotation::<Ned, Sensor>::identity()).inverse();
+        let position = geodetic::geodetic_to_ecef(0.0, 0.0, 123.0).unwrap();
+        let q_se = (geodetic::ned_to_ecef(0.0, 0.0).unwrap() * Rotation::<Ned, Sensor>::identity())
+            .inverse();
         ImuSample {
             sequence,
             timestamp_us,

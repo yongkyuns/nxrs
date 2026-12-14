@@ -22,7 +22,7 @@ const REMOVALS: &[(&str, &str)] = &[
 /// Merge one profile graph or explicit overlay into `data`.
 ///
 /// Profiles only contribute composition graph tables. Explicit overlays are
-/// constrained to those tables and the three explicit removal lists.
+/// constrained to those tables, recording selection and explicit removal lists.
 pub(crate) fn merge(
     data: &mut Value,
     input: &Value,
@@ -44,6 +44,7 @@ pub(crate) fn merge(
         for key in input_table.keys() {
             if !GRAPH_TABLES.contains(&key.as_str())
                 && !REMOVALS.iter().any(|(remove, _)| remove == key)
+                && key != "playback"
             {
                 return Err(error(path, key, "field is not allowed in an overlay"));
             }
@@ -59,6 +60,14 @@ pub(crate) fn merge(
             continue;
         };
         merge_table(data, incoming, table, path, origins)?;
+    }
+
+    if let Some(playback) = input_table.get("playback") {
+        if !playback.is_object() {
+            return Err(error(path, "playback", "expected a table"));
+        }
+        data["playback"] = playback.clone();
+        replace_origin(origins, "playback", playback, path);
     }
 
     if overlay {

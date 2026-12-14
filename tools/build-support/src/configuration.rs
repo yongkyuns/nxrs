@@ -82,7 +82,11 @@ pub(crate) fn render_instances(
         let period = device
             .navigation_period_ms
             .map_or(String::new(), |period| format!(", {period}"));
-        let pps = match device.pps.as_ref().map(|resource| &graph.resources[resource]) {
+        let pps = match device
+            .pps
+            .as_ref()
+            .map(|resource| &graph.resources[resource])
+        {
             Some(Resource::GpioInterrupt { device, .. }) => format!(", pps = {device:?}"),
             Some(_) => return Err("PPS requires a GPIO interrupt resource".into()),
             None => String::new(),
@@ -93,6 +97,66 @@ pub(crate) fn render_instances(
         instances.insert(id, name);
     }
 
+    append_accessors(&mut source, graph, catalogs, capability, &instances)?;
+    Ok(source)
+}
+
+/// Keep permanent IDs and aliases while substituting the recorded input.
+/// Only the IMU catalogue owns the shared bytes and clock; GNSS borrows it.
+pub(crate) fn render_playback_instances(
+    graph: &Composition,
+    catalogs: &crate::bindings::Catalogs,
+    capability: &str,
+    stack: u64,
+    playback: &crate::playback::Playback,
+) -> Result<String> {
+    graph.validate_instances(catalogs, &std::collections::BTreeMap::new())?;
+    let mut source = String::from(
+        "// Generated playback instances; recorded IMU data is shared by configured lanes.\n",
+    );
+    if capability == "imu" {
+        let dataset = playback
+            .dataset
+            .to_str()
+            .ok_or("invalid playback dataset path")?;
+        source.push_str(&format!(
+            "pub(super) static PLAYBACK: acquisition::playback::Recording = acquisition::playback::Recording::new(include_bytes!({dataset:?}), {});\n",
+            playback.imu_count,
+        ));
+    } else if capability != "gnss" {
+        return Err("playback only substitutes IMU and GNSS devices".into());
+    }
+    let primary = graph.aliases.get(capability);
+    let mut devices = graph.devices_for(catalogs, capability).collect::<Vec<_>>();
+    devices.sort_by_key(|(id, _)| (primary.is_none_or(|primary| primary.as_str() != *id), *id));
+    let mut instances = std::collections::BTreeMap::new();
+    for (index, (id, _)) in devices.into_iter().enumerate() {
+        let name = if primary.is_some_and(|primary| primary == id) {
+            "PRIMARY_DEVICE".to_owned()
+        } else {
+            format!("DEVICE_{index}")
+        };
+        let lane = if capability == "imu" {
+            format!(", {index}")
+        } else {
+            String::new()
+        };
+        source.push_str(&format!(
+            "declare_device!({name}, {id:?}{lane}, {stack});\n"
+        ));
+        instances.insert(id, name);
+    }
+    append_accessors(&mut source, graph, catalogs, capability, &instances)?;
+    Ok(source)
+}
+
+fn append_accessors(
+    source: &mut String,
+    graph: &Composition,
+    catalogs: &crate::bindings::Catalogs,
+    capability: &str,
+    instances: &std::collections::BTreeMap<&str, String>,
+) -> Result<()> {
     source.push_str("pub mod devices {\n");
     let accessors = graph.accessors(catalogs, capability)?;
     // The SDK catalogue supplies this fallback. Product catalogues generate
@@ -120,7 +184,7 @@ pub(crate) fn render_instances(
         ));
     }
     source.push_str("}\n");
-    Ok(source)
+    Ok(())
 }
 
 #[cfg(test)]
