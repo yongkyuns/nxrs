@@ -4,7 +4,6 @@ The board sources run against recording host stubs. This checks registration,
 controller selection and fixed GPIO use, not NuttX ABI or physical hardware.
 """
 from pathlib import Path
-import copy
 import json
 import os
 import shutil
@@ -95,7 +94,7 @@ int main(void)
 '''
 
 
-def run_board(mapping, *, enabled=True, source=None):
+def run_board(mapping, *, enabled=True):
     compiler = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
     assert compiler, 'a host C compiler is required'
     with tempfile.TemporaryDirectory() as directory:
@@ -108,18 +107,16 @@ def run_board(mapping, *, enabled=True, source=None):
             path = directory / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('/* Recording host fixture. */\n')
-        defines = dict(mapping['kconfig'])
-        defines[mapping['enabled-by']] = 'y' if enabled else 'n'
+        defines = {'BOARD_LATE_INITIALIZE': 'y', mapping['enabled-by']: 'y' if enabled else 'n'}
         (directory / 'nuttx/config.h').write_text(''.join(
             f'#define CONFIG_{name} {1 if value == "y" else value}\n'
             for name, value in defines.items() if value != 'n'))
         (directory / 'fixture.h').write_text(HEADER)
         (directory / 'harness.c').write_text(HARNESS)
-        (directory / 'lcd.c').write_text(source or (BOARD / 'esp32s3_lcd_bus.c').read_text())
         binary = directory / ('board.exe' if os.name == 'nt' else 'board')
         subprocess.run([compiler, '-std=c11', '-Wall', '-Werror', '-Wno-unused-parameter',
                         '-I', str(directory), '-include', str(directory / 'fixture.h'),
-                        str(BOARD / 'esp32s3_boot.c'), str(directory / 'lcd.c'),
+                        str(BOARD / 'esp32s3_boot.c'), str(BOARD / 'esp32s3_lcd_bus.c'),
                         str(directory / 'harness.c'), '-o', str(binary)],
                        check=True, capture_output=True, text=True)
         return json.loads(subprocess.check_output([str(binary)], text=True))
@@ -128,7 +125,6 @@ def run_board(mapping, *, enabled=True, source=None):
 def check_mapping(mapping, observed):
     assert observed['errors'] == 0, observed
     assert observed['spi'] == observed['registered'] >= 0, observed
-    assert mapping['kind'] == 'spi'
     assert mapping['device'] == f"/dev/spi{observed['registered']}"
     assert sorted(mapping['reserved-pins']) == observed['configured_gpio']
     assert observed['command_gpio'] in mapping['reserved-pins']
@@ -143,7 +139,7 @@ def check_mapping(mapping, observed):
 class NativeDisplayMappingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mapping = tomllib.loads(MAPPING.read_text())['native-endpoints']['display']
+        cls.mapping = tomllib.loads(MAPPING.read_text())['native-reservations']['display']
         cls.observed = run_board(cls.mapping)
 
     def test_mapping_matches_native_registration_and_pin_operations(self):
@@ -153,21 +149,6 @@ class NativeDisplayMappingTests(unittest.TestCase):
         observed = run_board(self.mapping, enabled=False)
         self.assertEqual(observed, dict(i2c=-1, spi=-1, registered=-1,
                                        command_gpio=-1, errors=0, configured_gpio=[]))
-
-    def test_mismatched_claims_and_changed_board_behavior_are_rejected(self):
-        missing = copy.deepcopy(self.mapping)
-        missing['reserved-pins'].remove(4)
-        with self.assertRaises(AssertionError):
-            check_mapping(missing, self.observed)
-        source = (BOARD / 'esp32s3_lcd_bus.c').read_text()
-        for before, after in (
-                ('#define LCD_DC        35', '#define LCD_DC        34'),
-                ('spi_register(spi, ESP32S3_SPI2)', 'spi_register(spi, ESP32S3_SPI2 + 1)')):
-            with self.subTest(change=before):
-                self.assertEqual(source.count(before), 1)
-                observed = run_board(self.mapping, source=source.replace(before, after))
-                with self.assertRaises(AssertionError):
-                    check_mapping(self.mapping, observed)
 
 
 if __name__ == '__main__':

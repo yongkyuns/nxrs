@@ -773,14 +773,6 @@ impl Profile {
         self.origins.get(field).map(PathBuf::as_path)
     }
 
-    /// File defining the checked BSP registrations used by this profile.
-    pub fn bsp_resource_source(&self) -> Option<&Path> {
-        self.inputs
-            .iter()
-            .find(|input| input.kind == InputKind::BspResources)
-            .map(|input| input.path.as_path())
-    }
-
     /// Configured capability budgets. Admission is not evidence that Cargo
     /// consumes a capability, and per-device stacks must not be summed here.
     pub fn resource_budgets(&self) -> Result<Value> {
@@ -824,11 +816,11 @@ impl Profile {
             .data
             .get("resources")
             .is_none_or(|v| v.as_object().is_some_and(|o| o.is_empty()));
-        let board = self.data["board"]
+        let Some(board) = self.data["board"]
             .as_str()
             .and_then(|s| s.split_once(':'))
-            .map(|(board, _)| board);
-        let Some(board) = board else {
+            .map(|(board, _)| board)
+        else {
             return if has_resources {
                 Err("physical resources require a NuttX board".into())
             } else {
@@ -841,14 +833,10 @@ impl Profile {
         let path = root
             .join("platform/nuttx/resources")
             .join(format!("{board}.toml"));
-        // Native-only profiles may have checked BSP connections too. An unknown
-        // BSP keeps its native endpoints as leaves; composed resources still
-        // require a supported mapping.
         if !has_resources && !path.exists() {
             return Ok(());
         }
-        let path = path
-            .canonicalize()
+        let path = path.canonicalize()
             .map_err(|e| format!("BSP resource mapping for {board}: {e}"))?;
         let (_, input) = read_input(path, InputKind::BspResources, &SourceEdits::new())?;
         crate::nuttx_resources::resolve(&mut self.data, &input.path)?;

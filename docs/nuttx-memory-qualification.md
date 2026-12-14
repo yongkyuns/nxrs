@@ -186,7 +186,7 @@ export report also retains heap snapshots before restart, after warm-up and
 after three checked restart/export/shutdown cycles. The map report does not
 claim a heap recovery measurement.
 
-These reports identify the executed image, available build inputs and console
+These reports identify the executed image, available build records and console
 log by hash. They accompany the separate `footprint.json` static size report;
 stack reservations and heap allocations must not be added to static RAM without
 checking where NuttX stores them. A successful report is written only after the

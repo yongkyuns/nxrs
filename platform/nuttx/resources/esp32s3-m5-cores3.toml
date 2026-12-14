@@ -6,26 +6,13 @@ pin-namespace = "esp32s3-gpio"
 ARCH_BOARD_CUSTOM = "y"
 ARCH_BOARD_CUSTOM_NAME = '"esp32s3-m5-cores3"'
 
-# Read-only description of the native LCD registration in esp32s3_lcd_bus.c.
-# Product Kconfig selects SPI and the I2C0 pins used during LCD initialization.
-# The BSP also drives GPIO35 for command/data and deselects the SD slot on GPIO4.
-[native-endpoints.display]
+# Native LCD initialization also uses I2C0 for power/reset.
+# Kconfig owns enablement, pin values and dependencies.
+[native-reservations.display]
 enabled-by = "ESP32S3_M5_CORES3_LCD"
-kind = "spi"
 device = "/dev/spi2"
 pin-settings = ["ESP32S3_SPI2_CSPIN", "ESP32S3_SPI2_CLKPIN", "ESP32S3_SPI2_MOSIPIN", "ESP32S3_I2C0_SDAPIN", "ESP32S3_I2C0_SCLPIN"]
 reserved-pins = [4, 35]
-[native-endpoints.display.kconfig]
-BOARD_LATE_INITIALIZE = "y"
-ESP32S3_I2C0 = "y"
-ESP32S3_I2C0_MASTER_MODE = "y"
-ESP32S3_SPI2 = "y"
-ESP32S3_SPI_SWCS = "y"
-ESP32S3_SPI_UDCS = "n"
-SPI_DRIVER = "y"
-SPI_CMDDATA = "y"
-ESP32S3_SPI2_MISOPIN = "-1"
-MMCSD_SPI = "n"
 
 [resources.gpio10]
 kind = "gpio-interrupt"

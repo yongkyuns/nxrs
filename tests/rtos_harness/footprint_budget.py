@@ -9,12 +9,20 @@ import subprocess
 from .images import esp_idf_section_accounting, parse_sections
 
 
-def write_report(path, build, measurements, sections):
-    """Bind static size checks to retained build artifacts, not the current checkout."""
+def file_identity(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {"bytes": path.stat().st_size, "sha256": digest.hexdigest()}
+
+
+def build_artifacts(build):
+    """Identify the retained build, including its merged firmware when available."""
     artifacts = {}
     missing = []
     for name in (
-        "nuttx/nuttx", "nuttx/nuttx.bin", "nuttx/.config", "resolved.config",
+        "nuttx/nuttx", "nuttx/nuttx.bin", "nuttx/nuttx.merged.bin", "nuttx/.config", "resolved.config",
         "resolved-profile.json", "provider-selection.json", "provenance.txt",
         "abi-report.json", "binaries.sha256",
     ):
@@ -22,11 +30,13 @@ def write_report(path, build, measurements, sections):
         if not artifact.is_file():
             missing.append(name)
             continue
-        digest = hashlib.sha256()
-        with artifact.open("rb") as source:
-            for chunk in iter(lambda: source.read(1024 * 1024), b""):
-                digest.update(chunk)
-        artifacts[name] = {"bytes": artifact.stat().st_size, "sha256": digest.hexdigest()}
+        artifacts[name] = file_identity(artifact)
+    return artifacts, missing
+
+
+def write_report(path, build, measurements, sections):
+    """Bind static size checks to retained build artifacts, not the current checkout."""
+    artifacts, missing = build_artifacts(build)
     report = {
         "schema": "nxrs-firmware-footprint-v1",
         "architecture": "xtensa",

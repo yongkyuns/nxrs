@@ -5,7 +5,6 @@ import base64
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import asdict
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -24,6 +23,8 @@ from upload import CELLULAR_INTERVAL_S, COLLECTOR, TcpStamp, collector, is_live,
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / 'host'))
 from test_nuttx_memory import parse_meminfo, validate_heap_cycles
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+from rtos_harness.footprint_budget import build_artifacts, file_identity
 
 RAM_UART_SIZE = 2048
 FRAMES = 80
@@ -102,43 +103,19 @@ def check_stack_headroom(console):
     }
 
 
-def file_identity(path):
-    with path.open('rb') as source:
-        digest = hashlib.file_digest(source, 'sha256').hexdigest()
-    return {'bytes': path.stat().st_size, 'sha256': digest}
-
-
 def memory_inputs(image):
-    """Identify the actual firmware and available build records before execution."""
     build = image.parent.parent
     image_name = image.relative_to(build).as_posix()
-    elf_name = image.with_name('nuttx').relative_to(build).as_posix()
-    artifacts = {name: file_identity(build / name) for name in (image_name, elf_name)}
-    missing = []
-    for name in (
-        'nuttx/nuttx.bin', 'nuttx/.config', 'resolved.config', 'resolved-profile.json',
-        'provider-selection.json', 'provenance.txt', 'abi-report.json', 'binaries.sha256',
-    ):
-        path = build / name
-        if path.is_file():
-            artifacts[name] = file_identity(path)
-        else:
-            missing.append(name)
-    binaries = build / 'binaries.sha256'
-    if binaries.is_file():
-        entries = [line.split(maxsplit=1) for line in binaries.read_text().splitlines() if line.strip()]
-        for name in (image_name, elf_name):
-            suffix = Path(name).parts
-            matches = [digest for digest, recorded in entries
-                       if Path(recorded).parts[-len(suffix):] == suffix]
-            assert len(matches) == 1, f'binary hash record must identify {name} exactly once'
-            assert matches[0] == artifacts[name]['sha256'], f'binary hash record does not match {name}'
+    artifacts, missing = build_artifacts(build)
+    artifacts[image_name] = file_identity(image)
+    assert 'nuttx/nuttx' in artifacts, 'missing firmware ELF'
     footprint = build / 'footprint.json'
     if footprint.is_file():
         recorded = json.loads(footprint.read_text())
-        assert recorded['schema'] == 'nxrs-firmware-footprint-v1', 'unknown static footprint report'
-        assert {elf_name, 'nuttx/nuttx.bin'} <= recorded['artifacts'].keys(), (
-            'static footprint report does not identify the ELF and packaged image')
+        assert recorded['schema'] == 'nxrs-firmware-footprint-v1' and recorded['passed'], (
+            'expected a successful static footprint report')
+        assert {image_name, 'nuttx/nuttx'} <= recorded['artifacts'].keys(), (
+            'regenerate footprint.json with the merged firmware')
         for name, identity in recorded['artifacts'].items():
             assert artifacts.get(name) == identity, f'static footprint report does not match {name}'
         artifacts['footprint.json'] = file_identity(footprint)

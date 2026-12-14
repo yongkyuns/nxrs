@@ -126,8 +126,7 @@ device/resource relationships; named access does not require a runtime registry.
 The existing profile and build reports expose these connections in a
 [`hardware` view](../website/guide/profiles.md#inspect-a-profile-before-changing-it).
 It groups declared devices by controller path and links their aliases and signals;
-the checked CoreS3 display connection appears under its SPI2 controller. Native
-endpoints without recorded controller connections remain separate leaves.
+native endpoints without recorded controller connections remain separate leaves.
 
 LED supports one configured set, identified as `led`. `device::led::led()`,
 `primary_led()` and profile-defined aliases return that same permanent
@@ -150,33 +149,15 @@ The existing display handle is returned directly, preserving its synchronous
 queue or ownership flag. Composition v1 validates the endpoint and aliases;
 profiles without that header retain the fixed default accessors.
 
-The CoreS3 BSP mapping also describes the existing native display registration.
-The hardware report places its matching endpoint under `/dev/spi2`, including
-the native Kconfig settings and fixed GPIO reservations. SPI pin choices and
-the I2C0 pins used during display initialization come from the existing profile
-settings. GPIO35 is the BSP's command/data output; GPIO4 keeps the SD slot
-deselected. These are checked descriptions of native behavior, not another
-product pin configuration. The normal pin checks now reject a UART or other
-resource that conflicts with these pins; the sensor bus can still share I2C0
-using the same native settings.
-
-Claims follow `ESP32S3_M5_CORES3_LCD`, because native board initialization runs
-independently of the Rust display provider. Changing `hal.display` or its path
-does not release pins while that registration remains enabled. An unmatched
-display path remains a separate report entry. Both enabled and disabled
-registration settings are checked against later native overrides and effective
-Kconfig; change the owning profile setting before resolving the hardware.
-Native-only profiles load the mapping without enabling unrelated board options.
-Configuration inspection identifies profile sources for variable pins and the
-BSP mapping for fixed requirements.
-
-This extension changes host validation and reports only. It adds no firmware
-objects, accessors or runtime lookup. The
-[board-source test](../tests/host/test_cores3_native_mapping.py) checks actual
-registration and GPIO calls against the mapping, including changed-source
-negative controls. It does not qualify native ABI or physical operation.
-Touch's I2C address and the LCD's AXP2101/AW9523 power/reset relationships remain
-outside the connection report; no additional owners are created for those chips.
+The CoreS3 BSP mapping records the LCD's conditional pin reservations.
+Its SPI2 and I2C0 pin numbers come from native Kconfig; GPIO4 and GPIO35
+are fixed board outputs. The existing resource check compares these pins
+with selected resources when the LCD registration is enabled, regardless
+of the Rust display provider. Shared I2C0 signals remain valid.
+Build plans check known requested settings; the final check uses the
+effective configuration after Kconfig resolves dependencies and overlays.
+The hardware report lists the conditional reservations separately from
+declared devices. It does not claim that the LCD is enabled or present.
 
 Touch supports one configured touchscreen, identified as `touch`.
 `device::touch::touch()`, `primary_touch()` and profile-defined aliases return

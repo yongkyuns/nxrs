@@ -396,16 +396,12 @@ named `first_use_*` describe the change from that baseline to the next warm-up
 restart, rather than boot-time allocation. The map report has `heap: null`
 and lists heap recovery among its unmeasured work.
 
-The report hashes the actual merged image, its ELF, available build records
-and the completed console log. The firmware and build records are read before
-QEMU starts and checked again before writing the report. If `binaries.sha256`
-is present, its recorded ELF and merged-image hashes must match. Relocated
-artifacts are accepted only when each full relative path suffix identifies
-one entry. An available `footprint.json` must match the current ELF, packaged
-image and every other build input it records. Missing build records, including
-an absent size report or binary hash file, are listed in `missing_inputs`;
-their relationship to the executed image has not been checked. The normal CI
-build supplies both records. Static sizes remain in `footprint.json`.
+The report uses the same artifact hash helper as the static size report.
+If `footprint.json` exists, its successful result and recorded hashes must
+match, including the merged firmware. Regenerate older size reports that
+lack that hash. A local run without a size report lists it as missing rather
+than claiming a match. The inputs are checked again after execution; static
+sizes remain in `footprint.json`.
 
 Starting another run with the same log path removes its older memory report
 and failure diagnostics. A failed or incomplete run leaves no successful
