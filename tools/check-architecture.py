@@ -587,6 +587,30 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
     return errors
 
 
+HARDWARE_DEPENDENCY = re.compile(
+    r'\b(?:CONFIG_ARCH_(?:CHIP|BOARD)(?:_\w+)?'
+    r'|CONFIG_ARCH_(?:XTENSA|ARM\w*|RISCV\w*|X86\w*)'
+    r'|CONFIG_(?:ESP32\w*|ESPRESSIF|RP2040|RP23XX|RP2350|STM32\w*|NRF\w*|IMXRT\w*)_\w+'
+    r'|(?:esp\w*|rp2040|rp23xx|rp2350|xtensa|stm32\w*|nrf\w*|imxrt\w*)_\w+'
+    r'|target_(?:arch|cpu|feature)|CARGO_CFG_TARGET_(?:ARCH|FEATURE)'
+    r'|__XTENSA__|__riscv\w*|__ARM_ARCH\w*|__aarch64__|__arm__|__thumb__|__x86_64__|__i386__)\b'
+    r'|#\s*include\s*[<"][^>"]*(?:arch/(?:board\.h|(?:board|chip|xtensa|arm|risc-v)/)|(?:boards|chips)/)'
+    r'|(?:#\s*\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\()[^\];{}]*'
+    r'\b(?:(?:board|bsp|chip|soc)\s*=|feature\s*=\s*"(?:board|bsp)-'
+    r'|(?:cores3|wroom|pico2w|esp32\w*|rp20\w*|rp23\w*|stm32\w*|nrf\d\w*|imxrt\w*)\b)'
+)
+
+
+def inspect_common_hal_target(relative: str, text: str, errors: list[str]) -> None:
+    """Keep board and chip dependencies out of common OS adapters and fallbacks."""
+    if not re.fullmatch(r'hal/[^/]+/src/platform/[^/]+/.+', relative):
+        return
+    if re.fullmatch(r'hal/[^/]+/src/platform/nuttx/ffi/(?:boards|chips)/(?!unbound/)[a-z0-9_-]+/.+', relative):
+        return
+    if HARDWARE_DEPENDENCY.search(text):
+        errors.append(f'{relative}: shared OS HAL code must use OS-wide APIs; bind hardware-specific adapters separately')
+
+
 def inspect_hal_boundaries(root: Path) -> list[str]:
     """Reject platform selection in shared Rust and unreviewed native sources.
 
@@ -664,6 +688,7 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
         # SDK callbacks are ABI operations. These retired high-level symbols
         # instead connected Rust modules to Rust modules through a C protocol.
         text = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
+        inspect_common_hal_target(relative, text, errors)
         if (relative.startswith(('hal/ble/', 'hal/wifi/')) and relative not in radio_selectors
                 and re.search(r'(?:#\s*\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\()[^\];{}]*\bplatform\s*=', text)):
             errors.append(f'{relative}: radio platform selection belongs in src/platform/mod.rs')
@@ -712,6 +737,8 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
                 or re.fullmatch(r'tools/[^/]+/src/ffi/.+', relative)
                 or re.fullmatch(r'hal/tls/src/sdk/ffi/.+', relative)):
             errors.append(f'{relative}: native ABI glue must live beside its owning Rust provider')
+        text = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
+        inspect_common_hal_target(relative, text, errors)
         entry = declared.get(relative)
         if not entry:
             errors.append(f'{relative}: native source requires a documented ABI boundary')
@@ -721,7 +748,6 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
         if entry.get('kind') == 'migration':
             errors.append(f'{relative}: C behavior exceptions are forbidden; implement behavior in Rust')
         elif entry.get('kind') == 'abi':
-            text = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
             forbidden = set(re.findall(ordinary, text)) - set(entry.get('allowed_calls', []))
             if forbidden:
                 errors.append(f'{relative}: ordinary I/O/runtime behavior belongs in Rust: {sorted(forbidden)}')

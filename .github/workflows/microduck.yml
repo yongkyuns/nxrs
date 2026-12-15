@@ -2,10 +2,10 @@ name: Microduck controller and CoreS3 build
 
 on:
   pull_request:
-    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'tests/host/*console*', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   push:
     branches: [main]
-    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'tests/host/*console*', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   workflow_dispatch:
 
 permissions:
@@ -36,23 +36,45 @@ jobs:
           python-version: '3.12'
       - name: Verify official weights and ONNX references
         run: |
-          python -m pip install -r tools/microduck/requirements.txt
-          python tools/microduck/export_policy.py --check
+          python -m pip install -r tools/microduck/requirements.txt -r tools/microduck/requirements-pil.txt
+          mkdir -p target
+          python -c 'import sys, urllib.request; sys.path.insert(0, "tools/microduck"); from export_policy import MODEL_URL; urllib.request.urlretrieve(MODEL_URL, "target/microduck-velstand.onnx")'
+          python tools/microduck/export_policy.py --onnx target/microduck-velstand.onnx --check
       - name: Check behavior, native values and allocation
         run: |
           cargo test --locked -p nxrs-microduck
           cargo test --locked -p nxrs-execution --features probe
           cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
-          cargo fmt --check -p nxrs-microduck -p nxrs-execution
-          cargo clippy --locked -p nxrs-microduck -p nxrs-execution --all-targets --features probe -- -D warnings
+          cargo test --locked -p nxrs-console
+          cargo fmt --check -p nxrs-microduck -p nxrs-execution -p nxrs-console
+          cargo clippy --locked -p nxrs-microduck -p nxrs-execution -p nxrs-console --all-targets --features probe -- -D warnings
+          python -m unittest discover -s tests/host -p test_console_binary.py
+          python -m unittest discover -s tests/host -p test_console_output.py
+          python -m unittest discover -s tests/host -p test_platform_profiles.py
       - name: Exercise paced and throughput reports
         run: |
           cargo run --locked --release -p nxrs-microduck -- --steps 10
           cargo run --locked --release -p nxrs-microduck -- --steps 100 --unpaced
+      - name: Get the pinned official MuJoCo robot
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: pollen-robotics/microduck_rl
+          ref: 5cb94acc14fdaeca0e0e2b20e076b18761db0aaf
+          path: target/microduck-rl
+          persist-credentials: false
+      - name: Test the real Rust controller in MuJoCo
+        env:
+          MICRODUCK_RL: target/microduck-rl
+          MICRODUCK_NATIVE: target/release/microduck
+          MICRODUCK_ONNX: target/microduck-velstand.onnx
+        run: python tools/microduck/test_pil.py -v
 
   cores3:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      matrix:
+        profile: [m5stack-cores3-microduck, m5stack-cores3-microduck-pil]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -70,12 +92,12 @@ jobs:
       - name: Install pinned Xtensa tools
         run: bash tools/install-qemu-tools.sh
       - name: Build the actual CoreS3 profile
-        run: cargo nxrs build --app microduck --profile m5stack-cores3-microduck --out target/microduck-cores3
+        run: cargo nxrs build --app microduck --profile ${{ matrix.profile }} --out target/microduck-cores3
       - name: Retain firmware and build records
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: microduck-cores3
+          name: microduck-cores3-${{ matrix.profile }}
           path: |
             target/microduck-cores3/nuttx/nuttx
             target/microduck-cores3/nuttx/nuttx.bin

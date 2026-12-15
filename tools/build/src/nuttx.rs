@@ -1601,9 +1601,9 @@ fn prepare_native_resources(
         if !prepared_resource::selected(directory, profile, features)? {
             continue;
         }
-        let archive = prepared_resource::prepare(directory, target, context, out, compiler_path)?;
+        let (archive, sources) = prepared_resource::prepare(directory, target, context, out, compiler_path)?;
         directories.insert(directory.canonicalize().map_err(|error| error.to_string())?);
-        prepared.push(json!({"package": package, "sha256": hash(&archive)?, "archive": archive}));
+        prepared.push(json!({"package": package, "sha256": hash(&archive)?, "archive": archive, "sources": sources}));
     }
     if !directories.is_empty() {
         let path = out.join(prepared_resource::PACKAGE_LIST);

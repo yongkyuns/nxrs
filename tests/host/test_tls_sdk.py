@@ -45,8 +45,11 @@ class TlsSdkTests(unittest.TestCase):
                 is_qemu = expected and 'ESP32S3_QEMU_IMAGE' in config
                 marker.write_text('#include <stdbool.h>\nbool esp32s3_qemu_entropy_available(void) { return '
                                   + str(int(is_qemu)) + '; }\n')
+                chip = next((chip for chip in ('rp23xx', 'esp32s3')
+                             if f'ARCH_CHIP_{chip.upper()}' in config), 'unbound')
+                ffi = ROOT/'hal/tls/src/platform/nuttx/ffi'
                 subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
-                                '-I'+str(work), str(ROOT/'hal/tls/src/platform/nuttx/ffi/rng.c'),
+                                '-I'+str(work), str(ffi/'rng.c'), str(ffi/'chips'/chip/'rng.c'),
                                 str(marker), '-o', str(library)], check=True, capture_output=True)
                 gate = ctypes.CDLL(str(library))
                 gate.tls_rng_admitted.restype = ctypes.c_bool

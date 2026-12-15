@@ -194,6 +194,12 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   parallel `hal/<capability>/ffi/<platform>`
   tree or impose one C HAL API across platforms. Each provider consumes only
   the SDK/target operations it needs; shared behavior and contracts stay in Rust.
+- An OS provider uses APIs common to its supported targets. Keep hardware-specific
+  APIs, headers, and target-identity conditions out of shared implementations.
+  Use profiles and BSP composition for board peripherals, wiring, and bring-up.
+  Use reusable drivers for peripheral protocols. Scope any remaining private
+  HAL adapter to the hardware its ABI depends on, whether that is a peripheral,
+  chip, or board. Bind it at build or factory time below the portable HAL API.
 - Avoid redundant `nxrs_` prefixes on private functions, native ABI symbols,
   internal cfg names and files. Retain namespacing only where an external
   interface or global symbol collision makes it necessary.

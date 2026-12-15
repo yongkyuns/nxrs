@@ -115,7 +115,7 @@ const fn joint_of(slot: usize) -> usize {
 }
 
 /// One controller owns its inference storage, raw action history and filter state.
-/// Construction, first use, normal steps, reset and failure paths use fixed storage.
+/// Normal steps and reset reuse the storage reserved by the caller at startup.
 pub struct Controller {
     policy: Policy,
     previous_action: [f32; ACTION_LEN],
@@ -131,10 +131,19 @@ impl Controller {
         }
     }
 
+    pub(crate) fn prepare_weights(&mut self) -> Result<usize, execution::memory::Error> {
+        self.policy.prepare_weights()
+    }
+
     /// Start the next step as a new control episode, with zero action feedback.
     pub fn reset(&mut self) {
         self.previous_action.fill(0.0);
         self.previous_targets = None;
+    }
+
+    /// PIL peers compare inference using the actual action history fed back.
+    pub(crate) fn raw_action(&self) -> &[f32; ACTION_LEN] {
+        &self.previous_action
     }
 
     pub fn step(

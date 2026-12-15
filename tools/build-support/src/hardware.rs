@@ -2,6 +2,7 @@
 use crate::{
     bindings::Catalogs,
     composition::{Composition, NativeEndpoint, Resource},
+    Result,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -11,7 +12,13 @@ pub(crate) fn report(
     graph: Option<&Composition>,
     native_endpoints: &BTreeMap<String, NativeEndpoint>,
     catalogs: &Catalogs,
-) -> Value {
+) -> Result<Value> {
+    let mut hal: BTreeMap<_, _> = data["hal"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(capability, provider)| (capability.as_str(), json!({"provider": provider})))
+        .collect();
     let mut controllers = BTreeMap::<&str, Value>::new();
     let mut signals = BTreeMap::new();
     let mut native = BTreeMap::new();
@@ -37,13 +44,22 @@ pub(crate) fn report(
             );
             controller["resources"][id] = settings;
         }
-        for (capability, _) in catalogs.packages() {
+        for (capability, package) in catalogs.packages() {
             for (id, device) in graph.devices_for(catalogs, capability) {
+                let resource = &graph.resources[&device.bus];
+                let binding = catalogs.binding(capability, &device.compatible, resource.kind())?;
+                let provider = hal
+                    .entry(capability)
+                    .or_insert_with(|| json!({"provider": "none"}));
+                provider["devices"][id] = json!({
+                    "compatible": device.compatible,
+                    "dependency": package.drivers.get(&device.compatible).map(|driver| &driver.dependency),
+                    "implementation": binding["implementation"],
+                });
                 let mut entry = json!(device);
                 entry["capability"] = json!(capability);
                 entry["aliases"] = json!(aliases(graph, id));
-                let path = graph.resources[&device.bus].path();
-                controllers.get_mut(path).unwrap()["devices"][id] = entry;
+                controllers.get_mut(resource.path()).unwrap()["devices"][id] = entry;
             }
         }
     }
@@ -57,6 +73,7 @@ pub(crate) fn report(
     }
     let mut report = json!({
         "scope": "declared",
+        "hal": hal,
         "controllers": controllers,
         "signals": signals,
         "native-endpoints": native,
@@ -64,7 +81,7 @@ pub(crate) fn report(
     if let Some(namespace) = data["resolved-nuttx-resources"].get("pin-namespace") {
         report["pin-namespace"] = namespace.clone();
     }
-    report
+    Ok(report)
 }
 
 fn aliases<'a>(graph: &'a Composition, device: &str) -> Vec<&'a str> {
@@ -95,6 +112,11 @@ mod tests {
         let report = profile.json().unwrap();
         let hardware = &report["hardware"];
         assert_eq!(hardware["scope"], "declared");
+        assert_eq!(hardware["hal"]["imu"]["provider"], "nuttx");
+        assert_eq!(
+            hardware["hal"]["imu"]["devices"]["onboard"]["implementation"],
+            "Bmi270"
+        );
         assert_eq!(hardware["pin-namespace"], "esp32s3-gpio");
         let controllers = hardware["controllers"].as_object().unwrap();
         assert_eq!(controllers.len(), 2);

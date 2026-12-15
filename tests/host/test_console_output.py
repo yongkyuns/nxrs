@@ -51,7 +51,8 @@ class ConsoleOutputTests(unittest.TestCase):
         cls.directory = Path(temporary.name)
         (cls.directory / "fakes.c").write_text(FAKES)
         flags = [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC",
-                 "-D_DEFAULT_SOURCE", "-Dioctl=console_hal_test_ioctl"]
+                 "-D_DEFAULT_SOURCE", "-Dioctl=console_hal_test_ioctl",
+                 "-DFIONSPACE=0x7ffe"]
         cls.fakes = cls.directory / "fakes.o"
         cls.run_command([*flags, "-c", str(cls.directory / "fakes.c"),
                          "-o", str(cls.fakes)])

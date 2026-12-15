@@ -6,6 +6,20 @@ supplies the selected native scheduling operation. A NuttX profile binds
 `scheduling.normal` priorities. Applications use `configure_current(Priority)`
 without selecting an OS or duplicating those priority values.
 
+## Separate memory heaps
+
+Use `execution::memory::HeapCopy::new` to place an immutable `Copy` value in
+the internal or external heap when `split_heap_available()` is true. The
+copy owns its allocation and releases it on drop. The selected provider
+validates the full range and alignment. Allocation and copying belong in
+session setup, outside deadline-sensitive work.
+
+The NuttX profile must declare the kernel heap as internal and the user heap
+as external in `[memory]`. It must require a flat build and a separate kernel
+heap. The board establishes the physical mapping. The HAL uses common NuttX
+allocator and heap-membership APIs. Profiles without a declared mapping
+return `Unsupported`.
+
 ## Resource snapshots
 
 Enable the additive `probe` feature and call `execution::probe::snapshot()`

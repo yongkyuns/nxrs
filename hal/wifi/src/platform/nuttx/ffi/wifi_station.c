@@ -42,20 +42,6 @@ int wifi_station_available(void)
 #endif
 }
 
-/* This driver uses the native poll-thread shutdown barrier. Other drivers and
- * execution configurations need their own qualification before admission.
- */
-int wifi_quiescence_available(void)
-{
-#if defined(CONFIG_ARCH_CHIP_ESP32S3) && \
-    defined(CONFIG_ESPRESSIF_WIFI_STATION) && \
-    !defined(CONFIG_ESPRESSIF_WIFI_SOFTAP)
-  return 1;
-#else
-  return 0;
-#endif
-}
-
 int wifi_interface_flags_get(int fd, const char *name,
                              uint32_t *flags, uint32_t *up_mask)
 {

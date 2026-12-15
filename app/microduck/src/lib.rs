@@ -7,7 +7,11 @@
 #![forbid(unsafe_code)]
 
 mod controller;
+mod device;
+pub mod pil;
 mod policy;
+
+pub use device::{control_tick, RobotIo, TickError};
 
 pub use controller::{
     build_observation, Command, Controller, JointState, JointTargets, Sensors, HOME_POSITION,

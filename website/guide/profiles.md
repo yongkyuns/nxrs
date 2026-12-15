@@ -62,6 +62,13 @@ The default configurations are under [the platform directories](../../platform/)
 
 The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings under `platform/nuttx/resources/` connect admitted native settings to Rust endpoints.
 
+Use `hardware.hal` to see the selected provider for each capability and the
+driver implementation for each composed device. For example,
+`cargo nxrs profile --platform m5stack-cores3-display` shows `nuttx` as the
+display provider. Set `[hal]` to choose the provider. Set a device's `compatible`
+and `bus` in the profile or an overlay to choose its driver binding and resource.
+`setting-sources` identifies the files that supplied those values.
+
 The `hardware` section groups declared devices under their controller paths.
 It covers composed devices and named NuttX endpoints.
 Each controller lists its resource IDs and available BSP binding and pin settings,
@@ -75,6 +82,11 @@ report describes the validated configuration; it is not a runtime device tree or
 proof that a device is present or linked into the firmware. The same view appears
 under `deployment.hardware` in build reports, including dry runs. It is built on
 the host and adds no runtime registry.
+
+After a NuttX build, `provider-selection.json` lists the exact sources under
+`native-resources[].sources`. A HAL that needs a private native adapter selects
+it from the configured board or chip. The source path shows the variant that was
+compiled. See the [HAL implementation boundaries](../../docs/hal-platform-architecture.md#required-implementation-boundaries).
 
 The report's `setting-sources` shows where each profile field was written.
 `build-policy` shows the selected NuttX build options and why they were selected;

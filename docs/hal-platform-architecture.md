@@ -200,6 +200,30 @@ Cross-crate resource witnesses may retain explicit source injection under tests.
 All HAL selectors
 now name their exports explicitly; wildcard exports obscure implementation boundaries.
 
+Shared OS implementations use APIs available across their supported targets.
+Choose the scope of a hardware dependency from the interface it needs.
+
+- Board profiles and BSPs own which peripherals are present, their pins and buses,
+  and how they are brought up and registered. CoreS3 selects a BMI270 IMU while
+  the WROOM camera profile selects an OV3660. Both use an ESP32-S3. The selected
+  devices reach applications through their existing portable capability APIs.
+- Reusable peripheral protocols belong in `driver/<device>`. A board profile
+  and the device catalogue bind those drivers to concrete resources.
+- When a capability needs a hardware-specific ABI, isolate the calls in a
+  private adapter scoped to that peripheral, chip, or board. Bind the adapter
+  at build or factory time.
+
+NuttX native preparation selects one private variant alongside the common ABI
+sources. A matching `ffi/boards/<board>/` implementation takes precedence over
+`ffi/chips/<chip>/`. The names come from the effective NuttX headers using
+`CONFIG_ARCH_BOARD`, `CONFIG_ARCH_BOARD_CUSTOM_NAME` for custom boards, and
+`CONFIG_ARCH_CHIP`. If a HAL defines variants and none match, its chip directory
+can supply `unbound`, or its board directory can supply `unbound` when there
+are only board variants. The build rejects a missing implementation.
+
+The architecture audit checks shared providers for hardware-specific API calls,
+private hardware headers, and target-identity conditions.
+
 Platform factories supply resource budgets such as worker stack size. Providers
 report capabilities; shared behavior does not infer them from the OS name.
 Ordinary `cfg(test)` and language/ABI requirements inside a platform provider
@@ -247,6 +271,15 @@ Console byte-stream ownership belongs to the console HAL; calling-thread
 scheduling belongs to the execution HAL. Standard Rust still owns files,
 sockets, thread creation, waiting and joins. Device-specific qualification stays
 under `tests/`.
+
+`console::open_binary(timeout)` acquires the configured console with raw byte
+handling and finite per-read/write waits. It owns an independent nonblocking
+descriptor and restores the previous terminal settings before releasing its
+lease. The caller still bounds complete frames and sessions, runs as the
+foreground console command, and uses a profile that keeps other writers off
+the stream. The provider uses native readiness with ordinary `File` I/O and
+adds no worker. A profile must reserve receive space for the largest peer burst;
+a stream interface alone does not guarantee lossless native buffering.
 
 `hal/syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
 It uses ordinary Rust file ownership for reads and a private native binding for

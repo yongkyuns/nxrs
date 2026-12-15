@@ -2,10 +2,11 @@
 //!
 //! The exporter checks the graph and retains every float32 constant, including the
 //! learned observation normalizer. Weights are decoded during Rust compilation
-//! into aligned, immutable floats. There is no runtime model parsing, copying,
-//! allocation, pointer cast, or per-weight byte decoding.
+//! into aligned, immutable floats. The USB session can place a copy in separate
+//! memory regions at startup. Inference never allocates or decodes weights.
 
 use crate::ControlError;
+use execution::memory::{self, HeapCopy, Region};
 
 pub const OBSERVATION_LEN: usize = 61;
 pub const ACTION_LEN: usize = 14;
@@ -42,6 +43,7 @@ const fn rows<const INPUT: usize, const OUTPUT: usize>(offset: usize) -> [[f32; 
     result
 }
 
+#[derive(Clone, Copy)]
 struct Dense<const INPUT: usize, const OUTPUT: usize> {
     weights: [[f32; INPUT]; OUTPUT],
     bias: [f32; OUTPUT],
@@ -56,13 +58,17 @@ impl<const INPUT: usize, const OUTPUT: usize> Dense<INPUT, OUTPUT> {
     }
 
     fn run<const ELU: bool>(&self, input: &[f32; INPUT], output: &mut [f32; OUTPUT]) {
-        // Matching array dimensions bound the work and let the inner dot product
-        // use ordinary safe iterators without indexed bounds checks.
-        for ((weights, bias), target) in self.weights.iter().zip(&self.bias).zip(output) {
-            let mut value = *bias;
-            for (weight, sample) in weights.iter().zip(input) {
-                value += weight * sample;
-            }
+        Self::run_rows::<ELU>(&self.weights, &self.bias, input, output);
+    }
+
+    fn run_rows<const ELU: bool>(
+        rows: &[[f32; INPUT]],
+        biases: &[f32],
+        input: &[f32; INPUT],
+        output: &mut [f32],
+    ) {
+        for ((weights, bias), target) in rows.iter().zip(biases).zip(output) {
+            let value = dot(input, weights, *bias);
             *target = if ELU && value < 0.0 {
                 // ONNX Elu(alpha=1), using the platform's std float32 math path.
                 value.exp() - 1.0
@@ -73,6 +79,23 @@ impl<const INPUT: usize, const OUTPUT: usize> Dense<INPUT, OUTPUT> {
     }
 }
 
+// Reduce loop overhead while preserving the order of float32 accumulation.
+fn dot(input: &[f32], weights: &[f32], mut value: f32) -> f32 {
+    let (samples, sample_tail) = input.as_chunks::<4>();
+    let (weights, weight_tail) = weights.as_chunks::<4>();
+    for ([x0, x1, x2, x3], [w0, w1, w2, w3]) in samples.iter().zip(weights) {
+        value += w0 * x0;
+        value += w1 * x1;
+        value += w2 * x2;
+        value += w3 * x3;
+    }
+    for (weight, sample) in weight_tail.iter().zip(sample_tail) {
+        value += weight * sample;
+    }
+    value
+}
+
+#[derive(Clone, Copy)]
 struct Model {
     mean: [f32; OBSERVATION_LEN],
     divisor: [f32; OBSERVATION_LEN],
@@ -99,10 +122,59 @@ static MODEL: Model = Model {
     output: Dense::read(OUTPUT),
 };
 
+const CACHED_SECOND_ROWS: usize = 48;
+type SecondHead = [[f32; 512]; CACHED_SECOND_ROWS];
+
+struct CachedWeights {
+    full: HeapCopy<Model>,
+    first: HeapCopy<Dense<61, 512>>,
+    second: HeapCopy<SecondHead>,
+    third: HeapCopy<Dense<256, 128>>,
+}
+
+impl CachedWeights {
+    const INTERNAL_BYTES: usize =
+        size_of::<Dense<61, 512>>() + size_of::<SecondHead>() + size_of::<Dense<256, 128>>();
+
+    fn new() -> Result<Self, memory::Error> {
+        Ok(Self {
+            full: HeapCopy::new(&MODEL, Region::External)?,
+            first: HeapCopy::new(&MODEL.first, Region::Internal)?,
+            second: HeapCopy::new(
+                MODEL
+                    .second
+                    .weights
+                    .first_chunk::<CACHED_SECOND_ROWS>()
+                    .unwrap(),
+                Region::Internal,
+            )?,
+            third: HeapCopy::new(&MODEL.third, Region::Internal)?,
+        })
+    }
+
+    fn run_second(&self, input: &[f32; 512], output: &mut [f32; 256]) {
+        let layer = &self.full.second;
+        let (head, tail) = output.split_at_mut(CACHED_SECOND_ROWS);
+        Dense::<512, 256>::run_rows::<true>(
+            &self.second[..],
+            &layer.bias[..CACHED_SECOND_ROWS],
+            input,
+            head,
+        );
+        Dense::<512, 256>::run_rows::<true>(
+            &layer.weights[CACHED_SECOND_ROWS..],
+            &layer.bias[CACHED_SECOND_ROWS..],
+            input,
+            tail,
+        );
+    }
+}
+
 /// Reusable 3 KiB inference workspace. All model weights remain immutable.
 pub struct Policy {
     wide: [f32; 512],
     narrow: [f32; 256],
+    cached: Option<CachedWeights>,
 }
 
 impl Policy {
@@ -110,7 +182,18 @@ impl Policy {
         Self {
             wide: [0.0; 512],
             narrow: [0.0; 256],
+            cached: None,
         }
+    }
+
+    pub(crate) fn prepare_weights(&mut self) -> Result<usize, memory::Error> {
+        if !memory::split_heap_available() {
+            return Ok(0);
+        }
+        if self.cached.is_none() {
+            self.cached = Some(CachedWeights::new()?);
+        }
+        Ok(CachedWeights::INTERNAL_BYTES)
     }
 
     pub fn infer(
@@ -120,6 +203,7 @@ impl Policy {
         if !observation.iter().all(|value| value.is_finite()) {
             return Err(ControlError::NonFiniteInput);
         }
+        let model = self.cached.as_ref().map_or(&MODEL, |cached| &*cached.full);
         // First and third layers can reuse storage because their inputs live in
         // the other array. These fixed prefixes are smaller than their arrays.
         let normalized = self
@@ -129,20 +213,32 @@ impl Policy {
         for (((target, value), mean), divisor) in normalized
             .iter_mut()
             .zip(observation)
-            .zip(&MODEL.mean)
-            .zip(&MODEL.divisor)
+            .zip(&model.mean)
+            .zip(&model.divisor)
         {
             *target = (value - mean) / divisor;
         }
-        MODEL.first.run::<true>(normalized, &mut self.wide);
-        MODEL.second.run::<true>(&self.wide, &mut self.narrow);
+        let first = self
+            .cached
+            .as_ref()
+            .map_or(&model.first, |cached| &*cached.first);
+        first.run::<true>(normalized, &mut self.wide);
+        if let Some(cached) = &self.cached {
+            cached.run_second(&self.wide, &mut self.narrow);
+        } else {
+            model.second.run::<true>(&self.wide, &mut self.narrow);
+        }
         let third = self
             .wide
             .first_chunk_mut::<128>()
             .expect("128 hidden values fit the 512-value workspace");
-        MODEL.third.run::<true>(&self.narrow, third);
+        let third_weights = self
+            .cached
+            .as_ref()
+            .map_or(&model.third, |cached| &*cached.third);
+        third_weights.run::<true>(&self.narrow, third);
         let mut action = [0.0; ACTION_LEN];
-        MODEL.output.run::<false>(third, &mut action);
+        model.output.run::<false>(third, &mut action);
         if !action.iter().all(|value| value.is_finite()) {
             return Err(ControlError::NonFiniteAction);
         }
