@@ -43,7 +43,7 @@ Reset the board. In its USB serial shell, enter `microduck` or
 for the board and the [vendor guide](https://docs.m5stack.com/en/core/CoreS3)
 for download mode.
 
-The profile selects 240 MHz, an 80 MHz flash clock, a 1 ms OS tick and one active
+The profile selects 240 MHz, an 80 MHz DIO flash clock, a 1 ms OS tick and one active
 CPU. This compute measurement uses internal SRAM, with PSRAM, radios and sensor
 acquisition disabled. The command reserves a 16 KiB stack. Measure its high-water
 mark before reducing it. The final linked image establishes weight placement.
@@ -101,6 +101,39 @@ Constants become typed read-only data at compile time. Inference uses fixed
 arrays without a model parser, tensor allocator, ONNX runtime or runtime weight
 copy. Platform math supplies float32 arithmetic and `expf` for ELU. The package
 uses release optimization level 3 for matrix loops.
+
+### CoreS3 build measurement
+
+The initial qualified build produced the following whole-firmware sizes. These
+include NuttX, NSH, the Rust runtime, the controller and its profiling support;
+they are not the app's incremental cost.
+
+| Linked resource | Bytes | KiB |
+| --- | ---: | ---: |
+| Flashable `nuttx.bin` | 1,015,972 | 992.160 |
+| Static internal SRAM: IRAM + DRAM | 54,380 | 53.105 |
+| IRAM, included above | 34,304 | 33.500 |
+| DRAM data, BSS and noinit, included above | 20,076 | 19.605 |
+| Additional RTC memory | 60 | 0.059 |
+| Policy constants in memory-mapped flash | 791,584 | 773.031 |
+
+The ELF places the complete `MODEL` symbol in `.flash.rodata`, with no SRAM copy.
+Section accounting uses `tests/rtos_harness/images.py`; debug information and
+address-alias padding are excluded. Static DRAM already includes the 3,072-byte
+idle stack and 4,096-byte interrupt stack. The 16,384-byte Microduck task stack,
+the 8,192-byte initial shell stack and other dynamically created task/runtime
+allocations consume heap in addition to the linked static memory above.
+
+The image passed 135 framework ABI checks and the strict target math/provider
+checks. It used the pinned Espressif Rust 1.100.0-nightly and GCC 16.2.0_20261109
+tools. The flashable image SHA-256 was
+`0d0a9d025ec1cd87f845d21d6d7406356be02773eb831c3f71d37406bf3361cd`.
+Rebuilds after source or tool changes can have different sizes and hashes.
+
+Physical heap availability, stack high water, inference time and achieved update
+rate remain to be measured on the board. At 50 Hz the graph logically reads about
+39.6 MB/s of weights. This is a calculation from the graph, not measured flash
+bandwidth; flash/cache behavior may limit throughput even though the image fits.
 
 ## Check and extend
 
