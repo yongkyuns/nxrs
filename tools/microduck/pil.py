@@ -446,19 +446,23 @@ class KeyboardDrive:
         self.quit_requested = False
 
     def key(self, code: int) -> None:
+        import glfw
+
         forward, _, yaw = self.velocity
-        if code == ord("W"):
+        if code == glfw.KEY_UP:
             forward = .25
-        elif code == ord("S"):
+        elif code == glfw.KEY_DOWN:
             forward = -.18
-        elif code == ord("A"):
+        elif code == glfw.KEY_LEFT:
             yaw = .5
-        elif code == ord("D"):
+        elif code == glfw.KEY_RIGHT:
             yaw = -.5
-        elif code in (ord(" "), ord("X")):
+        elif code == glfw.KEY_SPACE:
             forward, yaw = 0.0, 0.0
-        elif code == ord("Q"):
+        elif code == glfw.KEY_Q:
             self.quit_requested = True
+        else:
+            return
         self.velocity = (forward, 0.0, yaw)
 
 
@@ -570,7 +574,7 @@ def run(args) -> dict:
                         viewer.set_texts((
                             mujoco.mjtFontScale.mjFONTSCALE_100,
                             mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
-                            "W/S forward/back    A/D steer\nSpace or X stop    Q quit",
+                            "Up/Down move    Left/Right steer\nSpace stop    Q quit",
                             f"{velocity[0]:+.2f} m/s    {velocity[2]:+.2f} rad/s",
                         ))
                         shown_velocity = velocity
@@ -637,7 +641,7 @@ def main() -> None:
     parser.add_argument("--stand-seconds", type=float, default=2, help="stand before applying the velocity command")
     parser.add_argument("--viewer", action="store_true", help="show MuJoCo (on macOS launch with mjpython)")
     parser.add_argument("--keyboard", action="store_true",
-                        help="open the paced viewer with W/S movement, A/D steering, Space to stop and Q to quit")
+                        help="open the paced viewer with arrow-key driving, Space to stop and Q to quit")
     parser.add_argument("--pace", action="store_true", help="schedule exchanges on absolute 50 Hz releases and skip expired slots")
     parser.add_argument("--strict-realtime", action="store_true", help="fail if any complete host cycle (including optional viewer/reference work) exceeds 20 ms")
     parser.add_argument("--reference-onnx", type=Path, help="compare every Rust target with independent ONNX inference")

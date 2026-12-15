@@ -41,17 +41,21 @@ class BytesLink:
 
 class KeyboardDriveTests(unittest.TestCase):
     def test_keyboard_sets_independent_axes_and_stops(self):
+        import glfw
+
         drive = pil.KeyboardDrive()
-        self.assertEqual(drive.velocity, (0, 0, 0))
-        for key in "WAA":
+        for key in "WASD":
             drive.key(ord(key))
+        self.assertEqual(drive.velocity, (0, 0, 0))
+        for key in (glfw.KEY_UP, glfw.KEY_LEFT, glfw.KEY_LEFT):
+            drive.key(key)
         self.assertEqual(drive.velocity, (.25, 0, .5))
-        for key in "SD":
-            drive.key(ord(key))
+        for key in (glfw.KEY_DOWN, glfw.KEY_RIGHT):
+            drive.key(key)
         self.assertEqual(drive.velocity, (-.18, 0, -.5))
-        drive.key(ord(" "))
+        drive.key(glfw.KEY_SPACE)
         self.assertEqual(drive.velocity, (0, 0, 0))
-        drive.key(ord("Q"))
+        drive.key(glfw.KEY_Q)
         self.assertTrue(drive.quit_requested)
 
 
