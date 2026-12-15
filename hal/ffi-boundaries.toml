@@ -211,6 +211,11 @@ kind = "abi"
 reason = "Calling-thread scheduler ABI only; portable scheduling intent and profile priorities remain in Rust."
 
 [[bridge]]
+path = "hal/execution/src/platform/nuttx/ffi/memory.c"
+kind = "abi"
+reason = "NuttX kernel and user allocator macros and the ESP32-S3 external heap bounds. Rust owns layout validation, initialization and lifetime."
+
+[[bridge]]
 path = "hal/execution/src/platform/nuttx/ffi/resources.c"
 kind = "abi"
 reason = "Optional observations of target mallinfo, caller stack coloration and extended UP scheduler runtime. Native layouts remain private; Rust owns validation and report timing. No worker, allocation hook or retained state."

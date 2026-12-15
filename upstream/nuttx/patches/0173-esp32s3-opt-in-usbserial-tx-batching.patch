@@ -1,0 +1,83 @@
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -837,6 +837,14 @@
+ 		The hardware endpoint remains 64 bytes. Allow room for a complete
+ 		application burst before the receiving task is scheduled; this
+ 		driver has no receive flow control and discards a full ring.
++
++config ESP32S3_USBSERIAL_BATCH_TX
++	bool "Batch USB-Serial writes into short packets"
++	default n
++	depends on ESP32S3_USBSERIAL
++	---help---
++		Commit up to 63 bytes from the transmit ring per endpoint write.
++		Use for bounded binary exchanges where packet overhead matters.
+ 
+ config ESP32S3_OTG
+ 	bool "USB OTG"
+--- a/arch/xtensa/src/esp32s3/esp32s3_usbserial.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_usbserial.c
+@@ -85,6 +85,10 @@
+ static void esp32s3_rxint(struct uart_dev_s *dev, bool enable);
+ static bool esp32s3_rxavailable(struct uart_dev_s *dev);
+ static bool esp32s3_txready(struct uart_dev_s *dev);
++#ifdef CONFIG_ESP32S3_USBSERIAL_BATCH_TX
++static ssize_t esp32s3_sendbuf(struct uart_dev_s *dev,
++                              const void *buffer, size_t length);
++#endif
+ static bool esp32s3_txempty(struct uart_dev_s *dev);
+ static void esp32s3_send(struct uart_dev_s *dev, int ch);
+ static int  esp32s3_receive(struct uart_dev_s *dev, unsigned int *status);
+@@ -117,6 +121,9 @@
+   .txready     = esp32s3_txready,
+   .txempty     = esp32s3_txempty,
+   .send        = esp32s3_send,
++#ifdef CONFIG_ESP32S3_USBSERIAL_BATCH_TX
++  .sendbuf     = esp32s3_sendbuf,
++#endif
+   .receive     = esp32s3_receive,
+   .ioctl       = esp32s3_ioctl,
+ };
+@@ -389,6 +396,42 @@
+ 
+   putreg32(USB_SERIAL_JTAG_WR_DONE, USB_SERIAL_JTAG_EP1_CONF_REG);
+ }
++
++#ifdef CONFIG_ESP32S3_USBSERIAL_BATCH_TX
++/****************************************************************************
++ * Name: esp32s3_sendbuf
++ *
++ * Description:
++ *   Fill the TX endpoint before committing one packet to the host.
++ *   Use short packets so the host never waits for a zero-length terminator.
++ *
++ ****************************************************************************/
++
++static ssize_t esp32s3_sendbuf(struct uart_dev_s *dev,
++                              const void *buffer, size_t length)
++{
++  const uint8_t *bytes = buffer;
++  size_t written = 0;
++
++  /* A short packet terminates a USB bulk transfer. The endpoint
++   * holds 64 bytes; cap the batch at 63.
++   */
++
++  while (written < length && written < 63 && esp32s3_txready(dev))
++    {
++      putreg32(bytes[written], USB_SERIAL_JTAG_EP1_REG);
++      written++;
++    }
++
++  if (written > 0)
++    {
++      putreg32(USB_SERIAL_JTAG_WR_DONE, USB_SERIAL_JTAG_EP1_CONF_REG);
++    }
++
++  return written;
++}
++
++#endif
+ 
+ /****************************************************************************
+  * Name: esp32s3_receive

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import gc
 from dataclasses import dataclass
 import hashlib
 import importlib.metadata
@@ -145,22 +146,50 @@ class SerialLink:
             raise
 
     def read(self, count: int, deadline: float) -> bytes:
-        remaining = deadline - time.perf_counter()
-        if remaining <= 0:
-            raise TimeoutError("USB response deadline expired; simulation is paused")
-        self.serial.timeout = remaining
-        data = self.serial.read(count)
-        if not data:
-            raise TimeoutError("USB response timed out; simulation is paused")
-        return data
+        if os.name != "posix":
+            self.serial.timeout = max(0, deadline - time.perf_counter())
+            data = self.serial.read(count)
+            if not data:
+                raise TimeoutError("USB response timed out; simulation is paused")
+            return data
+
+        # Keep tty settings fixed. Only the readiness wait needs a per-frame deadline.
+        fd = self.serial.fileno()
+        while (remaining := deadline - time.perf_counter()) > 0:
+            if not select.select([fd], [], [], remaining)[0]:
+                break
+            try:
+                data = os.read(fd, count)
+            except BlockingIOError:
+                continue
+            if not data:
+                raise EOFError("USB disconnected; simulation is paused")
+            return data
+        raise TimeoutError("USB response timed out; simulation is paused")
 
     def write(self, data: bytes, deadline: float) -> None:
-        remaining = deadline - time.perf_counter()
-        if remaining <= 0:
-            raise TimeoutError("USB write deadline expired")
-        self.serial.write_timeout = remaining
-        if self.serial.write(data) != len(data):
-            raise IOError("incomplete USB write")
+        if os.name != "posix":
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                raise TimeoutError("USB write deadline expired")
+            self.serial.write_timeout = remaining
+            if self.serial.write(data) != len(data):
+                raise IOError("incomplete USB write")
+            return
+
+        fd = self.serial.fileno()
+        pending = memoryview(data)
+        while pending:
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0 or not select.select([], [fd], [], remaining)[1]:
+                raise TimeoutError("USB write deadline expired")
+            try:
+                written = os.write(fd, pending)
+            except BlockingIOError:
+                continue
+            if not written:
+                raise EOFError("USB disconnected")
+            pending = pending[written:]
 
     def until(self, marker: bytes, deadline: float) -> bytes:
         text = bytearray()
@@ -343,9 +372,79 @@ def timing(values: list[float]) -> dict:
             "p99": float(np.percentile(values, 99)), "max": float(np.max(values))}
 
 
+@contextlib.contextmanager
+def release_wait(headless_usb):
+    if sys.platform != "darwin" or not headless_usb:
+        yield lambda deadline: time.sleep(max(0, deadline - time.perf_counter()))
+        return
+
+    import ctypes
+
+    class Timebase(ctypes.Structure):
+        _fields_ = [("numer", ctypes.c_uint32), ("denom", ctypes.c_uint32)]
+
+    mach = ctypes.CDLL(None)
+    mach.mach_timebase_info.argtypes = [ctypes.POINTER(Timebase)]
+    mach.mach_timebase_info.restype = ctypes.c_int
+    mach.mach_absolute_time.argtypes = []
+    mach.mach_absolute_time.restype = ctypes.c_uint64
+    mach.mach_wait_until.argtypes = [ctypes.c_uint64]
+    mach.mach_wait_until.restype = ctypes.c_int
+    mach.pthread_self.restype = ctypes.c_void_p
+    mach.pthread_mach_thread_np.argtypes = [ctypes.c_void_p]
+    mach.pthread_mach_thread_np.restype = ctypes.c_uint32
+    mach.thread_policy_set.argtypes = [
+        ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.c_uint32,
+    ]
+    mach.thread_policy_set.restype = ctypes.c_int
+    scale = Timebase()
+    if mach.mach_timebase_info(ctypes.byref(scale)) or not scale.numer:
+        raise OSError("mach_timebase_info failed")
+    thread = mach.pthread_mach_thread_np(mach.pthread_self())
+
+    def ticks(seconds):
+        return math.ceil(seconds * 1e9 * scale.denom / scale.numer)
+
+    # About 1–2 ms active host work per release; the remainder waits on USB.
+    THREAD_TIME_CONSTRAINT_POLICY = 2
+    THREAD_STANDARD_POLICY = 1
+    constraints = (ctypes.c_int * 4)(ticks(PERIOD), ticks(.004), ticks(.008), 1)
+    if mach.thread_policy_set(thread, THREAD_TIME_CONSTRAINT_POLICY, constraints, len(constraints)):
+        raise OSError("THREAD_TIME_CONSTRAINT_POLICY failed")
+    anchor_s = time.perf_counter()
+    anchor_ticks = mach.mach_absolute_time()
+
+    def wait(deadline):
+        if mach.mach_wait_until(anchor_ticks + ticks(deadline - anchor_s)):
+            raise OSError("mach_wait_until failed")
+
+    try:
+        yield wait
+    finally:
+        if mach.thread_policy_set(thread, THREAD_STANDARD_POLICY, None, 0):
+            raise OSError("THREAD_STANDARD_POLICY failed")
+
+
+class Releases:
+    def __init__(self, first):
+        self.next = first
+        self.misses = 0
+        self.skipped = 0
+
+    def finish(self, completed):
+        self.next += PERIOD
+        if completed > self.next:
+            missed = math.ceil((completed - self.next) / PERIOD)
+            self.misses += 1
+            self.skipped += missed
+            self.next += missed * PERIOD
+
+
 def run(args) -> dict:
     body = Body(args.upstream, args.seed)
-    reference = Reference(args.reference_onnx) if args.reference_onnx else None
+    reference_after = getattr(args, "reference_after", False)
+    reference = Reference(args.reference_onnx) if args.reference_onnx and not reference_after else None
+    reference_frames = []
     link = None
     viewer = None
     control_ms, exchange_ms, physics_ms, cycle_ms = [], [], [], []
@@ -353,6 +452,17 @@ def run(args) -> dict:
     previous_heading, heading_change = 0.0, 0.0
     trace = []
     started = time.perf_counter()
+    first_release = last_release = None
+    release = None
+
+    def compare(step, sensors, command, targets):
+        nonlocal max_action_error, max_error
+        action_error, error = reference.compare(sensors, command, targets)
+        max_action_error = max(max_action_error, action_error)
+        max_error = max(max_error, error)
+        if max(action_error, error) > 1e-4:
+            raise ValueError(f"Rust/ONNX mismatch at step {step}: action={action_error:g}, target={error:g} rad")
+
     try:
         if args.viewer:
             from mujoco import viewer as viewer_module
@@ -361,52 +471,65 @@ def run(args) -> dict:
         # bounded binary-console receive wait.
         link = ProcessLink(args.native) if args.native else SerialLink(args.port, args.timeout)
         session = Session(link, args.timeout)
-        for step in range(args.steps):
-            begin = time.perf_counter()
-            sensor_time = float(body.data.time)
-            sensors = body.sensors()
-            command = np.zeros(11, dtype=np.float32)
-            if step * PERIOD >= args.stand_seconds:
-                command[:3] = args.velocity
-            before_exchange = time.perf_counter()
-            targets = session.step(sensors, command)
-            exchanged = time.perf_counter()
-            body.advance(targets)
-            after = body.sensors()
-            completed = time.perf_counter()
-            control_ms.append(targets.control_us / 1000)
-            exchange_ms.append((exchanged - before_exchange) * 1000)
-            physics_ms.append((completed - exchanged + before_exchange - begin) * 1000)
-            height = float(body.data.qpos[body.trunk_qpos + 2])
-            tilt = math.degrees(math.acos(float(np.clip(-after[5], -1, 1))))
-            min_height, max_tilt = min(min_height, height), max(max_tilt, tilt)
-            rotation = body.data.xmat[body.trunk].reshape(3, 3)
-            heading = math.atan2(rotation[1, 0], rotation[0, 0])
-            heading_change += math.atan2(math.sin(heading - previous_heading),
-                                         math.cos(heading - previous_heading))
-            previous_heading = heading
-            if reference is not None:
-                action_error, error = reference.compare(sensors, command, targets)
-                max_action_error = max(max_action_error, action_error)
-                max_error = max(max_error, error)
-                if max(action_error, error) > 1e-4:
-                    raise ValueError(f"Rust/ONNX mismatch at step {step}: action={action_error:g}, target={error:g} rad")
-            if args.trace:
-                trace.append({"step": step, "sensor_time_s": sensor_time,
-                              "applied_until_s": float(body.data.time),
-                              "sensors": sensors.tolist(), "command": command.tolist(),
-                              "targets": list(targets.positions), "raw_actions": list(targets.raw_actions),
-                              "control_us": targets.control_us,
-                              "exchange_ms": exchange_ms[-1], "physics_ms": physics_ms[-1],
-                              "trunk_position_m": body.data.qpos[body.trunk_qpos:body.trunk_qpos + 3].tolist()})
-            if viewer is not None:
-                if not viewer.is_running():
-                    cycle_ms.append((time.perf_counter() - begin) * 1000)
-                    break
-                viewer.sync()
-            cycle_ms.append((time.perf_counter() - begin) * 1000)
+        # The final sensor state is also the observation for the next step.
+        sensors = body.sensors()
+        with contextlib.ExitStack() as timing_scope:
             if args.pace:
-                time.sleep(max(0, PERIOD - (time.perf_counter() - begin)))
+                wait = timing_scope.enter_context(release_wait(args.port and not args.viewer))
+                if reference_after and gc.isenabled():
+                    gc.disable()
+                    timing_scope.callback(gc.enable)
+                release = Releases(time.perf_counter())
+            for step in range(args.steps):
+                if release is not None and release.next > time.perf_counter():
+                    wait(release.next)
+                begin = time.perf_counter()
+                if step == 0:
+                    first_release = begin
+                last_release = begin
+                sensor_time = float(body.data.time)
+                command = np.zeros(11, dtype=np.float32)
+                if step * PERIOD >= args.stand_seconds:
+                    command[:3] = args.velocity
+                before_exchange = time.perf_counter()
+                targets = session.step(sensors, command)
+                exchanged = time.perf_counter()
+                body.advance(targets)
+                after = body.sensors()
+                completed = time.perf_counter()
+                control_ms.append(targets.control_us / 1000)
+                exchange_ms.append((exchanged - before_exchange) * 1000)
+                physics_ms.append((completed - exchanged + before_exchange - begin) * 1000)
+                height = float(body.data.qpos[body.trunk_qpos + 2])
+                tilt = math.degrees(math.acos(float(np.clip(-after[5], -1, 1))))
+                min_height, max_tilt = min(min_height, height), max(max_tilt, tilt)
+                rotation = body.data.xmat[body.trunk].reshape(3, 3)
+                heading = math.atan2(rotation[1, 0], rotation[0, 0])
+                heading_change += math.atan2(math.sin(heading - previous_heading),
+                                             math.cos(heading - previous_heading))
+                previous_heading = heading
+                if reference_after:
+                    reference_frames.append((sensors, command, targets))
+                elif reference is not None:
+                    compare(step, sensors, command, targets)
+                if args.trace:
+                    trace.append({"step": step, "sensor_time_s": sensor_time,
+                                  "applied_until_s": float(body.data.time),
+                                  "sensors": sensors.tolist(), "command": command.tolist(),
+                                  "targets": list(targets.positions), "raw_actions": list(targets.raw_actions),
+                                  "control_us": targets.control_us,
+                                  "exchange_ms": exchange_ms[-1], "physics_ms": physics_ms[-1],
+                                  "trunk_position_m": body.data.qpos[body.trunk_qpos:body.trunk_qpos + 3].tolist()})
+                sensors = after
+                closed = viewer is not None and not viewer.is_running()
+                if viewer is not None and not closed:
+                    viewer.sync()
+                completed = time.perf_counter()
+                cycle_ms.append((completed - begin) * 1000)
+                if release is not None:
+                    release.finish(completed)
+                if closed:
+                    break
         session.stop()
         report = link.finish()
     finally:
@@ -414,6 +537,11 @@ def run(args) -> dict:
             viewer.close()
         if link is not None:
             link.close()
+    wall_seconds = time.perf_counter() - started
+    if reference_after:
+        reference = Reference(args.reference_onnx)
+        for step, (sensors, command, targets) in enumerate(reference_frames):
+            compare(step, sensors, command, targets)
     if args.trace:
         args.trace.parent.mkdir(parents=True, exist_ok=True)
         args.trace.write_text("".join(json.dumps(row) + "\n" for row in trace))
@@ -423,12 +551,17 @@ def run(args) -> dict:
         "microduck_rl_commit": UPSTREAM_COMMIT, "bam_commit": BAM_COMMIT,
         "mujoco_version": mujoco.__version__, "numpy_version": np.__version__,
         "seed": args.seed, "steps": len(control_ms), "simulated_seconds": float(body.data.time),
-        "wall_seconds": time.perf_counter() - started, "requested_hz": 50,
+        "wall_seconds": wall_seconds, "requested_hz": 50,
         "physics_step_ms": 5, "actuator_delay_steps": [3, 6],
         "command_velocity": list(args.velocity), "stand_seconds": args.stand_seconds,
         "controller_ms": timing(control_ms), "exchange_ms": timing(exchange_ms),
         "physics_ms": timing(physics_ms), "cycle_ms": timing(cycle_ms),
         "cycles_over_20ms": sum(t > 20 for t in cycle_ms),
+        "deadline_misses": release.misses if release is not None else None,
+        "skipped_releases": release.skipped if release is not None else None,
+        "actual_hz": ((len(control_ms) - 1) / (last_release - first_release)
+                      if release is not None and len(control_ms) > 1 else None),
+        "reference_after": reference_after,
         "min_trunk_height_m": min_height, "max_tilt_deg": max_tilt,
         "final_trunk_position_m": body.data.qpos[body.trunk_qpos:body.trunk_qpos + 3].tolist(),
         "heading_change_rad": heading_change,
@@ -451,9 +584,11 @@ def main() -> None:
     parser.add_argument("--velocity", type=float, nargs=3, default=(0, 0, 0), metavar=("VX", "VY", "WZ"))
     parser.add_argument("--stand-seconds", type=float, default=2, help="stand before applying the velocity command")
     parser.add_argument("--viewer", action="store_true", help="show MuJoCo (on macOS launch with mjpython)")
-    parser.add_argument("--pace", action="store_true", help="limit simulation to real-time speed; keep lockstep semantics")
+    parser.add_argument("--pace", action="store_true", help="schedule exchanges on absolute 50 Hz releases and skip expired slots")
     parser.add_argument("--strict-realtime", action="store_true", help="fail if any complete host cycle (including optional viewer/reference work) exceeds 20 ms")
     parser.add_argument("--reference-onnx", type=Path, help="compare every Rust target with independent ONNX inference")
+    parser.add_argument("--reference-after", action="store_true",
+                        help="compare stored samples after timing; requires a headless paced run")
     parser.add_argument("--output", type=Path, help="save JSON summary, including firmware report")
     parser.add_argument("--trace", type=Path, help="save sensors/commands/targets as JSON Lines after the run")
     args = parser.parse_args()
@@ -461,13 +596,17 @@ def main() -> None:
         parser.error("steps must be 1..1000000 and timeout must be positive")
     if not all(math.isfinite(v) for v in (*args.velocity, args.stand_seconds)) or args.stand_seconds < 0:
         parser.error("commands must be finite and stand-seconds must be nonnegative")
+    if args.reference_after and (
+        not args.pace or args.reference_onnx is None or args.viewer or args.steps > 6000
+    ):
+        parser.error("--reference-after requires --pace, --reference-onnx, a headless run and at most 6000 steps")
     result = run(args)
     text = json.dumps(result, indent=2) + "\n"
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(text)
     print(text, end="")
-    if args.strict_realtime and result["cycles_over_20ms"]:
+    if args.strict_realtime and (result["deadline_misses"] or result["cycles_over_20ms"]):
         raise SystemExit("Measured 20 ms budget exceeded; trajectory correctness is a separate result")
 
 

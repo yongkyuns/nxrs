@@ -240,7 +240,7 @@ board port, such as `/dev/ttyACM0` or `/dev/cu.usbmodem…`:
 
 ```sh
 target/microduck-pil-venv/bin/python tools/microduck/pil.py \
-  --upstream target/microduck-rl --port PORT \
+  --upstream target/microduck-rl --port PORT --pace \
   --steps 1000 --velocity 0.25 0 0 --output target/pil-cores3-walk.json
 ```
 
@@ -251,39 +251,32 @@ they cannot corrupt packets. Terminal settings are restored on stop or transport
 failure; an idle transport wait is bounded to one second. The bridge does not
 flash the device.
 
-### PIL target build measurement
+### Firmware configuration and budget
 
-The CoreS3 PIL profile built on 2026-12-15 with the command above. These sizes
-cover the complete firmware, including NuttX, NSH, the Rust runtime, controller,
-profiling and USB transport:
+The PIL profile selects 120 MHz quad PSRAM, 40 MHz flash, separate internal
+and external heaps, and short-packet USB TX. Wi-Fi and BLE stay off. The USB
+batching option defaults to off in NuttX. The deterministic controller profile
+continues to use flash-backed weights, and Motion Tracker uses its own profile.
 
-| Linked resource | Bytes |
-| --- | ---: |
-| Flashable `nuttx.bin` | 1,086,612 |
-| Static internal SRAM: IRAM + DRAM | 55,932 |
-| IRAM, included above | 34,304 |
-| DRAM data, BSS and noinit, included above | 21,628 |
-| Additional RTC memory | 60 |
-| Policy constants in memory-mapped flash | 791,584 |
+When `microduck --pil` has separate heaps available, startup copies the 791,584-byte
+immutable model to PSRAM. The first and third layers and the first 48 rows of the
+second layer occupy 356,864 additional bytes in internal SRAM. The execution
+HAL validates placement and releases each allocation when the session ends.
+Startup allocation failure aborts before the binary-ready marker. Reset and
+inference reuse the same storage. The target report includes the number of
+cached SRAM bytes and the remaining heap.
 
-Compared with the original #595 build above, the combined PIL changes add 70,640
-image bytes and 1,552 static SRAM bytes. This includes controller, protocol,
-console and profile changes; it does not isolate USB's cost. Address-alias padding
-and debug sections are excluded from SRAM accounting. Task stacks and runtime
-heap allocations remain additional costs. PSRAM stays disabled.
+On a physical CoreS3 and a headless Mac, the standing, walking and turning
+cases completed 4,999 of 5,000 scheduled updates within 20 ms. The firmware
+reported a maximum controller time of 16 ms. The walking repeat completed
+all 2,000 updates at 50 Hz. The shorter walking case skipped one slot after
+a 22.10 ms host cycle. All controller outputs matched the independent ONNX
+reference within tolerance. The report showed 16,688 bytes free in internal
+heap after each session. These measurements cover USB with simulated sensors
+and actuators and both radios disabled.
 
-The build passed 135 ABI checks and the strict target math/provider checks. ELF
-symbols confirm 256-byte USB RX and console TX rings. It used Espressif Rust
-`1.100.0-nightly (860c29730 2026-11-16)`, GCC `16.2.0_20261109`, NuttX
-`4268617f28ad0ed7e900a081ea1b33c9347458b3` with NXRS patches, and these PIL changes
-based on NXRS `81d8a75b0b20d8a56755ffd1f9c136c4c3006373`. Build records are in
-`target/microduck-pil-cores3/{provenance.txt,abi-report.json,math-report.json}`.
-
-The flashable image SHA-256 is
-`1ceef3b34fb5c4fcb49d30075b2e8ead5e8d35b5b94a0d4c88a58612ab3105b6`.
-This qualifies compilation and linked footprint. Physical USB operation,
-CoreS3-to-MuJoCo execution, and target runtime heap/stack measurements have not
-been run for this PIL build.
+The Motion Tracker CoreS3 image built with PSRAM and USB TX batching disabled.
+Its linked image excluded the batched transmit routine.
 
 ### Sensors, time and reference checking
 
@@ -309,21 +302,19 @@ stale sessions and out-of-order steps fail. The host never advances physics on a
 rejected, corrupted or missing response. See [`src/pil/wire.rs`](src/pil/wire.rs)
 for framing and [`src/pil/mod.rs`](src/pil/mod.rs) for payload/session behavior.
 
-This is **lockstep**: each accepted target advances four 5 ms physics steps. The
-world pauses while CoreS3 computes or USB is delayed. A stable walking trajectory
-therefore establishes integration, not the ability to meet a real robot's 20 ms
-deadline. `--pace` limits playback speed but retains lockstep behavior.
-`--strict-realtime` fails if any complete measured host cycle exceeds 20 ms;
-cycles include optional reference checking, trace collection and viewer work,
-and exclude pacing sleeps. Controller, request/reply and physics times are also
-reported separately. This check does not simulate a moving plant during a late
-command.
-
-The stock flash-backed controller remains useful for lockstep CoreS3 tests even
-when it takes longer than 20 ms. The optimized weight placement from #595 must
-be integrated and measured with this complete path before claiming real time.
+Each accepted target advances four 5 ms physics steps. The simulated world
+pauses while CoreS3 computes or USB is delayed. With `--pace`, the bridge starts
+each exchange on an absolute 50 Hz schedule and skips expired slots. The report
+includes achieved rate, skipped slots and missed deadlines. A headless macOS
+USB run uses Mach time-constraint scheduling during the timing window.
+`--strict-realtime` fails on any missed slot or cycle longer than 20 ms. The
+test includes controller, USB and physics time as well as any work selected
+inside the loop. It does not model a moving physical plant during a late update.
 
 To compare with independent ONNX Runtime inference, pass `--reference-onnx FILE`.
+For headless paced runs of up to 6,000 updates, add `--reference-after` to check
+every recorded sample after timing, with Python cyclic collection deferred
+during that bounded window.
 Use the exact official `velstand.onnx` at the immutable source URL in
 [`model/model.json`](model/model.json); the bridge checks its SHA-256. It evaluates
 the same sensor, intent and previous **Rust raw-action** inputs and checks both

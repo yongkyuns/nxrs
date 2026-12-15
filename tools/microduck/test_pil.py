@@ -39,6 +39,19 @@ class BytesLink:
         self.written.extend(data)
 
 
+class ReleaseTests(unittest.TestCase):
+    def test_late_completion_skips_slots_without_a_catch_up_burst(self):
+        releases = pil.Releases(1.0)
+        releases.finish(1.013)
+        self.assertAlmostEqual(releases.next, 1.02)
+        releases.finish(1.065)
+        self.assertAlmostEqual(releases.next, 1.08)
+        self.assertEqual((releases.misses, releases.skipped), (1, 2))
+        releases.finish(1.093)
+        self.assertAlmostEqual(releases.next, 1.10)
+        self.assertEqual((releases.misses, releases.skipped), (1, 2))
+
+
 class WireTests(unittest.TestCase):
     def test_little_endian_header_and_fragmented_response(self):
         packet = pil.frame(1, 0x12345678, 0)

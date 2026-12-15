@@ -321,6 +321,17 @@ fn pil_report(
 fn pil_run(process_stream: bool) -> ExitCode {
     use microduck::pil::{self, Session};
     let mut session = Session::default();
+    let cached_bytes = if process_stream {
+        0
+    } else {
+        match session.prepare_weights() {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("MICRODUCK_PIL_INIT_FAIL {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
     let before = probe::snapshot();
     let started = Instant::now();
     let result = if process_stream {
@@ -341,6 +352,10 @@ fn pil_run(process_stream: bool) -> ExitCode {
             // STOP has been acknowledged. Keep the bounded nonblocking handle
             // for the report too, so a disconnected reader cannot strand us in
             // the restored console's blocking writes. Faults skip the report.
+            writeln!(
+                link,
+                "MICRODUCK_PLACEMENT internal_weight_bytes={cached_bytes}"
+            )?;
             pil_report(&mut link, &session, &before, started.elapsed())
         })
     };

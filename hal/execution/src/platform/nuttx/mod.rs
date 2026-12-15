@@ -1,6 +1,8 @@
 #[allow(unsafe_code)]
 mod ffi;
 
+pub use ffi::memory::{split_heap_available, HeapCopy};
+
 #[cfg(feature = "probe")]
 pub use ffi::probe::snapshot;
 

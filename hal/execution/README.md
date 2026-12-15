@@ -6,6 +6,17 @@ supplies the selected native scheduling operation. A NuttX profile binds
 `scheduling.normal` priorities. Applications use `configure_current(Priority)`
 without selecting an OS or duplicating those priority values.
 
+## Separate memory heaps
+
+Use `execution::memory::HeapCopy::new` to place an immutable `Copy` value in
+the internal or external heap when `split_heap_available()` is true. The
+copy owns its allocation and releases it on drop. The selected provider
+validates the full range and alignment. Allocation and copying belong in
+session setup, outside deadline-sensitive work.
+
+ESP32-S3 flat NuttX builds with a separate PSRAM user heap supply this
+capability. An unbound or single-heap provider returns `Unsupported`.
+
 ## Resource snapshots
 
 Enable the additive `probe` feature and call `execution::probe::snapshot()`

@@ -80,6 +80,11 @@ pub struct Session {
 }
 
 impl Session {
+    /// Prepare the optional split-heap model before acquiring a binary console.
+    pub fn prepare_weights(&mut self) -> Result<usize, execution::memory::Error> {
+        self.controller.prepare_weights()
+    }
+
     pub fn measurements(&self) -> Measurements {
         self.measurements
     }
