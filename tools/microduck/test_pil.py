@@ -39,6 +39,22 @@ class BytesLink:
         self.written.extend(data)
 
 
+class KeyboardDriveTests(unittest.TestCase):
+    def test_keyboard_sets_independent_axes_and_stops(self):
+        drive = pil.KeyboardDrive()
+        self.assertEqual(drive.velocity, (0, 0, 0))
+        for key in "WAA":
+            drive.key(ord(key))
+        self.assertEqual(drive.velocity, (.25, 0, .5))
+        for key in "SD":
+            drive.key(ord(key))
+        self.assertEqual(drive.velocity, (-.18, 0, -.5))
+        drive.key(ord(" "))
+        self.assertEqual(drive.velocity, (0, 0, 0))
+        drive.key(ord("Q"))
+        self.assertTrue(drive.quit_requested)
+
+
 class ReleaseTests(unittest.TestCase):
     def test_late_completion_skips_slots_without_a_catch_up_burst(self):
         releases = pil.Releases(1.0)

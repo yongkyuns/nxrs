@@ -212,7 +212,10 @@ while walking.
 Commanded speed is a policy input, not a guarantee of exact tracking.
 
 Add `--viewer --pace` to watch. On macOS use the venv's `mjpython` instead of
-`python` for the viewer. Without `--viewer`, no display is needed.
+`python` for the viewer. Use `--keyboard` to open the paced viewer and
+drive the simulated bot. W and S set forward and reverse velocity. A and D
+set left and right steering independently. Space or X clears both axes.
+Q closes the session. The window shows the active command.
 `--trace target/pil-walk.jsonl` saves every sensor snapshot, command, target and
 raw action. `sensor_time_s` and `applied_until_s` distinguish the observation
 instant from the end of the commanded 20 ms physics interval.

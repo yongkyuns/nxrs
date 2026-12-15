@@ -373,8 +373,8 @@ def timing(values: list[float]) -> dict:
 
 
 @contextlib.contextmanager
-def release_wait(headless_usb):
-    if sys.platform != "darwin" or not headless_usb:
+def release_wait(precise):
+    if sys.platform != "darwin" or not precise:
         yield lambda deadline: time.sleep(max(0, deadline - time.perf_counter()))
         return
 
@@ -440,6 +440,28 @@ class Releases:
             self.next += missed * PERIOD
 
 
+class KeyboardDrive:
+    def __init__(self):
+        self.velocity = (0.0, 0.0, 0.0)
+        self.quit_requested = False
+
+    def key(self, code: int) -> None:
+        forward, _, yaw = self.velocity
+        if code == ord("W"):
+            forward = .25
+        elif code == ord("S"):
+            forward = -.18
+        elif code == ord("A"):
+            yaw = .5
+        elif code == ord("D"):
+            yaw = -.5
+        elif code in (ord(" "), ord("X")):
+            forward, yaw = 0.0, 0.0
+        elif code == ord("Q"):
+            self.quit_requested = True
+        self.velocity = (forward, 0.0, yaw)
+
+
 def run(args) -> dict:
     body = Body(args.upstream, args.seed)
     reference_after = getattr(args, "reference_after", False)
@@ -447,6 +469,8 @@ def run(args) -> dict:
     reference_frames = []
     link = None
     viewer = None
+    keyboard = KeyboardDrive() if getattr(args, "keyboard", False) else None
+    shown_velocity = None
     control_ms, exchange_ms, physics_ms, cycle_ms = [], [], [], []
     min_height, max_tilt, max_error, max_action_error = math.inf, 0.0, 0.0, 0.0
     previous_heading, heading_change = 0.0, 0.0
@@ -466,21 +490,37 @@ def run(args) -> dict:
     try:
         if args.viewer:
             from mujoco import viewer as viewer_module
-            viewer = viewer_module.launch_passive(body.model, body.data)
+            viewer = viewer_module.launch_passive(
+                body.model, body.data,
+                key_callback=keyboard.key if keyboard else None,
+                show_left_ui=keyboard is None, show_right_ui=keyboard is None,
+            )
+            if keyboard:
+                with viewer.lock():
+                    viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+                    viewer.cam.trackbodyid = body.trunk
+                    viewer.cam.distance = .85
+                    viewer.cam.azimuth = 140
+                    viewer.cam.elevation = -22
         # Window creation/imports must finish before the board starts its
         # bounded binary-console receive wait.
         link = ProcessLink(args.native) if args.native else SerialLink(args.port, args.timeout)
         session = Session(link, args.timeout)
+        if keyboard:
+            print("Microduck keyboard control ready", file=sys.stderr, flush=True)
         # The final sensor state is also the observation for the next step.
         sensors = body.sensors()
         with contextlib.ExitStack() as timing_scope:
             if args.pace:
-                wait = timing_scope.enter_context(release_wait(args.port and not args.viewer))
+                precise = args.port is not None and (keyboard is not None or not args.viewer)
+                wait = timing_scope.enter_context(release_wait(precise))
                 if reference_after and gc.isenabled():
                     gc.disable()
                     timing_scope.callback(gc.enable)
                 release = Releases(time.perf_counter())
             for step in range(args.steps):
+                if step != 0 and keyboard and keyboard.quit_requested:
+                    break
                 if release is not None and release.next > time.perf_counter():
                     wait(release.next)
                 begin = time.perf_counter()
@@ -489,7 +529,10 @@ def run(args) -> dict:
                 last_release = begin
                 sensor_time = float(body.data.time)
                 command = np.zeros(11, dtype=np.float32)
-                if step * PERIOD >= args.stand_seconds:
+                if keyboard:
+                    velocity = keyboard.velocity
+                    command[:3] = velocity
+                elif step * PERIOD >= args.stand_seconds:
                     command[:3] = args.velocity
                 before_exchange = time.perf_counter()
                 targets = session.step(sensors, command)
@@ -523,6 +566,14 @@ def run(args) -> dict:
                 sensors = after
                 closed = viewer is not None and not viewer.is_running()
                 if viewer is not None and not closed:
+                    if keyboard and velocity != shown_velocity:
+                        viewer.set_texts((
+                            mujoco.mjtFontScale.mjFONTSCALE_100,
+                            mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
+                            "W/S forward/back    A/D steer\nSpace or X stop    Q quit",
+                            f"{velocity[0]:+.2f} m/s    {velocity[2]:+.2f} rad/s",
+                        ))
+                        shown_velocity = velocity
                     viewer.sync()
                 completed = time.perf_counter()
                 cycle_ms.append((completed - begin) * 1000)
@@ -553,7 +604,8 @@ def run(args) -> dict:
         "seed": args.seed, "steps": len(control_ms), "simulated_seconds": float(body.data.time),
         "wall_seconds": wall_seconds, "requested_hz": 50,
         "physics_step_ms": 5, "actuator_delay_steps": [3, 6],
-        "command_velocity": list(args.velocity), "stand_seconds": args.stand_seconds,
+        "command_velocity": None if keyboard else list(args.velocity),
+        "keyboard": keyboard is not None, "stand_seconds": args.stand_seconds,
         "controller_ms": timing(control_ms), "exchange_ms": timing(exchange_ms),
         "physics_ms": timing(physics_ms), "cycle_ms": timing(cycle_ms),
         "cycles_over_20ms": sum(t > 20 for t in cycle_ms),
@@ -584,6 +636,8 @@ def main() -> None:
     parser.add_argument("--velocity", type=float, nargs=3, default=(0, 0, 0), metavar=("VX", "VY", "WZ"))
     parser.add_argument("--stand-seconds", type=float, default=2, help="stand before applying the velocity command")
     parser.add_argument("--viewer", action="store_true", help="show MuJoCo (on macOS launch with mjpython)")
+    parser.add_argument("--keyboard", action="store_true",
+                        help="open the paced viewer with W/S movement, A/D steering, Space to stop and Q to quit")
     parser.add_argument("--pace", action="store_true", help="schedule exchanges on absolute 50 Hz releases and skip expired slots")
     parser.add_argument("--strict-realtime", action="store_true", help="fail if any complete host cycle (including optional viewer/reference work) exceeds 20 ms")
     parser.add_argument("--reference-onnx", type=Path, help="compare every Rust target with independent ONNX inference")
@@ -592,6 +646,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="save JSON summary, including firmware report")
     parser.add_argument("--trace", type=Path, help="save sensors/commands/targets as JSON Lines after the run")
     args = parser.parse_args()
+    if args.keyboard:
+        args.viewer = args.pace = True
     if not 1 <= args.steps <= 1_000_000 or not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("steps must be 1..1000000 and timeout must be positive")
     if not all(math.isfinite(v) for v in (*args.velocity, args.stand_seconds)) or args.stand_seconds < 0:
