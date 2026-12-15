@@ -595,6 +595,8 @@ CHIP_IDENTITY = re.compile(
     r'|target_(?:arch|cpu|feature)|CARGO_CFG_TARGET_(?:ARCH|FEATURE)'
     r'|__XTENSA__|__riscv\w*|__ARM_ARCH\w*|__aarch64__|__arm__|__thumb__|__x86_64__|__i386__)\b'
     r'|#\s*include\s*[<"][^>"]*(?:arch/(?:board|chip|xtensa|arm|risc-v)/|chips/)'
+    r'|(?:#\s*\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\()[^\];{}]*'
+    r'\b(?:esp32\w*|rp20\w*|rp23\w*|stm32\w*|nrf\d\w*|imxrt\w*)\b'
 )
 
 

@@ -58,10 +58,11 @@ class HalBoundariesTests(unittest.TestCase):
                 path = self.write(shared, source)
                 self.assertTrue(any('shared OS HAL' in error for error in self.errors()))
                 path.unlink()
-        path = self.write('hal/demo/src/platform/nuttx/mod.rs',
-                          '#[cfg(target_arch = "xtensa")] fn f() {}')
-        self.assertTrue(any('shared OS HAL' in error for error in self.errors()))
-        path.unlink()
+        for cfg in ('target_arch = "xtensa"', 'feature = "esp32s3"'):
+            with self.subTest(cfg=cfg):
+                path = self.write('hal/demo/src/platform/nuttx/mod.rs', f'#[cfg({cfg})] fn f() {{}}')
+                self.assertTrue(any('shared OS HAL' in error for error in self.errors()))
+                path.unlink()
 
         chip = 'hal/demo/src/platform/nuttx/ffi/chips/esp32s3/memory.c'
         self.write(chip, 'int f(void) { return esp_spiram_allocable_vaddr_start(); }')
