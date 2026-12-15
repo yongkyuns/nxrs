@@ -137,6 +137,11 @@ impl Controller {
         self.previous_targets = None;
     }
 
+    /// PIL peers compare inference using the actual action history fed back.
+    pub(crate) fn raw_action(&self) -> &[f32; ACTION_LEN] {
+        &self.previous_action
+    }
+
     pub fn step(
         &mut self,
         sensors: &Sensors,

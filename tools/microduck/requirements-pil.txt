@@ -1,0 +1,6 @@
+# CPU-only processor-in-the-loop host. No torch, mjlab, Warp or CUDA runtime.
+numpy==2.3.5
+mujoco==3.10.0
+onnxruntime==1.32.0
+pyserial==3.5
+better-actuator-models @ git+https://github.com/Rhoban/bam.git@7aa9bb8c2d6d926fb60972e3de121893a3d7d6ec

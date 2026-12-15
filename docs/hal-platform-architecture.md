@@ -248,6 +248,15 @@ scheduling belongs to the execution HAL. Standard Rust still owns files,
 sockets, thread creation, waiting and joins. Device-specific qualification stays
 under `tests/`.
 
+`console::open_binary(timeout)` acquires the configured console with raw byte
+handling and finite per-read/write waits. It owns an independent nonblocking
+descriptor and restores the previous terminal settings before releasing its
+lease. The caller still bounds complete frames and sessions, runs as the
+foreground console command, and uses a profile that keeps other writers off
+the stream. The provider uses native readiness with ordinary `File` I/O and
+adds no worker. A profile must reserve receive space for the largest peer burst;
+a stream interface alone does not guarantee lossless native buffering.
+
 `hal/syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
 It uses ordinary Rust file ownership for reads and a private native binding for
 NuttX's raw syslog channel entry point and configured device name. Formatting

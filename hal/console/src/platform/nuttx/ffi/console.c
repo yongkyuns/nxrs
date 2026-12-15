@@ -25,8 +25,34 @@ int console_ready(int descriptor)
   struct pollfd fd = { .fd = descriptor, .events = POLLIN };
   int result = poll(&fd, 1, 0);
   if (result < 0) return errno == EINTR ? 0 : -1;
-  if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+  if (fd.revents & (POLLERR | POLLHUP | POLLNVAL))
+    {
+      errno = (fd.revents & POLLNVAL) ? EBADF : EIO;
+      return -1;
+    }
   return (fd.revents & POLLIN) != 0;
+}
+
+int console_wait(int descriptor, int writing, int timeout_ms)
+{
+  short event = writing ? POLLOUT : POLLIN;
+  struct pollfd fd = { .fd = descriptor, .events = event };
+  int result = poll(&fd, 1, timeout_ms);
+  if (result < 0) return errno == EINTR ? 0 : -1;
+  if (fd.revents & (POLLERR | POLLHUP | POLLNVAL))
+    {
+      errno = (fd.revents & POLLNVAL) ? EBADF : EIO;
+      return -1;
+    }
+  return (fd.revents & event) != 0;
+}
+
+int console_write_room(int descriptor)
+{
+  int bytes = 0;
+  if (ioctl(descriptor, FIONSPACE, (unsigned long)(uintptr_t)&bytes) < 0)
+    return -1;
+  return bytes;
 }
 
 int console_mode(int descriptor, uint32_t saved[6], int raw)

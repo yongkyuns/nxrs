@@ -2,13 +2,15 @@
 
 This app runs Microduck's trained walking/standing policy on NXRS and measures its
 fit within the 20 ms update period. It uses the published weights, observation
-layout, action history, joint mapping and output smoothing. Deterministic test
-inputs let it run on a standalone CoreS3. It produces joint targets but has no
-motor-bus connection.
+layout, action history, joint mapping and output smoothing. It can run a
+standalone compute benchmark or close the loop with the official MuJoCo robot
+through a mock device. The CoreS3 processor-in-the-loop path exchanges simulated
+sensor readings and joint targets over USB. There is no physical motor-bus driver.
 
-This measures the controller's numerical work. Microduck's Linux daemons, camera,
-gamepad, servo transport, fall recovery and pickup behavior are outside this app.
-Generated inputs are not a physics simulation or a test of robot balance.
+The default benchmark measures numerical work with deterministic inputs. For
+robot balance and movement tests, use [the MuJoCo path below](#mujoco-processor-in-the-loop).
+Microduck's Linux daemons, camera, physical servo transport, fall recovery and
+pickup behavior are outside this prototype.
 
 ## Run it
 
@@ -130,10 +132,15 @@ tools. The flashable image SHA-256 was
 `0d0a9d025ec1cd87f845d21d6d7406356be02773eb831c3f71d37406bf3361cd`.
 Rebuilds after source or tool changes can have different sizes and hashes.
 
-Physical heap availability, stack high water, inference time and achieved update
-rate remain to be measured on the board. At 50 Hz the graph logically reads about
-39.6 MB/s of weights. This is a calculation from the graph, not measured flash
-bandwidth; flash/cache behavior may limit throughput even though the image fits.
+The [physical results on PR #595](https://github.com/yongkyuns/nxrs/pull/595)
+measured 54.0 ms mean inference on this stock image. Local PSRAM clock/placement
+changes achieved 17.0 ms mean, a 19 ms observed maximum and 90% of one core in a
+6,000-update standalone run. Those optimization changes are not included in this
+branch. The 44% estimate in that report extrapolates an SRAM-backed layer; it is
+not a measured complete controller. The PIL profile retains stock clocks and
+flash-backed weights, so lockstep is the initial mode for target testing.
+At 50 Hz the graph logically reads about 39.6 MB/s of weights; that calculation
+does not establish achievable flash bandwidth.
 
 ## Check and extend
 
@@ -169,3 +176,179 @@ limits, arming, fault handling and motor transport. Nonfinite policy observation
 and actions are rejected without advancing history. Mouth feedback is excluded
 from the policy, and a nonfinite mouth command closes the mouth. The numerical
 checks are not a motor safety system.
+
+## MuJoCo processor in the loop
+
+Run the complete observation → policy → target path against Microduck's official
+MuJoCo robot. `RobotIo` supplies one coherent body/joint observation and receives
+fifteen targets. `control_tick` uses that boundary without knowing whether the
+body is simulated or physical. Desired motion remains separate application intent.
+The USB mock device runs the same Rust controller on CoreS3 or in a host process.
+A later Dynamixel/IMU provider can implement `RobotIo` without changing the policy.
+Physical transport, radio control, arming and the production fault supervisor
+remain separate work.
+
+### Prepare and run on the host
+
+Use Python 3.12 on Linux or macOS. CPU MuJoCo needs no GPU, CUDA, PyTorch or mjlab.
+From the NXRS repository root:
+
+```sh
+python3.12 -m venv target/microduck-pil-venv
+target/microduck-pil-venv/bin/pip install -r tools/microduck/requirements-pil.txt
+git clone https://github.com/pollen-robotics/microduck_rl.git target/microduck-rl
+git -C target/microduck-rl checkout 5cb94acc14fdaeca0e0e2b20e076b18761db0aaf
+cargo build --locked --release -p nxrs-microduck
+target/microduck-pil-venv/bin/python tools/microduck/pil.py \
+  --upstream target/microduck-rl --native target/release/microduck \
+  --steps 1000 --velocity 0.25 0 0 --output target/pil-walk.json
+```
+
+This starts the actual NXRS binary with `--pil-stdio`, stands for two simulated
+seconds, then commands 0.25 m/s forward for eighteen seconds. JSON output records
+controller, link and physics timings, maximum tilt, minimum trunk height and final
+displacement. Zero velocity tests standing; `--velocity 0.25 0 0.5` tests a turn
+while walking.
+Commanded speed is a policy input, not a guarantee of exact tracking.
+
+Add `--viewer --pace` to watch. On macOS use the venv's `mjpython` instead of
+`python` for the viewer. Without `--viewer`, no display is needed.
+`--trace target/pil-walk.jsonl` saves every sensor snapshot, command, target and
+raw action. `sensor_time_s` and `applied_until_s` distinguish the observation
+instant from the end of the commanded 20 ms physics interval.
+
+The bridge checks the upstream commit and refuses edited simulator inputs. It
+reuses `scene.xml` and the CPU BAM setup from upstream `scripts/infer_policy.py`.
+BAM is pinned to `7aa9bb8c2d6d926fb60972e3de121893a3d7d6ec`: metal-gear XL330 on
+both hip-pitch joints, both knees and neck pitch, and plastic-gear XL330 elsewhere.
+The run uses 7.4 V supply, voltage-sag gain 0.1, firmware position gain 200,
+5 ms physics steps and the upstream 3–6-step actuator command delay. `--seed`
+fixes the delay sequence. Assets stay in the upstream checkout under its
+[mesh license](https://github.com/pollen-robotics/microduck_rl/blob/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf/LICENSE-MODELS.md)
+and Apache-2.0 code license.
+
+### Run on CoreS3
+
+```sh
+cargo nxrs build --app microduck --profile m5stack-cores3-microduck-pil \
+  --out target/microduck-pil-cores3
+```
+
+Flash this build's `nuttx/nuttx.bin` using the procedure above, then reset to NSH.
+Close any serial monitor so the bridge can own USB. Replace `PORT` with the actual
+board port, such as `/dev/ttyACM0` or `/dev/cu.usbmodem…`:
+
+```sh
+target/microduck-pil-venv/bin/python tools/microduck/pil.py \
+  --upstream target/microduck-rl --port PORT \
+  --steps 1000 --velocity 0.25 0 0 --output target/pil-cores3-walk.json
+```
+
+The bridge waits for NSH, launches `microduck --pil`, waits for the raw-console
+ready message, and starts the binary session. STOP ends the run and returns the
+firmware's CPU/heap/stack report before NSH resumes. Native logs go to RAM so
+they cannot corrupt packets. Terminal settings are restored on stop or transport
+failure; an idle transport wait is bounded to one second. The bridge does not
+flash the device.
+
+### PIL target build measurement
+
+The CoreS3 PIL profile built on 2026-12-15 with the command above. These sizes
+cover the complete firmware, including NuttX, NSH, the Rust runtime, controller,
+profiling and USB transport:
+
+| Linked resource | Bytes |
+| --- | ---: |
+| Flashable `nuttx.bin` | 1,086,612 |
+| Static internal SRAM: IRAM + DRAM | 55,932 |
+| IRAM, included above | 34,304 |
+| DRAM data, BSS and noinit, included above | 21,628 |
+| Additional RTC memory | 60 |
+| Policy constants in memory-mapped flash | 791,584 |
+
+Compared with the original #595 build above, the combined PIL changes add 70,640
+image bytes and 1,552 static SRAM bytes. This includes controller, protocol,
+console and profile changes; it does not isolate USB's cost. Address-alias padding
+and debug sections are excluded from SRAM accounting. Task stacks and runtime
+heap allocations remain additional costs. PSRAM stays disabled.
+
+The build passed 135 ABI checks and the strict target math/provider checks. ELF
+symbols confirm 256-byte USB RX and console TX rings. It used Espressif Rust
+`1.100.0-nightly (860c29730 2026-11-16)`, GCC `16.2.0_20261109`, NuttX
+`4268617f28ad0ed7e900a081ea1b33c9347458b3` with NXRS patches, and these PIL changes
+based on NXRS `81d8a75b0b20d8a56755ffd1f9c136c4c3006373`. Build records are in
+`target/microduck-pil-cores3/{provenance.txt,abi-report.json,math-report.json}`.
+
+The flashable image SHA-256 is
+`1ceef3b34fb5c4fcb49d30075b2e8ead5e8d35b5b94a0d4c88a58612ab3105b6`.
+This qualifies compilation and linked footprint. Physical USB operation,
+CoreS3-to-MuJoCo execution, and target runtime heap/stack measurements have not
+been run for this PIL build.
+
+### Sensors, time and reference checking
+
+| Host → controller | Controller → host |
+| --- | --- |
+| Trunk gyro `[x forward, y left, z up]`, rad/s | Fifteen absolute joint targets, radians |
+| Unit gravity in trunk frame; upright `[0, 0, -1]` | Dynamixel proportional-gain register value |
+| Fifteen absolute encoder angles and velocities, rad and rad/s | Clamp mask and controller wall time |
+| Desired velocity, head/body offsets and mouth opening | Fourteen raw actions for reference checking |
+
+Joints are resolved by name, including mouth at index 9. The host sends absolute
+angles; the controller subtracts home. Gravity comes from trunk attitude, not
+normalized raw acceleration. Returned final targets go directly to BAM servos,
+without a second action scale or low-pass filter. This tests ideal observations
+and simulated actuator dynamics; real IMU errors, encoder quantization and bus
+faults require separate qualification.
+
+`MDP1` packets carry little-endian fields, a session identifier, step number and
+CRC-32. There is one request in flight. STEP is 208 bytes and its reply is 148
+bytes: 17.8 kB/s combined at 50 Hz before USB overhead. Identical duplicate steps
+replay the cached result without advancing policy history. Conflicting duplicates,
+stale sessions and out-of-order steps fail. The host never advances physics on a
+rejected, corrupted or missing response. See [`src/pil/wire.rs`](src/pil/wire.rs)
+for framing and [`src/pil/mod.rs`](src/pil/mod.rs) for payload/session behavior.
+
+This is **lockstep**: each accepted target advances four 5 ms physics steps. The
+world pauses while CoreS3 computes or USB is delayed. A stable walking trajectory
+therefore establishes integration, not the ability to meet a real robot's 20 ms
+deadline. `--pace` limits playback speed but retains lockstep behavior.
+`--strict-realtime` fails if any complete measured host cycle exceeds 20 ms;
+cycles include optional reference checking, trace collection and viewer work,
+and exclude pacing sleeps. Controller, request/reply and physics times are also
+reported separately. This check does not simulate a moving plant during a late
+command.
+
+The stock flash-backed controller remains useful for lockstep CoreS3 tests even
+when it takes longer than 20 ms. The optimized weight placement from #595 must
+be integrated and measured with this complete path before claiming real time.
+
+To compare with independent ONNX Runtime inference, pass `--reference-onnx FILE`.
+Use the exact official `velstand.onnx` at the immutable source URL in
+[`model/model.json`](model/model.json); the bridge checks its SHA-256. It evaluates
+the same sensor, intent and previous **Rust raw-action** inputs and checks both
+raw actions and final targets at `1e-4` absolute tolerance. Letting ONNX feed its
+own previous actions would compare different observations after rounding errors
+and would not establish per-step equivalence. Reference inference runs only on
+the host and never supplies the targets applied to physics.
+
+```sh
+MICRODUCK_RL=target/microduck-rl \
+MICRODUCK_NATIVE=target/release/microduck \
+MICRODUCK_ONNX=/path/to/velstand.onnx \
+  target/microduck-pil-venv/bin/python tools/microduck/test_pil.py -v
+```
+
+The suite checks corrupt/truncated packets, fragmented reads, stale replies,
+duplicate handling, simulator coordinates, deterministic actuator delay, and
+native-controller standing/walking/turning. A POSIX pseudo-terminal covers serial
+launch, binary control characters and return to the shell. This checks the host
+serial flow and Rust protocol, not physical USB or NuttX terminal behavior.
+Missing integration inputs are reported as skipped tests. Recorded native
+results are in [`pil-results.json`](../../tools/microduck/pil-results.json).
+
+The recorded runs remain upright while standing, walking and turning during
+forward motion. A yaw-only command of 0.5 rad/s produced little rotation in this
+policy/model setup despite matching ONNX inference; the results retain that
+limitation. These tests establish integration and selected behaviors, not full
+velocity-tracking or sim-to-real qualification.
