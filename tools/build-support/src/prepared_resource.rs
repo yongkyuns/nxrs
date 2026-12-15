@@ -45,7 +45,7 @@ pub fn selected(
     let source = directory.join("src/platform/nuttx/ffi");
     let mut paths = Vec::new();
     native::tree(&source, &mut paths)?;
-    Ok(!native::sources(&source, &paths).is_empty()
+    Ok((!native::sources(&source, &paths).is_empty() || source.join("chips").is_dir())
         && native::required_features(&manifest, "nuttx")?
             .iter()
             .all(|feature| features.contains(feature)))
@@ -220,7 +220,8 @@ pub fn prepare(
     let mut paths = Vec::new();
     native::tree(&resource.source, &mut paths)?;
     paths.sort();
-    let sources = native::sources(&resource.source, &paths);
+    let include = Path::new(resource.data["include"].as_str().unwrap());
+    let sources = native_nuttx::sources(&resource.source, &paths, include)?;
     if sources.is_empty() {
         return Err("native resource has no helper sources".into());
     }

@@ -200,6 +200,17 @@ Cross-crate resource witnesses may retain explicit source injection under tests.
 All HAL selectors
 now name their exports explicitly; wildcard exports obscure implementation boundaries.
 
+Shared OS implementations use APIs available across their supported targets.
+Chip or board identity must never choose behavior inside those implementations.
+For a private NuttX ABI hook that requires silicon-specific calls, put the
+implementation under the owning HAL's `src/platform/nuttx/ffi/chips/<chip>/`.
+Native preparation builds the common sources and selects one chip directory
+using `CONFIG_ARCH_CHIP` from the effective NuttX headers. An explicit `unbound`
+implementation can report unavailable when the capability permits it.
+Board profiles supply resource configuration through the portable capability
+contract. The architecture audit checks shared providers for chip API calls,
+private chip headers, and target-identity conditions.
+
 Platform factories supply resource budgets such as worker stack size. Providers
 report capabilities; shared behavior does not infer them from the OS name.
 Ordinary `cfg(test)` and language/ABI requirements inside a platform provider

@@ -100,12 +100,61 @@ fn dependencies(text: &str) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// Compile shared ABI helpers and exactly one implementation of any chip hooks.
+/// The identity comes from the configured NuttX headers rather than Rust's
+/// target triple, which can cover multiple chips.
+pub(crate) fn sources<'a>(
+    directory: &Path,
+    paths: &'a [PathBuf],
+    include: &Path,
+) -> Result<Vec<&'a PathBuf>> {
+    let mut sources = crate::native::sources(directory, paths);
+    let variants = directory.join("chips");
+    if !variants.is_dir() {
+        return Ok(sources);
+    }
+
+    let config = fs::read_to_string(include.join("nuttx/config.h")).map_err(|e| e.to_string())?;
+    let chip = config
+        .lines()
+        .find_map(|line| {
+            let mut words = line.split_whitespace();
+            match (words.next(), words.next(), words.next()) {
+                (Some("#define"), Some("CONFIG_ARCH_CHIP"), Some(chip)) => Some(chip),
+                _ => None,
+            }
+        })
+        .and_then(|chip| chip.strip_prefix('"')?.strip_suffix('"'))
+        .filter(|chip| {
+            !chip.is_empty()
+                && chip
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        })
+        .ok_or("native chip adapters require a valid configured NuttX chip")?;
+    let selected = variants.join(chip);
+    let selected = if selected.is_dir() {
+        selected
+    } else {
+        variants.join("unbound")
+    };
+    let chip_sources = crate::native::sources(&selected, paths);
+    if chip_sources.is_empty() {
+        return Err(format!(
+            "no native ABI sources for NuttX chip {chip} in {}",
+            selected.display()
+        ));
+    }
+    sources.extend(chip_sources);
+    Ok(sources)
+}
+
 pub fn build(
     capability: &Path,
     suffix: &str,
     target: &str,
     out: &Path,
-    sources: &[&PathBuf],
+    paths: &[PathBuf],
     mut directives: Vec<String>,
 ) -> Result<Vec<String>> {
     directives.push("cargo:rerun-if-env-changed=NXRS_NUTTX_NATIVE_CONFIG".into());
@@ -113,12 +162,16 @@ pub fn build(
         env::var_os("NXRS_NUTTX_NATIVE_CONFIG")
             .ok_or("NuttX HAL helpers need the configured native context; use cargo nxrs build")?,
     );
+    let directory = capability.join("src/platform/nuttx/ffi");
+    let data = read_context(&context, target)?;
+    let include = Path::new(data["include"].as_str().unwrap());
+    let sources = sources(&directory, paths, include)?;
     compile(
-        &capability.join("src/platform/nuttx/ffi"),
+        &directory,
         suffix,
         target,
         out,
-        sources,
+        &sources,
         (&context, None),
         directives,
     )
@@ -297,6 +350,33 @@ pub(crate) fn compile(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn selects_only_the_configured_chip_or_the_explicit_fallback() {
+        let temp = crate::TempDir::new(&env::temp_dir()).unwrap();
+        let source = temp.0.join("ffi");
+        let include = temp.0.join("include");
+        fs::create_dir_all(include.join("nuttx")).unwrap();
+        let config = include.join("nuttx/config.h");
+        let common = source.join("common.c");
+        let esp = source.join("chips/esp32s3/hook.c");
+        let rp = source.join("chips/rp23xx/hook.c");
+        let unbound = source.join("chips/unbound/hook.c");
+        for path in [&common, &esp, &rp, &unbound] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        let paths = vec![common.clone(), esp.clone(), rp.clone(), unbound.clone()];
+        for (chip, leaf) in [("esp32s3", &esp), ("rp23xx", &rp), ("other", &unbound)] {
+            fs::write(&config, format!("#define CONFIG_ARCH_CHIP \"{chip}\"\n")).unwrap();
+            assert_eq!(sources(&source, &paths, &include).unwrap(), [&common, leaf]);
+        }
+        fs::remove_file(unbound).unwrap();
+        assert!(sources(&source, &paths, &include).is_err());
+        fs::write(config, "#define CONFIG_ARCH_CHIP \"../esp32s3\"\n").unwrap();
+        assert!(sources(&source, &paths, &include).is_err());
+    }
+
     #[test]
     fn actual_helpers_use_configured_headers_and_replace_their_own_archive() {
         // Host compiler checks build ownership/invalidations; this is not target ABI qualification.

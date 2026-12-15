@@ -194,6 +194,11 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   parallel `hal/<capability>/ffi/<platform>`
   tree or impose one C HAL API across platforms. Each provider consumes only
   the SDK/target operations it needs; shared behavior and contracts stay in Rust.
+- An OS provider uses APIs common to its supported targets. Keep chip and board
+  APIs, headers, and target-identity conditions out of shared implementations.
+  Put unavoidable chip-specific NuttX ABI calls in `ffi/chips/<chip>/` beside
+  their owning provider. The build selects the chip from the configured NuttX
+  headers. Profiles supply hardware settings through portable contracts.
 - Avoid redundant `nxrs_` prefixes on private functions, native ABI symbols,
   internal cfg names and files. Retain namespacing only where an external
   interface or global symbol collision makes it necessary.

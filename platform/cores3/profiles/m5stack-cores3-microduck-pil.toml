@@ -5,6 +5,10 @@ hal = { console = "nuttx" }
 [console]
 device = "/dev/console"
 
+[memory]
+kernel = "internal"
+user = "external"
+
 # Kconfig tables replace the inherited table, so keep the base clock, math,
 # measurement and scheduling requirements here alongside the USB additions.
 [kconfig]

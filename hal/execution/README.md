@@ -14,8 +14,11 @@ copy owns its allocation and releases it on drop. The selected provider
 validates the full range and alignment. Allocation and copying belong in
 session setup, outside deadline-sensitive work.
 
-ESP32-S3 flat NuttX builds with a separate PSRAM user heap supply this
-capability. An unbound or single-heap provider returns `Unsupported`.
+The NuttX profile must declare the kernel heap as internal and the user heap
+as external in `[memory]`. It must require a flat build and a separate kernel
+heap. The board establishes the physical mapping. The HAL uses common NuttX
+allocator and heap-membership APIs. Profiles without a declared mapping
+return `Unsupported`.
 
 ## Resource snapshots
 

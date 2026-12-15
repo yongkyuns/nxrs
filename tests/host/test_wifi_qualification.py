@@ -17,7 +17,7 @@ class WifiQualificationTests(unittest.TestCase):
         native = (WIFI.ROOT / 'hal/wifi/src/platform/nuttx/ffi/wifi_station.c').read_text()
         helpers = native[native.index('static int named('):
                          native.index('int wifi_station_available(')]
-        bindings = native[native.index('int wifi_quiescence_available('):
+        bindings = native[native.index('int wifi_interface_flags_get('):
                           native.index('int wifi_station_disconnect(')]
         source = r'''
 #include <assert.h>
@@ -45,6 +45,7 @@ static int fake_ioctl(int fd, int command, unsigned long argument) {
 }
 #define ioctl fake_ioctl
 ''' + helpers + bindings + r'''
+int wifi_quiescence_available(void);
 int main(void) {
   uint32_t flags = 0, mask = 0;
   assert(wifi_quiescence_available() == EXPECT_AVAILABLE);
@@ -79,16 +80,20 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / 'flags.c').write_text(source)
-            for defines in (['-DEXPECT_AVAILABLE=0'],
-                            ['-DCONFIG_ARCH_CHIP_ESP32S3', '-DCONFIG_ESPRESSIF_WIFI_STATION',
-                             '-DEXPECT_AVAILABLE=1'],
-                            ['-DCONFIG_ARCH_CHIP_ESP32S3', '-DCONFIG_ESPRESSIF_WIFI_STATION',
-                             '-DCONFIG_SMP', '-DEXPECT_AVAILABLE=1'],
-                            ['-DCONFIG_ARCH_CHIP_ESP32S3', '-DCONFIG_ESPRESSIF_WIFI_STATION',
-                             '-DCONFIG_ESPRESSIF_WIFI_SOFTAP', '-DEXPECT_AVAILABLE=0']):
+            (path / 'nuttx').mkdir()
+            (path / 'nuttx/config.h').touch()
+            ffi = WIFI.ROOT / 'hal/wifi/src/platform/nuttx/ffi'
+            for chip, defines in (
+                ('unbound', ['-DCONFIG_ESPRESSIF_WIFI_STATION', '-DEXPECT_AVAILABLE=0']),
+                ('esp32s3', ['-DCONFIG_ESPRESSIF_WIFI_STATION', '-DEXPECT_AVAILABLE=1']),
+                ('esp32s3', ['-DCONFIG_ESPRESSIF_WIFI_STATION', '-DCONFIG_SMP', '-DEXPECT_AVAILABLE=1']),
+                ('esp32s3', ['-DCONFIG_ESPRESSIF_WIFI_STATION', '-DCONFIG_ESPRESSIF_WIFI_SOFTAP',
+                             '-DEXPECT_AVAILABLE=0']),
+            ):
+                adapter = ffi / 'chips' / chip / 'quiescence.c'
                 result = subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', *defines,
-                                         str(path / 'flags.c'), '-o', str(path / 'flags')],
-                                        text=True, capture_output=True)
+                                         '-I', str(path), str(adapter), str(path / 'flags.c'),
+                                         '-o', str(path / 'flags')], text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 result = subprocess.run([str(path / 'flags')], text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)

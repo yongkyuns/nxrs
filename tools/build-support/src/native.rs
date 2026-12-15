@@ -156,7 +156,7 @@ pub fn build(capability: &Path, os: &str, target: &str, out: &Path) -> Result<Ve
     tree(&source_dir, &mut paths)?;
     paths.sort();
     let sources = sources(&source_dir, &paths);
-    if sources.is_empty() {
+    if sources.is_empty() && (os != "nuttx" || !source_dir.join("chips").is_dir()) {
         return Ok(inputs);
     }
     let m = manifest(&capability.join("Cargo.toml"))?;
@@ -199,7 +199,7 @@ pub fn build(capability: &Path, os: &str, target: &str, out: &Path) -> Result<Ve
                 "{package} requires a prepared native archive; use cargo nxrs build"
             ));
         }
-        return crate::native_nuttx::build(capability, &suffix, target, out, &sources, inputs);
+        return crate::native_nuttx::build(capability, &suffix, target, out, &paths, inputs);
     }
     if !["linux", "macos"].contains(&os) {
         return Err(format!("native sources for {os} are not supported yet"));

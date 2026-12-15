@@ -199,7 +199,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
             | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
-            | "iram-layout" | "radio-firmware" | "math" | "metadata")
+            | "iram-layout" | "radio-firmware" | "math" | "memory" | "metadata")
         {
             return Err(format!("unknown profile field {key}; product annotations belong under [metadata]"));
         }
@@ -1219,6 +1219,22 @@ impl Profile {
     pub fn validate_resources(&self) -> Result<()> {
         self.detector()?;
         self.cellular_uart()?;
+        if let Some(memory) = self.data.get("memory") {
+            let requires = |setting: &str| {
+                self.data["kconfig"]["require"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(setting)))
+            };
+            if self.binding("execution") != "nuttx"
+                || !keys(memory, &["kernel", "user"], &[])
+                || memory["kernel"] != "internal"
+                || memory["user"] != "external"
+                || !requires("CONFIG_BUILD_FLAT=y")
+                || !requires("CONFIG_MM_KERNEL_HEAP=y")
+            {
+                return Err("memory placement requires flat NuttX execution, a separate kernel heap, and the internal-kernel/external-user layout".into());
+            }
+        }
         if let Some(v) = self.data.get("scheduling") {
             if self.binding("execution") == "none"
                 || !keys(v, &["background", "normal"], &[])
@@ -1565,6 +1581,9 @@ impl Profile {
                 );
             }
             "execution" if self.binding(capability) != "none" => {
+                if self.data.get("memory").is_some() {
+                    env("EXECUTION_SPLIT_HEAP", "internal-kernel".into());
+                }
                 for key in ["background", "normal"] {
                     env(
                         &format!("EXECUTION_{}_PRIORITY", key.to_uppercase()),
@@ -1607,6 +1626,20 @@ mod tests {
             .join("../..")
             .canonicalize()
             .unwrap()
+    }
+
+    #[test]
+    fn memory_placement_requires_the_declared_nuttx_split() {
+        let profile = Profile::resolve(&root(), "m5stack-cores3-microduck-pil").unwrap();
+        assert!(profile.validate_resources().is_ok());
+
+        let mut wrong_region = profile.clone();
+        wrong_region.data["memory"]["user"] = json!("internal");
+        assert!(wrong_region.validate_resources().unwrap_err().contains("memory placement"));
+
+        let mut shared_heap = profile;
+        shared_heap.data["kconfig"]["require"] = json!(["CONFIG_BUILD_FLAT=y"]);
+        assert!(shared_heap.validate_resources().unwrap_err().contains("memory placement"));
     }
 
     #[test]

@@ -2,24 +2,18 @@ use crate::memory::{Error, Region};
 use core::{ffi::c_void, ops::Deref, ptr::NonNull};
 
 unsafe extern "C" {
-    fn execution_external_heap_start() -> usize;
-    fn execution_external_heap_end() -> usize;
-    fn execution_heap_allocate(internal: bool, alignment: usize, size: usize) -> *mut c_void;
-    fn execution_heap_free(internal: bool, pointer: *mut c_void);
-}
-
-fn external_range() -> core::ops::Range<usize> {
-    // SAFETY: the provider reports the bounds of its initialized user heap.
-    unsafe { execution_external_heap_start()..execution_external_heap_end() }
+    fn execution_heap_allocate(kernel: bool, alignment: usize, size: usize) -> *mut c_void;
+    fn execution_heap_member(kernel: bool, pointer: *mut c_void) -> bool;
+    fn execution_heap_free(kernel: bool, pointer: *mut c_void);
 }
 
 pub fn split_heap_available() -> bool {
-    !external_range().is_empty()
+    option_env!("EXECUTION_SPLIT_HEAP") == Some("internal-kernel")
 }
 
 pub struct HeapCopy<T: Copy> {
     pointer: NonNull<T>,
-    internal: bool,
+    kernel: bool,
 }
 
 // SAFETY: the allocation is owned, read-only and freed by a thread-safe allocator.
@@ -30,34 +24,41 @@ unsafe impl<T: Copy + Sync> Sync for HeapCopy<T> {}
 impl<T: Copy> HeapCopy<T> {
     /// Copy bytes directly into the selected heap without a stack-sized temporary.
     pub fn new(source: &T, region: Region) -> Result<Self, Error> {
-        let external = external_range();
-        if external.is_empty() {
+        if !split_heap_available() {
             return Err(Error::Unsupported);
         }
-        let internal = region == Region::Internal;
+        Self::allocate(source, region)
+    }
+
+    pub(super) fn allocate(source: &T, region: Region) -> Result<Self, Error> {
+        // The resolved profile assigns the internal region to the kernel heap.
+        let kernel = region == Region::Internal;
         if size_of::<T>() == 0 {
             return Ok(Self {
                 pointer: NonNull::dangling(),
-                internal,
+                kernel,
             });
         }
 
         // SAFETY: T has a valid size and alignment. This provider owns the resulting allocation.
-        let pointer = unsafe { execution_heap_allocate(internal, align_of::<T>(), size_of::<T>()) };
+        let pointer = unsafe { execution_heap_allocate(kernel, align_of::<T>(), size_of::<T>()) };
         let copy = Self {
             pointer: NonNull::new(pointer.cast()).ok_or(Error::OutOfMemory)?,
-            internal,
+            kernel,
         };
-        let start = pointer.addr();
-        let end = start
-            .checked_add(size_of::<T>())
+        let last = pointer
+            .addr()
+            .checked_add(size_of::<T>() - 1)
             .ok_or(Error::WrongRegion)?;
-        let in_region = if internal {
-            end <= external.start || start >= external.end
-        } else {
-            start >= external.start && end <= external.end
+        // SAFETY: both pointers denote bytes in the allocation. The native
+        // membership APIs compare addresses without dereferencing them.
+        let belongs = |address| unsafe {
+            execution_heap_member(kernel, address) && !execution_heap_member(!kernel, address)
         };
-        if !in_region || !copy.pointer.as_ptr().is_aligned() {
+        if !copy.pointer.as_ptr().is_aligned()
+            || !belongs(pointer)
+            || !belongs(pointer.with_addr(last))
+        {
             return Err(Error::WrongRegion);
         }
 
@@ -80,7 +81,7 @@ impl<T: Copy> Drop for HeapCopy<T> {
     fn drop(&mut self) {
         if size_of::<T>() != 0 {
             // SAFETY: the pointer belongs to this heap. T: Copy needs no drop glue.
-            unsafe { execution_heap_free(self.internal, self.pointer.as_ptr().cast()) };
+            unsafe { execution_heap_free(self.kernel, self.pointer.as_ptr().cast()) };
         }
     }
 }
