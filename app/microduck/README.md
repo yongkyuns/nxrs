@@ -100,9 +100,11 @@ are pinned to [Microduck commit 258add0](https://github.com/pollen-robotics/micr
 | Outputs | 14 policy-controlled joints and a separately commanded mouth |
 
 Constants become typed read-only data at compile time. Inference uses fixed
-arrays without a model parser, tensor allocator, ONNX runtime or runtime weight
-copy. Platform math supplies float32 arithmetic and `expf` for ELU. The package
-uses release optimization level 3 for matrix loops.
+arrays and reuses the selected weight storage on every update. The standalone
+profile reads weights from flash. The processor-in-the-loop profile prepares
+its [weight placement](#firmware-configuration-and-budget) at session startup.
+Platform math supplies float32 arithmetic and `expf` for ELU. The package uses
+release optimization level 3 for matrix loops.
 
 ### CoreS3 build measurement
 
@@ -132,15 +134,13 @@ tools. The flashable image SHA-256 was
 `0d0a9d025ec1cd87f845d21d6d7406356be02773eb831c3f71d37406bf3361cd`.
 Rebuilds after source or tool changes can have different sizes and hashes.
 
-The [physical results on PR #595](https://github.com/yongkyuns/nxrs/pull/595)
-measured 54.0 ms mean inference on this stock image. Local PSRAM clock/placement
-changes achieved 17.0 ms mean, a 19 ms observed maximum and 90% of one core in a
-6,000-update standalone run. Those optimization changes are not included in this
-branch. The 44% estimate in that report extrapolates an SRAM-backed layer; it is
-not a measured complete controller. The PIL profile retains stock clocks and
-flash-backed weights, so lockstep is the initial mode for target testing.
-At 50 Hz the graph logically reads about 39.6 MB/s of weights; that calculation
-does not establish achievable flash bandwidth.
+The stock flash-backed image averaged 54.0 ms per inference. A separate
+6,000-update run with experimental PSRAM and SRAM placement averaged 17.0 ms,
+with a 19 ms observed maximum and 90% utilization of one core. The reported
+44% estimate extrapolates from one SRAM-backed layer. At 50 Hz the model would
+request about 39.6 MB/s of weight reads. See the
+[physical results on PR #595](https://github.com/yongkyuns/nxrs/pull/595) and
+the [qualified PIL configuration](#firmware-configuration-and-budget).
 
 ## Check and extend
 
