@@ -156,7 +156,7 @@ pub fn build(capability: &Path, os: &str, target: &str, out: &Path) -> Result<Ve
     tree(&source_dir, &mut paths)?;
     paths.sort();
     let sources = sources(&source_dir, &paths);
-    if sources.is_empty() && (os != "nuttx" || !source_dir.join("chips").is_dir()) {
+    if sources.is_empty() && (os != "nuttx" || !crate::native_nuttx::has_variants(&source_dir)) {
         return Ok(inputs);
     }
     let m = manifest(&capability.join("Cargo.toml"))?;

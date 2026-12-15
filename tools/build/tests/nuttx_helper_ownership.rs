@@ -288,7 +288,8 @@ fn main() {
         .unwrap()
         .success());
 
-    let bucket = updated.parent().unwrap();
+    let (updated_archive, _) = updated;
+    let bucket = updated_archive.parent().unwrap();
     let moved = root.join("moved-archive");
     fs::rename(bucket, &moved).unwrap();
     std::os::unix::fs::symlink(&moved, bucket).unwrap();

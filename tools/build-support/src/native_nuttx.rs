@@ -100,52 +100,71 @@ fn dependencies(text: &str) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-/// Compile shared ABI helpers and exactly one implementation of any chip hooks.
-/// The identity comes from the configured NuttX headers rather than Rust's
-/// target triple, which can cover multiple chips.
+pub(crate) fn has_variants(directory: &Path) -> bool {
+    directory.join("boards").is_dir() || directory.join("chips").is_dir()
+}
+
+fn config_identity<'a>(config: &'a str, symbol: &str) -> Result<&'a str> {
+    config
+        .lines()
+        .find_map(|line| {
+            let mut words = line.split_whitespace();
+            match (words.next(), words.next(), words.next()) {
+                (Some("#define"), Some(name), value) if name == symbol => value,
+                _ => None,
+            }
+        })
+        .and_then(|value| value.strip_prefix('"')?.strip_suffix('"'))
+        .filter(|value| {
+            !value.is_empty()
+                && *value != "unbound"
+                && value.bytes().all(|c| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-')
+                })
+        })
+        .ok_or_else(|| format!("native adapters require a valid configured NuttX {symbol}"))
+}
+
+/// Compile shared ABI helpers and one coherent variant from the effective NuttX configuration.
 pub(crate) fn sources<'a>(
     directory: &Path,
     paths: &'a [PathBuf],
     include: &Path,
 ) -> Result<Vec<&'a PathBuf>> {
     let mut sources = crate::native::sources(directory, paths);
-    let variants = directory.join("chips");
-    if !variants.is_dir() {
+    if !has_variants(directory) {
         return Ok(sources);
     }
 
     let config = fs::read_to_string(include.join("nuttx/config.h")).map_err(|e| e.to_string())?;
-    let chip = config
-        .lines()
-        .find_map(|line| {
-            let mut words = line.split_whitespace();
-            match (words.next(), words.next(), words.next()) {
-                (Some("#define"), Some("CONFIG_ARCH_CHIP"), Some(chip)) => Some(chip),
-                _ => None,
-            }
+    let boards = directory.join("boards");
+    let chips = directory.join("chips");
+    let board = if boards.is_dir() {
+        let name = config_identity(&config, "CONFIG_ARCH_BOARD")?;
+        Some(if name == "custom" {
+            config_identity(&config, "CONFIG_ARCH_BOARD_CUSTOM_NAME")?
+        } else {
+            name
         })
-        .and_then(|chip| chip.strip_prefix('"')?.strip_suffix('"'))
-        .filter(|chip| {
-            !chip.is_empty()
-                && chip
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-        })
-        .ok_or("native chip adapters require a valid configured NuttX chip")?;
-    let selected = variants.join(chip);
-    let selected = if selected.is_dir() {
-        selected
     } else {
-        variants.join("unbound")
+        None
     };
-    let chip_sources = crate::native::sources(&selected, paths);
-    if chip_sources.is_empty() {
+    let (variants, target) = match board {
+        Some(name) if boards.join(name).is_dir() || !chips.is_dir() => (boards, name),
+        _ => (chips, config_identity(&config, "CONFIG_ARCH_CHIP")?),
+    };
+    let mut selected = variants.join(target);
+    if !selected.is_dir() {
+        selected = variants.join("unbound");
+    }
+    let variant_sources = crate::native::sources(&selected, paths);
+    if variant_sources.is_empty() {
         return Err(format!(
-            "no native ABI sources for NuttX chip {chip} in {}",
+            "no native ABI sources for NuttX {target} in {}",
             selected.display()
         ));
     }
-    sources.extend(chip_sources);
+    sources.extend(variant_sources);
     Ok(sources)
 }
 
@@ -352,7 +371,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn selects_only_the_configured_chip_or_the_explicit_fallback() {
+    fn selects_one_board_chip_or_fallback_variant() {
         let temp = crate::TempDir::new(&env::temp_dir()).unwrap();
         let source = temp.0.join("ffi");
         let include = temp.0.join("include");
@@ -366,14 +385,35 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, "").unwrap();
         }
-        let paths = vec![common.clone(), esp.clone(), rp.clone(), unbound.clone()];
+        let mut paths = vec![common.clone(), esp.clone(), rp.clone(), unbound.clone()];
         for (chip, leaf) in [("esp32s3", &esp), ("rp23xx", &rp), ("other", &unbound)] {
             fs::write(&config, format!("#define CONFIG_ARCH_CHIP \"{chip}\"\n")).unwrap();
             assert_eq!(sources(&source, &paths, &include).unwrap(), [&common, leaf]);
         }
         fs::remove_file(unbound).unwrap();
         assert!(sources(&source, &paths, &include).is_err());
-        fs::write(config, "#define CONFIG_ARCH_CHIP \"../esp32s3\"\n").unwrap();
+        fs::write(&config, "#define CONFIG_ARCH_CHIP \"../esp32s3\"\n").unwrap();
+        assert!(sources(&source, &paths, &include).is_err());
+
+        let board = source.join("boards/esp32s3-m5-cores3/hook.c");
+        fs::create_dir_all(board.parent().unwrap()).unwrap();
+        fs::write(&board, "").unwrap();
+        paths.push(board.clone());
+        let chip = "#define CONFIG_ARCH_CHIP \"esp32s3\"\n";
+        for (identity, leaf) in [
+            ("#define CONFIG_ARCH_BOARD \"esp32s3-devkit\"\n", &esp),
+            (
+                concat!(
+                    "#define CONFIG_ARCH_BOARD \"custom\"\n",
+                    "#define CONFIG_ARCH_BOARD_CUSTOM_NAME \"esp32s3-m5-cores3\"\n",
+                ),
+                &board,
+            ),
+        ] {
+            fs::write(&config, format!("{chip}{identity}")).unwrap();
+            assert_eq!(sources(&source, &paths, &include).unwrap(), [&common, leaf]);
+        }
+        fs::write(&config, format!("{chip}#define CONFIG_ARCH_BOARD \"../escape\"\n")).unwrap();
         assert!(sources(&source, &paths, &include).is_err());
     }
 

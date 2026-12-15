@@ -1041,12 +1041,12 @@ impl Profile {
                 &native
             }
         };
-        Ok(crate::hardware::report(
+        crate::hardware::report(
             &self.data,
             graph,
             endpoints,
             &self.catalogs,
-        ))
+        )
     }
     pub fn composition_report(&self, graph: &Composition) -> Value {
         let binding_sources = self

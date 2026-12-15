@@ -201,15 +201,28 @@ All HAL selectors
 now name their exports explicitly; wildcard exports obscure implementation boundaries.
 
 Shared OS implementations use APIs available across their supported targets.
-Chip or board identity must never choose behavior inside those implementations.
-For a private NuttX ABI hook that requires silicon-specific calls, put the
-implementation under the owning HAL's `src/platform/nuttx/ffi/chips/<chip>/`.
-Native preparation builds the common sources and selects one chip directory
-using `CONFIG_ARCH_CHIP` from the effective NuttX headers. An explicit `unbound`
-implementation can report unavailable when the capability permits it.
-Board profiles supply resource configuration through the portable capability
-contract. The architecture audit checks shared providers for chip API calls,
-private chip headers, and target-identity conditions.
+Choose the scope of a hardware dependency from the interface it needs.
+
+- Board profiles and BSPs own which peripherals are present, their pins and buses,
+  and how they are brought up and registered. CoreS3 selects a BMI270 IMU while
+  the WROOM camera profile selects an OV3660. Both use an ESP32-S3. The selected
+  devices reach applications through their existing portable capability APIs.
+- Reusable peripheral protocols belong in `driver/<device>`. A board profile
+  and the device catalogue bind those drivers to concrete resources.
+- When a capability needs a hardware-specific ABI, isolate the calls in a
+  private adapter scoped to that peripheral, chip, or board. Bind the adapter
+  at build or factory time.
+
+NuttX native preparation selects one private variant alongside the common ABI
+sources. A matching `ffi/boards/<board>/` implementation takes precedence over
+`ffi/chips/<chip>/`. The names come from the effective NuttX headers using
+`CONFIG_ARCH_BOARD`, `CONFIG_ARCH_BOARD_CUSTOM_NAME` for custom boards, and
+`CONFIG_ARCH_CHIP`. If a HAL defines variants and none match, its chip directory
+can supply `unbound`, or its board directory can supply `unbound` when there
+are only board variants. The build rejects a missing implementation.
+
+The architecture audit checks shared providers for hardware-specific API calls,
+private hardware headers, and target-identity conditions.
 
 Platform factories supply resource budgets such as worker stack size. Providers
 report capabilities; shared behavior does not infer them from the OS name.
