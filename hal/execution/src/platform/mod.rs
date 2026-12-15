@@ -10,3 +10,6 @@ cfg_if::cfg_if! {
 }
 
 pub use selected::configure_current;
+
+#[cfg(feature = "probe")]
+pub use selected::snapshot;

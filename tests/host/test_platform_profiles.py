@@ -26,6 +26,7 @@ _SPEC.loader.exec_module(PLATFORM_CONFIG)
 FIRMWARE_APPS = {
     "home-cam": ("nxrs-home-cam", "home-cam", "home_cam"),
     "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
+    "microduck": ("nxrs-microduck", "microduck", "microduck"),
     "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
     "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
     "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
@@ -147,6 +148,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 # Hardware qualification does not implicitly select sensor mocks.
                 cores3 = {"gnss": "nuttx", "imu": "nuttx"}
                 expected = {"m5stack-cores3-gnss": cores3,
+                            "m5stack-cores3-microduck": {"execution": "nuttx"},
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
                                 ("imu", "gnss", "console", "syslog", "display", "touch", "settings",

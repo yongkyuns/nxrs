@@ -1,0 +1,4 @@
+# Host-only export/reference generation; never part of the firmware.
+numpy==2.3.5
+onnx==1.23.2
+onnxruntime==1.32.0

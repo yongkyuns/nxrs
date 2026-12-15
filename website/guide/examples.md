@@ -197,6 +197,22 @@ handle `navigation::SensorError::Imu(imu::DeviceError::Unsupported)` from
 The dual-IMU demo declares IMU as required, so the build rejects an unbound
 profile. See [Required and optional devices](profiles.md#required-and-optional-devices).
 
+## Microduck controller
+
+The [Microduck app](../../app/microduck/README.md) runs the published walking
+policy with deterministic sensor and joint inputs. It reports controller timing,
+missed 20 ms deadlines, and CoreS3 heap/stack/CPU observations. The same numerical
+controller runs on the host and in a standalone CoreS3 image; no robot or motor
+connection is required for the compute measurement.
+
+```sh
+cargo run --locked --release -p nxrs-microduck -- --steps 1500
+cargo nxrs build --app microduck --profile m5stack-cores3-microduck
+```
+
+Host results describe host execution. Board timing and a complete robot's sensor
+and actuator workload require their own measurements.
+
 ## Tests and benchmarks
 
 Stress workloads and focused measurement fixtures live alongside the application examples and under `tests/`. Use the [test index](../../tests/README.md) and [Performance and memory](performance.md) when working on those tests; they are separate from the introductory programs.
