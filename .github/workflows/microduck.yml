@@ -63,7 +63,7 @@ jobs:
           toolchain: 1.100.0
       - name: Install native build dependencies
         run: |
-          .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0 python3-venv curl xz-utils build-essential
+          bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0 python3-venv curl xz-utils build-essential
           python3 -m venv target/microduck-venv
           target/microduck-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
           echo "$GITHUB_WORKSPACE/target/microduck-venv/bin" >> "$GITHUB_PATH"
