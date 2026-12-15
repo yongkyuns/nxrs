@@ -1,0 +1,138 @@
+# Microduck controller on CoreS3
+
+This app runs Microduck's trained walking/standing policy on NXRS and measures its
+fit within the 20 ms update period. It uses the published weights, observation
+layout, action history, joint mapping and output smoothing. Deterministic test
+inputs let it run on a standalone CoreS3. It produces joint targets but has no
+motor-bus connection.
+
+This measures the controller's numerical work. Microduck's Linux daemons, camera,
+gamepad, servo transport, fall recovery and pickup behavior are outside this app.
+Generated inputs are not a physics simulation or a test of robot balance.
+
+## Run it
+
+From the NXRS repository root, using the pinned toolchain:
+
+```sh
+cargo run --locked --release -p nxrs-microduck -- --steps 1500
+cargo run --locked --release -p nxrs-microduck -- --steps 1500 --unpaced
+```
+
+The default is 1,500 updates at 50 Hz, taking about 30 seconds when deadlines are
+met. `--unpaced` removes sleeps to measure throughput. Host runs supply host
+timings; CoreS3 heap, stack and CPU counters report unavailable on a host.
+
+After the [target tool setup](../../website/guide/firmware.md#prepare-ubuntu):
+
+```sh
+cargo nxrs build --app microduck --profile m5stack-cores3-microduck --out target/microduck-cores3
+```
+
+This is a separate Simple Boot firmware image. To install it, enter the CoreS3's
+USB download mode and replace `PORT` with its serial port. This replaces the
+board's current firmware:
+
+```sh
+esptool.py -c esp32s3 -p PORT write_flash -fs detect -fm dio -ff 80m 0x0000 target/microduck-cores3/nuttx/nuttx.bin
+```
+
+Reset the board. In its USB serial shell, enter `microduck` or
+`microduck --steps 1500 --unpaced`. `--steps` takes a positive integer;
+`--help` describes both options. See the [CoreS3 hardware reference](../../docs/m5stack-cores3.md)
+for the board and the [vendor guide](https://docs.m5stack.com/en/core/CoreS3)
+for download mode.
+
+The profile selects 240 MHz, an 80 MHz flash clock, a 1 ms OS tick and one active
+CPU. This compute measurement uses internal SRAM, with PSRAM, radios and sensor
+acquisition disabled. The command reserves a 16 KiB stack. Measure its high-water
+mark before reducing it. The final linked image establishes weight placement.
+
+## Read the report
+
+Console output and native memory snapshots occur outside the measured loop.
+There are no extra application threads, queues or per-update logging.
+
+| Row or field | Meaning |
+| --- | --- |
+| `STORAGE model_bytes` | Read-only trained constants, including normalization |
+| `controller_bytes` / `timing_bytes` | Rust object sizes; not total task RAM or measured stack use |
+| `TIMING stage=controller` | Observation construction, inference and output processing: minimum, mean and maximum wall time |
+| `TIMING stage=iteration` | Controller plus generated inputs, checksum and in-loop measurement work; excludes sleeps |
+| `TIMING stage=start_interval` | Interval between successive update starts |
+| `TIMING stage=release_lateness` | Delay from requested release to actual start |
+| `first_control_us` | First controller update, also included in the totals |
+| `achieved_hz` | Start intervals divided by their elapsed time; zero for one sample |
+| `work_overruns` | Iterations taking longer than 20 ms |
+| `deadline_misses` | Paced iterations finishing after their scheduled release plus 20 ms |
+| `skipped_releases` | Expired releases dropped after late work; no catch-up bursts |
+| `control_wall_share_pct` | Controller wall time / run wall time; includes preemption, so it is not CPU utilization |
+| `CPU one_core_pct` | Native calling-task CPU-time delta / matching native sample-time delta, normalized to one core |
+| `HEAP` | Malloc arena total, used, free, largest block and lifetime peak; separate kernel arena when present |
+| `STACK` | Calling-task stack reservation and observed lifetime high-water mark |
+| `TARGETS` / `checksum` | Final targets and running checksum, keeping outputs observable |
+
+Unsupported counters report unavailable. The separately reported CPU window uses
+the same native clock at both ends and includes the trailing snapshot's work.
+Heap and stack peaks are lifetime observations, not reset for this run. The
+`after_report` snapshot also observes stack use from the preceding report output.
+Equal heap endpoints do not prove absence of temporary allocations. See the
+[execution probe](../../hal/execution/README.md) for counter scopes and overhead.
+
+The observed maximum is not a worst-case execution-time bound. A full robot test
+must include servo traffic, IMU acquisition, competing work and fault handling.
+
+## Model and memory
+
+The policy is `velstand.onnx` from the official
+[policy repository](https://huggingface.co/pollen-robotics/microduck-policies),
+revision `236d1835b03ac7b45d962efbf2fe3a6940206112` (`v10`). Controller semantics
+are pinned to [Microduck commit 258add0](https://github.com/pollen-robotics/microduck/tree/258add0bb8478a2bab06c63c3174f25282b2d797).
+
+| Property | Value |
+| --- | --- |
+| Network | 61 → 512 → 256 → 128 → 14; hidden ELU activation, alpha = 1 |
+| Constants | 197,896 float32 values; 791,584 bytes (about 773 KiB) |
+| Matrix work | 196,864 multiply-accumulates/update; 9,843,200/second at 50 Hz |
+| Activation storage | 512 + 256 float32 values; 3,072 bytes |
+| Outputs | 14 policy-controlled joints and a separately commanded mouth |
+
+Constants become typed read-only data at compile time. Inference uses fixed
+arrays without a model parser, tensor allocator, ONNX runtime or runtime weight
+copy. Platform math supplies float32 arithmetic and `expf` for ELU. The package
+uses release optimization level 3 for matrix loops.
+
+## Check and extend
+
+```sh
+cargo test --locked -p nxrs-microduck
+cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
+```
+
+Golden data comes from ONNX Runtime using the pinned model; multiple updates
+check action history and smoothing. The isolated allocation test checks the Rust
+allocator through construction, first use, repeated updates and invalid inputs.
+Native memory and physical timing are separate evidence. The [`model/`](model/)
+source record describes regeneration and Apache-2.0 attribution.
+
+To reproduce the weight export and independent references on the host:
+
+```sh
+python3 -m venv target/microduck-export
+target/microduck-export/bin/pip install -r tools/microduck/requirements.txt
+target/microduck-export/bin/python tools/microduck/export_policy.py --check
+```
+
+The script downloads the immutable official model and verifies its SHA-256.
+Use `--onnx /path/to/velstand.onnx` for the exact same file offline. Omit `--check`
+to regenerate the exported constants and reference data. Source versions,
+hashes and arithmetic layout are recorded in `model/model.json` and the
+[license notice](NOTICE.md).
+
+`Controller::step` accepts actual angular velocity, gravity direction and joint
+measurements in the documented robot frame/order. It returns fifteen target
+angles in radians. The caller owns calibration, freshness, acquisition, actuator
+limits, arming, fault handling and motor transport. Nonfinite policy observations
+and actions are rejected without advancing history. Mouth feedback is excluded
+from the policy, and a nonfinite mouth command closes the mouth. The numerical
+checks are not a motor safety system.

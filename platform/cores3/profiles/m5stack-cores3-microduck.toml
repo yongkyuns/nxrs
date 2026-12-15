@@ -1,0 +1,59 @@
+# CoreS3 controller evaluation with deterministic inputs and native resource
+# measurements. The policy weights stay in flash; the app uses internal RAM.
+board = "esp32s3-m5-cores3:nsh"
+board-dir = "../board"
+target = "xtensa-esp32s3-nuttx"
+crossdev = "xtensa-esp32s3-elf-"
+machine = "Tensilica Xtensa Processor"
+image = "nuttx.bin"
+requires-qemu = false
+hal = { execution = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
+[build]
+size-optimized = true
+
+[scheduling]
+background = 99
+normal = 100
+
+[kconfig]
+enable = [
+  "RAW_BINARY", "ARCH_CHIP_ESP32S3CUSTOM", "ESP32S3CUSTOM_FLASH_16M",
+  "ESP32S3_DEFAULT_CPU_FREQ_240", "ESP32S3_FLASH_FREQ_80M",
+  "ESP32S3_USBSERIAL", "OTHER_SERIAL_CONSOLE", "PTHREAD_MUTEX_TYPES",
+  "DEBUG_FEATURES", "DEBUG_SYMBOLS", "DEBUG_LINK_MAP", "STACK_COLORATION",
+  "ARCH_PERF_EVENTS", "PERF_OVERFLOW_CORRECTION", "SCHED_CRITMONITOR",
+]
+disable = [
+  "NET", "SMP", "DISABLE_PTHREAD", "ARCH_LEDS", "NSH_ARCHINIT",
+  "NSH_PIPELINE", "ESP32S3_QEMU_IMAGE", "ESPRESSIF_WIFI", "ESPRESSIF_BLE",
+  "ESP32S3_SPIRAM", "UART0_SERIAL_CONSOLE",
+]
+set = [
+  "USEC_PER_TICK=1000", "PTHREAD_STACK_DEFAULT=4096", "ARCH_INTERRUPTSTACK=4096",
+  "TLS_TASK_NELEM=1",
+  # Track task CPU time without enabling the unrelated critical-section timers.
+  "SCHED_CRITMONITOR_MAXTIME_THREAD=0", "SCHED_CRITMONITOR_MAXTIME_WQUEUE=-1",
+  "SCHED_CRITMONITOR_MAXTIME_PREEMPTION=-1", "SCHED_CRITMONITOR_MAXTIME_CSECTION=-1",
+  "SCHED_CRITMONITOR_MAXTIME_BUSYWAIT=-1", "SCHED_CRITMONITOR_MAXTIME_IRQ=-1",
+  "SCHED_CRITMONITOR_MAXTIME_WDOG=-1",
+]
+require = [
+  "CONFIG_BUILD_FLAT=y", "CONFIG_ARCH_BOARD_CUSTOM=y",
+  "CONFIG_ARCH_BOARD_CUSTOM_NAME=\"esp32s3-m5-cores3\"", "CONFIG_ESPRESSIF_SIMPLE_BOOT=y",
+  "CONFIG_ESP32S3_FLASH_16M=y", "CONFIG_ESP32S3_FLASH_FREQ=80",
+  "CONFIG_ESP32S3_DEFAULT_CPU_FREQ_MHZ=240", "CONFIG_USEC_PER_TICK=1000",
+  "CONFIG_ESP32S3_USBSERIAL=y", "CONFIG_OTHER_SERIAL_CONSOLE=y",
+  "CONFIG_ARCH_INTERRUPTSTACK=4096", "CONFIG_PTHREAD_MUTEX_TYPES=y",
+  "CONFIG_STACK_COLORATION=y", "CONFIG_ARCH_PERF_EVENTS=y",
+  "CONFIG_PERF_OVERFLOW_CORRECTION=y", "CONFIG_SCHED_CRITMONITOR=y",
+  "CONFIG_SCHED_CRITMONITOR_MAXTIME_THREAD=0",
+  "# CONFIG_ESP32S3_SPIRAM is not set", "# CONFIG_SMP is not set",
+]
+forbid-regex = "^CONFIG_(NET|SMP|DISABLE_PTHREAD|ESPRESSIF_WIFI|ESPRESSIF_BLE|ESP32S3_SPIRAM|UART0_SERIAL_CONSOLE)=y$"

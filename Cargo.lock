@@ -2263,6 +2263,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-microduck"
+version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
+ "nxrs-execution",
+]
+
+[[package]]
 name = "nxrs-motion-tracker"
 version = "0.1.0"
 dependencies = [

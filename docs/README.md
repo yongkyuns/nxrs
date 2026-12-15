@@ -55,6 +55,7 @@ Find runnable projects in the [examples guide](../website/guide/examples.md). Th
 | If you want to… | Read |
 | --- | --- |
 | See how a sensor application connects its components | [Event-driven application](event-driven-demo.md) |
+| Measure Microduck policy compute on a standalone CoreS3 | [Microduck controller](../app/microduck/README.md) |
 | Connect a physical CoreS3, pair a phone, or provide satellite assistance | [CoreS3 setup](m5stack-cores3.md) and [Tracker relay](../tools/tracker-map/README.md) |
 | Follow camera frames and detection events to a viewer | [Camera delivery](camera-detection-delivery.md) and [Native camera clients](client-camera-architecture.md) |
 | Try Matter with no board | [Switch a simulated light from Home Assistant](../website/examples/matter-led/README.md) |
