@@ -10,7 +10,11 @@ import unittest
 from unittest.mock import AsyncMock, call, patch
 
 from bumble.hci import HCI_Reset_Command
-from coexist import STACK_GUARD_ASSERTION, STACK_TASKS, check_stack_headroom
+from coexist import (
+    STACK_GUARD_ASSERTION, STACK_TASKS, check_heap_samples, check_stack_headroom, retain_memory,
+)
+from rtos_harness.footprint_budget import build_artifacts
+from test_nuttx_memory import HeapRow
 from dashboard import Guest, GuestFaultError, H4Controller, Qmp, resume_guest, retain_failure
 
 
@@ -61,6 +65,53 @@ class StackHeadroomTests(unittest.TestCase):
         incomplete = snapshot(800).replace(b' imu-acquire\n', b' absent\n', 1)
         with self.assertRaisesRegex(AssertionError, 'never observed all tracker tasks'):
             check_stack_headroom(incomplete)
+
+
+class MemoryReportTests(unittest.TestCase):
+    def test_checked_reports_and_stale_or_failed_runs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            build = Path(folder)
+            nuttx = build / 'nuttx'
+            nuttx.mkdir()
+            image = nuttx / 'nuttx.merged.bin'
+            image.write_bytes(b'image')
+            (nuttx / 'nuttx').write_bytes(b'elf')
+            log = build / 'coexist.log'
+            log.write_bytes(b'console')
+            args = SimpleNamespace(image=image, log=log, export=False, tiles=True,
+                                   wall_clock=True, shift=None, tile_write_loss=True,
+                                   export_seconds=60)
+            destination = log.with_suffix('.memory.json')
+            artifacts, _ = build_artifacts(build)
+            (build / 'footprint.json').write_text(json.dumps({
+                'schema': 'nxrs-firmware-footprint-v1', 'passed': True, 'artifacts': artifacts,
+            }))
+            for export in (False, True):
+                args.export, args.tiles = export, not export
+                with retain_memory(args) as memory:
+                    memory['stack'] = check_stack_headroom(snapshot(800))
+                    if export:
+                        heap = {'Umem': HeapRow(65536, 16384, 49152, 20000, 32768, 16, 2)}
+                        memory['heap'] = check_heap_samples(heap, [heap] * 4)
+                report = json.loads(destination.read_text())
+                self.assertEqual(len([row for row in report['stack']['tasks']
+                                      if row['name'] == 'imu-acquire']), 2)
+                self.assertEqual(report['artifacts']['nuttx/nuttx.merged.bin'],
+                                 artifacts['nuttx/nuttx.merged.bin'])
+                if export:
+                    self.assertEqual(len(report['heap']['checked_cycles']), 3)
+                else:
+                    self.assertIsNone(report['heap'])
+            with self.assertRaisesRegex(RuntimeError, 'failed run'):
+                with retain_memory(args):
+                    raise RuntimeError('failed run')
+            self.assertFalse(destination.exists())
+            destination.write_text('old report')
+            image.write_bytes(b'changed')
+            with self.assertRaisesRegex(AssertionError, 'static footprint report does not match'):
+                with retain_memory(args):
+                    self.fail('stale report admitted')
+            self.assertFalse(destination.exists())
 
 
 class StartupDiagnosticsTests(unittest.IsolatedAsyncioTestCase):

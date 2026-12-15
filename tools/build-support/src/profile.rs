@@ -812,29 +812,37 @@ impl Profile {
     }
 
     fn resolve_nuttx_resources(&mut self, root: &Path) -> Result<()> {
-        if self
+        let has_resources = !self
             .data
             .get("resources")
-            .is_none_or(|v| v.as_object().is_some_and(|o| o.is_empty()))
-        {
-            return Ok(());
-        }
-        let board = self.data["board"]
+            .is_none_or(|v| v.as_object().is_some_and(|o| o.is_empty()));
+        let Some(board) = self.data["board"]
             .as_str()
             .and_then(|s| s.split_once(':'))
             .map(|(board, _)| board)
-            .ok_or("physical resources require a NuttX board")?;
+        else {
+            return if has_resources {
+                Err("physical resources require a NuttX board".into())
+            } else {
+                Ok(())
+            };
+        };
         if !matches(board, r"^[a-z0-9][a-z0-9-]*$") {
             return Err("invalid NuttX board resource name".into());
         }
         let path = root
             .join("platform/nuttx/resources")
-            .join(format!("{board}.toml"))
-            .canonicalize()
+            .join(format!("{board}.toml"));
+        if !has_resources && !path.exists() {
+            return Ok(());
+        }
+        let path = path.canonicalize()
             .map_err(|e| format!("BSP resource mapping for {board}: {e}"))?;
         let (_, input) = read_input(path, InputKind::BspResources, &SourceEdits::new())?;
         crate::nuttx_resources::resolve(&mut self.data, &input.path)?;
-        self.inputs.push(input);
+        if self.data.get("resolved-nuttx-resources").is_some() {
+            self.inputs.push(input);
+        }
         Ok(())
     }
 

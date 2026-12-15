@@ -302,10 +302,12 @@ and a 256-byte scheduler guard. During `--export` and `--tiles`, the harness che
 peak touched stack against the usable capacity for the tracker and all its
 workers, including both IMU tasks. It warns below 20% free and fails below
 15% free. The same workload runs with the hardware watchdog armed.
-After warm-up, three restart, pairing, export and shutdown cycles must recover
-the same free heap. The largest free block must stay at least 20 KiB and at
-least as large as it was after warm-up. QEMU then touches the last word of the
-console task's guard and requires the scheduler to assert.
+In `--export`, one warm-up restart, pairing, export and shutdown cycle is
+followed by three checked cycles that must recover the same free heap.
+The largest free block must stay at least 20 KiB and at least as large as it
+was after warm-up. That scenario then touches the last word of the console
+task's guard and requires the scheduler to assert. The map scenario checks
+stacks without running these heap recovery or deliberate guard controls.
 On an interrupt-driven switch the assertion reuses the outgoing task's saved
 registers to report the fault.
 
@@ -345,10 +347,10 @@ workload. They do not replace the separate map measurement or qualify later
 source changes. The extra 1,536 B is a requested runtime task reservation, not
 an increase in the historical linked product's measured static SRAM.
 
-The current merged source still requires fresh `--export` and
-`--tiles --tile-write-loss` runs with the existing stack, heap recovery,
-20 KiB largest-free-block, watchdog and guard checks. The extra task stack
-comes from the heap, so stack headroom alone cannot qualify the change.
+Each source revision requires fresh `--export` and `--tiles --tile-write-loss`
+runs with the existing stack and watchdog checks; export also checks heap
+recovery, the 20 KiB largest-free-block floor and the deliberate guard control.
+The extra task stack comes from the heap, so stack headroom alone cannot qualify the change.
 Physical CoreS3 qualification remains a separate gate.
 
 For a five-minute soak, pass `--export --export-seconds 300 --timeout 440`.
@@ -375,6 +377,43 @@ map configuration and the PPP listener receives no map traffic. The BLE
 client supplies both tiles during full-rate export. The test checks the
 panel on both sides of the boundary and requires consecutive sample
 sequences throughout the transfers.
+
+### Saved memory measurements
+
+The export and map scenarios write a JSON report beside their console log only
+after the whole scenario and cleanup succeed. CI retains `coexist.memory.json`
+for `--export` and `tiles.memory.json` for `--tiles --tile-write-loss` with the
+matching firmware and the existing static `footprint.json` report.
+
+Both memory reports contain each tracked task's ID, usable stack capacity,
+highest observed use, remaining bytes, sample count and headroom result. The
+two IMU workers keep separate rows. The export report also retains every native
+heap row from the baseline, warm-up and three checked restart cycles, together
+with the existing recovery results and largest-free-block floor. Heap sizes
+are bytes; `nused` and `nfree` count allocated and free blocks. The baseline is
+after the initial export and stopping the stack monitor. The result fields
+named `first_use_*` describe the change from that baseline to the next warm-up
+restart, rather than boot-time allocation. The map report has `heap: null`
+and lists heap recovery among its unmeasured work.
+
+The report uses the same artifact hash helper as the static size report.
+If `footprint.json` exists, its successful result and recorded hashes must
+match, including the merged firmware. Regenerate older size reports that
+lack that hash. A local run without a size report lists it as missing rather
+than claiming a match. The inputs are checked again after execution; static
+sizes remain in `footprint.json`.
+
+Starting another run with the same log path removes its older memory report
+and failure diagnostics. A failed or incomplete run leaves no successful
+memory report; the existing failure handler retains fresh diagnostics when it
+can. Writing the memory report adds host file work only and changes no firmware
+code, instrumentation, worker, queue or stack reservation.
+
+These results describe observed QEMU workloads. Stack coloration does not
+establish worst-case stack use, and heap checkpoints do not measure allocation
+rate or each operation's temporary peak. Native `maxused` values are retained
+as reported, without attributing them to a particular cycle. The reports do not
+separate Rust from native memory costs or qualify physical timing.
 
 ### Cellular GNSS time aiding
 

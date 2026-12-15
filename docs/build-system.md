@@ -272,6 +272,7 @@ per physical device. Source-owned workers, actual task counts, observed stack
 use and remaining headroom require the product's runtime qualification. For
 example, Motion Tracker owns its communications stack in its application code;
 the configuration report does not infer that budget by parsing Rust source.
+See [saved runtime memory results](nuttx-memory-qualification.md#motion-tracker-runtime-memory-reports).
 
 ## NuttX configuration
 

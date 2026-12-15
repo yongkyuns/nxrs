@@ -1,7 +1,7 @@
 //! Resolve product resources to the selected BSP's NuttX settings and VFS paths.
 //! NuttX owns pin encoding, controller initialization and endpoint registration.
 use crate::{read, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,6 +12,8 @@ use std::{
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Board {
     resources: BTreeMap<String, Binding>,
+    #[serde(default)]
+    native_reservations: BTreeMap<String, NativeReservation>,
     // Pin settings and reservations use this BSP's native numbering.
     // No port arithmetic, mux encoding or chip pin catalogue belongs here.
     #[serde(default)]
@@ -39,28 +41,44 @@ struct Binding {
     chip_selects: Option<Vec<u64>>,
 }
 
+/// Pins used by native board initialization when its Kconfig symbol is enabled.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct NativeReservation {
+    enabled_by: String,
+    device: String,
+    pin_settings: BTreeSet<String>,
+    reserved_pins: Vec<u64>,
+}
+
 pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
     let board: Board =
         toml::from_str(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))?;
     if board.pin_namespace.is_empty()
-        && board
-            .resources
-            .values()
-            .any(|b| !b.pin_settings.is_empty() || !b.reserved_pins.is_empty())
+        && (!board.native_reservations.is_empty()
+            || board
+                .resources
+                .values()
+                .any(|b| !b.pin_settings.is_empty() || !b.reserved_pins.is_empty()))
     {
         return Err(format!(
             "{}: pin settings require an explicit native pin-namespace",
             path.display()
         ));
     }
-    let mut settings = board.kconfig;
+    let mut settings = if data["resources"].as_object().is_some_and(|r| !r.is_empty()) {
+        board.kconfig
+    } else {
+        BTreeMap::new()
+    };
     let mut selections = BTreeMap::new();
     let mut pin_owners = BTreeMap::new();
     let devices = data.get("devices").cloned().unwrap_or(json!({}));
-    let resources = data["resources"]
-        .as_object_mut()
-        .ok_or("resources must be a table")?;
-    for (id, raw) in resources {
+    let resources = data
+        .get_mut("resources")
+        .map(|value| value.as_object_mut().ok_or("resources must be a table"))
+        .transpose()?;
+    for (id, raw) in resources.into_iter().flatten() {
         let record = raw.as_object_mut().ok_or("resource must be a table")?;
         let selected = record.remove("binding").ok_or_else(|| {
             format!("resources.{id}: select a BSP binding instead of a raw device path")
@@ -109,7 +127,7 @@ pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
                 &mut pin_owners,
                 *pin,
                 &format!("{name} BSP reservation"),
-                id,
+                &format!("resources.{id}"),
                 &board.pin_namespace,
             )?;
         }
@@ -117,7 +135,13 @@ pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
             let pin = value.as_u64().ok_or_else(|| {
                 format!("resources.{id}.kconfig.{symbol}: expected an unsigned native pin number")
             })?;
-            claim_pin(&mut pin_owners, pin, symbol, id, &board.pin_namespace)?;
+            claim_pin(
+                &mut pin_owners,
+                pin,
+                symbol,
+                &format!("resources.{id}"),
+                &board.pin_namespace,
+            )?;
             insert(&mut settings, symbol, &pin.to_string(), id)?;
         }
         for (field, symbol) in &binding.values {
@@ -148,13 +172,22 @@ pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
             json!({"binding": name, "device": binding.device, "kconfig": pins}),
         );
     }
-    let config = data
-        .as_object_mut()
-        .ok_or("profile must be a table")?
-        .entry("kconfig")
-        .or_insert(json!({}));
-    merge_config(config, &settings)?;
-    data["resolved-nuttx-resources"] = json!({"selections": selections, "kconfig": settings, "pin-namespace": board.pin_namespace});
+    if !selections.is_empty() {
+        let config = data
+            .as_object_mut()
+            .ok_or("profile must be a table")?
+            .entry("kconfig")
+            .or_insert(json!({}));
+        merge_config(config, &settings)?;
+    }
+    if !selections.is_empty() || !board.native_reservations.is_empty() {
+        let mut resolved = json!({"selections": selections, "kconfig": settings, "pin-namespace": board.pin_namespace});
+        if !board.native_reservations.is_empty() {
+            resolved["native-reservations"] = json!(board.native_reservations);
+            resolved["pin-owners"] = json!(pin_owners);
+        }
+        data["resolved-nuttx-resources"] = resolved;
+    }
     Ok(())
 }
 
@@ -162,13 +195,13 @@ fn claim_pin(
     owners: &mut BTreeMap<u64, String>,
     pin: u64,
     owner: &str,
-    id: &str,
+    context: &str,
     namespace: &str,
 ) -> Result<()> {
     if let Some(previous) = owners.insert(pin, owner.into()) {
         if previous != owner {
             return Err(format!(
-                "resources.{id}: {namespace} pin {pin} is assigned to both {previous} and {owner}"
+                "{context}: {namespace} pin {pin} is assigned to both {previous} and {owner}"
             ));
         }
     }
@@ -259,6 +292,49 @@ pub fn validate_overrides(data: &Value, enable: &[String], disable: &[String]) -
     Ok(())
 }
 
+/// Check conditional board pin users against the same claims as selected resources.
+/// In a build plan, missing settings may still come from the native defconfig.
+/// An enabled registration in the final configuration must have all its pins.
+pub fn validate_native_pins(
+    data: &Value,
+    config: &BTreeMap<&str, &str>,
+    effective: bool,
+) -> Result<()> {
+    let resolved = &data["resolved-nuttx-resources"];
+    let Some(reservations) = resolved.get("native-reservations") else {
+        return Ok(());
+    };
+    let reservations: BTreeMap<String, NativeReservation> =
+        serde_json::from_value(reservations.clone()).map_err(|e| e.to_string())?;
+    let mut owners: BTreeMap<u64, String> =
+        serde_json::from_value(resolved["pin-owners"].clone()).map_err(|e| e.to_string())?;
+    let namespace = resolved["pin-namespace"]
+        .as_str()
+        .ok_or("missing pin namespace")?;
+    for (name, binding) in reservations {
+        if config.get(binding.enabled_by.as_str()) != Some(&"y") {
+            continue;
+        }
+        let context = format!("native {name}");
+        for symbol in binding.pin_settings {
+            let Some(value) = config.get(symbol.as_str()) else {
+                if effective {
+                    return Err(format!("{context}: missing CONFIG_{symbol}"));
+                }
+                continue;
+            };
+            let pin = value.parse::<u64>().map_err(|_| {
+                format!("{context}: CONFIG_{symbol} requires an unsigned native pin number")
+            })?;
+            claim_pin(&mut owners, pin, &symbol, &context, namespace)?;
+        }
+        for pin in binding.reserved_pins {
+            claim_pin(&mut owners, pin, &context, &context, namespace)?;
+        }
+    }
+    Ok(())
+}
+
 /// Check the effective configuration after olddefconfig, including disabled dependencies.
 pub fn validate_config(data: &Value, config: &str) -> Result<()> {
     let Some(settings) = data
@@ -276,7 +352,7 @@ pub fn validate_config(data: &Value, config: &str) -> Result<()> {
             ));
         }
     }
-    Ok(())
+    validate_native_pins(data, &actual, true)
 }
 
 #[cfg(test)]
@@ -303,6 +379,86 @@ mod tests {
             value,
             &root().join("platform/nuttx/resources/esp32s3-devkit.toml"),
         )
+    }
+
+    #[test]
+    fn native_display_checks_effective_pins_without_owning_kconfig() {
+        let mapping = root().join("platform/nuttx/resources/esp32s3-m5-cores3.toml");
+        for pin in [3, 4, 13, 35, 36, 37] {
+            let mut data = manifest(&root().join("platform/cores3/profile.toml")).unwrap();
+            data["resources"]["modem_uart"] = json!({
+                "binding": "uart2", "baud": 115200,
+                "kconfig": {"ESP32S3_UART2_TXPIN": pin, "ESP32S3_UART2_RXPIN": 7}
+            });
+            resolve(&mut data, &mapping).unwrap();
+            let mut config: BTreeMap<String, String> =
+                serde_json::from_value(data["resolved-nuttx-resources"]["kconfig"].clone())
+                    .unwrap();
+            let check = |config: &BTreeMap<String, String>| {
+                let text = config
+                    .iter()
+                    .map(|(key, value)| format!("CONFIG_{key}={value}\n"))
+                    .collect::<String>();
+                validate_config(&data, &text)
+            };
+            assert!(!config.contains_key("ESP32S3_M5_CORES3_LCD"));
+            check(&config).unwrap(); // Disabled or absent.
+            config.extend([
+                ("ESP32S3_M5_CORES3_LCD".into(), "y".into()),
+                ("ESP32S3_SPI2_CSPIN".into(), "3".into()),
+                ("ESP32S3_SPI2_CLKPIN".into(), "36".into()),
+                ("ESP32S3_SPI2_MOSIPIN".into(), "37".into()),
+            ]);
+            if pin == 13 {
+                check(&config).unwrap(); // The existing sensor bus shares I2C0.
+                config.remove("ESP32S3_SPI2_CLKPIN");
+                assert!(check(&config).unwrap_err().contains("missing CONFIG_ESP32S3_SPI2_CLKPIN"));
+            } else {
+                assert!(check(&config).unwrap_err().contains(&format!("pin {pin}")));
+            }
+        }
+    }
+
+    #[test]
+    fn native_only_profiles_do_not_gain_kconfig_requirements() {
+        let mapping = root().join("platform/nuttx/resources/esp32s3-m5-cores3.toml");
+        let mut data =
+            manifest(&root().join("platform/cores3/profiles/m5stack-cores3-display.toml"))
+                .unwrap();
+        let config = data["kconfig"].clone();
+        resolve(&mut data, &mapping).unwrap();
+        assert_eq!(data["kconfig"], config);
+        assert!(data["resolved-nuttx-resources"]["kconfig"].as_object().unwrap().is_empty());
+        assert_eq!(
+            data["resolved-nuttx-resources"]["native-reservations"]["display"]["device"],
+            "/dev/spi2"
+        );
+
+        // No declared sensor bus supplies these native I2C claims.
+        for pin in [11, 12, 13] {
+            let mut data =
+                manifest(&root().join("platform/cores3/profiles/m5stack-cores3-display.toml"))
+                    .unwrap();
+            data["resources"] = json!({"modem_uart": {
+                "binding": "uart2", "baud": 115200,
+                "kconfig": {"ESP32S3_UART2_TXPIN": pin, "ESP32S3_UART2_RXPIN": 7}
+            }});
+            resolve(&mut data, &mapping).unwrap();
+            let config = BTreeMap::from([
+                ("ESP32S3_M5_CORES3_LCD", "y"),
+                ("ESP32S3_I2C0_SDAPIN", "12"),
+                ("ESP32S3_I2C0_SCLPIN", "11"),
+                ("ESP32S3_SPI2_CSPIN", "3"),
+                ("ESP32S3_SPI2_CLKPIN", "36"),
+                ("ESP32S3_SPI2_MOSIPIN", "37"),
+            ]);
+            let result = validate_native_pins(&data, &config, true);
+            if pin == 13 {
+                result.unwrap();
+            } else {
+                assert!(result.unwrap_err().contains(&format!("pin {pin}")));
+            }
+        }
     }
 
     #[test]

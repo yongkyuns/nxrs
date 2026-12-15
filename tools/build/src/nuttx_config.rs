@@ -335,6 +335,14 @@ fn diagnostics(profile: &Profile) -> Result<Vec<(&'static str, String)>> {
 /// Reject qualification requests that contradict native wiring or required build settings.
 /// This is also used by dry runs, before preparing an output directory or an SDK.
 pub fn validate_overrides(profile: &Profile, app: &App, options: &Options) -> Result<()> {
+    if profile
+        .data
+        .pointer("/resolved-nuttx-resources/native-reservations")
+        .is_some()
+    {
+        let protected = profile.data.pointer("/build/protected-runtime") == Some(&json!(true));
+        return Configuration::assemble(profile, app, protected, options).map(|_| ());
+    }
     check_ownership(
         profile,
         app,
@@ -581,6 +589,11 @@ impl Configuration {
         if !forbid.is_empty() {
             regex::Regex::new(&forbid).map_err(|e| e.to_string())?;
         }
+        nxrs_build_support::nuttx_resources::validate_native_pins(
+            &p.data,
+            &values.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect(),
+            false,
+        )?;
         Ok(Self {
             values,
             requests,
