@@ -64,10 +64,10 @@ def feedback(body):
 
 
 class RobotPeer:
-    def __init__(self, body, steps, corrupt=False):
+    def __init__(self, body, steps, fault=None):
         self.body = body
         self.steps = steps
-        self.corrupt = corrupt
+        self.fault = fault
         self.buffer = bytearray()
         self.checks = 0
         self.observation = None
@@ -78,16 +78,18 @@ class RobotPeer:
     def receive(self, chunk, wire):
         for instruction, address, width, params in packets(self.buffer, chunk):
             if (instruction, address, width, tuple(params)) == (0x8A, PEER_REGISTER, 4, (IMU_ID,)):
-                if self.checks and (self.checks != 1 or len(self.frames) != self.steps):
-                    raise ValueError("Controller finished before all targets reached the peer")
-                self.checks += 1
-                wire.sendall(reply((IMU_ID,), [b"NXRS"]))
+                if self.checks != len(self.frames) or self.observation is not None:
+                    raise ValueError("Target confirmation requested out of order")
+                if self.fault != "confirmation" or not self.frames:
+                    self.checks += 1
+                    wire.sendall(reply((IMU_ID,), [b"NXRS"]))
             elif (instruction, address, width, tuple(params)) == (0x8A, 124, 12, DEVICE_IDS):
-                if self.checks != 1 or self.observation is not None or len(self.frames) >= self.steps:
+                if (self.checks != len(self.frames) + 1
+                        or self.observation is not None or len(self.frames) >= self.steps):
                     raise ValueError("Feedback requested out of order")
                 blocks, self.observation = feedback(self.body)
                 response = reply(DEVICE_IDS, blocks)
-                if self.corrupt:
+                if self.fault == "feedback":
                     response[-1] ^= 1
                 wire.sendall(response)
             elif (instruction, address, width) == (0x83, 116, 4):
@@ -96,7 +98,7 @@ class RobotPeer:
                 raise ValueError(f"Unexpected Dynamixel transaction {(instruction, address, width)}")
 
     def apply_targets(self, params):
-        if self.observation is None or self.corrupt:
+        if self.observation is None or self.fault == "feedback":
             raise ValueError("Target write without valid feedback")
         ids, counts = zip(*struct.iter_unpack("<BI", params))
         if ids != JOINT_IDS or max(counts) > 4095:
@@ -145,19 +147,27 @@ def run(args):
         expect(result, f"MICRODUCK_DXL_PIL steps={args.steps}".encode())
     wall_seconds = time.monotonic() - start
     elapsed = peer.body.data.time
-    if peer.checks != 2 or len(peer.frames) != args.steps or not math.isclose(elapsed, args.steps * .020):
+    if (peer.checks != args.steps + 1 or len(peer.frames) != args.steps
+            or not math.isclose(elapsed, args.steps * .020)):
         raise AssertionError("Incomplete controller-to-servo loop")
     forward = peer.body.data.qpos[peer.body.trunk_qpos]
     if peer.minimum_height < .10 or peer.maximum_tilt > 20 or (args.steps >= 300 and forward < .35):
         raise AssertionError("MuJoCo robot fell or failed to walk")
     error = verify_reference(args, peer.frames)
 
-    corrupt = RobotPeer(Body(args.upstream, seed=1), 1, corrupt=True)
+    corrupt = RobotPeer(Body(args.upstream, seed=1), 1, fault="feedback")
     with qemu_shell(args, corrupt, "mujoco-bad-feedback") as invoke:
         expect(invoke("microduck_dxl mujoco 1", 15), b"CrcMismatch")
         expect(invoke("microduck_dxl mujoco 1", 15), b"ResourceBusy")
     if corrupt.frames or corrupt.body.data.time:
         raise AssertionError("Corrupt feedback advanced physics")
+
+    unconfirmed = RobotPeer(Body(args.upstream, seed=1), 2, fault="confirmation")
+    with qemu_shell(args, unconfirmed, "mujoco-missing-confirmation") as invoke:
+        expect(invoke("microduck_dxl mujoco 2", 15), b"Write(Io(Kind(TimedOut)))")
+        expect(invoke("microduck_dxl mujoco 1", 15), b"ResourceBusy")
+    if len(unconfirmed.frames) != 1:
+        raise AssertionError("Controller retried or continued after an unconfirmed write")
 
     print(json.dumps({
         "target_updates": len(peer.frames),
@@ -168,6 +178,7 @@ def run(args):
         "max_tilt_deg": peer.maximum_tilt,
         "max_target_error_rad": error,
         "bad_feedback_target_updates": len(corrupt.frames),
+        "unconfirmed_target_updates": len(unconfirmed.frames),
     }, indent=2))
 
 

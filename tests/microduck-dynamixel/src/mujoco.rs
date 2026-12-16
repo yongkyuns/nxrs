@@ -35,7 +35,8 @@ struct Robot {
 impl RobotIo for Robot {
     type Error = Error;
 
-    fn read_sensors(&mut self) -> Result<Sensors, Error> {
+    fn read_sensors(&mut self, deadline: Option<Instant>) -> Result<Sensors, Error> {
+        self.serial.deadline = deadline.unwrap_or(self.serial.deadline);
         let mut blocks = [[0; FEEDBACK_BYTES]; DEVICE_IDS.len()];
         self.feedback.read(&mut self.serial, &mut blocks)?;
         let [imu, joints @ ..] = blocks;
@@ -64,21 +65,26 @@ impl RobotIo for Robot {
         })
     }
 
-    fn write_targets(&mut self, targets: &JointTargets) -> Result<(), Error> {
+    fn write_targets(
+        &mut self,
+        targets: &JointTargets,
+        deadline: Option<Instant>,
+    ) -> Result<(), Error> {
+        self.serial.deadline = deadline.unwrap_or(self.serial.deadline);
         if targets.gain != GAIN {
             return Err(Error::InvalidTargets);
         }
         let counts = targets
             .position_rad
             .map(|angle| ((angle + PI) / ANGLE_PER_COUNT).round().clamp(0.0, 4095.0) as u16);
-        write_xl330_positions(&mut self.serial, &JOINT_IDS, &counts)
+        write_xl330_positions(&mut self.serial, &JOINT_IDS, &counts)?;
+        check_peer(&mut self.serial)
     }
 }
 
-// This register belongs to the QEMU peer. Check it before allowing a write
-// and after the last tick so the peer has received every queued target.
+// The QEMU peer replies only after processing any preceding goal frame.
+// Use the same tick deadline for the goal and its confirmation.
 fn check_peer(serial: &mut Serial) -> Result<(), Error> {
-    serial.deadline = Instant::now() + BUDGET;
     let mut identity = [[0; 4]];
     FeedbackRead::new(PEER_REGISTER, &[IMU_ID])?.read(serial, &mut identity)?;
     if &identity[0] != b"NXRS" {
@@ -102,6 +108,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), TickErro
         serial: Serial::open().map_err(|error| TickError::Read(Error::Io(error)))?,
         feedback: FeedbackRead::new(FEEDBACK_ADDRESS, &DEVICE_IDS).map_err(TickError::Read)?,
     };
+    robot.serial.deadline = Instant::now() + BUDGET;
     check_peer(&mut robot.serial).map_err(TickError::Read)?;
     let mut controller = Controller::new();
     let mut command = Command::default();
@@ -109,10 +116,13 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), TickErro
         if step == 2 * CONTROL_HZ {
             command.velocity[0] = 0.25;
         }
-        robot.serial.deadline = Instant::now() + BUDGET;
-        control_tick(&mut controller, &mut robot, &command)?;
+        control_tick(
+            &mut controller,
+            &mut robot,
+            &command,
+            Some(Instant::now() + BUDGET),
+        )?;
     }
-    check_peer(&mut robot.serial).map_err(TickError::Write)?;
     robot.serial.finish();
     println!("MICRODUCK_DXL_PIL steps={steps}");
     Ok(())

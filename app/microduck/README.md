@@ -81,8 +81,13 @@ Heap and stack peaks are lifetime observations, not reset for this run. The
 Equal heap endpoints do not prove absence of temporary allocations. See the
 [execution probe](../../hal/execution/README.md) for counter scopes and overhead.
 
-The observed maximum is not a worst-case execution-time bound. A full robot test
-must include servo traffic, IMU acquisition, competing work and fault handling.
+A physical control loop passes the end of each 20 ms period as the shared
+deadline for acquisition, inference and servo delivery. `control_tick` skips
+the actuator write if the deadline has already expired. The device provider
+must also bound its own I/O.
+The product loop must stop and handle the actuators on a fault before rearming.
+A physical qualification must include servo traffic, IMU acquisition, competing
+work and fault handling.
 
 ## Model and memory
 
