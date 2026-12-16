@@ -117,7 +117,8 @@ qualification requirements.
 The PIL profile selects 120 MHz quad PSRAM, 40 MHz flash, separate internal
 and external heaps, and short-packet USB TX. Wi-Fi and BLE stay off. The USB
 batching option defaults to off in NuttX. The deterministic controller profile
-continues to use flash-backed weights, and Motion Tracker uses its own profile.
+uses the same PSRAM, flash clock and prepared-weight layout without the PIL
+console and USB TX additions. Motion Tracker uses its own profile.
 
 When `microduck_pil` has separate heaps available, startup copies the 791,584-byte
 immutable model to PSRAM. The first and third layers and the first 48 rows of the

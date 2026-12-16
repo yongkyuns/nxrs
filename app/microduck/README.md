@@ -106,7 +106,7 @@ USB download mode and replace `PORT` with its serial port. This replaces the
 board's current firmware:
 
 ```sh
-esptool.py -c esp32s3 -p PORT write_flash -fs detect -fm dio -ff 80m 0x0000 target/microduck-cores3/nuttx/nuttx.bin
+esptool.py -c esp32s3 -p PORT write_flash -fs detect -fm dio -ff 40m 0x0000 target/microduck-cores3/nuttx/nuttx.bin
 ```
 
 Reset the board. In its USB serial shell, enter `microduck` or
@@ -115,10 +115,12 @@ Reset the board. In its USB serial shell, enter `microduck` or
 for the board and the [vendor guide](https://docs.m5stack.com/en/core/CoreS3)
 for download mode.
 
-The profile selects 240 MHz, an 80 MHz DIO flash clock, a 1 ms OS tick and one active
-CPU. This compute measurement uses internal SRAM, with PSRAM, radios and sensor
-acquisition disabled. The command reserves a 16 KiB stack. Measure its high-water
-mark before reducing it. The final linked image establishes weight placement.
+The profile selects 240 MHz, a 40 MHz flash clock, 120 MHz quad PSRAM, a 1 ms OS
+tick and one active CPU. It uses a split heap: the kernel uses internal SRAM and
+user allocations use external PSRAM. Radios and sensor acquisition remain
+disabled. The command reserves a 16 KiB stack. Measure its high-water mark before
+reducing it. Startup copies the active model to PSRAM and reserves an internal
+SRAM cache before the measured loop; see [Model and memory](#model-and-memory).
 
 ## Read the report
 
@@ -128,6 +130,7 @@ There are no extra application threads, queues or per-update logging.
 | Row or field | Meaning |
 | --- | --- |
 | `STORAGE model_bytes` | Read-only trained constants, including normalization |
+| `STORAGE weight_cache_bytes` | Internal SRAM cache reserved by weight preparation; zero when preparation is unavailable |
 | `controller_bytes` / `timing_bytes` | Rust object sizes; not total task RAM or measured stack use |
 | `TIMING stage=controller` | Observation construction, inference and output processing: minimum, mean and maximum wall time |
 | `TIMING stage=iteration` | Controller plus generated inputs, checksum and in-loop measurement work; excludes sleeps |
@@ -185,9 +188,12 @@ model's JSON file; the upstream settings file also records checkpoint names.
 | Outputs | 14 policy-controlled joints and a separately commanded mouth |
 
 Constants become typed read-only data at compile time. Inference uses fixed
-arrays and reuses the selected weight storage on every update. The standalone
-profile reads weights from flash. The processor-in-the-loop profile prepares
-its [weight placement](../../tests/microduck-pil/README.md#firmware-configuration-and-budget) at session startup.
+arrays and reuses the selected weight storage on every update. The default
+CoreS3 profile and the [PIL profile](../../tests/microduck-pil/README.md#firmware-configuration-and-budget)
+prepare weight placement during startup. With separate heaps available,
+preparation copies the active 791,584-byte model to PSRAM and reserves 356,864
+bytes of internal SRAM for its hot layer rows. Host runs and profiles without
+separate heaps leave the constants in flash and report zero prepared bytes.
 Platform math supplies float32 arithmetic and `expf` for ELU. The package uses
 release optimization level 3 for matrix loops.
 
@@ -211,61 +217,70 @@ physical HD-1910 qualification.
 
 ### CoreS3 build measurement
 
-This is the build with all three packages. These whole-firmware sizes include
-NuttX, NSH, the Rust runtime, the controller and its profiling support; they are
-not the app's incremental cost.
+This is the default `m5stack-cores3-microduck` build with all three packages.
+These whole-firmware sizes include NuttX, NSH, the Rust runtime, the controller
+and its profiling support; they are not the app's incremental cost.
 
 | Linked resource | Bytes | KiB |
 | --- | ---: | ---: |
-| Flashable `nuttx.bin` | 2,599,404 | 2,538.480 |
-| Static internal SRAM: IRAM + DRAM | 54,380 | 53.105 |
-| IRAM, included above | 34,304 | 33.500 |
-| DRAM data, BSS and noinit, included above | 20,076 | 19.605 |
+| Flashable `nuttx.bin` | 2,665,092 | 2,602.629 |
+| Static internal SRAM: IRAM + DRAM | 56,588 | 55.262 |
+| IRAM, included above | 36,864 | 36.000 |
+| DRAM data, BSS and noinit, included above | 19,724 | 19.262 |
 | Additional RTC memory | 60 | 0.059 |
 | Policy constants in memory-mapped flash | 2,374,752 | 2,319.094 |
 
 The ELF places all three 791,584-byte model arrays in `.flash.rodata`, or
-2,374,752 bytes in total. The earlier single-package image was 1,015,972 bytes,
-so this image is 1,583,432 bytes larger. The two additional arrays account for
-1,583,168 of that increase; static internal SRAM and RTC memory are unchanged.
-Section accounting uses `tests/rtos_harness/images.py`; debug information and
-address-alias padding are excluded. It reports `loadbearing_flash_bytes` as
-2,593,962; the 2,599,404-byte file also includes image headers and alignment
-padding. Static DRAM already includes the 3,072-byte idle stack and 4,096-byte
-interrupt stack. The 16,384-byte Microduck task stack, the 8,192-byte initial
-shell stack and other dynamically created task/runtime allocations consume heap
-in addition to the linked static memory above.
+2,374,752 bytes in total. At startup, `prepare_weights` copies the active full
+model to PSRAM and reserves 356,864 bytes in internal SRAM for hot layer rows.
+Those allocations are runtime heap use and are not included in the linked SRAM
+numbers above. Section accounting uses `tests/rtos_harness/images.py`; debug
+information and address-alias padding are excluded. It reports
+`loadbearing_flash_bytes` as 2,600,486; the 2,665,092-byte file also includes
+image headers and alignment padding. Compared with the preceding flash-backed
+default, the file grew by 65,688 bytes, section-accounted load-bearing flash by
+6,524 bytes and static internal SRAM by 2,208 bytes. Static DRAM includes the
+3,072-byte idle stack and 4,096-byte interrupt stack. The 16,384-byte Microduck
+task stack, the 8,192-byte initial shell stack and other dynamically created
+task/runtime allocations consume heap in addition to the linked static memory
+above.
 
 The image passed 135 framework ABI checks and the strict target math/provider
 checks. It used the pinned Espressif Rust 1.100.0-nightly and GCC 16.2.0_20261109
 tools. The flashable image SHA-256 was
-`9b65226863c6750e5d74d4a587156456884dd4b260eb10c3cd58bd75e7119ecd`.
+`56d5ce561479591aa08b07321d8abcdf04dca5b42a625bb479b7c3d512b6b443`.
 Rebuilds after source or tool changes can have different sizes and hashes.
 
 An earlier paired comparison of qualification transport removal shrank the
 flashable file from 1,082,924 to 1,015,996 bytes, including alignment padding.
 
 On this image, the stock app completed a 10-update smoke run and two
-1,500-update runs. The paced run averaged 53.001 ms per controller update and
-completed at 16.666 Hz: all 1,500 updates overran the 20 ms work budget and
-missed their deadlines, with 2,998 releases skipped. The unpaced run averaged
-53.515 ms at 18.683 Hz; both runs recorded 1,500 work overruns. These reproduce
-the earlier 54.0 ms flash-backed measurement and do not meet the 20 ms update
-period.
+1,500-update runs. The paced run averaged 15.000 ms per controller update
+(maximum 15.000 ms) and completed at 49.998 Hz: all 1,500 updates met the 20 ms
+work budget, with zero work overruns, deadline misses or skipped releases. The
+paced task used 76.193% of one core. The unpaced run averaged 15.077 ms (maximum
+16.000 ms) at 66.260 Hz, also with zero work overruns. The prepared-weight report
+was `weight_cache_bytes=356864`. These are deterministic-input runs without
+sensor acquisition or actuator output; they do not qualify the physical control
+loop.
+
+For comparison, the preceding flash-backed default averaged 53.001 ms in its
+paced run (16.666 Hz) and 53.515 ms in its unpaced run (18.683 Hz); both runs
+recorded 1,500 work overruns. That layout is no longer the default.
 
 Earlier qualification also measured a 6,000-update run with PSRAM and SRAM
 placement at 17.0 ms per update, with a 19 ms observed maximum and 90%
-utilization of one core. On this image, the PSRAM profile with prepared weights
-measured means of 15.15, 15.08 and 15.15 ms for `velstand`, `openmd_walk` and
-`openmd_stand`, over 100 updates each. Each `prepare_weights` call reported
-356,864 bytes of internal cache. These are short compute-only
-measurements, not a 50 Hz physical control loop. See the
+utilization of one core. The PSRAM profile with prepared weights measured means
+of 15.15, 15.08 and 15.15 ms for `velstand`, `openmd_walk` and `openmd_stand`,
+over 100 updates each. Each `prepare_weights` call reported 356,864 bytes of
+internal cache. See the
 [physical results on PR #595](https://github.com/yongkyuns/nxrs/pull/595) and
 the [qualified PIL configuration](../../tests/microduck-pil/README.md#firmware-configuration-and-budget).
 
 ### CoreS3 target checks
 
-A temporary target-only test fixture was built for both CoreS3 profiles.
+A temporary target-only test fixture, run before PSRAM was enabled in the
+default profile, was built for the two CoreS3 profiles then available.
 It compared all three packages' 32-case policy goldens and eight-step controller
 goldens, called all three policy models, and exercised walk to stand to walk
 selection with the four-step blend, reset, same-package state retention, a
@@ -273,7 +288,8 @@ nonfinite-state rejection, rejection of mismatched bodies and absent movements,
 and the prepared-cache gate. Both profiles passed 147 checks with a 1e-4
 tolerance; the largest absolute error against a golden value was 9.20e-7. The
 PSRAM profile also required preparing each replacement package. The base profile
-has no split heap, so preparation reported the documented unavailable path.
+at that time had no split heap, so preparation reported the documented
+unavailable path.
 
 These checks cover the controller library's arithmetic, state rules and cache
 handling on CoreS3. They do not qualify a physical movement loop: no motor or
@@ -286,8 +302,8 @@ overflowed its stack after printing the golden results; its test-function
 frames alone exceeded the budget. That failure does not establish the stack
 need of a production `MovementController` loop. The stock app's controller-only
 task, which still uses `Controller` directly, reserved 16,088 to 16,104 bytes
-and reported 7,744 bytes high-water, including report output. A caller adding
-movement control must measure the stack of its own task.
+and reported 7,744 to 7,760 bytes high-water, including report output. A caller
+adding movement control must measure the stack of its own task.
 
 ## Check and extend
 
