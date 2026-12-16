@@ -242,6 +242,8 @@ class ClosedLoopTests(unittest.TestCase):
     def test_standing_with_independent_reference(self):
         result = self.simulate((0, 0, 0), 500)
         self.assertAlmostEqual(result["simulated_seconds"], 10)
+        self.assertGreater(result["actual_hz"], 0)
+        self.assertIsNone(result["skipped_releases"])
         self.assertLess(result["max_reference_target_error_rad"], 1e-4)
         self.assertLess(result["max_reference_action_error"], 1e-4)
         # Generous regression limits around the pinned model's ~115mm trunk

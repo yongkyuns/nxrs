@@ -76,6 +76,13 @@ impl Session {
         self.controller.prepare_weights()
     }
 
+    pub fn prepare_weight_cache(
+        &mut self,
+        cache: microduck::WeightCache,
+    ) -> Result<usize, execution::memory::Error> {
+        self.controller.prepare_weight_cache(cache)
+    }
+
     pub fn measurements(&self) -> Measurements {
         self.measurements
     }
@@ -83,6 +90,14 @@ impl Session {
     /// Return a reply and whether an acknowledged STOP ended this connection.
     /// Callers must deliver the reply before releasing the stream.
     pub fn process(&mut self, request: &Frame) -> (Frame, bool) {
+        self.process_with_command(request, &mut || None)
+    }
+
+    fn process_with_command(
+        &mut self,
+        request: &Frame,
+        velocity: &mut impl FnMut() -> Option<[f32; 3]>,
+    ) -> (Frame, bool) {
         if request.session() == 0 {
             return self.reject(request, Status::BadRequest);
         }
@@ -137,14 +152,20 @@ impl Session {
         if self.next_step == u32::MAX {
             return self.reject(request, Status::BadSequence);
         }
-        let Some((sensors, command)) = decode_input(request.payload()) else {
+        let Some((sensors, mut command)) = decode_input(request.payload()) else {
             return self.reject(request, Status::InvalidInput);
         };
+        let started = Instant::now();
+        if let Some(selected) = velocity() {
+            command = Command {
+                velocity: selected,
+                ..Command::default()
+            };
+        }
         let mut device = MockRobot {
             sensors,
             targets: None,
         };
-        let started = Instant::now();
         let result = control_tick(&mut self.controller, &mut device, &command);
         let Some(targets) = result.ok().and(device.targets) else {
             return self.reject(request, Status::InvalidInput);
@@ -267,6 +288,14 @@ pub fn step_request(session: u32, step: u32, sensors: &Sensors, command: &Comman
 /// budget checked between reads, so junk cannot keep it alive indefinitely.
 /// Blocking host stdin is a test transport; the host owns its process timeout.
 pub fn serve(stream: &mut (impl Read + Write), session: &mut Session) -> io::Result<()> {
+    serve_with_commands(stream, session, || None)
+}
+
+pub fn serve_with_commands(
+    stream: &mut (impl Read + Write),
+    session: &mut Session,
+    mut velocity: impl FnMut() -> Option<[f32; 3]>,
+) -> io::Result<()> {
     let mut decoder = Decoder::default();
     let mut bytes = [0; 256];
     let mut frame_started = Instant::now();
@@ -284,7 +313,7 @@ pub fn serve(stream: &mut (impl Read + Write), session: &mut Session) -> io::Res
         for &byte in &bytes[..count] {
             let mut received = decoder.push(byte);
             while let Some(frame) = received {
-                let (response, stop) = session.process(&frame);
+                let (response, stop) = session.process_with_command(&frame, &mut velocity);
                 write_frame(stream, response.as_bytes())?;
                 stream.flush()?;
                 session.measurements.discarded_bytes = decoder.discarded_bytes();

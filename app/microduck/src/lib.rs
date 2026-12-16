@@ -16,7 +16,9 @@ pub use controller::{
     build_observation, Command, Controller, JointState, JointTargets, Sensors, HOME_POSITION,
     JOINT_COUNT, MOUTH_INDEX,
 };
-pub use policy::{Policy, ACTION_LEN, MODEL_BYTES, MODEL_FLOATS, MODEL_MACS, OBSERVATION_LEN};
+pub use policy::{
+    Policy, WeightCache, ACTION_LEN, MODEL_BYTES, MODEL_FLOATS, MODEL_MACS, OBSERVATION_LEN,
+};
 
 /// The upstream gait was trained and is run at 50 Hz: one control step every 20 ms.
 pub const CONTROL_HZ: u32 = 50;

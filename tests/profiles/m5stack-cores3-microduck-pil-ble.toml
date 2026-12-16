@@ -1,0 +1,4 @@
+# Use the same USB simulator with the native BLE peripheral enabled.
+extends = "m5stack-cores3-microduck-pil"
+hal = { ble = "nuttx" }
+nuttx-config = "microduck-pil-ble.conf"

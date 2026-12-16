@@ -122,48 +122,71 @@ static MODEL: Model = Model {
     output: Dense::read(OUTPUT),
 };
 
-const CACHED_SECOND_ROWS: usize = 48;
-type SecondHead = [[f32; 512]; CACHED_SECOND_ROWS];
+/// Select how many rows of the second layer to copy to internal memory.
+/// The first and third layers use internal memory in either configuration.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WeightCache {
+    #[default]
+    Rows48,
+    Rows4,
+}
+
+type SecondRows<const ROWS: usize> = [[f32; 512]; ROWS];
+
+enum CachedSecond {
+    Rows48(HeapCopy<SecondRows<48>>),
+    Rows4(HeapCopy<SecondRows<4>>),
+}
+
+impl CachedSecond {
+    fn rows(&self) -> &[[f32; 512]] {
+        match self {
+            Self::Rows48(rows) => &rows[..],
+            Self::Rows4(rows) => &rows[..],
+        }
+    }
+}
+
+fn cache_second<const ROWS: usize>() -> Result<HeapCopy<SecondRows<ROWS>>, memory::Error> {
+    HeapCopy::new(
+        MODEL.second.weights.first_chunk::<ROWS>().unwrap(),
+        Region::Internal,
+    )
+}
 
 struct CachedWeights {
     full: HeapCopy<Model>,
     first: HeapCopy<Dense<61, 512>>,
-    second: HeapCopy<SecondHead>,
+    second: CachedSecond,
     third: HeapCopy<Dense<256, 128>>,
 }
 
 impl CachedWeights {
-    const INTERNAL_BYTES: usize =
-        size_of::<Dense<61, 512>>() + size_of::<SecondHead>() + size_of::<Dense<256, 128>>();
-
-    fn new() -> Result<Self, memory::Error> {
+    fn new(cache: WeightCache) -> Result<Self, memory::Error> {
         Ok(Self {
             full: HeapCopy::new(&MODEL, Region::External)?,
             first: HeapCopy::new(&MODEL.first, Region::Internal)?,
-            second: HeapCopy::new(
-                MODEL
-                    .second
-                    .weights
-                    .first_chunk::<CACHED_SECOND_ROWS>()
-                    .unwrap(),
-                Region::Internal,
-            )?,
+            second: match cache {
+                WeightCache::Rows48 => CachedSecond::Rows48(cache_second()?),
+                WeightCache::Rows4 => CachedSecond::Rows4(cache_second()?),
+            },
             third: HeapCopy::new(&MODEL.third, Region::Internal)?,
         })
     }
 
+    fn internal_bytes(&self) -> usize {
+        size_of_val(&*self.first) + size_of_val(self.second.rows()) + size_of_val(&*self.third)
+    }
+
     fn run_second(&self, input: &[f32; 512], output: &mut [f32; 256]) {
         let layer = &self.full.second;
-        let (head, tail) = output.split_at_mut(CACHED_SECOND_ROWS);
+        let rows = self.second.rows();
+        let count = rows.len();
+        let (head, tail) = output.split_at_mut(count);
+        Dense::<512, 256>::run_rows::<true>(rows, &layer.bias[..count], input, head);
         Dense::<512, 256>::run_rows::<true>(
-            &self.second[..],
-            &layer.bias[..CACHED_SECOND_ROWS],
-            input,
-            head,
-        );
-        Dense::<512, 256>::run_rows::<true>(
-            &layer.weights[CACHED_SECOND_ROWS..],
-            &layer.bias[CACHED_SECOND_ROWS..],
+            &layer.weights[count..],
+            &layer.bias[count..],
             input,
             tail,
         );
@@ -186,14 +209,15 @@ impl Policy {
         }
     }
 
-    pub(crate) fn prepare_weights(&mut self) -> Result<usize, memory::Error> {
+    pub(crate) fn prepare_weights(&mut self, cache: WeightCache) -> Result<usize, memory::Error> {
         if !memory::split_heap_available() {
             return Ok(0);
         }
-        if self.cached.is_none() {
-            self.cached = Some(CachedWeights::new()?);
-        }
-        Ok(CachedWeights::INTERNAL_BYTES)
+        let weights = match self.cached.as_mut() {
+            Some(weights) => weights,
+            None => self.cached.insert(CachedWeights::new(cache)?),
+        };
+        Ok(weights.internal_bytes())
     }
 
     pub fn infer(

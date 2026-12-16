@@ -1,6 +1,9 @@
 //! Run the production controller against the qualification mock robot.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "ble-control")]
+mod ble_control;
+
 use execution::probe::{self, Heap, Snapshot};
 use microduck::CONTROL_HZ;
 use microduck_pil::Session;
@@ -100,12 +103,44 @@ fn pil_report(
     resource_report_to(output, "pil_after_report", &probe::snapshot())
 }
 
-fn pil_run(process_stream: bool) -> ExitCode {
+enum Drive {
+    Usb,
+    #[cfg(feature = "ble-control")]
+    Ble(ble_control::Commands),
+}
+
+impl Drive {
+    fn cache(&self) -> microduck::WeightCache {
+        match self {
+            Self::Usb => microduck::WeightCache::Rows48,
+            #[cfg(feature = "ble-control")]
+            Self::Ble(_) => microduck::WeightCache::Rows4,
+        }
+    }
+
+    fn velocity(&mut self) -> Option<[f32; 3]> {
+        match self {
+            Self::Usb => None,
+            #[cfg(feature = "ble-control")]
+            Self::Ble(commands) => Some(commands.velocity()),
+        }
+    }
+
+    fn finish(self, _output: &mut impl Write) -> io::Result<()> {
+        match self {
+            Self::Usb => Ok(()),
+            #[cfg(feature = "ble-control")]
+            Self::Ble(commands) => commands.finish(_output),
+        }
+    }
+}
+
+fn pil_run(process_stream: bool, mut drive: Drive) -> ExitCode {
     let mut session = Session::default();
     let cached_bytes = if process_stream {
         0
     } else {
-        match session.prepare_weights() {
+        match session.prepare_weight_cache(drive.cache()) {
             Ok(bytes) => bytes,
             Err(error) => {
                 eprintln!("MICRODUCK_PIL_INIT_FAIL {error}");
@@ -129,7 +164,8 @@ fn pil_run(process_stream: bool) -> ExitCode {
             // The host waits for this marker after exclusive raw acquisition.
             link.write_all(b"microduck PIL ready\n")?;
             link.flush()?;
-            microduck_pil::serve(&mut link, &mut session)?;
+            microduck_pil::serve_with_commands(&mut link, &mut session, || drive.velocity())?;
+            drive.finish(&mut link)?;
             // STOP has been acknowledged. Keep the bounded nonblocking handle
             // for the report too, so a disconnected reader cannot strand us in
             // the restored console's blocking writes. Faults skip the report.
@@ -157,10 +193,25 @@ fn pil_run(process_stream: bool) -> ExitCode {
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     match (args.next().as_deref(), args.next()) {
-        (None, None) => pil_run(false),
-        (Some("--stdio"), None) => pil_run(true),
+        (None, None) => pil_run(false, Drive::Usb),
+        (Some("--stdio"), None) => pil_run(true, Drive::Usb),
+        #[cfg(feature = "ble-control")]
+        (Some("--ble"), None) => match ble_control::Commands::start() {
+            Ok(commands) => pil_run(false, Drive::Ble(commands)),
+            Err(error) => {
+                eprintln!("MICRODUCK_BLE_INIT_FAIL {error:?}");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
-            eprintln!("usage: microduck-pil [--stdio]");
+            eprintln!(
+                "usage: microduck-pil [--stdio{}]",
+                if cfg!(feature = "ble-control") {
+                    " | --ble"
+                } else {
+                    ""
+                }
+            );
             ExitCode::FAILURE
         }
     }
