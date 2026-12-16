@@ -35,3 +35,24 @@ with caller-owned I/O. The linked CRC loop uses 12 instructions per byte,
 about 3,150 instructions for a full response before memory stalls. This
 instruction count covers the CRC alone. Production actuation and BLE control
 are tracked in [#600](https://github.com/yongkyuns/nxrs/issues/600).
+
+## Run with emulated devices
+
+With the repository's [ESP32-S3 QEMU tools](../../docs/nuttx-qemu.md) on your
+path, build the same command for the emulated DevKit. The peer verifies the
+requests coming from the guest's UART1 and returns synthetic XL330 and IMU
+feedback. The guest uses a 1 ms scheduler tick, matching the physical profile.
+The test checks a full 16-device run, reopen, torque refusal, bad CRC, timeout,
+and same-boot quarantine.
+
+```sh
+cargo nxrs build --manifest-path tests/microduck-dynamixel/Cargo.toml \
+  --profile esp32s3-qemu-microduck-dynamixel --out target/microduck-dxl-qemu
+python3 tests/microduck-dynamixel/emulate.py \
+  target/microduck-dxl-qemu/nuttx/nuttx.merged.bin \
+  --log-dir target/microduck-dxl-qemu/logs
+```
+
+Guest timestamps measure the emulated software path. The TTL adapter,
+physical UART timing, real sensor freshness, and actuator behavior still
+require a hardware run.
