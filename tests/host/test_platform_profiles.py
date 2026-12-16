@@ -149,6 +149,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 cores3 = {"gnss": "nuttx", "imu": "nuttx"}
                 expected = {"m5stack-cores3-gnss": cores3,
                             "m5stack-cores3-microduck": {"execution": "nuttx"},
+                            "m5stack-cores3-microduck-dynamixel": {"execution": "nuttx"},
                             "m5stack-cores3-microduck-pil": {"console": "nuttx", "execution": "nuttx"},
                             "m5stack-cores3-microduck-pil-ble": dict.fromkeys(
                                 ("console", "execution", "ble"), "nuttx"),

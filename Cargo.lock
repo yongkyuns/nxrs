@@ -661,6 +661,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
+name = "dynamixel-rs"
+version = "0.1.0"
+source = "git+https://github.com/DoraCN/dynamixel-rs.git?rev=663acad6b11bbc1035d1ffe2fe3cf4abd612dd89#663acad6b11bbc1035d1ffe2fe3cf4abd612dd89"
+dependencies = [
+ "bitflags 2.13.2",
+ "log",
+]
+
+[[package]]
 name = "ecolor"
 version = "0.33.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2054,6 +2063,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-dynamixel"
+version = "0.1.0"
+dependencies = [
+ "dynamixel-rs",
+]
+
+[[package]]
 name = "nxrs-enrollment"
 version = "0.1.0"
 
@@ -2268,6 +2284,14 @@ version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
  "nxrs-execution",
+]
+
+[[package]]
+name = "nxrs-microduck-dynamixel"
+version = "0.1.0"
+dependencies = [
+ "nxrs-acquisition",
+ "nxrs-dynamixel",
 ]
 
 [[package]]

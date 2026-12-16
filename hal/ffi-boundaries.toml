@@ -228,7 +228,7 @@ reason = "Synchronous netinit SDK operation; Rust serializes once-only acquisiti
 [[bridge]]
 path = "shared/acquisition/src/platform/nuttx/ffi/events.c"
 kind = "abi"
-reason = "Target pollfd layout and pipe2 flags only. Shared Rust readiness owns descriptor lifetime and cancellation; HALs own reads, deadlines and event admission."
+reason = "Target pollfd layout and descriptor flags. Shared Rust readiness owns descriptor lifetime and cancellation; HALs own reads, deadlines and event admission."
 
 [[bridge]]
 path = "shared/acquisition/src/platform/nuttx/ffi/trace.c"

@@ -1,14 +1,9 @@
 //! Mechanical target termios controls; no reading, parsing or device policy.
 use std::{ffi::c_int, io};
 unsafe extern "C" {
-    fn gnss_serial_nonblocking_flag() -> c_int;
     fn gnss_serial_capture(fd: c_int, saved: *mut u8) -> c_int;
     fn gnss_serial_configure(fd: c_int, saved: *const u8, baud: u32) -> c_int;
     fn gnss_serial_restore(fd: c_int, saved: *const u8) -> c_int;
-}
-pub(super) fn nonblocking_flag() -> c_int {
-    // SAFETY: returns only the target-header constant, without side effects.
-    unsafe { gnss_serial_nonblocking_flag() }
 }
 fn status(value: c_int) -> io::Result<()> {
     if value == 0 {

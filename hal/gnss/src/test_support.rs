@@ -21,9 +21,6 @@ pub(crate) mod ffi {
     use std::{ffi::c_int, io};
     pub static FAIL_RESTORE: std::sync::atomic::AtomicBool =
         std::sync::atomic::AtomicBool::new(false);
-    pub fn nonblocking_flag() -> c_int {
-        0
-    }
     pub fn capture(_: c_int, _: &mut [u8; 64]) -> io::Result<()> {
         Ok(())
     }
@@ -45,6 +42,10 @@ pub(crate) mod events {
         io,
         os::{fd::OwnedFd, unix::net::UnixStream},
     };
+
+    pub fn nonblocking_flag() -> std::ffi::c_int {
+        0
+    }
     pub static FAIL_PIPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     pub fn pipe() -> io::Result<(File, File)> {
         if FAIL_PIPE.swap(false, std::sync::atomic::Ordering::AcqRel) {

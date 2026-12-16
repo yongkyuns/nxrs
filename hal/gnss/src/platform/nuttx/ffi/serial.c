@@ -1,11 +1,9 @@
 /* Target termios layout and individual SDK controls only. */
 #include <nuttx/config.h>
 #include <stdint.h>
-#include <fcntl.h>
 #include <string.h>
 #include <termios.h>
 _Static_assert(sizeof(struct termios) <= 64, "termios snapshot bound");
-int gnss_serial_nonblocking_flag(void) { return O_NONBLOCK; }
 int gnss_serial_capture(int fd, uint8_t saved[64])
 {
   struct termios value;
