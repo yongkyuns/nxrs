@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Export the pinned Microduck policy and independent ONNX Runtime references.
+"""Export the pinned Microduck policy packages and independent ONNX Runtime references.
 
 Install requirements.txt, then run this script from any directory. The model is
 downloaded from its immutable Hub revision, or supplied with --onnx for offline
-use. --check verifies the committed weights and compares reference outputs within
-the float32 tolerance used by the Rust tests; CPU math kernels may round differently.
+use. Pass --openmd-dir to also check the two pinned OpenMD policies. --check
+verifies the committed weights and compares reference outputs within the float32
+tolerance used by the Rust tests; CPU math kernels may round differently.
 """
 
 from __future__ import annotations
@@ -27,6 +28,24 @@ MODEL_URL = (
     f"{HUB_REVISION}/velstand.onnx"
 )
 ONNX_SHA256 = "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a"
+OPENMD_REPOSITORY = "JoyandAI/OpenMicroDuck"
+OPENMD_COMMIT = "b88bdd57cca4826153606ff5c8fd36d08d3ab9fc"
+OPENMD_TRAINING_REPOSITORY = "JoyandAI/microduck_rl"
+OPENMD_TRAINING_COMMIT = "c85b80c2044a3d843ebbfcb6ad1c1be0c5772b77"
+OPENMD_POLICY_SET = "OpenMD_policy_settings_20261028"
+OPENMD_POLICIES = {
+    "walk": {
+        "onnx": "OpenMD_walk.onnx",
+        "sha256": "24267be20b81ecfea545512d1832f4c9a49d416dc35fde2314c8505760e99402",
+    },
+    "stand": {
+        "onnx": "OpenMD_stand.onnx",
+        "sha256": "783951c98a745a80994abad3dc18681916648c7012a51dc0fe34732edc3d48c4",
+    },
+}
+OPENMD_HOME = [0.0, -0.08726646259971647, -0.457924, 0.0, 0.452984,
+               0.3490658503988659, 0.3490658503988659, 0.0, 0.0, 0.0,
+               0.0, 0.08726646259971647, 0.457924, 0.0, -0.452984]
 REFERENCE_TOLERANCE = 1e-4
 OUTPUT = Path(__file__).resolve().parents[2] / "app/microduck/model"
 
@@ -50,9 +69,11 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def check_graph(data: bytes) -> tuple[onnx.ModelProto, dict[str, np.ndarray]]:
-    if digest(data) != ONNX_SHA256:
-        raise ValueError("ONNX SHA-256 differs from the pinned official v10 policy")
+def check_graph(
+    data: bytes, expected_sha256: str, description: str
+) -> tuple[onnx.ModelProto, dict[str, np.ndarray]]:
+    if digest(data) != expected_sha256:
+        raise ValueError(f"ONNX SHA-256 differs from the pinned {description}")
     model = onnx.load_model_from_string(data)
     onnx.checker.check_model(model, full_check=True)
     graph = model.graph
@@ -158,6 +179,28 @@ def controller_reference(session: ort.InferenceSession) -> np.ndarray:
     return np.asarray(rows, dtype="<f4")
 
 
+def openmd_controller_reference(session: ort.InferenceSession) -> np.ndarray:
+    """Eight standing steps with OpenMD's training settings.
+
+    The training task uses scale 1.0 and no post-policy low-pass. The exporter
+    fixture starts at the STAND pose and records raw actions and final targets.
+    """
+    home = np.array(OPENMD_HOME, dtype=np.float64)
+    joints = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14]
+    observation = np.zeros((1, 61), dtype=np.float32)
+    observation[0, 5] = -1.0
+    rows = []
+    for _ in range(8):
+        action = session.run(["actions"], {"obs": observation})[0][0]
+        unbounded = home.copy()
+        unbounded[joints] += action.astype(np.float64)
+        targets = np.clip(unbounded, -np.pi, np.pi)
+        targets[9] = -5.0 * np.pi / 180.0
+        rows.append(np.concatenate((action, targets)))
+        observation[0, 34:48] = action  # Raw feedback, never scaled/filtered targets.
+    return np.asarray(rows, dtype="<f4")
+
+
 def emit(path: Path, data: bytes, check: bool, reference: bool = False) -> None:
     if not check:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -176,10 +219,15 @@ def emit(path: Path, data: bytes, check: bool, reference: bool = False) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--onnx", type=Path, help="local copy of the exact pinned ONNX model")
+    parser.add_argument(
+        "--openmd-dir",
+        type=Path,
+        help="directory containing the exact pinned OpenMD_walk.onnx and OpenMD_stand.onnx",
+    )
     parser.add_argument("--check", action="store_true", help="verify assets without rewriting them")
     args = parser.parse_args()
     data = args.onnx.read_bytes() if args.onnx else urllib.request.urlopen(MODEL_URL, timeout=30).read()
-    model, tensors = check_graph(data)
+    model, tensors = check_graph(data, ONNX_SHA256, "official v10 policy")
     packed = b"".join(tensors[name].astype("<f4", copy=False).tobytes() for name, _ in TENSORS)
     if len(packed) != 791_584:
         raise ValueError("unexpected packed model size")
@@ -209,7 +257,57 @@ def main() -> None:
         "license": "Apache-2.0",
     }
     emit(OUTPUT / "model.json", (json.dumps(record, indent=2) + "\n").encode(), args.check)
-    print(f"{'Verified' if args.check else 'Exported'} {len(packed)} weight bytes; 32 policy cases and 8 controller steps")
+    if args.openmd_dir:
+        for movement, policy in OPENMD_POLICIES.items():
+            source = args.openmd_dir / policy["onnx"]
+            data = source.read_bytes()
+            model, tensors = check_graph(data, policy["sha256"], f"OpenMD {movement} policy")
+            packed = b"".join(tensors[name].astype("<f4", copy=False).tobytes() for name, _ in TENSORS)
+            if len(packed) != 791_584:
+                raise ValueError("unexpected packed model size")
+            session = reference_session(model)
+            prefix = f"openmd_{movement}"
+            emit(OUTPUT / f"{prefix}.f32le", packed, args.check)
+            emit(OUTPUT / f"{prefix}_policy_golden.f32le", policy_reference(session).tobytes(), args.check, reference=True)
+            emit(
+                OUTPUT / f"{prefix}_controller_golden.f32le",
+                openmd_controller_reference(session).tobytes(),
+                args.check,
+                reference=True,
+            )
+            record = {
+                "model": f"{OPENMD_REPOSITORY}/policies/{policy['onnx']}",
+                "policy_set": OPENMD_POLICY_SET,
+                "source_repository": OPENMD_REPOSITORY,
+                "source_commit": OPENMD_COMMIT,
+                "source_path": f"policies/{policy['onnx']}",
+                "source_url": f"https://raw.githubusercontent.com/{OPENMD_REPOSITORY}/{OPENMD_COMMIT}/policies/{policy['onnx']}",
+                "training_repository": OPENMD_TRAINING_REPOSITORY,
+                "training_reference_commit": OPENMD_TRAINING_COMMIT,
+                "onnx_sha256": policy["sha256"],
+                "packed_sha256": digest(packed),
+                "packed_bytes": len(packed),
+                "float32_constants": len(packed) // 4,
+                "dimensions": [61, 512, 256, 128, 14],
+                "activation": "ELU alpha=1 after the three hidden layers",
+                "normalization": "(observation - mean) / exported divisor",
+                "matrix_layout": "output-major, little-endian IEEE float32",
+                "dense_macs_per_step": 196_864,
+                "training_home_position_rad": OPENMD_HOME,
+                "training_action_scale": 1.0,
+                "training_output_lowpass": None,
+                "reference": "ONNX Runtime CPUExecutionProvider, graph optimizations disabled, one thread",
+                "reference_tolerance": REFERENCE_TOLERANCE,
+                "reference_policy_cases": 32,
+                "reference_controller_steps": 8,
+                "license": "Apache-2.0",
+            }
+            emit(OUTPUT / f"{prefix}.json", (json.dumps(record, indent=2) + "\n").encode(), args.check)
+    packages = 1 + (len(OPENMD_POLICIES) if args.openmd_dir else 0)
+    print(
+        f"{'Verified' if args.check else 'Exported'} {packages} packages; "
+        "32 policy cases and 8 controller steps per package"
+    )
     print(f"onnx={onnx.__version__} onnxruntime={ort.__version__} numpy={np.__version__}")
 
 

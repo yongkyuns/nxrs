@@ -128,3 +128,7 @@ simulated robot stayed upright and advanced about 1 cm in 10 simulated
 seconds. An extended replay moved outside the target comparison tolerance.
 Treat the result as bus qualification. Feetech locomotion and physical
 timing still require validation.
+
+This fixture still runs `Controller::new()` and compares with `velstand.onnx`.
+It does not exercise the OpenMD walking or standing packages declared for the
+HD-1910 body profile in the [Microduck controller app](../../app/microduck/README.md#packages-bodies-and-motor-bases).

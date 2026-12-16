@@ -39,7 +39,15 @@ jobs:
           python -m pip install -r tools/microduck/requirements.txt -r tools/microduck/requirements-pil.txt
           mkdir -p target
           python -c 'import sys, urllib.request; sys.path.insert(0, "tools/microduck"); from export_policy import MODEL_URL; urllib.request.urlretrieve(MODEL_URL, "target/microduck-velstand.onnx")'
-          python tools/microduck/export_policy.py --onnx target/microduck-velstand.onnx --check
+          python - <<'PY'
+          import sys, urllib.request
+          sys.path.insert(0, "tools/microduck")
+          from export_policy import OPENMD_COMMIT, OPENMD_POLICIES, OPENMD_REPOSITORY
+          for item in OPENMD_POLICIES.values():
+              url = f"https://raw.githubusercontent.com/{OPENMD_REPOSITORY}/{OPENMD_COMMIT}/policies/{item['onnx']}"
+              urllib.request.urlretrieve(url, f"target/{item['onnx']}")
+          PY
+          python tools/microduck/export_policy.py --onnx target/microduck-velstand.onnx --openmd-dir target --check
       - name: Check behavior, native values and allocation
         run: |
           cargo test --locked -p nxrs-microduck -p nxrs-dynamixel -p nxrs-feetech

@@ -1,16 +1,86 @@
 # Microduck controller on CoreS3
 
-This app runs Microduck's trained walking/standing policy on NXRS and measures its
-fit within the 20 ms update period. It uses the published weights, observation
-layout, action history, joint mapping and output smoothing. The app runs a
-standalone compute benchmark and supplies the controller API for robot devices.
+This app runs Microduck's trained walking/standing policies on NXRS and measures
+their fit within the 20 ms update period. It uses the published weights,
+observation layout, action history, joint mapping and output smoothing. The app
+runs a standalone compute benchmark and supplies the controller API for robot
+devices.
 
-The default benchmark measures numerical work with deterministic inputs. The
+The default benchmark measures numerical work for the `velstand` package with
+deterministic inputs. The
 [MuJoCo qualification fixture](../../tests/microduck-pil/README.md) tests balance
-and movement with the same controller. Physical servo and sensor integration are
+and movement with that package. Physical servo and sensor integration are
 outside this prototype.
 The [Dynamixel TTY fixture](../../tests/microduck-dynamixel/README.md) measures
 physical joint feedback on CoreS3 before connecting it to this controller.
+
+## Packages, bodies and motor bases
+
+The crate contains three closed `PolicyPackage` definitions. A package holds its
+compiled weights, reference joint positions, action-joint order, action scale,
+output low-pass and control rate. They all use the 61-value observation and
+15-joint angle order described below, and all run at 50 Hz.
+
+| Body | Motor base | Movement | Package |
+| --- | --- | --- | --- |
+| Microduck | Dynamixel XL330 | Walk, Stand | `velstand` |
+| OpenMD | Feetech HD-1910 | Walk | `openmd_walk` |
+| OpenMD | Feetech HD-1910 | Stand | `openmd_stand` |
+
+`body_profile(body, motor_base)` returns one of the two static `BodyProfile`
+values, or `None`. A profile can only resolve the movements listed above;
+another body/base pair or an absent movement is rejected instead of falling back
+to a default policy. The motor base is not inferred from the observation or
+angle shape. The profile declares compatibility; it does not choose servo mode,
+convert counts or set torque. `JointTargets.gain` remains the controller's fixed
+value (`200`) for every package. The hardware adapter still owns encoder
+conversion, direction, travel and torque settings. The HD-1910 fixture sets its
+own torque and simulator gain. That existing fixture still runs the original
+`velstand` controller; it does not check the OpenMD packages in the MuJoCo or
+HD-1910 loop.
+
+The settings differ between packages:
+
+| Package | Reference position | Action scale | Output low-pass |
+| --- | --- | --- | --- |
+| `velstand` | Microduck `HOME_POSITION` | 0.9 for every joint | 0.7 for legs, 0.5 for the four head angles, none for mouth |
+| `openmd_walk` | OpenMD training home | 1.0 for every joint | none |
+| `openmd_stand` | OpenMD training home | 1.0 for every joint | none |
+
+The OpenMD values are its **training** settings. The separately published
+OpenMD deployment JSON uses action scale 0.7 and 0.5/0.7 low-pass values; those
+are not used here. Setting sources, checksums and the exact reference angles are
+in `model/openmd_walk.json` and `model/openmd_stand.json`.
+
+`MovementController` owns the active package and makes changes only between
+control ticks. Construct it with a profile, movement and measured sensors, or
+call `select(movement, sensors)` before the next tick. A new package starts with
+zero action feedback, empty filter history and a fresh target anchor, then
+blends from the measured pose. The current four-step blend holds the measured
+pose for the first output, then moves 25%, 50% and 75% of the way to the new
+target; the fifth output uses the target directly. The blend covers all fifteen
+target angles, including the mouth. The constant is an initial bench value, not
+a qualified stopping distance.
+
+The caller must stop and hold the robot before selecting another package. The
+controller checks the body/motor-base/movement binding and that the measured
+joint positions are finite before changing state. It cannot measure whether the
+robot is held, check velocity, stop a moving robot or guarantee that the call is
+outside a tick. Selection for the same package (Microduck `Walk` versus `Stand`)
+keeps controller state; a different package discards it.
+
+After a failed control tick, stop and hold the robot, then call
+`reset(sensors)` before rearming. It clears the active package's action and
+filter history and starts the same blend from the current measured pose, while
+keeping the package and any prepared weight cache.
+
+A prepared weight cache belongs to one package. Replacing the package discards
+that cache. If the old package had a cache, `step` returns
+`ControlError::WeightCacheRequired` until `prepare_weights` or
+`prepare_weight_cache` prepares the replacement; it does not silently fall back
+to slower flash-backed weights. Preparing may allocate, so call it during setup
+or another bounded allocation point between ticks, not inside the regular
+control update. See the [weight placement notes](../../tests/microduck-pil/README.md#firmware-configuration-and-budget).
 
 ## Run it
 
@@ -91,17 +161,27 @@ work and fault handling.
 
 ## Model and memory
 
-The policy is `velstand.onnx` from the official
+The default benchmark and `Controller::new()` use `velstand.onnx` from the official
 [policy repository](https://huggingface.co/pollen-robotics/microduck-policies),
 revision `236d1835b03ac7b45d962efbf2fe3a6940206112` (`v10`). Controller semantics
 are pinned to [Microduck commit 258add0](https://github.com/pollen-robotics/microduck/tree/258add0bb8478a2bab06c63c3174f25282b2d797).
 
+OpenMD's walking and standing weights come from
+[JoyandAI/OpenMicroDuck](https://github.com/JoyandAI/OpenMicroDuck) at
+`b88bdd57cca4826153606ff5c8fd36d08d3ab9fc`. They are Apache-2.0 software exports.
+The training settings were checked against
+[JoyandAI/microduck_rl](https://github.com/JoyandAI/microduck_rl) at
+`c85b80c2044a3d843ebbfcb6ad1c1be0c5772b77`; that is a reference commit for the
+configuration, not a claim that it records the checkpoints' full training
+history. The runtime policy set name and the source hashes are preserved in each
+model's JSON file; the upstream settings file also records checkpoint names.
+
 | Property | Value |
 | --- | --- |
 | Network | 61 → 512 → 256 → 128 → 14; hidden ELU activation, alpha = 1 |
-| Constants | 197,896 float32 values; 791,584 bytes (about 773 KiB) |
+| Constants | 197,896 float32 values; 791,584 bytes (about 773 KiB) per model |
 | Matrix work | 196,864 multiply-accumulates/update; 9,843,200/second at 50 Hz |
-| Activation storage | 512 + 256 float32 values; 3,072 bytes |
+| Inference workspace | 512 + 256 float32 values (3,072 bytes) |
 | Outputs | 14 policy-controlled joints and a separately commanded mouth |
 
 Constants become typed read-only data at compile time. Inference uses fixed
@@ -111,46 +191,103 @@ its [weight placement](../../tests/microduck-pil/README.md#firmware-configuratio
 Platform math supplies float32 arithmetic and `expf` for ELU. The package uses
 release optimization level 3 for matrix loops.
 
+`size_of::<Policy>()` is 3,076 bytes on the host build: the two workspaces plus
+the 1-byte model selector and alignment. On the NuttX build, the optional
+weight-cache owner also occupies part of this object; use a target link or
+layout report for its total.
+
+The OpenMD packages have numerical checks against their exported ONNX
+references. An earlier host-only evaluation ran the pinned walk policy in its
+`Mjlab-Velocity-Flat-Backlash-OpenMD` training task on CPU MuJoCo-Warp, using
+action scale 1.0 and no output low-pass. In 18 seeded four-second runs with
+forward commands from 0.1 to 0.5 m/s it stayed upright with zero resets. At
+0.2-0.5 m/s it measured 65-73% of the commanded speed; at 0.1 m/s it stood
+still. The 0.5 m/s command is outside the configured training range.
+
+That sweep did not test the stand package, turning, push recovery, this Rust
+controller, the NXRS MuJoCo fixture, or physical HD-1910 hardware. The NXRS
+MuJoCo fixture still exercises only `velstand`; neither OpenMD package has
+physical HD-1910 qualification.
+
 ### CoreS3 build measurement
 
-The initial qualified build produced the following whole-firmware sizes. These
-include NuttX, NSH, the Rust runtime, the controller and its profiling support;
-they are not the app's incremental cost.
+This is the build with all three packages. These whole-firmware sizes include
+NuttX, NSH, the Rust runtime, the controller and its profiling support; they are
+not the app's incremental cost.
 
 | Linked resource | Bytes | KiB |
 | --- | ---: | ---: |
-| Flashable `nuttx.bin` | 1,015,972 | 992.160 |
+| Flashable `nuttx.bin` | 2,599,404 | 2,538.480 |
 | Static internal SRAM: IRAM + DRAM | 54,380 | 53.105 |
 | IRAM, included above | 34,304 | 33.500 |
 | DRAM data, BSS and noinit, included above | 20,076 | 19.605 |
 | Additional RTC memory | 60 | 0.059 |
-| Policy constants in memory-mapped flash | 791,584 | 773.031 |
+| Policy constants in memory-mapped flash | 2,374,752 | 2,319.094 |
 
-The ELF places the complete `MODEL` symbol in `.flash.rodata`, with no SRAM copy.
+The ELF places all three 791,584-byte model arrays in `.flash.rodata`, or
+2,374,752 bytes in total. The earlier single-package image was 1,015,972 bytes,
+so this image is 1,583,432 bytes larger. The two additional arrays account for
+1,583,168 of that increase; static internal SRAM and RTC memory are unchanged.
 Section accounting uses `tests/rtos_harness/images.py`; debug information and
-address-alias padding are excluded. Static DRAM already includes the 3,072-byte
-idle stack and 4,096-byte interrupt stack. The 16,384-byte Microduck task stack,
-the 8,192-byte initial shell stack and other dynamically created task/runtime
-allocations consume heap in addition to the linked static memory above.
+address-alias padding are excluded. It reports `loadbearing_flash_bytes` as
+2,593,962; the 2,599,404-byte file also includes image headers and alignment
+padding. Static DRAM already includes the 3,072-byte idle stack and 4,096-byte
+interrupt stack. The 16,384-byte Microduck task stack, the 8,192-byte initial
+shell stack and other dynamically created task/runtime allocations consume heap
+in addition to the linked static memory above.
 
 The image passed 135 framework ABI checks and the strict target math/provider
 checks. It used the pinned Espressif Rust 1.100.0-nightly and GCC 16.2.0_20261109
 tools. The flashable image SHA-256 was
-`0d0a9d025ec1cd87f845d21d6d7406356be02773eb831c3f71d37406bf3361cd`.
+`9b65226863c6750e5d74d4a587156456884dd4b260eb10c3cd58bd75e7119ecd`.
 Rebuilds after source or tool changes can have different sizes and hashes.
 
-Moving the qualification transport out of the standalone image removed 13,076
-bytes of loadable sections and 32 bytes of static RAM in matched CoreS3 builds.
-The flashable file shrank from 1,082,924 to 1,015,996 bytes, including alignment
-padding.
+An earlier paired comparison of qualification transport removal shrank the
+flashable file from 1,082,924 to 1,015,996 bytes, including alignment padding.
 
-The stock flash-backed image averaged 54.0 ms per inference. A separate
-6,000-update run with experimental PSRAM and SRAM placement averaged 17.0 ms,
-with a 19 ms observed maximum and 90% utilization of one core. The reported
-44% estimate extrapolates from one SRAM-backed layer. At 50 Hz the model would
-request about 39.6 MB/s of weight reads. See the
+On this image, the stock app completed a 10-update smoke run and two
+1,500-update runs. The paced run averaged 53.001 ms per controller update and
+completed at 16.666 Hz: all 1,500 updates overran the 20 ms work budget and
+missed their deadlines, with 2,998 releases skipped. The unpaced run averaged
+53.515 ms at 18.683 Hz; both runs recorded 1,500 work overruns. These reproduce
+the earlier 54.0 ms flash-backed measurement and do not meet the 20 ms update
+period.
+
+Earlier qualification also measured a 6,000-update run with PSRAM and SRAM
+placement at 17.0 ms per update, with a 19 ms observed maximum and 90%
+utilization of one core. On this image, the PSRAM profile with prepared weights
+measured means of 15.15, 15.08 and 15.15 ms for `velstand`, `openmd_walk` and
+`openmd_stand`, over 100 updates each. Each `prepare_weights` call reported
+356,864 bytes of internal cache. These are short compute-only
+measurements, not a 50 Hz physical control loop. See the
 [physical results on PR #595](https://github.com/yongkyuns/nxrs/pull/595) and
 the [qualified PIL configuration](../../tests/microduck-pil/README.md#firmware-configuration-and-budget).
+
+### CoreS3 target checks
+
+A temporary target-only test fixture was built for both CoreS3 profiles.
+It compared all three packages' 32-case policy goldens and eight-step controller
+goldens, called all three policy models, and exercised walk to stand to walk
+selection with the four-step blend, reset, same-package state retention, a
+nonfinite-state rejection, rejection of mismatched bodies and absent movements,
+and the prepared-cache gate. Both profiles passed 147 checks with a 1e-4
+tolerance; the largest absolute error against a golden value was 9.20e-7. The
+PSRAM profile also required preparing each replacement package. The base profile
+has no split heap, so preparation reported the documented unavailable path.
+
+These checks cover the controller library's arithmetic, state rules and cache
+handling on CoreS3. They do not qualify a physical movement loop: no motor or
+servo, stand dynamics, stopping distance, direction, torque or travel limit was
+exercised.
+
+The fixture used a 64 KiB test-only task stack because it keeps several
+controller and reference instances live at once. A 16 KiB fixture build
+overflowed its stack after printing the golden results; its test-function
+frames alone exceeded the budget. That failure does not establish the stack
+need of a production `MovementController` loop. The stock app's controller-only
+task, which still uses `Controller` directly, reserved 16,088 to 16,104 bytes
+and reported 7,744 bytes high-water, including report output. A caller adding
+movement control must measure the stack of its own task.
 
 ## Check and extend
 
@@ -159,25 +296,38 @@ cargo test --locked -p nxrs-microduck
 cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
 ```
 
-Golden data comes from ONNX Runtime using the pinned model; multiple updates
-check action history and smoothing. The isolated allocation test checks the Rust
-allocator through construction, first use, repeated updates and invalid inputs.
-Native memory and physical timing are separate evidence. The [`model/`](model/)
-source record describes regeneration and Apache-2.0 attribution.
+Golden data comes from ONNX Runtime for all three pinned models. The controller
+references also check action history and smoothing. The switching tests check
+the compatibility table, state reset, blend fractions and the prepared-cache
+gate. The isolated allocation test checks the Rust allocator through
+construction, first use, repeated updates and invalid inputs. Native memory and
+physical timing are separate evidence. The [`model/`](model/) metadata files
+record sources, export checks and Apache-2.0 attribution.
 
 To reproduce the weight export and independent references on the host:
 
 ```sh
 python3 -m venv target/microduck-export
 target/microduck-export/bin/pip install -r tools/microduck/requirements.txt
-target/microduck-export/bin/python tools/microduck/export_policy.py --check
+mkdir -p target
+target/microduck-export/bin/python - <<'PY'
+import sys, urllib.request
+sys.path.insert(0, "tools/microduck")
+from export_policy import OPENMD_COMMIT, OPENMD_POLICIES, OPENMD_REPOSITORY
+for item in OPENMD_POLICIES.values():
+    url = f"https://raw.githubusercontent.com/{OPENMD_REPOSITORY}/{OPENMD_COMMIT}/policies/{item['onnx']}"
+    urllib.request.urlretrieve(url, f"target/{item['onnx']}")
+PY
+target/microduck-export/bin/python tools/microduck/export_policy.py --openmd-dir target --check
 ```
 
-The script downloads the immutable official model and verifies its SHA-256.
-Use `--onnx /path/to/velstand.onnx` for the exact same file offline. Omit `--check`
-to regenerate the exported constants and reference data. Source versions,
-hashes and arithmetic layout are recorded in `model/model.json` and the
-[license notice](NOTICE.md).
+With no `--onnx`, the script downloads the immutable `velstand` model and
+verifies its SHA-256. The commands above download the two immutable OpenMD
+models at the pinned commit; `--openmd-dir` includes them in the check. Use
+`--onnx /path/to/velstand.onnx` for the same file offline. Omit `--check` to
+regenerate the exported constants and reference data. Source versions, hashes
+and arithmetic layout are recorded in `model/model.json` and the two
+`model/openmd_*.json` files; see the [license notice](NOTICE.md).
 
 `Controller::step` accepts actual angular velocity, gravity direction and joint
 measurements in the documented robot frame/order. It returns fifteen target

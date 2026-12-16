@@ -1,4 +1,4 @@
-//! Fixed graph from the pinned `velstand.onnx`; no ONNX engine is linked.
+//! Fixed graphs from the pinned policy packages; no ONNX engine is linked.
 //!
 //! The exporter checks the graph and retains every float32 constant, including the
 //! learned observation normalizer. Weights are decoded during Rust compilation
@@ -15,29 +15,46 @@ pub const MODEL_BYTES: usize = MODEL_FLOATS * size_of::<f32>();
 /// Dense multiply-accumulates per inference, excluding normalization and ELU.
 pub const MODEL_MACS: usize = 61 * 512 + 512 * 256 + 256 * 128 + 128 * 14;
 
-const MODEL_DATA: &[u8; MODEL_BYTES] = include_bytes!("../model/velstand.f32le");
+/// A weights file exported from one of the checked-in policy packages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PolicyModel {
+    #[default]
+    Velstand,
+    OpenMdWalk,
+    OpenMdStand,
+}
 
-const fn array<const N: usize>(offset: usize) -> [f32; N] {
+impl PolicyModel {
+    /// The immutable weights decoded at compile time for this package.
+    const fn weights(self) -> &'static Model {
+        match self {
+            Self::Velstand => &VELSTAND_MODEL,
+            Self::OpenMdWalk => &OPENMD_WALK_MODEL,
+            Self::OpenMdStand => &OPENMD_STAND_MODEL,
+        }
+    }
+}
+
+const fn array<const N: usize>(data: &[u8; MODEL_BYTES], offset: usize) -> [f32; N] {
     let mut result = [0.0; N];
     let mut index = 0;
     while index < N {
         let byte = (offset + index) * 4;
-        result[index] = f32::from_le_bytes([
-            MODEL_DATA[byte],
-            MODEL_DATA[byte + 1],
-            MODEL_DATA[byte + 2],
-            MODEL_DATA[byte + 3],
-        ]);
+        result[index] =
+            f32::from_le_bytes([data[byte], data[byte + 1], data[byte + 2], data[byte + 3]]);
         index += 1;
     }
     result
 }
 
-const fn rows<const INPUT: usize, const OUTPUT: usize>(offset: usize) -> [[f32; INPUT]; OUTPUT] {
+const fn rows<const INPUT: usize, const OUTPUT: usize>(
+    data: &[u8; MODEL_BYTES],
+    offset: usize,
+) -> [[f32; INPUT]; OUTPUT] {
     let mut result = [[0.0; INPUT]; OUTPUT];
     let mut index = 0;
     while index < OUTPUT {
-        result[index] = array(offset + index * INPUT);
+        result[index] = array(data, offset + index * INPUT);
         index += 1;
     }
     result
@@ -50,10 +67,10 @@ struct Dense<const INPUT: usize, const OUTPUT: usize> {
 }
 
 impl<const INPUT: usize, const OUTPUT: usize> Dense<INPUT, OUTPUT> {
-    const fn read(offset: usize) -> Self {
+    const fn read(data: &[u8; MODEL_BYTES], offset: usize) -> Self {
         Self {
-            weights: rows(offset),
-            bias: array(offset + INPUT * OUTPUT),
+            weights: rows(data, offset),
+            bias: array(data, offset + INPUT * OUTPUT),
         }
     }
 
@@ -113,14 +130,23 @@ const _: () = assert!(OUTPUT + 128 * 14 + 14 == MODEL_FLOATS);
 const _: () = assert!(size_of::<Model>() == MODEL_BYTES);
 
 #[allow(long_running_const_eval)]
-static MODEL: Model = Model {
-    mean: array(0),
-    divisor: array(OBSERVATION_LEN),
-    first: Dense::read(FIRST),
-    second: Dense::read(SECOND),
-    third: Dense::read(THIRD),
-    output: Dense::read(OUTPUT),
-};
+const fn decode(data: &[u8; MODEL_BYTES]) -> Model {
+    Model {
+        mean: array(data, 0),
+        divisor: array(data, OBSERVATION_LEN),
+        first: Dense::read(data, FIRST),
+        second: Dense::read(data, SECOND),
+        third: Dense::read(data, THIRD),
+        output: Dense::read(data, OUTPUT),
+    }
+}
+
+#[allow(long_running_const_eval)]
+static VELSTAND_MODEL: Model = decode(include_bytes!("../model/velstand.f32le"));
+#[allow(long_running_const_eval)]
+static OPENMD_WALK_MODEL: Model = decode(include_bytes!("../model/openmd_walk.f32le"));
+#[allow(long_running_const_eval)]
+static OPENMD_STAND_MODEL: Model = decode(include_bytes!("../model/openmd_stand.f32le"));
 
 /// Select how many rows of the second layer to copy to internal memory.
 /// The first and third layers use internal memory in either configuration.
@@ -147,9 +173,11 @@ impl CachedSecond {
     }
 }
 
-fn cache_second<const ROWS: usize>() -> Result<HeapCopy<SecondRows<ROWS>>, memory::Error> {
+fn cache_second<const ROWS: usize>(
+    model: &Model,
+) -> Result<HeapCopy<SecondRows<ROWS>>, memory::Error> {
     HeapCopy::new(
-        MODEL.second.weights.first_chunk::<ROWS>().unwrap(),
+        model.second.weights.first_chunk::<ROWS>().unwrap(),
         Region::Internal,
     )
 }
@@ -162,15 +190,16 @@ struct CachedWeights {
 }
 
 impl CachedWeights {
-    fn new(cache: WeightCache) -> Result<Self, memory::Error> {
+    fn new(model: PolicyModel, cache: WeightCache) -> Result<Self, memory::Error> {
+        let weights = model.weights();
         Ok(Self {
-            full: HeapCopy::new(&MODEL, Region::External)?,
-            first: HeapCopy::new(&MODEL.first, Region::Internal)?,
+            full: HeapCopy::new(weights, Region::External)?,
+            first: HeapCopy::new(&weights.first, Region::Internal)?,
             second: match cache {
-                WeightCache::Rows48 => CachedSecond::Rows48(cache_second()?),
-                WeightCache::Rows4 => CachedSecond::Rows4(cache_second()?),
+                WeightCache::Rows48 => CachedSecond::Rows48(cache_second(weights)?),
+                WeightCache::Rows4 => CachedSecond::Rows4(cache_second(weights)?),
             },
-            third: HeapCopy::new(&MODEL.third, Region::Internal)?,
+            third: HeapCopy::new(&weights.third, Region::Internal)?,
         })
     }
 
@@ -195,6 +224,7 @@ impl CachedWeights {
 
 /// Reusable 3 KiB inference workspace. All model weights remain immutable.
 pub struct Policy {
+    model: PolicyModel,
     wide: [f32; 512],
     narrow: [f32; 256],
     cached: Option<CachedWeights>,
@@ -202,7 +232,14 @@ pub struct Policy {
 
 impl Policy {
     pub const fn new() -> Self {
+        Self::for_model(PolicyModel::Velstand)
+    }
+
+    /// Reserve inference storage for the selected weights. Preparation and
+    /// inference must use the same package.
+    pub const fn for_model(model: PolicyModel) -> Self {
         Self {
+            model,
             wide: [0.0; 512],
             narrow: [0.0; 256],
             cached: None,
@@ -215,9 +252,13 @@ impl Policy {
         }
         let weights = match self.cached.as_mut() {
             Some(weights) => weights,
-            None => self.cached.insert(CachedWeights::new(cache)?),
+            None => self.cached.insert(CachedWeights::new(self.model, cache)?),
         };
         Ok(weights.internal_bytes())
+    }
+
+    pub(crate) fn has_prepared_weights(&self) -> bool {
+        self.cached.is_some()
     }
 
     pub fn infer(
@@ -227,7 +268,10 @@ impl Policy {
         if !observation.iter().all(|value| value.is_finite()) {
             return Err(ControlError::NonFiniteInput);
         }
-        let model = self.cached.as_ref().map_or(&MODEL, |cached| &*cached.full);
+        let model = self
+            .cached
+            .as_ref()
+            .map_or_else(|| self.model.weights(), |cached| &*cached.full);
         // First and third layers can reuse storage because their inputs live in
         // the other array. These fixed prefixes are smaller than their arrays.
         let normalized = self
