@@ -161,14 +161,12 @@ macro or service-graph configuration language.
 
 `app/microduck` keeps its synchronous robot contract beside the only consuming
 controller. `RobotIo` supplies a complete body/joint observation and accepts joint
-targets; desired motion is a separate application command. The USB simulation
-provider uses the existing console capability and the same `control_tick` as a
-future physical provider. It adds no acquisition workers, per-joint services or
-global device registry. Host MuJoCo owns physics and advances one 20 ms interval
-per accepted reply. This tests control behavior while target compute time and
-host round-trip time remain separate measurements; lockstep does not reproduce
-the consequences of a late command on a moving physical robot. See the
-[Microduck run guide](../app/microduck/README.md#mujoco-processor-in-the-loop).
+targets, and desired motion enters as a separate application command. The
+qualification executable supplies a mock implementation of `RobotIo` and owns
+the USB protocol. The same `control_tick` accepts physical devices through that
+contract. Host MuJoCo advances physics one 20 ms interval per accepted reply. The
+[qualification guide](../tests/microduck-pil/README.md) covers transport, timing,
+and the limits of lockstep simulation.
 
 ## Services
 

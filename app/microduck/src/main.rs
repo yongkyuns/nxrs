@@ -14,10 +14,7 @@ use std::time::{Duration, Instant};
 const USAGE: &str = "microduck [--steps <positive integer>] [--unpaced]\n\
     Default: 1500 controller updates at 50 Hz (about 30 seconds).\n\
     Inputs are deterministic test data. No motors are connected or commanded.\n\
-    --unpaced measures throughput without sleeping; it does not model robot motion.\n\
-    microduck --pil        Serve MuJoCo through the profile's binary console.\n\
-    microduck --pil-stdio  Serve the same protocol over stdin/stdout for host tests.\n\
-    PIL advances simulation time with each request; it does not imply real time.";
+    --unpaced measures throughput without sleeping; it does not model robot motion.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Options {
@@ -260,128 +257,8 @@ fn report(
     resource_report("after", after);
 }
 
-/// A host child process supplies the same Read/Write contract as the USB console.
-/// stderr is reserved for its completed-run report; stdout is protocol only.
-struct ProcessStream;
-
-impl std::io::Read for ProcessStream {
-    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        std::io::Read::read(&mut io::stdin().lock(), bytes)
-    }
-}
-
-impl Write for ProcessStream {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        io::stdout().lock().write(bytes)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        io::stdout().lock().flush()
-    }
-}
-
-fn pil_report(
-    output: &mut impl Write,
-    session: &microduck::pil::Session,
-    before: &Result<Snapshot, execution::Error>,
-    elapsed: Duration,
-) -> io::Result<()> {
-    let after = probe::snapshot();
-    let m = session.measurements();
-    writeln!(output, "MICRODUCK_PIL steps={} duplicates={} rejected={} discarded_bytes={} simulation_s={:.3} wall_s={:.6} control_min_us={} control_mean_us={:.3} control_max_us={} control_overruns={} session_bytes={}",
-        m.steps, m.duplicates, m.rejected, m.discarded_bytes, f64::from(m.steps) / 50.0,
-        elapsed.as_secs_f64(), m.control_min.unwrap_or_default().as_micros(),
-        m.control_total.as_secs_f64() * 1_000_000.0 / f64::from(m.steps.max(1)),
-        m.control_max.as_micros(), m.control_overruns, size_of::<microduck::pil::Session>())?;
-    resource_report_to(output, "pil_before", before)?;
-    resource_report_to(output, "pil_after", &after)?;
-    match before
-        .as_ref()
-        .ok()
-        .and_then(|s| s.task_cpu)
-        .zip(after.as_ref().ok().and_then(|s| s.task_cpu))
-        .and_then(|(a, b)| {
-            Some((
-                b.run_time.checked_sub(a.run_time)?,
-                b.sampled_at.checked_sub(a.sampled_at)?,
-            ))
-        }) {
-        Some((used, window)) if !window.is_zero() => writeln!(
-            output,
-            "MICRODUCK_CPU task_cpu_us={} window_us={} one_core_pct={:.3}",
-            used.as_micros(),
-            window.as_micros(),
-            100.0 * used.as_secs_f64() / window.as_secs_f64()
-        )?,
-        _ => writeln!(output, "MICRODUCK_CPU status=unavailable")?,
-    }
-    resource_report_to(output, "pil_after_report", &probe::snapshot())
-}
-
-fn pil_run(process_stream: bool) -> ExitCode {
-    use microduck::pil::{self, Session};
-    let mut session = Session::default();
-    let cached_bytes = if process_stream {
-        0
-    } else {
-        match session.prepare_weights() {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                eprintln!("MICRODUCK_PIL_INIT_FAIL {error}");
-                return ExitCode::FAILURE;
-            }
-        }
-    };
-    let before = probe::snapshot();
-    let started = Instant::now();
-    let result = if process_stream {
-        pil::serve(&mut ProcessStream, &mut session).and_then(|()| {
-            pil_report(
-                &mut io::stderr().lock(),
-                &session,
-                &before,
-                started.elapsed(),
-            )
-        })
-    } else {
-        console::open_binary(Duration::from_secs(1)).and_then(|mut link| {
-            // The host waits for this marker after exclusive raw acquisition.
-            link.write_all(b"microduck PIL ready\n")?;
-            link.flush()?;
-            pil::serve(&mut link, &mut session)?;
-            // STOP has been acknowledged. Keep the bounded nonblocking handle
-            // for the report too, so a disconnected reader cannot strand us in
-            // the restored console's blocking writes. Faults skip the report.
-            writeln!(
-                link,
-                "MICRODUCK_PLACEMENT internal_weight_bytes={cached_bytes}"
-            )?;
-            pil_report(&mut link, &session, &before, started.elapsed())
-        })
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            // stderr is a separate pipe only for the native test process.
-            // A target's fd 2 can still be the blocking USB console even when
-            // syslog is routed to RAM. Do not write there after link failure.
-            if process_stream {
-                eprintln!("MICRODUCK_PIL_FAIL kind={:?}", error.kind());
-            }
-            ExitCode::FAILURE
-        }
-    }
-}
-
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.as_slice() == ["--pil"] {
-        return pil_run(false);
-    }
-    if args.as_slice() == ["--pil-stdio"] {
-        return pil_run(true);
-    }
-    match options(args.into_iter()) {
+    match options(std::env::args().skip(1)) {
         Ok(None) => {
             println!("{USAGE}");
             ExitCode::SUCCESS

@@ -590,6 +590,12 @@ class FirmwareFrontendTests(unittest.TestCase):
         for target in ("wroom","cores3","pico2w"):
             output=json.loads(self.cargo_firmware("build","--app","std-demo","--platform",target,"--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")
+        fixture = json.loads(self.cargo_firmware(
+            "build", "--manifest-path", "tests/microduck-pil/Cargo.toml",
+            "--profile", "m5stack-cores3-microduck-pil", "--dry-run",
+        ).stdout)
+        self.assertEqual(fixture["deployment"]["app_package"], "nxrs-microduck-pil")
+        self.assertEqual(fixture["command"], "microduck_pil")
 
     def test_invalid_app_or_platform_is_rejected_before_backend(self):
         for args in [

@@ -1,9 +1,9 @@
-use microduck::pil::{
-    self, step_request,
+use microduck::{Command, Controller, Sensors};
+use microduck_pil::{
+    self as pil, step_request,
     wire::{Decoder, Frame, RESET, STEP, STOP},
     Session, Status,
 };
-use microduck::{control_tick, Command, Controller, JointTargets, RobotIo, Sensors, TickError};
 use std::io::{self, Read, Write};
 
 fn status(frame: &Frame) -> u32 {
@@ -231,34 +231,10 @@ fn truncated_stream_fails_without_a_policy_step() {
 }
 
 #[test]
-fn physical_device_read_failure_never_writes_targets() {
-    struct FailedDevice {
-        writes: u32,
-    }
-    impl RobotIo for FailedDevice {
-        type Error = &'static str;
-        fn read_sensors(&mut self) -> Result<Sensors, Self::Error> {
-            Err("sensor timeout")
-        }
-        fn write_targets(&mut self, _: &JointTargets) -> Result<(), Self::Error> {
-            self.writes += 1;
-            Ok(())
-        }
-    }
-    let mut device = FailedDevice { writes: 0 };
-    assert_eq!(
-        control_tick(&mut Controller::new(), &mut device, &Command::default()),
-        Err(TickError::Read("sensor timeout"))
-    );
-    assert_eq!(device.writes, 0);
-}
-
-#[test]
 fn device_transport_failure_returns_without_reopening_blocking_console_output() {
-    // The unbound host console exercises the same --pil failure arm as a
+    // The unbound host console exercises the same USB failure arm as a
     // disconnected board. That arm must not fall back to stdout or stderr.
-    let device = std::process::Command::new(env!("CARGO_BIN_EXE_microduck"))
-        .arg("--pil")
+    let device = std::process::Command::new(env!("CARGO_BIN_EXE_microduck-pil"))
         .output()
         .unwrap();
     assert_eq!(device.status.code(), Some(1));
@@ -267,8 +243,8 @@ fn device_transport_failure_returns_without_reopening_blocking_console_output() 
 
     // The explicitly selected process fixture can still explain EOF to its
     // parent through stderr, while stdout stays a binary-only channel.
-    let process = std::process::Command::new(env!("CARGO_BIN_EXE_microduck"))
-        .arg("--pil-stdio")
+    let process = std::process::Command::new(env!("CARGO_BIN_EXE_microduck-pil"))
+        .arg("--stdio")
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();

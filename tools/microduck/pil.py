@@ -82,7 +82,7 @@ class ProcessLink:
     """A native controller with the same bytes as the USB link (POSIX host)."""
     def __init__(self, executable: Path):
         self.process = subprocess.Popen(
-            [str(executable.resolve()), "--pil-stdio"], stdin=subprocess.PIPE,
+            [str(executable.resolve()), "--stdio"], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
 
@@ -139,7 +139,7 @@ class SerialLink:
         try:
             self.serial.write(b"\n")
             self.until(b"nsh> ", time.perf_counter() + timeout)
-            self.serial.write(b"microduck --pil\n")
+            self.serial.write(b"microduck_pil\n")
             self.until(b"microduck PIL ready\n", time.perf_counter() + timeout)
         except BaseException:
             self.serial.close()

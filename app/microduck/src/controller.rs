@@ -131,7 +131,9 @@ impl Controller {
         }
     }
 
-    pub(crate) fn prepare_weights(&mut self) -> Result<usize, execution::memory::Error> {
+    /// Prepare profiled weight storage before starting the control loop.
+    /// Returns the number of weight bytes cached in internal memory.
+    pub fn prepare_weights(&mut self) -> Result<usize, execution::memory::Error> {
         self.policy.prepare_weights()
     }
 
@@ -141,8 +143,9 @@ impl Controller {
         self.previous_targets = None;
     }
 
-    /// PIL peers compare inference using the actual action history fed back.
-    pub(crate) fn raw_action(&self) -> &[f32; ACTION_LEN] {
+    /// Most recent policy output before scaling, smoothing and travel limits.
+    #[cfg(feature = "probe")]
+    pub fn raw_action(&self) -> &[f32; ACTION_LEN] {
         &self.previous_action
     }
 

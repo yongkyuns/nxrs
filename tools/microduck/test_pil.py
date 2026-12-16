@@ -193,8 +193,8 @@ class NativeWireTests(unittest.TestCase):
             try:
                 self.assertEqual(read_line(), b"\n")
                 os.write(master, b"nsh> ")
-                self.assertEqual(read_line(), b"microduck --pil\n")
-                process = subprocess.Popen([str(Path(NATIVE).resolve()), "--pil-stdio"],
+                self.assertEqual(read_line(), b"microduck_pil\n")
+                process = subprocess.Popen([str(Path(NATIVE).resolve()), "--stdio"],
                                            stdin=master, stdout=master, stderr=master)
                 os.write(master, b"microduck PIL ready\n")
                 self.assertEqual(process.wait(timeout=3), 0)

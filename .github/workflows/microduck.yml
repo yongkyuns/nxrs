@@ -2,10 +2,10 @@ name: Microduck controller and CoreS3 build
 
 on:
   pull_request:
-    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'tests/host/*console*', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'tests/host/*console*', 'tests/microduck-pil/**', 'tests/profiles/m5stack-cores3-microduck-pil.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   push:
     branches: [main]
-    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'tests/host/*console*', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'tests/host/*console*', 'tests/microduck-pil/**', 'tests/profiles/m5stack-cores3-microduck-pil.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   workflow_dispatch:
 
 permissions:
@@ -45,9 +45,10 @@ jobs:
           cargo test --locked -p nxrs-microduck
           cargo test --locked -p nxrs-execution --features probe
           cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
+          cargo test --locked --release -p nxrs-microduck-pil
           cargo test --locked -p nxrs-console
-          cargo fmt --check -p nxrs-microduck -p nxrs-execution -p nxrs-console
-          cargo clippy --locked -p nxrs-microduck -p nxrs-execution -p nxrs-console --all-targets --features probe -- -D warnings
+          cargo fmt --check -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console
+          cargo clippy --locked -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console --all-targets --features probe -- -D warnings
           python -m unittest discover -s tests/host -p test_console_binary.py
           python -m unittest discover -s tests/host -p test_console_output.py
           python -m unittest discover -s tests/host -p test_platform_profiles.py
@@ -65,16 +66,22 @@ jobs:
       - name: Test the real Rust controller in MuJoCo
         env:
           MICRODUCK_RL: target/microduck-rl
-          MICRODUCK_NATIVE: target/release/microduck
+          MICRODUCK_NATIVE: target/release/microduck-pil
           MICRODUCK_ONNX: target/microduck-velstand.onnx
-        run: python tools/microduck/test_pil.py -v
+        run: |
+          cargo build --locked --release -p nxrs-microduck-pil
+          python tools/microduck/test_pil.py -v
 
   cores3:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       matrix:
-        profile: [m5stack-cores3-microduck, m5stack-cores3-microduck-pil]
+        include:
+          - profile: m5stack-cores3-microduck
+            manifest: app/microduck/Cargo.toml
+          - profile: m5stack-cores3-microduck-pil
+            manifest: tests/microduck-pil/Cargo.toml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -92,7 +99,7 @@ jobs:
       - name: Install pinned Xtensa tools
         run: bash tools/install-qemu-tools.sh
       - name: Build the actual CoreS3 profile
-        run: cargo nxrs build --app microduck --profile ${{ matrix.profile }} --out target/microduck-cores3
+        run: cargo nxrs build --manifest-path ${{ matrix.manifest }} --profile ${{ matrix.profile }} --out target/microduck-cores3
       - name: Retain firmware and build records
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

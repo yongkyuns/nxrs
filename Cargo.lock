@@ -2267,8 +2267,17 @@ name = "nxrs-microduck"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
+ "nxrs-execution",
+]
+
+[[package]]
+name = "nxrs-microduck-pil"
+version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
  "nxrs-console",
  "nxrs-execution",
+ "nxrs-microduck",
 ]
 
 [[package]]

@@ -69,6 +69,7 @@ members = [
     "hal/audio",
     "tests/nuttx/support",
     "tests/allocation-probe",
+    "tests/microduck-pil",
     "tests/service-footprint",
     "tests/portable",
     "tests/native",

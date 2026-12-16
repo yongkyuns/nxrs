@@ -19,7 +19,6 @@ stack-size = 16384
 probe = []
 
 [dependencies]
-console = { package = "nxrs-console", path = "../../hal/console" }
 execution = { package = "nxrs-execution", path = "../../hal/execution", features = ["probe"] }
 
 [dev-dependencies]
