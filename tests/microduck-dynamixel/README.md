@@ -64,8 +64,8 @@ XL330 encoder counts and a reference Microduck IMU packet. Its `RobotIo`
 implementation converts the packet to the controller's SI units and sends
 the resulting goal positions as a Dynamixel Sync Write. The peer advances
 physics by 20 ms after each valid write. A private register identifies the
-QEMU peer at startup and confirms each write before the same tick deadline.
-The fixture leaves torque control out of the test.
+QEMU peer at startup. Each write is confirmed by reading the next observation
+within the same tick deadline. The fixture leaves torque control out of the test.
 [Reference IMU mounting](https://github.com/pollen-robotics/microduck/blob/258add0bb8478a2bab06c63c3174f25282b2d797/duck-control/src/imu.rs)
 
 Use the [pinned MuJoCo and ONNX setup](../microduck-pil/README.md#prepare-and-run-on-the-host).
@@ -87,8 +87,8 @@ target/microduck-pil-venv/bin/python tests/microduck-dynamixel/mujoco_peer.py \
 
 The physical transactions carry 294 bytes of feedback traffic and an 89-byte
 goal-position write. At 1 Mbps and 8N1 that is at least 3.83 ms on wire before
-turnaround or computation. The emulator adds a confirmation exchange and checks
-targets against the host controller and ONNX at encoder precision. A corrupted
+turnaround or computation. The emulator checks targets against the host
+controller and ONNX at encoder precision. A corrupted
 feedback packet must produce zero new targets. A missing confirmation must stop
 the loop without retrying the goal frame.
 Physical timing and actuator qualification stay on [#600](https://github.com/yongkyuns/nxrs/issues/600).

@@ -70,6 +70,7 @@ class RobotPeer:
         self.fault = fault
         self.buffer = bytearray()
         self.checks = 0
+        self.feedback_reads = 0
         self.observation = None
         self.frames = []
         self.minimum_height = math.inf
@@ -78,15 +79,17 @@ class RobotPeer:
     def receive(self, chunk, wire):
         for instruction, address, width, params in packets(self.buffer, chunk):
             if (instruction, address, width, tuple(params)) == (0x8A, PEER_REGISTER, 4, (IMU_ID,)):
-                if self.checks != len(self.frames) or self.observation is not None:
-                    raise ValueError("Target confirmation requested out of order")
-                if self.fault != "confirmation" or not self.frames:
-                    self.checks += 1
-                    wire.sendall(reply((IMU_ID,), [b"NXRS"]))
+                if self.checks or self.feedback_reads:
+                    raise ValueError("Unexpected peer identification request")
+                self.checks += 1
+                wire.sendall(reply((IMU_ID,), [b"NXRS"]))
             elif (instruction, address, width, tuple(params)) == (0x8A, 124, 12, DEVICE_IDS):
-                if (self.checks != len(self.frames) + 1
-                        or self.observation is not None or len(self.frames) >= self.steps):
+                if (self.checks != 1 or self.feedback_reads != len(self.frames)
+                        or self.observation is not None or len(self.frames) > self.steps):
                     raise ValueError("Feedback requested out of order")
+                self.feedback_reads += 1
+                if self.fault == "confirmation" and self.frames:
+                    continue
                 blocks, self.observation = feedback(self.body)
                 response = reply(DEVICE_IDS, blocks)
                 if self.fault == "feedback":
@@ -98,7 +101,7 @@ class RobotPeer:
                 raise ValueError(f"Unexpected Dynamixel transaction {(instruction, address, width)}")
 
     def apply_targets(self, params):
-        if self.observation is None or self.fault == "feedback":
+        if self.observation is None or self.fault == "feedback" or len(self.frames) >= self.steps:
             raise ValueError("Target write without valid feedback")
         ids, counts = zip(*struct.iter_unpack("<BI", params))
         if ids != JOINT_IDS or max(counts) > 4095:
@@ -144,10 +147,13 @@ def run(args):
     start = time.monotonic()
     with qemu_shell(args, peer, "mujoco") as invoke:
         result = invoke(f"microduck_dxl mujoco {args.steps}", 20 + args.steps / 5)
-        expect(result, f"MICRODUCK_DXL_PIL steps={args.steps}".encode())
+        if f"MICRODUCK_DXL_PIL steps={args.steps}".encode() not in result:
+            raise AssertionError(
+                f"Guest stopped after {len(peer.frames)} writes and {peer.feedback_reads} reads: {result!r}"
+            )
     wall_seconds = time.monotonic() - start
     elapsed = peer.body.data.time
-    if (peer.checks != args.steps + 1 or len(peer.frames) != args.steps
+    if (peer.checks != 1 or peer.feedback_reads != args.steps + 1 or len(peer.frames) != args.steps
             or not math.isclose(elapsed, args.steps * .020)):
         raise AssertionError("Incomplete controller-to-servo loop")
     forward = peer.body.data.qpos[peer.body.trunk_qpos]

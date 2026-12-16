@@ -30,13 +30,11 @@ const GAIN: u16 = 200;
 struct Robot {
     serial: Serial,
     feedback: FeedbackRead<'static>,
+    next_sample: Option<Sensors>,
 }
 
-impl RobotIo for Robot {
-    type Error = Error;
-
-    fn read_sensors(&mut self, deadline: Option<Instant>) -> Result<Sensors, Error> {
-        self.serial.deadline = deadline.unwrap_or(self.serial.deadline);
+impl Robot {
+    fn sample(&mut self) -> Result<Sensors, Error> {
         let mut blocks = [[0; FEEDBACK_BYTES]; DEVICE_IDS.len()];
         self.feedback.read(&mut self.serial, &mut blocks)?;
         let [imu, joints @ ..] = blocks;
@@ -51,7 +49,7 @@ impl RobotIo for Robot {
         let [gx, gy, gz] =
             [0, 2, 4].map(|i| i16::from_le_bytes([imu[i], imu[i + 1]]) as f32 * GYRO_PER_COUNT);
         let feedback = joints.map(|block| JointFeedback::from_xl330(&block));
-        Ok(Sensors {
+        let sample = Sensors {
             gyro_rad_s: [gz, gy, -gx],
             gravity: [
                 2.0 * (x * x + y * y) / unit - 1.0,
@@ -62,7 +60,23 @@ impl RobotIo for Robot {
                 position_rad: feedback.map(|joint| joint.position as f32 * ANGLE_PER_COUNT - PI),
                 velocity_rad_s: feedback.map(|joint| joint.velocity as f32 * SPEED_PER_COUNT),
             },
-        })
+        };
+        if Instant::now() >= self.serial.deadline {
+            return Err(Error::Io(io::ErrorKind::TimedOut.into()));
+        }
+        Ok(sample)
+    }
+}
+
+impl RobotIo for Robot {
+    type Error = Error;
+
+    fn read_sensors(&mut self, deadline: Option<Instant>) -> Result<Sensors, Error> {
+        self.serial.deadline = deadline.unwrap_or(self.serial.deadline);
+        match self.next_sample.take() {
+            Some(sample) => Ok(sample),
+            None => self.sample(),
+        }
     }
 
     fn write_targets(
@@ -78,12 +92,14 @@ impl RobotIo for Robot {
             .position_rad
             .map(|angle| ((angle + PI) / ANGLE_PER_COUNT).round().clamp(0.0, 4095.0) as u16);
         write_xl330_positions(&mut self.serial, &JOINT_IDS, &counts)?;
-        check_peer(&mut self.serial)
+        // The ordered peer applies the goal before answering the next read.
+        // This confirmation is also the next reply-driven observation.
+        self.next_sample = Some(self.sample()?);
+        Ok(())
     }
 }
 
-// The QEMU peer replies only after processing any preceding goal frame.
-// Use the same tick deadline for the goal and its confirmation.
+// The private register admits only the QEMU peer to this write fixture.
 fn check_peer(serial: &mut Serial) -> Result<(), Error> {
     let mut identity = [[0; 4]];
     FeedbackRead::new(PEER_REGISTER, &[IMU_ID])?.read(serial, &mut identity)?;
@@ -110,6 +126,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), TickErro
     let mut robot = Robot {
         serial: Serial::open().map_err(|error| TickError::Read(Error::Io(error)))?,
         feedback: FeedbackRead::new(FEEDBACK_ADDRESS, &DEVICE_IDS).map_err(TickError::Read)?,
+        next_sample: None,
     };
     robot.serial.deadline = Instant::now() + BUDGET;
     check_peer(&mut robot.serial).map_err(TickError::Read)?;
