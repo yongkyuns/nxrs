@@ -9,6 +9,8 @@ The default benchmark measures numerical work with deterministic inputs. The
 [MuJoCo qualification fixture](../../tests/microduck-pil/README.md) tests balance
 and movement with the same controller. Physical servo and sensor integration are
 outside this prototype.
+The [Dynamixel TTY fixture](../../tests/microduck-dynamixel/README.md) measures
+physical joint feedback on CoreS3 before connecting it to this controller.
 
 ## Run it
 
