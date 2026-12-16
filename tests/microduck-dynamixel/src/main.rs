@@ -1,12 +1,28 @@
-//! Read-only qualification of a preconfigured CoreS3 Dynamixel UART.
+//! Qualification of a preconfigured Dynamixel UART.
 #![forbid(unsafe_code)]
 
+#[cfg(all(target_os = "nuttx", feature = "mujoco"))]
+mod mujoco;
 #[cfg(target_os = "nuttx")]
 mod tty;
 
 #[cfg(target_os = "nuttx")]
 fn main() -> std::process::ExitCode {
-    match tty::run() {
+    let args = std::env::args().skip(1);
+    #[cfg(feature = "mujoco")]
+    let args = {
+        let mut args = args.peekable();
+        if args.next_if(|argument| argument == "mujoco").is_some() {
+            return report(mujoco::run(args));
+        }
+        args
+    };
+    report(tty::run(args))
+}
+
+#[cfg(target_os = "nuttx")]
+fn report(result: Result<(), impl std::fmt::Debug>) -> std::process::ExitCode {
+    match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("microduck_dxl: {error:?}");

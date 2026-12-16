@@ -2,6 +2,7 @@
 """Run the NuttX Dynamixel fixture with a Protocol 2.0 peer on QEMU UART1."""
 
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import selectors
@@ -27,6 +28,35 @@ def crc16(data, state=0):
     return state
 
 
+def packets(buffer, chunk):
+    buffer.extend(chunk)
+    while len(buffer) >= 7:
+        length = int.from_bytes(buffer[5:7], "little")
+        if buffer[:5] != HEADER or not 8 <= length <= 87:
+            raise ValueError(f"Invalid Dynamixel prefix {buffer[:7].hex()}")
+        end = 7 + length
+        if len(buffer) < end:
+            return
+        packet = bytes(buffer[:end])
+        del buffer[:end]
+        if crc16(packet[:-2]) != int.from_bytes(packet[-2:], "little"):
+            raise ValueError(f"Invalid Dynamixel request CRC {packet.hex()}")
+        address, width = struct.unpack_from("<HH", packet, 8)
+        yield packet[7], address, width, packet[12:-2]
+
+
+def reply(ids, blocks):
+    width = len(blocks[0])
+    frame = bytearray(HEADER + struct.pack("<HB", 1 + len(ids) * (width + 4), 0x55))
+    state = crc16(frame)
+    for device, data in zip(ids, blocks, strict=True):
+        record = bytes((0, device)) + data
+        check = struct.pack("<H", crc16(record, state))
+        frame.extend(record + check)
+        state = crc16(record + check, state)
+    return frame
+
+
 class Peer:
     def __init__(self, case):
         self.case = case
@@ -35,20 +65,10 @@ class Peer:
         self.feedback_reads = 0
 
     def receive(self, chunk, wire):
-        self.pending.extend(chunk)
-        while len(self.pending) >= 7:
-            length = int.from_bytes(self.pending[5:7], "little")
-            if self.pending[:5] != HEADER or not 8 <= length <= 23:
-                raise ValueError(f"Invalid Fast Sync Read prefix {self.pending.hex()}")
-            end = 7 + length
-            if len(self.pending) < end:
-                return
-            request = bytes(self.pending[:end])
-            del self.pending[:end]
-            if request[7] != 0x8A or crc16(request[:-2]) != int.from_bytes(request[-2:], "little"):
-                raise ValueError(f"Invalid Fast Sync Read request {request.hex()}")
-            address, width = struct.unpack_from("<HH", request, 8)
-            ids = tuple(request[12:-2])
+        for instruction, address, width, params in packets(self.pending, chunk):
+            if instruction != 0x8A:
+                raise ValueError(f"Unexpected instruction {instruction:#x} in read-only fixture")
+            ids = tuple(params)
             preflight_ids = JOINT_IDS if self.torque_reads == 0 else (11,)
             feedback_ids = DEVICE_IDS if self.torque_reads == 1 else (11,)
             if (address, width) == (64, 1) and ids == preflight_ids:
@@ -66,13 +86,7 @@ class Peer:
             else:
                 raise ValueError(f"Unexpected register request {(address, width, ids)}")
 
-            frame = bytearray(HEADER + struct.pack("<HB", 1 + len(ids) * (width + 4), 0x55))
-            state = crc16(frame)
-            for device, data in zip(ids, blocks, strict=True):
-                record = bytes((0, device)) + data
-                check = struct.pack("<H", crc16(record, state))
-                frame.extend(record + check)
-                state = crc16(record + check, state)
+            frame = reply(ids, blocks)
             if self.case == "crc" and address == 124:
                 frame[-1] ^= 1
             wire.sendall(frame)
@@ -102,9 +116,9 @@ def expect(output, marker):
         raise AssertionError(f"Expected {marker!r}, got {output!r}")
 
 
-def run(args, case):
+@contextmanager
+def qemu_shell(args, peer, log_name):
     transcript = bytearray()
-    peer = Peer(case)
     with tempfile.TemporaryDirectory(prefix="nxrs-dxl-", dir="/tmp") as folder:
         port = Path(folder) / "u1"
         with socket.socket(socket.AF_UNIX) as listener, selectors.DefaultSelector() as events:
@@ -129,42 +143,15 @@ def run(args, case):
                         events.register(process.stdout, selectors.EVENT_READ)
                         wait_for_prompt(events, process, wire, peer, transcript, 0, 15)
 
-                        def fixture(samples, ids):
+                        def invoke(command, timeout):
                             offset = len(transcript)
-                            joined = ",".join(map(str, ids))
-                            process.stdin.write(f"microduck_dxl {samples} {joined}\n".encode())
+                            process.stdin.write(f"{command}\n".encode())
                             process.stdin.flush()
                             return wait_for_prompt(
-                                events, process, wire, peer, transcript, offset, 8 + samples / 25
+                                events, process, wire, peer, transcript, offset, timeout
                             )
 
-                        count = args.samples if case == "good" else 1
-                        result = fixture(count, DEVICE_IDS)
-                        if case == "good":
-                            expect(result, f"samples={count} slowest_read_us=".encode())
-                            expect(result, f"id=11 position={4 * count + 11} velocity=-11".encode())
-                            expect(result, b"id=200 imu_raw=[ff, ff, fd, fd,")
-                            if (peer.torque_reads, peer.feedback_reads) != (1, count):
-                                raise AssertionError("Wrong number of exchanges before reopening")
-                            reopened = fixture(1, (11,))
-                            expect(reopened, b"samples=1 slowest_read_us=")
-                            expect(reopened, f"id=11 position={4 * (count + 1) + 11} velocity=-11".encode())
-                            expected_counts = (2, count + 1)
-                        else:
-                            expect(result, {
-                                "torque": b"id=14 has torque enabled",
-                                "crc": b"CrcMismatch",
-                                "timeout": b"TimedOut",
-                            }[case])
-                            expect(fixture(1, (11,)), b"ResourceBusy")
-                            expected_counts = (1, 0 if case == "torque" else 1)
-                        if (peer.torque_reads, peer.feedback_reads) != expected_counts:
-                            raise AssertionError(f"Wrong exchanges in {case}: {vars(peer)}")
-                        print(f"PASS {case} torque_reads={peer.torque_reads} "
-                              f"feedback_reads={peer.feedback_reads}", flush=True)
-                except (AssertionError, RuntimeError, TimeoutError, ValueError) as error:
-                    raise RuntimeError(f"{case} after {peer.torque_reads} torque reads and "
-                                       f"{peer.feedback_reads} feedback reads: {error}") from error
+                        yield invoke
                 finally:
                     if process.poll() is None:
                         process.terminate()
@@ -174,7 +161,43 @@ def run(args, case):
                             process.kill()
                             process.wait()
                     if args.log_dir:
-                        (args.log_dir / f"{case}.log").write_bytes(transcript)
+                        (args.log_dir / f"{log_name}.log").write_bytes(transcript)
+
+
+def run(args, case):
+    peer = Peer(case)
+    try:
+        with qemu_shell(args, peer, case) as invoke:
+            def fixture(samples, ids):
+                joined = ",".join(map(str, ids))
+                return invoke(f"microduck_dxl {samples} {joined}", 8 + samples / 25)
+
+            count = args.samples if case == "good" else 1
+            result = fixture(count, DEVICE_IDS)
+            if case == "good":
+                expect(result, f"samples={count} slowest_read_us=".encode())
+                expect(result, f"id=11 position={4 * count + 11} velocity=-11".encode())
+                expect(result, b"id=200 imu_raw=[ff, ff, fd, fd,")
+                if (peer.torque_reads, peer.feedback_reads) != (1, count):
+                    raise AssertionError("Wrong number of exchanges before reopening")
+                reopened = fixture(1, (11,))
+                expect(reopened, b"samples=1 slowest_read_us=")
+                expect(reopened, f"id=11 position={4 * (count + 1) + 11} velocity=-11".encode())
+                expected_counts = (2, count + 1)
+            else:
+                expect(result, {
+                    "torque": b"id=14 has torque enabled",
+                    "crc": b"CrcMismatch",
+                    "timeout": b"TimedOut",
+                }[case])
+                expect(fixture(1, (11,)), b"ResourceBusy")
+                expected_counts = (1, 0 if case == "torque" else 1)
+            if (peer.torque_reads, peer.feedback_reads) != expected_counts:
+                raise AssertionError(f"Wrong exchanges in {case}")
+    except (AssertionError, RuntimeError, TimeoutError, ValueError) as error:
+        raise RuntimeError(f"{case} after {peer.torque_reads} torque reads and "
+                           f"{peer.feedback_reads} feedback reads: {error}") from error
+    print(f"PASS {case} torque_reads={peer.torque_reads} feedback_reads={peer.feedback_reads}", flush=True)
 
 
 if __name__ == "__main__":

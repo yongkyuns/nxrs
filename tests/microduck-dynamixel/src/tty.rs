@@ -1,5 +1,6 @@
 use nxrs_dynamixel::{
-    FeedbackError, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS, FEEDBACK_BYTES, MAX_DEVICES,
+    Error as FeedbackError, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS, FEEDBACK_BYTES,
+    MAX_DEVICES,
 };
 use std::{
     fs::{File, OpenOptions},
@@ -10,16 +11,50 @@ use std::{
 };
 
 const PERIOD: Duration = Duration::from_millis(20);
-const IMU_ID: u8 = 200;
+pub(super) const IMU_ID: u8 = 200;
 const TORQUE_ENABLE: u16 = 64;
 static PORT_OWNED: AtomicBool = AtomicBool::new(false);
 
-struct Serial {
+pub(super) struct Serial {
     file: File,
-    deadline: Instant,
+    pub(super) deadline: Instant,
 }
 
 impl Serial {
+    pub(super) fn open() -> io::Result<Self> {
+        if PORT_OWNED.swap(true, Ordering::AcqRel) {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(acquisition::nuttx::nonblocking_flag())
+            .open("/dev/ttyS1")
+            .inspect_err(|_| PORT_OWNED.store(false, Ordering::Release))?;
+
+        // NuttX may retain bytes across close and reopen. Allow a reply to
+        // finish and discard pending input before the fixture starts.
+        std::thread::sleep(PERIOD);
+        match (&file).read(&mut [0; 512]) {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error),
+        }
+        if acquisition::nuttx::poll_device(file.as_raw_fd(), false, 0)? {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        Ok(Self {
+            file,
+            deadline: Instant::now() + PERIOD,
+        })
+    }
+
+    /// A failed session drops its descriptor but retains ownership until reboot.
+    pub(super) fn finish(self) {
+        drop(self);
+        PORT_OWNED.store(false, Ordering::Release);
+    }
+
     fn transfer(
         &self,
         writable: bool,
@@ -66,8 +101,7 @@ impl Write for Serial {
     }
 }
 
-pub(super) fn run() -> Result<(), FeedbackError> {
-    let mut args = std::env::args().skip(1);
+pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<(), FeedbackError> {
     let (Some(samples), Some(ids)) = (
         args.next().and_then(|arg| arg.parse::<u32>().ok()),
         args.next(),
@@ -84,47 +118,7 @@ pub(super) fn run() -> Result<(), FeedbackError> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| FeedbackError::InvalidIds)?;
     let request = FeedbackRead::new(FEEDBACK_ADDRESS, &ids)?;
-    if PORT_OWNED.swap(true, Ordering::AcqRel) {
-        return Err(FeedbackError::Io(io::ErrorKind::ResourceBusy.into()));
-    }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(acquisition::nuttx::nonblocking_flag())
-        .open("/dev/ttyS1");
-    let file = file.map_err(|error| {
-        PORT_OWNED.store(false, Ordering::Release);
-        FeedbackError::Io(error)
-    })?;
-    let result = sample(file, &ids, request, samples);
-    if result.is_ok() {
-        PORT_OWNED.store(false, Ordering::Release);
-    }
-    result
-}
-
-fn sample(
-    file: File,
-    ids: &[u8],
-    request: FeedbackRead<'_>,
-    samples: u32,
-) -> Result<(), FeedbackError> {
-    // Let any reply from a previous command finish before discarding pending
-    // input. NuttX keeps bytes in the software ring across close and reopen.
-    std::thread::sleep(PERIOD);
-    let mut pending = [0; 512];
-    match (&file).read(&mut pending) {
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-        Err(error) => return Err(FeedbackError::Io(error)),
-    }
-    if acquisition::nuttx::poll_device(file.as_raw_fd(), false, 0).map_err(FeedbackError::Io)? {
-        return Err(FeedbackError::Io(io::ErrorKind::ResourceBusy.into()));
-    }
-    let mut serial = Serial {
-        file,
-        deadline: Instant::now() + PERIOD,
-    };
+    let mut serial = Serial::open().map_err(FeedbackError::Io)?;
     // Bus traffic can keep the servo watchdog alive. Refuse to run a series
     // of reads while any of the addressed servos already has torque enabled.
     let servos: Vec<_> = ids.iter().copied().filter(|id| *id != IMU_ID).collect();
@@ -167,5 +161,6 @@ fn sample(
         }
     }
     println!("samples={samples} slowest_read_us={}", slowest.as_micros());
+    serial.finish();
     Ok(())
 }

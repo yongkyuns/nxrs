@@ -17,6 +17,11 @@ command = "microduck_dxl"
 priority = 100
 stack-size = 8192
 
+[features]
+mujoco = ["dep:half", "dep:microduck"]
+
 [target.'cfg(target_os = "nuttx")'.dependencies]
 acquisition = { package = "nxrs-acquisition", path = "../../shared/acquisition" }
+half = { version = "2.7.1", default-features = false, optional = true }
+microduck = { package = "nxrs-microduck", path = "../../app/microduck", optional = true }
 nxrs-dynamixel = { path = "../../driver/dynamixel" }
