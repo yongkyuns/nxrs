@@ -2290,8 +2290,10 @@ dependencies = [
 name = "nxrs-microduck-dynamixel"
 version = "0.1.0"
 dependencies = [
+ "half",
  "nxrs-acquisition",
  "nxrs-dynamixel",
+ "nxrs-microduck",
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 use nxrs_dynamixel::{
-    FeedbackError, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS, FEEDBACK_BYTES,
+    write_xl330_positions, Error as FeedbackError, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS,
+    FEEDBACK_BYTES,
 };
 use std::io::{self, Read, Write};
 
@@ -56,6 +57,24 @@ fn exchanges_the_robotis_example_over_partial_io() {
         .unwrap();
     assert_eq!(link.sent, ROBOTIS_REQUEST);
     assert_eq!(blocks.map(u32::from_le_bytes), [166, 2079, 1023]);
+}
+
+#[test]
+fn writes_the_robotis_positions_example_and_rejects_an_out_of_range_goal() {
+    let mut link = Link::default();
+    assert!(matches!(
+        write_xl330_positions(&mut link, &[1, 2], &[150, 4096]),
+        Err(FeedbackError::InvalidTargets)
+    ));
+    assert!(link.sent.is_empty());
+    write_xl330_positions(&mut link, &[1, 2], &[150, 170]).unwrap();
+    assert_eq!(
+        link.sent,
+        [
+            0xff, 0xff, 0xfd, 0, 0xfe, 17, 0, 0x83, 116, 0, 4, 0, 1, 150, 0, 0, 0, 2, 170, 0, 0, 0,
+            0x82, 0x87
+        ]
+    );
 }
 
 #[test]

@@ -56,3 +56,39 @@ python3 tests/microduck-dynamixel/emulate.py \
 Guest timestamps measure the emulated software path. The TTL adapter,
 physical UART timing, real sensor freshness, and actuator behavior still
 require a hardware run.
+
+## Close the loop with MuJoCo
+
+The optional `mujoco` fixture sends MuJoCo feedback through the guest UART as
+XL330 encoder counts and a reference Microduck IMU packet. Its `RobotIo`
+implementation converts the packet to the controller's SI units and sends
+the resulting goal positions as a Dynamixel Sync Write. The peer advances
+physics by 20 ms after each valid write. A private register identifies the
+QEMU peer at startup. Each write is confirmed by reading the next observation
+within the same tick deadline. The fixture leaves torque control out of the test.
+[Reference IMU mounting](https://github.com/pollen-robotics/microduck/blob/258add0bb8478a2bab06c63c3174f25282b2d797/duck-control/src/imu.rs)
+
+Use the [pinned MuJoCo and ONNX setup](../microduck-pil/README.md#prepare-and-run-on-the-host).
+Build the host reference and the emulator image, then pass the official model
+to the runner.
+
+```sh
+cargo build --locked --release -p nxrs-microduck-pil
+curl --fail --location --output target/microduck-velstand.onnx \
+  https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/velstand.onnx
+cargo nxrs build --manifest-path tests/microduck-dynamixel/Cargo.toml \
+  --profile esp32s3-qemu-microduck-dynamixel --features mujoco --stack-size 16384 \
+  --out target/microduck-dxl-qemu
+target/microduck-pil-venv/bin/python tests/microduck-dynamixel/mujoco_peer.py \
+  target/microduck-dxl-qemu/nuttx/nuttx.merged.bin --upstream target/microduck-rl \
+  --native target/release/microduck-pil --onnx target/microduck-velstand.onnx \
+  --log-dir target/microduck-dxl-qemu/logs
+```
+
+The physical transactions carry 294 bytes of feedback traffic and an 89-byte
+goal-position write. At 1 Mbps and 8N1 that is at least 3.83 ms on wire before
+turnaround or computation. The emulator checks targets against the host
+controller and ONNX at encoder precision. A corrupted
+feedback packet must produce zero new targets. A missing confirmation must stop
+the loop without retrying the goal frame.
+Physical timing and actuator qualification stay on [#600](https://github.com/yongkyuns/nxrs/issues/600).
