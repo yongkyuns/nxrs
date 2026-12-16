@@ -37,11 +37,15 @@ struct MockRobot {
 impl RobotIo for MockRobot {
     type Error = Infallible;
 
-    fn read_sensors(&mut self) -> Result<Sensors, Self::Error> {
+    fn read_sensors(&mut self, _: Option<Instant>) -> Result<Sensors, Self::Error> {
         Ok(self.sensors)
     }
 
-    fn write_targets(&mut self, targets: &JointTargets) -> Result<(), Self::Error> {
+    fn write_targets(
+        &mut self,
+        targets: &JointTargets,
+        _: Option<Instant>,
+    ) -> Result<(), Self::Error> {
         self.targets = Some(*targets);
         Ok(())
     }
@@ -166,7 +170,7 @@ impl Session {
             sensors,
             targets: None,
         };
-        let result = control_tick(&mut self.controller, &mut device, &command);
+        let result = control_tick(&mut self.controller, &mut device, &command, None);
         let Some(targets) = result.ok().and(device.targets) else {
             return self.reject(request, Status::InvalidInput);
         };
