@@ -80,8 +80,8 @@ flash the device.
 ### Drive the simulator over BLE
 
 Use the same CoreS3 PIL image from the previous section. Pass `--ble` to
-accept motion commands over BLE. This mode caches four rows of the second
-layer to leave internal memory for the connection. USB commands use 48 rows.
+accept motion commands over BLE. Both command modes use the same weight cache,
+sized to leave internal memory for a BLE connection.
 
 ```sh
 target/microduck-pil-venv/bin/python tools/microduck/pil.py \
@@ -119,9 +119,9 @@ USB TX; it does not enable Wi-Fi. The same base profile without the overlay is
 the 50 Hz deterministic controller build. Motion Tracker uses its own profile.
 
 The PIL command reserves a 20 KiB stack for either mode. When separate heaps are
-available, startup copies the 791,584-byte model to PSRAM. USB mode caches the
-first and third layers and 48 rows of the second layer in 356,864 bytes of
-internal SRAM. BLE command mode reserves 266,752 bytes for its smaller cache.
+available, startup copies the 791,584-byte model to PSRAM and caches the first
+and third layers and four rows of the second layer in 266,752 bytes of internal
+SRAM.
 The execution HAL validates placement and releases the allocations at session end.
 Startup allocation failure aborts before the binary-ready marker. Reset and
 inference reuse the same storage. The target report includes the number of

@@ -108,13 +108,6 @@ enum Drive {
 }
 
 impl Drive {
-    fn cache(&self) -> microduck::WeightCache {
-        match self {
-            Self::Usb => microduck::WeightCache::Rows48,
-            Self::Ble(_) => microduck::WeightCache::Rows4,
-        }
-    }
-
     fn velocity(&mut self) -> Option<[f32; 3]> {
         match self {
             Self::Usb => None,
@@ -135,7 +128,7 @@ fn pil_run(process_stream: bool, mut drive: Drive) -> ExitCode {
     let cached_bytes = if process_stream {
         0
     } else {
-        match session.prepare_weight_cache(drive.cache()) {
+        match session.prepare_weights() {
             Ok(bytes) => bytes,
             Err(error) => {
                 eprintln!("MICRODUCK_PIL_INIT_FAIL {error}");

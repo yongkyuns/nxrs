@@ -152,8 +152,8 @@ static OPENMD_STAND_MODEL: Model = decode(include_bytes!("../model/openmd_stand.
 /// The first and third layers use internal memory in either configuration.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WeightCache {
-    #[default]
     Rows48,
+    #[default]
     Rows4,
 }
 

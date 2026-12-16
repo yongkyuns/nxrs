@@ -192,9 +192,11 @@ Constants become typed read-only data at compile time. Inference uses fixed
 arrays and reuses the selected weight storage on every update. The default
 CoreS3 profile and builds using the [PIL overlay](../../tests/microduck-pil/README.md#firmware-configuration-and-budget)
 prepare weight placement during startup. With separate heaps available,
-preparation copies the active 791,584-byte model to PSRAM and reserves 356,864
-bytes of internal SRAM for its hot layer rows. Host runs and profiles without
-separate heaps leave the constants in flash and report zero prepared bytes.
+preparation copies the active 791,584-byte model to PSRAM and reserves 266,752
+bytes of internal SRAM for the first and third layers and four rows of the
+second layer. Both CoreS3 builds use this cache to leave room for BLE. Host runs
+and profiles without separate heaps use the linked constants and report zero
+prepared bytes.
 Platform math supplies float32 arithmetic and `expf` for ELU. The package uses
 release optimization level 3 for matrix loops.
 
@@ -224,8 +226,10 @@ from revision `79fb1b4d`. The whole-firmware `nuttx.bin` is 2,808,472 bytes
 and uses 100,524 bytes of static internal SRAM. The linked sections account
 for 2,779,085 bytes of flash, excluding image padding. The image SHA-256 is
 `c7710aabb9c3ae380b506481c3184074b357e7a2d762625c968f14f5a26db800`.
-These measurements cover the linked image. The BLE-enabled image's runtime
-heap, stack use and update rate still need a physical run.
+Those figures describe the linked image from that revision. With the smaller
+cache, the CoreS3 benchmark completed 3,000 updates at 49.999 Hz with zero
+deadline misses and 22.3 KiB free in the internal heap. BLE was enabled and
+idle during this benchmark.
 
 #### Historical measurements before BLE was enabled
 
