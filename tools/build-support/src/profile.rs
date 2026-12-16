@@ -665,6 +665,13 @@ impl Profile {
         if declared.len() + cli.len() > 64 {
             return Err("at most 64 overlays can be selected for a profile".into());
         }
+        composition::require_header(
+            &profile.data,
+            profile.binding("imu"),
+            profile.binding("gnss"),
+            &profile.origins,
+            &profile.catalogs,
+        )?;
         profile.load_native_config(edits)?;
         profile.load_native_board(root)?;
         for (path, kind) in declared

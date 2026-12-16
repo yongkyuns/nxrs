@@ -218,9 +218,20 @@ physical HD-1910 qualification.
 
 ### CoreS3 build measurement
 
-This is the default `m5stack-cores3-microduck` build with all three packages.
-These whole-firmware sizes include NuttX, NSH, the Rust runtime, the controller
-and its profiling support; they are not the app's incremental cost.
+The BLE-enabled `m5stack-cores3-microduck` default built on Linux in
+[PR #605 CI](https://github.com/yongkyuns/nxrs/actions/runs/49901983257/job/153791257930)
+from revision `79fb1b4d`. The whole-firmware `nuttx.bin` is 2,808,472 bytes
+and uses 100,524 bytes of static internal SRAM. The linked sections account
+for 2,779,085 bytes of flash, excluding image padding. The image SHA-256 is
+`c7710aabb9c3ae380b506481c3184074b357e7a2d762625c968f14f5a26db800`.
+These measurements cover the linked image. The BLE-enabled image's runtime
+heap, stack use and update rate still need a physical run.
+
+#### Historical measurements before BLE was enabled
+
+The following sizes and timed runs are from the earlier PSRAM default build
+with BLE disabled. The whole-firmware sizes include NuttX, NSH, the Rust
+runtime, the controller and its profiling support.
 
 | Linked resource | Bytes | KiB |
 | --- | ---: | ---: |

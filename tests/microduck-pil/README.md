@@ -79,17 +79,11 @@ flash the device.
 
 ### Drive the simulator over BLE
 
-Build the CoreS3 BLE fixture and flash it using the [same CoreS3 procedure](../../app/microduck/README.md#run-it).
-The radio uses a smaller four-row cache for the second layer to leave internal
-memory for the connection. The USB fixture above uses 48 rows.
+Use the same CoreS3 PIL image from the previous section. Pass `--ble` to
+accept motion commands over BLE. This mode caches four rows of the second
+layer to leave internal memory for the connection. USB commands use 48 rows.
 
 ```sh
-cargo nxrs build --manifest-path tests/microduck-pil/Cargo.toml \
-  --profile m5stack-cores3-microduck \
-  --overlay tests/profiles/microduck-pil.overlay.toml \
-  --features ble-control \
-  --stack-size 20480 --out target/microduck-pil-ble
-
 target/microduck-pil-venv/bin/python tools/microduck/pil.py \
   --upstream target/microduck-rl --port PORT --ble --viewer
 ```
@@ -124,10 +118,11 @@ adds the USB console, serial terminal and RAM syslog settings, and short-packet
 USB TX; it does not enable Wi-Fi. The same base profile without the overlay is
 the 50 Hz deterministic controller build. Motion Tracker uses its own profile.
 
-When `microduck_pil` has separate heaps available, startup copies the 791,584-byte
-immutable model to PSRAM. The first and third layers and the first 48 rows of the
-second layer occupy 356,864 additional bytes in internal SRAM. The execution
-HAL validates placement and releases each allocation when the session ends.
+The PIL command reserves a 20 KiB stack for either mode. When separate heaps are
+available, startup copies the 791,584-byte model to PSRAM. USB mode caches the
+first and third layers and 48 rows of the second layer in 356,864 bytes of
+internal SRAM. BLE command mode reserves 266,752 bytes for its smaller cache.
+The execution HAL validates placement and releases the allocations at session end.
 Startup allocation failure aborts before the binary-ready marker. Reset and
 inference reuse the same storage. The target report includes the number of
 cached SRAM bytes and the remaining heap.
