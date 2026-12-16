@@ -558,10 +558,13 @@ An optional detector `compute-core` pins its numerical lease. The factory
 validates actual CPU capabilities before acquisition; shared model code has no
 core or platform knowledge.
 
-Bindings merge by capability; `"none"` explicitly removes an inherited
-binding. Other fields/tables replace the parent's value. In particular,
-Kconfig lists are not silently concatenated. Git records platform history;
-named variants represent actual board/product/test differences.
+Bindings merge by capability; a TOML overlay may add a capability the base
+leaves unbound, while `"none"` explicitly removes an inherited binding in a
+named child. Other fields/tables replace the parent's value. In particular,
+Kconfig lists are not silently concatenated: `[kconfig-add]` is the explicit
+opt-in, appending its lists and combining its `forbid-regex` alternatives. Git
+records platform history; named variants represent actual board/product/test
+differences.
 
 The resolver rejects unknown/ambiguous platforms, inheritance cycles,
 unknown implementations and target/OS mismatches. The firmware preflight also

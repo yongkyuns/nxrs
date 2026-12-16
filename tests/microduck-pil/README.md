@@ -55,7 +55,8 @@ and Apache-2.0 code license.
 
 ```sh
 cargo nxrs build --manifest-path tests/microduck-pil/Cargo.toml \
-  --profile m5stack-cores3-microduck-pil \
+  --profile m5stack-cores3-microduck \
+  --overlay tests/profiles/microduck-pil.overlay.toml \
   --out target/microduck-pil-cores3
 ```
 
@@ -84,7 +85,9 @@ memory for the connection. The USB fixture above uses 48 rows.
 
 ```sh
 cargo nxrs build --manifest-path tests/microduck-pil/Cargo.toml \
-  --profile m5stack-cores3-microduck-pil-ble --features ble-control \
+  --profile m5stack-cores3-microduck \
+  --overlay tests/profiles/microduck-pil.overlay.toml \
+  --features ble-control \
   --stack-size 20480 --out target/microduck-pil-ble
 
 target/microduck-pil-venv/bin/python tools/microduck/pil.py \
@@ -114,11 +117,12 @@ qualification requirements.
 
 ### Firmware configuration and budget
 
-The PIL profile selects 120 MHz quad PSRAM, 40 MHz flash, separate internal
-and external heaps, and short-packet USB TX. Wi-Fi and BLE stay off. The USB
-batching option defaults to off in NuttX. The deterministic controller profile
-uses the same PSRAM, flash clock and prepared-weight layout without the PIL
-console and USB TX additions. Motion Tracker uses its own profile.
+The single `m5stack-cores3-microduck` profile enables the native BLE peripheral
+and selects 120 MHz quad PSRAM, 40 MHz flash, separate internal and external
+heaps, and prepared weights. The [PIL overlay](../profiles/microduck-pil.overlay.toml)
+adds the USB console, serial terminal and RAM syslog settings, and short-packet
+USB TX; it does not enable Wi-Fi. The same base profile without the overlay is
+the 50 Hz deterministic controller build. Motion Tracker uses its own profile.
 
 When `microduck_pil` has separate heaps available, startup copies the 791,584-byte
 immutable model to PSRAM. The first and third layers and the first 48 rows of the
@@ -135,8 +139,9 @@ reported a maximum controller time of 16 ms. The walking repeat completed
 all 2,000 updates at 50 Hz. The shorter walking case skipped one slot after
 a 22.10 ms host cycle. All controller outputs matched the independent ONNX
 reference within tolerance. The report showed 16,688 bytes free in internal
-heap after each session. These measurements cover USB with simulated sensors
-and actuators and both radios disabled.
+heap after each session. These measurements predate BLE becoming part of the
+shared base profile and cover USB with simulated sensors and actuators and both
+radios disabled.
 
 The Motion Tracker CoreS3 image built with PSRAM and USB TX batching disabled.
 Its linked image excluded the batched transmit routine.

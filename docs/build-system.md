@@ -43,13 +43,17 @@ On a desktop, use `mock` for scripted providers and the navigation demo, or
 portable HAL contracts with hardware acquisition unbound.
 
 Use `--overlay` to adjust devices, resources, or aliases on a profile with
-[peripheral composition](peripheral-composition.md#bindings-and-overlays).
+[peripheral composition](peripheral-composition.md#bindings-and-overlays), or to
+add profile settings such as a console binding and `[kconfig-add]` values. See
+[Profiles and overlays](../website/guide/profiles.md#apply-an-overlay) for the
+fields a TOML overlay can add.
 
 Profile resolution rejects unknown top-level fields and unknown or mistyped
-`[build]` and `[kconfig]` fields before inheritance or SDK preparation. Keep
-product-owned annotations under `[metadata]`; NXRS retains them as source data
-but they do not select firmware behavior. This catches a misspelled `[build]`
-table in the same way for profile inspection, dry runs, configuration and builds.
+`[build]`, `[kconfig]`, and `[kconfig-add]` fields before inheritance or SDK
+preparation. Keep product-owned annotations under `[metadata]`; NXRS retains
+them as source data but they do not select firmware behavior. This catches a
+misspelled `[build]` table in the same way for profile inspection, dry runs,
+configuration and builds.
 
 Platform admission does not imply every HAL is implemented or physically
 qualified. CoreS3 sensor wiring still needs physical qualification. Desktop
@@ -297,6 +301,14 @@ apply in inheritance order, followed by command-line overlays in argument
 order. Direct `--kconfig-*` requests apply last. Mandatory settings and BSP
 resources retain their ownership. The editor saves native changes in the
 profile's authored fragment.
+
+`[kconfig-add]` uses the same fields as `[kconfig]` but appends to the effective
+table instead of replacing it. Its `enable`, `disable`, `set`, and `require`
+lists append in order, and its `forbid-regex` pattern is combined with the
+existing alternatives. A child `[kconfig]` still replaces the inherited table;
+`[kconfig-add]` then appends to that replacement. A TOML overlay can use
+`[kconfig-add]` without a composition, and the report keeps its source alongside
+the source of the `[kconfig]` field.
 
 Save & sync prepares native headers and Rust inputs without compiling the
 firmware. It refreshes a Zed context already bound to the selected output.

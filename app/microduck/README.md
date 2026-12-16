@@ -117,10 +117,11 @@ for download mode.
 
 The profile selects 240 MHz, a 40 MHz flash clock, 120 MHz quad PSRAM, a 1 ms OS
 tick and one active CPU. It uses a split heap: the kernel uses internal SRAM and
-user allocations use external PSRAM. Radios and sensor acquisition remain
-disabled. The command reserves a 16 KiB stack. Measure its high-water mark before
-reducing it. Startup copies the active model to PSRAM and reserves an internal
-SRAM cache before the measured loop; see [Model and memory](#model-and-memory).
+user allocations use external PSRAM. The native BLE peripheral is enabled;
+Wi-Fi and sensor acquisition remain disabled. The command reserves a 16 KiB
+stack. Measure its high-water mark before reducing it. Startup copies the active
+model to PSRAM and reserves an internal SRAM cache before the measured loop;
+see [Model and memory](#model-and-memory).
 
 ## Read the report
 
@@ -189,7 +190,7 @@ model's JSON file; the upstream settings file also records checkpoint names.
 
 Constants become typed read-only data at compile time. Inference uses fixed
 arrays and reuses the selected weight storage on every update. The default
-CoreS3 profile and the [PIL profile](../../tests/microduck-pil/README.md#firmware-configuration-and-budget)
+CoreS3 profile and builds using the [PIL overlay](../../tests/microduck-pil/README.md#firmware-configuration-and-budget)
 prepare weight placement during startup. With separate heaps available,
 preparation copies the active 791,584-byte model to PSRAM and reserves 356,864
 bytes of internal SRAM for its hot layer rows. Host runs and profiles without
