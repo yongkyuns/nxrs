@@ -8,7 +8,6 @@
 
 mod controller;
 mod device;
-pub mod pil;
 mod policy;
 
 pub use device::{control_tick, RobotIo, TickError};

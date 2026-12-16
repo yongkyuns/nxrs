@@ -3,9 +3,13 @@
 //! The host advances physics by one 20 ms interval after each successful step.
 //! No wall-clock pacing is implied. The same code runs on CoreS3 and the host.
 
+#![forbid(unsafe_code)]
+
 pub mod wire;
 
-use crate::{control_tick, Command, Controller, JointState, JointTargets, RobotIo, Sensors};
+use microduck::{
+    control_tick, Command, Controller, JointState, JointTargets, RobotIo, Sensors, ACTION_LEN,
+};
 use std::convert::Infallible;
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
@@ -25,22 +29,9 @@ pub enum Status {
 
 /// One atomic observation supplied by MuJoCo. Application intent is deliberately
 /// outside RobotIo, even though this test link carries both in the same packet.
-pub struct MockRobot {
+struct MockRobot {
     sensors: Sensors,
     targets: Option<JointTargets>,
-}
-
-impl MockRobot {
-    pub fn new(sensors: Sensors) -> Self {
-        Self {
-            sensors,
-            targets: None,
-        }
-    }
-
-    pub fn targets(&self) -> Option<JointTargets> {
-        self.targets
-    }
 }
 
 impl RobotIo for MockRobot {
@@ -149,11 +140,14 @@ impl Session {
         let Some((sensors, command)) = decode_input(request.payload()) else {
             return self.reject(request, Status::InvalidInput);
         };
-        let mut device = MockRobot::new(sensors);
+        let mut device = MockRobot {
+            sensors,
+            targets: None,
+        };
         let started = Instant::now();
-        let targets = match control_tick(&mut self.controller, &mut device, &command) {
-            Ok(targets) => targets,
-            Err(_) => return self.reject(request, Status::InvalidInput),
+        let result = control_tick(&mut self.controller, &mut device, &command);
+        let Some(targets) = result.ok().and(device.targets) else {
+            return self.reject(request, Status::InvalidInput);
         };
         let elapsed = started.elapsed();
         self.measurements.steps = self.measurements.steps.saturating_add(1);
@@ -192,7 +186,7 @@ fn reply(
     status: Status,
     micros: u32,
     targets: Option<&JointTargets>,
-    raw_action: Option<&[f32; crate::ACTION_LEN]>,
+    raw_action: Option<&[f32; ACTION_LEN]>,
 ) -> Frame {
     let mut payload = [0; 128];
     payload[..4].copy_from_slice(&(status as u32).to_le_bytes());
