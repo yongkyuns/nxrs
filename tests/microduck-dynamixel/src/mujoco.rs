@@ -87,6 +87,9 @@ impl RobotIo for Robot {
 fn check_peer(serial: &mut Serial) -> Result<(), Error> {
     let mut identity = [[0; 4]];
     FeedbackRead::new(PEER_REGISTER, &[IMU_ID])?.read(serial, &mut identity)?;
+    if Instant::now() >= serial.deadline {
+        return Err(Error::Io(io::ErrorKind::TimedOut.into()));
+    }
     if &identity[0] != b"NXRS" {
         return Err(Error::UnexpectedReply);
     }
