@@ -2090,6 +2090,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-feetech"
+version = "0.1.0"
+
+[[package]]
 name = "nxrs-firmware-update"
 version = "0.1.0"
 
@@ -2293,6 +2297,7 @@ dependencies = [
  "half",
  "nxrs-acquisition",
  "nxrs-dynamixel",
+ "nxrs-feetech",
  "nxrs-microduck",
 ]
 

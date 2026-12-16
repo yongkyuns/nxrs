@@ -17,6 +17,7 @@ members = [
     "driver/axp2101",
     "driver/bmi270",
     "driver/dynamixel",
+    "driver/feetech",
     "driver/i2c",
     "driver/ili9342c",
     "driver/spi",

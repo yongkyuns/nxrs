@@ -92,3 +92,39 @@ controller and ONNX at encoder precision. A corrupted
 feedback packet must produce zero new targets. A missing confirmation must stop
 the loop without retrying the goal frame.
 Physical timing and actuator qualification stay on [#600](https://github.com/yongkyuns/nxrs/issues/600).
+
+### Exercise the Feetech HD-1910-C001 bus
+
+Use the same QEMU UART image to run the controller through the HD-1910
+variant. The peer emits signed-magnitude velocity feedback at 0.732 RPM per
+count. The guest writes the seven-byte position, torque, and speed block.
+The private peer check must pass before any goal is sent. The existing
+MuJoCo geometry uses the published HD-1910 BAM fit on all 15 joints.
+[HD-1910 bus integration](https://github.com/MHDuck/microduck/blob/master/docs/design/robotd-design.md#openmicroduck--feetechio-ft-hls) ·
+[Actuator fit](https://github.com/LuwuDynamics/xgoduck_rl/blob/326d77a1122870bdefa2c36403937502c958e69c/src/mjlab_microduck/robot/xgoduck/params/1910_m6.json)
+
+```sh
+curl --fail --location --output target/1910_m6.json \
+  https://raw.githubusercontent.com/LuwuDynamics/xgoduck_rl/326d77a1122870bdefa2c36403937502c958e69c/src/mjlab_microduck/robot/xgoduck/params/1910_m6.json
+target/microduck-pil-venv/bin/python tests/microduck-dynamixel/mujoco_peer.py \
+  target/microduck-dxl-qemu/nuttx/nuttx.merged.bin --upstream target/microduck-rl \
+  --native target/release/microduck-pil --onnx target/microduck-velstand.onnx \
+  --bus feetech --hd1910-bam target/1910_m6.json --steps 500 \
+  --log-dir target/microduck-dxl-qemu/hd1910-logs
+```
+
+A tick carries 440 bytes, including the synthetic bus IMU. At 1 Mbps and 8N1
+that takes at least 4.40 ms on the wire before turnaround or computation.
+The Rust driver uses a 24-byte read request, an 18-byte reply buffer and a
+136-byte write buffer. The existing 500 ms fixture deadline and descriptor
+owner cover the whole exchange. The IMU packet is synthetic. A wrong peer
+identity blocks startup. Invalid feedback stops the loop before the next goal.
+After a lost confirmation the loop stops and keeps the port quarantined
+until reboot.
+
+The reference policy was trained for XL330. In the 500-step HD-1910 run,
+the firmware stayed within one encoder count of the host reference. The
+simulated robot stayed upright and advanced about 1 cm in 10 simulated
+seconds. An extended replay moved outside the target comparison tolerance.
+Treat the result as bus qualification. Feetech locomotion and physical
+timing still require validation.

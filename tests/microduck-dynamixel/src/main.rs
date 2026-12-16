@@ -13,7 +13,13 @@ fn main() -> std::process::ExitCode {
     let args = {
         let mut args = args.peekable();
         if args.next_if(|argument| argument == "mujoco").is_some() {
-            return report(mujoco::run(args));
+            return report(mujoco::run(args, false));
+        }
+        if args
+            .next_if(|argument| argument == "mujoco-feetech")
+            .is_some()
+        {
+            return report(mujoco::run(args, true));
         }
         args
     };

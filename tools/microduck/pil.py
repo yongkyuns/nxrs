@@ -247,8 +247,8 @@ class Session:
 
 
 class Body:
-    """Official Microduck geometry and BAM XL330 actuator dynamics, CPU-only."""
-    def __init__(self, upstream: Path, seed: int):
+    """Official Microduck geometry with BAM actuator dynamics, CPU-only."""
+    def __init__(self, upstream: Path, seed: int, *, bam_model=None, minimum_voltage=None):
         self.upstream = upstream.resolve()
         commit = subprocess.check_output(
             ["git", "-C", str(self.upstream), "rev-parse", "HEAD"], text=True,
@@ -271,10 +271,16 @@ class Body:
         scene = self.upstream / "src/mjlab_microduck/robot/microduck/scene.xml"
         # Reuse the official actuator setup, including motor-specific parameters,
         # current limit, voltage sag, friction and armature. Never reimplement it.
+        if bam_model is None:
+            bam_model = reference.load_bam_model(200.0, 7.4, None)
+            motor_overrides = {}
+        else:
+            motor_overrides = {"per_joint_motors": ()}
+        if minimum_voltage is None:
+            minimum_voltage = reference.BAM_VIN_MIN
         with contextlib.redirect_stdout(io.StringIO()):
             self.model, self.data, self.servos, actuator_names = reference.load_mujoco_with_bam(
-                str(scene), reference.load_bam_model(200.0, 7.4, None), .005, .1,
-                reference.BAM_VIN_MIN,
+                str(scene), bam_model, .005, .1, minimum_voltage, **motor_overrides,
             )
         if set(actuator_names) != set(JOINT_NAMES):
             raise ValueError("simulation must contain exactly the 15 Microduck servos")
