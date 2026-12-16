@@ -134,7 +134,16 @@ impl Controller {
     /// Prepare profiled weight storage before starting the control loop.
     /// Returns the number of weight bytes cached in internal memory.
     pub fn prepare_weights(&mut self) -> Result<usize, execution::memory::Error> {
-        self.policy.prepare_weights()
+        self.prepare_weight_cache(crate::WeightCache::default())
+    }
+
+    /// Select the cache before the first step. Once prepared, later calls reuse
+    /// the same cache and return its actual internal-memory use.
+    pub fn prepare_weight_cache(
+        &mut self,
+        cache: crate::WeightCache,
+    ) -> Result<usize, execution::memory::Error> {
+        self.policy.prepare_weights(cache)
     }
 
     /// Start the next step as a new control episode, with zero action feedback.

@@ -76,6 +76,42 @@ they cannot corrupt packets. Terminal settings are restored on stop or transport
 failure; an idle transport wait is bounded to one second. The bridge does not
 flash the device.
 
+### Drive the simulator over BLE
+
+Build the CoreS3 BLE fixture and flash it using the [same CoreS3 procedure](../../app/microduck/README.md#run-it).
+The radio uses a smaller four-row cache for the second layer to leave internal
+memory for the connection. The USB fixture above uses 48 rows.
+
+```sh
+cargo nxrs build --manifest-path tests/microduck-pil/Cargo.toml \
+  --profile m5stack-cores3-microduck-pil-ble --features ble-control \
+  --stack-size 20480 --out target/microduck-pil-ble
+
+target/microduck-pil-venv/bin/python tools/microduck/pil.py \
+  --upstream target/microduck-rl --port PORT --ble --viewer
+```
+
+BLE supplies motion commands. USB supplies the simulated observations and
+returns joint targets. The viewer advances after each reply, and each update
+still represents 20 ms of simulated time. Pass `--pace` to measure strict
+wall-clock deadlines. On macOS, use the venv's `mjpython` for the viewer.
+
+On a nearby computer, install Bleak and send a short movement command while
+the simulator runs. The sender refreshes the command and sends neutral before
+closing. The board returns to neutral if a command expires or the peer disconnects.
+
+```sh
+python -m pip install bleak==3.0.2
+python tools/microduck/ble_drive.py forward --seconds 4
+```
+
+This is an unauthenticated lab service for the simulated robot. A BLE client can
+write one byte to characteristic `4e585253-0d55-4000-8000-000000000002` in
+service `4e585253-0d55-4000-8000-000000000001`. Codes 0–4 select neutral,
+forward, left, reverse and right. Each command expires 250 ms after the fixture
+reads it. BLE phone pairing and physical actuator control have separate
+qualification requirements.
+
 ### Firmware configuration and budget
 
 The PIL profile selects 120 MHz quad PSRAM, 40 MHz flash, separate internal
@@ -129,10 +165,12 @@ rejected, corrupted or missing response. See [`src/wire.rs`](src/wire.rs)
 for framing and [`src/lib.rs`](src/lib.rs) for payload/session behavior.
 
 Each accepted target advances four 5 ms physics steps. The simulated world
-pauses while CoreS3 computes or USB is delayed. With `--pace`, the bridge starts
-each exchange on an absolute 50 Hz schedule and skips expired slots. The report
-includes achieved rate, skipped slots and missed deadlines. A headless macOS
-USB run uses Mach time-constraint scheduling during the timing window.
+pauses while CoreS3 computes or USB is delayed. By default, the bridge starts
+the next update when the current exchange and physics step finish. With
+`--pace`, it starts each exchange on an absolute 50 Hz schedule and skips expired
+slots. The report includes the achieved rate in both modes and counts skipped
+slots and missed deadlines for paced runs. Headless paced USB runs on macOS use
+Mach time-constraint scheduling.
 `--strict-realtime` fails on any missed slot or cycle longer than 20 ms. The
 test includes controller, USB and physics time as well as any work selected
 inside the loop. It does not model a moving physical plant during a late update.

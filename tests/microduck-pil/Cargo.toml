@@ -20,7 +20,11 @@ command = "microduck_pil"
 priority = 100
 stack-size = 16384
 
+[features]
+ble-control = ["dep:ble"]
+
 [dependencies]
+ble = { package = "nxrs-ble", path = "../../hal/ble", features = ["peripheral"], optional = true }
 microduck = { package = "nxrs-microduck", path = "../../app/microduck", features = ["probe"] }
 console = { package = "nxrs-console", path = "../../hal/console" }
 execution = { package = "nxrs-execution", path = "../../hal/execution", features = ["probe"] }

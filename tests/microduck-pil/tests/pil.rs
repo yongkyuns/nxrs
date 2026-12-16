@@ -215,6 +215,52 @@ fn full_server_handles_partial_io_and_acknowledges_stop_before_eof() {
 }
 
 #[test]
+fn external_drive_overrides_usb_motion_and_duplicate_does_not_read_it_again() {
+    let sensors = Sensors::default();
+    let usb = Command {
+        velocity: [-0.2, 0.0, 0.0],
+        mouth_open: 1.0,
+        ..Command::default()
+    };
+    let wireless = Command {
+        velocity: [0.25, 0.0, 0.5],
+        ..Command::default()
+    };
+    let step = step_request(9, 0, &sensors, &usb);
+    let packets = [request(RESET, 9, 0), step, step, request(STOP, 9, 1)];
+    let mut stream = Stream {
+        input: io::Cursor::new(
+            packets
+                .iter()
+                .flat_map(|packet| packet.as_bytes().iter().copied())
+                .collect(),
+        ),
+        output: Vec::new(),
+        fragment: 7,
+    };
+    let mut reads = 0;
+    let mut session = Session::default();
+    pil::serve_with_commands(&mut stream, &mut session, || {
+        reads += 1;
+        Some(wireless.velocity)
+    })
+    .unwrap();
+    let mut decoder = Decoder::default();
+    let replies: Vec<_> = stream
+        .output
+        .into_iter()
+        .filter_map(|b| decoder.push(b))
+        .collect();
+    let mut expected = Session::default();
+    reset(&mut expected, 9);
+    let expected = expected.process(&step_request(9, 0, &sensors, &wireless)).0;
+    assert_eq!(replies.len(), 4);
+    assert_eq!(&replies[1].payload()[8..], &expected.payload()[8..]);
+    assert_eq!(replies[1], replies[2]);
+    assert_eq!(reads, 1);
+}
+
+#[test]
 fn truncated_stream_fails_without_a_policy_step() {
     let mut stream = Stream {
         input: io::Cursor::new(b"MDP1".to_vec()),

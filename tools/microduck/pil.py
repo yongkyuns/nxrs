@@ -125,7 +125,7 @@ class ProcessLink:
 
 class SerialLink:
     """Own the CoreS3 USB console from NSH launch through STOP and its report."""
-    def __init__(self, port: str, timeout: float):
+    def __init__(self, port: str, timeout: float, bluetooth: bool = False):
         import serial
 
         self.serial = serial.Serial(port=None, baudrate=115200, timeout=timeout,
@@ -139,7 +139,7 @@ class SerialLink:
         try:
             self.serial.write(b"\n")
             self.until(b"nsh> ", time.perf_counter() + timeout)
-            self.serial.write(b"microduck_pil\n")
+            self.serial.write(b"microduck_pil --ble\n" if bluetooth else b"microduck_pil\n")
             self.until(b"microduck PIL ready\n", time.perf_counter() + timeout)
         except BaseException:
             self.serial.close()
@@ -468,6 +468,7 @@ class KeyboardDrive:
 
 def run(args) -> dict:
     body = Body(args.upstream, args.seed)
+    bluetooth = getattr(args, "ble", False)
     reference_after = getattr(args, "reference_after", False)
     reference = Reference(args.reference_onnx) if args.reference_onnx and not reference_after else None
     reference_frames = []
@@ -508,7 +509,9 @@ def run(args) -> dict:
                     viewer.cam.elevation = -22
         # Window creation/imports must finish before the board starts its
         # bounded binary-console receive wait.
-        link = ProcessLink(args.native) if args.native else SerialLink(args.port, args.timeout)
+        link = ProcessLink(args.native) if args.native else SerialLink(
+            args.port, args.timeout, bluetooth,
+        )
         session = Session(link, args.timeout)
         if keyboard:
             print("Microduck keyboard control ready", file=sys.stderr, flush=True)
@@ -536,7 +539,7 @@ def run(args) -> dict:
                 if keyboard:
                     velocity = keyboard.velocity
                     command[:3] = velocity
-                elif step * PERIOD >= args.stand_seconds:
+                elif not bluetooth and step * PERIOD >= args.stand_seconds:
                     command[:3] = args.velocity
                 before_exchange = time.perf_counter()
                 targets = session.step(sensors, command)
@@ -608,7 +611,8 @@ def run(args) -> dict:
         "seed": args.seed, "steps": len(control_ms), "simulated_seconds": float(body.data.time),
         "wall_seconds": wall_seconds, "requested_hz": 50,
         "physics_step_ms": 5, "actuator_delay_steps": [3, 6],
-        "command_velocity": None if keyboard else list(args.velocity),
+        "command_source": "ble" if bluetooth else "keyboard" if keyboard else "fixed",
+        "command_velocity": None if bluetooth or keyboard else list(args.velocity),
         "keyboard": keyboard is not None, "stand_seconds": args.stand_seconds,
         "controller_ms": timing(control_ms), "exchange_ms": timing(exchange_ms),
         "physics_ms": timing(physics_ms), "cycle_ms": timing(cycle_ms),
@@ -616,7 +620,7 @@ def run(args) -> dict:
         "deadline_misses": release.misses if release is not None else None,
         "skipped_releases": release.skipped if release is not None else None,
         "actual_hz": ((len(control_ms) - 1) / (last_release - first_release)
-                      if release is not None and len(control_ms) > 1 else None),
+                      if len(control_ms) > 1 else None),
         "reference_after": reference_after,
         "min_trunk_height_m": min_height, "max_tilt_deg": max_tilt,
         "final_trunk_position_m": body.data.qpos[body.trunk_qpos:body.trunk_qpos + 3].tolist(),
@@ -624,7 +628,7 @@ def run(args) -> dict:
         "max_reference_action_error": max_action_error if reference is not None else None,
         "max_reference_target_error_rad": max_error if reference is not None else None,
         "device_report": report,
-        "limits": "No physical servo/IMU/BLE qualification; lockstep does not emulate late control on a moving robot.",
+        "limits": "Simulation only. Lockstep pauses physics during each exchange.",
     }
 
 
@@ -642,6 +646,7 @@ def main() -> None:
     parser.add_argument("--viewer", action="store_true", help="show MuJoCo (on macOS launch with mjpython)")
     parser.add_argument("--keyboard", action="store_true",
                         help="open the paced viewer with arrow-key driving, Space to stop and Q to quit")
+    parser.add_argument("--ble", action="store_true", help="receive commands over BLE on a BLE-enabled CoreS3 fixture")
     parser.add_argument("--pace", action="store_true", help="schedule exchanges on absolute 50 Hz releases and skip expired slots")
     parser.add_argument("--strict-realtime", action="store_true", help="fail if any complete host cycle (including optional viewer/reference work) exceeds 20 ms")
     parser.add_argument("--reference-onnx", type=Path, help="compare every Rust target with independent ONNX inference")
@@ -650,6 +655,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="save JSON summary, including firmware report")
     parser.add_argument("--trace", type=Path, help="save sensors/commands/targets as JSON Lines after the run")
     args = parser.parse_args()
+    if args.ble and (args.native or args.keyboard or args.reference_onnx or args.trace):
+        parser.error("--ble requires a USB port and external commands, without keyboard, ONNX comparison or trace")
     if args.keyboard:
         args.viewer = args.pace = True
     if not 1 <= args.steps <= 1_000_000 or not math.isfinite(args.timeout) or args.timeout <= 0:
