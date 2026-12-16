@@ -2,10 +2,10 @@ name: Microduck controller and CoreS3 build
 
 on:
   pull_request:
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/microduck-*.conf', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/microduck-*.conf', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   push:
     branches: [main]
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/microduck-*.conf', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/microduck-*.conf', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   workflow_dispatch:
 
 permissions:
@@ -42,13 +42,13 @@ jobs:
           python tools/microduck/export_policy.py --onnx target/microduck-velstand.onnx --check
       - name: Check behavior, native values and allocation
         run: |
-          cargo test --locked -p nxrs-microduck -p nxrs-dynamixel
+          cargo test --locked -p nxrs-microduck -p nxrs-dynamixel -p nxrs-feetech
           cargo test --locked -p nxrs-execution --features probe
           cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
           cargo test --locked --release -p nxrs-microduck-pil --features ble-control
           cargo test --locked -p nxrs-console
-          cargo fmt --check -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console
-          cargo clippy --locked -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console --all-targets --features probe,nxrs-microduck-pil/ble-control -- -D warnings
+          cargo fmt --check -p nxrs-feetech -p nxrs-microduck-dynamixel -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console
+          cargo clippy --locked -p nxrs-feetech -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console --all-targets --features probe,nxrs-microduck-pil/ble-control -- -D warnings
           python -m unittest discover -s tests/host -p test_console_binary.py
           python -m unittest discover -s tests/host -p test_console_output.py
           python -m unittest discover -s tests/host -p test_platform_profiles.py
