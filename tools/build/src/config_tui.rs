@@ -60,6 +60,7 @@ enum Editor {
         field: FieldKey,
         cursor: usize,
     },
+    ProfileQuery(profiles::PreviousQuery),
     Choose {
         options: Vec<String>,
         selected: usize,
@@ -470,6 +471,7 @@ impl Screen {
         if let Some(profiles) = &mut self.profiles {
             profiles.effect = None;
             profiles.show_effect = false;
+            profiles.refresh_query(&self.draft);
         }
         self.sender
             .send(Work::Preview(self.revision, self.draft.clone()))
@@ -880,10 +882,43 @@ impl Screen {
     }
 
     fn edited_input(&mut self, editor: Editor, key: KeyEvent) -> Result<()> {
-        if key.code == KeyCode::Esc {
-            return Ok(());
-        }
         match editor {
+            Editor::ProfileQuery(previous) => {
+                let Some(browser) = &mut self.profiles else {
+                    return Ok(());
+                };
+                match key.code {
+                    KeyCode::Esc => {
+                        browser.cancel_query(previous);
+                        return Ok(());
+                    }
+                    KeyCode::Enter => return Ok(()),
+                    _ => {}
+                }
+                let Some(text) = browser.query_text() else {
+                    return Ok(());
+                };
+                let changed = match key.code {
+                    KeyCode::Backspace => text.pop().is_some(),
+                    KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        text.clear();
+                        true
+                    }
+                    KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        text.push(ch);
+                        true
+                    }
+                    _ => false,
+                };
+                if changed {
+                    browser.selected = 0;
+                    browser.refresh_query(&self.draft);
+                } else {
+                    browser.selected = move_index(browser.selected, browser.length(), key.code);
+                }
+                self.editor = Some(Editor::ProfileQuery(previous));
+            }
+            _ if key.code == KeyCode::Esc => return Ok(()),
             Editor::Quit => unreachable!("quit confirmation is handled before text input"),
             Editor::ProfileValue { field, mut cursor } => {
                 self.message.clear();
@@ -1331,7 +1366,22 @@ impl Screen {
                     self.message.clear();
                 }
             }
-            KeyCode::Enter | KeyCode::Right if browser.file.is_none() => browser.open_file(),
+            KeyCode::Char('/' | 'f') if !browser.show_effect => {
+                let layer = if key.code == KeyCode::Char('f') {
+                    let Some(layer) = browser.current_layer() else {
+                        self.message = "Select a layer or search result to filter its file.".into();
+                        return Ok(());
+                    };
+                    Some(layer)
+                } else {
+                    None
+                };
+                self.message.clear();
+                self.editor = Some(Editor::ProfileQuery(
+                    browser.begin_query(layer, &self.draft),
+                ));
+            }
+            KeyCode::Enter | KeyCode::Right if browser.is_browsing_layers() => browser.open_file(),
             KeyCode::Enter | KeyCode::Char(' ') if !browser.show_effect => {
                 if let Some(field) = browser.field().filter(|field| field.editable) {
                     if self.retry || self.baseline.is_none() {
@@ -1485,7 +1535,9 @@ impl Screen {
                         body,
                         &self.session.root,
                         &self.draft,
-                        self.editor.is_none(),
+                        self.editor.is_none()
+                            || matches!(self.editor, Some(Editor::ProfileQuery(_))),
+                        matches!(self.editor, Some(Editor::ProfileQuery(_))),
                     );
                 }
             } else {
@@ -1542,6 +1594,9 @@ impl Screen {
         };
         frame.render_widget(Paragraph::new(format!("{shortcuts}\n{status}")), areas[2]);
         if let Some(editor) = &self.editor {
+            if matches!(editor, Editor::ProfileQuery(_)) {
+                return;
+            }
             let map = matches!(editor, Editor::Related { .. });
             let width = body.width.saturating_sub(8).min(if map { 104 } else { 74 });
             let height = body.height.min(match editor {
@@ -1556,6 +1611,7 @@ impl Screen {
             );
             frame.render_widget(ratatui::widgets::Clear, popup);
             let (title, contents) = match editor {
+                Editor::ProfileQuery(_) => unreachable!("profile queries render inline"),
                 Editor::Quit => (
                     "Discard unsaved edits?",
                     "Your requested source changes have not been saved.\n\nEnter / Esc  Keep editing\ny            Discard and quit".to_owned(),
@@ -1879,6 +1935,7 @@ impl Screen {
                 Editor::Search => "Type Search prompts or CONFIG_ names\nEnter Search all settings  Ctrl-U Clear  Esc Cancel",
                 Editor::Value { .. } => "Type Native value  Enter Preview\nCtrl-U Clear  Esc Cancel",
                 Editor::ProfileValue { .. } => "←→ Move  Ctrl-U Clear  Enter Preview  Esc Cancel",
+                Editor::ProfileQuery(_) => "↑↓ Move  Enter Keep results  Ctrl-U Clear  Esc Cancel",
                 Editor::Related { .. } => "↑↓ Move  Enter Follow reference  Esc Back\n← Points into this setting  → Points to another setting",
                 Editor::Choose { .. } => "↑↓ Move  Enter Select value\nEsc Cancel",
             };
@@ -1891,7 +1948,7 @@ impl Screen {
             {
                 "↑↓ Scroll  Esc Back  r Review draft  F2 NuttX"
             } else {
-                "↑↓ Move  Enter Open  Space Edit  d Reset  i Compare field\n← Back  r Review  F2 NuttX  q Quit"
+                "↑↓ Move  Enter Open  / Search layers  f Filter layer  Space Edit\nd Reset  i Compare field  ← Back  r Review  F2 NuttX  q Quit"
             };
         }
         if !self.has_catalog() && !matches!(self.pane, Pane::Review) {
@@ -2803,6 +2860,79 @@ mod tests {
         screen.accept(Resolved::Compared(2, field, "CONFIG_DEBUG: n → y".into()));
         assert!(render(&mut screen, 100, 25).contains("CONFIG_DEBUG: n → y"));
         assert!(screen.pending, "isolated comparison must not admit saving");
+    }
+
+    #[test]
+    fn profile_filter_stays_in_one_layer_and_search_edits_the_matching_source() {
+        let (mut screen, requests, _temp) = screen();
+        screen.accept(Resolved::Preview(
+            1,
+            preview(json!({"BLUETOOTH_STACK":symbol("Bluetooth stack","2048","y")})),
+        ));
+        let make_layer = |name, kind, value| {
+            let path = screen.session.root.join(name);
+            nxrs_build::config_edit::Layer {
+                path: path.clone(),
+                kind,
+                fields: vec![nxrs_build::config_edit::Field {
+                    key: FieldKey {
+                        source: path,
+                        path: vec!["kconfig".into(), "set".into()],
+                        index: Some(0),
+                    },
+                    value: format!("\"BLUETOOTH_STACK={value}\""),
+                    editable: true,
+                }],
+            }
+        };
+        let base = make_layer("base.toml", "Profile", "2048");
+        let overlay = make_layer("radio.overlay.toml", "Overlay", "3072");
+        let field = overlay.fields[0].key.clone();
+        screen.profiles = Some(profiles::Browser::new(vec![base, overlay]));
+        screen.key(key(KeyCode::F(2))).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.key(key(KeyCode::Char('f'))).unwrap();
+        for ch in "3072".chars() {
+            screen.key(key(KeyCode::Char(ch))).unwrap();
+        }
+        assert!(render(&mut screen, 100, 25).contains("No profile fields match"));
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.key(key(KeyCode::Char('/'))).unwrap();
+        for ch in "CONFIG_BLUETOOTH_STACK radio.overlay".chars() {
+            screen.key(key(KeyCode::Char(ch))).unwrap();
+        }
+        let live = render(&mut screen, 100, 25);
+        assert!(live.contains("3072") && live.contains("radio.overlay.toml"));
+        assert!(!live.contains("2048"));
+        screen.key(key(KeyCode::Esc)).unwrap();
+        assert!(render(&mut screen, 100, 25).contains("No profile fields match"));
+        screen.key(key(KeyCode::Char('/'))).unwrap();
+        for ch in "config_bluetooth_stack".chars() {
+            screen.key(key(KeyCode::Char(ch))).unwrap();
+        }
+        screen.key(key(KeyCode::Down)).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.key(key(KeyCode::Char('/'))).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.key(key(KeyCode::Char(' '))).unwrap();
+        screen.input = "\"DEBUG_ASSERTIONS=y\"".into();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        let Work::Preview(2, draft) = requests.try_recv().unwrap() else {
+            panic!("editing a search result must resolve the draft");
+        };
+        assert_eq!(draft.profile.len(), 1);
+        assert_eq!(draft.profile[&field], "\"DEBUG_ASSERTIONS=y\"");
+        assert_eq!(
+            screen.profiles.as_ref().unwrap().field().unwrap().key,
+            field
+        );
+        let draft_result = render(&mut screen, 100, 25);
+        assert!(
+            draft_result.contains("DEBUG_ASSERTIONS=y")
+                && draft_result.contains("radio.overlay.toml")
+        );
+        screen.key(key(KeyCode::Esc)).unwrap();
+        assert!(render(&mut screen, 100, 25).contains("2048"));
     }
 
     #[test]

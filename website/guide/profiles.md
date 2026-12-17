@@ -181,6 +181,8 @@ The Changed view tracks your draft requests. Pending values appear immediately w
 
 Press **F2** to list the TOML profile and overlay files in the order NXRS applies them. Enter opens a layer. Space edits an existing value or list entry using TOML syntax. The editor shows the file that will be changed in Review. An inherited file may be shared by other profiles. Session selectors such as `extends` and `overlays` are read-only in this view.
 
+Press **/** to search all loaded layers or **f** to filter one layer. Match field names, values, source paths, or direct `CONFIG_*` symbols. Results update as you type. Enter keeps the results so you can edit a match. Escape cancels typing or clears the results. The selected result shows its source file.
+
 Fields that directly name a native symbol show its `CONFIG_*` name. After editing a field, press **i** to compare the current draft with the same draft without that edit. A later overlay can override the field, and settings used only by the Rust build can leave the Kconfig values unchanged. Use **d** to discard an individual field edit. Review shows the combined effects of the full draft. Press F2 to return to the native menu.
 
 ### Resource mutex defaults
