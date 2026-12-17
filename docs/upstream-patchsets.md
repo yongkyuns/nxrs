@@ -113,6 +113,7 @@ and retired investigation tools are not silently renumbered.
 | TUN carrier notifications | 0163 | Hold the device mutex for carrier changes from TUN close and TUNSETCARRIER, matching the network stack’s callback locking contract |
 | TUN interface-down readiness | 0164 | Wake the existing TUN poll waiter on administrative down and report hangup to a waiter that registers after down |
 | Xtensa Wi-Fi scan completion | 0165 | Retire unused scan semaphore signals before the next scan starts |
+| Xtensa Boolean registers | 0178 | Preserve floating-point comparison results across task preemption and userspace context restore |
 
 Patch `0151` changes only the Python `pynuttx` host helpers. Use the helpers from
 the private patched NuttX build copy with its exact unstripped firmware ELF;

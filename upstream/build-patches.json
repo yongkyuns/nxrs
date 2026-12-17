@@ -144,7 +144,8 @@
       "0170-esp32s3-chain-short-i2c-reads.patch",
       "0171-esp32s3-usbserial-rx-buffer.patch",
       "0172-esp32s3-enter-120mhz-quad-psram-mode.patch",
-      "0173-esp32s3-opt-in-usbserial-tx-batching.patch"
+      "0173-esp32s3-opt-in-usbserial-tx-batching.patch",
+      "0178-xtensa-save-boolean-register.patch"
     ]
   },
   "mcuboot": {
