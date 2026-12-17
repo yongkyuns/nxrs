@@ -1,4 +1,5 @@
 //! Keyboard-driven native configuration.
+mod browse;
 mod presentation;
 
 use crossterm::{
@@ -73,6 +74,7 @@ enum Work {
 }
 
 enum Resolved {
+    Menu(Value),
     Preview(u64, Preview),
     Save {
         revision: u64,
@@ -150,6 +152,14 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
     thread::scope(|scope| {
         scope.spawn(move || {
             let mut inspection = nxrs_build::nuttx::Inspection::editor();
+            let mut menu = browse::Cache::for_session(&worker_session);
+            if menu
+                .as_ref()
+                .and_then(browse::Cache::load)
+                .is_some_and(|symbols| results.send(Resolved::Menu(symbols)).is_err())
+            {
+                return;
+            }
             while let Ok(mut request) = work.recv() {
                 // Keep the newest queued revision when resolution or input bursts overlap.
                 if matches!(request, Work::Preview(..)) {
@@ -197,7 +207,24 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                         }
                     }
                 };
-                if results.send(done).is_err() {
+                let snapshot = match &done {
+                    Resolved::Preview(_, preview) => menu.take().map(|cache| (cache, preview)),
+                    Resolved::Save {
+                        preview,
+                        result: Ok(session),
+                        published: true,
+                        ..
+                    } => browse::Cache::for_session(session).map(|cache| (cache, preview)),
+                    _ => None,
+                }
+                .and_then(|(cache, preview)| {
+                    browse::snapshot(&preview.report["symbols"]).map(|symbols| (cache, symbols))
+                });
+                let delivered = results.send(done).is_ok();
+                if let Some((cache, symbols)) = snapshot {
+                    cache.store(&worker_session.root, symbols);
+                }
+                if !delivered {
                     break;
                 }
             }
@@ -284,16 +311,33 @@ impl Screen {
 
     fn accept(&mut self, done: Resolved) {
         match done {
+            Resolved::Menu(symbols) => self.last_resolved = Some(symbols),
             Resolved::Preview(revision, preview) if revision == self.revision => {
                 let selected = self.selected_name();
+                let refresh_groups = self.browsing_saved_menu()
+                    && (!self.group.is_empty() || matches!(self.editor, Some(Editor::Groups { .. })));
                 self.pending = false;
                 self.message.clear();
-                if self.baseline.is_none() && preview.report["symbols"].is_object() {
-                    self.baseline = Some(effective_values(&preview.report));
+                if self.baseline.is_none() {
+                    self.last_resolved = None;
+                    if preview.report["symbols"].is_object() {
+                        self.baseline = Some(effective_values(&preview.report));
+                    }
                 }
                 self.replace_preview(preview);
+                if refresh_groups {
+                    let groups = self.groups();
+                    if !groups.contains(&self.group) {
+                        self.group.clear();
+                    }
+                    if matches!(&self.editor, Some(Editor::Groups { options, .. }) if *options != groups)
+                    {
+                        self.editor = None;
+                    }
+                }
                 self.preserve_selection(selected.as_deref());
                 if !self.has_catalog() && !self.problems().is_empty() {
+                    self.editor = None;
                     self.pane = Pane::Detail;
                 }
             }
@@ -551,8 +595,12 @@ impl Screen {
 
     fn edit(&mut self, name: String, pin: bool) -> Result<()> {
         if self.pending {
-            self.message =
-                "Wait for the current edit to resolve; navigation is still available.".into();
+            self.message = if self.baseline.is_none() {
+                "Wait for NuttX to load the current settings."
+            } else {
+                "Wait for the current edit to resolve; navigation is still available."
+            }
+            .into();
             return Ok(());
         }
         if self.saving || self.retry || self.baseline.is_none() {
@@ -984,7 +1032,9 @@ impl Screen {
         let status = if self.saving {
             "Saving and preparing"
         } else if self.pending {
-            if self.has_catalog() {
+            if self.browsing_saved_menu() {
+                "Refreshing settings · search and browse available"
+            } else if self.has_catalog() {
                 "Resolving draft · showing last resolved values"
             } else {
                 "Resolving configuration"
@@ -1021,7 +1071,7 @@ impl Screen {
             areas[0],
         );
         let body = areas[1];
-        let detail_title = if self.stale_catalog() {
+        let detail_title = if self.stale_catalog() && !self.browsing_saved_menu() {
             "Setting · last resolved values"
         } else {
             "Setting"
@@ -1190,7 +1240,11 @@ impl Screen {
                     effective.to_owned()
                 };
                 let row = Line::from(vec![
-                    Span::raw(format!("{marker}{changed} [{short_value}{disposition}] ")),
+                    Span::raw(if self.browsing_saved_menu() {
+                        format!("{marker}  ")
+                    } else {
+                        format!("{marker}{changed} [{short_value}{disposition}] ")
+                    }),
                     Span::raw(if label.is_empty() {
                         format!("CONFIG_{name}")
                     } else {
@@ -1225,7 +1279,9 @@ impl Screen {
         } else {
             format!("Search {} ({})", self.filter, names.len())
         };
-        if self.stale_catalog() {
+        if self.browsing_saved_menu() {
+            title.push_str(" · last opened");
+        } else if self.stale_catalog() {
             title.push_str(" · last resolved");
         }
         let block = pane_block(&title, active);
@@ -1285,6 +1341,10 @@ impl Screen {
     }
 
     fn detail(&self) -> String {
+        if self.browsing_saved_menu() {
+            return "Current values and details will appear after NuttX resolves this profile."
+                .into();
+        }
         let Some(name) = self.names().get(self.selected).copied() else {
             return "Search for a native setting with /.".into();
         };
@@ -1318,6 +1378,9 @@ impl Screen {
                 Editor::Choose { prerequisite: false, .. } => "↑↓ Move  Enter Select value\nEsc Cancel",
             };
         }
+        if self.browsing_saved_menu() && !matches!(self.pane, Pane::Review) {
+            return "/ Search  g Groups  ↑↓ Move  Esc Back  q Quit";
+        }
         match self.pane {
             Pane::Review if self.retry => "↑↓ Scroll  S Retry sync\nTab Settings  Esc Back  q Quit",
             Pane::Review if self.pending => "↑↓ Scroll  Resolving draft · Save unavailable\nTab Settings  Esc Back  q Quit",
@@ -1328,6 +1391,10 @@ impl Screen {
             Pane::Detail if self.pending || self.retry || self.baseline.is_none() => "↑↓ Scroll  p Prerequisites  t Technical details\nTab Settings  / Search  g Groups  c Changed  r/S Review  Esc Back  q Quit",
             Pane::Detail => "↑↓ Scroll  Enter/Space Edit  p Prerequisites  d Reset  t Technical\nTab Settings  / Search  g Groups  c Changed  r/S Review  Esc Back  q Quit",
         }
+    }
+
+    fn browsing_saved_menu(&self) -> bool {
+        self.baseline.is_none() && self.last_resolved.is_some()
     }
 
     fn review(&self) -> String {
@@ -1755,6 +1822,56 @@ mod tests {
         screen.key(key(KeyCode::Enter)).unwrap();
         assert!(screen.group.is_empty());
         assert_eq!(screen.names(), ["BT"]);
+    }
+
+    #[test]
+    fn saved_menu_supports_navigation_while_values_and_edits_wait_for_resolution() {
+        let (mut screen, requests, _temp) = screen();
+        let mut setting = symbol("Bluetooth support", "test value", "y");
+        setting["locations"][0]["menu"] = json!(["Wireless", "Bluetooth"]);
+        let symbols = json!({"BT": setting});
+        let cached = browse::snapshot(&symbols).unwrap();
+        assert!(cached["BT"].get("effective").is_none());
+        screen.accept(Resolved::Menu(cached));
+        let rendered = render(&mut screen, 120, 24);
+        assert!(rendered.contains("Bluetooth support"));
+        assert!(rendered.contains("Refreshing settings"));
+        assert!(!rendered.contains("test value"));
+        screen.key(key(KeyCode::Char('g'))).unwrap();
+        screen.input = "bluetooth".into();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(screen.group, ["Wireless", "Bluetooth"]);
+        screen.key(key(KeyCode::Char('/'))).unwrap();
+        screen.input = "config_bt".into();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.edit("BT".into(), false).unwrap();
+        assert!(screen.editor.is_none());
+        assert!(screen.draft.symbols.is_empty());
+        assert!(requests.try_recv().is_err());
+
+        screen.accept(Resolved::Preview(1, preview(symbols)));
+        assert_eq!(screen.selected_name().as_deref(), Some("BT"));
+        assert_eq!(screen.catalog()["BT"]["effective"], "test value");
+        assert!(!screen.browsing_saved_menu());
+    }
+
+    #[test]
+    fn opening_menu_drops_groups_that_disappear_after_resolution() {
+        let (mut screen, _requests, _temp) = screen();
+        let mut setting = symbol("Old setting", "n", "y");
+        setting["locations"][0]["menu"] = json!(["Old group"]);
+        screen.accept(Resolved::Menu(
+            browse::snapshot(&json!({"OLD": setting})).unwrap(),
+        ));
+        screen.group = vec!["Old group".into()];
+        screen.key(key(KeyCode::Char('g'))).unwrap();
+        screen.accept(Resolved::Preview(
+            1,
+            preview(json!({"NEW": symbol("New setting", "y", "y")})),
+        ));
+        assert!(screen.editor.is_none());
+        assert!(screen.group.is_empty());
+        assert_eq!(screen.names(), ["NEW"]);
     }
 
     #[test]
