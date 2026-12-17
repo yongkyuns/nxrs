@@ -14,10 +14,20 @@ use std::{
 };
 use toml_edit::{DocumentMut, Item};
 
+mod profile_fields;
+pub use profile_fields::{Field, FieldKey, Layer};
+
 #[derive(Clone, Default)]
 pub struct Draft {
     pub symbols: BTreeMap<String, Option<String>>,
     pub pins: BTreeMap<String, u64>,
+    pub profile: BTreeMap<FieldKey, String>,
+}
+
+impl Draft {
+    pub fn is_empty(&self) -> bool {
+        self.symbols.is_empty() && self.pins.is_empty() && self.profile.is_empty()
+    }
 }
 
 pub struct Session {
@@ -26,6 +36,7 @@ pub struct Session {
     pub profile: Profile,
     pub out: PathBuf,
     pub options: Options,
+    opening_output: (String, PathBuf),
     observations: BTreeMap<PathBuf, Option<String>>,
     fragment: PathBuf,
     reference: Option<(PathBuf, String)>,
@@ -83,16 +94,38 @@ impl Session {
             observations.insert(candidate.clone(), None);
             (candidate, Some((selected.clone(), name)))
         };
+        let opening_output = (profile.name().to_owned(), out.clone());
         Ok(Self {
             root,
             app,
             profile,
             out,
             options,
+            opening_output,
             observations,
             fragment,
             reference,
         })
+    }
+
+    /// Resolve the new profile with the application's original build arguments.
+    pub fn switch_profile(
+        &self,
+        name: &str,
+        inspection: &mut nuttx::Inspection,
+    ) -> Result<(Self, Preview)> {
+        self.observed_source(&self.app.manifest)?;
+        let profile = self.profile.select_for_product(&self.root, name)?;
+        let out = if name == self.opening_output.0 {
+            self.opening_output.1.clone()
+        } else {
+            self.root.join("target/build").join(&self.app.bin).join(name)
+        };
+        crate::build::check_output(&self.root, &out)?;
+        let session = self.with_profile(profile, out)?;
+        let preview = session.preview(&Draft::default(), inspection)?;
+        check_report(&preview.report)?;
+        Ok((session, preview))
     }
 
     pub fn preview(&self, draft: &Draft, inspection: &mut nuttx::Inspection) -> Result<Preview> {
@@ -156,9 +189,24 @@ impl Session {
                 changes.insert(self.fragment.clone(), edited);
             }
         }
+        self.apply_profile_fields(&draft.profile, &mut changes, &mut authored)?;
         let resources = &self.profile.data["resources"];
         for (symbol, value) in &draft.pins {
             let (id, owner, previous) = self.pin_owner(symbol)?;
+            if draft.profile.contains_key(&FieldKey {
+                source: owner.to_path_buf(),
+                path: vec![
+                    "resources".into(),
+                    id.into(),
+                    "kconfig".into(),
+                    symbol.clone(),
+                ],
+                index: None,
+            }) {
+                return Err(format!(
+                    "CONFIG_{symbol} has edits in both the profile and native views"
+                ));
+            }
             if previous == *value {
                 continue;
             }
@@ -251,7 +299,10 @@ impl Session {
         }
         let native = inspection.inspect(&self.root, &self.app, &profile, &self.options)?;
         check_report(&native)?;
-        verify_preview(effective_config(&preview.report)?, effective_config(&native)?)
+        verify_preview(
+            effective_config(&preview.report)?,
+            effective_config(&native)?,
+        )
     }
 
     fn saved_profile(&self, preview: &Preview) -> Result<Profile> {
@@ -270,11 +321,15 @@ impl Session {
     /// Rebase the next draft on the reviewed sources after Save & sync succeeds.
     /// Keep the CLI-resolved application and options for the entire session.
     pub fn refresh(&self, preview: &Preview) -> Result<Self> {
-        let refreshed = Self::new(
+        self.with_profile(self.saved_profile(preview)?, self.out.clone())
+    }
+
+    fn with_profile(&self, profile: Profile, out: PathBuf) -> Result<Self> {
+        let mut refreshed = Self::new(
             self.root.clone(),
             self.app.clone(),
-            self.saved_profile(preview)?,
-            self.out.clone(),
+            profile,
+            out,
             self.options.clone(),
         )?;
         if refreshed.observations.get(&self.app.manifest)
@@ -285,6 +340,7 @@ impl Session {
                 self.app.manifest.display()
             ));
         }
+        refreshed.opening_output = self.opening_output.clone();
         Ok(refreshed)
     }
 
@@ -311,6 +367,27 @@ fn effective_config(report: &Value) -> Result<&str> {
     report["config"]
         .as_str()
         .ok_or_else(|| "missing effective configuration".into())
+}
+
+/// Compare the exact native configuration serialized by Kconfig.
+pub fn native_differences(before: &str, after: &str) -> Vec<String> {
+    fn assignments(config: &str) -> BTreeMap<&str, &str> {
+        config.lines().filter_map(assignment).collect()
+    }
+    let before = assignments(before);
+    let after = assignments(after);
+    before
+        .keys()
+        .chain(after.keys())
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|name| {
+            let old = before.get(name).copied().unwrap_or("(absent)");
+            let new = after.get(name).copied().unwrap_or("(absent)");
+            (old != new).then(|| format!("CONFIG_{name}: {old} → {new}"))
+        })
+        .collect()
 }
 
 fn edit_fragment(original: &str, edits: &BTreeMap<String, Option<String>>) -> String {
@@ -415,6 +492,87 @@ mod tests {
             symbols: BTreeMap::from([(name.into(), value.map(str::to_owned))]),
             ..Draft::default()
         }
+    }
+
+    #[test]
+    fn edits_profile_and_overlay_values_through_the_same_source_transaction() {
+        let (_temp, opening) = session(None);
+        let profile = opening.profile.sources[0].clone();
+        fs::write(
+            &profile,
+            format!(
+                "{}\n[kconfig]\nset = [\n  \"DEBUG_ASSERTIONS=n\", # keep the explanation\n]\n",
+                fs::read_to_string(&profile).unwrap(),
+            ),
+        )
+        .unwrap();
+        let overlay = opening.root.join("local.overlay.toml");
+        fs::write(
+            &overlay,
+            "[kconfig-add]\nset = [\"DEBUG_SYMBOLS=n\"] # keep overlay notes\n",
+        )
+        .unwrap();
+        let selected =
+            Profile::resolve_with_overlays(&opening.root, "board", &[overlay.clone()]).unwrap();
+        let editing = Session::new(
+            opening.root,
+            opening.app,
+            selected,
+            opening.out,
+            opening.options,
+        )
+        .unwrap();
+        let layers = editing.profile_layers().unwrap();
+        assert_eq!(
+            layers.iter().map(|layer| layer.kind).collect::<Vec<_>>(),
+            ["Profile", "Overlay"]
+        );
+        let setting = layers[0]
+            .fields
+            .iter()
+            .find(|field| field.key.label() == "kconfig.set[0]")
+            .unwrap();
+        assert_eq!(
+            setting.key.native_symbol(&setting.value).as_deref(),
+            Some("CONFIG_DEBUG_ASSERTIONS")
+        );
+        let overlay_setting = &layers[1].fields[0];
+        let draft = Draft {
+            profile: BTreeMap::from([
+                (setting.key.clone(), "\"DEBUG_ASSERTIONS=y\"".into()),
+                (overlay_setting.key.clone(), "\"DEBUG_SYMBOLS=y\"".into()),
+            ]),
+            ..Draft::default()
+        };
+        let preview = source_preview(&editing, &draft);
+        assert!(preview.edits[&profile].contains("\"DEBUG_ASSERTIONS=y\", # keep the explanation"));
+        assert!(preview.edits[&overlay].contains("\"DEBUG_SYMBOLS=y\"] # keep overlay notes"));
+        assert!(fs::read_to_string(&overlay)
+            .unwrap()
+            .contains("DEBUG_SYMBOLS=n"));
+        assert!(editing.publish(&preview).unwrap());
+        assert!(
+            editing.refresh(&preview).unwrap().profile.data["kconfig"]["set"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item == "DEBUG_SYMBOLS=y")
+        );
+    }
+
+    #[test]
+    fn native_comparison_distinguishes_an_absent_assignment_from_a_disabled_symbol() {
+        assert_eq!(
+            native_differences(
+                "# CONFIG_SWITCH is not set\nCONFIG_OLD=1\n",
+                "CONFIG_SWITCH=y\n# CONFIG_NEW is not set\n",
+            ),
+            [
+                "CONFIG_NEW: (absent) → n",
+                "CONFIG_OLD: 1 → (absent)",
+                "CONFIG_SWITCH: n → y",
+            ]
+        );
     }
 
     #[test]

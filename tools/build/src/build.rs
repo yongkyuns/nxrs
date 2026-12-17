@@ -358,6 +358,14 @@ pub fn selection_for_manifest(
     Ok(selected)
 }
 pub fn prepare_output(root: &Path, out: &Path) -> Result<PathBuf> {
+    output_directory(root, out, true)
+}
+
+pub(crate) fn check_output(root: &Path, out: &Path) -> Result<()> {
+    output_directory(root, out, false).map(|_| ())
+}
+
+fn output_directory(root: &Path, out: &Path, prepare: bool) -> Result<PathBuf> {
     let absolute = if out.is_absolute() {
         out.to_path_buf()
     } else {
@@ -372,6 +380,9 @@ pub fn prepare_output(root: &Path, out: &Path) -> Result<PathBuf> {
     let mut ancestor = absolute.as_path();
     while !ancestor.exists() {
         ancestor = ancestor.parent().ok_or("output parent missing")?;
+    }
+    if !ancestor.is_dir() {
+        return Err(format!("build output parent {} is not a directory", ancestor.display()));
     }
     let canonical = ancestor.canonicalize().map_err(|e| e.to_string())?;
     let resolved = canonical.join(absolute.strip_prefix(ancestor).map_err(|e| e.to_string())?);
@@ -406,12 +417,14 @@ pub fn prepare_output(root: &Path, out: &Path) -> Result<PathBuf> {
     if marker.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
         return Err("build ownership marker must not be a symlink".into());
     }
-    fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
+    if prepare {
+        fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
+    }
     if marker.exists() {
         if crate::read_json(&marker)? != json!({"workspace":repo}) {
             return Err("output belongs to another workspace".into());
         }
-    } else {
+    } else if prepare {
         write_json(&marker, &json!({"workspace":repo}))?;
     }
     Ok(resolved)
