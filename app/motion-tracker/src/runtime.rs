@@ -1,4 +1,4 @@
-use crate::{clock, communications, error::Error, screen, tracker, usb, ReportOptions};
+use crate::{clock, communications, error::Error, fusion, screen, tracker, usb, ReportOptions};
 use battery::Device as _;
 use communications::{
     AidingConfig, CellularConfig, Collector, Communications, Pairing, Relays, Telemetry,
@@ -264,6 +264,7 @@ struct StartedSensors<C> {
     secondary_present: bool,
     required: Result<(), Error>,
     clock: Option<clock::Clock<C>>,
+    fusion: fusion::Fusion,
 }
 
 // Release setup temporaries before drawing or servicing the event loop.
@@ -272,7 +273,7 @@ fn start_sensors(
     events: &Sender<Event>,
     reserve_export: bool,
     quiescent: &mut bool,
-) -> io::Result<StartedSensors<impl time::Control>> {
+) -> Result<StartedSensors<impl time::Control>, Error> {
     use imu::Device as _;
     let primary = device::imu::primary_imu();
     let secondary = device::imu::secondary();
@@ -302,7 +303,9 @@ fn start_sensors(
         [display_readings, readings],
     ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
     let mut gnss_publisher = gnss.expect("GNSS publication configured");
-    let mut sensors = ObservationService::with_reader(display_readings);
+    let (fusion, fusion_inputs) =
+        fusion::Fusion::start(secondary_present).map_err(Error::Fusion)?;
+    let mut sensors = ObservationService::with_reader(display_readings).with_fusion(fusion_inputs);
     *quiescent = false;
     let mut required = Ok(());
     let clock = clock::open();
@@ -317,16 +320,12 @@ fn start_sensors(
                 primary_publisher.record(event)
             }),
         ),
-        sensors.start_gnss_with(
-            device::gnss::primary_gnss(),
-            events.clone(),
-            move |event| {
-                let sample = clock_source
-                    .as_mut()
-                    .and_then(|source| source.record(&event));
-                gnss_event(event).or_else(|| sample.map(Event::ClockSample))
-            },
-        ),
+        sensors.start_gnss_with(device::gnss::primary_gnss(), events.clone(), move |event| {
+            let sample = clock_source
+                .as_mut()
+                .and_then(|source| source.record(&event));
+            gnss_event(event).or_else(|| sample.map(Event::ClockSample))
+        }),
     ] {
         if let Err(fault) = result {
             capture_view.sensor_failed();
@@ -360,6 +359,7 @@ fn start_sensors(
         secondary_present,
         required,
         clock,
+        fusion,
     })
 }
 
@@ -410,6 +410,7 @@ fn track(
         secondary_present,
         required,
         mut clock,
+        mut fusion,
     } = start_sensors(&events, options.ble || screen.is_some(), quiescent)?;
     let mut view = BleView::default();
     let start_links = options.ble
@@ -539,6 +540,7 @@ fn track(
                 }
             }
             if report_due {
+                fusion.report(now).map_err(Error::Fusion)?;
                 if let Some(output) = &mut serial {
                     let mut snapshot = Snapshot::from(sensors.snapshot(now));
                     snapshot.clock = capture_view.clock();
@@ -684,6 +686,9 @@ fn track(
     sensors.request_stop(&mut report);
     let stop_touch = touch.as_mut().map(touch::Session::request_stop);
     sensors.join(report);
+    // No acquisition callback can enqueue another sample after successful join.
+    // Fusion then drains its admitted inputs before joining the one worker.
+    let stop_fusion = fusion.stop();
     let join_touch = touch.as_mut().map(touch::Session::join);
     let stop_links = communications.as_mut().map(|links| {
         let result = links.stop();
@@ -711,6 +716,10 @@ fn track(
         (
             "join touch",
             join_touch.unwrap_or(Ok(())).map_err(Error::TouchJoin),
+        ),
+        (
+            "stop navigation filter",
+            stop_fusion.map(|_| ()).map_err(Error::Fusion),
         ),
         (
             "stop communications",
@@ -764,6 +773,21 @@ fn report_battery() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tracking_and_battery_commands_need_no_fusion_option() {
+        let parse = |args: &[&str]| Options::parse(args.iter().map(ToString::to_string));
+        assert!(!parse(&[]).unwrap().battery);
+        assert!(parse(&["--battery"]).unwrap().battery);
+        for args in [
+            vec!["--fusion"],
+            vec!["--fusion", "primary"],
+            vec!["--fusion", "dual"],
+        ] {
+            assert!(parse(&args).is_err());
+        }
+        assert!(!USAGE.iter().any(|usage| usage.contains("--fusion")));
+    }
 
     #[test]
     fn map_relay_requires_an_address_and_pin_without_requiring_a_modem() {

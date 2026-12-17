@@ -71,6 +71,10 @@ pub struct Measurement {
     pub receiver_utc_ms: Option<i64>,
     pub latitude_deg: f64,
     pub longitude_deg: f64,
+    /// WGS84 ellipsoid altitude in metres, absent without a valid 3D solution.
+    pub altitude_m: Option<f64>,
+    /// North, east and down velocity in metres per second, when available.
+    pub velocity_ned_mps: Option<[f32; 3]>,
     pub speed_mps: f32,
     pub course_rad: Option<f32>,
     pub quality: Option<FixQuality>,

@@ -111,6 +111,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(image), len(packed))
         self.assertEqual(image[88:], packed[88:])
         self.assertEqual(packed[48:80], hashlib.sha256(packed[:48]).digest())
+        mapped = struct.pack('<II', 0x42000050, 4) + b'TEXT'
+        compact = image[:48] + struct.pack('<II', 0, 16) + bytes(16) + mapped
+        expanded = build.pack_image(compact)
+        self.assertEqual(len(expanded), len(compact) + 0x10000)
+        self.assertEqual(expanded[48:80], hashlib.sha256(expanded[:48]).digest())
+        self.assertEqual(expanded[72 + 0x10000:], mapped)
         with self.assertRaises(ValueError):
             build.pack_image(packed)
         with self.assertRaises(ValueError):

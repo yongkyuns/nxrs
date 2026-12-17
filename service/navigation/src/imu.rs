@@ -274,6 +274,7 @@ fn run<D: Session>(
                     Submit::Accepted => {}
                     Submit::Dropped => stats.dropped = stats.dropped.saturating_add(1),
                     Submit::Disconnected => break,
+                    Submit::Disabled => {}
                 }
             }
             Event::Device(imu::Event::Failed(error)) => {

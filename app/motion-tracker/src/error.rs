@@ -5,6 +5,7 @@ use std::{fmt, io};
 #[derive(Debug)]
 pub(super) enum Error {
     Io(io::Error),
+    Fusion(io::Error),
     WatchdogArm(watchdog::DeviceError),
     WatchdogFeed(watchdog::DeviceError),
     WatchdogDisarm(watchdog::DeviceError),
@@ -30,6 +31,7 @@ impl fmt::Display for Error {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => error.fmt(output),
+            Self::Fusion(error) => write!(output, "navigation filter: {error}"),
             Self::WatchdogArm(error) => write!(output, "arm tracker watchdog: {error:?}"),
             Self::WatchdogFeed(error) => write!(output, "feed tracker watchdog: {error:?}"),
             Self::WatchdogDisarm(error) => write!(output, "disarm tracker watchdog: {error:?}"),
@@ -53,6 +55,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
+            Self::Fusion(error) => Some(error),
             Self::CommunicationsStop(error) => Some(error),
             // The HAL/service causes do not implement std::error::Error.
             // Those causes remain available in their typed variants above.

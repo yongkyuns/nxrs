@@ -50,6 +50,8 @@ fn fix(sequence: u32, time_ms: u64, receiver_utc_ms: Option<i64>) -> Measurement
         receiver_utc_ms,
         latitude_deg: 45.25,
         longitude_deg: -75.125,
+        altitude_m: None,
+        velocity_ned_mps: None,
         speed_mps: 2.5,
         course_rad: None,
         quality: None,

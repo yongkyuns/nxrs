@@ -93,6 +93,79 @@ fn contains(selection: &cargo_graph::Selection, name: &str) -> bool {
 }
 
 #[test]
+fn playback_requires_both_consumed_capabilities_before_adding_its_feature() {
+    let fixture = Fixture::new(
+        "[dependencies]\ndevices={package=\"nxrs-device\",path=\"../../sdk/devices\",features=[\"imu\",\"gnss\"]}\n",
+    );
+    fixture.write(
+        "sdk/Cargo.toml",
+        "[workspace]\nmembers=[\"devices\"]\nresolver=\"2\"\n",
+    );
+    fixture.write(
+        "sdk/devices/Cargo.toml",
+        "[package]\nname=\"nxrs-device\"\nversion=\"0.1.0\"\nedition=\"2021\"\n\
+         [features]\nimu=[]\ngnss=[]\nplayback=[]\nbmi270=[]\nubx=[]\ni2c=[]\n",
+    );
+    fixture.write("sdk/devices/src/lib.rs", "");
+    let mut recording = vec![0_u8; 64 + 28 + 64];
+    recording[..8].copy_from_slice(b"NXRSPL01");
+    recording[8..10].copy_from_slice(&1_u16.to_le_bytes());
+    recording[10..12].copy_from_slice(&64_u16.to_le_bytes());
+    for (offset, value) in [
+        (16, 1_u32),
+        (20, 1),
+        (24, 10_000),
+        (28, 28),
+        (32, 64),
+        (36, 10_000),
+    ] {
+        recording[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    recording[48..56].copy_from_slice(&64_u64.to_le_bytes());
+    recording[56..64].copy_from_slice(&92_u64.to_le_bytes());
+    fs::write(fixture.0.join("recording.bin"), recording).unwrap();
+    fixture.write("playback.toml", "[playback]\ndataset = 'recording.bin'\n");
+    let sdk = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let profile = Profile::resolve_with_overlays(
+        &sdk,
+        "m5stack-cores3-dual-imu",
+        &[fixture.0.join("playback.toml")],
+    )
+    .unwrap();
+    fixture.lock();
+    let mut build = fixture.build();
+    let selected = cargo_graph::resolve(&mut build, &profile).unwrap();
+    assert_eq!(selected.driver_features, ["devices/playback"]);
+    let (_, _, features) = selected
+        .path_packages()
+        .find(|(identity, _, _)| identity.starts_with("nxrs-device v"))
+        .unwrap();
+    assert!(features.contains("imu") && features.contains("gnss") && features.contains("playback"));
+    assert!(!features.contains("bmi270") && !features.contains("ubx") && !features.contains("i2c"));
+    succeeded(&mut build);
+
+    let manifest = fs::read_to_string(fixture.manifest()).unwrap();
+    for replacement in ["features=[\"imu\"]", "features=[\"gnss\"]", "optional=true"] {
+        fixture.write(
+            "consumer/app/Cargo.toml",
+            &manifest.replace("features=[\"imu\",\"gnss\"]", replacement),
+        );
+        fixture.lock();
+        let mut build = fixture.build();
+        let original: Vec<_> = build.get_args().map(|arg| arg.to_owned()).collect();
+        let error = cargo_graph::resolve(&mut build, &profile).unwrap_err();
+        assert!(error.contains("consume both IMU and GNSS"), "{error}");
+        assert_eq!(
+            original,
+            build
+                .get_args()
+                .map(|arg| arg.to_owned())
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
 fn optional_detector_follows_default_and_explicit_cargo_features() {
     let fixture = Fixture::new(
         "[dependencies]\nvision={package=\"nxrs-detector\",path=\"../../sdk/hal/detector\",optional=true}\n[features]\ndefault=[\"detect\"]\ndetect=[\"dep:vision\"]\n",
@@ -694,14 +767,9 @@ with-imu = ["dep:catalogue", "catalogue/imu"]
             "{features}"
         );
         for (identity, _, selected) in selection.path_packages() {
-            if [
-                "nxrs-device",
-                "nxrs-imu",
-                "nxrs-gnss",
-                "nxrs-acquisition",
-            ]
-            .iter()
-            .any(|name| identity.starts_with(&format!("{name} v")))
+            if ["nxrs-device", "nxrs-imu", "nxrs-gnss", "nxrs-acquisition"]
+                .iter()
+                .any(|name| identity.starts_with(&format!("{name} v")))
             {
                 assert_eq!(selected.contains("probe"), diagnostics, "{identity}");
             }

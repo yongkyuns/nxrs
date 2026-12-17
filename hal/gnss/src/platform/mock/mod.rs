@@ -1,6 +1,8 @@
 //! Deterministic synthetic GNSS for architecture demonstrations.
 #![forbid(unsafe_code)]
 pub use crate::fixtures::devices;
+#[cfg(feature = "playback")]
+pub use crate::playback::construction as playback;
 
 use crate::session;
 use crate::{DeviceError, Event, GnssFix, Session};
@@ -35,6 +37,8 @@ impl SyntheticGnss {
             receiver_utc_ms: None,
             latitude_deg: f64::from(self.north_m) / 111_319.490_793,
             longitude_deg: f64::from(self.east_m) / 111_319.490_793,
+            altitude_m: None,
+            velocity_ned_mps: None,
             speed_mps: 4.0,
             course_rad: Some(0.08),
             quality: None,

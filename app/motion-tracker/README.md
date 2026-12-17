@@ -13,15 +13,16 @@ python3 tests/native/motion_tracker.py
 
 [One-IMU NuttX acquisition fixture](../../tests/nuttx-std/tracker-sim/README.md#headless-one-imu-tracker)
 
-The runtime composes acquisition, telemetry and the product dashboard. The
-application selects devices, BLE UUIDs, source rates, report intervals and
-permitted routes. Its [communications module](src/communications.rs) owns the
-worker, modem startup, collector reconnects, shared TLS identity and phone/IP
-map routing. Its `screen` module owns the pages, layout, colors, pairing actions
-and redraw deadlines.
+The runtime composes acquisition, navigation, telemetry and the product
+dashboard. The application selects devices, BLE UUIDs, source rates, report
+intervals and permitted routes. Its [communications module](src/communications.rs)
+owns the worker, modem startup, collector reconnects, shared TLS identity and
+phone/IP map routing. Its `screen` module owns the pages, layout, colors, pairing
+actions and redraw deadlines.
 
 | Reusable component | Responsibility | Execution |
 | --- | --- | --- |
+| [Navigation](../../service/navigation/src/lib.rs) | One complete `imu_gnss_fusion` estimator per configured IMU, shared GNSS input, readiness and selected output | One computation worker for one or two estimators |
 | [Telemetry](../../service/telemetry/README.md) | Fixed-schema snapshots, capture/export, bounded publication, optional paired BLE and collector TLS operations | Synchronous calls on the application's communications worker |
 | [Maps](../../shared/map/README.md) | Tile protocol, Mercator projection, viewport selection and bounded cache | Synchronous calls by the communications and presentation owners |
 | [UI](../../service/ui/README.md) | Reusable strip buffer, bitmap text, gesture recognition, bounded history and chart damage | Synchronous calls on the application's event loop |
@@ -32,6 +33,82 @@ includes wire encoders, capture, publication and `collector::Reports`; `ble` and
 `collector-tls` independently add transport operations. A one-IMU consumer can
 adapt its observation reader to the fixed two-slot wire format without creating
 a second source. Arbitrary sensor counts require a deliberate protocol extension.
+
+## Vehicle navigation
+
+Motion Tracker starts navigation together with sensor acquisition. In the device's
+NuttX shell, run:
+
+```text
+motion_tracker
+```
+
+The selected profile determines the estimator count. The primary IMU has one
+estimator; a configured secondary IMU adds a second independent estimator on the
+same computation worker. A worker startup failure stops tracker startup.
+
+The existing `m5stack-cores3-dual-imu` profile supplies the onboard BMI270 and
+the M135 BMI270, with GNSS PPS on GPIO10. Follow the existing
+[CoreS3 PPS wiring instructions](../../docs/m5stack-cores3.md) so receiver fixes
+have capture epochs. This profile starts both estimators.
+
+Each estimator keeps its own bias, mounting, alignment and covariance state.
+Every receiver fix is offered to each estimator; two outputs are correlated
+because they share GNSS. The navigation service selects one fresh, usable,
+aligned output and retains that selection while it remains eligible. It does
+not average the two solutions. Losing one IMU invalidates that estimator without
+transferring its calibration to the other.
+
+The observation service connects the acquisition callbacks to the bounded
+fusion inbox during setup. Raw readings and capture continue independently of
+fusion admission. Both estimators execute sequentially on **one** worker, apart
+from display SPI transfers and communications. Inbox loss invalidates the
+affected estimator's continuity. Shutdown first stops and joins acquisition,
+then drains and joins fusion.
+
+The filter requires IMU capture epochs and captured 3D GNSS fixes with altitude,
+NED velocity and positive accuracy estimates. Missing timing or measurements are
+reported as unavailable inputs. Receiver reception time is not relabelled as a
+capture epoch, and missing altitude or vertical velocity is not replaced by zero.
+Initial gravity, subsequent vehicle motion and GNSS drive the estimator's own
+alignment. A nominal position during alignment is not a selected navigation
+output; tilt and yaw readiness are both required.
+
+At the normal report opportunity, at most once per second, the existing system
+log reports each configured estimator's state, alignment readiness and input
+problems, plus the selected solution's timestamp, WGS84 latitude/longitude,
+ellipsoid altitude and north/east/down velocity. These records use the existing
+RAM log and relay path.
+The navigation service also exposes the same output as a typed `FusionSnapshot`.
+Existing USB/BLE capture formats and the dashboard continue showing raw sensors
+and receiver fixes; they do not label those measurements as fused navigation.
+
+Motion Tracker reserves 24 KiB for its firmware task and 60 KiB for its release
+navigation worker. Debug builds keep the navigation service's 2 MiB default.
+The worker shares one stack between the configured estimators and uses a
+64-event input inbox. It publishes a complete latest estimate that the app reads
+at its existing report deadline. Readers can skip intermediate estimates.
+
+In the no-PSRAM CoreS3 playback test, stack usage at the active sample was
+16,928 bytes for the app and 48,848 bytes for the navigation worker. These
+measurements cover the recorded sensor workload; communications and later GNSS
+outages can exercise other paths. Per-IMU noise and mounting configuration are
+supplied through `FusionConfig` in Rust.
+
+### Recorded sensor playback
+
+To run the covered-parking recording through the tracker on CoreS3, prepare the
+dataset and add its generated build overlay. The ordinary `motion_tracker`
+command then starts playback with the same navigation, display and communications
+owners. The full recording is embedded in flash and retains its GNSS outages.
+See [recorded IMU/GNSS playback](../../tools/sensor-playback.md) for the preparation
+command, one-overlay build, timing contract and qualification scope.
+
+The profile still determines the estimator count. With two configured IMUs,
+both lanes replay the recording's single IMU stream to exercise the two-filter
+workload; they do not represent independent physical sensors.
+
+## Communications
 
 Motion Tracker's communications worker owns one lazily initialized TLS identity,
 one logical wait point and a 19 KiB stack reservation. It advances collector,

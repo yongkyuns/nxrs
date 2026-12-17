@@ -488,6 +488,23 @@ fn fragmented_nav_pvt_normalizes_units_and_never_replays_an_epoch() {
     assert_eq!(fix.sequence, 2);
     assert_eq!(fix.course_rad, None);
 }
+
+#[test]
+fn fix_retains_receiver_3d_data_and_does_not_invent_it_for_2d_fixes() {
+    for (fix_type, has_3d) in [(3, true), (2, false)] {
+        let mut payload = pvt(1_000);
+        payload[20] = fix_type;
+        payload[32..36].copy_from_slice(&(-12_345_i32).to_le_bytes());
+        payload[36..40].copy_from_slice(&54_321_i32.to_le_bytes());
+        payload[48..52].copy_from_slice(&3_000_i32.to_le_bytes());
+        payload[52..56].copy_from_slice(&(-4_000_i32).to_le_bytes());
+        payload[56..60].copy_from_slice(&500_i32.to_le_bytes());
+        let fix = receiver_with(&payload).fixture_fix(123).unwrap();
+        assert_eq!(fix.altitude_m, has_3d.then_some(-12.345));
+        assert_eq!(fix.velocity_ned_mps, has_3d.then_some([3.0, -4.0, 0.5]));
+    }
+}
+
 #[test]
 fn rejects_unusable_fixes_and_bad_coordinates() {
     for (offset, value) in [(20, 0), (20, 1), (20, 5), (20, 0xff), (21, 0), (78, 1)] {

@@ -26,6 +26,11 @@ Ordinary logging is not a panic, OOM or ISR reporting mechanism. Record explicit
 budgets, failure behavior, evidence and remaining qualification in the owning
 document; keep host, target-build and physical measurements distinct.
 
+For device emulation tests, keep production execution on the target and replace
+the lowest device boundary needed for the test. Use a test profile, overlay or
+fixture and keep its transport out of application logic. Record which paths run
+and which devices are emulated. Follow [the firmware test pattern](docs/architecture.md#test-firmware-with-emulated-devices).
+
 For production telemetry logging, use the selected native RAM syslog path and
 the existing communications owner. Do not reintroduce a synchronous console
 sink or a second retained log queue. Keep byte-stream loss and framing explicit;

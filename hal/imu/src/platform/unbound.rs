@@ -1,3 +1,9 @@
+#[cfg(feature = "playback")]
+#[allow(
+    unused_imports,
+    reason = "Unbound also supplies the secondary fallback in configured catalogues."
+)]
+pub use crate::playback::construction as playback;
 use crate::{AppliedConfig, Config, DeviceError, Event, Session};
 
 struct Unconfigured;

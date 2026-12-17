@@ -34,10 +34,12 @@ class TrackerSettingsTests(unittest.TestCase):
             if artifact.get("reason") != "compiler-artifact":
                 continue
             for filename in artifact["filenames"]:
+                path = Path(filename)
+                # Transitive proc-macro libraries also need to be discoverable
+                # when this fixture links the real production dependencies.
+                directories.add(path.parent)
                 if filename.endswith(".rlib"):
-                    path = Path(filename)
                     libraries[artifact["target"]["name"]] = path
-                    directories.add(path.parent)
         required = ("settings", "navigation", "watchdog", "touch", "time", "log",
                     "text", "nxrs_allocation_probe", "telemetry", "tls",
                     "execution", "cellular")

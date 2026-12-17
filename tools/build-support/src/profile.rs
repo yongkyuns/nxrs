@@ -61,6 +61,7 @@ pub struct Profile {
     native_config: Option<NativeConfig>,
     native_board: Option<NativeBoard>,
     native_overlays: Vec<(PathBuf, String)>,
+    playback: Option<crate::playback::Playback>,
     pub(crate) cli_overlays: Vec<PathBuf>,
     pub(crate) product_manifest: Option<PathBuf>,
 }
@@ -146,6 +147,7 @@ enum InputKind {
     BspResources,
     NativeConfig,
     NativeBoard,
+    PlaybackDataset,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detector {
@@ -193,7 +195,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
         if !matches!(key.as_str(),
             "name" | "extends" | "target" | "target-os" | "execution" | "board" | "board-dir"
             | "crossdev" | "machine" | "image" | "requires-qemu" | "hal" | "hal-features"
-            | "composition" | "resources" | "devices" | "aliases" | "simulation" | "overlays"
+            | "composition" | "resources" | "devices" | "aliases" | "simulation" | "playback" | "overlays"
             | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
             | "build" | "kconfig" | "kconfig-add" | "nuttx-config" | "cpus" | "scheduling" | "init"
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
@@ -323,8 +325,10 @@ pub fn validate_build_settings(settings: &Value) -> Result<()> {
                     return Err(format!("build.{key} must be a boolean"));
                 }
                 true
-            },
-            "diagnostics-trace-bytes" | "diagnostics-heap-backtrace-depth" => value.as_u64().is_some(),
+            }
+            "diagnostics-trace-bytes" | "diagnostics-heap-backtrace-depth" => {
+                value.as_u64().is_some()
+            }
             _ => return Err(format!("unknown profile field build.{key}")),
         };
         if !valid {
@@ -542,6 +546,7 @@ impl Profile {
             native_config: None,
             native_board: None,
             native_overlays: Vec::new(),
+            playback: None,
             cli_overlays: Vec::new(),
             product_manifest: None,
         }
@@ -583,6 +588,10 @@ impl Profile {
     pub fn driver_features(&self, capability: &str) -> Result<BTreeSet<String>> {
         let mut features = BTreeSet::new();
         if self.binding(capability) != "nuttx" {
+            return Ok(features);
+        }
+        if self.playback.is_some() && ["imu", "gnss"].contains(&capability) {
+            features.insert("playback".into());
             return Ok(features);
         }
         if let (Some(graph), Some(package)) =
@@ -739,6 +748,7 @@ impl Profile {
         profile.validate_hal_bindings(root)?;
         profile.load_catalogs(root)?;
         profile.resolve_nuttx_resources(root)?;
+        profile.load_playback()?;
         profile.validate_resources()?;
         crate::source_transaction::check(root)?;
         for input in &profile.inputs {
@@ -747,6 +757,34 @@ impl Profile {
             }
         }
         Ok(profile)
+    }
+
+    fn load_playback(&mut self) -> Result<()> {
+        let Some(value) = self.data.get("playback") else {
+            return Ok(());
+        };
+        if self.binding("imu") != "nuttx" || self.binding("gnss") != "nuttx" {
+            return Err("playback requires the existing NuttX IMU and GNSS bindings".into());
+        }
+        let declared_in = self
+            .origins
+            .get("playback")
+            .ok_or("playback selection is missing its profile or overlay source")?;
+        let graph = self
+            .composition()?
+            .ok_or("playback requires a device composition")?;
+        let playback = crate::playback::load(value, declared_in, &graph, &self.catalogs)?;
+        self.inputs.push(Input {
+            path: playback.dataset.clone(),
+            kind: InputKind::PlaybackDataset,
+            sha256: playback.sha256.clone(),
+        });
+        self.playback = Some(playback);
+        Ok(())
+    }
+
+    pub fn playback(&self) -> Option<&crate::playback::Playback> {
+        self.playback.as_ref()
     }
 
     fn apply_overlay_settings(&mut self, patch: &mut Value, path: &Path) -> Result<()> {
@@ -1211,6 +1249,9 @@ impl Profile {
         fields.insert("setting-sources".into(), json!(self.origins.iter()
             .filter(|(field, _)| !field.is_empty()).collect::<BTreeMap<_, _>>()));
         fields.remove("resolved-composition");
+        if let Some(playback) = &self.playback {
+            fields.insert("resolved-playback".into(), json!(playback));
+        }
         let graph = self.composition()?;
         fields.insert("hardware".into(), self.hardware_report(graph.as_ref())?);
         if let Some(graph) = graph {
@@ -1253,7 +1294,7 @@ impl Profile {
                     .replace('\\', "/")
             })
             .collect::<Vec<_>>();
-        let semantic = json!({"graph": graph, "target": self.data["target"], "nuttx-resources": self.data.get("resolved-nuttx-resources")});
+        let semantic = json!({"graph": graph, "target": self.data["target"], "nuttx-resources": self.data.get("resolved-nuttx-resources"), "playback": self.playback});
         let provenance = self
             .origins
             .iter()
@@ -1285,9 +1326,13 @@ impl Profile {
         let trace_bytes = trace.map_or(Some(32_768), Value::as_u64)
             .filter(|bytes| (4096..=4_194_304).contains(bytes) && bytes % 4 == 0)
             .ok_or("build.diagnostics-trace-bytes must be a multiple of 4 from 4096 to 4194304")?;
-        let heap_backtrace_depth = depth.map(|value| value.as_u64()
-            .filter(|depth| *depth <= 16)
-            .ok_or("build.diagnostics-heap-backtrace-depth must be an integer from 0 to 16"))
+        let heap_backtrace_depth = depth
+            .map(|value| {
+                value
+                    .as_u64()
+                    .filter(|depth| *depth <= 16)
+                    .ok_or("build.diagnostics-heap-backtrace-depth must be an integer from 0 to 16")
+            })
             .transpose()?;
         Ok(Some(Diagnostics { trace_bytes, heap_backtrace_depth }))
     }

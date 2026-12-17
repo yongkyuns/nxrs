@@ -40,8 +40,10 @@ pub struct GnssObservation {
     /// Latitude and longitude in degrees multiplied by 1e7.
     pub latitude_e7: i32,
     pub longitude_e7: i32,
-    /// Altitude in millimetres.
+    /// WGS84 ellipsoid altitude in millimetres.
     pub altitude_mm: i32,
+    /// North, east and down velocity in millimetres per second.
+    pub velocity_ned_mm_s: [i32; 3],
     /// Ground speed in millimetres per second.
     pub speed_mm_s: u32,
     /// Course clockwise from north in milliradians.
@@ -439,6 +441,7 @@ fn project(seed: u64, source: Source, time_us: TimeUs) -> Observation {
                 latitude_e7,
                 longitude_e7,
                 altitude_mm: 12_000,
+                velocity_ned_mm_s: [0, east_mm_s as i32, 0],
                 speed_mm_s: east_mm_s.unsigned_abs() as u32,
                 course_mrad: match east_mm_s.cmp(&0) {
                     core::cmp::Ordering::Greater => Some(1_571),
@@ -526,6 +529,8 @@ mod tests {
         assert!(second.longitude_e7 > first.longitude_e7);
         assert_eq!(second.latitude_e7, first.latitude_e7);
         assert_eq!(second.course_mrad, Some(1_571));
+        assert_eq!(second.velocity_ned_mm_s, [0, second.speed_mm_s as i32, 0]);
+        assert_eq!(second.altitude_mm, first.altitude_mm);
     }
 
     #[test]

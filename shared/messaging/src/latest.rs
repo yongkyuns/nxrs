@@ -191,4 +191,11 @@ impl<T: Copy + Send> Reader<T> {
     pub fn read(&mut self) -> T {
         self.output.read().0
     }
+
+    /// Copy the newest value if it has changed since the previous read.
+    pub fn try_read(&mut self) -> Option<T> {
+        self.output
+            .update()
+            .then(|| self.output.output_buffer().0)
+    }
 }

@@ -94,14 +94,14 @@ ${definitions(p)}
 }
 
 function eventCommunication(p) {
-  // The navigation demo uses FusionConfig::default(), with a 16-slot inbox.
-  const capacity = 16;
+  // The navigation demo uses FusionConfig::default(), with a 64-slot inbox.
+  const capacity = 64;
   const slots = Array.from({ length: capacity }, (_, i) =>
-    `<rect x="${110 + i * 29}" y="221" width="25" height="23" rx="4" fill="${i < 4 ? p.blue : p.group}" stroke="${p.groupBorder}"/>`,
+    `<rect x="${110 + (i % 16) * 29}" y="${218 + Math.floor(i / 16) * 9}" width="25" height="6" rx="2" fill="${i < 4 ? p.blue : p.group}" stroke="${p.groupBorder}"/>`,
   ).join('\n    ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="680" height="644" viewBox="0 0 680 644" role="img" aria-labelledby="title description">
   <title id="title">Event-driven communication in the navigation demo</title>
-  <desc id="description">The IMU service, GNSS service and application control send typed events to a bounded inbox with sixteen slots reserved at setup. While running, the Fusion owner blocks at one receive point, handles one event to completion with its private state, and returns to the same wait.</desc>
+  <desc id="description">The IMU service, GNSS service and application control send typed events to a bounded inbox with 64 slots reserved at setup. One Fusion worker owns one or two independent estimators. It waits at one receive point for input or a freshness deadline, handles the input or expiry, and returns to the same wait.</desc>
 ${definitions(p, 22)}
 
   <rect width="680" height="644" rx="24" fill="${p.canvas}"/>
@@ -116,15 +116,15 @@ ${definitions(p, 22)}
     <rect x="96" y="166" width="488" height="124" rx="15" class="card" filter="url(#shadow)"/>
     <text x="340" y="205" text-anchor="middle" class="label" font-size="29">Bounded inbox</text>
     ${slots}
-    <text x="340" y="272" text-anchor="middle" class="subtitle">${capacity} slots reserved at setup</text>
+    <text x="340" y="280" text-anchor="middle" class="subtitle">${capacity} slots reserved at setup</text>
   </g>
 
   <g id="node-owner">
     <rect x="96" y="332" width="488" height="288" rx="21" fill="${p.group}" stroke="${p.groupBorder}" stroke-width="1.2"/>
-    <text x="122" y="369" class="label" font-size="28">Fusion owner</text>
-    <text x="558" y="369" text-anchor="end" class="subtitle">Private state</text>
-    ${card({ id: 'wait', x: 166, y: 390, w: 348, h: 80, title: 'One wait point', subtitle: 'Block in recv()', accent: p.blue, size: 28 })}
-    ${card({ id: 'handle', x: 166, y: 514, w: 348, h: 80, title: 'Handle one event', subtitle: 'Run to completion', accent: p.orange, size: 28 })}
+    <text x="122" y="369" class="label" font-size="28">Fusion worker</text>
+    <text x="558" y="369" text-anchor="end" class="subtitle">1–2 estimators</text>
+    ${card({ id: 'wait', x: 166, y: 390, w: 348, h: 80, title: 'One wait point', subtitle: 'Input or freshness expiry', accent: p.blue, size: 28 })}
+    ${card({ id: 'handle', x: 166, y: 514, w: 348, h: 80, title: 'Handle input or expiry', subtitle: 'Run to completion', accent: p.orange, size: 28 })}
     ${edge('wait', 'handle', 'M340 470 V512')}
     ${edge('handle', 'wait', 'M514 554 H549 Q557 554 557 546 V438 Q557 430 549 430 H516')}
   </g>

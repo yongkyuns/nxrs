@@ -127,6 +127,12 @@ impl Decoder {
                         }),
                         latitude_deg: p.position.latitude().degrees(),
                         longitude_deg: p.position.longitude().degrees(),
+                        altitude_m: (raw[20] == 3).then(|| p.height.metres()),
+                        velocity_ned_mps: (raw[20] == 3).then(|| {
+                            p.velocity
+                                .components()
+                                .map(|speed| speed.metres_per_second() as f32)
+                        }),
                         speed_mps: speed as f32,
                         speed_accuracy_mps: speed_accuracy as f32,
                         horizontal_accuracy_m: p.horizontal_accuracy.metres() as f32,

@@ -24,6 +24,12 @@ pub struct GnssFix {
     /// WGS84 geodetic coordinates. Local map projection belongs to navigation.
     pub latitude_deg: f64,
     pub longitude_deg: f64,
+    /// WGS84 ellipsoid altitude in metres, absent without a valid 3D solution.
+    /// Mean-sea-level height is not interchangeable with this value.
+    pub altitude_m: Option<f64>,
+    /// North, east and down velocity in metres per second, when available.
+    /// Positive down means descending; do not infer it from ground speed.
+    pub velocity_ned_mps: Option<[f32; 3]>,
     pub speed_mps: f32,
     /// Movement course, absent when the receiver cannot determine it.
     pub course_rad: Option<f32>,

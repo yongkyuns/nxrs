@@ -1,6 +1,6 @@
 # Test and fixture index
 
-Use the [performance guide](../website/guide/performance.md) to choose the question and [RTOS comparison results](../docs/rtos-comparison.md) to read the findings. This index selects the fixture to run. A build or host check does not establish physical-board timing.
+Use the [performance guide](../website/guide/performance.md) to choose the question and [RTOS comparison results](../docs/rtos-comparison.md) to read the findings. This index selects the fixture to run. For recorded inputs and closed-loop simulation, see [testing firmware with emulated devices](../docs/architecture.md#test-firmware-with-emulated-devices).
 
 ## Current measurement and qualification paths
 

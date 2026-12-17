@@ -93,6 +93,8 @@ impl Record {
                 longitude_deg: f64::from_bits(
                     u64::from(self.values[2]) | u64::from(self.values[3]) << 32,
                 ),
+                altitude_m: None,
+                velocity_ned_mps: None,
                 speed_mps: f32::from_bits(self.values[4]),
                 course_rad: None,
                 quality: None,

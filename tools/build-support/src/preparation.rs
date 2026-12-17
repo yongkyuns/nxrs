@@ -83,11 +83,27 @@ fn render(
                 ),
             )));
         }
-        None => return Err(format!("{name}/{provider} configuration requires a composition")),
+        None => {
+            return Err(format!(
+                "{name}/{provider} configuration requires a composition"
+            ))
+        }
     };
     let stack = crate::profile::sensor_stack(&profile.data[capability])?;
-    let source =
-        configuration::render_instances(&composition, profile.catalogs(), capability, stack)?;
+    let source = if let Some(playback) = profile
+        .playback()
+        .filter(|_| ["imu", "gnss"].contains(&capability))
+    {
+        configuration::render_playback_instances(
+            &composition,
+            profile.catalogs(),
+            capability,
+            stack,
+            playback,
+        )?
+    } else {
+        configuration::render_instances(&composition, profile.catalogs(), capability, stack)?
+    };
     Ok(Some((format!("{capability}_config.rs"), source)))
 }
 
@@ -122,6 +138,7 @@ fn identity(
             include_str!("bindings.rs"),
             include_str!("composition.rs"),
             include_str!("profile.rs"),
+            include_str!("playback.rs"),
             include_str!("nuttx_resources.rs"),
         )
         .as_bytes(),
@@ -168,6 +185,14 @@ pub fn prepare_consumers<'a>(
         let Some(declarations) = device_capabilities(&manifest)? else {
             continue;
         };
+        if profile.playback().is_some()
+            && declarations
+                .iter()
+                .any(|capability| ["imu", "gnss"].contains(capability))
+            && (!features.contains("imu") || !features.contains("gnss"))
+        {
+            return Err("playback requires the product to consume both IMU and GNSS from its shared catalogue".into());
+        }
         let mut capabilities = BTreeMap::new();
         for capability in declarations
             .into_iter()

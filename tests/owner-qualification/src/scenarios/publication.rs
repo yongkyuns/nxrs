@@ -158,6 +158,8 @@ fn fix(sequence: u64) -> gnss::GnssFix {
         receiver_utc_ms: Some(1_500 + sequence as i64),
         latitude_deg: 12.0,
         longitude_deg: -14.0,
+        altitude_m: None,
+        velocity_ned_mps: None,
         speed_mps: 2.0,
         course_rad: Some(1.0),
         quality: None,

@@ -122,6 +122,8 @@ impl Receiver for Source {
             receiver_utc_ms: None,
             latitude_deg: 1.0,
             longitude_deg: 2.0,
+            altitude_m: None,
+            velocity_ned_mps: None,
             speed_mps: 0.0,
             course_rad: None,
             quality: None,

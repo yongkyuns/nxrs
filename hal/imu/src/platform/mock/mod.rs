@@ -1,6 +1,8 @@
 //! Deterministic synthetic IMU for architecture demonstrations.
 #![forbid(unsafe_code)]
 use crate::device_state;
+#[cfg(feature = "playback")]
+pub use crate::playback::construction as playback;
 
 use peripheral::imu::select_rate;
 

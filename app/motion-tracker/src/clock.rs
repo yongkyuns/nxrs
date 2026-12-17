@@ -322,6 +322,8 @@ mod tests {
             receiver_utc_ms: Some(pulse.unix_seconds * 1_000 - 1),
             latitude_deg: 0.0,
             longitude_deg: 0.0,
+            altitude_m: None,
+            velocity_ned_mps: None,
             speed_mps: 0.0,
             course_rad: None,
             quality: None,

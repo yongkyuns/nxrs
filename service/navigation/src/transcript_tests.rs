@@ -167,9 +167,22 @@ fn gnss_fix(key: EventKey, observation: GnssObservation) -> gnss_hal::GnssFix {
         receiver_utc_ms: None,
         latitude_deg: f64::from(observation.latitude_e7) / 10_000_000.0,
         longitude_deg: f64::from(observation.longitude_e7) / 10_000_000.0,
+        altitude_m: Some(f64::from(observation.altitude_mm) / 1_000.0),
+        velocity_ned_mps: Some(
+            observation
+                .velocity_ned_mm_s
+                .map(|value| value as f32 / 1_000.0),
+        ),
         speed_mps: observation.speed_mm_s as f32 / 1_000.0,
         course_rad: observation.course_mrad.map(|value| value as f32 / 1_000.0),
-        quality: None,
+        quality: Some(gnss_hal::FixQuality {
+            satellites_used: 12,
+            horizontal_accuracy_m: 1.0,
+            vertical_accuracy_m: 1.5,
+            speed_accuracy_mps: 0.1,
+            position_dop: None,
+            satellites: None,
+        }),
     }
 }
 
@@ -209,7 +222,7 @@ fn process_event(
     event: SourceEvent,
     imu: &crate::ImuHandle,
     gnss: &crate::GnssHandle,
-    fusion: &crate::FusionHandle,
+    fusion: &mut crate::FusionHandle,
     counts: &mut Counts,
     transcript: &mut Vec<TranscriptRecord>,
 ) {
@@ -242,7 +255,9 @@ fn process_event(
         }
     };
     if forwarded {
-        let state = fusion.recv_timeout(WAIT).unwrap();
+        let state = crate::fusion::test_support::next(fusion, std::time::Instant::now() + WAIT)
+            .estimates[0]
+            .expect("primary estimator");
         let sequence = event.key.sequence.saturating_add(1);
         match event.key.source {
             Source::Imu => assert_eq!(state.imu_sequence, sequence),
@@ -263,10 +278,10 @@ fn run_trial(order: WakeOrder) -> Trial {
 
     let (fusion, outputs) = FusionService::with_config(FusionConfig {
         inbox_capacity: 8,
-        output_capacity: 8,
         publish_every_imu: 1,
+        ..FusionConfig::default()
     });
-    let fusion = fusion.start().unwrap();
+    let mut fusion = crate::fusion::test_support::start(fusion);
     let (imu, imu_input) = ImuService::new(outputs.imu)
         .start_with_test_device(IdleImu)
         .unwrap();
@@ -322,7 +337,14 @@ fn run_trial(order: WakeOrder) -> Trial {
         for event in events {
             admit(event, &imu_input, &gnss_input)
                 .expect("service device-message inbox full, closed, or mismatched");
-            process_event(event, &imu, &gnss, &fusion, &mut counts, &mut transcript);
+            process_event(
+                event,
+                &imu,
+                &gnss,
+                &mut fusion,
+                &mut counts,
+                &mut transcript,
+            );
         }
     }
 
@@ -367,7 +389,7 @@ fn run_trial(order: WakeOrder) -> Trial {
         (
             fusion_stats.inputs,
             fusion_stats.outputs,
-            fusion_stats.dropped_outputs
+            fusion_stats.continuity_resets
         ),
         (207, 207, 0)
     );

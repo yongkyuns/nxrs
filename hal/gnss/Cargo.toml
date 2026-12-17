@@ -14,6 +14,7 @@ platforms = ["mock", "nuttx", "simulation"]
 
 [features]
 probe = ["nxrs-acquisition/probe"]
+playback = ["nxrs-acquisition/playback"]
 pps = ["dep:nxrs-gpio"]
 
 [dependencies]

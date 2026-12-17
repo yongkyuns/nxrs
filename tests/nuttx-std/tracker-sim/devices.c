@@ -189,9 +189,14 @@ static int replay_length(unsigned int index, uint8_t *data)
 #define WIDTH 320
 #define HEIGHT 240
 
-/* QTest reads an RGB565 palette and four-bit indices from guest memory.
- * An odd sequence means that a full-panel redraw is in progress.
+/* An odd sequence means that a full-panel redraw is in progress. */
+#ifdef TRACKER_PAIRING_PANEL
+/* The aiding fixture decodes QR codes. Keep a single bit per pixel so the
+ * virtual LCD's storage does not consume the heap used by GNSS downloads.
  */
+uint8_t tracker_pairing_pixels[WIDTH * HEIGHT / 8];
+#else
+/* QTest reads an RGB565 palette and four-bit indices from guest memory. */
 #ifdef TRACKER_MAP_PANEL
 /* The CoreS3 map square fits inside this region with the menu open or closed.
  * Retain the map and UI colors in separate RGB565 palettes.
@@ -207,13 +212,14 @@ uint8_t tracker_pixels[(WIDTH * HEIGHT - sizeof(tracker_panel_center)) / 2];
 uint8_t tracker_pixels[WIDTH * HEIGHT / 2];
 #endif
 uint16_t tracker_colors[16];
+static unsigned int g_color_count;
+#endif
 volatile uint32_t tracker_frame_sequence;
 volatile uint32_t tracker_touch_input = 1u << 30;
 volatile uint32_t tracker_touch_reads;
 volatile uint32_t tracker_model_error;
 volatile uint32_t tracker_panel_work_us;
 volatile uint32_t tracker_panel_busy_rows;
-static unsigned int g_color_count;
 static unsigned int g_column, g_last_column, g_page, g_last_page;
 static unsigned int g_x, g_y;
 
@@ -222,6 +228,7 @@ static unsigned int read_be16(const uint8_t *bytes)
   return ((unsigned int)bytes[0] << 8) | bytes[1];
 }
 
+#ifndef TRACKER_PAIRING_PANEL
 static unsigned int make_index(uint16_t rgb, uint16_t *palette,
                                unsigned int *count, unsigned int capacity,
                                unsigned int *last_color)
@@ -244,10 +251,17 @@ static unsigned int make_index(uint16_t rgb, uint16_t *palette,
   *last_color = color;
   return color;
 }
+#endif
 
 static bool store_pixel(uint16_t rgb, unsigned int index,
                         unsigned int *last_colors)
 {
+#ifdef TRACKER_PAIRING_PANEL
+  (void) last_colors;
+  uint8_t *byte = &tracker_pairing_pixels[index / 8];
+  const uint8_t mask = 1u << (7 - index % 8);
+  *byte = (*byte & ~mask) | (rgb == UINT16_MAX ? mask : 0);
+#else
 #ifdef TRACKER_MAP_PANEL
   if (g_y >= MAP_Y && g_y < MAP_Y + MAP_SIDE)
     {
@@ -283,6 +297,7 @@ static bool store_pixel(uint16_t rgb, unsigned int index,
   unsigned int shift = (index & 1) * 4;
   tracker_pixels[index / 2] =
     (tracker_pixels[index / 2] & ~(15 << shift)) | (color << shift);
+#endif
   return true;
 }
 
@@ -298,6 +313,7 @@ static void draw_pixels(const uint8_t *bytes, size_t size)
       tracker_frame_sequence++;
       full_repaint = g_x == 0 && g_last_column == WIDTH - 1 &&
                      (g_y == 0 || g_y == 8 || g_y == 40);
+#ifndef TRACKER_PAIRING_PANEL
       if (full_repaint && g_y == 0)
         {
           /* A complete frame replaces all indices in both palettes. */
@@ -306,6 +322,7 @@ static void draw_pixels(const uint8_t *bytes, size_t size)
           g_center_count = 0;
 #endif
         }
+#endif
     }
 
   unsigned int colors[2] = {0};

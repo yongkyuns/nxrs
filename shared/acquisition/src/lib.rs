@@ -6,7 +6,12 @@ mod platform;
 #[cfg(target_os = "nuttx")]
 pub use platform::nuttx;
 
+mod clock;
+pub use clock::capture_instant;
+
 pub mod mock;
+#[cfg(feature = "playback")]
+pub mod playback;
 pub mod probe;
 #[cfg(unix)]
 pub mod readiness;

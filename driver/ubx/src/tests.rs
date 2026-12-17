@@ -387,6 +387,38 @@ fn fragmented_nav_pvt_reports_epoch_coordinates_speed_and_heading_quality() {
 }
 
 #[test]
+fn nav_pvt_preserves_ellipsoid_altitude_and_signed_ned_velocity_only_for_3d_fixes() {
+    use peripheral::gnss::Receiver;
+
+    for (fix_type, has_3d) in [(3, true), (2, false)] {
+        let mut payload = pvt(1_000);
+        payload[20] = fix_type;
+        payload[32..36].copy_from_slice(&123_456_i32.to_le_bytes()); // Ellipsoid mm.
+        payload[36..40].copy_from_slice(&87_654_i32.to_le_bytes()); // MSL mm, different.
+        payload[48..52].copy_from_slice(&(-1_250_i32).to_le_bytes());
+        payload[52..56].copy_from_slice(&2_500_i32.to_le_bytes());
+        payload[56..60].copy_from_slice(&(-750_i32).to_le_bytes());
+        let mut driver = Driver::new(Stream {
+            input: frame(1, 7, &payload).into(),
+            ..Stream::default()
+        });
+        let mut fix = None;
+        while !driver.io().input.is_empty() {
+            driver
+                .read_available(|event| {
+                    if let Ok(Report::Fix(value)) = event {
+                        fix = Some(value);
+                    }
+                })
+                .unwrap();
+        }
+        let fix = fix.expect("one checked navigation report");
+        assert_eq!(fix.altitude_m, has_3d.then_some(123.456));
+        assert_eq!(fix.velocity_ned_mps, has_3d.then_some([-1.25, 2.5, -0.75]));
+    }
+}
+
+#[test]
 fn satellite_framer_checks_shape_and_checksum_at_the_protocol_limit() {
     use crate::framing::{Event, Framer};
 

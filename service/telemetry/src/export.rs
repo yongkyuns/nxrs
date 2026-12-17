@@ -595,6 +595,8 @@ pub(crate) mod tests {
             receiver_utc_ms: None,
             latitude_deg: 45.0,
             longitude_deg: -76.0,
+            altitude_m: None,
+            velocity_ned_mps: None,
             speed_mps: 2.0,
             course_rad: None,
             quality: None,
