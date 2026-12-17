@@ -46,6 +46,41 @@ class HalBoundariesTests(unittest.TestCase):
                     self.assertTrue(self.errors())
                     path.unlink()
 
+    def test_os_adapter_rejects_board_and_chip_dependencies(self):
+        shared = 'hal/demo/src/platform/nuttx/ffi/memory.c'
+        for source in (
+            '#if defined(CONFIG_ARCH_CHIP_ESP32S3)\n#endif',
+            '#if defined(CONFIG_ARCH_BOARD_CUSTOM)\n#endif',
+            'int f(void) { return esp_spiram_allocable_vaddr_start(); }',
+            '#include <arch/chip/tie.h>',
+            '#include <arch/board/board.h>',
+            '#include <arch/board.h>',
+            '#include "chips/esp32s3/memory.c"',
+            '#include "boards/esp32s3-m5-cores3/memory.c"',
+        ):
+            with self.subTest(source=source):
+                path = self.write(shared, source)
+                self.assertTrue(any('shared OS HAL' in error for error in self.errors()))
+                path.unlink()
+        for cfg in ('target_arch = "xtensa"', 'feature = "esp32s3"',
+                    'board = "cores3"', 'feature = "board-revision-b"'):
+            with self.subTest(cfg=cfg):
+                path = self.write('hal/demo/src/platform/nuttx/mod.rs', f'#[cfg({cfg})] fn f() {{}}')
+                self.assertTrue(any('shared OS HAL' in error for error in self.errors()))
+                path.unlink()
+
+        chip = 'hal/demo/src/platform/nuttx/ffi/chips/esp32s3/memory.c'
+        board = 'hal/demo/src/platform/nuttx/ffi/boards/esp32s3-m5-cores3/memory.c'
+        self.write(chip, 'int f(void) { return esp_spiram_allocable_vaddr_start(); }')
+        self.write(board, '#include <arch/board/board.h>')
+        self.write(shared, '// esp_spiram_allocable_vaddr_start is chip-private.\n'
+                   'int f(void *p) { return umm_heapmember(p); }')
+        self.write('hal/ffi-boundaries.toml', ''.join(
+            f'[[bridge]]\npath = "{path}"\nkind = "abi"\nreason = "Fixture."\n'
+            for path in (shared, chip, board)
+        ))
+        self.assertEqual(self.errors(), [])
+
     def test_platform_identifier_is_not_a_selection_flag(self):
         self.write('hal/demo/src/api.rs', '#[cfg(test)] fn platform() {}')
         self.assertEqual(self.errors(), [])

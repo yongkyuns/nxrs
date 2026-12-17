@@ -42,6 +42,13 @@ pub fn pipe() -> io::Result<(std::fs::File, std::fs::File)> {
         )
     })
 }
+
+/// Target-header flag for an owned descriptor used with bounded readiness waits.
+pub fn nonblocking_flag() -> c_int {
+    // SAFETY: returns a target-header constant without side effects.
+    unsafe { acquisition_nonblocking_flag() }
+}
+
 pub fn wait(device: c_int, cancel: c_int) -> io::Result<bool> {
     // SAFETY: descriptors remain borrowed/alive through the synchronous poll.
     match unsafe { acquisition_event_wait(device, cancel) } {
@@ -98,6 +105,7 @@ pub fn poll_device(device: c_int, writable: bool, timeout_ms: c_int) -> io::Resu
 }
 
 unsafe extern "C" {
+    fn acquisition_nonblocking_flag() -> c_int;
     fn acquisition_event_pipe(descriptors: *mut c_int) -> c_int;
     fn acquisition_event_wait(device: c_int, cancel: c_int) -> c_int;
     fn acquisition_event_poll(device: c_int, cancel: c_int, timeout_ms: c_int) -> c_int;

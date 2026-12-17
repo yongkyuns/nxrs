@@ -1,0 +1,8 @@
+[package]
+name = "nxrs-dynamixel"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+dynamixel-rs = { git = "https://github.com/DoraCN/dynamixel-rs.git", rev = "663acad6b11bbc1035d1ffe2fe3cf4abd612dd89", default-features = false }

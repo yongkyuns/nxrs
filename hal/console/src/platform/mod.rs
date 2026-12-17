@@ -9,4 +9,4 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use selected::{open, try_output};
+pub use selected::{open, open_binary, try_output};

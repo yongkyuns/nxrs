@@ -11,6 +11,10 @@ name = "execution"
 kind = "hal-capability"
 platforms = ["nuttx"]
 
+[features]
+# Explicit resource observations; adds no background sampling or allocator hooks.
+probe = []
+
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }
 

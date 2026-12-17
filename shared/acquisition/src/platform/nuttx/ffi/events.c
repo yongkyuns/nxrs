@@ -18,6 +18,9 @@ int acquisition_event_pipe(int descriptors[2])
 {
   return pipe2(descriptors, O_NONBLOCK | O_CLOEXEC);
 }
+
+int acquisition_nonblocking_flag(void) { return O_NONBLOCK; }
+
 int acquisition_event_poll_io(int device, int cancel, int writable, int timeout_ms)
 {
   struct pollfd fds[2] = {

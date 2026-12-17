@@ -189,6 +189,15 @@ input without naming a particular application.
 There is no platform launcher, app registry, mandatory App trait, registration
 macro or service-graph configuration language.
 
+`app/microduck` keeps its synchronous robot contract beside the only consuming
+controller. `RobotIo` supplies a complete body/joint observation and accepts joint
+targets, and desired motion enters as a separate application command. The
+qualification executable supplies a mock implementation of `RobotIo` and owns
+the USB protocol. The same `control_tick` accepts physical devices through that
+contract. Host MuJoCo advances physics one 20 ms interval per accepted reply. The
+[qualification guide](../tests/microduck-pil/README.md) covers transport, timing,
+and the limits of lockstep simulation.
+
 ## Services
 
 A service owns reusable system behavior with a distinct lifecycle or protocol,

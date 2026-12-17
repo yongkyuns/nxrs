@@ -1,5 +1,11 @@
 #[allow(unsafe_code)]
 mod ffi;
+
+pub use ffi::memory::{split_heap_available, HeapCopy};
+
+#[cfg(feature = "probe")]
+pub use ffi::probe::snapshot;
+
 pub fn configure_current(priority: crate::Priority) -> Result<(), crate::Error> {
     ffi::configure(match priority {
         crate::Priority::Background => env!("EXECUTION_BACKGROUND_PRIORITY")

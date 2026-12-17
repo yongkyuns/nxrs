@@ -26,6 +26,7 @@ _SPEC.loader.exec_module(PLATFORM_CONFIG)
 FIRMWARE_APPS = {
     "home-cam": ("nxrs-home-cam", "home-cam", "home_cam"),
     "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
+    "microduck": ("nxrs-microduck", "microduck", "microduck"),
     "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
     "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
     "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
@@ -35,6 +36,9 @@ def firmware_profiles():
     paths = [*PLATFORMS.glob("*/profile.toml"), *PLATFORMS.glob("*/profiles/*.toml"),
              *FIXTURES.glob("*.toml")]
     for path in sorted(paths):
+        if path.name.endswith(".overlay.toml"):
+            # *.overlay.toml files modify a profile; they are not profiles.
+            continue
         name = tomllib.loads(path.read_text())["name"] if path.name == "profile.toml" else path.stem
         if PLATFORM_CONFIG.resolve(name).get("board"):
             yield name, path
@@ -147,6 +151,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                 # Hardware qualification does not implicitly select sensor mocks.
                 cores3 = {"gnss": "nuttx", "imu": "nuttx"}
                 expected = {"m5stack-cores3-gnss": cores3,
+                            "m5stack-cores3-microduck": {"execution": "nuttx", "ble": "nuttx"},
+                            "m5stack-cores3-microduck-dynamixel": {"execution": "nuttx", "ble": "nuttx"},
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
                                 ("imu", "gnss", "console", "syslog", "display", "touch", "settings",
@@ -587,6 +593,13 @@ class FirmwareFrontendTests(unittest.TestCase):
         for target in ("wroom","cores3","pico2w"):
             output=json.loads(self.cargo_firmware("build","--app","std-demo","--platform",target,"--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")
+        fixture = json.loads(self.cargo_firmware(
+            "build", "--manifest-path", "tests/microduck-pil/Cargo.toml",
+            "--profile", "m5stack-cores3-microduck",
+            "--overlay", "tests/profiles/microduck-pil.overlay.toml", "--dry-run",
+        ).stdout)
+        self.assertEqual(fixture["deployment"]["app_package"], "nxrs-microduck-pil")
+        self.assertEqual(fixture["command"], "microduck_pil")
 
     def test_invalid_app_or_platform_is_rejected_before_backend(self):
         for args in [

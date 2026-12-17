@@ -273,7 +273,7 @@ fn acquire<R: Protocol + AsRef<Serial> + AsMut<Serial>>(
     let file = OpenOptions::new()
         .read(true)
         .write(true)
-        .custom_flags(ffi::nonblocking_flag())
+        .custom_flags(events::nonblocking_flag())
         .open(path)
         .map_err(|_| DeviceError::Io)?;
     let mut saved = [0; 64];

@@ -1,3 +1,8 @@
+pub mod memory;
+
+#[cfg(feature = "probe")]
+pub mod probe;
+
 unsafe extern "C" {
     fn execution_current_priority(priority: i32) -> i32;
 }

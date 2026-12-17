@@ -638,7 +638,7 @@ fn compile_selected_resource_archives(
     .unwrap();
     let mut archives = std::collections::BTreeSet::new();
     for (bus, package) in helpers {
-        let archive = prepared_resource::prepare(
+        let (archive, sources) = prepared_resource::prepare(
             package,
             target,
             &context,
@@ -651,6 +651,7 @@ fn compile_selected_resource_archives(
             format!("lib{bus}_native.a")
         );
         assert!(fs::metadata(&archive).unwrap().len() > 0);
+        assert_eq!(sources.len(), 1);
         archives.insert(*bus);
     }
     assert_eq!(archives.len(), helpers.len());

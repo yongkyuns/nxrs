@@ -4,4 +4,4 @@
 //! both are reported. Callers own retry/deadline policy; errors remain explicit.
 #[allow(unsafe_code)]
 mod ffi;
-pub use ffi::{Readiness, monotonic_us, pipe, poll, poll_device, poll_io, tick, wait};
+pub use ffi::{Readiness, monotonic_us, nonblocking_flag, pipe, poll, poll_device, poll_io, tick, wait};

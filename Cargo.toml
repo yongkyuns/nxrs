@@ -8,6 +8,7 @@ members = [
     "app/ao-stress",
     "app/home-cam",
     "app/motion-tracker",
+    "app/microduck",
     "tools/build",
     "tools/memory-explorer",
     "tools/build-support",
@@ -15,6 +16,8 @@ members = [
     "tools/detector-build-support",
     "driver/axp2101",
     "driver/bmi270",
+    "driver/dynamixel",
+    "driver/feetech",
     "driver/i2c",
     "driver/ili9342c",
     "driver/spi",
@@ -68,6 +71,8 @@ members = [
     "hal/audio",
     "tests/nuttx/support",
     "tests/allocation-probe",
+    "tests/microduck-pil",
+    "tests/microduck-dynamixel",
     "tests/service-footprint",
     "tests/portable",
     "tests/native",
@@ -143,6 +148,11 @@ microflow = { path = "vendor/microflow" }
 ppproto = { path = "vendor/ppproto" }
 
 [profile.release.package.nxrs-detector]
+opt-level = 3
+
+# The fixed Microduck policy is a numerical control workload. Keep its dense
+# layers optimized for execution while the rest of the image uses size tuning.
+[profile.release.package.nxrs-microduck]
 opt-level = 3
 
 # The tracker uses size optimization without the extra stack pressure seen

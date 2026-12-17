@@ -1,0 +1,13 @@
+extends = "m5stack-cores3-microduck"
+nuttx-config = "microduck-dynamixel.conf"
+
+[composition]
+version = 1
+mode = "qualification"
+
+[resources.servo_uart]
+binding = "uart1"
+baud = 1000000
+kconfig = { ESP32S3_UART1_TXPIN = 17, ESP32S3_UART1_RXPIN = 18 }
+
+[devices]

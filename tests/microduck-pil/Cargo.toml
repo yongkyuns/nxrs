@@ -1,0 +1,35 @@
+[package]
+name = "nxrs-microduck-pil"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "microduck_pil"
+
+[[bin]]
+name = "microduck-pil"
+path = "src/main.rs"
+
+[package.metadata.nxrs]
+required-capabilities = ["ble", "console", "execution"]
+
+[package.metadata.nxrs.firmware]
+bin = "microduck-pil"
+command = "microduck_pil"
+priority = 100
+stack-size = 20480
+
+[dependencies]
+ble = { package = "nxrs-ble", path = "../../hal/ble", features = ["peripheral"] }
+microduck = { package = "nxrs-microduck", path = "../../app/microduck", features = ["probe"] }
+console = { package = "nxrs-console", path = "../../hal/console" }
+execution = { package = "nxrs-execution", path = "../../hal/execution", features = ["probe"] }
+
+[dev-dependencies]
+nxrs-allocation-probe = { path = "../allocation-probe" }
+
+[[test]]
+name = "memory_qualification"
+path = "tests/memory_qualification.rs"
+harness = false

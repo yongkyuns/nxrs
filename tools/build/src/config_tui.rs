@@ -781,6 +781,11 @@ impl Screen {
                 }
                 self.editor = Some(Editor::Quit);
             }
+            _ if self.last_resolved.is_none()
+                && !matches!(
+                    key.code,
+                    KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
+                ) => {}
             KeyCode::Esc => {
                 if matches!(self.pane, Pane::Review) {
                     self.pane = Pane::Detail;
@@ -971,7 +976,7 @@ impl Screen {
             if self.stale_catalog() {
                 "Resolution failed · showing last resolved values · r Review"
             } else if self.last_resolved.is_none() {
-                "Configuration unavailable · r Review problems"
+                "Configuration unavailable"
             } else {
                 "Draft invalid · r Review problems"
             }
@@ -1000,7 +1005,15 @@ impl Screen {
         } else {
             "Setting"
         };
-        if self.last_resolved.is_none() && !self.problems().is_empty() {
+        if self.last_resolved.is_none() && self.pending {
+            self.paragraph(
+                frame,
+                body,
+                "Loading NuttX settings",
+                "Search and groups will be available after NuttX resolves this profile.".into(),
+                true,
+            );
+        } else if self.last_resolved.is_none() && !self.problems().is_empty() {
             let problems = self
                 .problems()
                 .iter()
@@ -1266,6 +1279,13 @@ impl Screen {
     fn shortcuts(&self) -> &'static str {
         if self.saving {
             return "Saving and preparing… Please wait.\nSources and build inputs are being synchronized.";
+        }
+        if self.last_resolved.is_none() {
+            return if self.pending {
+                "q Quit"
+            } else {
+                "↑↓ Scroll  q Quit"
+            };
         }
         if let Some(editor) = &self.editor {
             return match editor {
@@ -1677,12 +1697,46 @@ mod tests {
     }
 
     #[test]
+    fn search_and_groups_open_only_after_the_initial_catalog_loads() {
+        let (mut screen, _requests, _temp) = screen();
+        for shortcut in ['/', 'g'] {
+            screen.key(key(KeyCode::Char(shortcut))).unwrap();
+            assert!(screen.editor.is_none());
+        }
+        let rendered = render(&mut screen, 80, 24);
+        assert!(rendered.contains("Loading NuttX settings"));
+        assert!(!rendered.contains("No settings match"));
+
+        let mut setting = symbol("Bluetooth support", "y", "y");
+        setting["locations"][0]["menu"] = json!(["Wireless", "Bluetooth"]);
+        screen.accept(Resolved::Preview(
+            1,
+            preview(json!({"BT":setting})),
+        ));
+        screen.key(key(KeyCode::Char('g'))).unwrap();
+        screen.input = "bluetooth".into();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(screen.group, ["Wireless", "Bluetooth"]);
+        assert_eq!(screen.names(), ["BT"]);
+
+        screen.key(key(KeyCode::Char('/'))).unwrap();
+        screen.input = "config_bt".into();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        assert!(screen.group.is_empty());
+        assert_eq!(screen.names(), ["BT"]);
+    }
+
+    #[test]
     fn initial_errors_are_visible_and_later_errors_label_the_last_resolved_values() {
         let (mut screen, _requests, _temp) = screen();
         screen.accept(Resolved::Preview(
             1,
             problem("missing required tool: olddefconfig".into()),
         ));
+        for shortcut in ['/', 'g'] {
+            screen.key(key(KeyCode::Char(shortcut))).unwrap();
+            assert!(screen.editor.is_none());
+        }
         for (width, height) in [(80, 24), (126, 34)] {
             let rendered = render(&mut screen, width, height);
             assert!(rendered.contains("Configuration unavailable"));

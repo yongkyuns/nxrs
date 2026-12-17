@@ -1,0 +1,35 @@
+[package]
+name = "nxrs-microduck"
+version.workspace = true
+edition.workspace = true
+license = "MIT AND Apache-2.0"
+
+[lib]
+name = "microduck"
+
+[package.metadata.nxrs.firmware]
+bin = "microduck"
+command = "microduck"
+priority = 100
+# Initial reservation; the profile reports the measured stack high water.
+stack-size = 16384
+
+[features]
+# Allocation counters are confined to the explicit qualification executable.
+probe = []
+
+[dependencies]
+execution = { package = "nxrs-execution", path = "../../hal/execution", features = ["probe"] }
+
+[dev-dependencies]
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[bin]]
+name = "microduck"
+path = "src/main.rs"
+
+[[test]]
+name = "memory_qualification"
+path = "tests/memory_qualification.rs"
+harness = false
+required-features = ["probe"]
