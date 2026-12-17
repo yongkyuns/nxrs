@@ -317,7 +317,7 @@ def load_image_tools():
 
 
 def pack_image(data):
-    """Add the ROM-prefix digest without moving any hidden flash mappings."""
+    """Add the ROM-prefix digest while preserving each mapped address and page offset."""
     tool = load_image_tools()
     tool.analyze(data, 'simple-boot')
     if data[23] != 0:
@@ -328,15 +328,21 @@ def pack_image(data):
         offset += 8 + size
     end = (offset + 16) // 16 * 16
     address, size = struct.unpack_from('<II', data, end)
-    if address != 0 or size < 36 or size % 4:
+    if address != 0 or size % 4:
         raise ValueError('missing digest padding')
+    # A compact image can have less than 36 bytes before its first mapped
+    # segment. One MMU page makes room while retaining all in-page offsets.
+    extra = 0x10000 if size < 36 else 0
+    tail = end + 8 + size
     result = bytearray(data)
+    result[tail:tail] = bytes(extra)
     result[23] = 1
     result[end:end + 32] = hashlib.sha256(result[:end]).digest()
-    struct.pack_into('<II', result, end + 32, 0, size - 32)
+    struct.pack_into('<II', result, end + 32, 0, size + extra - 32)
     result = bytes(result)
     tool.analyze(result, 'simple-boot')
-    if len(result) != len(data) or result[24:end] != data[24:end] or result[end + 40:] != data[end + 40:]:
+    if (len(result) != len(data) + extra or result[24:end] != data[24:end]
+            or result[tail + extra:] != data[tail:]):
         raise ValueError('packing changed application bytes or mappings')
     return result
 
