@@ -2,6 +2,8 @@
 mod browse;
 mod catalog;
 mod presentation;
+mod profiles;
+mod syntax;
 
 use catalog::{Index, Link, Row};
 use crossterm::{
@@ -10,7 +12,7 @@ use crossterm::{
     terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use nxrs_build::{
-    config_edit::{problem, Draft, Preview, Session},
+    config_edit::{problem, Draft, FieldKey, Preview, Session},
     Result,
 };
 use ratatui::{
@@ -53,6 +55,10 @@ enum Editor {
     Value {
         name: String,
         pin: bool,
+    },
+    ProfileValue {
+        field: FieldKey,
+        cursor: usize,
     },
     Choose {
         options: Vec<String>,
@@ -116,11 +122,13 @@ struct Navigation {
 enum Work {
     Preview(u64, Draft),
     Save(u64, Preview, bool),
+    Compare(u64, FieldKey, Draft),
 }
 
 enum Resolved {
     Menu(Value),
     Preview(u64, Preview),
+    Compared(u64, FieldKey, String),
     Save {
         revision: u64,
         preview: Preview,
@@ -145,6 +153,7 @@ impl Resolved {
                     ..ResolvedView::default()
                 };
             }
+            Self::Compared(..) => return ResolvedView::default(),
             Self::Preview(_, preview) | Self::Save { preview, .. } => &preview.report,
         };
         let index = report["symbols"]
@@ -181,6 +190,9 @@ struct Screen {
     last_resolved: Option<Value>,
     index: Index,
     impact: Option<presentation::Impact>,
+    profiles: Option<profiles::Browser>,
+    profile_mode: bool,
+    show_hidden: bool,
     filter: String,
     group: Vec<String>,
     changed_only: bool,
@@ -240,6 +252,7 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
             let mut inspection = nxrs_build::nuttx::Inspection::editor();
             let mut menu = browse::Cache::for_session(&worker_session);
             let mut baseline = None;
+            let mut latest_native = None;
             if menu
                 .as_ref()
                 .and_then(browse::Cache::load)
@@ -253,13 +266,20 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
             }
             let mut queued = None;
             while let Some(mut request) = queued.take().or_else(|| work.recv().ok()) {
+                if matches!(request, Work::Compare(..)) {
+                    queued = work.try_recv().ok();
+                    if matches!(queued, Some(Work::Preview(..) | Work::Compare(..))) {
+                        continue;
+                    }
+                }
                 // Keep the newest queued revision when resolution or input bursts overlap.
                 if matches!(request, Work::Preview(..)) {
                     while let Ok(next) = work.try_recv() {
-                        request = next;
-                        if !matches!(request, Work::Preview(..)) {
+                        if !matches!(next, Work::Preview(..)) {
+                            queued = Some(next);
                             break;
                         }
+                        request = next;
                     }
                 }
                 let done = match request {
@@ -267,7 +287,25 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                         let preview = worker_session
                             .preview(&draft, &mut inspection)
                             .unwrap_or_else(problem);
+                        latest_native = Some((
+                            revision,
+                            presentation::NativeValues::from_report(&preview.report),
+                        ));
                         Resolved::Preview(revision, preview)
+                    }
+                    Work::Compare(revision, field, mut draft) => {
+                        let text = if let Some((_, current)) =
+                            latest_native.as_ref().filter(|(id, _)| *id == revision)
+                        {
+                            draft.profile.remove(&field);
+                            let without = worker_session
+                                .preview(&draft, &mut inspection)
+                                .unwrap_or_else(problem);
+                            current.compare(&without)
+                        } else {
+                            "The current draft has not resolved yet.".into()
+                        };
+                        Resolved::Compared(revision, field, text)
                     }
                     Work::Save(revision, preview, retry) => {
                         let mut verification = nxrs_build::nuttx::Inspection::new();
@@ -301,8 +339,10 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                     }
                 };
                 if matches!(&done, Resolved::Preview(..)) {
-                    queued = work.try_recv().ok();
-                    if queued.is_some() {
+                    if queued.is_none() {
+                        queued = work.try_recv().ok();
+                    }
+                    if matches!(queued, Some(Work::Preview(..))) {
                         continue;
                     }
                 }
@@ -342,6 +382,9 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
             last_resolved: None,
             index: Index::default(),
             impact: None,
+            profiles: None,
+            profile_mode: false,
+            show_hidden: false,
             filter: String::new(),
             group: Vec::new(),
             changed_only: false,
@@ -389,7 +432,12 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                 }
                 // Idle input blocks. While a native result is due, use a
                 // bounded wait so it can be shown without a keystroke.
-                if (!screen.pending && !screen.saving)
+                if (!screen.pending
+                    && !screen.saving
+                    && !screen
+                        .profiles
+                        .as_ref()
+                        .is_some_and(profiles::Browser::waiting))
                     || event::poll(Duration::from_millis(30)).map_err(|e| e.to_string())?
                 {
                     match event::read().map_err(|e| e.to_string())? {
@@ -419,6 +467,10 @@ impl Screen {
         self.pending = true;
         self.message.clear();
         self.save_error = None;
+        if let Some(profiles) = &mut self.profiles {
+            profiles.effect = None;
+            profiles.show_effect = false;
+        }
         self.sender
             .send(Work::Preview(self.revision, self.draft.clone()))
             .map_err(|e| e.to_string())
@@ -432,25 +484,31 @@ impl Screen {
 
     fn accept_view(&mut self, done: Resolved, view: ResolvedView) {
         match done {
+            Resolved::Compared(revision, field, text) if revision == self.revision => {
+                if let Some(browser) = &mut self.profiles {
+                    if let Some((pending_field, result)) = &mut browser.effect {
+                        if field == *pending_field {
+                            *result = Some(text);
+                        }
+                    }
+                }
+            }
             Resolved::Menu(symbols) => {
                 self.last_resolved = Some(symbols);
                 self.index = view.index.unwrap_or_default();
             }
             Resolved::Preview(revision, preview) if revision == self.revision => {
                 let selected = self.selected_row();
-                let refresh_groups = self.browsing_saved_menu()
-                    && (!self.group.is_empty() || matches!(self.editor, Some(Editor::Groups(_))));
+                let refresh_groups = matches!(self.editor, Some(Editor::Groups(_)));
                 self.pending = false;
                 self.message.clear();
                 if self.baseline.is_none() {
                     self.last_resolved = None;
                 }
                 self.replace_preview(preview, view);
+                self.restore_visible_group();
                 if refresh_groups {
                     let groups = self.groups();
-                    if !groups.contains(&self.group) {
-                        self.group.clear();
-                    }
                     if matches!(&self.editor, Some(Editor::Groups(picker)) if picker.options != groups)
                     {
                         self.editor = None;
@@ -473,6 +531,10 @@ impl Screen {
                 match result {
                     Ok(session) => {
                         self.session = session;
+                        self.profiles = None;
+                        if self.profile_mode {
+                            self.load_profiles();
+                        }
                         self.retry = false;
                         self.save_error = None;
                         self.draft = Draft::default();
@@ -600,7 +662,7 @@ impl Screen {
                     .preview
                     .as_ref()
                     .is_none_or(|p| !p.report["symbols"].is_object()))
-                && (!self.draft.symbols.is_empty() || !self.draft.pins.is_empty()))
+                && !self.draft.is_empty())
     }
 
     fn remember(&mut self, name: String) {
@@ -622,7 +684,13 @@ impl Screen {
     }
 
     fn groups(&self) -> Vec<Vec<String>> {
-        self.index.groups()
+        self.index.groups(self.show_hidden)
+    }
+
+    fn restore_visible_group(&mut self) {
+        while !self.group.is_empty() && !self.index.has_group(&self.group, self.show_hidden) {
+            self.group.pop();
+        }
     }
 
     fn setting_position(&self, name: &str) -> Option<usize> {
@@ -668,7 +736,7 @@ impl Screen {
                 .map(|name| Row::Setting(name.clone()))
                 .collect()
         } else if self.filter.is_empty() {
-            self.index.group(&self.group)
+            self.index.group(&self.group, self.show_hidden)
         } else {
             self.index.search(&self.filter)
         }
@@ -746,6 +814,11 @@ impl Screen {
             return Ok(());
         }
         let symbol = &self.catalog()[&name];
+        let available = catalog::visible_at(symbol, self.menu_context());
+        if !available && self.menu_context().is_some() {
+            self.message = "This prompt is unavailable in the current menu.".into();
+            return Ok(());
+        }
         let requested = self.draft.symbols.get(&name).and_then(Option::as_deref);
         if pin {
             self.input = self
@@ -756,7 +829,7 @@ impl Screen {
                 .map(|value| value.to_string())
                 .unwrap_or_else(|| value_string(&symbol["effective"]).to_owned());
             self.editor = Some(Editor::Value { name, pin: true });
-        } else if symbol.get("ownership").is_some() || symbol["visibility"] == "n" {
+        } else if symbol.get("ownership").is_some() || !available {
             self.message = "Read Owned by or Requires in the detail pane.".into();
         } else if let Some(alternatives) = symbol["choice"]["alternatives"].as_array() {
             let options = alternatives
@@ -812,6 +885,63 @@ impl Screen {
         }
         match editor {
             Editor::Quit => unreachable!("quit confirmation is handled before text input"),
+            Editor::ProfileValue { field, mut cursor } => {
+                self.message.clear();
+                match key.code {
+                    KeyCode::Enter => {
+                        if let Err(error) = self.input.parse::<toml_edit::Value>() {
+                            self.message = error.to_string();
+                            self.editor = Some(Editor::ProfileValue { field, cursor });
+                            return Ok(());
+                        }
+                        if self
+                            .profiles
+                            .as_ref()
+                            .and_then(profiles::Browser::field)
+                            .is_some_and(|original| {
+                                original.key == field && original.value == self.input
+                            })
+                        {
+                            self.draft.profile.remove(&field);
+                        } else {
+                            self.draft.profile.insert(field, self.input.clone());
+                        }
+                        self.resolve()?;
+                        return Ok(());
+                    }
+                    KeyCode::Home => cursor = 0,
+                    KeyCode::End => cursor = self.input.len(),
+                    KeyCode::Left | KeyCode::Backspace => {
+                        if let Some((previous, _)) = self.input[..cursor].char_indices().next_back()
+                        {
+                            if key.code == KeyCode::Backspace {
+                                self.input.replace_range(previous..cursor, "");
+                            }
+                            cursor = previous;
+                        }
+                    }
+                    KeyCode::Right | KeyCode::Delete => {
+                        if let Some(ch) = self.input[cursor..].chars().next() {
+                            let next = cursor + ch.len_utf8();
+                            if key.code == KeyCode::Delete {
+                                self.input.replace_range(cursor..next, "");
+                            } else {
+                                cursor = next;
+                            }
+                        }
+                    }
+                    KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        self.input.clear();
+                        cursor = 0;
+                    }
+                    KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        self.input.insert(cursor, ch);
+                        cursor += ch.len_utf8();
+                    }
+                    _ => {}
+                }
+                self.editor = Some(Editor::ProfileValue { field, cursor });
+            }
             Editor::Groups(mut picker) => {
                 if key.code == KeyCode::Enter {
                     if let Some(&index) = picker.matches.get(picker.selected) {
@@ -960,6 +1090,22 @@ impl Screen {
         if self.saving {
             return Ok(false);
         }
+        if key.code == KeyCode::F(2) {
+            self.profile_mode = !self.profile_mode;
+            self.pane = Pane::List;
+            self.scroll = 0;
+            self.message.clear();
+            if self.profile_mode {
+                self.load_profiles();
+            }
+            return Ok(false);
+        }
+        let quitting = key.code == KeyCode::Char('q')
+            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL));
+        if self.profile_mode && !matches!(self.pane, Pane::Review) && !quitting {
+            self.profile_key(key)?;
+            return Ok(false);
+        }
         match key.code {
             KeyCode::Char('q' | 'c')
                 if key.code == KeyCode::Char('q')
@@ -1017,6 +1163,16 @@ impl Screen {
                 let picker = GroupPicker::new(self.groups(), &self.group);
                 self.input.clear();
                 self.editor = Some(Editor::Groups(picker));
+            }
+            KeyCode::Char('z') if matches!(self.pane, Pane::List) => {
+                let selected = self.selected_row();
+                self.show_hidden = !self.show_hidden;
+                self.restore_visible_group();
+                self.selected = self
+                    .rows()
+                    .iter()
+                    .position(|row| Some(row) == selected.as_ref())
+                    .unwrap_or(0);
             }
             KeyCode::Char('c') => {
                 self.changed_only = !self.changed_only;
@@ -1134,6 +1290,101 @@ impl Screen {
         Ok(false)
     }
 
+    fn load_profiles(&mut self) {
+        if self.profiles.is_none() {
+            match self.session.profile_layers() {
+                Ok(layers) => self.profiles = Some(profiles::Browser::new(layers)),
+                Err(error) => self.message = error,
+            }
+        }
+    }
+
+    fn profile_key(&mut self, key: KeyEvent) -> Result<()> {
+        if matches!(key.code, KeyCode::Char('r' | 'S')) {
+            return self.save();
+        }
+        self.load_profiles();
+        let Some(browser) = &mut self.profiles else {
+            if key.code == KeyCode::Esc {
+                self.profile_mode = false;
+            }
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc | KeyCode::Left => {
+                self.profile_mode = browser.back();
+                self.message.clear();
+                self.scroll = 0;
+            }
+            KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Home
+            | KeyCode::End => {
+                if browser.show_effect {
+                    self.scroll =
+                        move_index(usize::from(self.scroll), usize::from(u16::MAX), key.code)
+                            as u16;
+                } else {
+                    browser.selected = move_index(browser.selected, browser.length(), key.code);
+                    self.message.clear();
+                }
+            }
+            KeyCode::Enter | KeyCode::Right if browser.file.is_none() => browser.open_file(),
+            KeyCode::Enter | KeyCode::Char(' ') if !browser.show_effect => {
+                if let Some(field) = browser.field().filter(|field| field.editable) {
+                    if self.retry || self.baseline.is_none() {
+                        self.message =
+                            "Profile edits are available after the native configuration loads."
+                                .into();
+                    } else {
+                        self.input = self
+                            .draft
+                            .profile
+                            .get(&field.key)
+                            .unwrap_or(&field.value)
+                            .clone();
+                        self.editor = Some(Editor::ProfileValue {
+                            field: field.key.clone(),
+                            cursor: self.input.len(),
+                        });
+                    }
+                }
+            }
+            KeyCode::Char('i') if !browser.show_effect => {
+                if let Some(field) = browser.field().map(|field| field.key.clone()) {
+                    if self.draft.profile.contains_key(&field) {
+                        browser.show_effect = true;
+                        self.scroll = 0;
+                        if browser
+                            .effect
+                            .as_ref()
+                            .is_none_or(|(current, _)| *current != field)
+                        {
+                            browser.effect = Some((field.clone(), None));
+                            self.sender
+                                .send(Work::Compare(self.revision, field, self.draft.clone()))
+                                .map_err(|error| error.to_string())?;
+                        }
+                    } else {
+                        self.message =
+                            "Edit this value to compare its effective NuttX changes.".into();
+                    }
+                }
+            }
+            KeyCode::Char('d') if !browser.show_effect && !self.retry => {
+                if let Some(field) = browser.field() {
+                    if self.draft.profile.remove(&field.key).is_some() {
+                        self.resolve()?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn render(&mut self, frame: &mut Frame) {
         let areas = Layout::vertical([
             Constraint::Length(3),
@@ -1176,17 +1427,23 @@ impl Screen {
             } else {
                 "Draft invalid · r Review problems"
             }
-        } else if self.draft.symbols.is_empty() && self.draft.pins.is_empty() {
+        } else if self.draft.is_empty() {
             "No pending edits"
         } else {
             &counts
         };
-        let location = if !self.filter.is_empty() {
-            "Search all NuttX settings".into()
+        let location = if self.profile_mode {
+            "F2 NuttX · NXRS profile layers".into()
+        } else if !self.filter.is_empty() {
+            "F2 Profiles · Search all NuttX settings".into()
         } else if self.group.is_empty() {
-            "NuttX menu".into()
+            if self.show_hidden {
+                "F2 Profiles · NuttX menu · all prompts".into()
+            } else {
+                "F2 Profiles · NuttX menu".into()
+            }
         } else {
-            format!("NuttX menu › {}", self.group.join(" › "))
+            format!("F2 Profiles · NuttX menu › {}", self.group.join(" › "))
         };
         frame.render_widget(
             Paragraph::new(vec![
@@ -1211,7 +1468,30 @@ impl Screen {
         } else {
             "Setting"
         };
-        if !self.has_catalog() && self.pending {
+        if matches!(self.pane, Pane::Review) && !self.saving {
+            self.paragraph(frame, body, "Review", self.review(), true);
+        } else if self.profile_mode && !self.saving {
+            if let Some(browser) = &self.profiles {
+                if browser.show_effect {
+                    let text = browser
+                        .effect
+                        .as_ref()
+                        .and_then(|(_, result)| result.clone())
+                        .unwrap_or_else(|| "Resolving this field's NuttX changes…".into());
+                    self.paragraph(frame, body, "NuttX effect of this field", text, true);
+                } else {
+                    browser.render(
+                        frame,
+                        body,
+                        &self.session.root,
+                        &self.draft,
+                        self.editor.is_none(),
+                    );
+                }
+            } else {
+                self.paragraph(frame, body, "Profile layers", self.message.clone(), true);
+            }
+        } else if !self.has_catalog() && self.pending {
             self.paragraph(
                 frame,
                 body,
@@ -1229,8 +1509,6 @@ impl Screen {
             self.paragraph(frame, body, "Configuration unavailable", problems, true);
         } else if self.saving {
             self.paragraph(frame, body, "Save & sync", "Saving reviewed sources and preparing build inputs…\n\nPlease wait for the result before continuing.".into(), true);
-        } else if matches!(self.pane, Pane::Review) {
-            self.paragraph(frame, body, "Review", self.review(), true);
         } else if frame.area().width >= 105 {
             let columns = Layout::default()
                 .direction(Direction::Horizontal)
@@ -1305,6 +1583,19 @@ impl Screen {
                         self.input
                     ),
                 ),
+                Editor::ProfileValue { field, cursor } => {
+                    let mut value = self.input.clone();
+                    value.insert(*cursor, '▏');
+                    frame.render_widget(
+                        Paragraph::new(vec![
+                            Line::from(field.label()),
+                            syntax::line(&value, Style::default()),
+                            Line::from(self.message.lines().next().unwrap_or("").to_owned()),
+                        ]).wrap(Wrap { trim: false }).block(pane_block("Edit TOML value", true)),
+                        popup,
+                    );
+                    return;
+                }
                 Editor::Choose { options, selected } => (
                     "Choose with ↑↓ and Enter",
                     options
@@ -1421,7 +1712,7 @@ impl Screen {
                     " pending"
                 } else if symbol.get("ownership").is_some() {
                     " owned"
-                } else if symbol["visibility"] == "n" {
+                } else if !catalog::visible_at(symbol, self.menu_context()) {
                     " unavailable"
                 } else {
                     ""
@@ -1527,14 +1818,16 @@ impl Screen {
                             | "Effective changes by NuttX group"
                             | "Resulting native changes"
                     );
-                Line::styled(
-                    line.to_owned(),
-                    if prominent {
-                        Style::default().add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default()
-                    },
-                )
+                let style = if prominent {
+                    Style::default().add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default()
+                };
+                if line.contains("CONFIG_") {
+                    syntax::line(line, style)
+                } else {
+                    Line::styled(line.to_owned(), style)
+                }
             })
             .collect::<Vec<_>>();
         let paragraph = Paragraph::new(Text::from(lines)).wrap(Wrap { trim: false });
@@ -1551,7 +1844,7 @@ impl Screen {
         if let Some(Row::Group(group)) = self.selected_row() {
             let mut path = self.group.clone();
             path.push(group.clone());
-            let rows = self.index.group(&path);
+            let rows = self.index.group(&path, self.show_hidden);
             let settings = rows.iter().filter(|row| row.setting().is_some()).count();
             return format!(
                 "{group}\n\n{} subgroups · {settings} settings in this menu",
@@ -1579,28 +1872,40 @@ impl Screen {
         if self.saving {
             return "Saving and preparing… Please wait.\nSources and build inputs are being synchronized.";
         }
-        if !self.has_catalog() {
-            return if self.pending {
-                "q Quit"
-            } else {
-                "↑↓ Scroll  q Quit"
-            };
-        }
         if let Some(editor) = &self.editor {
             return match editor {
                 Editor::Quit => "y Discard and quit  Enter/Esc Keep editing\nPreviously saved changes remain.",
                 Editor::Groups(_) => "Type Filter groups  ↑↓ Move  Enter Browse\nCtrl-U Clear  Esc Cancel",
                 Editor::Search => "Type Search prompts or CONFIG_ names\nEnter Search all settings  Ctrl-U Clear  Esc Cancel",
                 Editor::Value { .. } => "Type Native value  Enter Preview\nCtrl-U Clear  Esc Cancel",
+                Editor::ProfileValue { .. } => "←→ Move  Ctrl-U Clear  Enter Preview  Esc Cancel",
                 Editor::Related { .. } => "↑↓ Move  Enter Follow reference  Esc Back\n← Points into this setting  → Points to another setting",
                 Editor::Choose { .. } => "↑↓ Move  Enter Select value\nEsc Cancel",
+            };
+        }
+        if self.profile_mode && !matches!(self.pane, Pane::Review) {
+            return if self
+                .profiles
+                .as_ref()
+                .is_some_and(|browser| browser.show_effect)
+            {
+                "↑↓ Scroll  Esc Back  r Review draft  F2 NuttX"
+            } else {
+                "↑↓ Move  Enter Open  Space Edit  d Reset  i Compare field\n← Back  r Review  F2 NuttX  q Quit"
+            };
+        }
+        if !self.has_catalog() && !matches!(self.pane, Pane::Review) {
+            return if self.pending {
+                "F2 Profiles  q Quit"
+            } else {
+                "↑↓ Scroll  F2 Profiles  q Quit"
             };
         }
         if self.browsing_saved_menu() && !matches!(self.pane, Pane::Review) {
             return "↑↓ Move  Enter Open  ← Back  / Search  g Find group  q Quit";
         }
         if matches!(self.pane, Pane::List) && matches!(self.selected_row(), Some(Row::Group(_))) {
-            return "↑↓ Move  Enter/→ Open group  ← Back  / Search  g Find group\nc Changed  r Review  q Quit";
+            return "↑↓ Move  Enter/→ Open group  ← Back  / Search  g Find group\nz Show/hide unavailable  c Changed  r Review  q Quit";
         }
         match self.pane {
             Pane::Review if self.retry => "↑↓ Scroll  S Retry sync\nTab Settings  Esc Back  q Quit",
@@ -1608,7 +1913,7 @@ impl Screen {
             Pane::Review if !self.problems().is_empty() => "↑↓ Scroll  Resolve problems before saving\nTab Settings  Esc Back  q Quit",
             Pane::Review => "↑↓ Scroll  S Save & sync\nTab Settings  Esc Back  q Quit",
             Pane::List if self.retry || self.baseline.is_none() => "↑↓ Move  Enter Details  ← Back  / Search  g Find group\nc Changed  p Relationships  r Review  q Quit",
-            Pane::List => "↑↓ Move  Enter Details  Space Edit  ← Back  / Search  g Find group\nc Changed  p Relationships  r Review  q Quit",
+            Pane::List => "↑↓ Move  Enter Details  Space Edit  ← Back  / Search  g Find group\nz Show/hide unavailable  c Changed  p Relationships  r Review  q Quit",
             Pane::Detail if self.retry || self.baseline.is_none() => "↑↓ Scroll  p Relationships  t Technical details\nTab Settings  / Search  g Find group  r Review  Esc Back  q Quit",
             Pane::Detail => "↑↓ Scroll  Enter/Space Edit  p Relationships  d Reset  t Technical\nTab Settings  / Search  g Find group  r Review  Esc Back  q Quit",
         }
@@ -1920,6 +2225,9 @@ mod tests {
                 last_resolved: None,
                 index: Index::default(),
                 impact: None,
+                profiles: None,
+                profile_mode: false,
+                show_hidden: false,
                 filter: String::new(),
                 group: Vec::new(),
                 changed_only: false,
@@ -2414,6 +2722,11 @@ mod tests {
             1,
             preview(json!({"A":a,"B":b,"INTERNAL":internal})),
         ));
+        assert_eq!(
+            screen.groups(),
+            [Vec::<String>::new(), vec!["Systematic".into()]]
+        );
+        screen.key(key(KeyCode::Char('z'))).unwrap();
         screen.key(key(KeyCode::Char('g'))).unwrap();
         assert!(!screen.shortcuts().contains("q Quit"));
         assert!(screen.shortcuts().contains("Enter Browse"));
@@ -2446,6 +2759,50 @@ mod tests {
         assert!(render(&mut screen, 80, 24).contains("No matching groups"));
         screen.key(key(KeyCode::Esc)).unwrap();
         assert_eq!(screen.group, ["Drivers", "Serial"]);
+    }
+
+    #[test]
+    fn profile_fields_preview_and_compare_on_the_worker() {
+        let (mut screen, requests, _temp) = screen();
+        screen.accept(Resolved::Preview(
+            1,
+            preview(json!({"DEBUG":symbol("Debug","n","y")})),
+        ));
+        let field = FieldKey {
+            source: screen.session.root.join("board.overlay.toml"),
+            path: vec!["kconfig-add".into(), "set".into()],
+            index: Some(0),
+        };
+        screen.profiles = Some(profiles::Browser::new(vec![
+            nxrs_build::config_edit::Layer {
+                path: field.source.clone(),
+                kind: "Overlay",
+                fields: vec![nxrs_build::config_edit::Field {
+                    key: field.clone(),
+                    value: "\"DEBUG=n\"".into(),
+                    editable: true,
+                }],
+            },
+        ]));
+        screen.key(key(KeyCode::F(2))).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        assert!(render(&mut screen, 100, 25).contains("Native request · CONFIG_DEBUG"));
+        screen.key(key(KeyCode::Char(' '))).unwrap();
+        screen.input = "\"DEBUG=y\"".into();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        let Work::Preview(2, draft) = requests.try_recv().unwrap() else {
+            panic!("profile edit must resolve with the other draft edits");
+        };
+        assert_eq!(draft.profile[&field], "\"DEBUG=y\"");
+        screen.key(key(KeyCode::Char('i'))).unwrap();
+        let Work::Compare(2, compared, draft) = requests.try_recv().unwrap() else {
+            panic!("comparison must resolve the selected field on the worker");
+        };
+        assert_eq!(compared, field);
+        assert_eq!(draft.profile[&field], "\"DEBUG=y\"");
+        screen.accept(Resolved::Compared(2, field, "CONFIG_DEBUG: n → y".into()));
+        assert!(render(&mut screen, 100, 25).contains("CONFIG_DEBUG: n → y"));
+        assert!(screen.pending, "isolated comparison must not admit saving");
     }
 
     #[test]

@@ -21,7 +21,7 @@ impl Cache {
         let manifest = hash(&session.app.manifest).ok()?;
         let key = hash_bytes(
             format!(
-                "1 {profile} {manifest} {:?} {:?}",
+                "2 {profile} {manifest} {:?} {:?}",
                 session.app, session.options
             )
             .as_bytes(),
@@ -66,7 +66,13 @@ pub(super) fn snapshot(symbols: &Value) -> Option<Value> {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .map(|node| json!({"prompt": node["prompt"], "menu": node["menu"]}))
+                    .map(|node| {
+                        json!({
+                            "prompt": node["prompt"],
+                            "menu": node["menu"],
+                            "prompt_condition": {"value": node["prompt_condition"]["value"]},
+                        })
+                    })
                     .collect();
                 (
                     name.clone(),

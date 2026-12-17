@@ -166,7 +166,7 @@ cargo nxrs config --app event-demo --platform cores3
 
 With no arguments, the terminal command offers application and NuttX platform choices. From inside `app/<name>/`, it infers the application. Use the same `--manifest-path`, `--profile`, and ordered `--overlay` arguments as your build for an external application or product variant. `cargo nxrs config --help` lists selections and examples.
 
-1. **Find a setting.** The editor opens at the top of the NuttX menu. Use ↑ and ↓ to move, Enter or → to open a group, and ← to go up. The path at the top shows where you are. Use `g` to jump to a group by name, or `/` to search globally by prompt text, such as `debug assertions`, or by native symbol, such as `CONFIG_DEBUG_ASSERTIONS`. Escape closes the search results and returns to the menu you were browsing. On a setting, press Enter to read its details.
+1. **Find a setting.** The editor opens at the top of the NuttX menu with the prompts available in the current configuration. Use ↑ and ↓ to move, Enter or → to open a group, and ← to go up. Press `z` to show unavailable prompts. Use `g` to jump to a group, or `/` to search globally by prompt or native symbol, such as `CONFIG_DEBUG_ASSERTIONS`. Escape returns to the menu you were browsing. On a setting, press Enter to read its details.
 2. **Understand its state.** The summary shows the effective value and any restriction on editing. Press `p` for the relationship map. Its arrows show condition inputs, incoming and outgoing `select` and `imply` rules, and settings that reference this setting in their conditions. Use Enter to follow a link and Escape to return. Press `t` for the exact native expressions, defaults, and source locations.
 3. **Make an edit.** Press Space to change the value. NuttX evaluates dependencies and permitted values; a requested value that cannot take effect appears as a problem. Edited settings are marked in the list. Press `c` to toggle the Changed filter for settings requested in the current draft.
 4. **Review and save.** Press `r` or uppercase `S` to review. Blocking problems appear first. The bar chart counts effective value changes by top-level NuttX group after resolution. A setting with several locations counts once. Check the destination files and before-and-after values, then press `S` in Review to save and sync. After success, the saved configuration becomes the new baseline for later edits.
@@ -176,6 +176,12 @@ With no arguments, the terminal command offers application and NuttX platform ch
 Tab switches between Settings and Detail; the active pane is emphasized. Escape closes a popup, returns from a detail or prerequisite, or clears a list filter. It never quits the editor. Use `d` to remove an ordinary fragment override; for a resource pin, it discards that pin's unsaved edit. Press `q` or Ctrl-C to quit; unsaved edits require confirmation before being discarded. Previously saved edits remain.
 
 The Changed view tracks your draft requests. Pending values appear immediately while NuttX resolves the latest draft in the background. You can navigate and edit settings that were available in the last resolved configuration. Newly enabled settings become editable when their native conditions resolve. Review may show additional effective changes. Save & sync becomes available after the latest draft resolves.
+
+### Edit a profile or overlay
+
+Press **F2** to list the TOML profile and overlay files in the order NXRS applies them. Enter opens a layer. Space edits an existing value or list entry using TOML syntax. The editor shows the file that will be changed in Review. An inherited file may be shared by other profiles. Session selectors such as `extends` and `overlays` are read-only in this view.
+
+Fields that directly name a native symbol show its `CONFIG_*` name. After editing a field, press **i** to compare the current draft with the same draft without that edit. A later overlay can override the field, and settings used only by the Rust build can leave the Kconfig values unchanged. Use **d** to discard an individual field edit. Review shows the combined effects of the full draft. Press F2 to return to the native menu.
 
 ### Resource mutex defaults
 

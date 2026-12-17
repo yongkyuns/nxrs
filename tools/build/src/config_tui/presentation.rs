@@ -60,7 +60,8 @@ pub(super) fn detail(
     }
 
     let owner = symbol["ownership"]["owner"].as_str();
-    let unavailable = symbol["visibility"] == "n";
+    let unavailable = !super::catalog::visible_at(symbol, menu);
+    let editable_pin = editable_pin && (menu.is_none() || !unavailable);
     if editable_pin {
         rows.push("Editable resource pin · Space to change".into());
     } else if let Some(owner) = owner {
@@ -238,6 +239,15 @@ impl Impact {
                 ));
             }
         }
+        for (name, symbol) in before {
+            if !after.contains_key(name) {
+                *groups.entry("Removed from Kconfig".into()).or_default() += 1;
+                lines.push(format!(
+                    "  CONFIG_{name}: {} → (absent)",
+                    change_value(&symbol["effective"])
+                ));
+            }
+        }
         let mut by_group: Vec<_> = groups.into_iter().collect();
         by_group.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         if by_group.len() > 6 {
@@ -265,6 +275,57 @@ fn change_value(value: &Value) -> &str {
         None => "(unavailable)",
         Some("") => "(empty)",
         Some(value) => value,
+    }
+}
+
+pub(super) struct NativeValues {
+    config: Option<String>,
+    problems: Vec<String>,
+}
+
+impl NativeValues {
+    pub(super) fn from_report(report: &Value) -> Self {
+        Self {
+            config: report["config"].as_str().map(str::to_owned),
+            problems: report["problems"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    pub(super) fn compare(&self, without: &Preview) -> String {
+        let mut lines =
+            vec!["Current draft compared with the same draft without this edit.".into()];
+        for (title, problems) in [
+            (
+                "Without this edit",
+                Self::from_report(&without.report).problems,
+            ),
+            ("With this edit", self.problems.clone()),
+        ] {
+            if !problems.is_empty() {
+                lines.push(format!("\n{title}"));
+                lines.extend(problems);
+            }
+        }
+        lines.push("\nNative .config changes".into());
+        match (without.report["config"].as_str(), self.config.as_deref()) {
+            (Some(before), Some(after)) => {
+                let changes = nxrs_build::config_edit::native_differences(before, after);
+                if changes.is_empty() {
+                    lines.push("No effective Kconfig value changed.".into());
+                } else {
+                    lines.extend(changes);
+                }
+            }
+            _ => lines
+                .push("Both drafts need an effective native configuration for comparison.".into()),
+        }
+        lines.join("\n")
     }
 }
 

@@ -899,6 +899,20 @@ impl Profile {
             )
     }
 
+    /// Authored TOML layers in resolution order. Generated BSP inputs and
+    /// native Kconfig fragments have their own ownership.
+    pub fn toml_layers(&self) -> impl Iterator<Item = (&Path, &'static str)> {
+        self.inputs.iter().filter_map(|input| match input.kind {
+            InputKind::Profile => Some((input.path.as_path(), "Profile")),
+            InputKind::DeclaredOverlay | InputKind::CommandLineOverlay
+                if input.path.extension().is_none_or(|extension| extension != "conf") =>
+            {
+                Some((input.path.as_path(), "Overlay"))
+            }
+            _ => None,
+        })
+    }
+
     pub fn source_of(&self, field: &str) -> Option<&Path> {
         self.origins.get(field).map(PathBuf::as_path)
     }

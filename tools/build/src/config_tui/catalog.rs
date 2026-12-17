@@ -53,6 +53,7 @@ pub(super) struct Link {
 #[derive(Default)]
 pub(super) struct Index {
     menus: BTreeMap<Vec<String>, Arc<[Row]>>,
+    visible: BTreeMap<Vec<String>, Arc<[Row]>>,
     prompts: Vec<(String, String)>,
     outgoing: BTreeMap<String, Vec<Link>>,
     search: RefCell<(String, Arc<[Row]>)>,
@@ -62,6 +63,7 @@ impl Index {
     pub(super) fn new(symbols: &Value) -> Self {
         let mut index = Self::default();
         let mut menus = BTreeMap::from([(Vec::new(), BTreeSet::new())]);
+        let mut visible = menus.clone();
         for (name, symbol) in symbols.as_object().into_iter().flatten() {
             let mut text = format!("config_{}", name.to_lowercase());
             for node in array(&symbol["locations"]) {
@@ -74,17 +76,9 @@ impl Index {
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect();
-                for depth in 0..menu.len() {
-                    menus
-                        .entry(menu[..depth].to_vec())
-                        .or_default()
-                        .insert(Row::Group(menu[depth].clone()));
-                }
-                if !menu.is_empty() || symbol["visibility"] != "n" {
-                    menus
-                        .entry(menu)
-                        .or_default()
-                        .insert(Row::Setting(name.clone()));
+                add_location(&mut menus, &menu, name);
+                if symbol["visibility"] != "n" && node["prompt_condition"]["value"] != "n" {
+                    add_location(&mut visible, &menu, name);
                 }
             }
             index.prompts.push((name.clone(), text));
@@ -107,6 +101,10 @@ impl Index {
             .into_iter()
             .map(|(path, rows)| (path, rows.into_iter().collect()))
             .collect();
+        index.visible = visible
+            .into_iter()
+            .map(|(path, rows)| (path, rows.into_iter().collect()))
+            .collect();
         index.prompts.sort_by(|left, right| left.0.cmp(&right.0));
         index
     }
@@ -117,12 +115,27 @@ impl Index {
             .is_ok()
     }
 
-    pub(super) fn group(&self, path: &[String]) -> Arc<[Row]> {
-        self.menus.get(path).cloned().unwrap_or_default()
+    fn menus(&self, show_hidden: bool) -> &BTreeMap<Vec<String>, Arc<[Row]>> {
+        if show_hidden {
+            &self.menus
+        } else {
+            &self.visible
+        }
     }
 
-    pub(super) fn groups(&self) -> Vec<Vec<String>> {
-        self.menus.keys().cloned().collect()
+    pub(super) fn group(&self, path: &[String], show_hidden: bool) -> Arc<[Row]> {
+        self.menus(show_hidden)
+            .get(path)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn has_group(&self, path: &[String], show_hidden: bool) -> bool {
+        self.menus(show_hidden).contains_key(path)
+    }
+
+    pub(super) fn groups(&self, show_hidden: bool) -> Vec<Vec<String>> {
+        self.menus(show_hidden).keys().cloned().collect()
     }
 
     pub(super) fn search(&self, query: &str) -> Arc<[Row]> {
@@ -174,12 +187,23 @@ impl Index {
     }
 }
 
+fn add_location(menus: &mut BTreeMap<Vec<String>, BTreeSet<Row>>, menu: &[String], name: &str) {
+    for depth in 0..menu.len() {
+        menus
+            .entry(menu[..depth].to_vec())
+            .or_default()
+            .insert(Row::Group(menu[depth].clone()));
+    }
+    menus
+        .entry(menu.to_vec())
+        .or_default()
+        .insert(Row::Setting(name.into()));
+}
+
 pub(super) fn prompt_at<'a>(symbol: &'a Value, menu: Option<&[String]>) -> &'a str {
     if let Some(menu) = menu {
         if let Some(label) = array(&symbol["locations"]).find_map(|node| {
-            array(&node["menu"])
-                .filter_map(Value::as_str)
-                .eq(menu.iter().map(String::as_str))
+            in_menu(node, menu)
                 .then(|| node["prompt"].as_str())
                 .flatten()
         }) {
@@ -187,6 +211,23 @@ pub(super) fn prompt_at<'a>(symbol: &'a Value, menu: Option<&[String]>) -> &'a s
         }
     }
     super::prompt(symbol)
+}
+
+pub(super) fn visible_at(symbol: &Value, menu: Option<&[String]>) -> bool {
+    symbol["visibility"] != "n"
+        && menu.is_none_or(|menu| {
+            array(&symbol["locations"]).any(|node| {
+                in_menu(node, menu)
+                    && node["prompt"].is_string()
+                    && node["prompt_condition"]["value"] != "n"
+            })
+        })
+}
+
+fn in_menu(node: &Value, menu: &[String]) -> bool {
+    array(&node["menu"])
+        .filter_map(Value::as_str)
+        .eq(menu.iter().map(String::as_str))
 }
 
 fn array(value: &Value) -> impl Iterator<Item = &Value> {
