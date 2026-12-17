@@ -2,6 +2,7 @@
 use super::{describe, prompt, value_string};
 use nxrs_build::config_edit::{Draft, Preview};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 fn friendly_value(value: &str, kind: &str) -> String {
     match (kind, value) {
@@ -23,9 +24,10 @@ pub(super) fn detail(
     draft: &Draft,
     technical: bool,
     editable_pin: bool,
+    menu: Option<&[String]>,
 ) -> String {
     let symbol = &catalog[name];
-    let label = prompt(symbol);
+    let label = super::catalog::prompt_at(symbol, menu);
     let title = if label.is_empty() {
         format!("CONFIG_{name}")
     } else {
@@ -197,45 +199,78 @@ pub(super) fn detail(
             .into_iter()
             .map(|path| format!("Location: {path}")),
     );
-    rows.push(
-        if symbol["prerequisites"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty())
-        {
-            "p Inspect prerequisites · t Technical details".into()
-        } else {
-            "t Technical details".into()
-        },
-    );
+    rows.push("p Relationship map · t Technical details".into());
     for text in help {
         rows.push(format!("\nHelp\n{text}"));
     }
     rows.join("\n")
 }
 
-fn changed_symbols<'a>(
-    baseline: Option<&'a Value>,
-    report: &'a Value,
-) -> impl Iterator<Item = (&'a str, &'a Value, &'a Value)> {
-    report["symbols"]
-        .as_object()
-        .into_iter()
-        .flat_map(move |symbols| {
-            symbols.iter().filter_map(move |(name, symbol)| {
-                let old = &baseline?["symbols"][name]["effective"];
-                let new = &symbol["effective"];
-                (old != new).then_some((name.as_str(), old, new))
-            })
-        })
+#[derive(Default)]
+pub(super) struct Impact {
+    lines: Vec<String>,
+    by_group: Vec<(String, usize)>,
 }
 
-pub(super) fn native_change_count(baseline: Option<&Value>, report: &Value) -> usize {
-    changed_symbols(baseline, report).count()
+impl Impact {
+    pub(super) fn between(baseline: Option<&Value>, report: &Value) -> Option<Self> {
+        let before = baseline?["symbols"].as_object()?;
+        let after = report["symbols"].as_object()?;
+        let mut lines = Vec::new();
+        let mut groups = BTreeMap::<String, usize>::new();
+        for (name, symbol) in after {
+            let old = before
+                .get(name)
+                .map_or(&Value::Null, |symbol| &symbol["effective"]);
+            let new = &symbol["effective"];
+            if old != new {
+                let group = symbol["locations"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find_map(|node| node["menu"][0].as_str())
+                    .unwrap_or("Top-level settings");
+                *groups.entry(group.into()).or_default() += 1;
+                lines.push(format!(
+                    "  CONFIG_{name}: {} → {}",
+                    change_value(old),
+                    change_value(new)
+                ));
+            }
+        }
+        let mut by_group: Vec<_> = groups.into_iter().collect();
+        by_group.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        if by_group.len() > 6 {
+            let rest = by_group.drain(5..).map(|entry| entry.1).sum();
+            by_group.push(("Other groups".into(), rest));
+        }
+        Some(Self { lines, by_group })
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    fn chart(&self) -> impl Iterator<Item = String> + '_ {
+        let largest = self.by_group.iter().map(|entry| entry.1).max().unwrap_or(1);
+        self.by_group.iter().map(move |(group, count)| {
+            let bar = "█".repeat((count * 12).div_ceil(largest));
+            format!("  {bar:<12} {count:>3}  {group}")
+        })
+    }
+}
+
+fn change_value(value: &Value) -> &str {
+    match value.as_str() {
+        None => "(unavailable)",
+        Some("") => "(empty)",
+        Some(value) => value,
+    }
 }
 
 pub(super) fn review(
     preview: Option<&Preview>,
-    baseline: Option<&Value>,
+    impact: Option<&Impact>,
     save_error: Option<&str>,
     pending: bool,
     retry: bool,
@@ -248,16 +283,10 @@ pub(super) fn review(
         .map(Vec::as_slice)
         .unwrap_or_default();
     let problem_count = problems.len() + usize::from(save_error.is_some());
-    let native_changes = if preview.report["symbols"].is_object()
-        && baseline.is_some_and(|before| before["symbols"].is_object())
-    {
-        counted(
-            native_change_count(baseline, &preview.report),
-            "native change",
-        )
-    } else {
-        "native changes unavailable".into()
-    };
+    let native_changes = impact.map_or_else(
+        || "native changes unavailable".into(),
+        |impact| counted(impact.len(), "native change"),
+    );
     let mut rows = Vec::new();
     if pending {
         rows.push("Resolving latest draft · previous preview below".into());
@@ -296,6 +325,10 @@ pub(super) fn review(
             rows.push(format!("  {error}"));
         }
     }
+    if let Some(impact) = impact.filter(|impact| impact.len() > 0) {
+        rows.push("\nEffective changes by NuttX group".into());
+        rows.extend(impact.chart());
+    }
     rows.push(
         if retry {
             "\nSaved source edits"
@@ -311,23 +344,10 @@ pub(super) fn review(
         rows.extend(preview.authored.iter().map(|line| format!("  {line}")));
     }
     rows.push("\nResulting native changes".into());
-    if !preview.report["symbols"].is_object() || baseline.is_none() {
-        rows.push("  Unavailable until the draft resolves against a baseline.".into());
-    } else {
-        let changes = changed_symbols(baseline, &preview.report)
-            .map(|(name, old, new)| {
-                format!(
-                    "  CONFIG_{name}: {} → {}",
-                    value_string(old),
-                    value_string(new)
-                )
-            })
-            .collect::<Vec<_>>();
-        if changes.is_empty() {
-            rows.push("  None".into());
-        } else {
-            rows.extend(changes);
-        }
+    match impact {
+        Some(impact) if impact.len() > 0 => rows.extend(impact.lines.iter().cloned()),
+        Some(_) => rows.push("  None".into()),
+        None => rows.push("  Unavailable until the draft resolves against a baseline.".into()),
     }
     rows.join("\n")
 }
@@ -348,13 +368,13 @@ mod tests {
                 "help":"Long explanatory help follows the actual restriction."}]
         }, "A":{"type":"bool", "effective":"n", "locations":[{"prompt":"First route"}]},
             "B":{"type":"bool", "effective":"n", "locations":[{"prompt":"Second route"}]}});
-        let summary = detail("TARGET", &catalog, &Draft::default(), false, false);
+        let summary = detail("TARGET", &catalog, &Draft::default(), false, false, None);
         assert!(summary.starts_with("Optional subsystem\nCurrent value: Off (n)"));
         assert!(summary.contains("Unavailable · native requirements are not met"));
         assert!(summary.contains("Requires CONFIG_A || CONFIG_B (n)"));
         assert!(summary.contains("Current inputs: First route: Off (n); Second route: Off (n)"));
         assert!(summary.contains("Location: Features › Optional"));
-        assert!(summary.contains("p Inspect prerequisites"));
+        assert!(summary.contains("p Relationship map"));
         assert!(summary.find("Requires").unwrap() < summary.find("Long explanatory help").unwrap());
         assert!(!summary.contains("Default"));
     }
@@ -367,7 +387,7 @@ mod tests {
             "locations":[{"prompt":"Hidden feature", "menu":["Features"],
                 "prompt_condition":{"expression":"CONFIG_EXPERT || CONFIG_TEST", "value":"n"}}]
         }});
-        let summary = detail("TARGET", &catalog, &Draft::default(), false, false);
+        let summary = detail("TARGET", &catalog, &Draft::default(), false, false, None);
         assert!(summary.contains("Unavailable · no visible prompt"));
         assert!(summary.contains("Prompt condition: CONFIG_EXPERT || CONFIG_TEST (n)"));
         assert!(!summary.contains("native requirements are not met"));
@@ -383,13 +403,15 @@ mod tests {
         });
         let mut draft = Draft::default();
         draft.pins.insert("PIN".into(), 14);
-        let editable = detail("PIN", &catalog, &draft, false, true);
+        let editable = detail("PIN", &catalog, &draft, false, true, None);
         assert!(editable.contains("Editable resource pin"));
         assert!(editable.contains("Pending request: 14"));
         assert!(editable.contains("Save destination: board.toml"));
         assert!(!editable.contains("Read-only"));
-        assert!(detail("PIN", &catalog, &draft, false, false).contains("Read-only"));
-        assert!(detail("TEXT", &catalog, &draft, false, false).contains("Current value: \"n\""));
+        assert!(detail("PIN", &catalog, &draft, false, false, None).contains("Read-only"));
+        assert!(
+            detail("TEXT", &catalog, &draft, false, false, None).contains("Current value: \"n\"")
+        );
     }
 
     #[test]
@@ -402,13 +424,15 @@ mod tests {
         preview
             .authored
             .push("product/native.conf\n  CONFIG_OPTION_00: n → y".into());
-        let text = review(Some(&preview), Some(&before), None, false, false);
+        let impact = Impact::between(Some(&before), &preview.report);
+        let text = review(Some(&preview), impact.as_ref(), None, false, false);
         assert!(text.starts_with("1 source edit · 40 native changes · 1 problem"));
         assert!(
             text.find("Requested value cannot take effect").unwrap()
                 < text.find("Your source edits").unwrap()
         );
         assert!(text.contains("product/native.conf"));
+        assert!(text.contains(" 40  Top-level settings"));
         assert!(text.contains("CONFIG_OPTION_39: n → y"));
         assert!(!text.contains("Ready to save"));
     }
@@ -423,12 +447,13 @@ mod tests {
         preview
             .edits
             .insert("product/native.conf".into(), "CONFIG_DEBUG=y\n".into());
-        let pending = review(Some(&preview), Some(&preview.report), None, true, false);
+        let impact = Impact::between(Some(&preview.report), &preview.report);
+        let pending = review(Some(&preview), impact.as_ref(), None, true, false);
         assert!(pending.starts_with("Resolving latest draft · previous preview below"));
         assert!(!pending.contains("Ready to save"));
         let retry = review(
             Some(&preview),
-            Some(&preview.report),
+            impact.as_ref(),
             Some("Compiler unavailable\nFull diagnostic"),
             false,
             true,
