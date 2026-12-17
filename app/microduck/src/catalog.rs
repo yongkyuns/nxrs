@@ -167,12 +167,20 @@ pub struct MovementBinding {
 }
 
 impl BodyProfile {
-    /// Return the package configured for this movement, if there is one.
+    /// Return the requested package when the catalog admits it for this body,
+    /// motor base, and movement. A custom profile can restrict that selection.
     pub fn package(&self, movement: Movement) -> Option<&'static PolicyPackage> {
-        self.movements
+        let selected = self
+            .movements
             .iter()
-            .find(|binding| binding.movement == movement)
-            .map(|binding| binding.package)
+            .find(|binding| binding.movement == movement)?
+            .package;
+        let registered = body_profile(self.body, self.motor_base)?;
+        registered
+            .movements
+            .iter()
+            .any(|binding| binding.movement == movement && std::ptr::eq(binding.package, selected))
+            .then_some(selected)
     }
 }
 

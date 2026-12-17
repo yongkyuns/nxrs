@@ -107,6 +107,37 @@ fn body_motor_base_and_movement_resolve_to_an_explicit_package() {
     }
 }
 
+#[test]
+fn custom_profiles_cannot_bypass_catalog_compatibility() {
+    static WALK: [MovementBinding; 1] = [MovementBinding {
+        movement: Movement::Walk,
+        package: &OPENMD_WALK_PACKAGE,
+    }];
+    static PROFILES: [BodyProfile; 2] = [
+        BodyProfile {
+            body: BodyId::Microduck,
+            motor_base: MotorBase::FeetechHd1910,
+            movements: &WALK,
+        },
+        BodyProfile {
+            body: BodyId::Microduck,
+            motor_base: MotorBase::DynamixelXl330,
+            movements: &WALK,
+        },
+    ];
+
+    for profile in &PROFILES {
+        assert!(profile.package(Movement::Walk).is_none());
+        assert!(matches!(
+            MovementController::new(profile, Movement::Walk, &Sensors::default()),
+            Err(MotionError::UnsupportedMovement {
+                movement: Movement::Walk,
+                ..
+            })
+        ));
+    }
+}
+
 fn expected_blend(
     from: &[f32; JOINT_COUNT],
     target: &[f32; JOINT_COUNT],
