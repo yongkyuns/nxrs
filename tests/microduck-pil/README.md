@@ -93,6 +93,10 @@ returns joint targets. The viewer advances after each reply, and each update
 still represents 20 ms of simulated time. Pass `--pace` to measure strict
 wall-clock deadlines. On macOS, use the venv's `mjpython` for the viewer.
 
+In reply-driven mode, a CoreS3 with a headless Mac averaged 50.03 Hz over
+1,700 steering-and-idle updates and 48.85 Hz over 3,000 sustained-steering
+updates.
+
 On a nearby computer, install Bleak and send a short movement command while
 the simulator runs. The sender refreshes the command and sends neutral before
 closing. The board returns to neutral if a command expires or the peer disconnects.

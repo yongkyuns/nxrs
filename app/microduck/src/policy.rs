@@ -96,18 +96,21 @@ impl<const INPUT: usize, const OUTPUT: usize> Dense<INPUT, OUTPUT> {
     }
 }
 
-// Reduce loop overhead while preserving the order of float32 accumulation.
-fn dot(input: &[f32], weights: &[f32], mut value: f32) -> f32 {
+// Keep independent accumulators so each multiply-add can run while the
+// previous result is still in flight.
+fn dot(input: &[f32], weights: &[f32], bias: f32) -> f32 {
     let (samples, sample_tail) = input.as_chunks::<4>();
     let (weights, weight_tail) = weights.as_chunks::<4>();
+    let (mut sum0, mut sum1, mut sum2, mut sum3) = (bias, 0.0, 0.0, 0.0);
     for ([x0, x1, x2, x3], [w0, w1, w2, w3]) in samples.iter().zip(weights) {
-        value += w0 * x0;
-        value += w1 * x1;
-        value += w2 * x2;
-        value += w3 * x3;
+        sum0 = w0.mul_add(*x0, sum0);
+        sum1 = w1.mul_add(*x1, sum1);
+        sum2 = w2.mul_add(*x2, sum2);
+        sum3 = w3.mul_add(*x3, sum3);
     }
+    let mut value = (sum0 + sum1) + (sum2 + sum3);
     for (weight, sample) in weight_tail.iter().zip(sample_tail) {
-        value += weight * sample;
+        value = weight.mul_add(*sample, value);
     }
     value
 }
