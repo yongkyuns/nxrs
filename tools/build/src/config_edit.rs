@@ -239,6 +239,21 @@ impl Session {
         source_transaction::publish(&self.root, &self.observations, &preview.edits)
     }
 
+    /// Resolve the exact candidate with standalone olddefconfig before publishing.
+    pub fn verify(&self, preview: &Preview, inspection: &mut nuttx::Inspection) -> Result<()> {
+        check_report(&preview.report)?;
+        if preview.edits.is_empty() {
+            return Ok(());
+        }
+        let profile = self.profile.with_source_edits(&self.root, &preview.edits)?;
+        if profile.input_fingerprint() != preview.profile_fingerprint {
+            return Err("configuration inputs changed since the draft was reviewed".into());
+        }
+        let native = inspection.inspect(&self.root, &self.app, &profile, &self.options)?;
+        check_report(&native)?;
+        verify_preview(effective_config(&preview.report)?, effective_config(&native)?)
+    }
+
     fn saved_profile(&self, preview: &Preview) -> Result<Profile> {
         check_report(&preview.report)?;
         self.observed_source(&self.app.manifest)?;
@@ -277,24 +292,25 @@ impl Session {
         let resolved = self.saved_profile(preview)?;
         let saved = inspection.inspect(&self.root, &self.app, &resolved, &self.options)?;
         check_report(&saved)?;
-        let config = |report: &Value| {
-            report["config"]
-                .as_str()
-                .map(str::to_owned)
-                .ok_or("missing effective configuration")
-        };
-        verify_preview(&config(&preview.report)?, &config(&saved)?)?;
+        let config = effective_config(&saved)?;
+        verify_preview(effective_config(&preview.report)?, config)?;
         nuttx::prepare_config(
             &self.root,
             &self.app,
             &resolved,
             &self.out,
             &self.options,
-            &config(&saved)?,
+            config,
         )?;
         self.observed_source(&self.app.manifest)?;
         Ok(())
     }
+}
+
+fn effective_config(report: &Value) -> Result<&str> {
+    report["config"]
+        .as_str()
+        .ok_or_else(|| "missing effective configuration".into())
 }
 
 fn edit_fragment(original: &str, edits: &BTreeMap<String, Option<String>>) -> String {

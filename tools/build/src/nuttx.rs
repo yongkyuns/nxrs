@@ -16,6 +16,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+mod inspection_cache;
 fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
     value[key]
         .as_str()
@@ -604,18 +605,26 @@ fn stage_board(profile: &Profile, out: &Path, reused: bool) -> Result<Vec<PathBu
 }
 
 struct InspectionInputs {
-    directory: crate::TempDir,
-    board_identity: String,
+    model: Option<nuttx_config::LiveModel>,
+    directory: inspection_cache::Directory,
+    board_identity: Value,
     seed: String,
     tools: nuttx_config::ConfigTools,
 }
 
 #[derive(Default)]
-pub struct Inspection(Option<InspectionInputs>);
+pub struct Inspection {
+    inputs: Option<InspectionInputs>,
+    live: bool,
+}
 
 impl Inspection {
     pub fn new() -> Self {
-        Self(None)
+        Self::default()
+    }
+
+    pub fn editor() -> Self {
+        Self { live: true, ..Self::default() }
     }
 
     pub fn inspect(&mut self, root: &Path, app: &App, p: &Profile, options: &Options) -> Result<Value> {
@@ -624,37 +633,68 @@ impl Inspection {
         let protected = deployment["nuttx-build-mode"] == "protected";
         let board = string(&p.data, "board")?;
         let board_configuration = board_configuration(p)?;
-        let board_identity = json!({"board":board,
-            "custom":p.native_board().map(|board| (&board.directory, &board.files))})
-        .to_string();
         let mut configuration = Configuration::assemble(p, app, protected, options)?;
+        let iram = iram_layout_source(root, p)?;
+        // Make selects its Kconfig includes and source links from these inputs.
+        let make_settings = configuration
+            .values
+            .iter()
+            .filter(|(name, _)| {
+                ["ARCH", "APPS_", "HOST_", "WINDOWS_", "BUILD_"]
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let board_identity = json!({"board":board, "make":make_settings,
+            "iram":iram.as_deref().map(hash).transpose()?,
+            "custom":p.native_board().map(|board| (&board.directory, &board.files))});
         if self
-            .0
+            .inputs
             .as_ref()
             .is_none_or(|inputs| inputs.board_identity != board_identity)
         {
+            self.inputs = None;
             let tools =
                 nuttx_config::ConfigTools::prepare(root, &env::var_os("PATH").unwrap_or_default())?;
-            let parent = env::temp_dir().canonicalize().map_err(|e| e.to_string())?;
-            let temp = crate::TempDir::new(&parent)?;
-            stage_sources(root, &temp.0)?;
-            stage_board(p, &temp.0, false)?;
-            stage_application(root, &temp.0)?;
-            if let Some(layout) = iram_layout_source(root, p)? {
-                stage_iram_layout(&layout, &temp.0.join("nuttx"))?;
-            }
-            let seed = nuttx_config::seed(&temp.0.join("nuttx"), &board_configuration, |name| {
-                tools.command(inspection_command(name))
-            })?;
-            self.0 = Some(InspectionInputs {
-                directory: temp,
+            let identity = self.live
+                .then(|| inspection_cache::inputs(root, &board_identity, iram.as_deref()))
+                .transpose()?;
+            let (mut directory, cached_seed) =
+                inspection_cache::Directory::open(root, identity.as_ref())?;
+            let seed = if let Some(seed) = cached_seed {
+                seed
+            } else {
+                let out = &directory.path;
+                stage_sources(root, out)?;
+                stage_board(p, out, false)?;
+                stage_application(root, out)?;
+                if let Some(layout) = &iram {
+                    stage_iram_layout(layout, &out.join("nuttx"))?;
+                }
+                let seed = nuttx_config::seed(&out.join("nuttx"), &board_configuration, |name| {
+                    tools.command(inspection_command(name))
+                })?;
+                if let Some(expected) = &identity {
+                    let now = inspection_cache::inputs(root, &board_identity, iram.as_deref())?;
+                    if now != *expected {
+                        return Err(
+                            "native source inputs changed during preparation; reopen the editor".into()
+                        );
+                    }
+                    directory.complete(expected, &seed)?;
+                }
+                seed
+            };
+            self.inputs = Some(InspectionInputs {
+                model: None,
+                directory,
                 board_identity,
                 seed,
                 tools,
             });
         }
-        let inputs = self.0.as_ref().ok_or("missing native inspection inputs")?;
-        let out = &inputs.directory.0;
+        let inputs = self.inputs.as_mut().ok_or("missing native inspection inputs")?;
+        let out = &inputs.directory.path;
         if let Some(radio) = p.data.get("radio-firmware") {
             let radio = radio.as_str().ok_or("radio-firmware must be a string")?;
             if !radio.is_empty() {
@@ -664,14 +704,40 @@ impl Inspection {
         }
         let nuttx = out.join("nuttx");
         let command = |name: &str| inputs.tools.command(inspection_command(name));
-        let mut report =
-            nuttx_config::resolve(root, &nuttx, out, &inputs.seed, &configuration, true, command)?;
+        let mut report = if self.live {
+            // A failed worker does not remain attached to the next preview.
+            let update = if let Some(mut model) = inputs.model.take() {
+                model
+                    .resolve(&nuttx, &inputs.seed, &configuration)
+                    .map(|report| (model, report))
+            } else {
+                nuttx_config::LiveModel::start(
+                    root, &nuttx, &inputs.seed, &configuration, command("make"),
+                )
+            };
+            let (model, report) = match update {
+                Ok(result) => result,
+                Err(error) => {
+                    // Reopening a failed editor prepares a fresh generation.
+                    inputs.directory.invalidate();
+                    return Err(error);
+                }
+            };
+            inputs.model = Some(model);
+            report
+        } else {
+            nuttx_config::resolve(root, &nuttx, out, &inputs.seed, &configuration, true, command)?
+        };
         let config = read(&nuttx.join(".config"))?;
         if let Err(error) = configuration.validate(p, &config) {
             report["problems"].as_array_mut().ok_or("missing configuration diagnostics")?.push(json!(error));
         }
         configuration.add_provenance(p, &mut report)?;
-        report["stage"] = json!("native olddefconfig");
+        report["stage"] = json!(if self.live {
+            "live Kconfig preview"
+        } else {
+            "native olddefconfig"
+        });
         report["board"] = json!(board);
         report["profile"] = json!(p.name());
         report["application"] = json!(app.bin);

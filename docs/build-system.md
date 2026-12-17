@@ -288,6 +288,13 @@ review, source ownership, repeat saves, and failure recovery. `config check`,
 the subsequent Make context, and the build checks configuration and header
 identities after linking.
 
+The editor keeps one prepared board tree per checkout under
+`target/nxrs-config/inspection`. It reuses the tree after a clean close when
+the pinned sources, patches, and board inputs match. An interrupted or
+concurrent editor uses a separate tree. During editing, one Kconfiglib model
+returns updates for changed settings. Save & sync checks the reviewed draft
+with standalone `olddefconfig` before writing the source files.
+
 A profile's optional top-level `nuttx-config = "nuttx.conf"` points to a
 native fragment relative to the profile that declares it. An inherited
 reference keeps that location unless the child replaces it. If there is no
