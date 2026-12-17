@@ -108,7 +108,8 @@ jobs:
   native:
     name: Native qualification (${{ matrix.os }})
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 15
+    # Windows needs more time for the detached consumers' cold builds.
+    timeout-minutes: ${{ matrix.platform == 'windows' && 25 || 15 }}
     strategy:
       fail-fast: false
       matrix:
