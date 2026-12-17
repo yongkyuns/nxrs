@@ -603,8 +603,15 @@ fn stage_board(profile: &Profile, out: &Path, reused: bool) -> Result<Vec<PathBu
     Ok(inputs)
 }
 
+struct InspectionInputs {
+    directory: crate::TempDir,
+    board_identity: String,
+    seed: String,
+    tools: nuttx_config::ConfigTools,
+}
+
 #[derive(Default)]
-pub struct Inspection(Option<(crate::TempDir, String, String)>);
+pub struct Inspection(Option<InspectionInputs>);
 
 impl Inspection {
     pub fn new() -> Self {
@@ -621,16 +628,13 @@ impl Inspection {
             "custom":p.native_board().map(|board| (&board.directory, &board.files))})
         .to_string();
         let mut configuration = Configuration::assemble(p, app, protected, options)?;
-        let command = |name: &str| {
-            let mut command = Command::new(name);
-            command.env("LC_ALL", "C");
-            command
-        };
         if self
             .0
             .as_ref()
-            .is_none_or(|(_, previous, _)| previous != &board_identity)
+            .is_none_or(|inputs| inputs.board_identity != board_identity)
         {
+            let tools =
+                nuttx_config::ConfigTools::prepare(root, &env::var_os("PATH").unwrap_or_default())?;
             let parent = env::temp_dir().canonicalize().map_err(|e| e.to_string())?;
             let temp = crate::TempDir::new(&parent)?;
             stage_sources(root, &temp.0)?;
@@ -639,11 +643,18 @@ impl Inspection {
             if let Some(layout) = iram_layout_source(root, p)? {
                 stage_iram_layout(&layout, &temp.0.join("nuttx"))?;
             }
-            let seed = nuttx_config::seed(&temp.0.join("nuttx"), &board_configuration, command)?;
-            self.0 = Some((temp, board_identity, seed));
+            let seed = nuttx_config::seed(&temp.0.join("nuttx"), &board_configuration, |name| {
+                tools.command(inspection_command(name))
+            })?;
+            self.0 = Some(InspectionInputs {
+                directory: temp,
+                board_identity,
+                seed,
+                tools,
+            });
         }
-        let (temp, _, seed) = self.0.as_ref().ok_or("missing native inspection inputs")?;
-        let out = &temp.0;
+        let inputs = self.0.as_ref().ok_or("missing native inspection inputs")?;
+        let out = &inputs.directory.0;
         if let Some(radio) = p.data.get("radio-firmware") {
             let radio = radio.as_str().ok_or("radio-firmware must be a string")?;
             if !radio.is_empty() {
@@ -652,7 +663,9 @@ impl Inspection {
             }
         }
         let nuttx = out.join("nuttx");
-        let mut report = nuttx_config::resolve(root, &nuttx, out, seed, &configuration, true, command)?;
+        let command = |name: &str| inputs.tools.command(inspection_command(name));
+        let mut report =
+            nuttx_config::resolve(root, &nuttx, out, &inputs.seed, &configuration, true, command)?;
         let config = read(&nuttx.join(".config"))?;
         if let Err(error) = configuration.validate(p, &config) {
             report["problems"].as_array_mut().ok_or("missing configuration diagnostics")?.push(json!(error));
@@ -672,6 +685,12 @@ impl Inspection {
             .collect::<BTreeMap<_, _>>());
         Ok(report)
     }
+}
+
+fn inspection_command(name: &str) -> Command {
+    let mut command = Command::new(name);
+    command.env("LC_ALL", "C");
+    command
 }
 
 pub fn inspect_config(root: &Path, app: &App, p: &Profile, options: &Options) -> Result<Value> {
@@ -866,12 +885,10 @@ fn build_or_prepare(
     let entry = stage_application(root, &out)?;
     let radio_inputs = configure_radio(root, &out, radio, &mut configuration)?;
     if !reused {
-        let seed =
-            nuttx_config::seed(&nuttx, &board_configuration(p)?, |name| tools.command(name))?;
-        let report =
-            nuttx_config::resolve(root, &nuttx, &out, &seed, &configuration, false, |name| {
-                tools.command(name)
-            })?;
+        let config_tools = nuttx_config::ConfigTools::prepare(root, &tools.path)?;
+        let command = |name: &str| config_tools.command(tools.command(name));
+        let seed = nuttx_config::seed(&nuttx, &board_configuration(p)?, command)?;
+        let report = nuttx_config::resolve(root, &nuttx, &out, &seed, &configuration, false, command)?;
         nuttx_config::check_report(&report)?;
     }
     let config = read(&nuttx.join(".config"))?;

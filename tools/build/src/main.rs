@@ -82,9 +82,11 @@ Run from the Nxrs checkout, or pass --workspace-root <path> before config.
 In an app/ directory, config can infer the application. Scripts must provide
 any ambiguous app/platform selections. Selection paths are relative to the root.
 
-Inspection needs the NuttX host tools and pinned kconfiglib==14.1.0. Save & sync
-also needs the target compiler/SDK; it writes the owning fragment or resource
-profile, then refreshes prepared build inputs. Firmware compilation is separate.
+Inspection needs the NuttX host tools and pinned kconfiglib==14.1.0. On macOS,
+NXRS uses python3 and caches missing Kconfig tools under target/nxrs-config.
+The first download needs network access. Save & sync needs the target compiler/SDK.
+It writes the owning fragment or resource profile and refreshes
+prepared build inputs. Firmware compilation is separate.
 Use the same selection with cargo nxrs build to build the saved configuration.
 See website/guide/profiles.md#configure-nuttx for editing and source ownership.
 Use cargo nxrs build --help for additional build and qualification options."

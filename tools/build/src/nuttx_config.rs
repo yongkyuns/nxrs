@@ -10,6 +10,9 @@ use crate::{
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::Path, process::Command};
 
+mod host;
+pub(crate) use host::ConfigTools;
+
 const EXCLUSIVE_WIFI_CONFLICTS: &[&str] = &["NETINIT_DHCPC", "WIRELESS_WAPI", "SYSTEM_DHCPC_RENEW"];
 const EXCLUSIVE_WIFI_NSH_DISABLE: &[&str] = &["NSH_DISABLE_IFCONFIG", "NSH_DISABLE_IFUPDOWN"];
 
@@ -807,7 +810,13 @@ pub(crate) fn resolve(
     crate::write_json(&query, &json!({"requests": requests, "catalog": catalog}))?;
     // Resolve the Python entry before invoking NuttX Make. Make can modify PATH,
     // and canonicalizing a venv symlink would lose its site-packages context.
-    let python = kconfig_python(&std::env::var_os("PATH").unwrap_or_default())?;
+    let mut make = command("make");
+    let inherited_path = std::env::var_os("PATH").unwrap_or_default();
+    let path = make
+        .get_envs()
+        .find_map(|(key, value)| (key == "PATH").then_some(value).flatten())
+        .unwrap_or(&inherited_path);
+    let python = kconfig_python(path)?;
     let python = python
         .to_str()
         .ok_or("NuttX Kconfig Python path must be UTF-8")?;
@@ -823,7 +832,7 @@ pub(crate) fn resolve(
     )?;
     // Set the recipe operation only. Keep NuttX's KCONFIG_ENV and
     // apps_preconfig so the adapter sees the same tree as olddefconfig.
-    let output = command("make")
+    let output = make
         .current_dir(nuttx)
         .arg("olddefconfig")
         .arg(format!(
