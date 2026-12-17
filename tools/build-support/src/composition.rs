@@ -463,6 +463,55 @@ pub(crate) fn resolve_with_origins(
     resolve_with_providers_and_origins(data, imu_provider, "none", origins, catalogs)
 }
 
+pub(crate) fn require_header(
+    data: &Value,
+    imu_provider: &str,
+    gnss_provider: &str,
+    origins: &BTreeMap<String, PathBuf>,
+    catalogs: &Catalogs,
+) -> Result<()> {
+    if data.get("composition").is_some() {
+        return Ok(());
+    }
+    let has_graph_fields = ["resources", "devices", "aliases"]
+        .iter()
+        .any(|key| data.get(*key).is_some());
+    if data
+        .pointer("/hal")
+        .and_then(Value::as_object)
+        .is_some_and(|bindings| bindings.values().any(|provider| provider == "simulation"))
+    {
+        return Err(diagnostic(
+            origins,
+            "composition",
+            "simulation HAL bindings require composition.mode = simulation",
+        ));
+    }
+    if has_graph_fields {
+        return Err(diagnostic(
+            origins,
+            "resources",
+            "resources/devices/aliases require a composition version header",
+        ));
+    }
+    if imu_provider == "nuttx"
+        || gnss_provider == "nuttx"
+        || catalogs.packages().any(|(capability, package)| {
+            data["hal"][capability] == "nuttx" && !package.drivers.is_empty()
+        })
+        || ["imu", "gnss", "simulation"]
+            .iter()
+            .any(|field| data.get(*field).is_some())
+    {
+        return Err(diagnostic(
+            origins,
+            "composition",
+            "sensor and simulation profiles require composition version 1 with explicit bindings",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn resolve_with_providers_and_origins(
     data: &Value,
     imu_provider: &str,
@@ -474,43 +523,8 @@ pub(crate) fn resolve_with_providers_and_origins(
         return Err(diagnostic(origins, "roles", "rename [roles] to [aliases]"));
     }
     let native_endpoints = native_endpoints(data, origins)?;
-    let has_graph_fields = ["resources", "devices", "aliases"]
-        .iter()
-        .any(|key| data.get(*key).is_some());
     let Some(header_value) = data.get("composition") else {
-        if data
-            .pointer("/hal")
-            .and_then(Value::as_object)
-            .is_some_and(|bindings| bindings.values().any(|provider| provider == "simulation"))
-        {
-            return Err(diagnostic(
-                origins,
-                "composition",
-                "simulation HAL bindings require composition.mode = simulation",
-            ));
-        }
-        if has_graph_fields {
-            return Err(diagnostic(
-                origins,
-                "resources",
-                "resources/devices/aliases require a composition version header",
-            ));
-        }
-        if imu_provider == "nuttx"
-            || gnss_provider == "nuttx"
-            || catalogs.packages().any(|(capability, package)| {
-                data["hal"][capability] == "nuttx" && !package.drivers.is_empty()
-            })
-            || ["imu", "gnss", "simulation"]
-                .iter()
-                .any(|field| data.get(*field).is_some())
-        {
-            return Err(diagnostic(
-                origins,
-                "composition",
-                "sensor and simulation profiles require composition version 1 with explicit bindings",
-            ));
-        }
+        require_header(data, imu_provider, gnss_provider, origins, catalogs)?;
         validate_resource_claims(
             &BTreeMap::new(),
             &BTreeMap::new(),

@@ -36,6 +36,9 @@ def firmware_profiles():
     paths = [*PLATFORMS.glob("*/profile.toml"), *PLATFORMS.glob("*/profiles/*.toml"),
              *FIXTURES.glob("*.toml")]
     for path in sorted(paths):
+        if path.name.endswith(".overlay.toml"):
+            # *.overlay.toml files modify a profile; they are not profiles.
+            continue
         name = tomllib.loads(path.read_text())["name"] if path.name == "profile.toml" else path.stem
         if PLATFORM_CONFIG.resolve(name).get("board"):
             yield name, path
@@ -148,11 +151,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                 # Hardware qualification does not implicitly select sensor mocks.
                 cores3 = {"gnss": "nuttx", "imu": "nuttx"}
                 expected = {"m5stack-cores3-gnss": cores3,
-                            "m5stack-cores3-microduck": {"execution": "nuttx"},
-                            "m5stack-cores3-microduck-dynamixel": {"execution": "nuttx"},
-                            "m5stack-cores3-microduck-pil": {"console": "nuttx", "execution": "nuttx"},
-                            "m5stack-cores3-microduck-pil-ble": dict.fromkeys(
-                                ("console", "execution", "ble"), "nuttx"),
+                            "m5stack-cores3-microduck": {"execution": "nuttx", "ble": "nuttx"},
+                            "m5stack-cores3-microduck-dynamixel": {"execution": "nuttx", "ble": "nuttx"},
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
                                 ("imu", "gnss", "console", "syslog", "display", "touch", "settings",
@@ -595,7 +595,8 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertEqual(output["backend"],"nuttx")
         fixture = json.loads(self.cargo_firmware(
             "build", "--manifest-path", "tests/microduck-pil/Cargo.toml",
-            "--profile", "m5stack-cores3-microduck-pil", "--dry-run",
+            "--profile", "m5stack-cores3-microduck",
+            "--overlay", "tests/profiles/microduck-pil.overlay.toml", "--dry-run",
         ).stdout)
         self.assertEqual(fixture["deployment"]["app_package"], "nxrs-microduck-pil")
         self.assertEqual(fixture["command"], "microduck_pil")

@@ -2,10 +2,10 @@ name: Microduck controller and CoreS3 build
 
 on:
   pull_request:
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/microduck-*.conf', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   push:
     branches: [main]
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/microduck-*.conf', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   workflow_dispatch:
 
 permissions:
@@ -39,16 +39,24 @@ jobs:
           python -m pip install -r tools/microduck/requirements.txt -r tools/microduck/requirements-pil.txt
           mkdir -p target
           python -c 'import sys, urllib.request; sys.path.insert(0, "tools/microduck"); from export_policy import MODEL_URL; urllib.request.urlretrieve(MODEL_URL, "target/microduck-velstand.onnx")'
-          python tools/microduck/export_policy.py --onnx target/microduck-velstand.onnx --check
+          python - <<'PY'
+          import sys, urllib.request
+          sys.path.insert(0, "tools/microduck")
+          from export_policy import OPENMD_COMMIT, OPENMD_POLICIES, OPENMD_REPOSITORY
+          for item in OPENMD_POLICIES.values():
+              url = f"https://raw.githubusercontent.com/{OPENMD_REPOSITORY}/{OPENMD_COMMIT}/policies/{item['onnx']}"
+              urllib.request.urlretrieve(url, f"target/{item['onnx']}")
+          PY
+          python tools/microduck/export_policy.py --onnx target/microduck-velstand.onnx --openmd-dir target --check
       - name: Check behavior, native values and allocation
         run: |
           cargo test --locked -p nxrs-microduck -p nxrs-dynamixel -p nxrs-feetech
           cargo test --locked -p nxrs-execution --features probe
           cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
-          cargo test --locked --release -p nxrs-microduck-pil --features ble-control
+          cargo test --locked --release -p nxrs-microduck-pil
           cargo test --locked -p nxrs-console
           cargo fmt --check -p nxrs-feetech -p nxrs-microduck-dynamixel -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console
-          cargo clippy --locked -p nxrs-feetech -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console --all-targets --features probe,nxrs-microduck-pil/ble-control -- -D warnings
+          cargo clippy --locked -p nxrs-feetech -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-execution -p nxrs-console --all-targets --features probe -- -D warnings
           python -m unittest discover -s tests/host -p test_console_binary.py
           python -m unittest discover -s tests/host -p test_console_output.py
           python -m unittest discover -s tests/host -p test_platform_profiles.py
@@ -78,13 +86,13 @@ jobs:
     strategy:
       matrix:
         include:
-          - profile: m5stack-cores3-microduck
+          - name: default
+            profile: m5stack-cores3-microduck
             manifest: app/microduck/Cargo.toml
-          - profile: m5stack-cores3-microduck-pil
+          - name: pil
+            profile: m5stack-cores3-microduck
             manifest: tests/microduck-pil/Cargo.toml
-          - profile: m5stack-cores3-microduck-pil-ble
-            manifest: tests/microduck-pil/Cargo.toml
-            flags: --features ble-control --stack-size 20480
+            flags: --overlay tests/profiles/microduck-pil.overlay.toml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -107,7 +115,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: microduck-cores3-${{ matrix.profile }}
+          name: microduck-cores3-${{ matrix.name }}
           path: |
             target/microduck-cores3/nuttx/nuttx
             target/microduck-cores3/nuttx/nuttx.bin

@@ -2,12 +2,20 @@
 #![forbid(unsafe_code)]
 
 use microduck::{
-    build_observation, Command, ControlError, Controller, JointState, Policy, Sensors, ACTION_LEN,
-    HOME_POSITION, JOINT_COUNT, MODEL_BYTES, MODEL_MACS, MOUTH_INDEX, OBSERVATION_LEN,
+    build_observation, Command, ControlError, Controller, JointState, Policy, PolicyModel, Sensors,
+    ACTION_LEN, HOME_POSITION, JOINT_COUNT, MODEL_BYTES, MODEL_MACS, MOUTH_INDEX, OBSERVATION_LEN,
+    OPENMD_STAND_PACKAGE, OPENMD_WALK_PACKAGE,
 };
 
 const POLICY_GOLDEN: &[u8] = include_bytes!("../model/policy_golden.f32le");
 const CONTROLLER_GOLDEN: &[u8] = include_bytes!("../model/controller_golden.f32le");
+const OPENMD_WALK_POLICY_GOLDEN: &[u8] = include_bytes!("../model/openmd_walk_policy_golden.f32le");
+const OPENMD_STAND_POLICY_GOLDEN: &[u8] =
+    include_bytes!("../model/openmd_stand_policy_golden.f32le");
+const OPENMD_WALK_CONTROLLER_GOLDEN: &[u8] =
+    include_bytes!("../model/openmd_walk_controller_golden.f32le");
+const OPENMD_STAND_CONTROLLER_GOLDEN: &[u8] =
+    include_bytes!("../model/openmd_stand_controller_golden.f32le");
 const TOLERANCE: f32 = 1e-4;
 
 fn floats<const N: usize>(bytes: &[u8]) -> [f32; N] {
@@ -28,19 +36,25 @@ fn near(actual: &[f32], expected: &[f32], context: &str) {
 #[test]
 fn trained_policy_matches_onnx_runtime() {
     let row_bytes = (OBSERVATION_LEN + ACTION_LEN) * 4;
-    assert_eq!(POLICY_GOLDEN.len(), 32 * row_bytes);
-    let mut policy = Policy::new();
-    let mut maximum_error = 0.0_f32;
-    for row in POLICY_GOLDEN.chunks_exact(row_bytes) {
-        let observation = floats::<OBSERVATION_LEN>(&row[..OBSERVATION_LEN * 4]);
-        let expected = floats::<ACTION_LEN>(&row[OBSERVATION_LEN * 4..]);
-        let actual = policy.infer(&observation).unwrap();
-        near(&actual, &expected, "policy action");
-        for (actual, expected) in actual.iter().zip(expected) {
-            maximum_error = maximum_error.max((actual - expected).abs());
+    for (model, golden) in [
+        (PolicyModel::Velstand, POLICY_GOLDEN),
+        (PolicyModel::OpenMdWalk, OPENMD_WALK_POLICY_GOLDEN),
+        (PolicyModel::OpenMdStand, OPENMD_STAND_POLICY_GOLDEN),
+    ] {
+        assert_eq!(golden.len(), 32 * row_bytes);
+        let mut policy = Policy::for_model(model);
+        let mut maximum_error = 0.0_f32;
+        for row in golden.chunks_exact(row_bytes) {
+            let observation = floats::<OBSERVATION_LEN>(&row[..OBSERVATION_LEN * 4]);
+            let expected = floats::<ACTION_LEN>(&row[OBSERVATION_LEN * 4..]);
+            let actual = policy.infer(&observation).unwrap();
+            near(&actual, &expected, "policy action");
+            for (actual, expected) in actual.iter().zip(expected) {
+                maximum_error = maximum_error.max((actual - expected).abs());
+            }
         }
+        println!("{model:?}: 32 ONNX cases, maximum absolute error {maximum_error}");
     }
-    println!("ONNX reference: 32 cases, maximum absolute error {maximum_error}");
 }
 
 #[test]
@@ -74,10 +88,10 @@ fn observation_matches_upstream_layout_and_skips_only_the_mouth() {
     near(&observation, &expected, "observation");
 }
 
-fn expected_targets(step: usize) -> [f32; JOINT_COUNT] {
+fn expected_targets(golden: &[u8], step: usize) -> [f32; JOINT_COUNT] {
     let row_bytes = (ACTION_LEN + JOINT_COUNT) * 4;
     let offset = step * row_bytes + ACTION_LEN * 4;
-    floats(&CONTROLLER_GOLDEN[offset..offset + JOINT_COUNT * 4])
+    floats(&golden[offset..offset + JOINT_COUNT * 4])
 }
 
 #[test]
@@ -91,7 +105,7 @@ fn controller_matches_upstream_raw_feedback_and_lowpass_sequence() {
             .unwrap();
         near(
             &targets.position_rad,
-            &expected_targets(step),
+            &expected_targets(CONTROLLER_GOLDEN, step),
             "joint target",
         );
         assert_eq!(targets.gain, 200);
@@ -103,9 +117,35 @@ fn controller_matches_upstream_raw_feedback_and_lowpass_sequence() {
         .unwrap();
     near(
         &restarted.position_rad,
-        &expected_targets(0),
+        &expected_targets(CONTROLLER_GOLDEN, 0),
         "reset target",
     );
+}
+
+#[test]
+fn openmd_package_controller_matches_its_onnx_reference_and_training_settings() {
+    for (package, golden) in [
+        (&OPENMD_WALK_PACKAGE, OPENMD_WALK_CONTROLLER_GOLDEN),
+        (&OPENMD_STAND_PACKAGE, OPENMD_STAND_CONTROLLER_GOLDEN),
+    ] {
+        let row_bytes = (ACTION_LEN + JOINT_COUNT) * 4;
+        assert_eq!(golden.len(), 8 * row_bytes);
+        let mut controller = Controller::for_package(package);
+        let mut sensors = Sensors::default();
+        sensors.joints.position_rad = package.reference_position();
+        for step in 0..8 {
+            let targets = controller.step(&sensors, &Command::default()).unwrap();
+            near(
+                &targets.position_rad,
+                &expected_targets(golden, step),
+                "OpenMD target",
+            );
+            assert_eq!(targets.gain, 200);
+            assert_eq!(targets.clamped_joints, 0);
+        }
+        assert_eq!(package.action_scale(), [1.0; ACTION_LEN]);
+        assert_eq!(package.lowpass(), [1.0; JOINT_COUNT]);
+    }
 }
 
 #[test]
@@ -133,7 +173,7 @@ fn a_rejected_step_does_not_advance_action_or_filter_history() {
         .unwrap();
     near(
         &next.position_rad,
-        &expected_targets(1),
+        &expected_targets(CONTROLLER_GOLDEN, 1),
         "after rejected steps",
     );
 }
@@ -150,7 +190,7 @@ fn mouth_is_direct_and_does_not_enter_legacy_observations() {
             ..Command::default()
         };
         let targets = controller.step(&sensors, &command).unwrap();
-        let mut expected = expected_targets(0);
+        let mut expected = expected_targets(CONTROLLER_GOLDEN, 0);
         expected[MOUTH_INDEX] = degrees * std::f32::consts::PI / 180.0;
         near(&targets.position_rad, &expected, "mouth target");
     }
@@ -174,7 +214,9 @@ fn final_targets_report_upstream_actuator_limits() {
 
 #[test]
 fn inference_workspace_is_fixed_and_does_not_include_weights() {
-    assert_eq!(size_of::<Policy>(), 3072);
+    // 3 KiB of activation workspace plus the four-byte aligned model selector.
+    // This host build has no pointer fields for the optional NuttX weight cache.
+    assert_eq!(size_of::<Policy>(), 3076);
     assert_eq!(MODEL_BYTES, 791_584);
     assert_eq!(MODEL_MACS, 196_864);
 }

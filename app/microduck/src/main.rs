@@ -130,16 +130,19 @@ fn timing_report(name: &str, timing: &Timing) {
 }
 
 fn run(options: Options) -> Result<(), &'static str> {
+    let mut controller = Controller::new();
+    let cached_bytes = controller
+        .prepare_weights()
+        .map_err(|_| "cannot prepare controller weights")?;
     println!(
         "MICRODUCK_BEGIN input=deterministic actuator_output=none mode={} steps={} requested_hz={CONTROL_HZ}",
         if options.paced { "paced" } else { "unpaced" },
         options.steps
     );
-    println!("MICRODUCK_STORAGE model_bytes={MODEL_BYTES} controller_bytes={} timing_bytes={} macs_per_update={MODEL_MACS}",
+    println!("MICRODUCK_STORAGE model_bytes={MODEL_BYTES} weight_cache_bytes={cached_bytes} controller_bytes={} timing_bytes={} macs_per_update={MODEL_MACS}",
         size_of::<Controller>(), size_of::<Measurements>());
     println!("MICRODUCK_NOTE timing=wall_clock cpu=separate_probe heap_peak=lifetime stack_peak=lifetime");
     io::stdout().flush().map_err(|_| "cannot flush console")?;
-    let mut controller = Controller::new();
     let mut measurements = Measurements::default();
     let before = probe::snapshot();
     let mut checksum = 0.0_f32;

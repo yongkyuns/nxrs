@@ -353,12 +353,15 @@ Use repeatable `--overlay` arguments with `cargo nxrs profile` and
 `cargo nxrs build`, or declare an ordered `overlays` list in a named profile.
 Resolution merges ancestor profiles, the child profile, the declared overlays
 from ancestor to child, and then command-line overlays in argument order.
-TOML device overlays contain changes only and cannot recursively include
-overlays or change the target, BSP, execution OS or composition mode. Those
-changes require a named profile. A `.conf` overlay adds native NuttX settings
-after the profile's authored fragment. Declared paths resolve against the
-profile file. Command-line paths resolve against the selected workspace root.
-See [NuttX configuration](build-system.md#nuttx-configuration).
+TOML overlays contain changes only and cannot recursively include overlays or
+change the target, BSP, execution OS or composition mode. A TOML overlay can
+also add `[kconfig-add]` values, an initially unbound `[hal]` binding, or
+`[console]` settings without a composition; see
+[Profiles and overlays](../website/guide/profiles.md#apply-an-overlay). Other
+profile field changes require a named profile. A `.conf` overlay adds native
+NuttX settings after the profile's authored fragment. Declared paths resolve
+against the profile file. Command-line paths resolve against the selected
+workspace root. See [NuttX configuration](build-system.md#nuttx-configuration).
 
 In the current v1 path, the build frontend writes `resolved-profile.json` into the owned build output
 and passes its path to Cargo through `NXRS_RESOLVED_PROFILE`. HAL build scripts

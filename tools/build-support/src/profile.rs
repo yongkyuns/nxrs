@@ -195,7 +195,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "crossdev" | "machine" | "image" | "requires-qemu" | "hal" | "hal-features"
             | "composition" | "resources" | "devices" | "aliases" | "simulation" | "overlays"
             | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
-            | "build" | "kconfig" | "nuttx-config" | "cpus" | "scheduling" | "init"
+            | "build" | "kconfig" | "kconfig-add" | "nuttx-config" | "cpus" | "scheduling" | "init"
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
             | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
@@ -221,19 +221,92 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
         }
     }
     if let Some(config) = data.get("kconfig") {
-        for (key, value) in config.as_object().ok_or("kconfig must be a table")? {
-            let valid = match key.as_str() {
-                "enable" | "disable" | "set" | "require" => value.as_array()
-                    .is_some_and(|items| items.iter().all(Value::is_string)),
-                "forbid-regex" => value.is_string(),
-                _ => return Err(format!("unknown profile field kconfig.{key}")),
+        validate_kconfig_settings(config, "kconfig")?;
+    }
+    if let Some(config) = data.get("kconfig-add") {
+        validate_kconfig_settings(config, "kconfig-add")?;
+    }
+    validate_build_settings(data.get("build").unwrap_or(&Value::Null))
+}
+
+fn validate_kconfig_settings(config: &Value, field: &str) -> Result<()> {
+    for (key, value) in config
+        .as_object()
+        .ok_or_else(|| format!("{field} must be a table"))?
+    {
+        let valid = match key.as_str() {
+            "enable" | "disable" | "set" | "require" => value
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_string)),
+            "forbid-regex" => value.is_string(),
+            _ => return Err(format!("unknown profile field {field}.{key}")),
+        };
+        if !valid {
+            return Err(format!("invalid {field}.{key} value"));
+        }
+    }
+    Ok(())
+}
+
+fn merge_kconfig_add(
+    data: &mut Value,
+    additions: &Value,
+    source: &Path,
+    origins: &mut overlay::Origins,
+) -> Result<()> {
+    validate_kconfig_settings(additions, "kconfig-add")?;
+    let additions = additions
+        .as_object()
+        .ok_or("kconfig-add must be a table")?;
+    let had_kconfig = data.get("kconfig").is_some();
+    {
+        let config = data
+            .as_object_mut()
+            .ok_or("profile must be a table")?
+            .entry("kconfig")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or("kconfig must be a table")?;
+        for field in ["enable", "disable", "set", "require"] {
+            let Some(incoming) = additions.get(field) else {
+                continue;
             };
-            if !valid {
-                return Err(format!("invalid kconfig.{key} value"));
+            config
+                .entry(field)
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .ok_or_else(|| {
+                    format!("{}: kconfig.{field} must be a list", source.display())
+                })?
+                .extend(incoming.as_array().ok_or("invalid kconfig-add value")?.iter().cloned());
+        }
+        if let Some(incoming) = additions.get("forbid-regex") {
+            let incoming = incoming
+                .as_str()
+                .ok_or("invalid kconfig-add.forbid-regex value")?;
+            let previous = config
+                .entry("forbid-regex")
+                .or_insert_with(|| json!(""))
+                .as_str()
+                .ok_or_else(|| {
+                    format!("{}: kconfig.forbid-regex must be a string", source.display())
+                })?
+                .to_owned();
+            if !incoming.is_empty() && previous != incoming {
+                *config.get_mut("forbid-regex").unwrap() = if previous.is_empty() {
+                    json!(incoming)
+                } else {
+                    json!(format!("(?:{previous})|(?:{incoming})"))
+                };
             }
         }
     }
-    validate_build_settings(data.get("build").unwrap_or(&Value::Null))
+    if !had_kconfig {
+        overlay::replace_origin(origins, "kconfig", &data["kconfig"], source);
+    }
+    overlay::replace_origin(origins, "kconfig-add", &Value::Object(additions.clone()), source);
+    data.as_object_mut().unwrap().remove("kconfig-add");
+    Ok(())
 }
 
 /// Shared by source resolution and programmatic build-policy inspection.
@@ -592,6 +665,13 @@ impl Profile {
         if declared.len() + cli.len() > 64 {
             return Err("at most 64 overlays can be selected for a profile".into());
         }
+        composition::require_header(
+            &profile.data,
+            profile.binding("imu"),
+            profile.binding("gnss"),
+            &profile.origins,
+            &profile.catalogs,
+        )?;
         profile.load_native_config(edits)?;
         profile.load_native_board(root)?;
         for (path, kind) in declared
@@ -609,9 +689,6 @@ impl Profile {
                     path.display()
                 ));
             }
-            if !native && profile.data.get("composition").is_none() {
-                return Err("device overlays require a v1 peripheral composition".into());
-            }
             let canonical = path
                 .canonicalize()
                 .map_err(|error| format!("overlay {}: {error}", path.display()))?;
@@ -620,7 +697,13 @@ impl Profile {
                 profile.native_overlays.push((input.path.clone(), contents));
                 input
             } else {
-                let (patch, input) = read_input(canonical, kind, edits)?;
+                let (mut patch, input) = read_input(canonical, kind, edits)?;
+                profile.apply_overlay_settings(&mut patch, &input.path)?;
+                if patch.as_object().is_some_and(|fields| !fields.is_empty())
+                    && profile.data.get("composition").is_none()
+                {
+                    return Err("device overlays require a v1 peripheral composition".into());
+                }
                 overlay::merge(
                     &mut profile.data,
                     &patch,
@@ -632,6 +715,7 @@ impl Profile {
             };
             profile.inputs.push(input);
         }
+        profile.validate_hal_bindings(root)?;
         profile.load_catalogs(root)?;
         profile.resolve_nuttx_resources(root)?;
         profile.validate_resources()?;
@@ -642,6 +726,52 @@ impl Profile {
             }
         }
         Ok(profile)
+    }
+
+    fn apply_overlay_settings(&mut self, patch: &mut Value, path: &Path) -> Result<()> {
+        let fields = patch
+            .as_object_mut()
+            .ok_or_else(|| format!("{}: expected a table", path.display()))?;
+        let kconfig_add = fields.remove("kconfig-add");
+        let hal = fields.remove("hal");
+        let console = fields.remove("console");
+        if let Some(additions) = kconfig_add {
+            merge_kconfig_add(&mut self.data, &additions, path, &mut self.origins)?;
+        }
+        if let Some(bindings) = hal {
+            let bindings = bindings
+                .as_object()
+                .ok_or_else(|| format!("{}: hal must be a table", path.display()))?;
+            for (capability, provider) in bindings {
+                if capability == "execution" {
+                    return Err(format!(
+                        "{}: hal.execution: overlays cannot change the execution OS",
+                        path.display()
+                    ));
+                }
+                if self.binding(capability) != "none" {
+                    return Err(format!(
+                        "{}: hal.{capability}: an overlay can only add an unbound capability; use a named profile to replace it",
+                        path.display()
+                    ));
+                }
+                self.data["hal"][capability] = provider.clone();
+                overlay::replace_origin(
+                    &mut self.origins,
+                    &format!("hal.{capability}"),
+                    provider,
+                    path,
+                );
+            }
+        }
+        if let Some(console) = console {
+            self.data
+                .as_object_mut()
+                .unwrap()
+                .insert("console".into(), console.clone());
+            overlay::replace_origin(&mut self.origins, "console", &console, path);
+        }
+        Ok(())
     }
 
     fn load_native_config(&mut self, edits: &SourceEdits) -> Result<()> {
@@ -916,9 +1046,27 @@ impl Profile {
         }
         resolved.data["name"] = json!(name);
         resolved.origins.insert(String::new(), path.clone());
-        resolved.sources.push(path);
+        resolved.sources.push(path.clone());
         resolved.inputs.push(input);
-        for (capability, provider) in resolved.data["hal"].as_object().unwrap() {
+        if let Some(additions) = resolved.data.get("kconfig-add").cloned() {
+            merge_kconfig_add(
+                &mut resolved.data,
+                &additions,
+                &path,
+                &mut resolved.origins,
+            )?;
+        }
+        resolved.validate_hal_bindings(root)?;
+        resolved.configure_cpus()?;
+        Ok(resolved)
+    }
+
+    fn validate_hal_bindings(&self, root: &Path) -> Result<()> {
+        let name = self.name();
+        for (capability, provider) in self.data["hal"]
+            .as_object()
+            .ok_or("hal must be a table")?
+        {
             if !CAPABILITIES.contains(&capability.as_str()) {
                 return Err(format!("unknown capability: {capability}"));
             }
@@ -938,8 +1086,7 @@ impl Profile {
                 ));
             }
         }
-        resolved.configure_cpus()?;
-        Ok(resolved)
+        Ok(())
     }
 
     fn profile_source_paths(&self) -> impl Iterator<Item = &PathBuf> {
@@ -1630,7 +1777,7 @@ mod tests {
 
     #[test]
     fn memory_placement_requires_the_declared_nuttx_split() {
-        let profile = Profile::resolve(&root(), "m5stack-cores3-microduck-pil").unwrap();
+        let profile = Profile::resolve(&root(), "m5stack-cores3-microduck").unwrap();
         assert!(profile.validate_resources().is_ok());
 
         let mut wrong_region = profile.clone();
@@ -1656,6 +1803,7 @@ mod tests {
             ("[build]\nsize_optimized=true\n", "build.size_optimized"),
             ("[build]\nsize-optimized='true'\n", "build.size-optimized"),
             ("[kconfig]\nenabel=['NET']\n", "kconfig.enabel"),
+            ("[kconfig-add]\nenabel=['NET']\n", "kconfig-add.enabel"),
         ] {
             fs::write(&base, source).unwrap();
             let error = Profile::resolve(root, "child").unwrap_err();
@@ -1685,6 +1833,142 @@ mod tests {
         assert_eq!(profile.source_of("init.stack-bytes"), Some(base.as_path()));
         let report = profile.json().unwrap();
         assert_eq!(report["setting-sources"]["init.stack-bytes"], json!(base));
+    }
+
+    #[test]
+    fn kconfig_add_keeps_inherited_settings_and_their_sources() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = temporary.0.canonicalize().unwrap();
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::create_dir_all(root.join("tests/profiles")).unwrap();
+        let base = root.join("tests/profiles/base.toml");
+        let child = root.join("tests/profiles/child.toml");
+        fs::write(
+            &base,
+            "[kconfig]\nenable=['RAW_BINARY']\ndisable=['SMP']\nset=['USEC_PER_TICK=1000']\nrequire=['CONFIG_BUILD_FLAT=y']\nforbid-regex='^CONFIG_SMP=y$'\n",
+        )
+        .unwrap();
+        fs::write(
+            &child,
+            "extends='base'\n[kconfig-add]\nenable=['SYSLOG']\ndisable=['SYSLOG_CONSOLE']\nset=['RAMLOG_BUFSIZE=1032']\nrequire=['CONFIG_SYSLOG=y']\nforbid-regex='^CONFIG_SYSLOG_CONSOLE=y$'\n",
+        )
+        .unwrap();
+        let base = base.canonicalize().unwrap();
+        let child = child.canonicalize().unwrap();
+        let profile = Profile::resolve(&root, "child").unwrap();
+        assert_eq!(
+            profile.data["kconfig"]["enable"],
+            json!(["RAW_BINARY", "SYSLOG"])
+        );
+        assert_eq!(
+            profile.data["kconfig"]["disable"],
+            json!(["SMP", "SYSLOG_CONSOLE"])
+        );
+        assert_eq!(
+            profile.data["kconfig"]["set"],
+            json!(["USEC_PER_TICK=1000", "RAMLOG_BUFSIZE=1032"])
+        );
+        assert_eq!(
+            profile.data["kconfig"]["require"],
+            json!(["CONFIG_BUILD_FLAT=y", "CONFIG_SYSLOG=y"])
+        );
+        assert_eq!(
+            profile.data["kconfig"]["forbid-regex"],
+            json!("(?:^CONFIG_SMP=y$)|(?:^CONFIG_SYSLOG_CONSOLE=y$)")
+        );
+        assert!(profile.data.get("kconfig-add").is_none());
+        assert_eq!(profile.source_of("kconfig"), Some(base.as_path()));
+        assert_eq!(profile.source_of("kconfig-add"), Some(child.as_path()));
+    }
+
+    #[test]
+    fn kconfig_add_uses_a_replaced_table_as_its_base() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = temporary.0.canonicalize().unwrap();
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::create_dir_all(root.join("tests/profiles")).unwrap();
+        fs::write(
+            root.join("tests/profiles/base.toml"),
+            "[kconfig]\nenable=['PARENT_ONLY']\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("tests/profiles/child.toml"),
+            "extends='base'\n[kconfig]\nenable=['CHILD_ONLY']\n[kconfig-add]\nenable=['ADDED']\n",
+        )
+        .unwrap();
+        let profile = Profile::resolve(&root, "child").unwrap();
+        assert_eq!(
+            profile.data["kconfig"]["enable"],
+            json!(["CHILD_ONLY", "ADDED"])
+        );
+    }
+
+    #[test]
+    fn explicit_overlay_can_add_console_settings_without_a_composition() {
+        let repository = root();
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = temporary.0.canonicalize().unwrap();
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::create_dir_all(root.join("tests/profiles")).unwrap();
+        fs::create_dir_all(root.join("hal/console")).unwrap();
+        fs::write(
+            root.join("hal/console/Cargo.toml"),
+            fs::read(repository.join("hal/console/Cargo.toml")).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("tests/profiles/base.toml"),
+            "[kconfig]\nenable=['RAW_BINARY']\n",
+        )
+        .unwrap();
+        let overlay = root.join("tests/profiles/pil.overlay.toml");
+        fs::write(
+            &overlay,
+            "hal={console='nuttx'}\n[console]\ndevice='/dev/console'\n[kconfig-add]\nenable=['SYSLOG']\n",
+        )
+        .unwrap();
+        let overlay = overlay.canonicalize().unwrap();
+        let profile = Profile::resolve_with_overlays(
+            &root,
+            "base",
+            &[PathBuf::from("tests/profiles/pil.overlay.toml")],
+        )
+        .unwrap();
+        assert_eq!(profile.binding("console"), "nuttx");
+        assert_eq!(profile.data["console"]["device"], json!("/dev/console"));
+        assert_eq!(
+            profile.data["kconfig"]["enable"],
+            json!(["RAW_BINARY", "SYSLOG"])
+        );
+        assert_eq!(profile.source_of("hal.console"), Some(overlay.as_path()));
+        assert_eq!(profile.source_of("console.device"), Some(overlay.as_path()));
+        assert_eq!(profile.source_of("kconfig-add"), Some(overlay.as_path()));
+        let report = profile.json().unwrap();
+        assert_eq!(report["setting-sources"]["kconfig-add"], json!(overlay));
+
+        fs::write(&overlay, "hal={execution='linux'}\n").unwrap();
+        let error = Profile::resolve_with_overlays(
+            &root,
+            "base",
+            &[PathBuf::from("tests/profiles/pil.overlay.toml")],
+        )
+        .unwrap_err();
+        assert!(error.contains("hal.execution"), "{error}");
+
+        fs::write(
+            root.join("tests/profiles/bound.toml"),
+            "hal={console='nuttx'}\n[console]\ndevice='/dev/console'\n",
+        )
+        .unwrap();
+        fs::write(&overlay, "hal={console='nuttx'}\n").unwrap();
+        let error = Profile::resolve_with_overlays(
+            &root,
+            "bound",
+            &[PathBuf::from("tests/profiles/pil.overlay.toml")],
+        )
+        .unwrap_err();
+        assert!(error.contains("hal.console"), "{error}");
     }
 
     #[test]

@@ -1,7 +1,6 @@
 //! Run the production controller against the qualification mock robot.
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "ble-control")]
 mod ble_control;
 
 use execution::probe::{self, Heap, Snapshot};
@@ -105,32 +104,21 @@ fn pil_report(
 
 enum Drive {
     Usb,
-    #[cfg(feature = "ble-control")]
     Ble(ble_control::Commands),
 }
 
 impl Drive {
-    fn cache(&self) -> microduck::WeightCache {
-        match self {
-            Self::Usb => microduck::WeightCache::Rows48,
-            #[cfg(feature = "ble-control")]
-            Self::Ble(_) => microduck::WeightCache::Rows4,
-        }
-    }
-
     fn velocity(&mut self) -> Option<[f32; 3]> {
         match self {
             Self::Usb => None,
-            #[cfg(feature = "ble-control")]
             Self::Ble(commands) => Some(commands.velocity()),
         }
     }
 
-    fn finish(self, _output: &mut impl Write) -> io::Result<()> {
+    fn finish(self, output: &mut impl Write) -> io::Result<()> {
         match self {
             Self::Usb => Ok(()),
-            #[cfg(feature = "ble-control")]
-            Self::Ble(commands) => commands.finish(_output),
+            Self::Ble(commands) => commands.finish(output),
         }
     }
 }
@@ -140,7 +128,7 @@ fn pil_run(process_stream: bool, mut drive: Drive) -> ExitCode {
     let cached_bytes = if process_stream {
         0
     } else {
-        match session.prepare_weight_cache(drive.cache()) {
+        match session.prepare_weights() {
             Ok(bytes) => bytes,
             Err(error) => {
                 eprintln!("MICRODUCK_PIL_INIT_FAIL {error}");
@@ -195,7 +183,6 @@ fn main() -> ExitCode {
     match (args.next().as_deref(), args.next()) {
         (None, None) => pil_run(false, Drive::Usb),
         (Some("--stdio"), None) => pil_run(true, Drive::Usb),
-        #[cfg(feature = "ble-control")]
         (Some("--ble"), None) => match ble_control::Commands::start() {
             Ok(commands) => pil_run(false, Drive::Ble(commands)),
             Err(error) => {
@@ -204,14 +191,7 @@ fn main() -> ExitCode {
             }
         },
         _ => {
-            eprintln!(
-                "usage: microduck-pil [--stdio{}]",
-                if cfg!(feature = "ble-control") {
-                    " | --ble"
-                } else {
-                    ""
-                }
-            );
+            eprintln!("usage: microduck-pil [--stdio | --ble]");
             ExitCode::FAILURE
         }
     }

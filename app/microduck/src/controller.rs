@@ -1,9 +1,9 @@
-//! The default walking/standing control path from Microduck at the pinned commit.
+//! The walking/standing control path, parameterized by a policy package.
 //!
-//! `velstand` handles both motion and standing; upstream loads no separate stand
-//! network by default. The policy observes 14 joints, skipping the mouth. These
-//! layouts, action scale, and low-pass factors must remain matched to training.
+//! The policy observes 14 joints, skipping the mouth. Reference pose, action
+//! scaling, action order, and low-pass factors come from the selected package.
 
+use crate::catalog::{PolicyPackage, VELSTAND_PACKAGE};
 use crate::{ControlError, Policy, ACTION_LEN, OBSERVATION_LEN};
 
 pub const JOINT_COUNT: usize = 15;
@@ -16,9 +16,6 @@ pub const HOME_POSITION: [f32; JOINT_COUNT] = [
     0.0049, -0.4530,
 ];
 
-const ACTION_SCALE: f32 = 0.9;
-const HEAD_LOWPASS: f32 = 0.5;
-const LEGS_LOWPASS: f32 = 0.7;
 const MOUTH_CLOSED: f32 = -5.0 * std::f32::consts::PI / 180.0;
 const MOUTH_OPEN: f32 = 30.0 * std::f32::consts::PI / 180.0;
 
@@ -90,12 +87,23 @@ pub fn build_observation(
     command: &Command,
     previous_action: &[f32; ACTION_LEN],
 ) -> [f32; OBSERVATION_LEN] {
+    build_observation_for(&VELSTAND_PACKAGE, sensors, command, previous_action)
+}
+
+/// Encode the observation using the selected package's observation contract.
+pub fn build_observation_for(
+    package: &PolicyPackage,
+    sensors: &Sensors,
+    command: &Command,
+    previous_action: &[f32; ACTION_LEN],
+) -> [f32; OBSERVATION_LEN] {
     let mut observation = [0.0; OBSERVATION_LEN];
     observation[..3].copy_from_slice(&sensors.gyro_rad_s);
     observation[3..6].copy_from_slice(&sensors.gravity);
     for slot in 0..ACTION_LEN {
-        let joint = joint_of(slot);
-        observation[6 + slot] = sensors.joints.position_rad[joint] - HOME_POSITION[joint];
+        let joint = package.action_joints[slot] as usize;
+        observation[6 + slot] =
+            sensors.joints.position_rad[joint] - package.reference_position[joint];
         observation[20 + slot] = sensors.joints.velocity_rad_s[joint];
     }
     observation[34..48].copy_from_slice(previous_action);
@@ -106,29 +114,38 @@ pub fn build_observation(
     observation
 }
 
-const fn joint_of(slot: usize) -> usize {
-    if slot < MOUTH_INDEX {
-        slot
-    } else {
-        slot + 1
-    }
-}
-
 /// One controller owns its inference storage, raw action history and filter state.
 /// Normal steps and reset reuse the storage reserved by the caller at startup.
 pub struct Controller {
+    package: &'static PolicyPackage,
     policy: Policy,
     previous_action: [f32; ACTION_LEN],
     previous_targets: Option<[f32; JOINT_COUNT]>,
 }
 
 impl Controller {
+    /// Use the original Microduck XL330 package.
     pub const fn new() -> Self {
+        Self::for_package(&VELSTAND_PACKAGE)
+    }
+
+    /// Use one policy package for this controller's whole lifetime.
+    ///
+    /// The package's weights, reference pose, action order and scaling, and
+    /// low-pass settings are used together. Change packages by creating a new
+    /// controller, not by editing this one part-way through an episode.
+    pub const fn for_package(package: &'static PolicyPackage) -> Self {
         Self {
-            policy: Policy::new(),
+            package,
+            policy: Policy::for_model(package.model),
             previous_action: [0.0; ACTION_LEN],
             previous_targets: None,
         }
+    }
+
+    /// The settings and weights selected for this controller.
+    pub const fn package(&self) -> &'static PolicyPackage {
+        self.package
     }
 
     /// Prepare profiled weight storage before starting the control loop.
@@ -144,6 +161,10 @@ impl Controller {
         cache: crate::WeightCache,
     ) -> Result<usize, execution::memory::Error> {
         self.policy.prepare_weights(cache)
+    }
+
+    pub(crate) fn has_prepared_weights(&self) -> bool {
+        self.policy.has_prepared_weights()
     }
 
     /// Start the next step as a new control episode, with zero action feedback.
@@ -163,23 +184,20 @@ impl Controller {
         sensors: &Sensors,
         command: &Command,
     ) -> Result<JointTargets, ControlError> {
-        let observation = build_observation(sensors, command, &self.previous_action);
+        let observation =
+            build_observation_for(self.package, sensors, command, &self.previous_action);
         let action = self.policy.infer(&observation)?;
-        let mut unbounded = HOME_POSITION;
+        let mut unbounded = self.package.reference_position;
         for (slot, value) in action.iter().enumerate() {
-            let joint = joint_of(slot);
-            unbounded[joint] += ACTION_SCALE * value;
+            let joint = self.package.action_joints[slot] as usize;
+            unbounded[joint] += self.package.action_scale[slot] * value;
         }
         if let Some(previous) = self.previous_targets {
             for (joint, target) in unbounded.iter_mut().enumerate() {
                 if joint == MOUTH_INDEX {
                     continue;
                 }
-                let alpha = if (5..9).contains(&joint) {
-                    HEAD_LOWPASS
-                } else {
-                    LEGS_LOWPASS
-                };
+                let alpha = self.package.lowpass[joint];
                 *target = alpha * *target + (1.0 - alpha) * previous[joint];
             }
         }

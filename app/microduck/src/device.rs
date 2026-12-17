@@ -3,7 +3,7 @@
 //! A device owns acquisition and actuator I/O. Desired motion remains a separate
 //! application command, whether it arrives from a simulator or a radio client.
 
-use crate::{Command, ControlError, Controller, JointTargets, Sensors};
+use crate::{Command, ControlError, Controller, JointTargets, MovementController, Sensors};
 use std::time::Instant;
 
 /// A complete robot, rather than a worker or queue for every joint or sensor.
@@ -24,6 +24,23 @@ pub trait RobotIo {
     ) -> Result<(), Self::Error>;
 }
 
+/// A controller that can produce one step inside [`control_tick`].
+pub trait PolicyStep {
+    fn step(&mut self, sensors: &Sensors, command: &Command) -> Result<JointTargets, ControlError>;
+}
+
+impl PolicyStep for Controller {
+    fn step(&mut self, sensors: &Sensors, command: &Command) -> Result<JointTargets, ControlError> {
+        Controller::step(self, sensors, command)
+    }
+}
+
+impl PolicyStep for MovementController {
+    fn step(&mut self, sensors: &Sensors, command: &Command) -> Result<JointTargets, ControlError> {
+        MovementController::step(self, sensors, command)
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum TickError<E> {
     DeadlineExceeded,
@@ -37,10 +54,11 @@ pub enum TickError<E> {
 ///
 /// If the deadline expires before writing, no new targets reach the device.
 /// On any failure the physical caller must stop the episode and handle the
-/// actuators. Reset the controller before rearming, since a failed or skipped
-/// write may follow a successful inference.
-pub fn control_tick<D: RobotIo>(
-    controller: &mut Controller,
+/// actuators. Reset a [`Controller`] with [`Controller::reset`], or a
+/// [`MovementController`] with [`MovementController::reset`], before rearming;
+/// a failed or skipped write may follow a successful inference.
+pub fn control_tick<D: RobotIo, C: PolicyStep>(
+    controller: &mut C,
     device: &mut D,
     command: &Command,
     deadline: Option<Instant>,
@@ -48,8 +66,8 @@ pub fn control_tick<D: RobotIo>(
     control_tick_with_clock(controller, device, command, deadline, Instant::now)
 }
 
-fn control_tick_with_clock<D: RobotIo>(
-    controller: &mut Controller,
+fn control_tick_with_clock<D: RobotIo, C: PolicyStep>(
+    controller: &mut C,
     device: &mut D,
     command: &Command,
     deadline: Option<Instant>,

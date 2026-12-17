@@ -21,7 +21,7 @@ The same application can be built with a different profile without adding board 
 | Platform family | A supported host or board family with a default configuration | `platform/<family>/profile.toml` |
 | Named product profile | A specific board/product configuration, optionally inheriting another profile | `platform/<family>/profiles/` |
 | Qualification profile | A deliberate input for a particular test or emulator setup | `tests/profiles/` |
-| Overlay | An ordered change to device composition or native Kconfig settings | A TOML composition file or `.conf` file selected by the profile or command |
+| Overlay | An ordered addition to profile settings or device composition | A TOML or `.conf` file selected by the profile or command |
 
 An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
 
@@ -95,10 +95,12 @@ with the actual build flags to include command settings and startup overrides.
 `config show` also includes the resulting native stack settings. Runtime tests
 are still needed to measure actual stack use and workers configured in code.
 
-Unknown top-level profile fields and unknown or mistyped `[build]` and `[kconfig]`
-settings fail early. Product annotations belong in `[metadata]` and do not configure the
-firmware. Ordinary top-level tables such as `[build]` replace the corresponding
-inherited table; device and resource records follow the merge rules below.
+Unknown top-level profile fields and unknown or mistyped `[build]`, `[kconfig]`,
+and `[kconfig-add]` settings fail early. Product annotations belong in
+`[metadata]` and do not configure the firmware. Most top-level tables, such as
+`[build]` and `[kconfig]`, replace the corresponding inherited table;
+`[kconfig-add]` explicitly appends to it. Device and resource records follow the
+merge rules below.
 
 Read the output in this order:
 
@@ -116,19 +118,35 @@ Keep the working profile as a starting point when only a device or setting
 needs to change. An overlay records that difference as a separate input you
 can inspect alongside the base.
 
-A TOML overlay changes devices, resources, or aliases in a base composition. A `.conf` overlay adds native Kconfig settings to a NuttX build after the profile's `nuttx-config` fragment. Use either file type with `--overlay` or the profile's `overlays` list. Run `cargo nxrs config check` with the same overlay arguments to validate the effective Kconfig.
+A TOML overlay can change devices, resources, or aliases in a base composition.
+It can also add profile settings: `[kconfig-add]` appends native settings,
+`[hal]` can bind a capability the base leaves unbound, and `[console]` can set
+the console device. These settings do not require a composition. A `.conf`
+overlay adds native Kconfig settings to a NuttX build after the profile's
+`nuttx-config` fragment. Use either file type with `--overlay` or the profile's
+`overlays` list. Run `cargo nxrs config check` with the same overlay arguments
+to validate the effective Kconfig.
 
 Resolution applies inherited profile values, the child profile, declared overlays from ancestor to child, and finally command-line overlays in their supplied order. Declared overlay paths are relative to the declaring profile; command-line overlay paths are relative to the selected NXRS root.
 
 | Change | Merge behavior |
 | --- | --- |
+| Add native Kconfig values | `[kconfig-add]` appends each of its `enable`, `disable`, `set`, and `require` lists to the inherited or replaced `[kconfig]`; its `forbid-regex` pattern is combined with the existing alternatives |
+| Bind a capability left unbound by the base | Add its `[hal]` binding; an overlay cannot replace an existing binding |
+| Set the console device | Supply the complete `[console]` table; it replaces the inherited table |
 | Update a named resource or device | Merge the supplied properties; later scalar and array values replace earlier values |
 | Change a device's `compatible` or a resource's `binding` | Replace the whole record and supply its required fields again |
 | Change `wake` or a resource's `kconfig` | Replace that table as a unit |
 | Change an alias | Replace the named assignment |
 | Remove a device, resource, or alias | Use the explicit removal list and repair references that would become invalid |
 
-Overlays cannot change the execution OS, target, BSP, or composition mode, and cannot include further overlays. Use a named profile for those changes. The resolver checks the final graph for missing references, unsupported combinations, duplicate physical claims, and conflicting declared native settings.
+Overlays cannot change the execution OS, target, BSP, or composition mode, and
+cannot include further overlays. A TOML overlay cannot use `[kconfig]` or
+replace an existing binding. Use a named profile for those changes. A normal
+`[kconfig]` table in a named profile still replaces the inherited table;
+`[kconfig-add]` is the explicit additive table. The resolver checks the final
+graph for missing references, unsupported combinations, duplicate physical
+claims, and conflicting declared native settings.
 
 For example, two revisions of an IoT device may use different supported peripheral parts while keeping the same application-level capability. Their profiles describe that difference. The application should not need to inspect a board name to choose its behavior.
 
