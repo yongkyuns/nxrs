@@ -18,7 +18,7 @@ use ratatui::{
     widgets::{Block, Borders, List, Paragraph, Wrap},
     Frame, Terminal,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::BTreeSet,
     io::{self, IsTerminal},
@@ -149,7 +149,7 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
     let mut worker_session = Arc::clone(&session);
     thread::scope(|scope| {
         scope.spawn(move || {
-            let mut inspection = nxrs_build::nuttx::Inspection::new();
+            let mut inspection = nxrs_build::nuttx::Inspection::editor();
             while let Ok(mut request) = work.recv() {
                 // Keep the newest queued revision when resolution or input bursts overlap.
                 if matches!(request, Work::Preview(..)) {
@@ -168,14 +168,16 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                         Resolved::Preview(revision, preview)
                     }
                     Work::Save(revision, preview, retry) => {
+                        let mut verification = nxrs_build::nuttx::Inspection::new();
                         let (result, published) = match if retry {
                             Ok(true)
                         } else {
-                            worker_session.publish(&preview)
+                            worker_session.verify(&preview, &mut verification)
+                                .and_then(|_| worker_session.publish(&preview))
                         } {
                             Ok(true) => {
                                 let result = worker_session
-                                    .sync(&preview, &mut inspection)
+                                    .sync(&preview, &mut verification)
                                     .and_then(|_| sync_editor(&worker_session))
                                     .and_then(|_| worker_session.refresh(&preview))
                                     .map(Arc::new);
@@ -286,15 +288,12 @@ impl Screen {
                 let selected = self.selected_name();
                 self.pending = false;
                 self.message.clear();
-                if preview.report["symbols"].is_object() {
-                    if self.baseline.is_none() {
-                        self.baseline = Some(preview.report.clone());
-                    }
-                    self.last_resolved = Some(preview.report["symbols"].clone());
+                if self.baseline.is_none() && preview.report["symbols"].is_object() {
+                    self.baseline = Some(effective_values(&preview.report));
                 }
-                self.preview = Some(preview);
+                self.replace_preview(preview);
                 self.preserve_selection(selected.as_deref());
-                if self.last_resolved.is_none() && !self.problems().is_empty() {
+                if !self.has_catalog() && !self.problems().is_empty() {
                     self.pane = Pane::Detail;
                 }
             }
@@ -304,7 +303,11 @@ impl Screen {
                 result,
                 published,
             } if revision == self.revision => {
-                let selected = self.selected_name();
+                let selected = self.selected_name().or_else(|| {
+                    self.names_in(&preview.report["symbols"])
+                        .get(self.selected)
+                        .map(|name| (*name).to_owned())
+                });
                 self.saving = false;
                 match result {
                     Ok(session) => {
@@ -316,8 +319,7 @@ impl Screen {
                         // browsing instead of treating its removal as hidden.
                         self.changed_only = false;
                         self.history.clear();
-                        self.baseline = Some(preview.report.clone());
-                        self.last_resolved = Some(preview.report["symbols"].clone());
+                        self.baseline = Some(effective_values(&preview.report));
                         preview.edits.clear();
                         preview.authored.clear();
                         self.message = if published {
@@ -338,7 +340,7 @@ impl Screen {
                         self.message = "Save failed. Review the error below.".into();
                     }
                 }
-                self.preview = Some(preview);
+                self.replace_preview(preview);
                 if let Some(name) = selected {
                     if let Some(index) =
                         self.names().iter().position(|candidate| *candidate == name)
@@ -361,6 +363,21 @@ impl Screen {
         }
     }
 
+    fn replace_preview(&mut self, preview: Preview) {
+        if preview.report["symbols"].is_object() {
+            self.last_resolved = None;
+        } else if let Some(previous) = self.preview.as_mut() {
+            if previous.report["symbols"].is_object() {
+                self.last_resolved = Some(previous.report["symbols"].take());
+            }
+        }
+        self.preview = Some(preview);
+    }
+
+    fn has_catalog(&self) -> bool {
+        self.catalog().is_object()
+    }
+
     fn catalog(&self) -> &Value {
         self.preview
             .as_ref()
@@ -379,7 +396,7 @@ impl Screen {
     }
 
     fn stale_catalog(&self) -> bool {
-        self.last_resolved.is_some()
+        self.has_catalog()
             && !self.saving
             && (self.pending
                 || self
@@ -470,7 +487,11 @@ impl Screen {
     }
 
     fn names(&self) -> Vec<&str> {
-        let Some(symbols) = self.catalog().as_object() else {
+        self.names_in(self.catalog())
+    }
+
+    fn names_in<'a>(&self, catalog: &'a Value) -> Vec<&'a str> {
+        let Some(symbols) = catalog.as_object() else {
             return vec![];
         };
         let query = self.filter.to_lowercase();
@@ -781,7 +802,7 @@ impl Screen {
                 }
                 self.editor = Some(Editor::Quit);
             }
-            _ if self.last_resolved.is_none()
+            _ if !self.has_catalog()
                 && !matches!(
                     key.code,
                     KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown
@@ -963,7 +984,7 @@ impl Screen {
         let status = if self.saving {
             "Saving and preparing"
         } else if self.pending {
-            if self.last_resolved.is_some() {
+            if self.has_catalog() {
                 "Resolving draft · showing last resolved values"
             } else {
                 "Resolving configuration"
@@ -975,7 +996,7 @@ impl Screen {
         } else if !self.problems().is_empty() {
             if self.stale_catalog() {
                 "Resolution failed · showing last resolved values · r Review"
-            } else if self.last_resolved.is_none() {
+            } else if !self.has_catalog() {
                 "Configuration unavailable"
             } else {
                 "Draft invalid · r Review problems"
@@ -1005,7 +1026,7 @@ impl Screen {
         } else {
             "Setting"
         };
-        if self.last_resolved.is_none() && self.pending {
+        if !self.has_catalog() && self.pending {
             self.paragraph(
                 frame,
                 body,
@@ -1013,7 +1034,7 @@ impl Screen {
                 "Search and groups will be available after NuttX resolves this profile.".into(),
                 true,
             );
-        } else if self.last_resolved.is_none() && !self.problems().is_empty() {
+        } else if !self.has_catalog() && !self.problems().is_empty() {
             let problems = self
                 .problems()
                 .iter()
@@ -1280,7 +1301,7 @@ impl Screen {
         if self.saving {
             return "Saving and preparing… Please wait.\nSources and build inputs are being synchronized.";
         }
-        if self.last_resolved.is_none() {
+        if !self.has_catalog() {
             return if self.pending {
                 "q Quit"
             } else {
@@ -1318,6 +1339,16 @@ impl Screen {
             self.retry,
         )
     }
+}
+
+fn effective_values(report: &Value) -> Value {
+    let symbols = report["symbols"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, symbol)| (name.clone(), json!({"effective": symbol["effective"]})))
+        .collect::<serde_json::Map<_, _>>();
+    json!({"symbols": symbols})
 }
 
 fn pane_block(title: &str, active: bool) -> Block<'static> {
