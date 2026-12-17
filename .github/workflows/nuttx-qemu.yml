@@ -322,13 +322,20 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_time_aiding.py
+          # The aiding scenario needs the pairing QR from the virtual LCD.
+          NXRS_TARGET_C_FLAGS=-DTRACKER_PAIRING_PANEL \
+            cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+              --features probe \
+              --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+              --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+              --out target/tracker-aiding-sim 2>&1 | tee target/tracker-aiding-build.log
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/time_aiding.py \
-            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            target/tracker-aiding-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --case valid unavailable wrong-pin truncated delayed receiver-utc ppp-loss \
               live predicted artifact-malformed artifact-truncated artifact-loss \
-            --timeout 120 --log target/tracker-coexist-sim/time-aiding.log
+            --timeout 120 --log target/tracker-aiding-sim/time-aiding.log
       - name: Retain firmware, provenance, linkage and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -436,7 +443,13 @@ jobs:
             target/tracker-coexist-sim/provider-selection.json
             target/tracker-coexist-sim/*tiles*.log
             target/tracker-coexist-sim/coexist.log
-            target/tracker-coexist-sim/time-aiding-*.log
+            target/tracker-aiding-build.log
+            target/tracker-aiding-sim/time-aiding-*.log
+            target/tracker-aiding-sim/*.failure.json
+            target/tracker-aiding-sim/nuttx/nuttx
+            target/tracker-aiding-sim/nuttx/nuttx.merged.bin
+            target/tracker-aiding-sim/provenance.txt
+            target/tracker-aiding-sim/resolved.config
             target/tracker-coexist-sim/*.failure.json
             target/tracker-coexist-sim/resolved.config
             target/tracker-coexist-sim/binaries.sha256

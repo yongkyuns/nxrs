@@ -309,14 +309,20 @@ class Panel:
         return base64.b64decode(response, validate=True)
 
     async def capture(self):
+        pairing_only = 'tracker_pairing_pixels' in self.addresses
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             sequence = await self.word('tracker_frame_sequence')
             if sequence and sequence % 2 == 0:
-                packed = await self.read('tracker_pixels', WIDTH * HEIGHT // 2)
-                colors = await self.read('tracker_colors', 32)
+                if pairing_only:
+                    packed = await self.read('tracker_pairing_pixels', WIDTH * HEIGHT // 8)
+                else:
+                    packed = await self.read('tracker_pixels', WIDTH * HEIGHT // 2)
+                    colors = await self.read('tracker_colors', 32)
                 if sequence == await self.word('tracker_frame_sequence'):
                     assert await self.word('tracker_model_error') == 0
+                    if pairing_only:
+                        return Image.frombytes('1', (WIDTH, HEIGHT), packed).convert('L')
                     grayscale = [luminance(color) for color, in struct.iter_unpack('<H', colors)]
                     pixels = bytes(grayscale[index] for byte in packed for index in (byte & 15, byte >> 4))
                     return Image.frombytes('L', (WIDTH, HEIGHT), pixels)
