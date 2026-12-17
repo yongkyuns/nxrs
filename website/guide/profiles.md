@@ -154,7 +154,11 @@ The [second-device example](examples.md#add-a-second-sensor-on-cores3) contains 
 
 ## Configure NuttX
 
-Use `cargo nxrs config` to edit the native settings for the application and profile you intend to build. Run it from the NXRS checkout, with its pinned NuttX sources initialized. Inspection needs the [NuttX host tools](https://nuttx.apache.org/docs/latest/quickstart/install.html) and `kconfiglib==14.1.0` installed in the Python environment used by `olddefconfig`. **Save & sync also needs the target's compiler and SDK** to prepare build inputs. The [firmware setup](firmware.md#prepare-ubuntu) supplies both for the ESP32-S3 tutorial.
+Use `cargo nxrs config` to edit the native settings for the application and profile you intend to build. Run it from the NXRS checkout with its pinned NuttX sources initialized.
+
+On macOS, NXRS uses `python3` and downloads any missing pinned Kconfig tools to `target/nxrs-config` on first use. The cache works offline after the download. On other hosts, install the [NuttX host tools](https://nuttx.apache.org/docs/latest/quickstart/install.html) and `kconfiglib==14.1.0` in the Python environment used by `olddefconfig`.
+
+**Save & sync also needs the target's compiler and SDK** to prepare build inputs. The [firmware setup](firmware.md#prepare-ubuntu) supplies these for the ESP32-S3 tutorial.
 
 ```sh
 cargo nxrs config --app event-demo --platform cores3
