@@ -531,7 +531,8 @@ RAM log throughout. Playback completion retires the sources through the HAL's
 existing EOF path; an unbounded `motion_tracker` invocation keeps running after
 that point. The bounded run's unavailable-sensor exit status is expected at EOF.
 The validator accepts that termination only with the exact complete input count
-and joined fusion summary. A premature EOF, reset or dropped output fails. Keep
+and joined fusion summary. A premature EOF, missing input or continuity reset
+fails. Intermediate output estimates can coalesce between reports. Keep
 initialization, outage and recovered-navigation stack-monitor samples. The
 existing 15% rejection floor and 20% warning threshold include the fusion worker
 as well as both acquisition workers and the app owner.

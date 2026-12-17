@@ -5,6 +5,8 @@ display and communications workload on the CoreS3. A build overlay replaces the
 IMU and GNSS data sources with a recording embedded in the firmware image.
 The recording is read from flash through bounded cursors; it does not require
 an SD card, a filesystem mount or a recording-sized heap buffer.
+This follows the [firmware test pattern](../docs/architecture.md#test-firmware-with-emulated-devices)
+at the IMU and GNSS capability boundary.
 
 The selected profile still determines the IMU count. With the dual-IMU profile,
 both cursors replay the same measured IMU stream into separate estimators. This

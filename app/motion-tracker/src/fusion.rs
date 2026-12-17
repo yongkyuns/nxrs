@@ -1,12 +1,9 @@
 //! Navigation runs on one computation worker, independent of drawing.
 
-use navigation::observations::{Measurement, SensorFault};
 use navigation::{
-    EstimatorConfig, FusionConfig, FusionHandle, FusionInputs, FusionService, FusionSnapshot,
-    FusionStats, Submit,
+    EstimatorConfig, FusionConfig, FusionHandle, FusionInputs, FusionService, FusionStats,
 };
 use std::io;
-use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 use text::FixedDecimal;
 
@@ -14,19 +11,13 @@ const LOG_INTERVAL: Duration = Duration::from_secs(1);
 
 pub(super) struct Fusion {
     handle: FusionHandle,
-    inputs: FusionInputs,
-    latest: Option<FusionSnapshot>,
-    output_capacity: usize,
     next_log: Instant,
 }
 
 impl Fusion {
     // Keep setup and the retained snapshot off the small display-task frame.
     #[inline(never)]
-    pub(super) fn start(
-        secondary_present: bool,
-        wake: impl FnMut() + Send + 'static,
-    ) -> io::Result<(Box<Self>, FusionInputs)> {
+    pub(super) fn start(secondary_present: bool) -> io::Result<(Self, FusionInputs)> {
         let defaults = FusionConfig::default();
         let config = FusionConfig {
             secondary: secondary_present.then(EstimatorConfig::default),
@@ -38,51 +29,27 @@ impl Fusion {
             },
             ..defaults
         };
-        let output_capacity = config.output_capacity;
         let (service, inputs) = FusionService::with_config(config);
-        let handle = service.start_with_wake(wake)?;
+        let handle = service.start()?;
         Ok((
-            Box::new(Self {
+            Self {
                 handle,
-                inputs: inputs.clone(),
-                latest: None,
-                output_capacity,
                 next_log: Instant::now(),
-            }),
+            },
             inputs,
         ))
-    }
-
-    /// Bounded draining shares the application owner's existing wait point.
-    /// True asks it to dispatch again before sleeping; publication can continue
-    /// while this drains, so a wake alone cannot describe all retained work.
-    #[inline(never)]
-    pub(super) fn poll(&mut self) -> io::Result<bool> {
-        if let Some(snapshot) = &mut self.latest {
-            self.handle.refresh(snapshot);
-        }
-        for _ in 0..self.output_capacity {
-            match self.handle.try_recv() {
-                Ok(snapshot) => self.latest = Some(snapshot),
-                Err(TryRecvError::Empty) => return Ok(false),
-                Err(TryRecvError::Disconnected) => return Err(io::ErrorKind::BrokenPipe.into()),
-            }
-        }
-        Ok(true)
     }
 
     /// Navigation records use the existing RAM log. Limit their rate because
     /// the relay drains at most 96 bytes per 100 ms alongside other diagnostics.
     #[inline(never)]
-    pub(super) fn report(&mut self, now: Instant) {
+    pub(super) fn report(&mut self, now: Instant) -> io::Result<()> {
         if now < self.next_log {
-            return;
+            return Ok(());
         }
-        let Some(snapshot) = &mut self.latest else {
-            return;
+        let Some(snapshot) = self.handle.latest()? else {
+            return Ok(());
         };
-        self.handle.refresh(snapshot);
-        let snapshot = *snapshot;
         self.next_log = now + LOG_INTERVAL;
         for (index, estimate) in snapshot.estimates.into_iter().enumerate() {
             if let Some(estimate) = estimate {
@@ -130,142 +97,16 @@ impl Fusion {
                 "navigation unavailable, switches={}", snapshot.selection_changes,
             ),
         }
+        Ok(())
     }
 
-    pub(super) fn fail_source(&self, fault: SensorFault) {
-        fail(&self.inputs, fault);
-    }
-
-    pub(super) fn stop(self: Box<Self>) -> io::Result<FusionStats> {
+    pub(super) fn stop(self) -> io::Result<FusionStats> {
         let stats = self.handle.stop()?;
         log::info!(
             target: "motion-tracker::fusion",
-            "stopped inputs={} outputs={} dropped_outputs={} continuity_resets={}",
-            stats.inputs, stats.outputs, stats.dropped_outputs, stats.continuity_resets,
+            "stopped inputs={} outputs={} continuity_resets={}",
+            stats.inputs, stats.outputs, stats.continuity_resets,
         );
         Ok(stats)
-    }
-}
-
-/// The same raw sample continues to publication/export before this submission.
-/// The fusion owner retains overflow and terminal state independently.
-pub(super) fn submit(inputs: &FusionInputs, measurement: Measurement) -> Submit {
-    match measurement {
-        Measurement::Imu(0, sample) => inputs.imu.submit(sample),
-        Measurement::Imu(1, sample) => inputs.secondary_imu.submit(sample),
-        Measurement::Imu(_, _) => Submit::Disabled,
-        Measurement::Gnss(fix) => inputs.gnss.submit(fix),
-    }
-}
-
-pub(super) fn fail(inputs: &FusionInputs, fault: SensorFault) {
-    match fault {
-        SensorFault::Imu(0, _) => inputs.imu.fail(),
-        SensorFault::Imu(1, _) => inputs.secondary_imu.fail(),
-        SensorFault::Imu(_, _) => {}
-        SensorFault::Gnss(_) => inputs.gnss.fail(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn measurement_routing_preserves_both_independent_imu_streams() {
-        let config = FusionConfig {
-            publish_every_imu: 1,
-            secondary: Some(EstimatorConfig::default()),
-            ..FusionConfig::default()
-        };
-        let (service, inputs) = FusionService::with_config(config);
-        let sample = imu::ImuSample {
-            sequence: 11,
-            timestamp_us: 10_000,
-            is_capture_time: true,
-            sample_interval_us: 10_000,
-            accel_mps2: [0.0, 0.0, -9.80665],
-            gyro_rps: [0.0; 3],
-        };
-        assert_eq!(
-            submit(&inputs, Measurement::Imu(0, sample)),
-            Submit::Accepted
-        );
-        assert_eq!(
-            submit(
-                &inputs,
-                Measurement::Imu(
-                    1,
-                    imu::ImuSample {
-                        sequence: 23,
-                        ..sample
-                    }
-                )
-            ),
-            Submit::Accepted,
-        );
-        assert_eq!(
-            submit(&inputs, Measurement::Imu(2, sample)),
-            Submit::Disabled
-        );
-        let handle = service.start().unwrap();
-        let first = handle.recv_timeout(Duration::from_secs(1)).unwrap();
-        let second = handle.recv_timeout(Duration::from_secs(1)).unwrap();
-        assert_eq!(first.estimates[0].unwrap().imu_sequence, 11);
-        assert_eq!(second.estimates[0].unwrap().imu_sequence, 11);
-        assert_eq!(second.estimates[1].unwrap().imu_sequence, 23);
-        let stats = handle.stop().unwrap();
-        assert_eq!(stats.inputs, 2);
-    }
-
-    #[test]
-    fn an_unconfigured_secondary_cannot_feed_the_primary_estimator() {
-        let (fusion, inputs) = Fusion::start(false, || {}).unwrap();
-        let sample = imu::ImuSample {
-            sequence: 1,
-            timestamp_us: 10_000,
-            is_capture_time: true,
-            sample_interval_us: 10_000,
-            accel_mps2: [0.0, 0.0, -9.80665],
-            gyro_rps: [0.0; 3],
-        };
-        assert_eq!(
-            submit(&inputs, Measurement::Imu(1, sample)),
-            Submit::Disabled
-        );
-        assert_eq!(
-            submit(&inputs, Measurement::Imu(0, sample)),
-            Submit::Accepted
-        );
-        assert_eq!(fusion.stop().unwrap().inputs, 1);
-    }
-
-    #[test]
-    fn owner_reported_failure_retires_only_its_imu_without_a_sensor_callback() {
-        let (fusion, inputs) = Fusion::start(true, || {}).unwrap();
-        // An acquisition can fail during join without delivering Failed. The
-        // app owner's reaping path must still retire the affected estimator.
-        fusion.fail_source(SensorFault::Imu(1, imu::DeviceError::Io));
-        let snapshot = fusion.handle.recv_timeout(Duration::from_secs(1)).unwrap();
-        let secondary = snapshot.estimates[1].unwrap();
-        assert_eq!(
-            secondary.issue,
-            Some(navigation::EstimatorIssue::SourceFailed)
-        );
-        assert!(!secondary.navigation_usable);
-        assert!(!snapshot.fresh[1]);
-        assert_eq!(snapshot.estimates[0].unwrap().issue, None);
-
-        let sample = imu::ImuSample {
-            sequence: 1,
-            timestamp_us: 10_000,
-            is_capture_time: true,
-            sample_interval_us: 10_000,
-            accel_mps2: [0.0, 0.0, -9.80665],
-            gyro_rps: [0.0; 3],
-        };
-        assert_eq!(inputs.secondary_imu.submit(sample), Submit::Disconnected);
-        assert_eq!(inputs.imu.submit(sample), Submit::Accepted);
-        assert_eq!(fusion.stop().unwrap().inputs, 1);
     }
 }

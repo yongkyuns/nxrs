@@ -1,6 +1,6 @@
 //! One ordered owner for one or two independent IMU/GNSS estimators.
 use std::io;
-use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError, TrySendError};
+use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
     Arc,
@@ -12,7 +12,7 @@ use crate::control::Notification;
 use crate::estimator::{Estimator, NavState};
 use gnss::GnssFix;
 use imu::ImuSample;
-use messaging::{bounded, Inbox, Sender};
+use messaging::{bounded, latest, Inbox, Sender};
 
 /// Independent estimates and one selected output. Shared GNSS correlates errors;
 /// these solutions must not be averaged as independent observations.
@@ -31,8 +31,8 @@ pub struct FusionSnapshot {
 
 impl FusionSnapshot {
     /// A complete aligned estimate, only while its input remains fresh.
-    /// Before reusing a retained snapshot, call [`FusionHandle::refresh`] so
-    /// source failure, input loss and estimator resets also invalidate it.
+    /// Read a new snapshot through the handle at the point of use so source
+    /// failure, input loss and estimator resets also invalidate the result.
     pub fn selected(&self) -> Option<NavState> {
         let index = self.selected_imu?;
         (self.fresh[index] && self.expires[index].is_some_and(|end| Instant::now() < end))
@@ -72,6 +72,7 @@ struct Ingress {
     generation: [AtomicU32; 2],
     revision: [AtomicU32; 2],
     gnss_failed: AtomicBool,
+    retired: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -126,8 +127,9 @@ impl ImuInput {
     /// Terminal acquisition failure survives a full data inbox. A replacement
     /// acquisition requires a fresh service lifetime.
     pub fn fail(&self) {
-        self.ingress.failed[self.index].store(true, Ordering::Release);
-        let _ = self.sender.try_send(Event::Wake);
+        if !self.ingress.failed[self.index].swap(true, Ordering::AcqRel) {
+            let _ = self.sender.try_send(Event::Wake);
+        }
     }
 }
 
@@ -142,8 +144,9 @@ impl GnssInput {
 
     /// GNSS loss leaves IMU navigation dead reckoning under its health limits.
     pub fn fail(&self) {
-        self.ingress.gnss_failed.store(true, Ordering::Release);
-        let _ = self.sender.try_send(Event::Wake);
+        if !self.ingress.gnss_failed.swap(true, Ordering::AcqRel) {
+            let _ = self.sender.try_send(Event::Wake);
+        }
     }
 }
 
@@ -162,10 +165,18 @@ pub struct FusionInputs {
     pub gnss: GnssInput,
 }
 
+impl FusionInputs {
+    pub(crate) fn imu(&self, index: usize) -> Option<&ImuInput> {
+        [&self.imu, &self.secondary_imu]
+            .get(index)
+            .copied()
+            .filter(|input| input.enabled)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct FusionConfig {
     pub inbox_capacity: usize,
-    pub output_capacity: usize,
     /// Publication cadence only; every raw input still reaches the estimator.
     pub publish_every_imu: u8,
     pub primary: sensor_fusion::Config,
@@ -181,7 +192,6 @@ impl Default for FusionConfig {
             // About 0.3 s of two 100 Hz streams, excluding source FIFO bursts.
             // Overload invalidates continuity; it never extends a measured interval.
             inbox_capacity: 64,
-            output_capacity: 4,
             publish_every_imu: 10,
             primary: sensor_fusion::Config::default(),
             secondary: None,
@@ -202,15 +212,14 @@ pub struct FusionService {
     inbox: Inbox<Event>,
     control: Sender<Event>,
     ingress: Arc<Ingress>,
-    output: Sender<FusionSnapshot>,
-    output_rx: Option<Inbox<FusionSnapshot>>,
+    output: latest::Publisher<Option<FusionSnapshot>, 1>,
+    reader: Option<latest::Reader<Option<FusionSnapshot>>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FusionStats {
     pub inputs: u64,
     pub outputs: u64,
-    pub dropped_outputs: u64,
     /// Handled overflow notices, not the number of missing physical samples.
     pub continuity_resets: u64,
 }
@@ -218,7 +227,7 @@ pub struct FusionStats {
 pub struct FusionHandle {
     control: Sender<Event>,
     ingress: Arc<Ingress>,
-    output: Inbox<FusionSnapshot>,
+    reader: latest::Reader<Option<FusionSnapshot>>,
     join: Option<JoinHandle<FusionStats>>,
     stopping: Arc<AtomicBool>,
 }
@@ -234,10 +243,6 @@ impl FusionService {
             "fusion inbox capacity must be nonzero"
         );
         assert!(
-            config.output_capacity > 0,
-            "fusion output capacity must be nonzero"
-        );
-        assert!(
             config.publish_every_imu > 0,
             "fusion publish cadence must be nonzero"
         );
@@ -250,7 +255,7 @@ impl FusionService {
             "fusion worker stack must be nonzero"
         );
         let (sender, inbox) = bounded(config.inbox_capacity);
-        let (output, output_rx) = bounded(config.output_capacity);
+        let (output, [reader]) = latest::empty();
         let ingress = Arc::new(Ingress::default());
         let inputs = FusionInputs {
             imu: ImuInput {
@@ -277,7 +282,7 @@ impl FusionService {
                 control: sender,
                 ingress,
                 output,
-                output_rx: Some(output_rx),
+                reader: Some(reader),
             },
             inputs,
         )
@@ -293,7 +298,7 @@ impl FusionService {
         mut self,
         wake: impl FnMut() + Send + 'static,
     ) -> io::Result<FusionHandle> {
-        let output = self.output_rx.take().expect("owned fusion output");
+        let reader = self.reader.take().expect("owned fusion reader");
         let control = self.control.clone();
         let ingress = self.ingress.clone();
         let stopping = Arc::new(AtomicBool::new(false));
@@ -303,18 +308,21 @@ impl FusionService {
             .name("fusion-service".into())
             .stack_size(self.config.worker_stack_size)
             .spawn(move || {
-                let mut signal = OutputWake(Notification::new(wake));
+                let mut output_wake = OutputWake {
+                    ingress: self.ingress.clone(),
+                    wake: Notification::new(wake),
+                };
                 let core = FusionCore::new(self.config);
                 let _ = ready.send(core.is_ok());
                 match core {
-                    Ok(core) => run(self, core, &stop, &mut signal.0),
+                    Ok(core) => run(self, core, &stop, &mut output_wake.wake),
                     Err(_) => FusionStats::default(),
                 }
             })?;
         let handle = FusionHandle {
             control,
             ingress,
-            output,
+            reader,
             join: Some(join),
             stopping,
         };
@@ -331,22 +339,27 @@ impl FusionService {
 }
 
 impl FusionHandle {
-    /// Revalidate a retained snapshot before using it. Source failure, input
-    /// loss or an estimator reset can invalidate an already-consumed result.
-    /// Only the worker selects a replacement; this method never combines states.
-    pub fn refresh(&self, snapshot: &mut FusionSnapshot) {
-        snapshot.refresh(Instant::now(), &self.ingress);
+    /// Read the current estimate at the point of use, even without a new
+    /// publication. Checks capture age, input loss, and worker retirement.
+    pub fn latest(&mut self) -> io::Result<Option<FusionSnapshot>> {
+        let snapshot = self.reader.read();
+        self.validate(snapshot)
     }
 
-    pub fn recv_timeout(&self, timeout: Duration) -> Result<FusionSnapshot, RecvTimeoutError> {
-        let mut snapshot = self.output.wait(Some(timeout))?;
-        self.refresh(&mut snapshot);
-        Ok(snapshot)
+    /// Read a new publication, coalescing intermediate estimates. Inspect this
+    /// after a wake from [`FusionService::start_with_wake`].
+    pub fn try_latest(&mut self) -> io::Result<Option<FusionSnapshot>> {
+        let snapshot = self.reader.try_read().flatten();
+        self.validate(snapshot)
     }
 
-    pub fn try_recv(&self) -> Result<FusionSnapshot, TryRecvError> {
-        let mut snapshot = self.output.try_recv()?;
-        self.refresh(&mut snapshot);
+    fn validate(&self, mut snapshot: Option<FusionSnapshot>) -> io::Result<Option<FusionSnapshot>> {
+        if self.ingress.retired.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        if let Some(snapshot) = &mut snapshot {
+            snapshot.refresh(Instant::now(), &self.ingress);
+        }
         Ok(snapshot)
     }
 
@@ -370,10 +383,14 @@ impl Drop for FusionHandle {
     }
 }
 
-struct OutputWake<W: FnMut()>(Notification<W>);
+struct OutputWake<W: FnMut()> {
+    ingress: Arc<Ingress>,
+    wake: Notification<W>,
+}
 impl<W: FnMut()> Drop for OutputWake<W> {
     fn drop(&mut self) {
-        self.0.retire();
+        self.ingress.retired.store(true, Ordering::Release);
+        self.wake.retire();
     }
 }
 
@@ -533,7 +550,7 @@ fn select(
 }
 
 fn run(
-    service: FusionService,
+    mut service: FusionService,
     mut core: FusionCore,
     stopping: &AtomicBool,
     wake: &mut Notification<impl FnMut()>,
@@ -594,19 +611,35 @@ fn run(
         if !publish {
             continue;
         }
-        let snapshot = core.snapshot(Instant::now());
-        match service.output.try_send(snapshot) {
-            Ok(()) => {
-                stats.outputs = stats.outputs.saturating_add(1);
-                wake.notify();
-            }
-            Err(TrySendError::Full(_)) => {
-                stats.dropped_outputs = stats.dropped_outputs.saturating_add(1);
-            }
-            Err(TrySendError::Disconnected(_)) => break,
-        }
+        service.output.publish(Some(core.snapshot(Instant::now())));
+        stats.outputs = stats.outputs.saturating_add(1);
+        wake.notify();
     }
     stats
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    pub(crate) fn start(service: FusionService) -> FusionHandle {
+        let caller = thread::current();
+        service.start_with_wake(move || caller.unpark()).unwrap()
+    }
+
+    pub(crate) fn next(handle: &mut FusionHandle, deadline: Instant) -> FusionSnapshot {
+        loop {
+            if let Some(snapshot) = handle.try_latest().unwrap() {
+                return snapshot;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !remaining.is_zero(),
+                "fusion did not publish before the deadline"
+            );
+            thread::park_timeout(remaining);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -645,13 +678,13 @@ mod lifecycle_tests {
     }
 
     #[test]
-    fn wake_follows_output_publication_and_channel_retirement() {
+    fn wake_follows_latest_publication_and_worker_retirement() {
         let (fusion, inputs) = FusionService::with_config(FusionConfig {
             publish_every_imu: 1,
             ..FusionConfig::default()
         });
         let (wake, notifications) = std::sync::mpsc::sync_channel(1);
-        let handle = fusion
+        let mut handle = fusion
             .start_with_wake(move || {
                 let _ = wake.try_send(());
             })
@@ -669,14 +702,17 @@ mod lifecycle_tests {
         );
         notifications.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(
-            handle.try_recv().unwrap().estimates[0]
+            handle.try_latest().unwrap().unwrap().estimates[0]
                 .unwrap()
                 .imu_sequence,
             1
         );
         handle.control.try_send(Event::Shutdown).unwrap();
         notifications.recv_timeout(Duration::from_secs(1)).unwrap();
-        assert_eq!(handle.try_recv(), Err(TryRecvError::Disconnected));
+        assert_eq!(
+            handle.latest().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
         handle.stop().unwrap();
     }
 
@@ -879,10 +915,9 @@ mod integration_tests {
     }
 
     #[test]
-    fn cached_snapshot_is_invalidated_by_later_source_failure() {
-        let (service, inputs) = FusionService::new();
-        let handle = service.start().unwrap();
-        let mut retained = FusionSnapshot {
+    fn latest_read_invalidates_a_previous_publication_after_source_failure() {
+        let (mut service, inputs) = FusionService::new();
+        service.output.publish(Some(FusionSnapshot {
             estimates: [Some(ready()), None],
             fresh: [true, false],
             selected_imu: Some(0),
@@ -890,10 +925,11 @@ mod integration_tests {
             expires: [Some(Instant::now() + Duration::from_secs(1)), None],
             generations: [0; 2],
             revisions: [0; 2],
-        };
+        }));
+        let mut handle = service.start().unwrap();
+        assert!(handle.latest().unwrap().unwrap().selected().is_some());
         inputs.imu.fail();
-        handle.refresh(&mut retained);
-        assert!(retained.selected().is_none());
+        assert!(handle.latest().unwrap().unwrap().selected().is_none());
         handle.stop().unwrap();
     }
 
@@ -962,13 +998,12 @@ mod integration_tests {
             primary: profile,
             secondary: Some(profile),
             inbox_capacity: 8,
-            output_capacity: 8,
             publish_every_imu: 1,
             ..FusionConfig::default()
         });
         // Uses the production default: 128 KiB in optimized builds, 2 MiB in
         // debug builds. This is host execution evidence, not a target watermark.
-        let handle = service.start().unwrap();
+        let mut handle = test_support::start(service);
         let input = stationary_sample();
         let mut first_epoch = [None; 2];
         let mut updates_after_initialization = [0; 2];
@@ -994,9 +1029,7 @@ mod integration_tests {
             // for both owners' progress before admitting another small batch.
             let deadline = Instant::now() + Duration::from_secs(5);
             let snapshot = loop {
-                let snapshot = handle
-                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                    .expect("both numerical owners make bounded progress");
+                let snapshot = test_support::next(&mut handle, deadline);
                 if snapshot
                     .estimates
                     .iter()
@@ -1030,15 +1063,13 @@ mod integration_tests {
         let stats = handle.stop().unwrap();
         assert_eq!(stats.inputs, 336);
         assert_eq!(stats.continuity_resets, 0);
-        assert_eq!(stats.dropped_outputs, 0);
     }
 
     #[test]
-    fn shared_receiver_fix_is_admitted_once_by_each_independent_estimator() {
+    fn shared_fix_reaches_both_estimators_even_when_the_reader_waits() {
         let (service, inputs) = FusionService::with_config(FusionConfig {
             secondary: Some(sensor_fusion::Config::default()),
             publish_every_imu: 1,
-            output_capacity: 8,
             ..FusionConfig::default()
         });
         assert_eq!(inputs.imu.submit(sample(11, 10_000)), Submit::Accepted);
@@ -1048,12 +1079,19 @@ mod integration_tests {
         );
         assert_eq!(inputs.gnss.submit(fix()), Submit::Accepted);
         assert_eq!(inputs.gnss.submit(fix()), Submit::Accepted);
-        let handle = service.start().unwrap();
-        let mut states = None;
+        let (wake, notifications) = std::sync::mpsc::channel();
+        let mut handle = service
+            .start_with_wake(move || {
+                let _ = wake.send(());
+            })
+            .unwrap();
         for _ in 0..4 {
-            states = Some(handle.recv_timeout(Duration::from_secs(1)).unwrap());
+            notifications.recv_timeout(Duration::from_secs(1)).unwrap();
         }
-        let states = states.unwrap().estimates;
+        let snapshot = handle.try_latest().unwrap().unwrap();
+        assert_eq!(handle.try_latest().unwrap(), None);
+        assert_eq!(handle.latest().unwrap().unwrap(), snapshot);
+        let states = snapshot.estimates;
         assert_eq!(states[0].unwrap().imu_sequence, 11);
         assert_eq!(states[1].unwrap().imu_sequence, 23);
         for state in states.into_iter().flatten() {
@@ -1061,7 +1099,8 @@ mod integration_tests {
             assert_eq!(state.rejected_gnss, 1);
             assert_eq!(state.issue, Some(EstimatorIssue::GnssOutOfOrder));
         }
-        assert_eq!(handle.stop().unwrap().inputs, 4);
+        let stats = handle.stop().unwrap();
+        assert_eq!((stats.inputs, stats.outputs), (4, 4));
     }
 
     #[test]
@@ -1078,8 +1117,8 @@ mod integration_tests {
         );
         assert_eq!(inputs.imu.submit(sample(1, 10_000)), Submit::Dropped);
         inputs.imu.fail();
-        let handle = service.start().unwrap();
-        let snapshot = handle.recv_timeout(Duration::from_secs(1)).unwrap();
+        let mut handle = test_support::start(service);
+        let snapshot = test_support::next(&mut handle, Instant::now() + Duration::from_secs(1));
         assert_eq!(
             snapshot.estimates[0].unwrap().issue,
             Some(EstimatorIssue::SourceFailed)

@@ -86,6 +86,36 @@ records the findings behind this requirement and the first focused hardening.
 qualification; the concurrency qualification remains in
 [issue #443](https://github.com/yongkyuns/nxrs/issues/443).
 
+### Test firmware with emulated devices
+
+Run production code on the target with controlled device inputs when a host test
+cannot show whether the firmware meets its timing or memory budget. Choose the
+device boundary based on the path the test needs to exercise.
+
+- **Capability boundary.** Use the normal build and a test profile or overlay
+  to bind emulated devices through the existing typed APIs. Keep application
+  composition, worker lifetimes and resource checks on the ordinary paths.
+  Motion Tracker's [recorded playback](../tools/sensor-playback.md) supplies
+  IMU and GNSS through their normal sessions on CoreS3. It exercises the tracker
+  and estimator above those interfaces.
+- **Controller boundary.** A test executable can link the production controller
+  and provide its device interface where the complete app is outside the test's
+  scope. Microduck's [processor-in-the-loop fixture](../tests/microduck-pil/README.md)
+  passes observations and targets between a CoreS3 controller and a host model.
+- **Bus boundary.** To cover the real driver or native I/O, emulate the device
+  behind its bus protocol. Microduck's [QEMU UART peer](../tests/microduck-dynamixel/README.md#close-the-loop-with-mujoco)
+  exercises packet parsing, request/reply deadlines and recovery.
+
+Replay uses one capture timeline, including gaps and sample order. A closed-loop
+simulation advances its model from the firmware's accepted output. Record
+simulation time and wall time separately when testing deadlines. A fixture can
+embed finite data in flash or stream it over a test transport. Its storage and
+transport stay with the fixture, and the tested device interface owns bounded
+delivery, cancellation and final status. Reuse the existing build receipts and
+test runners for input identity, output checks and resource measurements.
+Report the replaced boundary and exact profile so device emulation and real
+sensor, bus and actuator measurements are distinguishable.
+
 ## Accepted device and build direction
 
 The [declarative build and static device decision](static-device-composition.md)
@@ -737,17 +767,14 @@ secondary IMU is configured. Its
 [application guide](../app/motion-tracker/README.md#vehicle-navigation) records
 normal startup and operating limits.
 
-Acquisition callbacks continue publishing raw readings and capture records, then
-submit the same physical samples directly to the fusion inbox. Latest-value
-readers are unsuitable because losing an IMU interval cannot be hidden by
-extending the next interval. Queue overflow or a sequence gap resets only that
-sensor's estimator. Retained input-loss generations and estimator revisions
-invalidate old queued results, and retained terminal failures remain visible even
-when the inbox is full. A cached result must be revalidated with
-`FusionHandle::refresh` before use; Motion Tracker does this when polling and
-reporting. Capture-clock conversion preserves the age of delayed FIFO samples; arrival
-does not make old data fresh. External monotonic freshness expires a stopped
-source even if its last filter health report was usable. The worker wakes at the
+The observation service connects its acquisition callbacks directly to fusion
+at setup. The same physical samples reach raw readers and capture independently
+of fusion admission. The fusion inbox is ordered because every IMU interval
+matters. Queue overflow or a sequence gap resets that sensor's estimator.
+The worker publishes its latest complete estimate. `FusionHandle::latest`
+checks freshness, input loss, estimator resets and retirement at read time.
+Intermediate estimates may coalesce while a reader is busy. Capture-clock
+conversion preserves the age of delayed FIFO samples. The worker wakes at the
 earlier of the source and numerical-solution expiry times.
 
 Each valid GNSS observation is supplied once to each configured instance at its
@@ -781,8 +808,8 @@ Bare WebAssembly requires the service's explicit `portable-math` feature because
 that runtime has no system math library; native and NuttX builds keep standard
 target math. There is no implicit fallback, native sensor code, thread or heap
 allocator inside that numerical library. The service allocates its one or two
-persistent estimators and bounded queues at startup. Its default inbox has 64
-events, output has four snapshots, and the numerical worker reserves 128 KiB in
+persistent estimators and delivery storage at startup. Its default inbox has 64
+events, its single reader uses a triple buffer, and the numerical worker reserves 128 KiB in
 release (2 MiB for unoptimized debug frames). These are declared resource budgets,
 not demonstrated CoreS3 limits. Large construction/reset work runs on the
 numerical worker, outside the display task's existing 16 KiB stack. Output uses

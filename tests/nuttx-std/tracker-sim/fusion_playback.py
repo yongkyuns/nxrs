@@ -26,7 +26,7 @@ LANE = re.compile(
     r'tilt=(true|false), yaw=(true|false), t_us=(None|Some\(\d+\)), '
     r'seq=(\d+)/(\d+), gaps=(\d+), rejected=(\d+)/(\d+), issue=([^\n]+)')
 STOP = re.compile(
-    r'\bstopped inputs=(\d+) outputs=(\d+) dropped_outputs=(\d+) continuity_resets=(\d+)')
+    r'\bstopped inputs=(\d+) outputs=(\d+) continuity_resets=(\d+)')
 FATAL = re.compile(r'\b(?:PANIC|panicked at|Assertion failed|Unhandled debug cause)\b')
 RESOURCE_MARKER = re.compile(r'(?m)^NXRS_PLAYBACK_HEAP (before|active|after)\s*$')
 LOG_INTERVAL_US = 1_000_000
@@ -61,10 +61,10 @@ def validate(metadata, text, receipt):
 
     stops = STOP.findall(text)
     assert len(stops) == 1, 'need exactly one joined fusion shutdown summary'
-    inputs, outputs, dropped_outputs, resets = map(int, stops[0])
+    inputs, outputs, resets = map(int, stops[0])
     assert inputs == 2 * imu_records + gnss_records, 'incomplete playback input delivery'
     assert outputs > 0, 'fusion produced no snapshots'
-    assert dropped_outputs == 0 and resets == 0, 'fusion queue loss or continuity reset'
+    assert resets == 0, 'fusion input continuity reset'
 
     gaps = metadata['gnss_gaps']
     assert gaps, 'recording has no GNSS outage to qualify'
@@ -121,7 +121,7 @@ def validate(metadata, text, receipt):
                       'outage_pose_reports': len(during)})
     return {'dataset_id': identity, 'device_ids': sorted(devices),
             'capture_us': capture, 'duration_us': duration,
-            'inputs': inputs, 'outputs': outputs, 'dropped_outputs': dropped_outputs,
+            'inputs': inputs, 'outputs': outputs,
             'continuity_resets': resets, 'lanes': lanes,
             'outage_relative_us': [gap['previous_relative_us'], gap['next_relative_us']]}
 

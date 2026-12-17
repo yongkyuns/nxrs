@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::{FusionInputs, ImuInput};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Reading<T> {
     Waiting,
@@ -495,6 +497,7 @@ pub struct ObservationService<const IMUS: usize, Mode = Local> {
     values: Values<IMUS>,
     imu: [Option<Box<dyn imu::Session + Send>>; IMUS],
     gnss: Option<Box<dyn gnss::Session + Send>>,
+    fusion: Option<FusionInputs>,
     stopping: bool,
     mode: PhantomData<Mode>,
 }
@@ -540,6 +543,14 @@ impl<const IMUS: usize> ObservationService<IMUS, Published> {
         Self::with_values(Values::Published(reader))
     }
 
+    /// Connect ordered estimator inputs before opening the sensor sessions.
+    /// Acquisition callbacks submit directly, independently of latest readings
+    /// and other consumers. Fusion admission never changes raw delivery.
+    pub fn with_fusion(mut self, inputs: FusionInputs) -> Self {
+        self.fusion = Some(inputs);
+        self
+    }
+
     pub fn snapshot(&mut self, now: Instant) -> Snapshot<IMUS> {
         let Values::Published(reader) = &mut self.values else {
             unreachable!();
@@ -566,6 +577,7 @@ impl<const IMUS: usize, Mode> ObservationService<IMUS, Mode> {
             values,
             imu: std::array::from_fn(|_| None),
             gnss: None,
+            fusion: None,
             stopping: false,
             mode: PhantomData,
         }
@@ -579,6 +591,9 @@ impl<const IMUS: usize, Mode> ObservationService<IMUS, Mode> {
     }
 
     fn imu_failed(&mut self, index: usize) -> bool {
+        if let Some(input) = self.fusion.as_ref().and_then(|inputs| inputs.imu(index)) {
+            input.fail();
+        }
         match &mut self.values {
             Values::Local(values) => values.imu_failed(index),
             Values::Published(reader) => reader.faults.imu_failed(index),
@@ -599,6 +614,9 @@ impl<const IMUS: usize, Mode> ObservationService<IMUS, Mode> {
     }
 
     fn gnss_failed(&mut self) -> bool {
+        if let Some(inputs) = &self.fusion {
+            inputs.gnss.fail();
+        }
         match &mut self.values {
             Values::Local(values) => values.gnss_failed(),
             Values::Published(reader) => reader.gnss.is_some() && reader.faults.gnss_failed(),
@@ -630,7 +648,12 @@ impl<const IMUS: usize, Mode> ObservationService<IMUS, Mode> {
         if self.stopping || slot.is_some() || self.imu_faulted(index) {
             return Err(SensorFault::Imu(index, imu::DeviceError::Busy));
         }
-        match device.open_default(sink(sender, move |event| Input::Imu(index, event), wrap)) {
+        let fusion = self
+            .fusion
+            .as_ref()
+            .and_then(|inputs| inputs.imu(index))
+            .cloned();
+        match device.open_default(imu_sink(sender, index, wrap, fusion)) {
             Ok(session) => {
                 self.imu[index] = Some(Box::new(session));
                 Ok(())
@@ -665,7 +688,19 @@ impl<const IMUS: usize, Mode> ObservationService<IMUS, Mode> {
         if self.stopping || self.gnss.is_some() || failed {
             return Err(SensorFault::Gnss(gnss::DeviceError::Busy));
         }
-        match device.open(sink(sender, Input::Gnss, wrap)) {
+        let fusion = self.fusion.as_ref().map(|inputs| inputs.gnss.clone());
+        let forward = move |event| {
+            if let Some(input) = &fusion {
+                match event {
+                    gnss::Event::Fix(fix) => {
+                        input.submit(fix);
+                    }
+                    gnss::Event::Failed(_) => input.fail(),
+                    _ => {}
+                }
+            }
+        };
+        match device.open(sink(sender, Input::Gnss, wrap, forward)) {
             Ok(session) => {
                 self.gnss = Some(Box::new(session));
                 Ok(())
@@ -793,13 +828,39 @@ fn sink<T: Copy, E>(
     sender: Sender<E>,
     input: impl Fn(T) -> Input,
     mut wrap: impl FnMut(Observation) -> Option<E> + Send + 'static,
+    mut forward: impl FnMut(T),
 ) -> impl FnMut(T) -> DeliveryResult<T> {
     crate::inbox_sink(sender, move |value| {
-        wrap(Observation {
+        let event = wrap(Observation {
             input: input(value),
             received: Instant::now(),
-        })
+        });
+        forward(value);
+        event
     })
+}
+
+fn imu_sink<E>(
+    sender: Sender<E>,
+    index: usize,
+    wrap: impl FnMut(Observation) -> Option<E> + Send + 'static,
+    fusion: Option<ImuInput>,
+) -> impl FnMut(imu::Event) -> DeliveryResult<imu::Event> {
+    sink(
+        sender,
+        move |event| Input::Imu(index, event),
+        wrap,
+        move |event| {
+            if let Some(input) = &fusion {
+                match event {
+                    imu::Event::Sample(sample) => {
+                        input.submit(sample);
+                    }
+                    imu::Event::Failed(_) => input.fail(),
+                }
+            }
+        },
+    )
 }
 
 #[cfg(test)]
@@ -861,7 +922,8 @@ mod tests {
                 received,
             ))
             .unwrap();
-        let mut service = ObservationService::with_reader(owner);
+        let (_fusion, inputs) = crate::FusionService::new();
+        let mut service = ObservationService::with_reader(owner).with_fusion(inputs.clone());
         service.imu[0] = Some(Box::new(TestImu(
             Arc::new(AtomicBool::new(true)),
             Arc::new(AtomicUsize::new(0)),
@@ -873,6 +935,7 @@ mod tests {
         assert_eq!(faults, [SensorFault::Imu(0, imu::DeviceError::Io)]);
         assert_eq!(service.snapshot(received).imu, [Reading::Fault]);
         assert_eq!(other.snapshot(received).imu, [Reading::Fault]);
+        assert_eq!(inputs.imu.submit(sample(2)), crate::Submit::Disconnected);
     }
 
     #[test]
@@ -891,10 +954,15 @@ mod tests {
     fn observation_callback_can_own_mutable_state() {
         let (sender, inbox) = messaging::bounded(1);
         let mut calls = 0;
-        let mut deliver = sink(sender, Input::Gnss, move |event| {
-            calls += 1;
-            (calls == 2).then_some(event)
-        });
+        let mut deliver = sink(
+            sender,
+            Input::Gnss,
+            move |event| {
+                calls += 1;
+                (calls == 2).then_some(event)
+            },
+            |_| {},
+        );
         deliver(gnss::Event::InvalidFrame).unwrap();
         assert!(matches!(
             inbox.try_recv(),
@@ -917,7 +985,7 @@ mod tests {
             pps: None,
         };
         let (sender, inbox) = messaging::bounded(1);
-        let mut deliver = sink(sender, Input::Gnss, Some);
+        let mut deliver = sink(sender, Input::Gnss, Some, |_| {});
         let before = Instant::now();
         deliver(gnss::Event::Time(report)).unwrap();
         let after = Instant::now();
@@ -1008,7 +1076,7 @@ mod tests {
             Arc::new(AtomicUsize::new(0)),
         )));
         let (sender, inbox) = messaging::bounded(1);
-        let mut deliver = sink(sender, |event| Input::Imu(0, event), Some);
+        let mut deliver = imu_sink(sender, 0, Some, None);
         let sample = imu::ImuSample {
             sequence: 1,
             timestamp_us: 0,
@@ -1108,10 +1176,15 @@ mod tests {
         let [mut publisher] = publishers.imu;
         let (sender, inbox) = messaging::bounded(1);
         let pending = sender.clone();
-        let mut deliver = sink(
+        let (fusion, inputs) = crate::FusionService::with_config(crate::FusionConfig {
+            inbox_capacity: 1,
+            ..crate::FusionConfig::default()
+        });
+        let mut deliver = imu_sink(
             sender,
-            |event| Input::Imu(0, event),
+            0,
             move |event| publisher.record(&event).is_err().then_some(event),
+            Some(inputs.imu),
         );
         let sample = imu::ImuSample {
             sequence: 1,
@@ -1130,6 +1203,14 @@ mod tests {
             inbox.try_recv(),
             Err(std::sync::mpsc::TryRecvError::Empty)
         ));
+        let next = imu::ImuSample {
+            sequence: 2,
+            ..sample
+        };
+        deliver(imu::Event::Sample(next)).unwrap();
+        assert_eq!(readings.snapshot(Instant::now()).imu, [Reading::Live(next)]);
+        let stats = fusion.start().unwrap().stop().unwrap();
+        assert_eq!((stats.inputs, stats.continuity_resets), (1, 1));
         // Fill the display inbox just before the fault arrives.
         pending
             .try_send(Observation {

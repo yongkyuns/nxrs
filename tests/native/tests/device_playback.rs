@@ -146,12 +146,12 @@ fn two_devices_share_capture_epochs_and_feed_independent_filter_histories() {
     let devices = devices(binary(&IMU_TIMES, &[10_050, 90_447], 100_496), 2);
     let (service, inputs) = FusionService::with_config(FusionConfig {
         secondary: Some(EstimatorConfig::default()),
-        output_capacity: 64,
         publish_every_imu: 1,
         fresh_for: Duration::from_secs(1),
         ..FusionConfig::default()
     });
-    let fusion = service.start().unwrap();
+    let caller = std::thread::current();
+    let mut fusion = service.start_with_wake(move || caller.unpark()).unwrap();
     let (imu_tx, imu_rx) = mpsc::sync_channel(32);
     let primary_input = inputs.imu.clone();
     let (mut primary, applied) = devices
@@ -253,14 +253,19 @@ fn two_devices_share_capture_epochs_and_feed_independent_filter_histories() {
 
     let deadline = Instant::now() + Duration::from_secs(2);
     let final_snapshot = loop {
-        let snapshot = fusion
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .unwrap();
-        if snapshot.estimates.iter().all(|estimate| {
-            estimate.is_some_and(|state| state.imu_sequence == 11 && state.gnss_sequence == 2)
-        }) {
-            break snapshot;
+        if let Some(snapshot) = fusion.try_latest().unwrap() {
+            if snapshot.estimates.iter().all(|estimate| {
+                estimate.is_some_and(|state| state.imu_sequence == 11 && state.gnss_sequence == 2)
+            }) {
+                break snapshot;
+            }
         }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "both estimators must receive the complete recording"
+        );
+        std::thread::park_timeout(remaining);
     };
     for estimate in final_snapshot.estimates.into_iter().flatten() {
         assert_eq!(estimate.imu_discontinuities, 0);
@@ -271,7 +276,6 @@ fn two_devices_share_capture_epochs_and_feed_independent_filter_histories() {
     let stats = fusion.stop().unwrap();
     assert_eq!(stats.inputs, 24);
     assert_eq!(stats.continuity_resets, 0);
-    assert_eq!(stats.dropped_outputs, 0);
 }
 
 struct NotifyDrop(SyncSender<()>);

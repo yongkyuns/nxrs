@@ -24,7 +24,7 @@ START = ('[INFO imu::playback] playback id=onboard capture_us=1000000 '
          'duration_us=30000000 imu_records=3000 gnss_records=42\n')
 SECOND_START = START.replace('id=onboard', 'id=imu')
 STOP = ('[INFO motion-tracker::fusion] stopped inputs=6042 outputs=600 '
-        'dropped_outputs=0 continuity_resets=0\n')
+        'continuity_resets=0\n')
 
 
 def validate(metadata, text):
@@ -96,7 +96,7 @@ class FusionPlaybackTests(unittest.TestCase):
     def test_premature_eof_and_queue_losses_fail(self):
         for old, new, message in [
             ('inputs=6042', 'inputs=6041', 'incomplete playback'),
-            ('dropped_outputs=0', 'dropped_outputs=1', 'queue loss'),
+            ('continuity_resets=0', 'continuity_resets=1', 'input continuity reset'),
             ('continuity_resets=0', 'continuity_resets=1', 'continuity reset'),
             ('rejected=0/0', 'rejected=0/1', 'rejected input'),
         ]:

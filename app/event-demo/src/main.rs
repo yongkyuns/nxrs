@@ -5,7 +5,6 @@
 #![forbid(unsafe_code)]
 
 use std::io;
-use std::sync::mpsc::TryRecvError;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,7 +19,6 @@ mod orchestration;
 // These are not qualified product response-time bounds.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(1);
 const ADMISSION_RETRY: Duration = Duration::from_millis(5);
-const OUTPUTS_PER_TURN: usize = 8;
 
 struct PendingPhase {
     request: ControlRequest,
@@ -143,7 +141,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let owner = thread::current();
     let wake = owner.clone();
-    let fusion = fusion.start_with_wake(move || wake.unpark())?;
+    let mut fusion = fusion.start_with_wake(move || wake.unpark())?;
     let wake = owner.clone();
     let mut imu = match imu.start_on_with_wake(device::imu::primary_imu(), move || wake.unpark()) {
         Ok(imu) => imu,
@@ -183,13 +181,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("  app orchestration = create -> connect -> start -> command -> stop");
 
     let mut observation = Observation::default();
-    let outcome = observe(duration, &fusion, &mut imu, &mut gnss, &mut observation);
+    let outcome = observe(duration, &mut fusion, &mut imu, &mut gnss, &mut observation);
 
     // Join all started owners even after expiry/failure. An unconsumed control
     // completion cannot block a producer, so these joins need no reply draining.
     let imu_result = imu.stop();
     let gnss_result = gnss.stop();
-    while let Ok(snapshot) = fusion.try_recv() {
+    if let Ok(Some(snapshot)) = fusion.try_latest() {
         observation
             .health
             .observe(snapshot.estimates[0].expect("primary estimator configured"));
@@ -212,7 +210,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     println!(
-        "EVENT_DEMO PASS observed={} phases=({}, {}) imu={{produced:{},dropped:{},errors:{}}} gnss={{produced:{},dropped:{},errors:{}}} fusion={{inputs:{},outputs:{},dropped:{}}}",
+        "EVENT_DEMO PASS observed={} phases=({}, {}) imu={{produced:{},dropped:{},errors:{}}} gnss={{produced:{},dropped:{},errors:{}}} fusion={{inputs:{},outputs:{},continuity_resets:{}}}",
         observation.observed,
         observation.phase1_done,
         observation.phase2_done,
@@ -224,7 +222,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         gnss_stats.errors,
         fusion_stats.inputs,
         fusion_stats.outputs,
-        fusion_stats.dropped_outputs,
+        fusion_stats.continuity_resets,
     );
 
     Ok(())
@@ -232,7 +230,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 fn observe(
     duration: Duration,
-    fusion: &FusionHandle,
+    fusion: &mut FusionHandle,
     imu: &mut ImuHandle,
     gnss: &mut GnssHandle,
     observation: &mut Observation,
@@ -264,8 +262,10 @@ fn observe(
                 if phase.request == ControlRequest::Pause {
                     println!(
                         "CONTROL phase=1 imu_sampling={} gnss_sampling={} imu_produced={} gnss_produced={}",
-                        imu_status.sampling, gnss_status.sampling,
-                        imu_status.stats.produced, gnss_status.stats.produced,
+                        imu_status.sampling,
+                        gnss_status.sampling,
+                        imu_status.stats.produced,
+                        gnss_status.stats.produced,
                     );
                     observation.phase1_done = true;
                 } else {
@@ -282,43 +282,25 @@ fn observe(
             }
         }
 
-        let mut drained = 0;
-        while drained < OUTPUTS_PER_TURN {
-            match fusion.try_recv() {
-                Ok(snapshot) => {
-                    drained += 1;
-                    observation.observed = observation.observed.saturating_add(1);
-                    let state = snapshot.estimates[0].expect("primary estimator configured");
-                    let status = observation.health.observe(state);
-                    println!(
-                        "NAV imu={} gnss={} state={:?} tilt={} yaw={} usable={} rejected=({},{}) issue={:?} solution={:?} health=({},{})",
-                        state.imu_sequence,
-                        state.gnss_sequence,
-                        state.state,
-                        state.tilt_ready,
-                        state.yaw_ready,
-                        state.navigation_usable,
-                        state.rejected_imu,
-                        state.rejected_gnss,
-                        state.issue,
-                        state.solution,
-                        status.imu_alive,
-                        status.gnss_alive,
-                    );
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::BrokenPipe,
-                        "fusion owner stopped",
-                    ));
-                }
-            }
-        }
-        if drained == OUTPUTS_PER_TURN {
-            // A coalesced wake may cover more than one batch. Never wait for a
-            // new producer edge while retained output may still be actionable.
-            continue;
+        if let Some(snapshot) = fusion.try_latest()? {
+            observation.observed = observation.observed.saturating_add(1);
+            let state = snapshot.estimates[0].expect("primary estimator configured");
+            let status = observation.health.observe(state);
+            println!(
+                "NAV imu={} gnss={} state={:?} tilt={} yaw={} usable={} rejected=({},{}) issue={:?} solution={:?} health=({},{})",
+                state.imu_sequence,
+                state.gnss_sequence,
+                state.state,
+                state.tilt_ready,
+                state.yaw_ready,
+                state.navigation_usable,
+                state.rejected_imu,
+                state.rejected_gnss,
+                state.issue,
+                state.solution,
+                status.imu_alive,
+                status.gnss_alive,
+            );
         }
         let deadline = match &pending {
             Some(phase) => phase.next_deadline().min(duration),

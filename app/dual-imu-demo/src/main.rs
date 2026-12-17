@@ -4,12 +4,12 @@
 //! acquires its selected device independently at start_on().
 #![forbid(unsafe_code)]
 
-use std::io;
 use std::time::{Duration, Instant};
+use std::{io, thread};
 
 use navigation::{FusionConfig, FusionHandle, FusionService, ImuHandle, ImuService, NavState};
 
-fn first_state(fusion: &FusionHandle, name: &str) -> io::Result<NavState> {
+fn first_state(fusion: &mut FusionHandle, name: &str) -> io::Result<NavState> {
     let deadline = Instant::now() + Duration::from_secs(1);
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -19,26 +19,20 @@ fn first_state(fusion: &FusionHandle, name: &str) -> io::Result<NavState> {
                 format!("{name} did not process an IMU sample"),
             ));
         }
-        let snapshot = fusion
-            .recv_timeout(remaining)
-            .map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    format!("{name} did not publish an IMU state: {error}"),
-                )
-            })?;
-        let state = snapshot.estimates[0].expect("primary estimator");
-        // Missing capture timing is a valid rejection. Acquisition independence
-        // is established by the pause/progress/resume checks below.
-        if state.imu_sequence != 0 || state.rejected_imu != 0 {
-            return Ok(state);
+        if let Some(snapshot) = fusion.try_latest()? {
+            let state = snapshot.estimates[0].expect("primary estimator");
+            // Acquisition independence is established by the pause and resume checks.
+            if state.imu_sequence != 0 || state.rejected_imu != 0 {
+                return Ok(state);
+            }
         }
+        thread::park_timeout(remaining);
     }
 }
 
 fn wait_for_progress(
     imu: &ImuHandle,
-    fusion: &FusionHandle,
+    fusion: &mut FusionHandle,
     baseline: u64,
     name: &str,
 ) -> io::Result<u64> {
@@ -52,27 +46,19 @@ fn wait_for_progress(
             ));
         }
 
-        match fusion.recv_timeout(remaining.min(Duration::from_millis(50))) {
-            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    format!("{name} fusion output disconnected"),
-                ));
-            }
-        }
+        fusion.try_latest()?;
 
         let status = imu.status()?;
         if status.stats.produced > baseline {
             return Ok(status.stats.produced);
         }
+        thread::park_timeout(remaining.min(Duration::from_millis(50)));
     }
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let fusion_config = FusionConfig {
         inbox_capacity: 8,
-        output_capacity: 8,
         publish_every_imu: 1,
         ..FusionConfig::default()
     };
@@ -83,8 +69,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let imu_a = ImuService::new(inputs_a.imu);
     let imu_b = ImuService::new(inputs_b.imu);
 
-    let fusion_a = fusion_a.start()?;
-    let fusion_b = fusion_b.start()?;
+    let caller = thread::current();
+    let wake = move || caller.unpark();
+    let mut fusion_a = fusion_a.start_with_wake(wake.clone())?;
+    let mut fusion_b = fusion_b.start_with_wake(wake)?;
     let imu_a = imu_a.start_on(device::imu::primary_imu())?;
     let imu_b = imu_b.start_on(device::imu::secondary())?;
 
@@ -94,8 +82,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("  each ImuService acquires a distinct named IMU device at start_on()");
     println!("  portable device references hide provider, bus and chip details");
 
-    let first_a = first_state(&fusion_a, "pipeline A")?;
-    let first_b = first_state(&fusion_b, "pipeline B")?;
+    let first_a = first_state(&mut fusion_a, "pipeline A")?;
+    let first_b = first_state(&mut fusion_b, "pipeline B")?;
 
     imu_a.pause()?;
     let paused_a = imu_a.status()?;
@@ -104,7 +92,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("pause leaked across IMU service instances".into());
     }
 
-    let b_after = wait_for_progress(&imu_b, &fusion_b, b_before.stats.produced, "pipeline B")?;
+    let b_after = wait_for_progress(&imu_b, &mut fusion_b, b_before.stats.produced, "pipeline B")?;
     let still_paused_a = imu_a.status()?;
     if still_paused_a.stats.produced != paused_a.stats.produced {
         return Err("paused IMU instance continued producing".into());
@@ -113,7 +101,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     imu_a.resume()?;
     let resumed_a = wait_for_progress(
         &imu_a,
-        &fusion_a,
+        &mut fusion_a,
         still_paused_a.stats.produced,
         "pipeline A",
     )?;

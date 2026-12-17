@@ -59,12 +59,12 @@ aligned output and retains that selection while it remains eligible. It does
 not average the two solutions. Losing one IMU invalidates that estimator without
 transferring its calibration to the other.
 
-Acquisition callbacks continue publishing unchanged raw readings and recording
-the same capture stream. They also offer every physical sample to the bounded
-fusion inbox without waiting. Both estimators execute sequentially on **one**
-worker, independent of display SPI transfers and communications. Inbox loss
-invalidates the affected estimator's continuity; it cannot silently skip motion.
-Shutdown first stops and joins acquisition, then drains and joins fusion.
+The observation service connects the acquisition callbacks to the bounded
+fusion inbox during setup. Raw readings and capture continue independently of
+fusion admission. Both estimators execute sequentially on **one** worker, apart
+from display SPI transfers and communications. Inbox loss invalidates the
+affected estimator's continuity. Shutdown first stops and joins acquisition,
+then drains and joins fusion.
 
 The filter requires IMU capture epochs and captured 3D GNSS fixes with altitude,
 NED velocity and positive accuracy estimates. Missing timing or measurements are
@@ -86,15 +86,14 @@ and receiver fixes; they do not label those measurements as fused navigation.
 Motion Tracker reserves 24 KiB for its firmware task and 96 KiB for its release
 navigation worker. Debug builds keep the navigation service's 2 MiB default.
 The worker shares one stack between the configured estimators and uses a
-64-event input inbox and a four-snapshot output queue. The app allocates its
-retained snapshot at startup to keep it off the display task's stack.
+64-event input inbox. It publishes a complete latest estimate that the app reads
+at its existing report deadline. Readers can skip intermediate estimates.
 
 In the no-PSRAM CoreS3 playback test, stack usage at the active sample was
 16,928 bytes for the app and 48,848 bytes for the navigation worker. These
 measurements cover the recorded sensor workload; communications and later GNSS
-outages can exercise other paths. The output queue can reject a snapshot when
-its consumer falls behind. Per-IMU noise and mounting configuration are supplied
-through `FusionConfig` in Rust.
+outages can exercise other paths. Per-IMU noise and mounting configuration are
+supplied through `FusionConfig` in Rust.
 
 ### Recorded sensor playback
 
