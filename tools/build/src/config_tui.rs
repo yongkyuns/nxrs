@@ -50,7 +50,11 @@ enum Pane {
 
 enum Editor {
     Search,
-    Groups(GroupPicker),
+    Picker(Picker),
+    FindProfiles(u64),
+    ConfirmSwitch(String),
+    Switching(String),
+    ProfileError(String),
     Quit,
     Value {
         name: String,
@@ -71,15 +75,22 @@ enum Editor {
     },
 }
 
-struct GroupPicker {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PickerKind {
+    Groups,
+    Profiles,
+}
+
+struct Picker {
+    kind: PickerKind,
     options: Vec<Vec<String>>,
     terms: Vec<String>,
     matches: Vec<usize>,
     selected: usize,
 }
 
-impl GroupPicker {
-    fn new(options: Vec<Vec<String>>, current: &[String]) -> Self {
+impl Picker {
+    fn new(kind: PickerKind, options: Vec<Vec<String>>, current: &[String]) -> Self {
         let selected = options.iter().position(|path| path == current).unwrap_or(0);
         let terms = options
             .iter()
@@ -93,6 +104,7 @@ impl GroupPicker {
             .collect();
         let matches = (0..options.len()).collect();
         Self {
+            kind,
             options,
             terms,
             matches,
@@ -124,12 +136,16 @@ enum Work {
     Preview(u64, Draft),
     Save(u64, Preview, bool),
     Compare(u64, FieldKey, Draft),
+    FindProfiles(u64),
+    SwitchProfile(u64, String),
 }
 
 enum Resolved {
     Menu(Value),
     Preview(u64, Preview),
     Compared(u64, FieldKey, String),
+    Profiles(u64, Result<Vec<(String, String)>>),
+    Switched(u64, Result<(Arc<Session>, Preview)>),
     Save {
         revision: u64,
         preview: Preview,
@@ -154,7 +170,13 @@ impl Resolved {
                     ..ResolvedView::default()
                 };
             }
-            Self::Compared(..) => return ResolvedView::default(),
+            Self::Compared(..) | Self::Profiles(..) | Self::Switched(_, Err(_)) => {
+                return ResolvedView::default();
+            }
+            Self::Switched(_, Ok((_, preview))) => {
+                *baseline = None;
+                &preview.report
+            }
             Self::Preview(_, preview) | Self::Save { preview, .. } => &preview.report,
         };
         let index = report["symbols"]
@@ -183,6 +205,7 @@ struct Screen {
     sender: mpsc::Sender<Work>,
     draft: Draft,
     revision: u64,
+    profile_query: u64,
     pending: bool,
     saving: bool,
     retry: bool,
@@ -308,6 +331,20 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                         };
                         Resolved::Compared(revision, field, text)
                     }
+                    Work::FindProfiles(query) => Resolved::Profiles(
+                        query,
+                        nxrs_build::profile::nuttx_product_profiles(&worker_session.root),
+                    ),
+                    Work::SwitchProfile(revision, name) => {
+                        let result = worker_session
+                            .switch_profile(&name, &mut inspection)
+                            .map(|(session, preview)| (Arc::new(session), preview));
+                        if let Ok((session, _)) = &result {
+                            worker_session = Arc::clone(session);
+                            latest_native = None;
+                        }
+                        Resolved::Switched(revision, result)
+                    }
                     Work::Save(revision, preview, retry) => {
                         let mut verification = nxrs_build::nuttx::Inspection::new();
                         let (result, published) = match if retry {
@@ -355,6 +392,9 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                         published: true,
                         ..
                     } => browse::Cache::for_session(session).map(|cache| (cache, preview)),
+                    Resolved::Switched(_, Ok((session, preview))) => {
+                        browse::Cache::for_session(session).map(|cache| (cache, preview))
+                    }
                     _ => None,
                 }
                 .and_then(|(cache, preview)| {
@@ -375,6 +415,7 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
             sender,
             draft: Draft::default(),
             revision: 0,
+            profile_query: 0,
             pending: false,
             saving: false,
             retry: false,
@@ -417,7 +458,8 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
             loop {
                 let mut clear = false;
                 while let Ok((done, view)) = receiver.try_recv() {
-                    clear |= matches!(done, Resolved::Save { .. }) || screen.baseline.is_none();
+                    clear |= matches!(done, Resolved::Save { .. } | Resolved::Switched(..))
+                        || screen.baseline.is_none();
                     screen.accept_view(done, view);
                     redraw = true;
                 }
@@ -435,6 +477,7 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                 // bounded wait so it can be shown without a keystroke.
                 if (!screen.pending
                     && !screen.saving
+                    && !matches!(screen.editor, Some(Editor::FindProfiles(_) | Editor::Switching(_)))
                     && !screen
                         .profiles
                         .as_ref()
@@ -499,9 +542,55 @@ impl Screen {
                 self.last_resolved = Some(symbols);
                 self.index = view.index.unwrap_or_default();
             }
+            Resolved::Profiles(query, result)
+                if matches!(self.editor, Some(Editor::FindProfiles(id)) if id == query) =>
+            {
+                let board = value_string(&self.session.profile.data["board"]).to_owned();
+                let active = self.session.profile.name().to_owned();
+                self.editor = Some(match result {
+                    Ok(mut profiles) => {
+                        match profiles.binary_search_by(|(name, _)| name.cmp(&active)) {
+                            Ok(index) => profiles[index].1 = board.clone(),
+                            Err(index) => profiles.insert(index, (active.clone(), board.clone())),
+                        }
+                        let paths = profiles
+                            .into_iter()
+                            .map(|(name, board)| vec![board, name])
+                            .collect();
+                        Editor::Picker(Picker::new(PickerKind::Profiles, paths, &[board, active]))
+                    }
+                    Err(error) => Editor::ProfileError(error),
+                });
+            }
+            Resolved::Switched(revision, result) if revision == self.revision => {
+                match result {
+                    Ok((session, preview)) => {
+                        self.revision += 1;
+                        self.session = session;
+                        self.editor = None;
+                        self.draft = Draft::default();
+                        self.profiles = None;
+                        self.show_hidden = false;
+                        self.filter.clear();
+                        self.group.clear();
+                        self.changed_only = false;
+                        self.technical = false;
+                        self.pane = Pane::List;
+                        self.scroll = 0;
+                        self.selected = 0;
+                        self.history.clear();
+                        self.save_error = None;
+                        self.replace_preview(preview, view);
+                        self.message = format!("Opened {}", self.session.profile.name());
+                        if self.profile_mode {
+                            self.load_profiles();
+                        }
+                    }
+                    Err(error) => self.editor = Some(Editor::ProfileError(error)),
+                }
+            }
             Resolved::Preview(revision, preview) if revision == self.revision => {
                 let selected = self.selected_row();
-                let refresh_groups = matches!(self.editor, Some(Editor::Groups(_)));
                 self.pending = false;
                 self.message.clear();
                 if self.baseline.is_none() {
@@ -509,16 +598,21 @@ impl Screen {
                 }
                 self.replace_preview(preview, view);
                 self.restore_visible_group();
-                if refresh_groups {
+                if matches!(&self.editor, Some(Editor::Picker(picker)) if picker.kind == PickerKind::Groups) {
                     let groups = self.groups();
-                    if matches!(&self.editor, Some(Editor::Groups(picker)) if picker.options != groups)
+                    if matches!(&self.editor, Some(Editor::Picker(picker)) if picker.options != groups)
                     {
                         self.editor = None;
                     }
                 }
                 self.preserve_selection(selected.as_ref());
                 if !self.has_catalog() && !self.problems().is_empty() {
-                    self.editor = None;
+                    if !matches!(&self.editor,
+                        Some(Editor::FindProfiles(_) | Editor::ConfirmSwitch(_) | Editor::Switching(_))
+                        | Some(Editor::Picker(Picker { kind: PickerKind::Profiles, .. })))
+                    {
+                        self.editor = None;
+                    }
                     self.pane = Pane::Detail;
                 }
             }
@@ -883,6 +977,17 @@ impl Screen {
 
     fn edited_input(&mut self, editor: Editor, key: KeyEvent) -> Result<()> {
         match editor {
+            Editor::FindProfiles(_) | Editor::ProfileError(_) => {
+                if !matches!(key.code, KeyCode::Esc | KeyCode::Enter) {
+                    self.editor = Some(editor);
+                }
+            }
+            Editor::Switching(_) => self.editor = Some(editor),
+            Editor::ConfirmSwitch(name) => match key.code {
+                KeyCode::Char('y' | 'Y') => self.switch_profile(name)?,
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('n' | 'N') => {}
+                _ => self.editor = Some(Editor::ConfirmSwitch(name)),
+            },
             Editor::ProfileQuery(previous) => {
                 let Some(browser) = &mut self.profiles else {
                     return Ok(());
@@ -977,13 +1082,29 @@ impl Screen {
                 }
                 self.editor = Some(Editor::ProfileValue { field, cursor });
             }
-            Editor::Groups(mut picker) => {
+            Editor::Picker(mut picker) => {
                 if key.code == KeyCode::Enter {
                     if let Some(&index) = picker.matches.get(picker.selected) {
-                        self.enter_group(picker.options.swap_remove(index));
+                        let path = picker.options.swap_remove(index);
+                        match picker.kind {
+                            PickerKind::Groups => self.enter_group(path),
+                            PickerKind::Profiles => {
+                                let name = path.last().expect("profiles have names").clone();
+                                if name != self.session.profile.name() {
+                                    if self.has_unsaved_edits() {
+                                        self.editor = Some(Editor::ConfirmSwitch(name));
+                                    } else {
+                                        self.switch_profile(name)?;
+                                    }
+                                }
+                            }
+                        }
                     } else {
-                        self.editor = Some(Editor::Groups(picker));
+                        self.editor = Some(Editor::Picker(picker));
                     }
+                    return Ok(());
+                }
+                if key.code == KeyCode::Esc {
                     return Ok(());
                 }
                 match key.code {
@@ -1004,7 +1125,7 @@ impl Screen {
                             move_index(picker.selected, picker.matches.len(), key.code)
                     }
                 }
-                self.editor = Some(Editor::Groups(picker));
+                self.editor = Some(Editor::Picker(picker));
             }
             Editor::Related { links, selected } => {
                 if key.code == KeyCode::Enter {
@@ -1109,6 +1230,13 @@ impl Screen {
         Ok(())
     }
 
+    fn switch_profile(&mut self, name: String) -> Result<()> {
+        self.editor = Some(Editor::Switching(name.clone()));
+        self.sender
+            .send(Work::SwitchProfile(self.revision, name))
+            .map_err(|e| e.to_string())
+    }
+
     fn key(&mut self, key: KeyEvent) -> Result<bool> {
         if matches!(self.editor, Some(Editor::Quit)) {
             match key.code {
@@ -1123,6 +1251,21 @@ impl Screen {
             return Ok(false);
         }
         if self.saving {
+            return Ok(false);
+        }
+        if key.code == KeyCode::F(3) {
+            if self.retry {
+                self.editor = Some(Editor::ProfileError(
+                    "Retry syncing the saved profile from Review before switching.".into(),
+                ));
+            } else {
+                self.input.clear();
+                self.profile_query += 1;
+                self.editor = Some(Editor::FindProfiles(self.profile_query));
+                self.sender
+                    .send(Work::FindProfiles(self.profile_query))
+                    .map_err(|e| e.to_string())?;
+            }
             return Ok(false);
         }
         if key.code == KeyCode::F(2) {
@@ -1195,9 +1338,9 @@ impl Screen {
                 self.editor = Some(Editor::Search);
             }
             KeyCode::Char('g') => {
-                let picker = GroupPicker::new(self.groups(), &self.group);
+                let picker = Picker::new(PickerKind::Groups, self.groups(), &self.group);
                 self.input.clear();
-                self.editor = Some(Editor::Groups(picker));
+                self.editor = Some(Editor::Picker(picker));
             }
             KeyCode::Char('z') if matches!(self.pane, Pane::List) => {
                 let selected = self.selected_row();
@@ -1506,7 +1649,10 @@ impl Screen {
                     )),
                 ]),
                 Line::raw(status.to_owned()),
-                Line::styled(location, Style::default().add_modifier(Modifier::DIM)),
+                Line::styled(
+                    format!("F3 Switch profile · {location}"),
+                    Style::default().add_modifier(Modifier::DIM),
+                ),
             ]),
             areas[0],
         );
@@ -1601,6 +1747,8 @@ impl Screen {
             let width = body.width.saturating_sub(8).min(if map { 104 } else { 74 });
             let height = body.height.min(match editor {
                 Editor::Related { links, .. } => (links.len() + 5).clamp(7, 22) as u16,
+                Editor::Picker(Picker { kind: PickerKind::Profiles, .. }) => 20,
+                Editor::ProfileError(_) => 16,
                 _ => 12,
             });
             let popup = Rect::new(
@@ -1616,20 +1764,43 @@ impl Screen {
                     "Discard unsaved edits?",
                     "Your requested source changes have not been saved.\n\nEnter / Esc  Keep editing\ny            Discard and quit".to_owned(),
                 ),
+                Editor::FindProfiles(_) => ("Switch profile", "Finding NuttX profiles…".into()),
+                Editor::ConfirmSwitch(name) => (
+                    "Open another profile?",
+                    format!("Open {name} and discard this draft once it loads?\n\nEnter / Esc  Keep editing\ny            Open profile"),
+                ),
+                Editor::Switching(name) => (
+                    "Switch profile",
+                    format!("Resolving {name}…\n\nThe current profile stays open until this succeeds."),
+                ),
+                Editor::ProfileError(error) => (
+                    "Could not switch profile",
+                    format!("{error}\n\nEnter / Esc  Close"),
+                ),
                 Editor::Search => (
                     "Search all native settings",
                     format!("{}▏\n\nSearch prompts or CONFIG_ names.\nEnter Search · Esc Cancel", self.input),
                 ),
-                Editor::Groups(picker) => {
+                Editor::Picker(picker) => {
+                    let (title, noun, action) = match picker.kind {
+                        PickerKind::Groups => ("Native groups", "groups", "Browse"),
+                        PickerKind::Profiles => ("NuttX product profiles", "profiles", "Open profile"),
+                    };
                     let count = height.saturating_sub(5).max(1) as usize;
                     let offset = picker.selected.saturating_sub(count.saturating_sub(1));
-                    let rows = picker.matches.iter().enumerate().skip(offset).take(count).map(|(index, path)| {
-                        format!("{} {}", if index == picker.selected { ">" } else { " " }, group_label(&picker.options[*path]))
+                    let rows = picker.matches.iter().enumerate().skip(offset).take(count).map(|(index, option)| {
+                        let path = &picker.options[*option];
+                        let current = picker.kind == PickerKind::Profiles
+                            && path.last().is_some_and(|name| name == self.session.profile.name());
+                        let marker = if index == picker.selected { ">" } else { " " };
+                        let label = group_label(path);
+                        let suffix = if current { " (current)" } else { "" };
+                        format!("{marker} {label}{suffix}")
                     }).collect::<Vec<_>>().join("\n");
-                    let rows = if rows.is_empty() { "No matching groups.".to_owned() } else { rows };
+                    let rows = if rows.is_empty() { format!("No matching {noun}.") } else { rows };
                     (
-                        "Native groups · type to filter",
-                        format!("{}▏\n{rows}\n↑↓ Choose · Enter Browse · Esc Cancel", self.input),
+                        title,
+                        format!("{}▏\n{rows}\n↑↓ Choose · Enter {action} · Esc Cancel", self.input),
                     )
                 },
                 Editor::Value { name, .. } => (
@@ -1714,10 +1885,13 @@ impl Screen {
                     )
                 }
             };
-            frame.render_widget(
-                Paragraph::new(contents).block(pane_block(title, true)),
-                popup,
-            );
+            let paragraph = Paragraph::new(contents).block(pane_block(title, true));
+            let paragraph = if matches!(editor, Editor::ConfirmSwitch(_) | Editor::Switching(_) | Editor::ProfileError(_)) {
+                paragraph.wrap(Wrap { trim: false })
+            } else {
+                paragraph
+            };
+            frame.render_widget(paragraph, popup);
         }
     }
 
@@ -1931,7 +2105,14 @@ impl Screen {
         if let Some(editor) = &self.editor {
             return match editor {
                 Editor::Quit => "y Discard and quit  Enter/Esc Keep editing\nPreviously saved changes remain.",
-                Editor::Groups(_) => "Type Filter groups  ↑↓ Move  Enter Browse\nCtrl-U Clear  Esc Cancel",
+                Editor::Picker(picker) => match picker.kind {
+                    PickerKind::Groups => "Type Filter groups  ↑↓ Move  Enter Browse\nCtrl-U Clear  Esc Cancel",
+                    PickerKind::Profiles => "Type Filter by profile or board  ↑↓ Move  Enter Open\nCtrl-U Clear  Esc Cancel",
+                },
+                Editor::FindProfiles(_) => "Finding profiles…  Esc Cancel",
+                Editor::ConfirmSwitch(_) => "y Open profile  Enter/Esc Keep editing",
+                Editor::Switching(_) => "Resolving the selected profile…",
+                Editor::ProfileError(_) => "Enter/Esc Close",
                 Editor::Search => "Type Search prompts or CONFIG_ names\nEnter Search all settings  Ctrl-U Clear  Esc Cancel",
                 Editor::Value { .. } => "Type Native value  Enter Preview\nCtrl-U Clear  Esc Cancel",
                 Editor::ProfileValue { .. } => "←→ Move  Ctrl-U Clear  Enter Preview  Esc Cancel",
@@ -2274,6 +2455,7 @@ mod tests {
                 sender,
                 draft: Draft::default(),
                 revision: 1,
+                profile_query: 0,
                 pending: true,
                 saving: false,
                 retry: false,
@@ -2812,7 +2994,7 @@ mod tests {
         screen.key(key(KeyCode::Char('g'))).unwrap();
         screen.key(key(KeyCode::Char('z'))).unwrap();
         screen.key(key(KeyCode::Enter)).unwrap();
-        assert!(matches!(screen.editor, Some(Editor::Groups(_))));
+        assert!(matches!(screen.editor, Some(Editor::Picker(_))));
         assert!(render(&mut screen, 80, 24).contains("No matching groups"));
         screen.key(key(KeyCode::Esc)).unwrap();
         assert_eq!(screen.group, ["Drivers", "Serial"]);
@@ -3099,6 +3281,68 @@ mod tests {
         screen.key(key(KeyCode::Down)).unwrap();
         screen.key(key(KeyCode::Enter)).unwrap();
         assert_eq!(screen.group, [parent, "Serial output"]);
+    }
+
+    #[test]
+    fn switching_profiles_keeps_the_draft_until_the_new_profile_resolves() {
+        let (mut screen, requests, temp) = screen();
+        screen.accept(Resolved::Preview(1, preview(json!({"OLD":symbol("Old", "n", "y")}))));
+        screen.draft.symbols.insert("OLD".into(), Some("y".into()));
+        screen.resolve().unwrap();
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
+
+        let choose = |screen: &mut Screen| {
+            screen.key(key(KeyCode::F(3))).unwrap();
+            let Work::FindProfiles(query) = requests.try_recv().unwrap() else {
+                panic!("expected a profile query");
+            };
+            screen.accept(Resolved::Profiles(query - 1, Err("outdated result".into())));
+            assert!(matches!(screen.editor, Some(Editor::FindProfiles(id)) if id == query));
+            screen.accept(Resolved::Profiles(query, Ok(vec![
+                ("other".into(), "second-board:nsh".into()),
+            ])));
+            assert!(render(screen, 90, 24).contains("fixture · sim:nsh (current)"));
+            for ch in "second-board".chars() {
+                screen.key(key(KeyCode::Char(ch))).unwrap();
+            }
+            screen.key(key(KeyCode::Enter)).unwrap();
+            assert!(matches!(&screen.editor, Some(Editor::ConfirmSwitch(name)) if name == "other"));
+        };
+
+        choose(&mut screen);
+        screen.key(key(KeyCode::Esc)).unwrap();
+        assert!(requests.try_recv().is_err());
+
+        choose(&mut screen);
+        screen.key(key(KeyCode::Char('y'))).unwrap();
+        assert!(matches!(requests.try_recv().unwrap(), Work::SwitchProfile(2, name) if name == "other"));
+        let mut edited = preview(json!({"OLD":symbol("Old", "y", "y")}));
+        edited.edits.insert(temp.0.join("fixture.conf"), "CONFIG_OLD=y".into());
+        screen.accept(Resolved::Preview(2, edited));
+        screen.accept(Resolved::Switched(2, Err("Profile is incompatible".into())));
+        assert_eq!(screen.session.profile.name(), "fixture");
+        assert_eq!(screen.draft.symbols["OLD"].as_deref(), Some("y"));
+        assert!(render(&mut screen, 90, 24).contains("Profile is incompatible"));
+        screen.key(key(KeyCode::Esc)).unwrap();
+
+        choose(&mut screen);
+        screen.key(key(KeyCode::Char('y'))).unwrap();
+        assert!(matches!(requests.try_recv().unwrap(), Work::SwitchProfile(2, _)));
+        let session = Session::new(
+            temp.0.clone(),
+            screen.session.app.clone(),
+            Profile::from_data(json!({"name":"other","board":"second-board:nsh"}), vec![temp.0.join("profile.toml")]),
+            temp.0.join("other-out"),
+            Options::default(),
+        ).unwrap();
+        screen.accept(Resolved::Switched(
+            2,
+            Ok((Arc::new(session), preview(json!({"NEW":symbol("New", "y", "y")})))),
+        ));
+        assert_eq!(screen.session.profile.name(), "other");
+        assert!(screen.draft.is_empty());
+        assert_eq!(screen.baseline.as_deref(), Some(&json!({"symbols":{"NEW":{"effective":"y"}}})));
+        assert!(!temp.0.join("fixture.conf").exists());
     }
 
     #[test]

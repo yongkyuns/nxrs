@@ -479,6 +479,27 @@ pub fn profile_path(root: &Path, name: &str) -> Result<PathBuf> {
     ProfileFiles::read(root)?.path(name)
 }
 
+/// List selectable NuttX products without resolving overlays or native settings.
+pub fn nuttx_product_profiles(root: &Path) -> Result<Vec<(String, String)>> {
+    let files = ProfileFiles::read(root)?;
+    let platform = root.join("platform");
+    let edits = SourceEdits::new();
+    Ok(files
+        .paths
+        .iter()
+        .filter_map(|(name, paths)| {
+            let [path] = paths.as_slice() else {
+                return None;
+            };
+            if !path.starts_with(&platform) {
+                return None;
+            }
+            let profile = Profile::inherit(root, &files, name, &[], &mut Vec::new(), &edits).ok()?;
+            Some((name.clone(), profile.data["board"].as_str()?.to_owned()))
+        })
+        .collect())
+}
+
 /// Discover defaults from each platform directory's profile.toml.
 pub fn platform_defaults(root: &Path) -> Result<BTreeMap<String, String>> {
     let profiles = ProfileFiles::read(root)?;
@@ -952,6 +973,15 @@ impl Profile {
     pub fn with_source_edits(&self, root: &Path, edits: &SourceEdits) -> Result<Self> {
         Self::resolve_with_source_edits(
             root, self.name(), &self.cli_overlays, self.product_manifest.as_deref(), edits,
+        )
+    }
+
+    pub fn select_for_product(&self, root: &Path, name: &str) -> Result<Self> {
+        Self::resolve_for_manifest(
+            root,
+            name,
+            &self.cli_overlays,
+            self.product_manifest.as_deref(),
         )
     }
 

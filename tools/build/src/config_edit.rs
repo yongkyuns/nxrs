@@ -36,6 +36,7 @@ pub struct Session {
     pub profile: Profile,
     pub out: PathBuf,
     pub options: Options,
+    opening_output: (String, PathBuf),
     observations: BTreeMap<PathBuf, Option<String>>,
     fragment: PathBuf,
     reference: Option<(PathBuf, String)>,
@@ -93,16 +94,38 @@ impl Session {
             observations.insert(candidate.clone(), None);
             (candidate, Some((selected.clone(), name)))
         };
+        let opening_output = (profile.name().to_owned(), out.clone());
         Ok(Self {
             root,
             app,
             profile,
             out,
             options,
+            opening_output,
             observations,
             fragment,
             reference,
         })
+    }
+
+    /// Resolve the new profile with the application's original build arguments.
+    pub fn switch_profile(
+        &self,
+        name: &str,
+        inspection: &mut nuttx::Inspection,
+    ) -> Result<(Self, Preview)> {
+        self.observed_source(&self.app.manifest)?;
+        let profile = self.profile.select_for_product(&self.root, name)?;
+        let out = if name == self.opening_output.0 {
+            self.opening_output.1.clone()
+        } else {
+            self.root.join("target/build").join(&self.app.bin).join(name)
+        };
+        crate::build::check_output(&self.root, &out)?;
+        let session = self.with_profile(profile, out)?;
+        let preview = session.preview(&Draft::default(), inspection)?;
+        check_report(&preview.report)?;
+        Ok((session, preview))
     }
 
     pub fn preview(&self, draft: &Draft, inspection: &mut nuttx::Inspection) -> Result<Preview> {
@@ -298,11 +321,15 @@ impl Session {
     /// Rebase the next draft on the reviewed sources after Save & sync succeeds.
     /// Keep the CLI-resolved application and options for the entire session.
     pub fn refresh(&self, preview: &Preview) -> Result<Self> {
-        let refreshed = Self::new(
+        self.with_profile(self.saved_profile(preview)?, self.out.clone())
+    }
+
+    fn with_profile(&self, profile: Profile, out: PathBuf) -> Result<Self> {
+        let mut refreshed = Self::new(
             self.root.clone(),
             self.app.clone(),
-            self.saved_profile(preview)?,
-            self.out.clone(),
+            profile,
+            out,
             self.options.clone(),
         )?;
         if refreshed.observations.get(&self.app.manifest)
@@ -313,6 +340,7 @@ impl Session {
                 self.app.manifest.display()
             ));
         }
+        refreshed.opening_output = self.opening_output.clone();
         Ok(refreshed)
     }
 

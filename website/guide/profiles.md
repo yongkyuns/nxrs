@@ -166,6 +166,10 @@ cargo nxrs config --app event-demo --platform cores3
 
 With no arguments, the terminal command offers application and NuttX platform choices. From inside `app/<name>/`, it infers the application. Use the same `--manifest-path`, `--profile`, and ordered `--overlay` arguments as your build for an external application or product variant. `cargo nxrs config --help` lists selections and examples.
 
+Press **F3** to browse NuttX product profiles in the editor. Type a profile or board name to filter the list, then use ↑ and ↓ and press Enter to open a profile for the current application. The editor keeps your command-line overlays and checks that the selected profile works with them. If you have unsaved edits, you can cancel and save them first. A failed switch leaves the current profile and draft open.
+
+Save & sync uses the selected profile's usual output directory under `target/build`. An explicit `--out` applies to the profile selected at launch.
+
 1. **Find a setting.** The editor opens at the top of the NuttX menu with the prompts available in the current configuration. Use ↑ and ↓ to move, Enter or → to open a group, and ← to go up. Press `z` to show unavailable prompts. Use `g` to jump to a group, or `/` to search globally by prompt or native symbol, such as `CONFIG_DEBUG_ASSERTIONS`. Escape returns to the menu you were browsing. On a setting, press Enter to read its details.
 2. **Understand its state.** The summary shows the effective value and any restriction on editing. Press `p` for the relationship map. Its arrows show condition inputs, incoming and outgoing `select` and `imply` rules, and settings that reference this setting in their conditions. Use Enter to follow a link and Escape to return. Press `t` for the exact native expressions, defaults, and source locations.
 3. **Make an edit.** Press Space to change the value. NuttX evaluates dependencies and permitted values; a requested value that cannot take effect appears as a problem. Edited settings are marked in the list. Press `c` to toggle the Changed filter for settings requested in the current draft.
