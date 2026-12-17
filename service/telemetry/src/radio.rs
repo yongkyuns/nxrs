@@ -486,10 +486,7 @@ impl<'a, L: Listener> Output<'a, L> {
             .accept()
             .map_err(|_| io::ErrorKind::NotConnected)?
         {
-            let conn = self
-                .identity
-                .accept_pairing(Bearer(stream), &self.key)
-                .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            let conn = self.identity.accept_pairing(Bearer(stream), &self.key)?;
             self.connection = Some(conn);
         }
         Ok(())
@@ -507,7 +504,7 @@ impl<'a, L: Listener> Output<'a, L> {
             self.accept_connection()?;
         }
         if let Some(conn) = self.connection.as_mut() {
-            self.live = conn.poll().map_err(|_| io::ErrorKind::PermissionDenied)?;
+            self.live = conn.poll()?;
             if self.live {
                 self.paired = true;
                 let notifications = self.listener.notifying();

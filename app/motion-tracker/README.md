@@ -83,7 +83,7 @@ The navigation service also exposes the same output as a typed `FusionSnapshot`.
 Existing USB/BLE capture formats and the dashboard continue showing raw sensors
 and receiver fixes; they do not label those measurements as fused navigation.
 
-Motion Tracker reserves 24 KiB for its firmware task and 96 KiB for its release
+Motion Tracker reserves 24 KiB for its firmware task and 64 KiB for its release
 navigation worker. Debug builds keep the navigation service's 2 MiB default.
 The worker shares one stack between the configured estimators and uses a
 64-event input inbox. It publishes a complete latest estimate that the app reads

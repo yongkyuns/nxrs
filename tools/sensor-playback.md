@@ -257,7 +257,7 @@ equal independent replay histories and zero rejected inputs.
 
 ### Recorded host result
 
-NXRS uses fusion revision `cdffcecb30ae43e8f5c11290747067793d66e6a0`.
+The [navigation manifest](../service/navigation/Cargo.toml) pins the fusion revision.
 Its default covariance batch spans up to five prediction-only IMU intervals and starts again after each
 covariance commit. Vehicle constraints retain their independent ten-interval
 stride. The recorded baseline below was measured with revision

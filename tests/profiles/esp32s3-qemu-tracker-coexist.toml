@@ -6,6 +6,11 @@ hal = { ble = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx" }
 [build]
 size-optimized = true
 
+[kconfig-add]
+# The full-rate export test measures these task stacks and the ESP32-S3 heap.
+set = ["INIT_STACKSIZE=6144"]
+require = ["CONFIG_INIT_STACKSIZE=6144", "CONFIG_BLUETOOTH_TXCMD_STACKSIZE=2560", "CONFIG_BLUETOOTH_TXCONN_STACKSIZE=3072"]
+
 [watchdog]
 device = "/dev/watchdog0"
 mode = "runtime"

@@ -50,11 +50,9 @@ impl QuietInput {
 
 fn config() -> Config {
     let mut config = Config::default();
-    // A known mounting and independent heading admit a stationary fixture.
-    // This is a test profile, not a proposed hardware characterization.
+    // Known mounting and steady forward motion exercise the navigation loop.
     config.initialization.mount_mode = MountMode::Manual(Rotation::identity());
-    config.initialization.heading_prior_rad = Some(0.0);
-    config.initialization.gravity_duration_s = 0.05;
+    config.initialization.prior_std.as_mut_slice()[15..18].fill(0.02);
     config.timing.buffer_latency_s = 0.05;
     config.constraints.rear_axle = false;
     config.constraints.gyro_turn = false;
@@ -67,11 +65,11 @@ fn fix(sequence: u64, timestamp_us: u64) -> GnssFix {
         timestamp_us,
         is_capture_time: true,
         receiver_utc_ms: None,
-        latitude_deg: 0.0,
+        latitude_deg: timestamp_us as f64 * 6.0e-6 / 110_574.0,
         longitude_deg: 0.0,
         altitude_m: Some(123.0),
-        velocity_ned_mps: Some([0.0; 3]),
-        speed_mps: 0.0,
+        velocity_ned_mps: Some([6.0, 0.0, 0.0]),
+        speed_mps: 6.0,
         course_rad: None,
         quality: Some(gnss::FixQuality {
             satellites_used: 12,
@@ -92,7 +90,7 @@ struct Updates {
 
 /// Initialize through public inputs, then exercise numerical updates after a
 /// real solution exists. Each receiver epoch arrives within the configured lag.
-fn stationary_run(estimator: &mut Estimator, input: QuietInput, start_us: u64) -> Updates {
+fn constant_velocity_run(estimator: &mut Estimator, input: QuietInput, start_us: u64) -> Updates {
     let mut updates = Updates {
         imu_after_solution: 0,
         gnss_after_solution: 0,
@@ -115,9 +113,7 @@ fn stationary_run(estimator: &mut Estimator, input: QuietInput, start_us: u64) -
         }
     }
     let final_state = black_box(estimator.snapshot());
-    let solution = final_state
-        .solution
-        .expect("stationary initialization completed");
+    let solution = final_state.solution.expect("GNSS startup completed");
     assert!(final_state.navigation_usable);
     assert!(solution.timestamp_us > first_epoch.unwrap());
     assert!(updates.imu_after_solution >= 90);
@@ -127,7 +123,7 @@ fn stationary_run(estimator: &mut Estimator, input: QuietInput, start_us: u64) -
 
 fn exercise(input: QuietInput) -> Updates {
     let mut estimator = Estimator::new(config()).unwrap();
-    let first = stationary_run(&mut estimator, input, 0);
+    let first = constant_velocity_run(&mut estimator, input, 0);
     let prior_solution = estimator.snapshot().solution;
 
     let mut malformed_fix = fix(14, 1_210_000);
@@ -172,7 +168,7 @@ fn exercise(input: QuietInput) -> Updates {
     assert_eq!(estimator.revision(), retired_revision);
 
     estimator.reset();
-    let second = stationary_run(&mut estimator, input, 2_000_000);
+    let second = constant_velocity_run(&mut estimator, input, 2_000_000);
     let before_gap = estimator.revision();
     // Sample 121 is absent. The 20 ms gap is below the core's 100 ms maximum.
     assert!(estimator.on_imu(input.sample(122, 3_220_000)));
@@ -189,7 +185,13 @@ fn exercise(input: QuietInput) -> Updates {
     estimator.reset();
     assert!(estimator.on_gnss(fix(1, 4_000_000)));
     assert!(estimator.on_imu(input.sample(0, 4_000_000)));
-    assert_eq!(black_box(estimator.snapshot()).solution, None);
+    assert_eq!(
+        black_box(estimator.snapshot())
+            .solution
+            .unwrap()
+            .timestamp_us,
+        4_000_000
+    );
     black_box(estimator);
 
     Updates {

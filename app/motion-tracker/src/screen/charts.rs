@@ -18,11 +18,30 @@ pub enum Metric {
     Rotation,
 }
 
+#[derive(Clone, Copy)]
+struct MotionSample {
+    acceleration: [f32; 3],
+    rotation: [f32; 3],
+}
+
+impl From<imu::ImuSample> for MotionSample {
+    fn from(sample: imu::ImuSample) -> Self {
+        Self {
+            acceleration: sample.accel_mps2,
+            rotation: sample.gyro_rps,
+        }
+    }
+}
+
 impl Metric {
     pub fn read(self, sample: imu::ImuSample) -> [f32; 3] {
+        self.channels(sample.into())
+    }
+
+    fn channels(self, sample: MotionSample) -> [f32; 3] {
         match self {
-            Self::Acceleration => sample.accel_mps2,
-            Self::Rotation => sample.gyro_rps,
+            Self::Acceleration => sample.acceleration,
+            Self::Rotation => sample.rotation,
         }
     }
 
@@ -49,7 +68,7 @@ pub struct RoutePoint {
 }
 
 pub struct History {
-    motion: ui::History<[Option<imu::ImuSample>; 2], MOTION_POINTS>,
+    motion: ui::History<[Option<MotionSample>; 2], MOTION_POINTS>,
     fixes: VecDeque<Fix>,
     fix_sequence: Option<u64>,
     last_fix: Option<Instant>,
@@ -71,7 +90,7 @@ impl History {
         self.motion.record(
             now,
             snapshot.imu.map(|reading| match reading {
-                Reading::Live(sample) => Some(sample),
+                Reading::Live(sample) => Some(sample.into()),
                 _ => None,
             }),
         );
@@ -106,7 +125,7 @@ impl History {
         self.motion
             .window(now, WINDOW)
             .map(move |(fraction, sensors)| {
-                (fraction, sensors[imu].map(|sample| metric.read(sample)))
+                (fraction, sensors[imu].map(|sample| metric.channels(sample)))
             })
     }
 
@@ -154,6 +173,34 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_history_retains_both_metrics_and_sensor_gaps() {
+        let now = Instant::now();
+        let mut history = History::new(Zoom::default());
+        let sample = imu::ImuSample {
+            sequence: 1,
+            timestamp_us: 42,
+            sample_interval_us: 10_000,
+            is_capture_time: true,
+            accel_mps2: [1.0, 2.0, 3.0],
+            gyro_rps: [4.0, 5.0, 6.0],
+        };
+        let mut snapshot = Snapshot {
+            clock: None,
+            imu: [Reading::Live(sample), Reading::Stale],
+            gnss: Reading::Waiting,
+        };
+        history.record(&snapshot, now);
+        snapshot.imu.swap(0, 1);
+        history.record(&snapshot, now + WINDOW);
+        assert!(history
+            .motion(0, Metric::Acceleration, now + WINDOW)
+            .eq([(0.0, Some(sample.accel_mps2)), (1.0, None),]));
+        assert!(history
+            .motion(1, Metric::Rotation, now + WINDOW)
+            .eq([(0.0, None), (1.0, Some(sample.gyro_rps)),]));
+    }
 
     #[test]
     fn route_ignores_duplicate_fixes_and_breaks_after_loss() {

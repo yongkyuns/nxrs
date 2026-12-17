@@ -9,7 +9,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::control::Notification;
-use crate::estimator::{Estimator, NavState};
+use crate::estimator::{Estimator, NavState, ReceiverFix};
 use gnss::GnssFix;
 use imu::ImuSample;
 use messaging::{bounded, latest, Inbox, Sender};
@@ -61,7 +61,7 @@ enum Event {
         captured: Option<Instant>,
         generation: u32,
     },
-    Gnss(GnssFix),
+    Gnss(ReceiverFix),
     Wake,
     Shutdown,
 }
@@ -139,7 +139,7 @@ impl GnssInput {
         if self.ingress.gnss_failed.load(Ordering::Acquire) {
             return Submit::Disconnected;
         }
-        submit(&self.sender, Event::Gnss(fix))
+        submit(&self.sender, Event::Gnss(fix.into()))
     }
 
     /// GNSS loss leaves IMU navigation dead reckoning under its health limits.
@@ -598,7 +598,7 @@ fn run(
                 stats.inputs = stats.inputs.saturating_add(1);
                 for (index, lane) in core.lanes.iter_mut().enumerate() {
                     if let Some(lane) = lane.as_mut().filter(|lane| !lane.failed) {
-                        lane.estimator.on_gnss(fix);
+                        lane.estimator.on_receiver_fix(fix);
                         service.ingress.revision[index]
                             .store(lane.estimator.revision(), Ordering::Release);
                     }
@@ -811,19 +811,18 @@ mod integration_tests {
         }
     }
 
-    fn stationary_profile() -> sensor_fusion::Config {
+    fn known_mount_profile() -> sensor_fusion::Config {
         let mut config = sensor_fusion::Config::default();
         config.initialization.mount_mode =
             sensor_fusion::MountMode::Manual(stack_algebra::robotics::Rotation::identity());
-        config.initialization.heading_prior_rad = Some(0.0);
-        config.initialization.gravity_duration_s = 0.05;
+        config.initialization.prior_std.as_mut_slice()[15..18].fill(0.02);
         config.timing.buffer_latency_s = 0.1;
         config.constraints.rear_axle = false;
         config.constraints.gyro_turn = false;
         config
     }
 
-    fn stationary_sample() -> ImuSample {
+    fn constant_velocity_imu() -> ImuSample {
         use sensor_fusion::navigation::geodetic::{self, Ned, Sensor, EARTH_RATE};
         use sensor_fusion::navigation::prediction;
         use stack_algebra::robotics::Rotation;
@@ -837,13 +836,15 @@ mod integration_tests {
         }
     }
 
-    fn stationary_fix(sequence: u64, timestamp_us: u64) -> GnssFix {
+    fn moving_fix(sequence: u64, timestamp_us: u64) -> GnssFix {
         GnssFix {
             sequence,
             timestamp_us,
-            latitude_deg: 0.0,
+            latitude_deg: timestamp_us as f64 * 6.0e-6 / 110_574.0,
             longitude_deg: 0.0,
             altitude_m: Some(123.0),
+            velocity_ned_mps: Some([6.0, 0.0, 0.0]),
+            speed_mps: 6.0,
             ..fix()
         }
     }
@@ -948,7 +949,7 @@ mod integration_tests {
 
     #[test]
     fn pose_age_sets_an_earlier_wake_than_source_age() {
-        let profile = stationary_profile();
+        let profile = known_mount_profile();
         let mut core = FusionCore::new(FusionConfig {
             primary: profile,
             secondary: Some(profile),
@@ -956,7 +957,7 @@ mod integration_tests {
             ..FusionConfig::default()
         })
         .unwrap();
-        let input = stationary_sample();
+        let input = constant_velocity_imu();
         let now = Instant::now();
         let lane = core.lanes[0].as_mut().unwrap();
         for sequence in 0..=30 {
@@ -964,7 +965,7 @@ mod integration_tests {
             if sequence % 10 == 0 {
                 assert!(lane
                     .estimator
-                    .on_gnss(stationary_fix(sequence / 10 + 1, timestamp_us)));
+                    .on_gnss(moving_fix(sequence / 10 + 1, timestamp_us)));
             }
             assert!(lane.estimator.on_imu(ImuSample {
                 sequence,
@@ -993,7 +994,7 @@ mod integration_tests {
 
     #[test]
     fn dual_worker_advances_initialized_filters_on_its_configured_stack() {
-        let profile = stationary_profile();
+        let profile = known_mount_profile();
         let (service, inputs) = FusionService::with_config(FusionConfig {
             primary: profile,
             secondary: Some(profile),
@@ -1004,7 +1005,7 @@ mod integration_tests {
         // Uses the production default: 128 KiB in optimized builds, 2 MiB in
         // debug builds. This is host execution evidence, not a target watermark.
         let mut handle = test_support::start(service);
-        let input = stationary_sample();
+        let input = constant_velocity_imu();
         let mut first_epoch = [None; 2];
         let mut updates_after_initialization = [0; 2];
         let mut latest = None;
@@ -1014,7 +1015,7 @@ mod integration_tests {
                 assert_eq!(
                     inputs
                         .gnss
-                        .submit(stationary_fix((sequence - 1) / 10 + 1, timestamp_us,)),
+                        .submit(moving_fix((sequence - 1) / 10 + 1, timestamp_us,)),
                     Submit::Accepted
                 );
             }

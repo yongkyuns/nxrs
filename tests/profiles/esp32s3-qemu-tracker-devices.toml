@@ -63,7 +63,7 @@ battery = "fuel_gauge"
 touch_front = "touch"
 
 [gnss]
-stack-bytes = 4608
+stack-bytes = 6144
 
 [imu]
 stack-bytes = 3584

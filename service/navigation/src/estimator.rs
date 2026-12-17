@@ -71,6 +71,44 @@ struct ImuStamp {
     interval_us: u32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ReceiverFix {
+    sequence: u64,
+    timestamp_us: u64,
+    is_capture_time: bool,
+    latitude_deg: f64,
+    longitude_deg: f64,
+    altitude_m: Option<f64>,
+    velocity_ned_mps: Option<[f32; 3]>,
+    accuracy: Option<Accuracy>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Accuracy {
+    horizontal: f32,
+    vertical: f32,
+    speed: f32,
+}
+
+impl From<GnssFix> for ReceiverFix {
+    fn from(fix: GnssFix) -> Self {
+        Self {
+            sequence: fix.sequence,
+            timestamp_us: fix.timestamp_us,
+            is_capture_time: fix.is_capture_time,
+            latitude_deg: fix.latitude_deg,
+            longitude_deg: fix.longitude_deg,
+            altitude_m: fix.altitude_m,
+            velocity_ned_mps: fix.velocity_ned_mps,
+            accuracy: fix.quality.map(|quality| Accuracy {
+                horizontal: quality.horizontal_accuracy_m,
+                vertical: quality.vertical_accuracy_m,
+                speed: quality.speed_accuracy_mps,
+            }),
+        }
+    }
+}
+
 /// Portable, synchronous owner of one sensor's complete estimator state.
 ///
 /// Inputs must preserve every physical IMU sample and its acquisition epoch.
@@ -161,7 +199,11 @@ impl Estimator {
             None
         };
         if let Some(problem) = problem {
-            self.interrupt(problem);
+            // A repeated invalid packet contributes no physical interval. Keep
+            // the new GNSS seed while this source is already interrupted.
+            if !self.interrupted {
+                self.interrupt(problem);
+            }
             return self.reject_imu(problem);
         }
         if !self.interrupted
@@ -174,12 +216,12 @@ impl Estimator {
         {
             self.interrupt(EstimatorIssue::ImuDiscontinuity);
         }
-        let update = self.fusion.process_imu(sensor_fusion::ImuSample {
+        let result = self.fusion.ingest_imu(sensor_fusion::ImuSample {
             t_s: sample.timestamp_us as f64 * 1e-6,
             gyro_radps: Vector3::<Sensor>::from_array(sample.gyro_rps),
             accel_mps2: Vector3::<Sensor>::from_array(sample.accel_mps2),
         });
-        if let Some(error) = update.error {
+        if let Err(error) = result {
             let problem = EstimatorIssue::Filter(error);
             // Once an interval cannot be processed, dropping it and continuing
             // would invent a measurement spanning that missing interval.
@@ -198,6 +240,10 @@ impl Estimator {
     /// Returns true only for a new, captured 3D receiver fix admitted by the
     /// filter. Missing/rejected fixes leave the inertial trajectory intact.
     pub fn on_gnss(&mut self, fix: GnssFix) -> bool {
+        self.on_receiver_fix(fix.into())
+    }
+
+    pub(crate) fn on_receiver_fix(&mut self, fix: ReceiverFix) -> bool {
         if self.failed {
             return self.reject_gnss(EstimatorIssue::SourceFailed);
         }
@@ -307,7 +353,7 @@ fn epoch_us(seconds: f64) -> Option<u64> {
     (micros.is_finite() && micros >= 0.0 && micros < u64::MAX as f64).then_some(micros as u64)
 }
 
-fn receiver_sample(fix: GnssFix) -> Result<sensor_fusion::GnssSample, EstimatorIssue> {
+fn receiver_sample(fix: ReceiverFix) -> Result<sensor_fusion::GnssSample, EstimatorIssue> {
     if !fix.is_capture_time {
         return Err(EstimatorIssue::GnssCaptureTimeUnavailable);
     }
@@ -317,14 +363,16 @@ fn receiver_sample(fix: GnssFix) -> Result<sensor_fusion::GnssSample, EstimatorI
     let velocity = fix
         .velocity_ned_mps
         .ok_or(EstimatorIssue::GnssVelocityUnavailable)?;
-    let quality = fix.quality.ok_or(EstimatorIssue::GnssAccuracyUnavailable)?;
-    if ![
-        quality.horizontal_accuracy_m,
-        quality.vertical_accuracy_m,
-        quality.speed_accuracy_mps,
-    ]
-    .iter()
-    .all(|value| value.is_finite() && *value > 0.0)
+    let Accuracy {
+        horizontal,
+        vertical,
+        speed,
+    } = fix
+        .accuracy
+        .ok_or(EstimatorIssue::GnssAccuracyUnavailable)?;
+    if ![horizontal, vertical, speed]
+        .iter()
+        .all(|value| value.is_finite() && *value > 0.0)
     {
         return Err(EstimatorIssue::GnssAccuracyUnavailable);
     }
@@ -347,12 +395,8 @@ fn receiver_sample(fix: GnssFix) -> Result<sensor_fusion::GnssSample, EstimatorI
         // The HAL supplies scalar receiver estimates, not a full covariance.
         // Use an explicit diagonal approximation without inferring precision
         // improvements or unavailable position/velocity cross-correlation.
-        pos_std_m: Vector::from_array([
-            quality.horizontal_accuracy_m,
-            quality.horizontal_accuracy_m,
-            quality.vertical_accuracy_m,
-        ]),
-        vel_std_mps: Vector::from_array([quality.speed_accuracy_mps; 3]),
+        pos_std_m: Vector::from_array([horizontal, horizontal, vertical]),
+        vel_std_mps: Vector::from_array([speed; 3]),
         velocity_covariance_ned: None,
         // Movement course from this same receiver is not independent heading.
         heading_rad: None,
@@ -440,7 +484,7 @@ mod tests {
         input.longitude_deg = -79.0;
         input.altitude_m = Some(-23.5);
         input.velocity_ned_mps = Some([3.0, -4.0, 1.5]);
-        let actual = receiver_sample(input).unwrap();
+        let actual = receiver_sample(input.into()).unwrap();
         assert_eq!(actual.t_s, 1_234_567.0 * 1e-6);
         assert_eq!((actual.lat_deg, actual.lon_deg), (43.0, -79.0));
         assert_eq!(actual.height_m, -23.5);
@@ -606,14 +650,16 @@ mod tests {
     fn reception_time_samples_suspend_once_and_preserve_new_startup_fixes() {
         let mut profile = config();
         profile.initialization.mount_mode = MountMode::Manual(Rotation::identity());
-        profile.initialization.heading_prior_rad = Some(0.0);
-        profile.initialization.gravity_duration_s = 0.02;
         let mut estimator = Estimator::new(profile).unwrap();
         let mut uncaptured = sample(0, 0);
         uncaptured.is_capture_time = false;
         assert!(!estimator.on_imu(uncaptured));
         assert_eq!(estimator.revision(), 1);
-        assert!(estimator.on_gnss(fix(1, 50_000)));
+        assert!(estimator.on_gnss(GnssFix {
+            velocity_ned_mps: Some([6.0, 0.0, 0.0]),
+            speed_mps: 6.0,
+            ..fix(1, 50_000)
+        }));
         uncaptured.sequence = 1;
         uncaptured.timestamp_us = 10_000;
         assert!(!estimator.on_imu(uncaptured));
@@ -694,13 +740,13 @@ mod tests {
                 assert!(secondary.on_gnss(receiver));
                 assert_eq!(
                     reference_primary
-                        .process_gnss(receiver_sample(receiver).unwrap())
+                        .process_gnss(receiver_sample(receiver.into()).unwrap())
                         .error,
                     None
                 );
                 assert_eq!(
                     reference_secondary
-                        .process_gnss(receiver_sample(receiver).unwrap())
+                        .process_gnss(receiver_sample(receiver.into()).unwrap())
                         .error,
                     None
                 );

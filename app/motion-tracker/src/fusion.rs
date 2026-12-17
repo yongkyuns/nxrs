@@ -25,7 +25,7 @@ impl Fusion {
             worker_stack_size: if cfg!(debug_assertions) {
                 defaults.worker_stack_size
             } else {
-                96 * 1024
+                64 * 1024
             },
             ..defaults
         };
