@@ -8,10 +8,17 @@ use crate::{
     read, reuse, Result,
 };
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::Path, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    process::Command,
+};
 
 mod host;
 pub(crate) use host::ConfigTools;
+mod live;
+pub(crate) use live::LiveModel;
 
 const EXCLUSIVE_WIFI_CONFLICTS: &[&str] = &["NETINIT_DHCPC", "WIRELESS_WAPI", "SYSTEM_DHCPC_RENEW"];
 const EXCLUSIVE_WIFI_NSH_DISABLE: &[&str] = &["NSH_DISABLE_IFCONFIG", "NSH_DISABLE_IFUPDOWN"];
@@ -39,8 +46,7 @@ pub(crate) fn line(key: &str, value: &str) -> String {
         format!("CONFIG_{key}={value}")
     }
 }
-fn preparation_owned(name: &str) -> bool {
-    [
+const PREPARATION_OWNED: &[&str] = &[
         "APPS_DIR",
         "BASE_DEFCONFIG",
         "ARCH_BOARD_CUSTOM_DIR",
@@ -48,8 +54,10 @@ fn preparation_owned(name: &str) -> bool {
         "CYW43439_FIRMWARE_BIN_PATH",
         "CYW43439_FIRMWARE_LEN",
         "CYW43439_BLUETOOTH_FIRMWARE_BIN_PATH",
-    ]
-    .contains(&name)
+];
+
+fn preparation_owned(name: &str) -> bool {
+    PREPARATION_OWNED.contains(&name)
 }
 
 pub(crate) fn assignment(text: &str) -> Option<(&str, &str)> {
@@ -602,14 +610,36 @@ impl Configuration {
             .ok_or("missing Kconfig catalog")?;
         let bsp = profile.data.pointer("/resolved-nuttx-resources/kconfig");
         let selections = profile.data.pointer("/resolved-nuttx-resources/selections");
-        for (name, symbol) in symbols {
+        let exists = |field: &str| profile.data["kconfig"][field].as_array();
+        let declared = |field| exists(field).into_iter().flatten().filter_map(Value::as_str);
+        // Most NuttX symbols have no NXRS input. Index the names we can annotate
+        // instead of searching the request lists for every entry in the catalog.
+        let mut relevant = BTreeSet::from(["SIG_DEFAULT", "TLS_GLOBAL_KEYS"]);
+        relevant.extend(PREPARATION_OWNED.iter().copied());
+        relevant.extend(policy_values.keys().map(String::as_str));
+        relevant.extend(self.requests.keys().map(String::as_str));
+        relevant.extend(
+            bsp.and_then(Value::as_object)
+                .into_iter()
+                .flat_map(|entries| entries.keys().map(String::as_str)),
+        );
+        relevant.extend(
+            self.requirements
+                .iter()
+                .filter_map(|line| assignment(line).map(|(key, _)| key)),
+        );
+        relevant.extend(declared("enable").chain(declared("disable")));
+        relevant.extend(declared("set").filter_map(|line| line.split_once('=').map(|(key, _)| key)));
+        for name in relevant {
+            let Some(symbol) = symbols.get_mut(name) else {
+                continue;
+            };
             let mut provenance = Vec::new();
-            let exists = |field: &str| profile.data["kconfig"][field].as_array();
             let bsp_owned = bsp.is_some_and(|settings| settings.get(name).is_some());
             for (field, value) in [("enable", "y"), ("disable", "n")] {
                 if !bsp_owned
                     && exists(field)
-                        .is_some_and(|items| items.iter().any(|item| item == name.as_str()))
+                        .is_some_and(|items| items.iter().any(|item| item == name))
                 {
                     provenance.push(json!({"kind":"profile default", "source":profile.source_of("kconfig"), "value":value}));
                 }
@@ -628,7 +658,7 @@ impl Configuration {
                 .requirements
                 .iter()
                 .filter_map(|line| assignment(line))
-                .find(|(key, _)| key == name)
+                .find(|(key, _)| *key == name)
                 .map(|(_, value)| value);
             if let Some(value) = policy_values.get(name) {
                 symbol["ownership"] = json!({
@@ -799,6 +829,27 @@ pub(crate) fn resolve(
     let temporary = crate::TempDir::new(out)?;
     let query = temporary.0.join("requests.json");
     let report = temporary.0.join("report.json");
+    write_request(nuttx, seed, configuration, &query, catalog)?;
+    let output = resolver_command(root, nuttx, &query, &report, false, command("make"))?
+        .output()
+        .map_err(|error| format!("could not start NuttX olddefconfig: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "NuttX olddefconfig failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    crate::read_json(&report)
+}
+
+fn write_request(
+    nuttx: &Path,
+    seed: &str,
+    configuration: &Configuration,
+    query: &Path,
+    catalog: bool,
+) -> Result<()> {
     let requests = configuration
         .requests
         .iter()
@@ -807,10 +858,22 @@ pub(crate) fn resolve(
             (name.clone(), json!(history))
         })
         .collect::<serde_json::Map<_, _>>();
-    crate::write_json(&query, &json!({"requests": requests, "catalog": catalog}))?;
+    crate::write_json(query, &json!({"requests": requests, "catalog": catalog}))?;
+    let config = nuttx.join(".config");
+    reuse::write_if_changed(&config, seed.as_bytes())?;
+    configure_in_order(&config, &configuration.values, &configuration.requests)
+}
+
+fn resolver_command(
+    root: &Path,
+    nuttx: &Path,
+    query: &Path,
+    report: &Path,
+    live: bool,
+    mut make: Command,
+) -> Result<Command> {
     // Resolve the Python entry before invoking NuttX Make. Make can modify PATH,
     // and canonicalizing a venv symlink would lose its site-packages context.
-    let mut make = command("make");
     let inherited_path = std::env::var_os("PATH").unwrap_or_default();
     let path = make
         .get_envs()
@@ -824,35 +887,20 @@ pub(crate) fn resolve(
     let adapter = adapter
         .to_str()
         .ok_or("Kconfig adapter path must be UTF-8")?;
-    fs::write(nuttx.join(".config"), seed).map_err(|e| e.to_string())?;
-    configure_in_order(
-        &nuttx.join(".config"),
-        &configuration.values,
-        &configuration.requests,
-    )?;
     // Set the recipe operation only. Keep NuttX's KCONFIG_ENV and
     // apps_preconfig so the adapter sees the same tree as olddefconfig.
-    let output = make
-        .current_dir(nuttx)
+    make.current_dir(nuttx)
         .arg("olddefconfig")
         .arg(format!(
-            "KCONFIG_OLDDEFCONFIG={} {}",
+            "KCONFIG_OLDDEFCONFIG={} {}{}",
             crate::shell_quote(python),
-            crate::shell_quote(adapter)
+            crate::shell_quote(adapter),
+            if live { " --live" } else { "" },
         ))
         .env_remove("KCONFIG_CONFIG")
-        .env("NXRS_KCONFIG_REQUESTS", &query)
-        .env("NXRS_KCONFIG_REPORT", &report)
-        .output()
-        .map_err(|error| format!("could not start NuttX olddefconfig: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "NuttX olddefconfig failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    crate::read_json(&report)
+        .env("NXRS_KCONFIG_REQUESTS", query)
+        .env("NXRS_KCONFIG_REPORT", report);
+    Ok(make)
 }
 
 pub fn check_report(report: &Value) -> Result<()> {

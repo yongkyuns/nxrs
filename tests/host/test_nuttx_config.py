@@ -99,6 +99,48 @@ class NativeModelTest(unittest.TestCase):
         self.assertEqual(setting["prerequisites"], ["PROMPT_GATE"])
 
 
+    def test_live_deltas_match_a_fresh_native_resolution_after_each_edit(self):
+        edits = [
+            {"GATE": "y", "FEATURE": "y", "LOCAL": "y", "PROMPT_GATE": "y", "BUFFER": "4"},
+            {"GATE": "y", "FEATURE": "y", "LOCAL": "y", "BUFFER": "4"},
+            {"GATE": "y", "FEATURE": "y", "SERIAL": "y", "BUFFER": "9"},
+            {"ALT": "y", "LIMIT": "2", "NONEXISTENT": "n"},
+            {},
+            {},
+        ]
+        with tempfile.TemporaryDirectory() as name:
+            stage = Path(name)
+            shutil.copyfile(FIXTURE, stage / "Kconfig")
+            query = stage / "requests.json"
+            report = stage / "report.json"
+            catalog = {}
+            with subprocess.Popen(
+                [sys.executable, ADAPTER, "--live"], cwd=stage, stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, text=True,
+                env={**os.environ, "NXRS_KCONFIG_REPORT": str(report),
+                     "NXRS_KCONFIG_REQUESTS": str(query)},
+            ) as worker:
+                for requests in edits:
+                    seed = "".join(f"CONFIG_{key}={value}\n" for key, value in requests.items())
+                    (stage / ".config").write_text(seed)
+                    query.write_text(json.dumps({"requests": {
+                        key: [{"source": "fixture:1", "value": value, "fragment_order": 1}]
+                        for key, value in requests.items()
+                    }}))
+                    worker.stdin.write("\n")
+                    worker.stdin.flush()
+                    self.assertEqual(worker.stdout.readline().strip(), "nxrs-kconfig-report")
+                    resolved = json.loads(report.read_text())
+                    catalog.update(resolved["symbols"])
+                    expected, config = self.resolve(seed, requests)
+                    self.assertEqual(catalog, expected["symbols"])
+                    self.assertEqual(resolved["problems"], expected["problems"])
+                    self.assertEqual((stage / ".config").read_text(), config)
+                self.assertEqual(resolved["symbols"], {})
+                worker.stdin.close()
+                self.assertEqual(worker.wait(timeout=5), 0)
+
+
 class CoreS3Test(unittest.TestCase):
     @unittest.skipUnless(os.getenv("NXRS_CONFIG_CLI"), "set NXRS_CONFIG_CLI to the built CLI")
     def test_real_debug_and_i2c_examples(self):

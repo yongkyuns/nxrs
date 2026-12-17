@@ -80,6 +80,11 @@ def locations(symbol):
         }
 
 
+def relationships(records):
+    return [{"symbol": source.name, "value": source.str_value, "when": condition(expr)}
+            for source, expr in records]
+
+
 def describe(symbol, selectors, implications):
     # A prompt-only condition can hide an otherwise permitted symbol. Include
     # those native references so the editor can navigate the actual restriction.
@@ -96,8 +101,8 @@ def describe(symbol, selectors, implications):
             ref.name for expression in dependencies for ref in kc.expr_items(expression)
             if isinstance(ref, kc.Symbol) and ref.nodes
         }),
-        "enabled_by": selectors.get(symbol.name, []),
-        "implied_by": implications.get(symbol.name, []),
+        "enabled_by": relationships(selectors.get(symbol.name, ())),
+        "implied_by": relationships(implications.get(symbol.name, ())),
         "defaults": [
             {"value": kc.expr_str(value, symbol_name), "when": condition(when)}
             for value, when in symbol.defaults
@@ -122,11 +127,7 @@ def sources(symbols, property_name):
     reverse = {}
     for source in symbols:
         for selected, expr in getattr(source, property_name):
-            reverse.setdefault(selected.name, []).append({
-                "symbol": source.name,
-                "value": source.str_value,
-                "when": condition(expr),
-            })
+            reverse.setdefault(selected.name, []).append((source, expr))
     return reverse
 
 
@@ -178,10 +179,21 @@ def check_requests(model, requests):
     return problems
 
 
-def main():
-    if kc.VERSION != (14, 1, 0):
-        raise SystemExit("Nxrs requires kconfiglib==14.1.0")
-    request_path = Path(os.environ["NXRS_KCONFIG_REQUESTS"])
+def report(descriptions, problems):
+    Path(os.environ["NXRS_KCONFIG_REPORT"]).write_text(json.dumps({
+        "backend": "kconfiglib 14.1.0",
+        "symbols": descriptions,
+        "problems": problems,
+    }))
+
+
+def new_model():
+    model = kc.Kconfig(warn_to_stderr=False)
+    model.warn_assign_redun = False
+    return model
+
+
+def one_shot(request_path):
     query = json.loads(request_path.read_text())
     seed = request_path.with_name("seed.config")
     seed.write_bytes(Path(".config").read_bytes())
@@ -189,8 +201,7 @@ def main():
     # its output alone could hide a discarded request or a dependency mismatch.
     native = subprocess.run([sys.executable, "-m", "olddefconfig"], check=True,
                             text=True, capture_output=True)
-    model = kc.Kconfig(warn_to_stderr=False)
-    model.warn_assign_redun = False
+    model = new_model()
     model.load_config(str(seed))
     expected = seed.with_name("model.config")
     model.write_config(str(expected), save_old=False)
@@ -214,11 +225,86 @@ def main():
     warnings = [line for line in native.stderr.splitlines()
                 if line and "set more than once" not in line]
     warnings.extend(check_requests(model, requests))
-    Path(os.environ["NXRS_KCONFIG_REPORT"]).write_text(json.dumps({
-        "backend": "kconfiglib 14.1.0",
-        "symbols": descriptions,
-        "problems": warnings,
-    }))
+    report(descriptions, warnings)
+
+
+class LiveCatalog:
+    def __init__(self, model):
+        self.model = model
+        self.selectors = sources(model.unique_defined_syms, "selects")
+        self.implications = sources(model.unique_defined_syms, "implies")
+        self.parse_warnings = model.warnings[:]
+        model.warnings.clear()
+        self.readers = {}
+        self.previous = None
+        for symbol in model.unique_defined_syms:
+            for entry in self.inputs(symbol):
+                self.readers.setdefault(entry, set()).add(symbol)
+
+    def inputs(self, symbol):
+        # Watch every input of describe(), including prompt-only visibility,
+        # choice locations and the current values of symbolic range bounds.
+        yield symbol
+        expressions = [symbol.direct_dep]
+        nodes = list(symbol.nodes)
+        if symbol.choice:
+            yield symbol.choice
+            nodes.extend(symbol.choice.nodes)
+        for node in nodes:
+            expressions.append(node.dep)
+            if node.prompt:
+                expressions.append(node.prompt[1])
+        expressions.extend(when for _, when in symbol.defaults)
+        for low, high, when in symbol.ranges:
+            yield low
+            yield high
+            expressions.append(when)
+        for relationships in (self.selectors, self.implications):
+            for source, when in relationships.get(symbol.name, ()):
+                yield source
+                expressions.append(when)
+        for expr in expressions:
+            yield from kc.expr_items(expr)
+
+    @staticmethod
+    def state(entry):
+        if isinstance(entry, kc.Choice):
+            return entry.tri_value, entry.selection
+        return entry.str_value, entry.type, entry.visibility, entry.assignable
+
+    def resolve(self, requests):
+        # Pinned Kconfiglib keeps choice assignments and caches warning-producing
+        # defaults. Reset both to get the behavior of a fresh olddefconfig.
+        self.model.unset_values()
+        self.model._invalidate_all()
+        self.model.load_config(".config", replace=True)
+        self.model.write_config(".config", save_old=False)
+        warnings = [line for warning in self.parse_warnings + self.model.warnings
+                    for line in warning.splitlines() if line and "set more than once" not in line]
+        current = {entry: self.state(entry) for entry in self.readers}
+        changed = self.model.unique_defined_syms
+        if self.previous is not None:
+            changed = {symbol for entry, state in current.items()
+                       if self.previous[entry] != state for symbol in self.readers[entry]}
+        self.previous = current
+        descriptions = {symbol.name: describe(symbol, self.selectors, self.implications)
+                        for symbol in changed}
+        self.model.warnings.clear()
+        report(descriptions, warnings + check_requests(self.model, requests))
+
+
+def main():
+    if kc.VERSION != (14, 1, 0):
+        raise SystemExit("Nxrs requires kconfiglib==14.1.0")
+    request_path = Path(os.environ["NXRS_KCONFIG_REQUESTS"])
+    if sys.argv[1:] != ["--live"]:
+        one_shot(request_path)
+        return
+    live = LiveCatalog(new_model())
+    for _ in sys.stdin:
+        live.resolve(json.loads(request_path.read_text())["requests"])
+        # Make may print progress on stdout before the first response.
+        print("nxrs-kconfig-report", flush=True)
 
 
 if __name__ == "__main__":
