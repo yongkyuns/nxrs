@@ -291,7 +291,9 @@ identities after linking.
 The editor keeps one prepared board tree per checkout under
 `target/nxrs-config/inspection`. It reuses the tree after a clean close when
 the pinned sources, patches, and board inputs match. An interrupted or
-concurrent editor uses a separate tree. During editing, one Kconfiglib model
+concurrent editor uses a separate tree. Reopening the same selection restores
+search and groups from the last menu while NuttX loads current values. Editing
+becomes available after resolution. During editing, one Kconfiglib model
 returns updates for changed settings. Save & sync checks the reviewed draft
 with standalone `olddefconfig` before writing the source files.
 
