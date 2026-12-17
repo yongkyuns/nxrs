@@ -1,6 +1,6 @@
 //! Color native symbols and TOML values in terminal views.
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
 };
 
@@ -17,7 +17,7 @@ pub(super) fn value(text: &str) -> Line<'static> {
     match text {
         "On (y)" | "On" => Line::styled(text.to_owned(), accent(base, Color::LightGreen)),
         "Module (m)" | "Module" => Line::styled(text.to_owned(), accent(base, Color::LightYellow)),
-        "Off (n)" | "Off" => Line::styled(text.to_owned(), base.add_modifier(Modifier::DIM)),
+        "Off (n)" | "Off" => Line::styled(text.to_owned(), accent(base, Color::Gray)),
         _ => line(text, base),
     }
 }

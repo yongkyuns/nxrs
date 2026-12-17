@@ -1,11 +1,10 @@
 //! Browse the authored profile and each overlay using the same draft as Kconfig.
-use super::{mouse, syntax};
+use super::{mouse, syntax, table};
 use nxrs_build::config_edit::{Draft, Field, FieldKey, Layer};
 use ratatui::{
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{List, Paragraph, Wrap},
+    style::{Color, Style},
+    widgets::{Cell, Paragraph, Table},
     Frame,
 };
 use std::path::Path;
@@ -20,9 +19,24 @@ struct Query {
 
 pub(super) struct PreviousQuery(Option<Query>, usize);
 
+struct Section {
+    name: Option<String>,
+    fields: Vec<usize>,
+}
+
+impl Section {
+    fn label(&self) -> String {
+        self.name
+            .as_ref()
+            .map_or_else(|| "General".into(), |name| format!("[{name}]"))
+    }
+}
+
 pub(super) struct Browser {
-    pub(super) layers: Vec<Layer>,
-    pub(super) file: Option<usize>,
+    layers: Vec<Layer>,
+    file: Option<usize>,
+    section: Option<usize>,
+    sections: Vec<Vec<Section>>,
     pub(super) selected: usize,
     pub(super) show_effect: bool,
     pub(super) effect: Option<(FieldKey, Option<String>)>,
@@ -32,6 +46,27 @@ pub(super) struct Browser {
 
 impl Browser {
     pub(super) fn new(layers: Vec<Layer>) -> Self {
+        let sections = layers
+            .iter()
+            .map(|layer| {
+                let mut sections: Vec<Section> = Vec::new();
+                for (index, field) in layer.fields.iter().enumerate() {
+                    let name = (field.key.path.len() > 1).then(|| &field.key.path[0]);
+                    if let Some(section) = sections
+                        .iter_mut()
+                        .find(|section| section.name.as_ref() == name)
+                    {
+                        section.fields.push(index);
+                    } else {
+                        sections.push(Section {
+                            name: name.cloned(),
+                            fields: vec![index],
+                        });
+                    }
+                }
+                sections
+            })
+            .collect();
         let search_text = layers
             .iter()
             .map(|layer| {
@@ -54,6 +89,8 @@ impl Browser {
         Self {
             layers,
             file: None,
+            section: None,
+            sections,
             selected: 0,
             show_effect: false,
             effect: None,
@@ -71,15 +108,23 @@ impl Browser {
         if let Some(query) = &self.query {
             return query.matches.len();
         }
-        self.file
-            .map_or(self.layers.len(), |index| self.layers[index].fields.len())
+        match (self.file, self.section) {
+            (Some(file), Some(section)) => self.sections[file][section].fields.len(),
+            (Some(file), None) => self.sections[file].len(),
+            _ => self.layers.len(),
+        }
     }
 
-    pub(super) fn open_file(&mut self) {
-        if self.query.is_none() && self.file.is_none() && self.selected < self.layers.len() {
-            self.file = Some(self.selected);
-            self.selected = 0;
+    pub(super) fn open_selection(&mut self) {
+        if !self.can_open() || self.selected >= self.length() {
+            return;
         }
+        if self.file.is_none() {
+            self.file = Some(self.selected);
+        } else {
+            self.section = Some(self.selected);
+        }
+        self.selected = 0;
     }
 
     /// Returns false at the top level so the caller can return to NuttX.
@@ -89,6 +134,9 @@ impl Browser {
             true
         } else if let Some(query) = self.query.take() {
             self.selected = query.return_to;
+            true
+        } else if let Some(section) = self.section.take() {
+            self.selected = section;
             true
         } else if let Some(file) = self.file.take() {
             self.selected = file;
@@ -106,7 +154,9 @@ impl Browser {
         if let Some(query) = &self.query {
             query.matches.get(row).copied()
         } else {
-            self.file.map(|layer| (layer, row))
+            let layer = self.file?;
+            let index = *self.sections[layer][self.section?].fields.get(row)?;
+            Some((layer, index))
         }
     }
 
@@ -119,8 +169,8 @@ impl Browser {
             .filter(|index| *index < self.layers.len())
     }
 
-    pub(super) fn is_browsing_layers(&self) -> bool {
-        self.file.is_none() && self.query.is_none()
+    pub(super) fn can_open(&self) -> bool {
+        self.section.is_none() && self.query.is_none() && !self.show_effect
     }
 
     pub(super) fn begin_query(&mut self, layer: Option<usize>, draft: &Draft) -> PreviousQuery {
@@ -193,20 +243,69 @@ impl Browser {
             .unwrap_or_else(|| self.selected.min(query.matches.len().saturating_sub(1)));
     }
 
+    pub(super) fn inspection(&self, root: &Path, draft: &Draft) -> String {
+        if let Some(field) = self.field() {
+            let value = draft.profile.get(&field.key);
+            let mut lines = vec![
+                field.key.label(),
+                format!("Value: {}", value.unwrap_or(&field.value)),
+            ];
+            if value.is_some() {
+                lines.push(format!("Saved value: {}", field.value));
+            }
+            lines.push(format!(
+                "\nSource: {}",
+                source_path(root, &field.key.source)
+            ));
+            if let Some(symbol) = field.key.native_symbol(value.unwrap_or(&field.value)) {
+                lines.push(format!("Native request · {symbol}"));
+            }
+            lines.push(if field.editable {
+                "Space Edit · i Compare its NuttX effect".into()
+            } else {
+                "Read-only in this session".into()
+            });
+            lines.join("\n")
+        } else if let Some(file) = self.current_layer() {
+            let layer = &self.layers[file];
+            let section = self
+                .file
+                .filter(|_| self.can_open())
+                .and_then(|file| self.sections[file].get(self.selected));
+            if let Some(section) = section {
+                format!(
+                    "{}\n{} settings\n\nSource: {}",
+                    section.label(),
+                    section.fields.len(),
+                    source_path(root, &layer.path),
+                )
+            } else {
+                format!(
+                    "{}\n{} · {} sections · {} settings\n\nSource: {}",
+                    layer_name(layer),
+                    layer.kind,
+                    self.sections[file].len(),
+                    layer.fields.len(),
+                    source_path(root, &layer.path),
+                )
+            }
+        } else {
+            "Select a layer or search for a setting.".into()
+        }
+    }
+
     pub(super) fn render(
         &self,
         frame: &mut Frame,
         area: Rect,
-        root: &Path,
         draft: &Draft,
         active: bool,
         editing_query: bool,
-    ) -> mouse::Rows {
-        let bold = Style::default().add_modifier(Modifier::BOLD);
+    ) -> (mouse::Rows, Rect) {
         let mut area = area;
         if let Some(query) = &self.query {
-            let sections =
-                Layout::vertical([Constraint::Length(1), Constraint::Min(4)]).split(area);
+            let [prompt, rest] =
+                Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
             let label = if query.layer.is_none() {
                 "Search all layers"
             } else {
@@ -214,118 +313,133 @@ impl Browser {
             };
             let caret = if editing_query { "▏" } else { "" };
             frame.render_widget(
-                Paragraph::new(Line::from(vec![
-                    Span::styled(format!("{label}  "), bold),
-                    Span::raw(format!("{}{caret}", query.text)),
-                ])),
-                sections[0],
+                Paragraph::new(format!("{label}  {}{caret}", query.text)),
+                prompt,
             );
-            area = sections[1];
+            area = rest;
         }
-        let main = if self.is_browsing_layers() {
-            area
+        let wide = area.width >= 100;
+        let [main, inspector] = if wide {
+            Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)]).areas(area)
         } else {
-            Layout::vertical([Constraint::Min(4), Constraint::Length(6)]).split(area)[0]
+            let reserve = (area.height / 2).min(8);
+            let table_height = self
+                .length()
+                .saturating_add(3)
+                .max(4)
+                .min(usize::from(area.height - reserve)) as u16;
+            Layout::vertical([Constraint::Length(table_height), Constraint::Min(0)]).areas(area)
         };
-        let rows = mouse::Rows::new(main, 0, 0, self.length(), self.selected);
-        let title;
+        let rows = mouse::Rows::new(main, 1, 0, self.length(), self.selected);
+        let visual = |row| row == self.selected;
+        let widths;
+        let header;
         let items: Vec<_>;
-        if !self.is_browsing_layers() {
-            let layer = self.query.as_ref().map_or(self.file, |query| query.layer);
-            let name = layer
-                .map(|index| {
-                    let layer = &self.layers[index];
-                    format!("{} · {}", layer.kind, layer_name(layer))
-                })
-                .unwrap_or_else(|| "Profile search results".into());
-            title = format!("{name} ({})", self.length());
-            items = rows.visible()
-                .filter_map(|i| {
-                    let (layer_index, field_index) = self.field_position(i)?;
-                    let layer = &self.layers[layer_index];
-                    let field = &layer.fields[field_index];
-                    let pending = draft.profile.get(&field.key);
-                    let value = pending.unwrap_or(&field.value);
-                    let mut spans = vec![Span::styled(
-                        format!(
-                            "{}{} {}",
-                            if i == self.selected { '>' } else { ' ' },
-                            if pending.is_some() { '*' } else { ' ' },
-                            field.key.label()
-                        ),
-                        syntax::accent(Style::default(), Color::LightCyan),
-                    )];
-                    spans.push(Span::raw(" = "));
-                    spans.extend(syntax::line(value, Style::default()).spans);
-                    if self
-                        .query
-                        .as_ref()
-                        .is_some_and(|query| query.layer.is_none())
-                    {
-                        spans.push(Span::styled(
-                            format!("  · {}", layer_name(layer)),
-                            Style::default().add_modifier(Modifier::DIM),
-                        ));
-                    }
-                    Some(highlight(Line::from(spans), i == self.selected && active))
+        let title;
+        if self.can_open() && self.file.is_none() {
+            title = "Profile layers · inheritance and overlay order".to_owned();
+            widths = [
+                table::MARK,
+                Constraint::Length(20),
+                Constraint::Min(10),
+                Constraint::Length(0),
+            ];
+            header = table::header(["Layer", "Source file", ""]);
+            items = rows
+                .visible()
+                .map(|row| {
+                    let layer = &self.layers[row];
+                    table::row(
+                        visual(row),
+                        false,
+                        [Cell::from(layer.kind), Cell::from(layer_name(layer))],
+                    )
                 })
                 .collect();
-            let info = Rect::new(
-                area.x,
-                main.bottom(),
-                area.width,
-                area.bottom().saturating_sub(main.bottom()),
-            );
-            if let Some(field) = self.field() {
-                let value = draft.profile.get(&field.key).unwrap_or(&field.value);
-                let action = if field.editable {
-                    "Space Edit value · i Compare the draft field"
-                } else {
-                    "Read-only in this session"
-                };
-                let mut lines = vec![
-                    Line::styled(
-                        field
-                            .key
-                            .source
-                            .strip_prefix(root)
-                            .unwrap_or(&field.key.source)
-                            .display()
-                            .to_string(),
-                        bold,
-                    ),
-                    syntax::line(value, Style::default()),
-                    Line::from(action),
-                ];
-                if let Some(symbol) = field.key.native_symbol(value) {
-                    lines.push(syntax::line(
-                        &format!("Native request · {symbol}"),
-                        Style::default(),
-                    ));
-                }
-                frame.render_widget(
-                    Paragraph::new(lines)
-                        .wrap(Wrap { trim: false })
-                        .block(super::pane_block("Value", false)),
-                    info,
-                );
-            }
+        } else if self.can_open() {
+            let file = self.file.expect("section view has a file");
+            title = format!("Sections · {}", layer_name(&self.layers[file]));
+            widths = [
+                table::MARK,
+                Constraint::Min(10),
+                Constraint::Length(8),
+                Constraint::Length(0),
+            ];
+            header = table::header(["Section", "Settings", ""]);
+            items = rows
+                .visible()
+                .map(|row| {
+                    let section = &self.sections[file][row];
+                    table::row(
+                        visual(row),
+                        false,
+                        [
+                            Cell::from(format!("▸ {}", section.label())),
+                            Cell::from(section.fields.len().to_string()),
+                        ],
+                    )
+                })
+                .collect();
         } else {
-            title = "Profile layers · inheritance and overlay order".into();
-            items = rows.visible()
-                .map(|i| {
-                    let layer = &self.layers[i];
-                    let name = layer
-                        .path
-                        .strip_prefix(root)
-                        .unwrap_or(&layer.path)
-                        .display();
-                    let marker = if i == self.selected { '>' } else { ' ' };
-                    let line = Line::from(vec![
-                        Span::styled(format!("{marker} {}  ", layer.kind), syntax::accent(bold, Color::LightCyan)),
-                        Span::raw(name.to_string()),
-                    ]);
-                    highlight(line, i == self.selected && active)
+            let in_section = self.query.is_none();
+            let show_source = self
+                .query
+                .as_ref()
+                .is_some_and(|query| query.layer.is_none());
+            let source_width = if show_source && main.width >= 54 {
+                20
+            } else {
+                0
+            };
+            widths = [
+                table::MARK,
+                Constraint::Fill(4),
+                Constraint::Fill(5),
+                Constraint::Length(source_width),
+            ];
+            header = table::header([
+                "Setting",
+                "Value",
+                if source_width > 0 { "Source file" } else { "" },
+            ]);
+            title = if in_section {
+                let file = self.file.expect("field view has a file");
+                let section = self.section.expect("field view has a section");
+                format!(
+                    "{} · {}",
+                    layer_name(&self.layers[file]),
+                    self.sections[file][section].label()
+                )
+            } else if let Some(file) = self.query.as_ref().and_then(|query| query.layer) {
+                format!(
+                    "{} · {} matches",
+                    layer_name(&self.layers[file]),
+                    self.length()
+                )
+            } else {
+                format!("Profile search results ({})", self.length())
+            };
+            items = rows
+                .visible()
+                .filter_map(|row| {
+                    let (layer, field) = self.field_position(row)?;
+                    let field = &self.layers[layer].fields[field];
+                    let pending = draft.profile.get(&field.key);
+                    let key = setting_name(field, in_section);
+                    Some(table::row(
+                        visual(row),
+                        pending.is_some(),
+                        [
+                            Cell::from(key)
+                                .style(syntax::accent(Style::default(), Color::LightCyan)),
+                            Cell::from(syntax::value(pending.unwrap_or(&field.value))),
+                            Cell::from(if source_width > 0 {
+                                layer_name(&self.layers[layer])
+                            } else {
+                                String::new()
+                            }),
+                        ],
+                    ))
                 })
                 .collect();
         }
@@ -338,9 +452,20 @@ impl Browser {
             };
             frame.render_widget(Paragraph::new(message).block(block), main);
         } else {
-            frame.render_widget(List::new(items).block(block), main);
+            frame.render_widget(Table::new(items, widths).header(header).block(block), main);
         }
-        rows
+        (rows, inspector)
+    }
+}
+
+fn setting_name(field: &Field, in_section: bool) -> String {
+    if !in_section || field.key.path.len() < 2 {
+        return field.key.label();
+    }
+    let name = field.key.path[1..].join(".");
+    match field.key.index {
+        Some(index) => format!("{name}[{index}]"),
+        None => name,
     }
 }
 
@@ -353,10 +478,9 @@ fn layer_name(layer: &Layer) -> String {
         .into_owned()
 }
 
-fn highlight(line: Line<'static>, selected: bool) -> Line<'static> {
-    if selected {
-        line.style(Style::default().add_modifier(Modifier::BOLD))
-    } else {
-        line
-    }
+fn source_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
 }

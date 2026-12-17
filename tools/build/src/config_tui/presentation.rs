@@ -41,13 +41,14 @@ pub(super) fn detail(
     }
 
     let kind = value_string(&symbol["type"]);
-    let mut rows = vec![
-        title,
-        format!(
-            "Current value: {}",
-            friendly_value(value_string(&symbol["effective"]), kind)
-        ),
-    ];
+    let mut rows = vec![title];
+    if !label.is_empty() {
+        rows.push(format!("CONFIG_{name}"));
+    }
+    rows.push(format!(
+        "Current value: {}",
+        friendly_value(value_string(&symbol["effective"]), kind)
+    ));
     if let Some(value) = draft.pins.get(name) {
         rows.push(format!("Pending request: {value}"));
     } else if let Some(value) = draft.symbols.get(name) {
@@ -430,7 +431,7 @@ mod tests {
         }, "A":{"type":"bool", "effective":"n", "locations":[{"prompt":"First route"}]},
             "B":{"type":"bool", "effective":"n", "locations":[{"prompt":"Second route"}]}});
         let summary = detail("TARGET", &catalog, &Draft::default(), false, false, None);
-        assert!(summary.starts_with("Optional subsystem\nCurrent value: Off (n)"));
+        assert!(summary.starts_with("Optional subsystem\nCONFIG_TARGET\nCurrent value: Off (n)"));
         assert!(summary.contains("Unavailable · native requirements are not met"));
         assert!(summary.contains("Requires CONFIG_A || CONFIG_B (n)"));
         assert!(summary.contains("Current inputs: First route: Off (n); Second route: Off (n)"));

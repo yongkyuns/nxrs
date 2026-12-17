@@ -5,6 +5,7 @@ mod mouse;
 mod presentation;
 mod profiles;
 mod syntax;
+mod table;
 
 use catalog::{Index, Link, Row};
 use crossterm::{
@@ -24,7 +25,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
-    widgets::{Block, Borders, List, Paragraph, Wrap},
+    widgets::{Block, Borders, Cell, Paragraph, Table, Wrap},
     Frame, Terminal,
 };
 use serde_json::{json, Value};
@@ -1315,8 +1316,10 @@ impl Screen {
                 if let Some(row) = list.selection(point, step, browser.selected, browser.length()) {
                     browser.selected = row;
                     if click && !profile_query {
-                        browser.open_file();
+                        browser.open_selection();
                     }
+                    self.pane = Pane::List;
+                    self.scroll = 0;
                     self.message.clear();
                     return Ok(true);
                 }
@@ -1333,7 +1336,7 @@ impl Screen {
             }
         }
         if self.mouse_areas.detail.contains(point) {
-            if !self.profile_mode && matches!(self.pane, Pane::List) && self.has_catalog() {
+            if matches!(self.pane, Pane::List) && (self.profile_mode || self.has_catalog()) {
                 self.pane = Pane::Detail;
             }
             self.scroll = self.scroll.saturating_add_signed(step);
@@ -1596,6 +1599,7 @@ impl Screen {
         match key.code {
             KeyCode::Esc | KeyCode::Left => {
                 self.profile_mode = browser.back();
+                self.pane = Pane::List;
                 self.message.clear();
                 self.scroll = 0;
             }
@@ -1605,14 +1609,18 @@ impl Screen {
             | KeyCode::PageDown
             | KeyCode::Home
             | KeyCode::End => {
-                if browser.show_effect {
+                if browser.show_effect || matches!(self.pane, Pane::Detail) {
                     self.scroll =
                         move_index(usize::from(self.scroll), usize::from(u16::MAX), key.code)
                             as u16;
                 } else {
                     browser.selected = move_index(browser.selected, browser.length(), key.code);
+                    self.scroll = 0;
                     self.message.clear();
                 }
+            }
+            KeyCode::Tab | KeyCode::BackTab if !browser.show_effect => {
+                self.pane = if matches!(self.pane, Pane::Detail) { Pane::List } else { Pane::Detail };
             }
             KeyCode::Char('/' | 'f') if !browser.show_effect => {
                 let layer = if key.code == KeyCode::Char('f') {
@@ -1625,11 +1633,17 @@ impl Screen {
                     None
                 };
                 self.message.clear();
+                self.pane = Pane::List;
+                self.scroll = 0;
                 self.editor = Some(Editor::ProfileQuery(
                     browser.begin_query(layer, &self.draft),
                 ));
             }
-            KeyCode::Enter | KeyCode::Right if browser.is_browsing_layers() => browser.open_file(),
+            KeyCode::Enter | KeyCode::Right if browser.can_open() => {
+                browser.open_selection();
+                self.pane = Pane::List;
+                self.scroll = 0;
+            }
             KeyCode::Enter | KeyCode::Char(' ') if !browser.show_effect => {
                 if let Some(field) = browser.field().filter(|field| field.editable) {
                     if self.retry || self.baseline.is_none() {
@@ -1810,15 +1824,18 @@ impl Screen {
                         .unwrap_or_else(|| "Resolving this field's NuttX changes…".into());
                     self.paragraph(frame, body, "NuttX effect of this field", text, true);
                 } else {
-                    self.mouse_areas.list = browser.render(
+                    let editing_query = matches!(self.editor, Some(Editor::ProfileQuery(_)));
+                    let table_focused = matches!(self.pane, Pane::List);
+                    let (list, inspector) = browser.render(
                         frame,
                         body,
-                        &self.session.root,
                         &self.draft,
-                        self.editor.is_none()
-                            || matches!(self.editor, Some(Editor::ProfileQuery(_))),
-                        matches!(self.editor, Some(Editor::ProfileQuery(_))),
+                        (self.editor.is_none() && table_focused) || editing_query,
+                        editing_query,
                     );
+                    self.mouse_areas.list = list;
+                    let details = browser.inspection(&self.session.root, &self.draft);
+                    self.paragraph(frame, inspector, "Inspector", details, !table_focused);
                 }
             } else {
                 self.paragraph(frame, body, "Profile layers", self.message.clone(), true);
@@ -1844,7 +1861,7 @@ impl Screen {
         } else if frame.area().width >= 105 {
             let columns = Layout::default()
                 .direction(Direction::Horizontal)
-                .constraints([Constraint::Percentage(43), Constraint::Percentage(57)])
+                .constraints([Constraint::Percentage(54), Constraint::Percentage(46)])
                 .split(body);
             self.list(frame, columns[0]);
             self.paragraph(
@@ -1892,6 +1909,14 @@ impl Screen {
                 height,
             );
             frame.render_widget(ratatui::widgets::Clear, popup);
+            if let Editor::Picker(picker) = editor {
+                if picker.kind == PickerKind::Profiles {
+                    self.mouse_areas.popup = render_profile_picker(
+                        frame, popup, picker, &self.input, self.session.profile.name(),
+                    );
+                    return;
+                }
+            }
             let (title, contents) = match editor {
                 Editor::ProfileQuery(_) => unreachable!("profile queries render inline"),
                 Editor::Quit => (
@@ -1916,24 +1941,16 @@ impl Screen {
                     format!("{}▏\n\nSearch prompts or CONFIG_ names.\nEnter Search · Esc Cancel", self.input),
                 ),
                 Editor::Picker(picker) => {
-                    let (title, noun, action) = match picker.kind {
-                        PickerKind::Groups => ("Native groups", "groups", "Browse"),
-                        PickerKind::Profiles => ("NuttX product profiles", "profiles", "Open profile"),
-                    };
                     self.mouse_areas.popup = mouse::Rows::new(popup, 1, 2, picker.matches.len(), picker.selected);
                     let rows = self.mouse_areas.popup.visible().map(|index| {
                         let path = &picker.options[picker.matches[index]];
-                        let current = picker.kind == PickerKind::Profiles
-                            && path.last().is_some_and(|name| name == self.session.profile.name());
                         let marker = if index == picker.selected { ">" } else { " " };
-                        let label = group_label(path);
-                        let suffix = if current { " (current)" } else { "" };
-                        format!("{marker} {label}{suffix}")
+                        format!("{marker} {}", group_label(path))
                     }).collect::<Vec<_>>().join("\n");
-                    let rows = if rows.is_empty() { format!("No matching {noun}.") } else { rows };
+                    let rows = if rows.is_empty() { "No matching groups.".to_owned() } else { rows };
                     (
-                        title,
-                        format!("{}▏\n{rows}\n↑↓ Choose · Enter {action} · Esc Cancel", self.input),
+                        "Native groups",
+                        format!("{}▏\n{rows}\n↑↓ Choose · Enter Browse · Esc Cancel", self.input),
                     )
                 },
                 Editor::Value { name, .. } => (
@@ -2038,26 +2055,19 @@ impl Screen {
     fn list(&mut self, frame: &mut Frame, area: Rect) {
         let active = matches!(self.pane, Pane::List) && self.editor.is_none();
         let rows = self.rows();
-        self.mouse_areas.list = mouse::Rows::new(area, 0, 0, rows.len(), self.selected);
+        let show_state = area.width >= 43;
+        self.mouse_areas.list = mouse::Rows::new(area, 1, 0, rows.len(), self.selected);
         let visible = self.mouse_areas.list.visible()
             .map(|index| {
-                let row = &rows[index];
-                let marker = if index == self.selected { ">" } else { " " };
-                let Row::Setting(name) = row else {
-                    let Row::Group(group) = row else {
-                        unreachable!()
-                    };
-                    return Line::styled(
-                        format!("{marker}  ▸ {group}"),
-                        Style::default().add_modifier(if index == self.selected && active {
-                            Modifier::BOLD | Modifier::REVERSED
-                        } else {
-                            Modifier::BOLD
-                        }),
-                    );
+                let selected = index == self.selected;
+                let name = match &rows[index] {
+                    Row::Setting(name) => name,
+                    Row::Group(group) => return table::row(
+                        selected, false, [Cell::from(format!("▸ {group}"))],
+                    ),
                 };
                 let symbol = &self.catalog()[name];
-                let changed = if self.requested(name) { "*" } else { " " };
+                let changed = self.requested(name);
                 let requested = self
                     .pending
                     .then(|| {
@@ -2073,14 +2083,14 @@ impl Screen {
                             })
                     })
                     .flatten();
-                let disposition = if requested.is_some() {
-                    " pending"
+                let (state, state_style) = if requested.is_some() {
+                    ("Pending", syntax::accent(Style::default(), Color::LightYellow))
                 } else if symbol.get("ownership").is_some() {
-                    " owned"
+                    ("Owned", syntax::accent(Style::default(), Color::LightBlue))
                 } else if !catalog::visible_at(symbol, self.menu_context()) {
-                    " unavailable"
+                    ("Unavailable", Style::default().add_modifier(Modifier::DIM))
                 } else {
-                    ""
+                    ("", Style::default())
                 };
                 let label = catalog::prompt_at(symbol, self.menu_context());
                 let value = requested
@@ -2092,37 +2102,18 @@ impl Screen {
                     (Some("tristate"), Some("m")) => "Module",
                     _ => value.unwrap_or(""),
                 };
-                let short_value = if effective.chars().count() > 12 {
-                    format!("{}…", effective.chars().take(11).collect::<String>())
+                let label = if label.is_empty() {
+                    Cell::from(syntax::line(&format!("CONFIG_{name}"), Style::default()))
                 } else {
-                    effective.to_owned()
+                    Cell::from(label.to_owned())
                 };
-                let mut spans = vec![Span::raw(format!("{marker}{changed} "))];
-                if !self.browsing_saved_menu() {
-                    spans.push(Span::raw("["));
-                    spans.extend(syntax::value(&short_value).spans);
-                    let status = match disposition {
-                        " pending" => syntax::accent(Style::default(), Color::LightYellow),
-                        " owned" => syntax::accent(Style::default(), Color::LightBlue),
-                        _ => Style::default().add_modifier(Modifier::DIM),
-                    };
-                    spans.extend([Span::styled(disposition, status), Span::raw("] ")]);
-                }
-                if !label.is_empty() {
-                    spans.push(Span::raw(format!("{label} · ")));
-                }
-                let symbol_style = if label.is_empty() {
-                    Style::default()
+                let value = if self.browsing_saved_menu() {
+                    Cell::default()
                 } else {
-                    Style::default().add_modifier(Modifier::DIM)
+                    Cell::from(syntax::value(effective))
                 };
-                spans.push(Span::styled(format!("CONFIG_{name}"), syntax::accent(symbol_style, Color::LightCyan)));
-                let row = Line::from(spans);
-                if index == self.selected {
-                    row.style(Style::default().add_modifier(Modifier::BOLD))
-                } else {
-                    row
-                }
+                let state = Cell::from(state).style(state_style);
+                table::row(selected, changed, [label, value, state])
             })
             .collect::<Vec<_>>();
         let mut title = if self.changed_only {
@@ -2149,7 +2140,14 @@ impl Screen {
             frame.render_widget(Paragraph::new(message).block(block), area);
             return;
         }
-        frame.render_widget(List::new(visible).block(block), area);
+        let widths = [
+            table::MARK,
+            Constraint::Min(8),
+            Constraint::Length(if area.width >= 33 { 12 } else { 6 }),
+            Constraint::Length(if show_state { 11 } else { 0 }),
+        ];
+        let header = table::header(["Setting", "Value", if show_state { "State" } else { "" }]);
+        frame.render_widget(Table::new(visible, widths).header(header).block(block), area);
     }
 
     fn menu_context(&self) -> Option<&[String]> {
@@ -2187,7 +2185,7 @@ impl Screen {
                     Style::default()
                 };
                 if let Some((label, value)) = line.split_once(": ").filter(|(label, _)| {
-                    matches!(*label, "Current value" | "Pending request")
+                    matches!(*label, "Current value" | "Pending request" | "Value" | "Saved value")
                 }) {
                     let mut spans = vec![Span::styled(format!("{label}: "), style)];
                     spans.extend(syntax::value(value).spans);
@@ -2268,7 +2266,7 @@ impl Screen {
             {
                 "↑↓ Scroll  Esc Back  r Review draft  F2 NuttX"
             } else {
-                "↑↓ Move  Enter Open  / Search layers  f Filter layer  Space Edit\nd Reset  i Compare field  ← Back  r Review  F2 NuttX  q Quit"
+                "↑↓ Move/scroll  Tab Inspector  Enter Open  / Search  f Filter layer\nSpace Edit  d Reset  i Compare  ← Back  r Review  F2 NuttX  q Quit"
             };
         }
         if !self.has_catalog() && !matches!(self.pane, Pane::Review) {
@@ -2337,6 +2335,38 @@ fn pane_block(title: &str, active: bool) -> Block<'static> {
         .borders(Borders::ALL)
         .border_type(ratatui::widgets::BorderType::Rounded)
         .border_style(style)
+}
+
+fn render_profile_picker(
+    frame: &mut Frame,
+    area: Rect,
+    picker: &Picker,
+    input: &str,
+    current: &str,
+) -> mouse::Rows {
+    let block = pane_block("NuttX product profiles", true);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let [filter, list, help] = Layout::vertical([
+        Constraint::Length(1), Constraint::Min(0), Constraint::Length(1),
+    ]).areas(inner);
+    frame.render_widget(Paragraph::new(format!("Filter  {input}▏")), filter);
+    frame.render_widget(Paragraph::new("↑↓ Move · Enter Open · Esc Cancel"), help);
+    let visible = mouse::Rows::new(area, 2, 1, picker.matches.len(), picker.selected);
+    if picker.matches.is_empty() {
+        frame.render_widget(Paragraph::new("No matching profiles."), list);
+        return visible;
+    }
+    let rows = visible.visible().filter_map(|index| {
+        let [board, name] = picker.options[picker.matches[index]].as_slice() else { return None };
+        let state = if name == current { "Current" } else { "" };
+        Some(table::row(index == picker.selected, false, [
+            Cell::from(name.clone()), Cell::from(board.clone()), Cell::from(state),
+        ]))
+    });
+    let widths = [table::MARK, Constraint::Fill(6), Constraint::Fill(5), Constraint::Length(7)];
+    frame.render_widget(Table::new(rows, widths).header(table::header(["Profile", "Board", ""])), list);
+    visible
 }
 
 fn group_label(path: &[String]) -> String {
@@ -2666,10 +2696,11 @@ mod tests {
         setting["locations"][0]["menu"] = json!(["Connectivity"]);
         screen.accept(Resolved::Preview(1, preview(json!({"RADIO":setting}))));
         render(&mut screen, 120, 30);
-        screen.mouse(click(2, 4)).unwrap();
+        assert!(!screen.mouse(click(2, 4)).unwrap());
+        screen.mouse(click(2, 5)).unwrap();
         assert_eq!(screen.group, ["Connectivity"]);
         render(&mut screen, 120, 30);
-        screen.mouse(click(2, 4)).unwrap();
+        screen.mouse(click(2, 5)).unwrap();
         assert!(matches!(screen.pane, Pane::Detail));
         assert!(screen.draft.is_empty());
 
@@ -2682,6 +2713,7 @@ mod tests {
         render(&mut screen, 120, 30);
         assert!(!screen.mouse(click(2, 4)).unwrap());
         let rows = screen.mouse_areas.popup.area;
+        assert!(!screen.mouse(click(rows.x, rows.y - 1)).unwrap());
         assert!(!screen.mouse(click(rows.x, rows.y + 2)).unwrap());
         screen.mouse(click(rows.x, rows.y + 1)).unwrap();
         assert!(matches!(requests.try_recv().unwrap(), Work::SwitchProfile(1, name) if name == "other"));
@@ -2977,9 +3009,9 @@ mod tests {
             preview(json!({"B":symbol("Parent B","y","y")})),
         ));
         screen.key(key(KeyCode::Char(' '))).unwrap();
-        assert!(render(&mut screen, 80, 24).contains("[Off pending]"));
+        assert!(render(&mut screen, 80, 24).lines().any(|line| line.contains("Off") && line.contains("Pending")));
         screen.key(key(KeyCode::Char(' '))).unwrap();
-        assert!(render(&mut screen, 80, 24).contains("[On pending]"));
+        assert!(render(&mut screen, 80, 24).lines().any(|line| line.contains("On") && line.contains("Pending")));
         assert_eq!(screen.revision, 3);
         assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
         let Work::Preview(3, newest) = requests.try_recv().unwrap() else {
@@ -3097,10 +3129,9 @@ mod tests {
             preview(json!({"LONG_NATIVE_SYMBOL_NAME":parent})),
         ));
         let list = render(&mut screen, 80, 24);
-        assert!(
-            list.find("Parent subsystem").unwrap()
-                < list.find("CONFIG_LONG_NATIVE_SYMBOL_NAME").unwrap()
-        );
+        assert!(list.contains("Parent subsystem") && !list.contains("CONFIG_LONG_NATIVE_SYMBOL_NAME"));
+        screen.key(key(KeyCode::Enter)).unwrap();
+        assert!(render(&mut screen, 80, 24).contains("CONFIG_LONG_NATIVE_SYMBOL_NAME"));
         screen.editor = Some(Editor::Related {
             links: vec![Link {
                 relation: catalog::Relation::ConditionInput,
@@ -3213,16 +3244,29 @@ mod tests {
             nxrs_build::config_edit::Layer {
                 path: field.source.clone(),
                 kind: "Overlay",
-                fields: vec![nxrs_build::config_edit::Field {
-                    key: field.clone(),
-                    value: "\"DEBUG=n\"".into(),
-                    editable: true,
-                }],
+                fields: vec![
+                    nxrs_build::config_edit::Field {
+                        key: FieldKey {
+                            source: field.source.clone(), path: vec!["extends".into()], index: None,
+                        },
+                        value: "\"base\"".into(), editable: false,
+                    },
+                    nxrs_build::config_edit::Field {
+                        key: field.clone(),
+                        value: "\"DEBUG=n\"".into(),
+                        editable: true,
+                    },
+                ],
             },
         ]));
         screen.key(key(KeyCode::F(2))).unwrap();
         screen.key(key(KeyCode::Enter)).unwrap();
-        assert!(render(&mut screen, 100, 25).contains("Native request · CONFIG_DEBUG"));
+        assert!(render(&mut screen, 100, 25).contains("Sections · board.overlay.toml"));
+        screen.key(key(KeyCode::Down)).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        let inspected = render(&mut screen, 80, 25);
+        assert!(inspected.contains("Native request · CONFIG_DEBUG"));
+        assert!(inspected.contains("kconfig-add.set[0]"));
         screen.key(key(KeyCode::Char(' '))).unwrap();
         screen.input = "\"DEBUG=y\"".into();
         screen.key(key(KeyCode::Enter)).unwrap();
@@ -3311,6 +3355,8 @@ mod tests {
                 && draft_result.contains("radio.overlay.toml")
         );
         screen.key(key(KeyCode::Esc)).unwrap();
+        assert!(render(&mut screen, 100, 25).contains("Sections · base.toml"));
+        screen.key(key(KeyCode::Enter)).unwrap();
         assert!(render(&mut screen, 100, 25).contains("2048"));
     }
 
@@ -3392,7 +3438,9 @@ mod tests {
         assert_eq!(screen.names(), ["B"]);
         assert_eq!(screen.selected_name().as_deref(), Some("B"));
         assert!(screen.history.is_empty());
-        assert!(render(&mut screen, 80, 24).contains("* [Off unavailable]"));
+        assert!(render(&mut screen, 80, 24).lines().any(|line|
+            line.contains('*') && line.contains("Off") && line.contains("Unavailable")
+        ));
         screen.pane = Pane::Review;
         let saved = screen.preview.take().unwrap();
         screen.accept(Resolved::Save {
@@ -3498,7 +3546,9 @@ mod tests {
             screen.accept(Resolved::Profiles(query, Ok(vec![
                 ("other".into(), "second-board:nsh".into()),
             ])));
-            assert!(render(screen, 90, 24).contains("fixture · sim:nsh (current)"));
+            assert!(render(screen, 90, 24).lines().any(|line|
+                line.contains("fixture") && line.contains("sim:nsh") && line.contains("Current")
+            ));
             for ch in "second-board".chars() {
                 screen.key(key(KeyCode::Char(ch))).unwrap();
             }
