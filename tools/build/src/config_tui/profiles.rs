@@ -1,9 +1,9 @@
 //! Browse the authored profile and each overlay using the same draft as Kconfig.
-use super::syntax;
+use super::{mouse, syntax};
 use nxrs_build::config_edit::{Draft, Field, FieldKey, Layer};
 use ratatui::{
     layout::{Constraint, Layout, Rect},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{List, Paragraph, Wrap},
     Frame,
@@ -201,7 +201,7 @@ impl Browser {
         draft: &Draft,
         active: bool,
         editing_query: bool,
-    ) {
+    ) -> mouse::Rows {
         let bold = Style::default().add_modifier(Modifier::BOLD);
         let mut area = area;
         if let Some(query) = &self.query {
@@ -227,10 +227,7 @@ impl Browser {
         } else {
             Layout::vertical([Constraint::Min(4), Constraint::Length(6)]).split(area)[0]
         };
-        let offset = self
-            .selected
-            .saturating_sub(main.height.saturating_sub(3) as usize);
-        let visible = usize::from(main.height.saturating_sub(2));
+        let rows = mouse::Rows::new(main, 0, 0, self.length(), self.selected);
         let title;
         let items: Vec<_>;
         if !self.is_browsing_layers() {
@@ -242,8 +239,7 @@ impl Browser {
                 })
                 .unwrap_or_else(|| "Profile search results".into());
             title = format!("{name} ({})", self.length());
-            items = (offset..self.length())
-                .take(visible)
+            items = rows.visible()
                 .filter_map(|i| {
                     let (layer_index, field_index) = self.field_position(i)?;
                     let layer = &self.layers[layer_index];
@@ -252,12 +248,14 @@ impl Browser {
                     let value = pending.unwrap_or(&field.value);
                     let mut spans = vec![Span::styled(
                         format!(
-                            "{} {} = ",
+                            "{}{} {}",
+                            if i == self.selected { '>' } else { ' ' },
                             if pending.is_some() { '*' } else { ' ' },
                             field.key.label()
                         ),
-                        bold,
+                        syntax::accent(Style::default(), Color::LightCyan),
                     )];
+                    spans.push(Span::raw(" = "));
                     spans.extend(syntax::line(value, Style::default()).spans);
                     if self
                         .query
@@ -314,20 +312,19 @@ impl Browser {
             }
         } else {
             title = "Profile layers · inheritance and overlay order".into();
-            items = self
-                .layers
-                .iter()
-                .enumerate()
-                .skip(offset)
-                .take(visible)
-                .map(|(i, layer)| {
+            items = rows.visible()
+                .map(|i| {
+                    let layer = &self.layers[i];
                     let name = layer
                         .path
                         .strip_prefix(root)
                         .unwrap_or(&layer.path)
                         .display();
-                    let line =
-                        Line::from(vec![Span::styled(format!("{}  {name}", layer.kind), bold)]);
+                    let marker = if i == self.selected { '>' } else { ' ' };
+                    let line = Line::from(vec![
+                        Span::styled(format!("{marker} {}  ", layer.kind), syntax::accent(bold, Color::LightCyan)),
+                        Span::raw(name.to_string()),
+                    ]);
                     highlight(line, i == self.selected && active)
                 })
                 .collect();
@@ -343,6 +340,7 @@ impl Browser {
         } else {
             frame.render_widget(List::new(items).block(block), main);
         }
+        rows
     }
 }
 
@@ -357,7 +355,7 @@ fn layer_name(layer: &Layer) -> String {
 
 fn highlight(line: Line<'static>, selected: bool) -> Line<'static> {
     if selected {
-        line.style(Style::default().add_modifier(Modifier::REVERSED))
+        line.style(Style::default().add_modifier(Modifier::BOLD))
     } else {
         line
     }

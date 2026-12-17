@@ -181,6 +181,8 @@ Tab switches between Settings and Detail; the active pane is emphasized. Escape 
 
 The Changed view tracks your draft requests. Pending values appear immediately while NuttX resolves the latest draft in the background. You can navigate and edit settings that were available in the last resolved configuration. Newly enabled settings become editable when their native conditions resolve. Review may show additional effective changes. Save & sync becomes available after the latest draft resolves.
 
+In a terminal that reports mouse input, click the toolbar, a group or setting, a profile layer, or a row in a picker. Use the wheel over a list to move its selection, or over details and Review to scroll. Click a setting to view it, then press Space to edit. The activity indicator names the current background task and clears when it finishes. Set `NO_COLOR=1` to use text and emphasis without syntax colors.
+
 ### Edit a profile or overlay
 
 Press **F2** to list the TOML profile and overlay files in the order NXRS applies them. Enter opens a layer. Space edits an existing value or list entry using TOML syntax. The editor shows the file that will be changed in Review. An inherited file may be shared by other profiles. Session selectors such as `extends` and `overlays` are read-only in this view.

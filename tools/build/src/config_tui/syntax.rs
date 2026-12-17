@@ -1,8 +1,26 @@
 //! Color native symbols and TOML values in terminal views.
 use ratatui::{
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
+
+pub(super) fn accent(base: Style, color: Color) -> Style {
+    if std::env::var_os("NO_COLOR").is_some() {
+        base
+    } else {
+        base.fg(color)
+    }
+}
+
+pub(super) fn value(text: &str) -> Line<'static> {
+    let base = Style::default();
+    match text {
+        "On (y)" | "On" => Line::styled(text.to_owned(), accent(base, Color::LightGreen)),
+        "Module (m)" | "Module" => Line::styled(text.to_owned(), accent(base, Color::LightYellow)),
+        "Off (n)" | "Off" => Line::styled(text.to_owned(), base.add_modifier(Modifier::DIM)),
+        _ => line(text, base),
+    }
+}
 
 pub(super) fn line(text: &str, base: Style) -> Line<'static> {
     if std::env::var_os("NO_COLOR").is_some() {
@@ -30,14 +48,22 @@ pub(super) fn line(text: &str, base: Style) -> Line<'static> {
             let word = &text[start..chars.peek().map_or(text.len(), |(end, _)| *end)];
             if word.starts_with("CONFIG_") {
                 Some(Color::LightCyan)
-            } else if matches!(word, "true" | "false" | "y" | "m" | "n")
-                || word.parse::<f64>().is_ok()
+            } else if matches!(word, "true" | "y") {
+                Some(Color::LightGreen)
+            } else if matches!(word, "false" | "n") {
+                Some(Color::Gray)
+            } else if word == "m" {
+                Some(Color::LightYellow)
+            } else if word.parse::<f64>().is_ok()
+                || word
+                    .strip_prefix("0x")
+                    .is_some_and(|digits| u64::from_str_radix(digits, 16).is_ok())
             {
                 Some(Color::LightMagenta)
             } else {
                 None
             }
-        } else if matches!(first, '=' | '!' | '&' | '|' | '<' | '>' | '[' | ']') {
+        } else if matches!(first, '=' | '!' | '&' | '|' | '<' | '>' | '[' | ']' | '→') {
             Some(Color::LightYellow)
         } else {
             None
