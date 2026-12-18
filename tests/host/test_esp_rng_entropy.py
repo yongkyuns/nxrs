@@ -14,6 +14,8 @@ from test_esp_mbedtls_allocators import source_preimage
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = 'arch/xtensa/src/esp32s3/esp32s3_rng.c'
 PATCH = ROOT/'upstream/nuttx/patches/0093-esp32s3-guard-rf-entropy.patch'
+BLE_PATCH = ROOT/'upstream/nuttx/patches/0130-esp32s3-ble-guarded-entropy.patch'
+COEX_PATCH = ROOT/'upstream/nuttx/patches/0177-esp32s3-guard-entropy-across-radio-reconnects.patch'
 ADAPTER = 'arch/xtensa/src/esp32s3/esp32s3_wifi_adapter.c'
 PHY = 'components/esp_phy/src/phy_init.c'
 PHY_PATCH = ROOT/'upstream/esp-hal-3rdparty/patches/0003-esp32s3-serialize-wifi-phy-state.patch'
@@ -38,6 +40,17 @@ HARNESS = r'''
 #define MIN(a,b) ((a) < (b) ? (a) : (b))
 #define OK 0
 #define PHY_MODEM_WIFI 1
+#define PHY_MODEM_BT 2
+#ifdef CONFIG_ESPRESSIF_WIFI
+# define TEST_WIFI PHY_MODEM_WIFI
+#else
+# define TEST_WIFI 0
+#endif
+#ifdef CONFIG_ESPRESSIF_BLE
+# define TEST_BT PHY_MODEM_BT
+#else
+# define TEST_BT 0
+#endif
 #define CONFIG_IDF_TARGET_ESP32S3 1
 #define CONFIG_ESP_PHY_DISABLE_PLL_TRACK 1
 #define PHY_INIT_MODEM_CLOCK_REQUIRED_BITS 0
@@ -92,7 +105,7 @@ static void esp_fill_random(void *bytes, size_t size)
   if (guard)
     {
       _lock_t lock = phy_get_lock();
-      assert(held && radio == PHY_MODEM_WIFI);
+      assert(held && (radio & (TEST_WIFI | TEST_BT)) != 0);
       /* Sleep/shutdown cannot acquire the PHY mutex during any sample. */
       assert(_lock_try_acquire(&lock) == -EAGAIN);
     }
@@ -126,26 +139,37 @@ int main(void)
     }
   guard = 1; unsigned before = samples; tries = 0;
   assert(esp32s3_trng_read(&device, bytes, 0) == 0 && !tries);
-#if !defined(CONFIG_ESPRESSIF_WIFI) || defined(CONFIG_ESPRESSIF_AUTO_SLEEP) || defined(CONFIG_PM) || defined(CONFIG_ESP32S3_AUTO_SLEEP)
+#if (!defined(CONFIG_ESPRESSIF_WIFI) && !defined(CONFIG_ESPRESSIF_BLE)) || defined(CONFIG_ESPRESSIF_AUTO_SLEEP) || defined(CONFIG_PM) || defined(CONFIG_ESP32S3_AUTO_SLEEP)
   assert(esp32s3_trng_read(&device, bytes, 1) == -ENOTSUP);
 #else
   assert(esp32s3_trng_read(&device, bytes, 1) == -EAGAIN && !tries);
   initialized = 1; busy = 1;
   assert(esp32s3_trng_read(&device, bytes, 1) == -EAGAIN && !held);
   busy = 0;
-  for (radio = 0; radio <= 2; radio += 2)
-    assert(esp32s3_trng_read(&device, bytes, 1) == -EAGAIN && !held);
-  assert(samples == before);
-  radio = PHY_MODEM_WIFI;
-  memset(bytes, 0x5a, sizeof(bytes));
-  assert(esp32s3_trng_read(&device, bytes, sizeof(bytes)) == 32);
-  assert(samples == before + 8 && !held && bytes[31] == 0x33 && bytes[32] == 0x5a);
-  radio = 0; before = samples;
+  for (radio = 0; radio <= (PHY_MODEM_WIFI | PHY_MODEM_BT); radio++)
+    {
+      unsigned count = samples;
+      bool active = (radio & (TEST_WIFI | TEST_BT)) != 0;
+      memset(bytes, 0x5a, sizeof(bytes));
+      assert(esp32s3_trng_read(&device, bytes, sizeof(bytes)) == (active ? 32 : -EAGAIN));
+      assert(samples == count + (active ? 8 : 0) && !held);
+      assert(bytes[31] == (active ? 0x33 : 0x5a) && bytes[32] == 0x5a);
+    }
+  radio = 0;
   assert(esp32s3_trng_read(&device, bytes, 1) == -EAGAIN);
+#ifdef CONFIG_ESPRESSIF_WIFI
   esp_phy_enable_wrapper();
   assert(radio == PHY_MODEM_WIFI && wifi_bit == 1 && power_updates == 1 && !held);
+#ifdef CONFIG_ESPRESSIF_BLE
+  radio |= PHY_MODEM_BT;
+#endif
   esp_phy_disable_wrapper();
-  assert(!radio && !wifi_bit && power_updates == 2 && !held);
+  assert(radio == TEST_BT && !wifi_bit && power_updates == 2 && !held);
+#ifdef CONFIG_ESPRESSIF_BLE
+  assert(esp32s3_trng_read(&device, bytes, 1) == 1 && !held);
+#endif
+#endif
+  before = samples;
 #endif
   assert(samples == before && !held && !raw_held && releases);
   return 0;
@@ -159,7 +183,8 @@ class EspRngTests(unittest.TestCase):
         if not compiler:
             self.skipTest('native C compiler required')
         series = runpy.run_path(str(ROOT/'tools/apply-nuttx-patches.py'))['SERIES']
-        self.assertIn(PATCH.name, series['nuttx'])
+        for patch in (PATCH, BLE_PATCH, COEX_PATCH):
+            self.assertIn(patch.name, series['nuttx'])
         self.assertIn(PHY_PATCH.name, series['esp-hal-3rdparty'])
         with tempfile.TemporaryDirectory(prefix='nxrs-esp-rng-') as temporary:
             root = Path(temporary)
@@ -180,6 +205,11 @@ class EspRngTests(unittest.TestCase):
                                           ('esp_phy_enable_wrapper', 'esp_phy_disable_wrapper'))
             subprocess.run(['git', 'apply', str(PATCH), str(PHY_PATCH)], cwd=root, check=True, capture_output=True,
                            env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(root.parent)})
+            subprocess.run(['git', 'apply', str(BLE_PATCH)], cwd=root, check=True, capture_output=True,
+                           env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(root.parent)})
+            wifi_precedence = function(source.read_text(), 'esp32s3_trng_read')
+            subprocess.run(['git', 'apply', str(COEX_PATCH)], cwd=root, check=True, capture_output=True,
+                           env={**os.environ, 'GIT_CEILING_DIRECTORIES': str(root.parent)})
             patched = source.read_text()
             read = function(patched, 'esp32s3_rng_read')
             trng = function(patched, 'esp32s3_trng_read')
@@ -195,8 +225,10 @@ class EspRngTests(unittest.TestCase):
                      (read, trng.replace('lock == NULL || ', ''), ['CONFIG_ESPRESSIF_WIFI'], False),
                      (read, early_unlock, ['CONFIG_ESPRESSIF_WIFI'], False),
                      (read, trng.replace('!= 0)\n    {\n      ret = MIN', '== 0)\n    {\n      ret = MIN'), ['CONFIG_ESPRESSIF_WIFI'], False)]
+            cases.append((read, wifi_precedence, ['CONFIG_ESPRESSIF_WIFI', 'CONFIG_ESPRESSIF_BLE'], False))
             cases += [(read, trng, flags, True) for flags in
-                      ([], ['CONFIG_ESPRESSIF_WIFI', 'CONFIG_SMP'],
+                      ([], ['CONFIG_ESPRESSIF_BLE'], ['CONFIG_ESPRESSIF_WIFI', 'CONFIG_ESPRESSIF_BLE', 'CONFIG_SMP'],
+                       ['CONFIG_ESPRESSIF_WIFI', 'CONFIG_SMP'],
                        ['CONFIG_ESPRESSIF_WIFI', 'CONFIG_ESPRESSIF_AUTO_SLEEP'],
                        ['CONFIG_ESPRESSIF_WIFI', 'CONFIG_PM'],
                        ['CONFIG_ESPRESSIF_WIFI', 'CONFIG_ESP32S3_AUTO_SLEEP'])]
