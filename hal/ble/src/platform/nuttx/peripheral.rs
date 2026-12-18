@@ -9,6 +9,12 @@ use std::time::{Duration, Instant};
 
 #[path = "ffi/peripheral.rs"]
 mod ffi;
+#[cfg(feature = "probe")]
+#[path = "peripheral_probe.rs"]
+mod probe;
+#[cfg(not(feature = "probe"))]
+#[path = "peripheral_probe_disabled.rs"]
+mod probe;
 
 const CAPACITY: usize = 2048;
 const LEGACY_CHUNK: usize = 20;
@@ -41,6 +47,7 @@ static OUTPUT: Mutex<Output> = Mutex::new(Output {
     sent: 0,
     replay_at: None,
     repair: None,
+    probe: probe::Tx::new(),
 });
 
 fn signal_ready() {
@@ -87,6 +94,7 @@ struct Output {
     sent: usize,
     replay_at: Option<Instant>,
     repair: Option<usize>,
+    probe: probe::Tx,
 }
 
 impl Output {
@@ -100,6 +108,7 @@ impl Output {
             return Err(io::ErrorKind::InvalidData.into());
         }
         self.queue.bytes.drain(..count);
+        self.probe.acknowledged(count);
         self.offset = offset;
         self.sent -= count;
         self.next = self.next.saturating_sub(count);
@@ -117,7 +126,7 @@ impl Output {
         Ok(())
     }
 
-    fn notify(&self, peer: &ffi::Peer, start: usize, end: usize) -> io::Result<usize> {
+    fn notify(&self, peer: &ffi::Peer, start: usize, end: usize) -> io::Result<(usize, u8)> {
         let mut bytes = [0; STREAM_CHUNK];
         let offset = self.offset.wrapping_add(start as u32);
         bytes[..OFFSET_BYTES].copy_from_slice(&offset.to_le_bytes());
@@ -129,8 +138,8 @@ impl Output {
             *out = *value;
         }
         match peer.notify(&bytes[..OFFSET_BYTES + len])? {
-            0 => Ok(0),
-            sent if sent > OFFSET_BYTES => Ok(sent - OFFSET_BYTES),
+            (0, blocked) => Ok((0, blocked)),
+            (sent, blocked) if sent > OFFSET_BYTES => Ok((sent - OFFSET_BYTES, blocked)),
             _ => Err(io::ErrorKind::InvalidData.into()),
         }
     }
@@ -169,6 +178,7 @@ fn output(stamp: u32) -> io::Result<MutexGuard<'static, Output>> {
         output.sent = 0;
         output.replay_at = None;
         output.repair = None;
+        output.probe = probe::Tx::new();
     }
     Ok(output)
 }
@@ -285,6 +295,7 @@ unsafe extern "C" fn peripheral_write_rust(source: *const u8, count: u8, framed:
             [0, rest @ ..] if !rest.is_empty() => bytes = rest,
             [1, a, b, c, d] => {
                 let offset = u32::from_le_bytes([*a, *b, *c, *d]);
+                probe::ack_received();
                 if ACKNOWLEDGED.swap(offset, Ordering::AcqRel) != offset {
                     signal_ready();
                 }
@@ -334,6 +345,8 @@ struct Peripheral {
     accepted: u32,
     advertised: u32,
     retry_advertise: Instant,
+    timing_stamp: u32,
+    observed_interval: u16,
 }
 
 pub(crate) fn open_peripheral(
@@ -406,6 +419,8 @@ pub(crate) fn open_peripheral(
         accepted: 0,
         advertised: stamp,
         retry_advertise: Instant::now(),
+        timing_stamp: 0,
+        observed_interval: 0,
     })
 }
 
@@ -448,6 +463,25 @@ impl Listener for Peripheral {
         let Some(peer) = ffi::Peer::lookup((stamp & HANDLE_MASK) as u16) else {
             return Ok(());
         };
+        if STAMP.load(Ordering::Acquire) != stamp {
+            return Ok(());
+        }
+        let interval = peer.interval();
+        if self.timing_stamp != stamp {
+            self.timing_stamp = stamp;
+            self.observed_interval = interval;
+            probe::interval(interval);
+            // A notification subscription is a streaming link. Request a
+            // 15 ms interval once, allowing the central to select its timing.
+            // Keep the session usable if the controller rejects the request.
+            if interval > 12 {
+                let status = peer.request_interval(12, 12, 0, 400);
+                probe::interval_request(status);
+            }
+        } else if self.observed_interval != interval {
+            self.observed_interval = interval;
+            probe::interval(interval);
+        }
         let mut output = match output(stamp) {
             Ok(output) => output,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
@@ -456,30 +490,39 @@ impl Listener for Peripheral {
         let now = Instant::now();
         output.acknowledge(ACKNOWLEDGED.load(Ordering::Acquire), now)?;
         if output.replay_at.is_some_and(|deadline| now >= deadline) {
-            // Repair the oldest bytes first. A delayed ACK should cost one
-            // notification of airtime instead of another full send window.
-            let sent = output.notify(&peer, 0, output.sent)?;
-            if sent != 0 {
-                output.repair = Some(sent);
-                output.replay_at = Some(now + REPLAY_AFTER);
+            // A queued original has not yet had a chance to reach the phone.
+            // Let the native connection drain before retrying the oldest
+            // unacknowledged bytes. The active transport poll rechecks it.
+            if peer.transmit_idle() {
+                let (sent, blocked) = output.notify(&peer, 0, output.sent)?;
+                output.probe.notified(sent, true, blocked);
+                if sent != 0 {
+                    output.repair = Some(sent);
+                    output.replay_at = Some(now + REPLAY_AFTER);
+                }
             }
-            return Ok(());
-        }
-        if output.repair.is_some() {
-            return Ok(());
-        }
-        for _ in 0..NOTIFY_BURST {
-            if !self.notifying() || output.next == output.queue.bytes.len() {
-                break;
+        } else if output.repair.is_none() {
+            for _ in 0..NOTIFY_BURST {
+                if !self.notifying() || output.next == output.queue.bytes.len() {
+                    break;
+                }
+                let (sent, blocked) =
+                    output.notify(&peer, output.next, output.queue.bytes.len())?;
+                output.probe.notified(sent, false, blocked);
+                if sent == 0 {
+                    break;
+                }
+                output.next += sent;
+                output.sent = output.sent.max(output.next);
+                output.replay_at.get_or_insert(now + REPLAY_AFTER);
             }
-            let sent = output.notify(&peer, output.next, output.queue.bytes.len())?;
-            if sent == 0 {
-                break;
-            }
-            output.next += sent;
-            output.sent = output.sent.max(output.next);
-            output.replay_at.get_or_insert(now + REPLAY_AFTER);
         }
+        let queued = output.queue.bytes.len();
+        let sent = output.sent;
+        let repairing = output.repair.is_some();
+        let report = output.probe.snapshot(now, queued, sent, repairing);
+        drop(output);
+        probe::report(report, &peer);
         Ok(())
     }
 
@@ -549,9 +592,12 @@ impl Write for Transport {
         let mut data = output(self.stamp)?;
         let count = bytes.len().min(CAPACITY - data.queue.bytes.len());
         if count == 0 {
+            data.probe.enqueued(0, CAPACITY);
             return Err(io::ErrorKind::WouldBlock.into());
         }
         data.queue.bytes.extend(&bytes[..count]);
+        let queued = data.queue.bytes.len();
+        data.probe.enqueued(count, queued);
         Ok(count)
     }
     fn flush(&mut self) -> io::Result<()> {

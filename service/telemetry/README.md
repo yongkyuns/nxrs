@@ -83,10 +83,12 @@ the HAL already discarded. All errors still require discarding the upload and
 resetting `Reports` before reconnecting under the caller's retry policy.
 
 The BLE operation instead accepts summaries through `radio::Output::offer`;
-the application decides their cadence. `offer` reports whether the snapshot
-was accepted and calls its snapshot closure only after queue admission, without
-replacing pending frame bytes. The protocol operation owns export batching
-and session deadlines. A pending export request or an idle map or relay
+the application requests their cadence. During sensor export, ordinary summaries
+are admitted at most once per second and defer while complete sensor batches
+are waiting. An explicit map request can still advertise its key immediately.
+`offer` reports whether the snapshot was accepted and calls its snapshot closure
+only after admission. The protocol operation owns export batching and session
+deadlines. A pending export request or an idle map or relay
 receive can defer a TLS read when TLS is waiting for input and the live BLE
 queue is empty. Ingress readiness and the existing retry deadline resume reads.
 An owner that services readiness promptly and reschedules newly queued work
@@ -158,9 +160,9 @@ they do not quantify native overwrites. The legacy browser
 dashboard does not request syslog and its protocol remains unchanged.
 
 Diagnostic frames share BLE bandwidth and service turns with sensor export.
-The owner services export before offering a diagnostic, and an unfinished
-export frame prevents admission. Once admitted, a small diagnostic frame must
-finish before another frame can enter the ordered byte stream. Motion Tracker
+The owner services export before offering a diagnostic. A pending frame or a
+complete sensor batch prevents diagnostic admission. Once admitted, a small
+diagnostic frame must finish before another frame can enter the ordered byte stream. Motion Tracker
 limits attempts to ten chunks per second; this is a work and bandwidth bound,
 not a guarantee of lossless capture on an arbitrarily slow link. Physical
 throughput and capture headroom under simultaneous logging remain target
@@ -184,16 +186,20 @@ deadlines and joins acquisition before retiring its endpoints. Motion Tracker's
 [ownership and stack budgets](../../app/motion-tracker/README.md#device-composition)
 belong to that product.
 
-The fixed 512-slot capture pool is shared across sources. Each source preserves
-its own order; independent sources can interleave. A paused producer cannot
+The capture pool is sized at startup from the caller’s admitted sensor rates
+and stall budget, up to 1,023 slots. It is shared across sources. Each source
+preserves its own order; independent sources can interleave. A paused producer cannot
 block other sources from consuming remaining capacity. Overflow retains the
 first missing identity and closes admission; the owner drains published samples
-and reports an incomplete export. Closing capture does not wait for a paused
+and reports an incomplete export. The short-batch deadline limits how long a
+partially filled batch waits. While complete batches remain queued, the consumer
+continues on active transport polls so it can recover after a temporary stall.
+Closing capture does not wait for a paused
 callback: the owner continues bounded retirement before admitting a new export.
 
-`CaptureBudget` validates expected traffic and limits the requested allocation;
-it does not change physical pool capacity or discover hardware rates. Actual
-overload still closes export. Pool allocator overhead, clock/wake state, TLS
+`CaptureBudget` sizes the retained pool from the declared traffic and limits
+the requested allocation. The physical capacity stays fixed after startup.
+Actual overload still closes export. Pool allocator overhead, clock/wake state, TLS
 arenas, map storage and task stacks have separate budgets.
 
 The generic `publication::Publisher<Sample, Frame>` preserves partially written

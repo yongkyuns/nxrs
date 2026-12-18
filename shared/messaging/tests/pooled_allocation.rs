@@ -3,7 +3,8 @@
 
 use allocation_probe::{Snapshot, Tracking};
 use messaging::pooled::{
-    channel, required_bytes, storage_report, Notify, Record, RetainedBudget, SetupError, Status,
+    Key, MAX_CAPACITY, Notify, Record, Rejection, RetainedBudget, SetupError, Status, channel,
+    channel_with_capacity, required_bytes, required_bytes_for, storage_report,
 };
 use std::alloc::System;
 
@@ -80,5 +81,95 @@ fn main() {
     let reclaimed = snapshot();
     reclaimed.reclaimed_since(before).unwrap();
     assert_eq!(reclaimed.dealloc - before.dealloc, 5);
-    println!("POOLED_ALLOCATION PASS requested_bytes={required} allocations=5 steady_roundtrips=4096 inactive_retained=true");
+    let capacity = MAX_CAPACITY;
+    let extended_bytes = required_bytes_for::<NoWake>(capacity).unwrap();
+    let before = snapshot();
+    assert!(matches!(
+        channel_with_capacity(
+            capacity + 1,
+            RetainedBudget {
+                max_requested_bytes: extended_bytes
+            },
+            NoWake
+        ),
+        Err(SetupError::InvalidCapacity { .. })
+    ));
+    assert!(matches!(
+        channel_with_capacity(
+            capacity,
+            RetainedBudget {
+                max_requested_bytes: extended_bytes - 1
+            },
+            NoWake
+        ),
+        Err(SetupError::BudgetExceeded { .. })
+    ));
+    snapshot().no_allocator_calls_since(before).unwrap();
+    let (mut owner, [mut source, secondary, gnss]) = channel_with_capacity(
+        capacity,
+        RetainedBudget {
+            max_requested_bytes: extended_bytes,
+        },
+        NoWake,
+    )
+    .unwrap();
+    let allocated = snapshot();
+    assert_eq!(allocated.alloc - before.alloc, 5);
+    assert_eq!(allocated.live - before.live, extended_bytes);
+    assert_eq!(owner.capacity(), capacity);
+    let epoch = owner.begin().unwrap();
+    for sequence in 0..capacity as u32 {
+        source
+            .offer(
+                epoch,
+                Record {
+                    sequence,
+                    words: [sequence; 8],
+                },
+            )
+            .unwrap();
+    }
+    let sequence = capacity as u32;
+    let overflow = source
+        .offer(
+            epoch,
+            Record {
+                sequence,
+                words: [0; 8],
+            },
+        )
+        .unwrap_err();
+    assert_eq!(overflow.reason, Rejection::Full);
+    for sequence in 0..capacity as u32 {
+        assert_eq!(owner.poll().unwrap().record.sequence, sequence);
+    }
+    assert_eq!(
+        owner.finish(),
+        Ok(Status::Overflow(Key {
+            source: 0,
+            sequence
+        }))
+    );
+    assert_eq!(owner.free_slots(), capacity);
+    let epoch = owner.begin().unwrap();
+    for sequence in 0..4096 {
+        source
+            .offer(
+                epoch,
+                Record {
+                    sequence,
+                    words: [sequence; 8],
+                },
+            )
+            .unwrap();
+        assert_eq!(owner.poll().unwrap().record.sequence, sequence);
+    }
+    owner.cancel();
+    assert_eq!(owner.finish(), Ok(Status::Cancelled));
+    snapshot().no_allocator_calls_since(allocated).unwrap();
+    drop((owner, source, secondary, gnss));
+    snapshot().reclaimed_since(before).unwrap();
+    println!(
+        "POOLED_ALLOCATION PASS requested_bytes={required} extended_bytes={extended_bytes} allocations=5 steady_roundtrips=4096 inactive_retained=true"
+    );
 }

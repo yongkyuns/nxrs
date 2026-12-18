@@ -13,8 +13,8 @@ use messaging::pooled::{self, Notify, StartError, Status};
 use navigation::observations::Measurement;
 use std::io;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc, Mutex, OnceLock,
+    atomic::{AtomicBool, Ordering},
 };
 use std::thread::{self, Thread};
 use std::time::Duration;
@@ -292,10 +292,25 @@ impl Capture {
     /// Scalar arenas use fallible reservation; Arc control allocation follows
     /// Rust's ordinary infallible allocation contract.
     pub fn new(config: CaptureConfig) -> io::Result<(Self, [CapturePublisher; pooled::SOURCES])> {
-        if config.reserve_export {
+        let capacity = if config.reserve_export {
             config
                 .budget
-                .validate(config.imu_rates_millihz, config.gnss_rate_millihz)?;
+                .validate(config.imu_rates_millihz, config.gnss_rate_millihz)?
+        } else {
+            0
+        };
+        if config.reserve_export {
+            let required = pooled::required_bytes_for::<CaptureWake>(capacity)
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            if required > config.budget.max_requested_bytes {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "capture reservation for {capacity} slots requires {required} bytes, budget is {}",
+                        config.budget.max_requested_bytes
+                    ),
+                ));
+            }
         }
         let shared = Arc::new(CaptureShared {
             sensor_failed: AtomicBool::new(false),
@@ -304,7 +319,8 @@ impl Capture {
             clock: OnceLock::new(),
         });
         let (owner, publishers) = if config.reserve_export {
-            let (owner, publishers) = pooled::channel(
+            let (owner, publishers) = pooled::channel_with_capacity(
+                capacity,
                 pooled::RetainedBudget {
                     max_requested_bytes: config.budget.max_requested_bytes,
                 },
@@ -312,9 +328,10 @@ impl Capture {
             )
             .map_err(|error| match error {
                 pooled::SetupError::Allocation(_) => io::ErrorKind::OutOfMemory.into(),
+                pooled::SetupError::InvalidCapacity { .. } => io::ErrorKind::InvalidInput.into(),
                 pooled::SetupError::BudgetExceeded { required, maximum } => io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    format!("capture reservation requires {required} bytes, budget is {maximum}"),
+                    format!("capture reservation for {capacity} slots requires {required} bytes, budget is {maximum}"),
                 ),
             })?;
             (Some(owner), publishers.map(Some))
@@ -405,7 +422,7 @@ impl Capture {
             return false;
         }
         let owner = self.owner.as_mut().unwrap();
-        for _ in 0..pooled::CAPACITY {
+        for _ in 0..owner.capacity() {
             if owner.poll().is_none() {
                 break;
             }
@@ -419,6 +436,15 @@ impl Capture {
 
     pub fn retirement_pending(&self) -> bool {
         self.retiring
+    }
+
+    /// A complete batch is ready without waiting for the short-batch deadline.
+    pub(crate) fn batch_ready(&self) -> bool {
+        !self.retiring
+            && self
+                .owner
+                .as_ref()
+                .is_some_and(|owner| owner.published_len() >= BATCH)
     }
 
     pub fn take(
@@ -710,10 +736,12 @@ pub(crate) mod tests {
         capture.enable().unwrap();
         gnss.record(fix(1));
         let mut bytes = [0; MAX_BYTES];
-        assert!(capture
-            .take(&mut bytes, false, Version::Fixed)
-            .unwrap()
-            .is_none());
+        assert!(
+            capture
+                .take(&mut bytes, false, Version::Fixed)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(capture.owner.as_ref().unwrap().obligations().0, 1);
         let batch = capture
             .take(&mut bytes, true, Version::Fixed)
@@ -861,10 +889,12 @@ pub(crate) mod tests {
         }
         capture.finish();
         assert!(capture.enable().unwrap());
-        assert!(capture
-            .take(&mut bytes, true, Version::Fixed)
-            .unwrap()
-            .is_none());
+        assert!(
+            capture
+                .take(&mut bytes, true, Version::Fixed)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

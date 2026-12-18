@@ -77,6 +77,8 @@ static void *observed_memset(void *target, int byte, size_t size)
   cleared += size;
   return memset(target, byte, size);
 }
+#undef memcpy
+#undef memset
 #define memcpy observed_memcpy
 #define memset observed_memset
 #include "drivers/syslog/ramlog.c"

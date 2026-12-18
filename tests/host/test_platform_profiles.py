@@ -156,7 +156,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
                                 ("imu", "gnss", "console", "syslog", "display", "touch", "settings",
-                                 "ble", "tls", "battery", "execution", "boot", "watchdog", "time"), "nuttx",
+                                 "ble", "tls", "battery", "execution", "boot", "watchdog", "time", "wifi"), "nuttx",
                             ),
                             "cores3-imu-qualification": cores3,
                             "cores3-protected-qualification": cores3,
@@ -203,6 +203,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-camera-microphone"] = {
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
+                expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
                 expected["m5stack-cores3-stamp-catm"] = {
                     **expected["m5stack-cores3-dual-imu"], "cellular": "nuttx",
                 }
@@ -314,6 +315,23 @@ class FirmwareFrontendTests(unittest.TestCase):
                 record[path[-1]] = value
                 with self.assertRaises(ValueError):
                     PLATFORM_CONFIG.composition_config(invalid)
+
+    def test_cores3_tracker_defaults_match_combined_radio_replay(self):
+        product = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
+        replay = PLATFORM_CONFIG.resolve("cores3-main-radio-replay")
+        self.assertEqual(product["cpus"], 2)
+        self.assertEqual(product["kconfig"], replay["kconfig"])
+        self.assertEqual(product["hal"], replay["hal"])
+        self.assertEqual(product["devices"]["navigation"]["pps"], "gnss_pps")
+        self.assertEqual(product["devices"]["navigation"]["navigation-period-ms"], 500)
+        required = set(product["kconfig"]["require"])
+        self.assertTrue({
+            "CONFIG_SMP_NCPUS=2", "CONFIG_ESP32S3_SPIRAM_SPEED=40",
+            "CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y", "CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE=32",
+            "CONFIG_ESP32S3_DATA_CACHE_64KB=y", "CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE=32",
+            "CONFIG_ESPRESSIF_WIFI_BT_COEXIST=y", "CONFIG_ESPRESSIF_BLE=y",
+        } <= required)
+        self.assertNotIn("BLUETOOTH_CNTRL_HOST_FLOW_DISABLE", product["kconfig"]["enable"])
 
     def test_cores3_tracker_selects_distinct_devices_on_the_shared_bus(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")

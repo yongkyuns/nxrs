@@ -72,12 +72,22 @@ fn preferences(requested: Option<Interval>) -> Result<Interval, error::Error> {
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    run_with_pairing_observer(args, |_| {})
+}
+
+/// Run with a caller-supplied private pairing presentation endpoint.
+/// The normal application never writes pairing credentials to its console or
+/// log. An embedding caller may use this callback for its own trusted display.
+pub fn run_with_pairing_observer(
+    args: impl Iterator<Item = String>,
+    observe_pairing: impl FnMut(&[u8; 32]),
+) -> std::process::ExitCode {
     // A rejected logger can point at an unknown blocking sink. Do not report
     // its own installation failure through that backend.
     if diagnostics::install().is_err() {
         return std::process::ExitCode::FAILURE;
     }
-    match runtime::run(args) {
+    match runtime::run(args, observe_pairing) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             log::error!("motion-tracker: {error}");

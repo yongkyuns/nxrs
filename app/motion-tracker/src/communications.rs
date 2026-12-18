@@ -10,12 +10,12 @@ mod uplink;
 use crate::error::CommunicationsError as Error;
 use aiding::Aiding;
 pub(super) use aiding::Config as AidingConfig;
-use ble::{peripheral::Service, Uuid};
+use ble::{Uuid, peripheral::Service};
 use maps::wire::Response;
 use maps::{Key, Tile};
 use navigation::observations::ObservationReader;
 use remote::Reply;
-pub(super) use remote::{Relays, DIRECT_RELAY_AVAILABLE};
+pub(super) use remote::{DIRECT_RELAY_AVAILABLE, Relays};
 use std::cell::OnceCell;
 use std::io;
 use std::io::Read;
@@ -23,8 +23,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use telemetry::{
-    radio, BleServices, BleStatus, BleView, Capture, CaptureBudget, CaptureConfig, CaptureView,
-    Endpoint, Snapshot,
+    BleServices, BleStatus, BleView, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint,
+    Snapshot, radio,
 };
 pub use uplink::{Collector, Config as CellularConfig};
 
@@ -78,8 +78,8 @@ pub fn capture(
         gnss_rate_millihz: 2_000,
         reserve_export,
         budget: CaptureBudget {
-            max_requested_bytes: 22 * 1024,
-            stall_ms: 2_000,
+            max_requested_bytes: 44 * 1024,
+            stall_ms: 4_500,
             burst_records: 64,
         },
     }
@@ -571,9 +571,10 @@ fn serve(
                         output.next_recording_service(now, poll)
                     };
                 }
+                let urgent = output.needs_tile_advertisement(phone_request);
                 if output.live()
-                    && summaries.due(now, output.needs_tile_advertisement(phone_request))
-                    && output.offer(|| snapshot(now))
+                    && summaries.due(now, urgent)
+                    && output.offer(capture, now, urgent, || snapshot(now))
                 {
                     summaries.accepted(now);
                     next_radio = now;
@@ -666,7 +667,7 @@ fn serve(
         if let Err(error) = logs.service(|now, sequence, source| {
             let mut read = false;
             if let Some(output) = radio.as_mut().filter(|_| !summaries.due(now, false)) {
-                if output.offer_syslog(now, sequence, |bytes| {
+                if output.offer_syslog(capture, now, sequence, |bytes| {
                     read = true;
                     source.read(bytes)
                 })? {

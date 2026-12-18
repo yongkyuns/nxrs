@@ -87,6 +87,7 @@ members = [
     "tests/nuttx-std/imu-qualification",
     "tests/nuttx-std/udp",
     "tests/nuttx-std/display",
+    "tests/nuttx-std/tracker-radio-replay",
     "tests/nuttx-std/tracker-sim",
     "tests/nuttx-std/tracker-sim/logging",
     "tests/logging",
@@ -169,6 +170,19 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.nxrs-detection-service]
+opt-level = 3
+
+# Navigation propagates and conditions a fixed 21-state covariance at the
+# sensor cadence. Optimize its numerical kernels for execution.
+[profile.release.package.sensor_fusion]
+opt-level = 3
+
+# These packages provide the fusion worker's numerical operations and
+# navigation adaptation. Preserve their optimized execution path.
+[profile.release.package.stack-algebra]
+opt-level = 3
+
+[profile.release.package.nxrs-navigation-services]
 opt-level = 3
 
 [profile.dev]

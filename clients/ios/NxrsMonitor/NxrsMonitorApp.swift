@@ -16,11 +16,23 @@ import SwiftUI
         #endif
     }
 
+    private var home: some View {
+        MonitorView(model: model)
+            .task { model.restore() }
+            .onChange(of: scenePhase) { phase in model.setForeground(phase == .active) }
+    }
+
     var body: some Scene {
         WindowGroup {
-            MonitorView(model: model)
-                .task { model.restore() }
-                .onChange(of: scenePhase) { phase in model.setForeground(phase == .active) }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--tracker-qualification") {
+                TrackerQualificationView()
+            } else {
+                home
+            }
+            #else
+            home
+            #endif
         }
     }
 }

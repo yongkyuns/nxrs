@@ -1,0 +1,26 @@
+Subject: [PATCH] Bluetooth: distinguish notification resource exhaustion
+
+A nonblocking ATT notification can lack a native packet buffer, Bluetooth
+metadata, or a transmit queue slot. Preserve the resource error so consumers
+can distinguish backpressure causes while retaining their bytes for retry.
+
+--- a/wireless/bluetooth/bt_att.c
++++ b/wireless/bluetooth/bt_att.c
+@@ -1964,7 +1964,7 @@
+   iob = iob_tryalloc(true);
+   if (!iob)
+     {
+-      return -EAGAIN;
++      return -ENOBUFS;
+     }
+ 
+   iob->io_offset = reserve;
+@@ -1973,7 +1973,7 @@
+   if (!buf)
+     {
+       iob_free(iob);
+-      return -EAGAIN;
++      return -ENOMEM;
+     }
+ 
+   acl = bt_buf_extend(buf, sizeof(*acl));

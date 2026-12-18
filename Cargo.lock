@@ -1869,6 +1869,7 @@ name = "nxrs-ble"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
+ "log",
  "nxrs-build-support",
  "nxrs-linux-gio",
  "nxrs-messaging",
@@ -2684,6 +2685,17 @@ dependencies = [
  "nxrs-log-router",
  "nxrs-messaging",
  "nxrs-navigation-services",
+]
+
+[[package]]
+name = "nxrs-tracker-radio-replay"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "nxrs-device",
+ "nxrs-motion-tracker",
+ "nxrs-std-wifi",
+ "nxrs-wifi",
 ]
 
 [[package]]

@@ -1,0 +1,37 @@
+Subject: [PATCH] Bluetooth: respect disabled controller-to-host flow control
+
+Only report completed ACL packets when controller-to-host flow control is
+configured. Otherwise the controller has no corresponding host credits.
+
+--- a/wireless/bluetooth/bt_buf.c
++++ b/wireless/bluetooth/bt_buf.c
+@@ -384,7 +384,8 @@
+ 
+ void bt_buf_release(FAR struct bt_buf_s *buf)
+ {
+-#ifdef CONFIG_WIRELESS_BLUETOOTH_HOST
++#if defined(CONFIG_WIRELESS_BLUETOOTH_HOST) && \
++    !defined(CONFIG_BLUETOOTH_CNTRL_HOST_FLOW_DISABLE)
+   enum bt_buf_type_e type;
+   uint16_t handle;
+ #endif
+@@ -402,7 +403,8 @@
+ 
+   spin_unlock_irqrestore(&g_buf_lock, flags);
+ 
+-#ifdef CONFIG_WIRELESS_BLUETOOTH_HOST
++#if defined(CONFIG_WIRELESS_BLUETOOTH_HOST) && \
++    !defined(CONFIG_BLUETOOTH_CNTRL_HOST_FLOW_DISABLE)
+   handle = buf->u.acl.handle;
+   type   = buf->type;
+ #endif
+@@ -464,7 +466,8 @@
+ 
+   wlinfo("Buffer freed: %p\n", buf);
+ 
+-#ifdef CONFIG_WIRELESS_BLUETOOTH_HOST
++#if defined(CONFIG_WIRELESS_BLUETOOTH_HOST) && \
++    !defined(CONFIG_BLUETOOTH_CNTRL_HOST_FLOW_DISABLE)
+   if (type == BT_ACL_IN)
+     {
+       FAR struct bt_hci_cp_host_num_completed_packets_s *cp;

@@ -5,7 +5,7 @@
 
 #[cfg(any(test, feature = "probe"))]
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::*};
 use std::thread::Thread;
 
 use super::Notify;
@@ -14,6 +14,7 @@ pub const CAPACITY: u32 = 512;
 pub const MAX_EPOCH: u32 = (1 << 17) - 1;
 const OCCUPIED_SHIFT: u32 = 2;
 const OCCUPIED_MASK: u32 = 1023 << OCCUPIED_SHIFT;
+pub const MAX_CAPACITY: u32 = OCCUPIED_MASK >> OCCUPIED_SHIFT;
 const BUSY_SHIFT: u32 = 12;
 const BUSY_MASK: u32 = 7 << BUSY_SHIFT;
 const EPOCH_SHIFT: u32 = 15;
@@ -82,6 +83,7 @@ pub enum Claim<'a, W: Notify = Thread> {
 /// Busy source bits also contain forgotten permits; a leaked permit may strand
 /// the epoch, but it cannot wrap an active count or permit early storage reuse.
 pub struct Gate<W: Notify = Thread> {
+    capacity: u32,
     word: AtomicU32,
     missing_sequence: AtomicU32,
     missing_source: AtomicU8,
@@ -94,8 +96,14 @@ pub struct Gate<W: Notify = Thread> {
 
 impl<W: Notify> Gate<W> {
     pub fn new(initial_epoch: u32, notifier: W) -> Self {
+        Self::with_capacity(initial_epoch, notifier, CAPACITY)
+    }
+
+    pub(super) fn with_capacity(initial_epoch: u32, notifier: W, capacity: u32) -> Self {
         assert!(initial_epoch <= MAX_EPOCH);
+        assert!((1..=MAX_CAPACITY).contains(&capacity));
         Self {
+            capacity,
             word: AtomicU32::new(initial_epoch << EPOCH_SHIFT),
             missing_sequence: AtomicU32::new(0),
             missing_source: AtomicU8::new(0),
@@ -192,14 +200,14 @@ impl<W: Notify> Gate<W> {
         let mut before_compare = Some(before_compare);
         let mut before = self.word.load(Acquire);
         loop {
-            assert!(occupied(before) <= CAPACITY);
+            assert!(occupied(before) <= self.capacity);
             if epoch(before) != captured_epoch || phase(before) != Phase::Open {
                 return Claim::Rejected(Rejection::Closed);
             }
             if before & busy(source) != 0 {
                 return Claim::Rejected(Rejection::Busy);
             }
-            let full = occupied(before) == CAPACITY;
+            let full = occupied(before) == self.capacity;
             let after = if full {
                 ((before & !3) | Phase::Overflow as u32) | busy(source)
             } else {
@@ -279,7 +287,7 @@ impl<W: Notify> Gate<W> {
     pub fn release_credit(&self) {
         let mut before = self.word.load(Acquire);
         loop {
-            assert!(occupied(before) > 0 && occupied(before) <= CAPACITY);
+            assert!(occupied(before) > 0 && occupied(before) <= self.capacity);
             match self.word.compare_exchange_weak(
                 before,
                 before - (1 << OCCUPIED_SHIFT),
@@ -334,7 +342,7 @@ impl<W: Notify> Gate<W> {
 
     pub fn status(&self) -> Status {
         let before = self.word.load(Acquire);
-        assert!(occupied(before) <= CAPACITY);
+        assert!(occupied(before) <= self.capacity);
         match phase(before) {
             Phase::Inactive => Status::Inactive,
             Phase::Open => Status::Open,

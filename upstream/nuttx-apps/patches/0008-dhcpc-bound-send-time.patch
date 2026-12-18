@@ -1,0 +1,23 @@
+--- a/netutils/dhcpc/dhcpc.c
++++ b/netutils/dhcpc/dhcpc.c
+@@ -691,6 +691,20 @@
+           return NULL;
+         }
+ 
++      /* Bound transmission as well as reception.  A disconnected interface
++       * or a driver which stops servicing TX must not block DHCP forever.
++       */
++
++      ret = setsockopt(pdhcpc->sockfd, SOL_SOCKET, SO_SNDTIMEO, &tv,
++                       sizeof(struct timeval));
++      if (ret < 0)
++        {
++          ninfo("setsockopt(SNDTIMEO) status %d\n", ret);
++          close(pdhcpc->sockfd);
++          free(pdhcpc);
++          return NULL;
++        }
++
+ #ifdef CONFIG_NET_BINDTODEVICE
+       /* Bind socket to interface, because UDP packets have to be sent to the
+        * broadcast address at a moment when it is not possible to decide the

@@ -1,6 +1,6 @@
 //! Retained, shared-capacity delivery from three exclusive scalar sources.
 //!
-//! This narrow transport has 512 shared records and three source-owned index
+//! This narrow transport reserves shared records and three source-owned index
 //! lanes. A single source may use all capacity; its lane preserves FIFO order.
 //! The owner checks at most three lanes per poll and skips unpublished entries,
 //! so a paused producer cannot make the consumer wait for its payload. There is
@@ -27,8 +27,8 @@
 //! CAS admission and bitmap scans have no per-call SMP retry bound. Notification
 //! may use its own synchronization. This API is neither a general wait-free or
 //! ISR-safe guarantee nor a claim that arbitrary user callbacks meet deadlines.
-//! The qualified fixed layout deliberately has no configurable lane/capacity
-//! split. Platform atomics, wake behavior and actual target footprint still need
+//! The capacity is fixed at setup and all sources share its slots. Platform
+//! atomics, wake behavior and actual target footprint still need
 //! matching evidence. Probe hooks are absent from ordinary builds.
 
 #[cfg(any(test, feature = "probe"))]
@@ -44,12 +44,14 @@ use std::collections::TryReserveError;
 use std::fmt;
 use std::marker::PhantomData;
 use std::mem::size_of;
-use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, AtomicUsize, Ordering::*};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicUsize, Ordering::*};
 use std::thread::Thread;
 use std::vec::Vec;
 
-pub const CAPACITY: usize = 512;
+pub const CAPACITY: usize = gate::CAPACITY as usize;
+pub const MAX_CAPACITY: usize = gate::MAX_CAPACITY as usize;
+const BITMAP_WORDS: usize = MAX_CAPACITY.div_ceil(32);
 pub const SOURCES: usize = 3;
 const WORDS: usize = 9;
 pub const PAYLOAD_WORDS: usize = WORDS - 1;
@@ -89,6 +91,7 @@ pub struct RetainedBudget {
 #[derive(Debug)]
 pub enum SetupError {
     BudgetExceeded { required: usize, maximum: usize },
+    InvalidCapacity { requested: usize, maximum: usize },
     Allocation(TryReserveError),
 }
 
@@ -99,6 +102,10 @@ impl fmt::Display for SetupError {
                 f,
                 "retained scalar pool needs {required} requested heap bytes; budget is {maximum}"
             ),
+            Self::InvalidCapacity { requested, maximum } => write!(
+                f,
+                "scalar pool capacity {requested} must be between 1 and {maximum}"
+            ),
             Self::Allocation(error) => write!(f, "reserve scalar pool: {error}"),
         }
     }
@@ -107,7 +114,7 @@ impl fmt::Display for SetupError {
 impl std::error::Error for SetupError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::BudgetExceeded { .. } => None,
+            Self::BudgetExceeded { .. } | Self::InvalidCapacity { .. } => None,
             Self::Allocation(error) => Some(error),
         }
     }
@@ -131,9 +138,17 @@ struct ArcAllocation<T> {
 /// The Arc layout calculation is checked against requested allocations on the
 /// pinned toolchain; it is not a stable layout promise across Rust versions.
 pub fn required_bytes<W: Notify>() -> usize {
-    CAPACITY * size_of::<Slot>()
-        + SOURCES * CAPACITY * size_of::<AtomicU16>()
-        + size_of::<ArcAllocation<Shared<W>>>()
+    required_bytes_for::<W>(CAPACITY).unwrap()
+}
+
+/// Requested heap bytes for a selected setup capacity, or None if it exceeds
+/// the packed admission counter's range.
+pub fn required_bytes_for<W: Notify>(capacity: usize) -> Option<usize> {
+    (1..=MAX_CAPACITY).contains(&capacity).then(|| {
+        capacity * size_of::<Slot>()
+            + SOURCES * capacity.next_power_of_two() * size_of::<AtomicU16>()
+            + size_of::<ArcAllocation<Shared<W>>>()
+    })
 }
 
 /// An independently sequenced record of eight uninterpreted 32-bit words.
@@ -199,12 +214,12 @@ struct Lane {
 }
 
 impl Lane {
-    fn try_new() -> Result<Self, TryReserveError> {
+    fn try_new(ring_capacity: usize) -> Result<Self, TryReserveError> {
         // Allocate incrementally so setup never constructs a 21 KiB arena on
         // an acquisition/coordinator stack before copying it into the heap.
         let mut indices = Vec::new();
-        indices.try_reserve_exact(CAPACITY)?;
-        indices.extend((0..CAPACITY).map(|_| AtomicU16::new(0)));
+        indices.try_reserve_exact(ring_capacity)?;
+        indices.extend((0..ring_capacity).map(|_| AtomicU16::new(0)));
         Ok(Self {
             indices: indices.into_boxed_slice(),
             published: AtomicU32::new(0),
@@ -217,8 +232,8 @@ impl Lane {
         // bit also rejects re-entry after a reservation was forgotten.
         let published = self.published.load(Relaxed);
         let consumed = self.consumed.load(Acquire);
-        assert!(published.wrapping_sub(consumed) < CAPACITY as u32);
-        self.indices[published as usize % CAPACITY].store(index, Relaxed);
+        assert!(published.wrapping_sub(consumed) < self.indices.len() as u32);
+        self.indices[published as usize & (self.indices.len() - 1)].store(index, Relaxed);
         published.wrapping_add(1)
     }
 
@@ -234,7 +249,7 @@ impl Lane {
         if consumed == self.published.load(Acquire) {
             return None;
         }
-        let index = self.indices[consumed as usize % CAPACITY].load(Relaxed);
+        let index = self.indices[consumed as usize & (self.indices.len() - 1)].load(Relaxed);
         self.consumed.store(consumed.wrapping_add(1), Release);
         Some(index)
     }
@@ -254,7 +269,7 @@ impl Lane {
 
 struct Storage {
     slots: Box<[Slot]>,
-    free: [AtomicU32; CAPACITY / 32],
+    free: [AtomicU32; BITMAP_WORDS],
     lanes: [Lane; SOURCES],
 }
 
@@ -323,16 +338,30 @@ pub fn channel<W: Notify>(
     budget: RetainedBudget,
     notifier: W,
 ) -> Result<(Owner<W>, [Publisher<W>; SOURCES]), SetupError> {
-    let required = required_bytes::<W>();
+    channel_with_capacity(CAPACITY, budget, notifier)
+}
+
+/// Reserve the selected number of records for the lifetime of the endpoints.
+/// Each lane's cursor ring is rounded up to a power of two to preserve wrap
+/// arithmetic. Gate credits and physical record slots use the exact capacity.
+pub fn channel_with_capacity<W: Notify>(
+    capacity: usize,
+    budget: RetainedBudget,
+    notifier: W,
+) -> Result<(Owner<W>, [Publisher<W>; SOURCES]), SetupError> {
+    let required = required_bytes_for::<W>(capacity).ok_or(SetupError::InvalidCapacity {
+        requested: capacity,
+        maximum: MAX_CAPACITY,
+    })?;
     if required > budget.max_requested_bytes {
         return Err(SetupError::BudgetExceeded {
             required,
             maximum: budget.max_requested_bytes,
         });
     }
-    let storage = Storage::try_new().map_err(SetupError::Allocation)?;
+    let storage = Storage::try_new(capacity).map_err(SetupError::Allocation)?;
     let shared = Arc::new(Shared {
-        gate: Gate::new(0, notifier),
+        gate: Gate::with_capacity(0, notifier, capacity as u32),
         storage,
         live_publishers: AtomicU8::new(SOURCES as u8),
     });
@@ -464,7 +493,7 @@ impl<W: Notify> Owner<W> {
     fn begin_inner(&mut self, mut hook: impl FnMut(OpenStage)) -> Result<u32, StartError> {
         if self.shared.gate.status() == Status::Inactive {
             assert!(self.shared.storage.is_empty());
-            assert_eq!(self.free_slots(), CAPACITY);
+            assert_eq!(self.free_slots(), self.capacity());
             if self.shared.live_publishers.load(Acquire) == 0 {
                 return Err(StartError::Disconnected);
             }
@@ -479,7 +508,7 @@ impl<W: Notify> Owner<W> {
             self.shared.gate.disconnect();
             if self.shared.gate.obligations() == (0, 0) {
                 assert!(self.shared.storage.is_empty());
-                assert_eq!(self.free_slots(), CAPACITY);
+                assert_eq!(self.free_slots(), self.capacity());
                 self.shared.gate.finish().unwrap();
                 return Err(StartError::Disconnected);
             }
@@ -517,7 +546,7 @@ impl<W: Notify> Owner<W> {
         let status = self.shared.gate.status();
         if matches!(status, Status::Overflow(_) | Status::Cancelled) {
             assert!(self.shared.storage.is_empty());
-            assert_eq!(self.free_slots(), CAPACITY);
+            assert_eq!(self.free_slots(), self.capacity());
         }
         status
     }
@@ -558,6 +587,11 @@ impl<W: Notify> Owner<W> {
         self.shared.storage.free_slots()
     }
 
+    /// The immutable number of slots reserved for this channel.
+    pub fn capacity(&self) -> usize {
+        self.shared.storage.slots.len()
+    }
+
     /// Consume the wake hint retained for this owner's notification policy.
     /// Published data is available through `poll` regardless of the hint.
     pub fn take_ready(&mut self) -> bool {
@@ -575,18 +609,26 @@ impl<W: Notify> Drop for Owner<W> {
 }
 
 impl Storage {
-    fn try_new() -> Result<Self, TryReserveError> {
+    fn try_new(capacity: usize) -> Result<Self, TryReserveError> {
         let mut slots = Vec::new();
-        slots.try_reserve_exact(CAPACITY)?;
-        slots.extend((0..CAPACITY).map(|_| Slot {
+        slots.try_reserve_exact(capacity)?;
+        slots.extend((0..capacity).map(|_| Slot {
             words: std::array::from_fn(|_| AtomicU32::new(0)),
         }));
         // Build each small lane owner on the stack; the large arrays already
         // live in their final heap allocations. Partial setup drops cleanly.
-        let lanes = [Lane::try_new()?, Lane::try_new()?, Lane::try_new()?];
+        let ring_capacity = capacity.next_power_of_two();
+        let lanes = [
+            Lane::try_new(ring_capacity)?,
+            Lane::try_new(ring_capacity)?,
+            Lane::try_new(ring_capacity)?,
+        ];
         Ok(Self {
             slots: slots.into_boxed_slice(),
-            free: std::array::from_fn(|_| AtomicU32::new(u32::MAX)),
+            free: std::array::from_fn(|word| {
+                let remaining = capacity.saturating_sub(word * 32).min(32);
+                AtomicU32::new(u32::MAX.checked_shr((32 - remaining) as u32).unwrap_or(0))
+            }),
             lanes,
         })
     }
@@ -670,7 +712,7 @@ pub fn storage_report<W: Notify>() -> StorageReport {
         capacity: CAPACITY,
         payload_heap_bytes: CAPACITY * std::mem::size_of::<Slot>(),
         index_heap_bytes: SOURCES * CAPACITY * std::mem::size_of::<AtomicU16>(),
-        bitmap_bytes: CAPACITY / 32 * std::mem::size_of::<AtomicU32>(),
+        bitmap_bytes: BITMAP_WORDS * std::mem::size_of::<AtomicU32>(),
         cursor_bytes: SOURCES * 2 * std::mem::size_of::<AtomicU32>(),
         storage_inline_bytes: std::mem::size_of::<Storage>(),
         requested_heap_bytes: required_bytes::<W>(),

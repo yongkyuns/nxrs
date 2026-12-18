@@ -1,0 +1,165 @@
+Subject: [PATCH] ESP32-S3: wait for VHCI packet consumption before sending again
+
+The controller parses H4 from one staging buffer. Its availability query
+can be true while the previous packet is being processed. A task mutex
+only serializes host calls, not the asynchronous controller consumer.
+Use the completion callback to return one transmit permit, preserving the
+permit on timeout and ignoring unsolicited callbacks.
+
+--- a/arch/xtensa/src/esp32s3/esp32s3_ble.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_ble.c
+@@ -34,6 +34,8 @@
+ #include <nuttx/debug.h>
+ 
+ #include <nuttx/nuttx.h>
++#include <nuttx/atomic.h>
++#include <syslog.h>
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/mutex.h>
+ #include <nuttx/wqueue.h>
+@@ -56,10 +58,6 @@
+ 
+ #define BLE_SEND_TIMEOUT_MS  100
+ 
+-/* Max number of retries when VHCI is not ready */
+-
+-#define BLE_SEND_MAX_RETRIES 50
+-
+ /****************************************************************************
+  * Private Types
+  ****************************************************************************/
+@@ -67,8 +65,9 @@
+ struct esp32s3_ble_priv_s
+ {
+   struct bt_driver_s drv;         /* NuttX BT/BLE driver data */
+-  sem_t send_sem;                 /* Semaphore for send readiness */
++  sem_t send_sem;                 /* One controller packet permit */
+   mutex_t send_lock;              /* Serializes VHCI submission */
++  atomic_t send_in_flight;        /* Callback owns permit while set */
+ };
+ 
+ /****************************************************************************
+@@ -129,9 +128,12 @@
+ {
+   struct esp32s3_ble_priv_s *priv = &g_ble_priv;
+ 
+-  /* Wake up any threads waiting to send */
+-
+-  nxsem_post(&priv->send_sem);
++  /* A callback returns the permit for exactly one accepted packet. */
++
++  if (atomic_xchg(&priv->send_in_flight, 0) != 0)
++    {
++      nxsem_post(&priv->send_sem);
++    }
+ }
+ 
+ /****************************************************************************
+@@ -218,7 +220,6 @@
+ {
+   struct esp32s3_ble_priv_s *priv = &g_ble_priv;
+   uint8_t *hdr = (uint8_t *)data - drv->head_reserve;
+-  int retries = 0;
+   int ret;
+ 
+   wlinfo("esp32s3_ble_send: type=%d len=%zu\n", type, len);
+@@ -245,37 +246,44 @@
+       return -EINVAL;
+     }
+ 
+-  /* HCI commands and ACL data are sent by different workers. Keep the
+-   * readiness check and the send together, but allow the controller task
+-   * to run while a sender waits for readiness.
++  /* VHCI uses a single controller-side packet buffer.  A positive
++   * readiness query does not establish that the previous packet has been
++   * consumed.  The send-ready callback returns the one packet permit.
++   * Keep the mutex across the native send as the callback may run before
++   * the wrapper returns.
+    */
+ 
+-  for (; ; )
+-    {
+-      ret = nxmutex_lock(&priv->send_lock);
+-      if (ret < 0)
+-        {
+-          return ret;
+-        }
+-
+-      if (esp32s3_vhci_host_check_send_available())
+-        {
+-          wlinfo("esp32s3_ble_send: sending packet\n");
+-          esp32s3_vhci_host_send_packet(hdr, len + drv->head_reserve);
+-          nxmutex_unlock(&priv->send_lock);
+-          return len;
+-        }
+-
+-      nxmutex_unlock(&priv->send_lock);
+-      if (++retries > BLE_SEND_MAX_RETRIES)
+-        {
+-          wlerr("ERROR: VHCI send not available after %d retries\n", retries);
+-          return -ETIMEDOUT;
+-        }
+-
+-      wlinfo("esp32s3_ble_send: VHCI not ready, retry %d\n", retries);
+-      nxsem_tickwait(&priv->send_sem, MSEC2TICK(BLE_SEND_TIMEOUT_MS));
+-    }
++  ret = nxmutex_lock(&priv->send_lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = nxsem_tickwait_uninterruptible(&priv->send_sem,
++                                      MSEC2TICK(BLE_SEND_TIMEOUT_MS));
++
++  if (ret < 0)
++    {
++      /* The previous packet still owns the permit.  Never overwrite it
++       * on timeout, even if the vendor reports readiness.
++       */
++
++      syslog(LOG_ERR, "BLE VHCI packet completion wait failed: %d\n", ret);
++    }
++  else if (!esp32s3_vhci_host_check_send_available())
++    {
++      nxsem_post(&priv->send_sem);
++      ret = -EAGAIN;
++    }
++  else
++    {
++      atomic_set_release(&priv->send_in_flight, 1);
++      esp32s3_vhci_host_send_packet(hdr, len + drv->head_reserve);
++      ret = len;
++    }
++
++  nxmutex_unlock(&priv->send_lock);
++  return ret;
+ }
+ 
+ /****************************************************************************
+@@ -337,9 +345,22 @@
+ {
+   int ret;
+ 
+-  /* Initialize the send semaphore */
+-
+-  nxsem_init(&g_ble_priv.send_sem, 0, 0);
++  /* Admit the first packet.  Subsequent permits come from its callback.
++   * This is cross-task notification, so there is no semaphore owner.
++   */
++
++  ret = nxsem_init(&g_ble_priv.send_sem, 0, 1);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = nxsem_set_protocol(&g_ble_priv.send_sem, SEM_PRIO_NONE);
++  if (ret < 0)
++    {
++      nxsem_destroy(&g_ble_priv.send_sem);
++      return ret;
++    }
+ 
+   ret = esp32s3_bt_controller_init();
+   if (ret)

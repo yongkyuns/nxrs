@@ -1,0 +1,44 @@
+Subject: [PATCH] esp_ipc: allow synchronous calls on the boot CPU
+
+NuttX initializes GPIO interrupts before starting scheduler workers. The
+GPIO provider asks for a synchronous callback on its own CPU to register
+the interrupt. Execute it on that CPU before the scheduler is ready, as
+the nonblocking IPC entry already does. Remote requests still require
+the scheduler and the destination IPC worker.
+
+diff --git a/nuttx/src/components/esp_system/esp_ipc.c b/nuttx/src/components/esp_system/esp_ipc.c
+--- a/nuttx/src/components/esp_system/esp_ipc.c
++++ b/nuttx/src/components/esp_system/esp_ipc.c
+@@ -297,21 +297,27 @@ static esp_err_t esp_ipc_call_and_wait(uint32_t cpu_id, esp_ipc_func_t func,
+ {
+   FAR struct tcb_s *current_task;
+ 
+-  esp_ipc_ensure_init();
+-
+   if (cpu_id >= CONFIG_SMP_NCPUS)
+     {
+       return ESP_ERR_INVALID_ARG;
+     }
+ 
+-  if (s_ipc_task_handle[cpu_id] == NULL)
++  if (!OSINIT_OS_READY())
+     {
+-      return ESP_ERR_INVALID_STATE;
++      if (cpu_id != (uint32_t)this_cpu())
++        {
++          return ESP_ERR_INVALID_STATE;
++        }
++
++      func(arg);
++      return ESP_OK;
+     }
+ 
+-  if (!OSINIT_OS_READY())
++  esp_ipc_ensure_init();
++
++  if (s_ipc_task_handle[cpu_id] == NULL)
+     {
+       return ESP_ERR_INVALID_STATE;
+     }
+ 
+   current_task = this_task();

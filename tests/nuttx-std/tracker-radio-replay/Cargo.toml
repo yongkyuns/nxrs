@@ -1,0 +1,24 @@
+[package]
+name = "nxrs-tracker-radio-replay"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-device = { path = "../../../platform", features = ["imu", "gnss", "battery", "display", "touch"] }
+nxrs-motion-tracker = { path = "../../../app/motion-tracker" }
+nxrs-wifi = { path = "../../../hal/wifi" }
+nxrs-std-wifi = { path = "../wifi" }
+crossbeam-channel = "=0.5.17"
+
+[package.metadata.nxrs]
+qualification-only = true
+required-capabilities = ["imu", "gnss", "wifi"]
+diagnostic-features = ["probe"]
+
+[package.metadata.nxrs.firmware]
+command = "tracker_radio_replay"
+stack-size = 24576
+
+[features]
+probe = ["nxrs-motion-tracker/probe"]

@@ -1,0 +1,489 @@
+Subject: [PATCH] esp32s3: serialize I2C IRQ completion and teardown on SMP
+
+Protect publishing and retiring a transfer against the ISR on the
+peripheral's allocating core. Clear and drain late completion on failure
+before returning caller buffers. Use the allocator's recorded CPU for
+interrupt enable and teardown, keeping a failed release for a later
+retry. With both paths using the same exclusion, allow short hardware
+command sequences on SMP. Retire when the upstream lower half preserves
+this transfer and IRQ lifetime across cores.
+
+--- a/arch/xtensa/src/common/espressif/esp_irq.c
++++ b/arch/xtensa/src/common/espressif/esp_irq.c
+@@ -742,16 +742,14 @@
+                                              arg);
+ }
+ 
+-int esp_setup_irq_with_flags_intrstatus(int source,
+-                                        int flags,
+-                                        uint32_t intrstatusreg,
+-                                        uint32_t intrstatusmask,
+-                                        xcpt_t handler,
+-                                        void *arg)
++static int esp_alloc_irq(int source, int flags, uint32_t intrstatusreg,
++                         uint32_t intrstatusmask, xcpt_t handler,
++                         void *arg, int *owner)
+ {
+   struct intr_adapter_from_nuttx *isr_adapter_args;
+   esp_err_t ret;
+   intr_handle_t ret_handle;
++  int cpu;
+   int cpuint;
+   int irq;
+ 
+@@ -781,6 +779,7 @@
+       return -EINVAL;
+     }
+ 
++  cpu = esp_intr_get_cpu(ret_handle);
+   cpuint = esp_intr_get_intno(ret_handle);
+ 
+   if (source < 0)
+@@ -796,7 +795,7 @@
+    * CPU information, so no additional mapping is needed.
+    */
+ 
+-  ret = esp_set_handle(this_cpu(), irq, ret_handle);
++  ret = esp_set_handle(cpu, irq, ret_handle);
+   if (ret < 0)
+     {
+       esp_intr_free(ret_handle);
+@@ -806,11 +805,34 @@
+ 
+   /* The SDK owns the interrupt handle, not this NuttX callback adapter. */
+ 
+-  g_handle_map[this_cpu()][irq].adapter = isr_adapter_args;
++  g_handle_map[cpu][irq].adapter = isr_adapter_args;
++  if (owner != NULL)
++    {
++      *owner = cpu;
++    }
+ 
+   return cpuint;
+ }
+ 
++int esp_setup_irq_with_flags_intrstatus(int source,
++                                        int flags,
++                                        uint32_t intrstatusreg,
++                                        uint32_t intrstatusmask,
++                                        xcpt_t handler,
++                                        void *arg)
++{
++  return esp_alloc_irq(source, flags, intrstatusreg, intrstatusmask,
++                       handler, arg, NULL);
++}
++
++int esp_setup_irq_get_cpu(int source, irq_priority_t priority, int type,
++                          xcpt_t handler, void *arg, int *owner)
++{
++  int flags = (1 << priority) | ESP_INTR_FLAG_INTRDISABLED;
++  flags |= type == ESP_IRQ_TRIGGER_EDGE ? ESP_INTR_FLAG_EDGE : 0;
++  return esp_alloc_irq(source, flags, 0, 0, handler, arg, owner);
++}
++
+ /****************************************************************************
+  * Name: esp_teardown_irq_on_cpu
+  *
+--- a/arch/xtensa/src/common/espressif/esp_irq.h
++++ b/arch/xtensa/src/common/espressif/esp_irq.h
+@@ -136,6 +136,11 @@
+                   xcpt_t handler,
+                   void *arg);
+ 
++/* Allocate a disabled route and return the allocator's CPU in owner. */
++
++int esp_setup_irq_get_cpu(int source, irq_priority_t priority, int type,
++                          xcpt_t handler, void *arg, int *owner);
++
+ int esp_setup_irq_with_flags(int source,
+                              int flags,
+                              xcpt_t handler,
+--- a/arch/xtensa/src/esp32s3/esp32s3_i2c.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_i2c.c
+@@ -242,7 +242,7 @@
+ #ifndef CONFIG_I2C_POLLED
+   sem_t sem_isr;               /* Interrupt wait semaphore */
+   int cpuint;                  /* CPU interrupt assigned to this I2C */
+-  uint8_t cpu;                 /* CPU ID */
++  int cpu;                     /* CPU that owns the IRQ route */
+ #endif
+ 
+   /* I2C work state (see enum esp32s3_i2cstate_e) */
+@@ -360,6 +360,7 @@
+   .lock       = NXMUTEX_INITIALIZER,
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr    = SEM_INITIALIZER(0),
++  .cpuint     = -1,
+ #endif
+   .i2cstate   = I2CSTATE_IDLE,
+   .msgv       = NULL,
+@@ -396,6 +397,7 @@
+   .lock       = NXMUTEX_INITIALIZER,
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr    = SEM_INITIALIZER(0),
++  .cpuint     = -1,
+ #endif
+   .i2cstate   = I2CSTATE_IDLE,
+   .msgv       = NULL,
+@@ -1128,7 +1130,7 @@
+ }
+ #endif
+ 
+-#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
++#ifndef CONFIG_I2C_POLLED
+ /* The caller holds the bus mutex and PM reference. Retire the ISR and any
+  * late completion before a failed transfer releases its caller's buffers.
+  */
+@@ -1149,7 +1151,9 @@
+ 
+   i2c_init(priv);
+ }
++#endif
+ 
++#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
+ /* A short 7-bit register read fits at most seven commands
+  * (START, address/write, repeated START, read address, ACKed bytes, final
+  * NACKed byte, STOP). One completion wakes the owner to drain the RX FIFO.
+@@ -1237,6 +1241,9 @@
+                         int count)
+ {
+   int ret = OK;
++#ifndef CONFIG_I2C_POLLED
++  irqstate_t flags;
++#endif
+   struct esp32s3_i2c_priv_s *priv = (struct esp32s3_i2c_priv_s *)dev;
+ 
+   DEBUGASSERT(count > 0);
+@@ -1266,11 +1273,13 @@
+    * reset the FSMC to the idle state.
+    */
+ 
++#ifdef CONFIG_I2C_POLLED
+   if (priv->i2cstate != I2CSTATE_IDLE)
+     {
+       i2c_reset_fsmc(priv);
+       priv->i2cstate = I2CSTATE_IDLE;
+     }
++#endif
+ 
+ #ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
+   /* Leave headroom in the RX FIFO. A full 32-byte chained receive does
+@@ -1293,24 +1302,25 @@
+    * and loop count times to make all transfers.
+    */
+ 
+-  priv->msgv = msgs;
+-
+   for (int i = 0; i < count; i++)
+     {
+-      /* Clear TX and RX FIFOs. */
++      /* The preceding transfer left its source disabled. Prepare the clock
++       * and FIFOs before publishing the message and starting the commands.
++       */
+ 
+       i2c_reset_fifo(priv);
++      i2c_init_clock(priv, msgs[i].frequency);
+ 
++#ifndef CONFIG_I2C_POLLED
++      flags = enter_critical_section();
++#endif
++      priv->msgv       = msgs;
+       priv->bytes      = 0;
+       priv->msgid      = i;
+       priv->ready_read = false;
+       priv->error      = 0;
+       priv->i2cstate   = I2CSTATE_PROC;
+-
+-      /* Set the SCLK frequency for the current msg. */
+ 
+-      i2c_init_clock(priv, msgs[i].frequency);
+-
+       if ((msgs[i].flags & I2C_M_NOSTART) != 0)
+         {
+           i2c_traceevent(priv, I2CEVENT_SENDBYTE, priv->bytes,
+@@ -1344,6 +1354,8 @@
+         }
+ 
+ #ifndef CONFIG_I2C_POLLED
++      leave_critical_section(flags);
++
+       if (i2c_sem_waitdone(priv) < 0)
+         {
+           /* Timed out - transfer was not completed within the timeout */
+@@ -1352,23 +1364,11 @@
+           ret = -ETIMEDOUT;
+           break;
+         }
+-      else
++      else if (priv->error != 0)
+         {
+-          if (priv->error != 0)
+-            {
+-              /* An error occurred */
+-
+-              i2cerr("Transfer error %" PRIu32 "\n", priv->error);
+-              ret = -EIO;
+-              break;
+-            }
+-          else
+-            {
+-              /* Successful transfer, update the I2C state to idle */
+-
+-              priv->i2cstate = I2CSTATE_IDLE;
+-              ret = OK;
+-            }
++          i2cerr("Transfer error %" PRIu32 "\n", priv->error);
++          ret = -EIO;
++          break;
+         }
+ #else
+       ret = i2c_polling_waitdone(priv);
+@@ -1398,13 +1398,14 @@
+ 
+ #ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
+ complete:
++#endif
++#ifndef CONFIG_I2C_POLLED
+   if (ret < 0)
+     {
+       i2c_recover_transfer(priv);
+     }
+-
+-  priv->msgv = NULL;
+ #endif
++  priv->msgv = NULL;
+ 
+ #ifdef CONFIG_I2C_SCHED_NOTES
+   sched_note_endex(NOTE_TAG_DRIVERS, "nxrs.i2c.esp32s3_service");
+@@ -1471,7 +1472,9 @@
+ 
+   i2c_clear_bus(priv);
+ 
++#ifdef CONFIG_I2C_POLLED
+   priv->i2cstate   = I2CSTATE_IDLE;
++#endif
+   priv->msgid      = 0;
+   priv->bytes      = 0;
+   priv->ready_read = false;
+@@ -1679,25 +1682,35 @@
+ static int i2c_irq(int cpuint, void *context, void *arg)
+ {
+   struct esp32s3_i2c_priv_s *priv = (struct esp32s3_i2c_priv_s *)arg;
++  irqstate_t flags = enter_critical_section();
++  uint32_t irq_status;
++#ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
++  uint32_t terminal = I2C_TRANS_COMPLETE_INT_ST | I2C_TIME_OUT_INT_ST |
++                      I2C_ARBITRATION_LOST_INT_ST;
++#endif
+ 
++  /* An in-flight IRQ can arrive after a timeout or a completion. Check
++   * the published state before touching the controller or caller buffers.
++   */
++
++  if (priv->i2cstate == I2CSTATE_IDLE)
++    {
++      goto out;
++    }
++
+   /* Get the interrupt status and clear the interrupts that
+    * triggered.
+    */
+ 
+-  uint32_t irq_status = getreg32(I2C_INT_STATUS_REG(priv->id));
++  irq_status = getreg32(I2C_INT_STATUS_REG(priv->id));
++  if (irq_status == 0)
++    {
++      goto out;
++    }
+ 
+   putreg32(irq_status, I2C_INT_CLR_REG(priv->id));
+ 
+ #ifdef CONFIG_ESP32S3_I2C_COMMAND_CHAIN
+-  uint32_t terminal = I2C_TRANS_COMPLETE_INT_ST | I2C_TIME_OUT_INT_ST |
+-                      I2C_ARBITRATION_LOST_INT_ST;
+-
+-  if (irq_status == 0 || priv->i2cstate == I2CSTATE_IDLE ||
+-      priv->i2cstate == I2CSTATE_ERROR)
+-    {
+-      return OK;
+-    }
+-
+   if (priv->i2cstate == I2CSTATE_CHAIN ||
+       priv->i2cstate == I2CSTATE_NACK ||
+       (irq_status & I2C_INT_ERR_MASK) != 0)
+@@ -1718,12 +1731,14 @@
+                    I2C_ARBITRATION_LOST_INT_ENA, I2C_INT_ENA_REG(priv->id));
+         }
+ 
+-      return OK;
++      goto out;
+     }
+ #endif
+ 
+   i2c_process(priv, irq_status);
+ 
++out:
++  leave_critical_section(flags);
+   return OK;
+ }
+ #endif
+@@ -1762,6 +1777,7 @@
+                      getreg32(I2C_SR_REG(priv->id)));
+       i2c_intr_disable(priv);
+ #ifndef CONFIG_I2C_POLLED
++      priv->i2cstate = I2CSTATE_IDLE;
+       nxsem_post(&priv->sem_isr);
+ #endif
+     }
+@@ -1852,6 +1868,7 @@
+           /* Disable all interrupts and release the semaphore */
+ 
+           i2c_intr_disable(priv);
++          priv->i2cstate = I2CSTATE_IDLE;
+           nxsem_post(&priv->sem_isr);
+         }
+ #endif
+@@ -1909,7 +1926,11 @@
+         return NULL;
+     }
+ 
+-  nxmutex_lock(&priv->lock);
++  if (nxmutex_lock(&priv->lock) < 0)
++    {
++      return NULL;
++    }
++
+   if (priv->refs++ != 0)
+     {
+       nxmutex_unlock(&priv->lock);
+@@ -1921,32 +1942,56 @@
+     {
+       config = priv->config;
+ 
+-      /* Set up to receive peripheral interrupts on the current CPU */
++      /* A failed last close leaves the source masked and the route owned
++       * by its original CPU. Do not allocate another route until it is gone.
++       */
+ 
+-      priv->cpu = this_cpu();
+-      priv->cpuint = esp_setup_irq(config->periph,
+-                                  1,
+-                                  ESP_IRQ_TRIGGER_LEVEL,
+-                                  i2c_irq,
+-                                  priv);
++      if (priv->cpuint >= 0)
++        {
++          ret = esp_teardown_irq_on_cpu(config->periph, priv->cpu);
++          if (ret < 0)
++            {
++              goto fail;
++            }
++        }
++
++      priv->cpuint = esp_setup_irq_get_cpu(config->periph, 1,
++                                         ESP_IRQ_TRIGGER_LEVEL, i2c_irq,
++                                         priv, &priv->cpu);
+       if (priv->cpuint < 0)
+         {
+-          /* Failed to allocate a CPU interrupt of this type */
++          goto fail;
++        }
+ 
+-          priv->refs--;
+-          nxmutex_unlock(&priv->lock);
++      i2c_init(priv);
++      if (esp_intr_enable(esp_get_handle(priv->cpu, config->irq)) != ESP_OK)
++        {
++          i2cerr("Failed to enable I2C interrupt\n");
++          if (esp_teardown_irq_on_cpu(config->periph, priv->cpu) == OK)
++            {
++              priv->cpuint = -1;
++            }
+ 
+-          return NULL;
++          i2c_deinit(priv);
++          goto fail;
+         }
+-
+-      up_enable_irq(config->irq);
+     }
++  else
+ #endif
++    {
++      i2c_init(priv);
++    }
+ 
+-  i2c_init(priv);
+   nxmutex_unlock(&priv->lock);
+ 
+   return (struct i2c_master_s *)priv;
++
++#ifndef CONFIG_I2C_POLLED
++fail:
++  priv->refs--;
++  nxmutex_unlock(&priv->lock);
++  return NULL;
++#endif
+ }
+ 
+ /****************************************************************************
+@@ -1969,32 +2014,38 @@
+ {
+   struct esp32s3_i2c_priv_s *priv = (struct esp32s3_i2c_priv_s *)dev;
+ 
++  int ret;
++
+   DEBUGASSERT(dev != NULL);
+ 
+-  if (priv->refs == 0)
++  ret = nxmutex_lock(&priv->lock);
++  if (ret < 0)
+     {
+-      return ERROR;
++      return ret;
+     }
+ 
+-  nxmutex_lock(&priv->lock);
+-  if (--priv->refs)
++  if (priv->refs == 0)
+     {
+       nxmutex_unlock(&priv->lock);
+-      return OK;
++      return -EINVAL;
+     }
+ 
+-  if (priv->id != ESP32S3_RTC_I2C)
++  if (--priv->refs == 0 && priv->id != ESP32S3_RTC_I2C)
+     {
+ #ifndef CONFIG_I2C_POLLED
+-      up_disable_irq(priv->config->irq);
+-      esp_teardown_irq(priv->config->periph, priv->cpuint);
++      i2c_intr_disable(priv);
++      ret = esp_teardown_irq_on_cpu(priv->config->periph, priv->cpu);
++      if (ret == OK)
++        {
++          priv->cpuint = -1;
++        }
+ #endif
+ 
+       i2c_deinit(priv);
+-      nxmutex_unlock(&priv->lock);
+     }
+ 
+-  return OK;
++  nxmutex_unlock(&priv->lock);
++  return ret;
+ }
+ 
+ #endif /* CONFIG_ESPRESSIF_I2C_PERIPH_MASTER_MODE */
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -1644,7 +1644,7 @@
+ config ESP32S3_I2C_COMMAND_CHAIN
+ 	bool "Chain short write/read transactions"
+ 	depends on ESP32S3_I2C_PERIPH_MASTER_MODE
+-	depends on !SMP && !I2C_POLLED && !I2C_TRACE
++	depends on !I2C_POLLED && !I2C_TRACE
+ 	---help---
+ 		Use one hardware command sequence for short 7-bit register
+ 		reads, with one interrupt-driven completion.

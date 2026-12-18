@@ -12,7 +12,7 @@
 #if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_SYSLOG) && defined(CONFIG_RAMLOG) && \
     defined(CONFIG_RAMLOG_SYSLOG) && defined(CONFIG_RAMLOG_NONBLOCKING) && \
     defined(CONFIG_SYSLOG_DEVPATH) && CONFIG_RAMLOG_BUFSIZE == 4104 && \
-    CONFIG_SYSLOG_MAX_CHANNELS == 1 && !defined(CONFIG_SMP) && \
+    CONFIG_SYSLOG_MAX_CHANNELS == 1 && \
     !defined(CONFIG_ARCH_SYSLOG) && !defined(CONFIG_SYSLOG_NONE) && \
     !defined(CONFIG_SYSLOG_REGISTER) && !defined(CONFIG_SYSLOG_IOCTL) && \
     !defined(CONFIG_SYSLOG_INTBUFFER) && !defined(CONFIG_SYSLOG_DEFAULT) && \

@@ -27,7 +27,7 @@ REQUIRED = {
     "CONFIG_SYSLOG_MAX_CHANNELS": "1",
 }
 FORBIDDEN = (
-    "CONFIG_SMP", "CONFIG_ARCH_SYSLOG", "CONFIG_SYSLOG_NONE",
+    "CONFIG_ARCH_SYSLOG", "CONFIG_SYSLOG_NONE",
     "CONFIG_SYSLOG_REGISTER", "CONFIG_SYSLOG_IOCTL", "CONFIG_SYSLOG_INTBUFFER",
     "CONFIG_SYSLOG_DEFAULT", "CONFIG_SYSLOG_CHAR", "CONFIG_SYSLOG_CHARDEV",
     "CONFIG_SYSLOG_CONSOLE", "CONFIG_CONSOLE_SYSLOG", "CONFIG_SYSLOG_FILE",
@@ -87,7 +87,7 @@ class SyslogOutputTests(unittest.TestCase):
         cls.fakes = cls.directory / "fakes.o"
         cls.run_command([*cls.flags, "-c", str(cls.directory / "fakes.c"),
                          "-o", str(cls.fakes)])
-        variants = {"valid": cls.base}
+        variants = {"valid": cls.base, "valid-smp": {**cls.base, "CONFIG_SMP": "1"}}
         for symbol in cls.base:
             variants["missing-" + symbol] = {k: v for k, v in cls.base.items() if k != symbol}
         for symbol in FORBIDDEN:
@@ -126,7 +126,7 @@ class SyslogOutputTests(unittest.TestCase):
     def test_every_unqualified_configuration_is_rejected_before_native_write(self):
         message = C.create_string_buffer(b"bounded\n")
         for name, (native, _) in self.variants.items():
-            if name == "valid":
+            if name in ("valid", "valid-smp"):
                 continue
             with self.subTest(configuration=name):
                 native.test_reset()
@@ -168,7 +168,7 @@ class SyslogOutputTests(unittest.TestCase):
         _, adapter = self.variants[variant]
         binary = self.directory / ("provider-" + variant)
         environment = {**os.environ, "SYSLOG_TEST_FILE": str(self.device),
-                       "SYSLOG_TEST_VALID": str(variant == "valid"),
+                       "SYSLOG_TEST_VALID": str(variant in ("valid", "valid-smp")),
                        "SYSLOG_TEST_LIMITS": str(limit_source)}
         self.run_command([
             rustc, "--edition=2024", "-Dwarnings",
@@ -182,6 +182,7 @@ class SyslogOutputTests(unittest.TestCase):
 
     def test_actual_provider_budget_errors_lifetime_and_allocation_windows(self):
         self.run_provider("valid")
+        self.run_provider("valid-smp")
 
     def test_actual_provider_keeps_invalid_native_and_unbound_distinct(self):
         self.run_provider("missing-CONFIG_RAMLOG")
