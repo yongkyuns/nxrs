@@ -881,8 +881,9 @@ one frame in progress and preserves its accepted bytes through partial writes.
 Motion Tracker schedules ordinary BLE summaries at the greater of its report
 interval and one second. A changed map request may be advertised immediately;
 an accepted advertisement also spends that summary interval. An offer declined
-by a busy transport does not spend the allowance. The BLE operation has no
-independent summary timer. Sensor faults can bring a slower report forward,
+by a busy transport does not spend the allowance. During recording, the BLE
+operation bounds summary admission and how long a ready sensor batch can defer
+it. Sensor faults can bring a slower report forward,
 while respecting the one-second minimum; a fault arriving earlier remains due
 when that allowance opens. Snapshot sampling runs only after queue admission.
 Collector cadence is owned by `collector::Reports`

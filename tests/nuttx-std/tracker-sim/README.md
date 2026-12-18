@@ -297,13 +297,17 @@ The test requires contiguous sequences, queue recovery, an advancing cellular
 stream, and one UTC mapping for sensor records on BLE, USB and cellular TLS.
 A legacy export reconnect uses the same pairing key.
 
+The coexistence profile uses an 8 MiB PSRAM user heap, matching the physical
+CoreS3 memory arrangement. The dashboard runner selects QEMU memory from the
+effective firmware configuration. This permits the same bounded fusion, export
+and TLS storage reservations while retaining the internal heap for native work.
 The coexistence image also enables NuttX stack coloration, the stack monitor,
 and a 256-byte scheduler guard. During `--export` and `--tiles`, the harness checks the
 peak touched stack against the usable capacity for the tracker and all its
 workers, including both IMU tasks. It warns below 20% free and fails below
 15% free. The same workload runs with the hardware watchdog armed.
 After warm-up, three restart, pairing, export and shutdown cycles must recover
-the same free heap. The largest free block must stay at least 20 KiB and at
+the same free heap. The largest user-heap free block must stay at least 44 KiB and at
 least as large as it was after warm-up. QEMU then touches the last word of the
 console task's guard and requires the scheduler to assert.
 On an interrupt-driven switch the assertion reuses the outgoing task's saved

@@ -9,10 +9,25 @@ from unittest.mock import AsyncMock, call, patch
 
 from bumble.hci import HCI_Reset_Command
 from coexist import STACK_GUARD_ASSERTION
-from dashboard import Guest, GuestFaultError, H4Controller, Qmp, resume_guest, retain_failure
+from dashboard import Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
 # Keep the existing CI entry point; these also run without BLE dependencies.
 from test_fusion_playback import FusionPlaybackTests
 from test_stack_headroom import StackHeadroomTests
+
+
+class MemoryConfigTests(unittest.TestCase):
+    def test_qemu_memory_matches_the_effective_firmware_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / 'nuttx.merged.bin'
+            config = image.with_name('.config')
+            self.assertEqual(psram_arguments(image), [])
+            config.write_text('# CONFIG_ESP32S3_SPIRAM is not set\n')
+            self.assertEqual(psram_arguments(image), [])
+            config.write_text('CONFIG_ESP32S3_SPIRAM=y\nCONFIG_ESP32S3_SPIRAM_SIZE=8388608\n')
+            self.assertEqual(psram_arguments(image), ['-m', '8M'])
+            config.write_text('CONFIG_ESP32S3_SPIRAM=y\n')
+            with self.assertRaisesRegex(ValueError, 'PSRAM size'):
+                psram_arguments(image)
 
 
 class StackGuardTests(unittest.TestCase):

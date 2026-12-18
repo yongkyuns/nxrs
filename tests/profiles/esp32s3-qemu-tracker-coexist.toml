@@ -7,9 +7,13 @@ hal = { ble = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx" }
 size-optimized = true
 
 [kconfig-add]
+# Match the product's separate PSRAM user heap for concurrent fusion and TLS.
+enable = ["ESP32S3_SPIRAM", "ESP32S3_SPIRAM_MODE_QUAD", "ESP32S3_SPIRAM_TYPE_ESPPSRAM64",
+  "ESP32S3_SPIRAM_SPEED_40M", "ESP32S3_SPIRAM_USER_HEAP", "ESP32S3_PSRAM_8M"]
+disable = ["ESP32S3_SPIRAM_COMMON_HEAP"]
 # The full-rate export test measures these task stacks and the ESP32-S3 heap.
 set = ["INIT_STACKSIZE=6144"]
-require = ["CONFIG_INIT_STACKSIZE=6144", "CONFIG_BLUETOOTH_TXCMD_STACKSIZE=2560", "CONFIG_BLUETOOTH_TXCONN_STACKSIZE=3072"]
+require = ["CONFIG_ESP32S3_SPIRAM=y", "CONFIG_ESP32S3_SPIRAM_USER_HEAP=y", "CONFIG_INIT_STACKSIZE=6144", "CONFIG_BLUETOOTH_TXCMD_STACKSIZE=2560", "CONFIG_BLUETOOTH_TXCONN_STACKSIZE=3072"]
 
 [watchdog]
 device = "/dev/watchdog0"

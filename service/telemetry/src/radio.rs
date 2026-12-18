@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
+const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
+const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 use text::Text;
 
 /// Legacy polling and notification-capable BLE byte-stream UUID triples.
@@ -205,24 +207,28 @@ impl Export {
         }
         self.pending_start = false;
         self.next = Some(now + self.version.unwrap().batch_interval());
-        self.summary_after = Some(now + Duration::from_secs(1));
+        self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
         Ok(true)
     }
 
     /// While recording, sensor batches own the stream. Summaries are still
     /// needed for connection state and map requests, so bound ordinary
     /// summary admission to one per second and allow explicit map requests.
+    /// A continuously ready capture must still allow fresh dashboard state.
     fn can_offer_summary(&self, capture: &Capture, now: Instant, urgent: bool) -> bool {
         self.next.is_none()
             || urgent
             || (self.len == 0
-                && !capture.batch_ready()
-                && self.summary_after.is_none_or(|deadline| now >= deadline))
+                && self.summary_after.is_none_or(|deadline| {
+                    now >= deadline
+                        && (!capture.batch_ready()
+                            || now >= deadline + RECORDING_SUMMARY_MAX_DEFER)
+                }))
     }
 
     fn summary_accepted(&mut self, now: Instant) {
         if self.next.is_some() {
-            self.summary_after = Some(now + Duration::from_secs(1));
+            self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
         }
     }
 
@@ -621,7 +627,8 @@ impl<'a, L: Listener> Output<'a, L> {
     /// Sample and queue one summary if the stream can accept it. The producer
     /// is called only after admission. The caller advances its cadence when
     /// this returns true. During recording, ordinary summaries are admitted
-    /// at most once per second and defer to complete sensor batches.
+    /// at most once per second and defer to complete sensor batches for at most
+    /// one further second, at an export frame boundary.
     /// Pending frame bytes are never replaced, including during export.
     /// Choose a cadence that leaves service turns without queued summaries for
     /// export and tile progress; see [`Self::service`] for their priority.
@@ -902,10 +909,15 @@ mod tests {
             gnss.record(fix(sequence));
         }
         assert!(!export.can_offer_summary(&capture, later, false));
-        export.service(&mut capture, &mut peer, later).unwrap();
-        assert!(export.can_offer_summary(&capture, later, false));
-        export.summary_accepted(later);
-        assert!(!export.can_offer_summary(&capture, later, false));
+        let overdue = later + RECORDING_SUMMARY_MAX_DEFER;
+        assert!(export.can_offer_summary(&capture, overdue, false));
+        peer.steps.push_back(WriteStep::Limit(3));
+        export.service(&mut capture, &mut peer, overdue).unwrap();
+        assert!(!export.can_offer_summary(&capture, overdue, false));
+        export.service(&mut capture, &mut peer, overdue).unwrap();
+        assert!(export.can_offer_summary(&capture, overdue, false));
+        export.summary_accepted(overdue);
+        assert!(!export.can_offer_summary(&capture, overdue, false));
     }
 
     #[test]

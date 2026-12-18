@@ -552,6 +552,19 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertIn("CONFIG_RAMLOG_BUFSIZE=4096", config["require"])
                 self.assertIn("SYSLOG_CDCACM", config["disable"])
 
+    def test_coexistence_fixture_uses_the_product_psram_budget(self):
+        upload = PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload")["kconfig"]
+        self.assertNotIn("ESP32S3_SPIRAM", upload["enable"])
+        for profile in ("esp32s3-qemu-tracker-coexist", "esp32s3-qemu-tracker-smp",
+                        "esp32s3-qemu-tracker-diagnostics"):
+            with self.subTest(profile=profile):
+                config = PLATFORM_CONFIG.resolve(profile)["kconfig"]
+                for setting in ("ESP32S3_SPIRAM", "ESP32S3_SPIRAM_USER_HEAP"):
+                    self.assertIn(setting, config["enable"])
+                    self.assertIn(f"CONFIG_{setting}=y", config["require"])
+                self.assertIn("ESP32S3_SPIRAM_TYPE_ESPPSRAM64", config["enable"])
+                self.assertIn("ESP32S3_SPIRAM_COMMON_HEAP", config["disable"])
+
     def test_tracker_profiles_route_system_logs_to_bounded_ram_only(self):
         for profile in ("m5stack-cores3-dual-imu", "m5stack-cores3-stamp-catm",
                         "cores3-tracker-diagnostics", "esp32s3-qemu-tracker-ram-syslog"):
