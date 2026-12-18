@@ -45,7 +45,7 @@ reason to silently use another output path.
 
 ## Native configuration and framing
 
-The admitted implementation is flat, single-core NuttX with `RAMLOG`,
+The admitted implementation is flat NuttX (single-core or SMP) with `RAMLOG`,
 `RAMLOG_SYSLOG` and `RAMLOG_NONBLOCKING`, one static syslog channel, and exactly
 4104 allocated RAMLOG bytes. The pinned driver header contains two `uint32_t`
 fields, leaving a 4096-byte payload. Its uint32 head/tail counters use modulo
@@ -62,7 +62,11 @@ configuration checks enforce the routing, rather than adding runtime provider
 inspection to applications or services.
 
 Each native `ramlog_addbuf` call copies its span under a native critical
-section. The reader uses the same exclusion while copying. The RAM channel
+section. After task initialization, NuttX's SMP critical section excludes
+writers and readers on both cores; before that point only the boot CPU runs.
+The host native-driver witness exercises concurrent readers and writers, and
+the physical dual-core tracker replay exercised the bounded RAMLOG path under
+BLE and WPA2 load. The RAM channel
 disables syslog CRLF translation, so one accepted Rust span is one native ring
 write. Native C `syslog()` can flush a long message in multiple pieces;
 concurrent calls may interleave between pieces. Reads can begin or end inside

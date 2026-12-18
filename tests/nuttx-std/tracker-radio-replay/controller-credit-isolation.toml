@@ -1,0 +1,5 @@
+# Isolate the ESP32-S3 assertion on HCI host receive credits.
+# This is a diagnostic setting, pending independent receive-overload qualification.
+[kconfig-add]
+enable = ["BLUETOOTH_CNTRL_HOST_FLOW_DISABLE"]
+require = ["CONFIG_BLUETOOTH_CNTRL_HOST_FLOW_DISABLE=y"]

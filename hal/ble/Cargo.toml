@@ -5,13 +5,14 @@ edition.workspace = true
 build = "../../tools/build-support/cargo/hal.rs"
 
 [features]
-probe = []
+probe = ["dep:log"]
 peripheral = []
 
 [lib]
 name = "ble"
 
 [dependencies]
+log = { version = "0.4", optional = true }
 cfg-if = "=1.0.5"
 nxrs-radio-types = { path = "../radio-types" }
 nxrs-messaging = { path = "../../shared/messaging", default-features = false }

@@ -14,6 +14,113 @@ use gnss::GnssFix;
 use imu::ImuSample;
 use messaging::{bounded, latest, Inbox, Sender};
 
+#[cfg(feature = "probe")]
+mod timing {
+    use std::time::{Duration, Instant};
+
+    #[derive(Default)]
+    struct Measurement {
+        count: u64,
+        total_us: u64,
+        max_us: u64,
+        over_15ms: u64,
+        lane: usize,
+        sequence: u64,
+    }
+
+    impl Measurement {
+        fn record(&mut self, elapsed: Duration, lane: usize, sequence: u64) {
+            let us = elapsed.as_micros().min(u128::from(u64::MAX)) as u64;
+            self.count += 1;
+            self.total_us = self.total_us.saturating_add(us);
+            self.over_15ms += u64::from(us >= 15_000);
+            if us > self.max_us {
+                self.max_us = us;
+                self.lane = lane;
+                self.sequence = sequence;
+            }
+        }
+
+        fn report(&self, operation: &str) {
+            log::info!(target: "navigation::fusion",
+                "timing {operation} count={} total_us={} max_us={} over_15ms={} peak_lane={} peak_sequence={}",
+                self.count, self.total_us, self.max_us, self.over_15ms, self.lane, self.sequence);
+        }
+    }
+
+    #[derive(Default)]
+    pub(super) struct Probe {
+        imu: Measurement,
+        gnss: Measurement,
+        reset: Measurement,
+        publish: Measurement,
+        age: Measurement,
+    }
+
+    impl Probe {
+        pub(super) fn new() -> Self {
+            Self::default()
+        }
+
+        pub(super) fn start() -> Instant {
+            Instant::now()
+        }
+
+        pub(super) fn imu(&mut self, start: Instant, lane: usize, sequence: u64) {
+            self.imu.record(start.elapsed(), lane, sequence);
+        }
+
+        pub(super) fn gnss(&mut self, start: Instant, lane: usize) {
+            self.gnss.record(start.elapsed(), lane, 0);
+        }
+
+        pub(super) fn reset(&mut self, start: Instant, lane: usize, dropped: u32) {
+            self.reset.record(start.elapsed(), lane, 0);
+            log::warn!(target: "navigation::fusion", "inbox overflow lane={lane} dropped={dropped}");
+        }
+
+        pub(super) fn publish(&mut self, start: Instant) {
+            self.publish.record(start.elapsed(), 0, 0);
+        }
+
+        pub(super) fn age(&mut self, captured: Option<Instant>, lane: usize, sequence: u64) {
+            if let Some(captured) = captured {
+                self.age.record(captured.elapsed(), lane, sequence);
+            }
+        }
+
+        pub(super) fn report(&self) {
+            self.imu.report("imu");
+            self.gnss.report("gnss");
+            self.reset.report("reset");
+            self.publish.report("publish");
+            self.age.report("capture_age");
+        }
+    }
+}
+#[cfg(not(feature = "probe"))]
+mod timing {
+    use std::time::Instant;
+
+    pub(super) struct Probe;
+    pub(super) struct Stamp;
+    impl Probe {
+        pub(super) const fn new() -> Self {
+            Self
+        }
+
+        pub(super) fn start() -> Stamp {
+            Stamp
+        }
+        pub(super) fn imu(&mut self, _: Stamp, _: usize, _: u64) {}
+        pub(super) fn gnss(&mut self, _: Stamp, _: usize) {}
+        pub(super) fn reset(&mut self, _: Stamp, _: usize, _: u32) {}
+        pub(super) fn publish(&mut self, _: Stamp) {}
+        pub(super) fn age(&mut self, _: Option<Instant>, _: usize, _: u64) {}
+        pub(super) fn report(&self) {}
+    }
+}
+
 /// Independent estimates and one selected output. Shared GNSS correlates errors;
 /// these solutions must not be averaged as independent observations.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -464,7 +571,12 @@ impl FusionCore {
         })
     }
 
-    fn reconcile(&mut self, ingress: &Ingress, stats: &mut FusionStats) -> bool {
+    fn reconcile(
+        &mut self,
+        ingress: &Ingress,
+        stats: &mut FusionStats,
+        probe: &mut timing::Probe,
+    ) -> bool {
         let mut changed = false;
         for (index, lane) in self.lanes.iter_mut().enumerate() {
             let Some(lane) = lane else { continue };
@@ -477,8 +589,11 @@ impl FusionCore {
             }
             let generation = ingress.generation[index].load(Ordering::Acquire);
             if generation != lane.generation && !lane.failed {
+                let dropped = generation.wrapping_sub(lane.generation);
                 lane.generation = generation;
+                let began = timing::Probe::start();
                 lane.estimator.reset();
+                probe.reset(began, index + 1, dropped);
                 ingress.revision[index].store(lane.estimator.revision(), Ordering::Release);
                 lane.captured = None;
                 lane.capture_us = None;
@@ -556,6 +671,7 @@ fn run(
     wake: &mut Notification<impl FnMut()>,
 ) -> FusionStats {
     let mut stats = FusionStats::default();
+    let mut probe = timing::Probe::new();
     while !stopping.load(Ordering::Acquire) {
         let now = Instant::now();
         let timeout = core
@@ -566,7 +682,8 @@ fn run(
             Ok(event) => Some(event),
             Err(RecvTimeoutError::Timeout) => None,
         };
-        let mut publish = core.reconcile(&service.ingress, &mut stats) || event.is_none();
+        let mut publish =
+            core.reconcile(&service.ingress, &mut stats, &mut probe) || event.is_none();
         match event {
             Some(Event::Imu {
                 index,
@@ -580,7 +697,11 @@ fn run(
                     .filter(|lane| !lane.failed && lane.generation == generation)
                 {
                     let before = lane.estimator.revision();
-                    if lane.estimator.on_imu(sample) {
+                    probe.age(captured, index + 1, sample.sequence);
+                    let began = timing::Probe::start();
+                    let admitted = lane.estimator.on_imu(sample);
+                    probe.imu(began, index + 1, sample.sequence);
+                    if admitted {
                         lane.captured = captured;
                         lane.capture_us = Some(sample.timestamp_us);
                     }
@@ -598,7 +719,9 @@ fn run(
                 stats.inputs = stats.inputs.saturating_add(1);
                 for (index, lane) in core.lanes.iter_mut().enumerate() {
                     if let Some(lane) = lane.as_mut().filter(|lane| !lane.failed) {
+                        let began = timing::Probe::start();
                         lane.estimator.on_receiver_fix(fix);
+                        probe.gnss(began, index + 1);
                         service.ingress.revision[index]
                             .store(lane.estimator.revision(), Ordering::Release);
                     }
@@ -611,10 +734,13 @@ fn run(
         if !publish {
             continue;
         }
+        let began = timing::Probe::start();
         service.output.publish(Some(core.snapshot(Instant::now())));
         stats.outputs = stats.outputs.saturating_add(1);
         wake.notify();
+        probe.publish(began);
     }
+    probe.report();
     stats
 }
 

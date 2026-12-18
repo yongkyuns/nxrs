@@ -208,7 +208,7 @@ mod tests {
         assert!(imu.contains("declare_device!(DEVICE_1, \"imu\", 1, 3584)"));
         assert!(imu.contains("pub fn r#primary_imu()"));
         assert!(imu.contains("pub fn r#secondary()"));
-        assert!(gnss.contains("declare_device!(PRIMARY_DEVICE, \"navigation\", 4608)"));
+        assert!(gnss.contains("declare_device!(PRIMARY_DEVICE, \"navigation\", 5376)"));
         assert!(!imu.contains("Bmi270"));
         assert!(!gnss.contains("NeoM9n"));
         assert_eq!(

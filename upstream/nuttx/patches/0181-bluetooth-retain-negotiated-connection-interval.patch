@@ -1,0 +1,45 @@
+Subject: [PATCH] Bluetooth: retain the current LE connection interval
+
+Record successful connection parameter updates, retaining the full 16-bit interval.
+
+--- a/wireless/bluetooth/bt_conn.h
++++ b/wireless/bluetooth/bt_conn.h
+@@ -101,7 +101,7 @@
+   FAR void *att;
+   FAR void *smp;
+ 
+-  uint8_t le_conn_interval;
++  uint16_t le_conn_interval;
+   enum bt_security_e sec_level;
+   bt_atomic_t ref;
+   enum bt_conn_state_e state;
+--- a/wireless/bluetooth/bt_hcicore.c
++++ b/wireless/bluetooth/bt_hcicore.c
+@@ -1058,6 +1058,27 @@
+         break;
+ 
+       case BT_HCI_EVT_LE_CONN_UPDATE_COMPLETE:
++        if (hci_evt_length_ok(buf,
++                              sizeof(struct bt_hci_evt_le_conn_update_s),
++                              subevent))
++          {
++            FAR struct bt_hci_evt_le_conn_update_s *evt =
++              (FAR void *)buf->data;
++            FAR struct bt_conn_s *conn;
++            irqstate_t flags;
++
++            if (evt->status == 0)
++              {
++                conn = bt_conn_lookup_handle(BT_LE162HOST(evt->handle));
++                if (conn)
++                  {
++                    flags = enter_critical_section();
++                    conn->le_conn_interval = BT_LE162HOST(evt->interval);
++                    leave_critical_section(flags);
++                    bt_conn_release(conn);
++                  }
++              }
++          }
+         break;
+ 
+       case BT_HCI_EVT_LE_LTK_REQUEST:

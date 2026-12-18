@@ -585,9 +585,9 @@ def validate_capture_pool(observed, report, specification):
         raise ValueError("unsupported pooled capture storage layout")
     storage = capture.get("storage")
     expected_storage = {
-        "payload_heap_bytes": 18432, "index_heap_bytes": 3072, "bitmap_bytes": 64,
-        "cursor_bytes": 24, "storage_inline_bytes": 88 + 8 * pointer_bytes,
-        "raw_components_bytes": 21592,
+        "payload_heap_bytes": 18432, "index_heap_bytes": 3072, "bitmap_bytes": 128,
+        "cursor_bytes": 24, "storage_inline_bytes": 152 + 8 * pointer_bytes,
+        "raw_components_bytes": 21656,
         "scope": "storage-components-excludes-gate-arc-thread-and-allocator-overhead",
     }
     if type(storage) is not dict or set(storage) != set(expected_storage) or any(

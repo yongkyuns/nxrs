@@ -16,12 +16,16 @@
 #define IRAM_ATTR
 #define OK 0
 #define ESP_OK 0
+#define ESP_INTR_FLAG_INTRDISABLED 0x100
+#define ESP_INTR_FLAG_EDGE 0x200
+#define ESP_IRQ_TRIGGER_EDGE 1
 #define UNUSED(value) ((void)(value))
 #define irqinfo(...) ((void)0)
 #define irqerr(...) ((void)0)
 #define irqwarn(...) ((void)0)
 
 typedef int esp_err_t;
+typedef int irq_priority_t;
 typedef int (*xcpt_t)(int, void *, void *);
 struct sdk_handle
 {
@@ -40,6 +44,7 @@ static struct { void *pointer; size_t size; } allocations[8];
 static size_t live_bytes;
 static unsigned allocation_calls, release_calls, sdk_allocations, sdk_detaches;
 static int current_cpu, fail_kmm, fail_alloc, fail_detach;
+static bool migrate_after_alloc;
 
 static int this_cpu(void) { return current_cpu; }
 
@@ -83,7 +88,8 @@ static esp_err_t esp_intr_alloc_intrstatus(int source, int flags,
                                          intr_handle_t *result)
 {
   (void)source;
-  assert(flags == 9 && reg == 0x1234 && mask == 0x40);
+  assert((flags == 9 && reg == 0x1234 && mask == 0x40) ||
+         (flags == ((1 << 1) | ESP_INTR_FLAG_INTRDISABLED) && !reg && !mask));
   sdk_allocations++;
   if (fail_alloc) { fail_alloc = 0; return -ENOMEM; }
   for (unsigned i = 0; i < 8; i++)
@@ -91,6 +97,7 @@ static esp_err_t esp_intr_alloc_intrstatus(int source, int flags,
       {
         sdk_handles[i] = (struct sdk_handle){true, this_cpu(), handler, arg};
         *result = &sdk_handles[i];
+        if (migrate_after_alloc) current_cpu = 1 - current_cpu;
         return ESP_OK;
       }
   abort();
@@ -264,6 +271,22 @@ static void test_shared_cpuint_and_cpu_ownership(void)
 }
 
 #ifdef OWNER_CPU_TEARDOWN
+static void test_setup_reports_allocator_cpu_after_migration(void)
+{
+  int calls = 0, owner = -1;
+  migrate_after_alloc = true;
+  assert(esp_setup_irq_get_cpu(1, 1, 0, callback, &calls, &owner) == 7);
+  migrate_after_alloc = false;
+  assert(current_cpu == 1 && owner == 0);
+  intr_handle_t handle = esp_get_handle(owner, ESP_SOURCE2IRQ(1));
+  assert(handle && esp_get_handle(current_cpu, ESP_SOURCE2IRQ(1)) == IRQ_UNMAPPED);
+  invoke(handle);
+  assert(calls == 1);
+  assert(esp_teardown_irq_on_cpu(1, owner) == OK);
+  current_cpu = 0;
+  assert_empty();
+}
+
 static void test_peer_teardown_retires_only_the_requested_route(void)
 {
   int calls[2] = {0};
@@ -314,6 +337,7 @@ int main(int argc, char **argv)
   test_native_sdk_handle_has_no_owned_adapter();
   test_shared_cpuint_and_cpu_ownership();
 #ifdef OWNER_CPU_TEARDOWN
+  test_setup_reports_allocator_cpu_after_migration();
   test_peer_teardown_retires_only_the_requested_route();
 #endif
   test_internal_source_uses_setup_mapping();

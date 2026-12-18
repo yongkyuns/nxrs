@@ -1,5 +1,5 @@
 //! Validate application-supplied traffic and retention budgets before acquisition.
-use messaging::pooled::CAPACITY;
+use messaging::pooled::{CAPACITY, MAX_CAPACITY};
 use std::io;
 
 /// Retention to admit before reserving the fixed scalar pool.
@@ -24,7 +24,7 @@ impl CaptureBudget {
             + u64::from(self.burst_records)
     }
 
-    pub(super) fn validate(self, rates: [Option<u32>; 2], gnss_rate: u32) -> io::Result<()> {
+    pub(super) fn validate(self, rates: [Option<u32>; 2], gnss_rate: u32) -> io::Result<usize> {
         // Failed/unsupported sources have no admitted traffic. Their original
         // acquisition errors remain the application's responsibility.
         if rates.contains(&Some(0)) {
@@ -34,16 +34,16 @@ impl CaptureBudget {
             ));
         }
         let required = self.required_slots(rates.map(|rate| rate.unwrap_or(0)), gnss_rate);
-        if required > CAPACITY as u64 {
+        if required > MAX_CAPACITY as u64 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "capture needs {required} slots for a {} ms stall and {} burst records; capacity is {CAPACITY}",
+                    "capture needs {required} slots for a {} ms stall and {} burst records; maximum capacity is {MAX_CAPACITY}",
                     self.stall_ms, self.burst_records,
                 ),
             ));
         }
-        Ok(())
+        Ok((required as usize).max(CAPACITY))
     }
 }
 
@@ -76,11 +76,13 @@ mod tests {
             BUDGET.required_slots([111_000, 111_000], 2_000),
             CAPACITY as u64
         );
-        for rates in [
-            [Some(111_001), Some(111_000)],
-            [Some(u32::MAX), Some(u32::MAX)],
-            [Some(0), None],
-        ] {
+        assert_eq!(
+            BUDGET
+                .validate([Some(111_001), Some(111_000)], 2_000)
+                .unwrap(),
+            513
+        );
+        for rates in [[Some(u32::MAX), Some(u32::MAX)], [Some(0), None]] {
             assert_eq!(
                 BUDGET.validate(rates, 2_000).unwrap_err().kind(),
                 io::ErrorKind::InvalidInput
@@ -89,9 +91,21 @@ mod tests {
     }
 
     #[test]
+    fn extended_stall_budget_matches_admitted_rates() {
+        let extended = CaptureBudget {
+            stall_ms: 4_500,
+            max_requested_bytes: 44 * 1024,
+            ..BUDGET
+        };
+        assert_eq!(extended.validate([Some(100_000); 2], 2_000).unwrap(), 973);
+        assert_eq!(extended.validate([Some(104_000); 2], 2_000).unwrap(), 1009);
+        assert!(extended.validate([Some(111_000); 2], 2_000).is_err());
+    }
+
+    #[test]
     fn caller_selected_gnss_rate_and_retention_are_accounted() {
         assert_eq!(BUDGET.required_slots([100_000, 100_000], 10_000), 484);
-        assert!(BUDGET.validate([Some(111_000); 2], 10_000).is_err());
+        assert_eq!(BUDGET.validate([Some(111_000); 2], 10_000).unwrap(), 528);
         let short = CaptureBudget {
             stall_ms: 100,
             burst_records: 0,

@@ -102,6 +102,12 @@ and retired investigation tools are not silently renumbered.
 | BLE notification queue readiness | 0162 | Wake a blocked ATT notification producer after the connection transmit task frees queue space. I/O and Bluetooth buffer pressure still use the existing retry deadline. |
 | BLE transmit queue ownership | 0166 | Give each native connection slot one ACL queue descriptor and reuse it across reconnects to bound inode references. |
 | BLE transmit startup rollback | 0167 | Retire a controller link after failed queue or task startup and wake the advertising owner when native retirement completes. |
+| ESP32-S3 SMP heap, radio and I²C ownership | 0174–0176 | Reap deferred frees on idle cores before OOM, publish radio task handles and affinity before activation, and serialize I²C transfer completion and IRQ teardown across cores. |
+| ESP32-S3 concurrent radio entropy | 0177 | Admit guarded entropy while either configured radio remains active during reconnect. |
+| ESP32-S3 PSRAM SPI DMA | 0179–0180 | Clean external-memory TX data and stage write-only external strips into a bounded internal DMA buffer. |
+| BLE connection timing and host credits | 0181–0182 | Retain the negotiated LE interval and respect the native switch that disables controller-to-host flow control. |
+| ESP32-S3 VHCI packet ownership | 0183 | Gate each host packet on the preceding controller completion callback to prevent overwriting the single H4 staging buffer. |
+| BLE notification admission | 0184 | Distinguish I/O buffer, packet metadata, and transmit queue pressure without discarding a pending notification. |
 | Message queue initialization | 0168 | Allocate the backing queue before publishing its inode and release it if inode reservation fails. |
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
@@ -160,6 +166,10 @@ do not qualify hardware randomness or target timing.
 NuttX Apps changes cover NSH `dmesg` reset options, correct DHCP pad-option
 parsing, the selected MCUboot helpers, bounded Dropbear service ownership, and
 remote-prompt initialization.
+
+NuttX Apps patch `0008` applies the DHCP receive timeout to UDP sends as well.
+If the interface stops servicing transmit requests, DHCP can return an error
+within its socket timeout and the station owner can recover.
 
 The same manifest lists the retained NuttX Apps patches. Patch `0007` adds
 `trace capture <seconds> <recording-id>` to the existing trace utility. It
@@ -327,7 +337,7 @@ context setup, before compilation. The source cache is never patched. NuttX
 13.1.1 still selects `b90b1837cb5ad24747deb4c895246037cc206ce5`; the build records
 the actual revision, patch hash and source pre/postimages in `esp-hal-patches.json`.
 Keep this kernel-selected HAL revision: a newer independent HAL tag is not a
-drop-in replacement for the NuttX driver interfaces. All eight registered
+drop-in replacement for the NuttX driver interfaces. The registered
 application HAL patches target this source.
 
 | Patch | Purpose |
@@ -336,6 +346,8 @@ application HAL patches target this source.
 | [0002](../upstream/esp-hal-3rdparty/patches/0002-intr-alloc-pair-capability-allocators.patch) | Pair interrupt handles, shared vectors and trace arguments with `heap_caps_free`, including error paths; avoid cross-heap teardown in split-heap builds |
 | [0003](../upstream/esp-hal-3rdparty/patches/0003-esp32s3-serialize-wifi-phy-state.patch) | Move NuttX's Wi-Fi hardware-bit operations inside the existing SDK PHY lock, completing the sampling/shutdown barrier used by NuttX patch 0093 |
 | [0009](../upstream/esp-hal-3rdparty/patches/0009-c23-static-atomic-initializers.patch) | Replace the removed C23 `ATOMIC_VAR_INIT` wrapper with equivalent direct static initialization in GPIO, SPI, ADC and I2S sources for GCC 16 |
+| [0010](../upstream/esp-hal-3rdparty/patches/0010-gpio-pair-isr-table-allocator.patch) | Release GPIO ISR tables through the same capability allocator used for registration. |
+| [0011](../upstream/esp-hal-3rdparty/patches/0011-ipc-run-local-callbacks-during-boot.patch) | Allow synchronous same-core IPC during early GPIO initialization while refusing remote IPC before the scheduler starts. |
 
 The mbedTLS pairing fixed by 0001 triggered the NuttX adapter's cross-heap warning and
 fallback on ESP SoftAP startup. The resulting log flood interrupted shell

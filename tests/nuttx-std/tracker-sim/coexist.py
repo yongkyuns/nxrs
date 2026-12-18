@@ -32,7 +32,7 @@ EXPORT_SAMPLES_PER_MINUTE = 6_000
 STACK_GUARD_BYTES = 256
 STACK_GUARD_ASSERTION = re.compile(
     rb'Assertion failed stack margin overwritten[^\n]+task(?:\(CPU\d+\))?: tracker_sim_init\b')
-EXPORT_HEAP_FLOOR = 20 * 1024
+EXPORT_HEAP_FLOOR = 44 * 1024
 EXPORT_FAULTS = (
     (500, 'hold credits'),
     (1_400, 'slow link'),
@@ -53,8 +53,10 @@ async def start_stack_monitor(guest):
 
 async def check_stack_guard(guest, panel):
     base = await panel.word('tracker_console_stack_base')
-    assert base and base % 16 == 0, 'missing or unaligned console stack base'
-    last_word = base + STACK_GUARD_BYTES - 4
+    # The adjusted stack base follows TLS data; the guard consists of uint32_t words.
+    assert base and base % 4 == 0, f'missing or unaligned console stack base: {base:#x}'
+    # Xtensa checks the frame-aligned range inside the configured margin.
+    last_word = ((base + STACK_GUARD_BYTES) & ~15) - 4
     assert int(await panel.query(f'readl {last_word:#x}'), 16) == 0xdeadbeef, (
         'console stack margin was already touched before the control')
     offset = len(guest.buffer)
@@ -301,7 +303,7 @@ class Scenario:
             await wait_until(lambda: metrics.search(guest.buffer[after:]), 'completed export metrics', timeout=5)
             peak, gap = map(int, metrics.search(guest.buffer[after:]).groups())
             assert 0 < peak < 512 and 0 < gap <= 100_000, (peak, gap)
-            print(f'PASS: capture high-water {peak}/512 samples, maximum BLE service gap {gap} us',
+            print(f'PASS: capture high-water {peak} samples (test limit 512), maximum BLE service gap {gap} us',
                   flush=True)
             previous = latest
         assert guest.gnss.navigation == (500, 1)

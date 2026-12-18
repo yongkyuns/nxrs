@@ -271,8 +271,8 @@ and an acquisition jitter budget.
 
 Motion Tracker composes the [telemetry capture API](../service/telemetry/src/export.rs)
 for ordered export. The service uses the optional
-[`messaging::pooled`](../shared/messaging/src/pooled.rs) transport: 512 shared
-scalar records, three exclusive source publishers and one exclusive consumer.
+[`messaging::pooled`](../shared/messaging/src/pooled.rs) transport with shared
+scalar records sized at setup, three exclusive source publishers and one exclusive consumer.
 Each acquisition callback receives its own publisher. The consumer moves with
 the app's `Telemetry` into its communications worker, through failed-spawn
 rollback and joined reuse. A separate shared view carries clock, scales and
@@ -322,12 +322,12 @@ supplies the following product budget:
 
 | Policy | Enforcement and scope |
 | --- | --- |
-| Shared capacity | Exactly 512 records; any one source can use all slots |
-| Retained pool heap | At most 22 KiB of requested Rust allocations, including pool control storage; checked before allocation |
+| Shared capacity | Setup-time capacity from the workload budget, 512–1,023 records; any one source can use all reserved slots |
+| Retained pool heap | At most 44 KiB of requested Rust allocations, including pool control storage; checked before allocation |
 | Idle lifetime | The arena remains allocated until final endpoint teardown, including between BLE sessions and joined worker reuse |
 | Runs without export | A headless run without `--ble` reserves no pool; display runs reserve for later pairing |
-| Stall and burst | Two seconds at the resolved IMU rates, 2 Hz GNSS and 64 additional burst records must fit 512 slots |
-| Nominal workload | Two 100 Hz IMUs and 2 Hz GNSS need 468 slots including the burst allowance, leaving 44 slots |
+| Stall and burst | 4.5 seconds at the resolved IMU rates, 2 Hz GNSS and 64 additional burst records must fit the selected pool |
+| Nominal workload | Two 100 Hz IMUs and 2 Hz GNSS reserve 973 slots including the burst allowance |
 | GNSS rate | 2 Hz is the current product-profile assumption; the portable device API does not expose a rate query |
 | Excess traffic | First true capacity failure closes the epoch and retains its exact missing key |
 | Epoch lifetime | 131,071 successful opens per acquisition lifetime, then an explicit exhaustion error; no wrap or silent stale reuse |
@@ -345,7 +345,7 @@ uses the production pool and encoder with an independent wire oracle. A nominal
 two-second, 404-record stalled-consumer workload fits shared capacity but an
 evenly partitioned SPSC design admits only 346 records. A rate-weighted split
 admits all 404, then only 406 of a three-second, 606-record workload while 106
-slots remain unused elsewhere. The shared pool admits 512. Partitioning would
+slots remain unused elsewhere. A 512-slot shared pool admits all 512. Partitioning would
 change the product's admission behavior.
 
 The same production gate serves the independent non-Copy desktop MPSC reference

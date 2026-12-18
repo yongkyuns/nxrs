@@ -4,7 +4,8 @@ Use this reference to wire the M135 navigation module to a CoreS3 K128 or to
 check which profile to build. The M135 supplies a u-blox NEO-M9N receiver and
 a second BMI270. The base `m5stack-cores3-gnss` profile brings up the module
 sensors. The [Motion Tracker build](../app/motion-tracker/README.md#cores3-and-m135-setup)
-uses `m5stack-cores3-dual-imu` for both IMUs, the display, and Bluetooth LE.
+uses `m5stack-cores3-dual-imu` for both IMUs, the display, Bluetooth LE,
+and the Wi-Fi station.
 Check the board’s hardware revision and the tracker’s flash layout before
 loading firmware.
 
@@ -22,11 +23,14 @@ in SI units. Navigation projects WGS84 fixes into local coordinates.
 | GNSS UART1 | TX17 → module RX; RX18 ← module TX; 38400 8N1 |
 | Sensor I²C0 | SDA12, SCL11; 400 kHz; 50 ms driver timeout |
 | Module BMI270 | **0x68**; leave onboard CoreS3 BMI270 at 0x69 |
-| Memory | 16 MiB quad flash; 8 MiB octal PSRAM |
+| Memory | 16 MiB quad flash; 8 MiB PSRAM (qualified tracker profile uses quad mode at 40 MHz) |
 
 The dual-IMU tracker profile and its CatM and diagnostics variants run flash
-in dual-I/O mode at 80 MHz. Faster instruction refills reduce acquisition CPU
-time while BLE exports sensor records.
+in dual-I/O mode at 80 MHz. The CoreS3 default cache sizes are 32 KiB
+instruction and 64 KiB data. The concurrent tracker qualification retained
+full-rate BLE export and both estimators through the recorded GNSS outage and
+three WPA2 reconnects using the larger caches. This reserved an additional
+16 KiB of internal heap capacity on the tested board.
 
 M-Bus silkscreen uses legacy ESP32 pin numbers, not CoreS3 GPIO numbers. Set
 M135’s GNSS UART routing to legacy TX17/RX16, corresponding to CoreS3 TX17/RX18.

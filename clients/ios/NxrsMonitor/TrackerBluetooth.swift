@@ -69,6 +69,41 @@ enum TrackerRecordingState: Sendable {
     case idle, recording, saving, saved(TrackerRecording.Saved), empty, failed
 }
 
+#if DEBUG
+struct TrackerTransportProbe: Codable, Sendable {
+    var notifications = 0
+    var notificationBytes = 0
+    var contiguousBytes = 0
+    var aheadPackets = 0
+    var duplicatePackets = 0
+    var relayRejectedPackets = 0
+    var acknowledgements = 0
+    var acknowledgementRetries = 0
+    var blockedAcknowledgementTurns = 0
+    var peakBufferedBytes = 0
+    var peakRelayBytes = 0
+    var largestGapBytes: UInt32 = 0
+    var firstGapOffset: UInt32?
+
+    mutating func received(_ packet: Data, expected: UInt32) {
+        let size = UInt32(packet.count - 4)
+        let start = packet.prefix(4).enumerated().reduce(UInt32(0)) { result, byte in
+            result | (UInt32(byte.element) << (8 * byte.offset))
+        }
+        notifications += 1
+        notificationBytes += Int(size)
+        let lead = start &- expected
+        if lead != 0 && lead < 0x8000_0000 {
+            aheadPackets += 1
+            largestGapBytes = max(largestGapBytes, lead)
+            if firstGapOffset == nil { firstGapOffset = expected }
+        } else if lead != 0 && expected &- start >= size {
+            duplicatePackets += 1
+        }
+    }
+}
+#endif
+
 struct TrackerPresentation: Sendable {
     var status = "Disconnected"
     var reading: TrackerTelemetry?
@@ -77,6 +112,9 @@ struct TrackerPresentation: Sendable {
     var exporting = false
     var interruptions = 0
     var recording: TrackerRecordingState = .idle
+    #if DEBUG
+    var transport = TrackerTransportProbe()
+    #endif
 }
 
 @MainActor final class TrackerBluetooth: ObservableObject {
@@ -143,8 +181,19 @@ private final class TrackerUpdates: @unchecked Sendable {
 final class TrackerConnection: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.nxrs.tracker.bluetooth", qos: .userInitiated)
     private let updates: TrackerUpdates
+    #if DEBUG
+    private var transportProbe = TrackerTransportProbe()
+    #endif
     private(set) var presentation = TrackerPresentation() {
-        didSet { updates.send(presentation) }
+        didSet {
+            #if DEBUG
+            var snapshot = presentation
+            snapshot.transport = transportProbe
+            updates.send(snapshot)
+            #else
+            updates.send(presentation)
+            #endif
+        }
     }
 
     init(present: @escaping @MainActor @Sendable (TrackerPresentation) -> Void) {
@@ -237,6 +286,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var requestedExport = false
     private var notificationStream = TrackerNotificationStream()
     private var acknowledgementPending = false
+    private var acknowledgementRetryAt: ContinuousClock.Instant?
     private var relayBytes = 0
     private var pending: Data?
     private var operation: Operation?
@@ -259,6 +309,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
 
     func start(key: String, aidingRelay: String = "") {
         stop()
+        #if DEBUG
+        transportProbe = TrackerTransportProbe()
+        #endif
         let address = aidingRelay.trimmingCharacters(in: .whitespacesAndNewlines)
         aidingEndpoint = RelayEndpoint(address)
         guard address.isEmpty || aidingEndpoint != nil else {
@@ -445,6 +498,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         requestedExport = false
         notificationStream = TrackerNotificationStream()
         acknowledgementPending = false
+        acknowledgementRetryAt = nil
         relayBytes = 0
         frames = TrackerExportFrames()
         capture = TrackerHistory()
@@ -802,9 +856,22 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
 
     private func pump() {
         guard let peripheral, let ingress, let egress, relay != nil else { return }
-        if notifying, acknowledgementPending, peripheral.canSendWriteWithoutResponse {
-            acknowledgementPending = false
-            peripheral.writeValue(notificationStream.acknowledgement, for: ingress, type: .withoutResponse)
+        let retryAcknowledgement = requestedExport &&
+            acknowledgementRetryAt.map { ContinuousClock.now >= $0 } == true
+        if notifying, acknowledgementPending || retryAcknowledgement {
+            if peripheral.canSendWriteWithoutResponse {
+                #if DEBUG
+                if !acknowledgementPending { transportProbe.acknowledgementRetries += 1 }
+                transportProbe.acknowledgements += 1
+                #endif
+                acknowledgementPending = false
+                acknowledgementRetryAt = .now + .milliseconds(60)
+                peripheral.writeValue(notificationStream.acknowledgement, for: ingress, type: .withoutResponse)
+            } else {
+                #if DEBUG
+                transportProbe.blockedAcknowledgementTurns += 1
+                #endif
+            }
         }
         guard operation == nil, !relaySending else { return }
         if let pending, notifying || writesSinceRead < 4 {
@@ -1006,10 +1073,25 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
         let data: Data
         if notifying {
             guard packet.count > 4 else { recover("Invalid Bluetooth notification"); return }
+            #if DEBUG
+            transportProbe.received(packet, expected: notificationStream.offset)
+            #endif
             // Keep this offset unacknowledged if local relay storage is full.
-            guard relayBytes + notificationStream.bufferedCount + packet.count - 4 <= 8192 else { return }
+            guard relayBytes + notificationStream.bufferedCount + packet.count - 4 <= 8192 else {
+                #if DEBUG
+                transportProbe.relayRejectedPackets += 1
+                #endif
+                return
+            }
             acknowledgementPending = true
-            guard let accepted = notificationStream.accept(packet) else { return }
+            let accepted = notificationStream.accept(packet)
+            #if DEBUG
+            transportProbe.peakBufferedBytes = max(transportProbe.peakBufferedBytes, notificationStream.bufferedCount)
+            #endif
+            guard let accepted else { return }
+            #if DEBUG
+            transportProbe.contiguousBytes += accepted.count
+            #endif
             data = accepted
         } else {
             operation = nil
@@ -1017,6 +1099,9 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
             data = packet
         }
         relayBytes += data.count
+        #if DEBUG
+        transportProbe.peakRelayBytes = max(transportProbe.peakRelayBytes, relayBytes)
+        #endif
         relaySending = !notifying
         let token = generation
         relay.send(content: data, completion: .contentProcessed { [weak self] error in

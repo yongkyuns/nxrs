@@ -85,9 +85,32 @@ and receiver fixes; they do not label those measurements as fused navigation.
 
 Motion Tracker reserves 24 KiB for its firmware task and 60 KiB for its release
 navigation worker. Debug builds keep the navigation service's 2 MiB default.
-The worker shares one stack between the configured estimators and uses a
-64-event input inbox. It publishes a complete latest estimate that the app reads
-at its existing report deadline. Readers can skip intermediate estimates.
+The worker shares one stack between the configured estimators. The app reserves
+64 input events for one IMU or 128 for two IMUs, giving about 630 ms of input
+coverage at the dual 100 Hz rates and 2 Hz GNSS. Both configurations publish
+complete latest estimates at roughly 10 Hz in aggregate. Readers can skip
+intermediate estimates; freshness still expires stale navigation outputs.
+
+The workspace release profile optimizes `sensor_fusion`, its numerical
+support and the navigation service for execution speed.
+The fixed covariance workload must keep up with both sensor streams while the
+other capabilities are active. A diagnostic build reports aggregate IMU,
+GNSS, reset and publication times, and capture-to-processing age, through
+`navigation::fusion` at worker shutdown. Inbox overflow reports the affected
+lane and number of dropped offers; the existing terminal reset behavior still
+invalidates continuity. No additional thread, inbox or numerical history is
+needed for these diagnostics, and production builds omit the timing probe.
+
+For the qualified two-core CoreS3 replay with BLE and Wi-Fi active, the product
+profile reserves a 32 KiB instruction cache and 64 KiB data cache. The prior
+smaller cache configuration saturated the fusion inbox even after increasing
+its capacity. With the larger caches, a full 390-second recorded drive retained
+all 78,139 fusion inputs, including the GNSS outage and recovery; the connected
+iPhone recorded six minutes without missed samples across all three WPA2
+reconnects. The measured cost was 16 KiB of internal heap capacity, and the
+fusion stack peaked at 43,488 of 61,208 bytes. These measurements use simulated
+sensor acquisition on the physical board and retain the normal radio and
+presentation execution paths.
 
 In the no-PSRAM CoreS3 playback test, stack usage at the active sample was
 16,928 bytes for the app and 48,848 bytes for the navigation worker. These
@@ -644,12 +667,14 @@ are available. It slews subsequent small corrections and enters holdover if
 GNSS evidence grows stale. IMU and GNSS capture still use the shared monotonic
 clock. The final summary from `motion_tracker --frames 60` reports UTC status.
 
-The `m5stack-cores3-dual-imu` profile uses internal RAM. Enabling octal PSRAM
-stalled the tested CoreS3 during startup. Its 1,024-byte GNSS receive ring holds
-266 ms of continuous traffic at 38,400 baud (8N1). On the physical CoreS3, it
-peaked at 120 bytes with no software drops or new hardware FIFO overflows
-during Mac BLE export with both IMUs active. The Stamp Cat-M profile retains
-2,048 bytes for concurrent radio loads.
+The `m5stack-cores3-dual-imu` profile uses both CPUs, 8 MiB quad PSRAM at
+40 MHz, and concurrent BLE/WPA2 station support. The 32 KiB instruction cache
+and 64 KiB data cache are the default for the qualified concurrent workload.
+Kernel allocations use internal SRAM and user allocations have a separate
+PSRAM heap. Its 1,024-byte GNSS receive ring holds 266 ms of continuous traffic
+at 38,400 baud (8N1). The Stamp Cat-M profile retains 2,048 bytes for concurrent
+radio loads. Physical qualification of PPP plus BLE and Wi-Fi together remains
+separate from the BLE/WPA2 replay.
 
 The dual-IMU profile reserves 16 KiB at flash offset
 `0xf00000` for NuttX named settings. Use a dedicated firmware layout with that
@@ -728,15 +753,15 @@ valid GNSS fix at 2 Hz on the dual-IMU CoreS3 profiles. The GNSS driver verifies
 a 500 ms navigation period in receiver RAM and restores the previous
 configuration on shutdown. The phone shows acceleration and gyroscope for
 both IMUs, recent fixes on the map, observed rates, and sequence gaps. A
-512-sample buffer covers about 2.5 seconds of acquisition while a receiver catches
-up. If the buffer fills, the tracker delivers queued samples and reports an
+setup-time capture buffer covers the declared transport stall while a receiver
+catches up. If the buffer fills, the tracker delivers queued samples and reports an
 incomplete export. Sensor acquisition and the display continue. The phone
 also marks an export incomplete if it detects a sequence gap.
 A terminal sensor failure closes the export connection and prevents a new
 export until the tracker restarts. The phone records the interruption using
 the existing format. Loss of GNSS fix alone does not end export.
 
-The 512 slots are shared by all sources, so an idle sensor does not strand
+The reserved slots are shared by all sources, so an idle sensor does not strand
 another sensor's capacity. Records preserve each source's order; independent
 sources can interleave differently from their callback arrival order. Capture
 uses one exclusive publisher per acquisition callback and one consumer on the
@@ -750,13 +775,15 @@ lifecycle changes attempt an immediate wake. Export preserves per-source order.
 
 Export-capable runs reserve the pool before starting sensors and retain it
 between recordings and communications-worker restarts. The requested Rust heap
-ceiling for this pool is 22 KiB, including pool control storage. Its separate
+ceiling for this pool is 44 KiB, including pool control storage. Its separate
 clock/wake state, allocator overhead, transport buffers and task stacks have
 their own costs. A headless run without `--ble` reserves no export pool; a run
 with a display reserves one so **Pair** can start export later. The
 [capture policy](../../service/telemetry/src/export/policy.rs) rejects resolved IMU rates
-that cannot fit a two-second stall plus 64 burst records. At two 100 Hz IMUs
-and the current 2 Hz GNSS profile rate, that requires 468 of the 512 slots.
+that cannot fit a 4.5-second stall plus 64 burst records. At two 100 Hz IMUs
+and the current 2 Hz GNSS profile rate, the pool reserves 973 slots. This
+budget accounts for the measured radio-credit stalls during combined BLE and
+Wi-Fi operation; it stays fixed for the acquisition lifetime.
 GNSS rate is an explicit profile assumption because its portable device API
 has no rate query. Actual traffic beyond capacity still closes with the first
 missing source and sequence.
@@ -803,8 +830,10 @@ If the tracker rejects the window probe, the phone tries `02` for larger
 acknowledged writes. A tracker that rejects both probes uses the original
 20-byte write size. Both fallback modes prefix ciphertext with `00`.
 The tracker keeps up to 2 KiB of unacknowledged ciphertext. After
-180 ms without acknowledgment progress, it resends the oldest notification
-first. If the acknowledgment advances only through that notification, the
+180 ms without acknowledgment progress, it waits for native queued and
+in-flight ACL packets to drain, then resends the oldest notification. During
+active export the phone retries its cumulative acknowledgment after 60 ms
+without another acknowledgment write. If the acknowledgment advances only through that notification, the
 tracker retries the remaining bytes for receivers that discard them after a
 gap. The original dashboard service uses
 the unchanged `3400`, `3401` and `3402` UUIDs and handles, and is advertised
@@ -852,8 +881,9 @@ one frame in progress and preserves its accepted bytes through partial writes.
 Motion Tracker schedules ordinary BLE summaries at the greater of its report
 interval and one second. A changed map request may be advertised immediately;
 an accepted advertisement also spends that summary interval. An offer declined
-by a busy transport does not spend the allowance. The BLE operation has no
-independent summary timer. Sensor faults can bring a slower report forward,
+by a busy transport does not spend the allowance. During recording, the BLE
+operation bounds summary admission and how long a ready sensor batch can defer
+it. Sensor faults can bring a slower report forward,
 while respecting the one-second minimum; a fault arriving earlier remains due
 when that allowance opens. Snapshot sampling runs only after queue admission.
 Collector cadence is owned by `collector::Reports`

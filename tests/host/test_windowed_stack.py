@@ -37,6 +37,14 @@ class WindowedStack(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'windowed entry was absent'):
             guard.check_windowed_stack('')
 
+    def test_accepts_generic_tracker_but_not_its_callback_closures(self):
+        specialized = TRACKER.replace('runtime::track',
+                                      'runtime::track::<tracker::PairingObserver>')
+        guard.check_windowed_stack(specialized)
+        with self.assertRaisesRegex(ValueError, 'windowed entry was absent'):
+            guard.check_windowed_stack(specialized.replace(
+                'tracker::PairingObserver>', 'tracker::PairingObserver>::{closure#1}'))
+
     def test_literal_data_after_function_does_not_extend_its_range(self):
         # The linked font data decoded as addi.n after Debug::fmt had ended.
         # It had no intervening symbol, so objdump associated it with fmt.

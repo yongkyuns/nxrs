@@ -145,7 +145,17 @@
       "0171-esp32s3-usbserial-rx-buffer.patch",
       "0172-esp32s3-enter-120mhz-quad-psram-mode.patch",
       "0173-esp32s3-opt-in-usbserial-tx-batching.patch",
-      "0178-xtensa-save-boolean-register.patch"
+      "0174-mm-reap-deferred-frees-across-cpus.patch",
+      "0175-esp32s3-create-radio-tasks-with-affinity.patch",
+      "0176-esp32s3-synchronize-i2c-transfers-on-smp.patch",
+      "0177-esp32s3-guard-entropy-across-radio-reconnects.patch",
+      "0178-xtensa-save-boolean-register.patch",
+      "0179-esp32s3-clean-spi-psram-transmit.patch",
+      "0180-esp32s3-stage-spi-psram-write-only.patch",
+      "0181-bluetooth-retain-negotiated-connection-interval.patch",
+      "0182-bluetooth-respect-disabled-host-flow-control.patch",
+      "0183-esp32s3-wait-for-vhci-packet-completion.patch",
+      "0184-bluetooth-distinguish-notification-resource-exhaustion.patch"
     ]
   },
   "mcuboot": {
@@ -164,7 +174,8 @@
       "0004-mcuboot-current-helpers.patch",
       "0005-dropbear-bounded-service.patch",
       "0006-dropbear-initialize-remote-prompt.patch",
-      "0007-trace-capture-window.patch"
+      "0007-trace-capture-window.patch",
+      "0008-dhcpc-bound-send-time.patch"
     ]
   },
   "esp-hal-3rdparty": {
@@ -177,7 +188,9 @@
       "0006-esp32s3-inherit-watchdog-user-handoff.patch",
       "0007-wpa-aes-symbol-prefix.patch",
       "0008-esp32s3-smp-rng.patch",
-      "0009-c23-static-atomic-initializers.patch"
+      "0009-c23-static-atomic-initializers.patch",
+      "0010-gpio-pair-isr-table-allocator.patch",
+      "0011-ipc-run-local-callbacks-during-boot.patch"
     ]
   }
 }

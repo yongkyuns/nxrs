@@ -248,12 +248,15 @@ pub(super) const USAGE: &[&str] = &[
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery",
 ];
 
-pub(super) fn run(args: impl Iterator<Item = String>) -> Result<(), Error> {
+pub(super) fn run(
+    args: impl Iterator<Item = String>,
+    mut observe_pairing: impl FnMut(&[u8; 32]),
+) -> Result<(), Error> {
     let options = Options::parse(args)?;
     if options.battery {
         return report_battery().map_err(Error::Io);
     }
-    crate::health::run(|timer, quiescent| track(options, timer, quiescent))
+    crate::health::run(|timer, quiescent| track(options, timer, quiescent, &mut observe_pairing))
 }
 
 struct StartedSensors<C> {
@@ -367,6 +370,7 @@ fn track(
     options: Options,
     mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
     quiescent: &mut bool,
+    observe_pairing: &mut impl FnMut(&[u8; 32]),
 ) -> Result<(), Error> {
     // Keep the reader through communications restarts.
     let logs = crate::diagnostics::Logs::open()?;
@@ -504,6 +508,9 @@ fn track(
                 if let Some(links) = &communications {
                     let update = links.view(view);
                     if update != view {
+                        if let Some(key) = update.key.filter(|key| Some(*key) != view.key) {
+                            observe_pairing(&key);
+                        }
                         if let Some(active) = &mut screen {
                             if let Err(error) = active.update_link(update) {
                                 log::warn!("motion-tracker display disabled: {error:?}");

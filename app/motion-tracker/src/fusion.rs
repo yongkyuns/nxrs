@@ -21,6 +21,21 @@ impl Fusion {
         let defaults = FusionConfig::default();
         let config = FusionConfig {
             secondary: secondary_present.then(EstimatorConfig::default),
+            // Two 100 Hz lanes can produce coincident covariance and GNSS
+            // updates. Reserve roughly 630 ms of input at setup; freshness
+            // still invalidates estimates that lag the application's deadline.
+            inbox_capacity: if secondary_present {
+                128
+            } else {
+                defaults.inbox_capacity
+            },
+            // Both lanes publish a complete snapshot. Keep the aggregate
+            // dashboard cadence near 10 Hz without changing filter cadence.
+            publish_every_imu: if secondary_present {
+                20
+            } else {
+                defaults.publish_every_imu
+            },
             fresh_for: crate::tracker::IMU_FRESH,
             worker_stack_size: if cfg!(debug_assertions) {
                 defaults.worker_stack_size

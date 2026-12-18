@@ -60,6 +60,8 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # Playback emits one startup record through the existing portable logger;
     # it does not add a sink or log measurements from the sampling loop.
     'nxrs-imu': {'log'},
+    # BLE's optional probe reports aggregate transport counters in task context.
+    'nxrs-ble': {'log'},
     'nxrs-detector': {'microflow', 'nalgebra', 'zune-jpeg'},
     # Fixed-capacity camera/gateway wire protocol, with bounded JSON buffers.
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.

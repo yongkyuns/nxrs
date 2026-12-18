@@ -18,7 +18,7 @@ name = "motion-tracker"
 path = "src/main.rs"
 
 [features]
-probe = ["nxrs-telemetry-service/probe"]
+probe = ["nxrs-telemetry-service/probe", "nxrs-navigation-services/probe"]
 
 [dependencies]
 log = "0.4"

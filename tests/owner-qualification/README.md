@@ -196,14 +196,14 @@ a full result or drop its accepted record because one scan found no free bit.
 This finite single-core schedule does not qualify arbitrary instruction-level
 preemption, SMP wait-freedom, hardware timing or worst-case execution time.
 
-The report separates 18,432 payload bytes, 3,072 index bytes, 64 bitmap bytes and
-24 cursor bytes: 21,592 bytes of raw components. Its inline storage size includes
+The report separates 18,432 payload bytes, 3,072 index bytes, 128 bitmap bytes and
+24 cursor bytes: 21,656 bytes of raw components. Its inline storage size includes
 the bitmap, cursors and four boxed-slice descriptors; adding that size to all
 four components would double-count the bitmap and cursors. These numbers exclude
 the lifecycle gate, Arc, retained thread handle, allocator overhead and stacks.
-The pool retains its arena while inactive, whereas production capture releases
-its record buffer after finish. The separate 21,712-byte host requested-allocation
-total is not a native heap measurement.
+The pool and production capture retain their arenas while inactive. The
+512-slot host requested-allocation total is 21,776 bytes with the extended
+bitmap; it is not a native heap measurement.
 
 Symbol-scoped inspection of this ELF's `Owner::poll` and
 `Publisher::offer_with_hooks` identifies `LDRH`/`STRH` index access and `LDA`/`STL`

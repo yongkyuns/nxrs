@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Board registration only; device protocols belong to Rust capability HALs. */
 #include <nuttx/config.h>
+#include <errno.h>
+#include <sched.h>
 #include <nuttx/board.h>
 #include <nuttx/arch.h>
 #include <arch/board/board.h>
@@ -25,6 +27,10 @@ int board_spiflash_init(void);
 #endif
 #ifdef CONFIG_ESPRESSIF_BLE
 int esp32s3_ble_initialize(void);
+#endif
+#ifdef CONFIG_ESPRESSIF_WIFI_STATION
+#  include "espressif/esp_wlan_netdev.h"
+#  include "esp32s3_wifi_adapter.h"
 #endif
 #ifdef CONFIG_ESP32S3_M5_CORES3_GPIO10_IRQ
 static pin_interrupt_t g_gpio10_callback;
@@ -69,6 +75,67 @@ static struct gpio_dev_s g_gpio10 =
 };
 #endif
 
+#ifdef CONFIG_BOARD_LATE_INITIALIZE
+#if defined(CONFIG_ESPRESSIF_BLE) || defined(CONFIG_ESPRESSIF_WIFI_STATION)
+static void cores3_radio_initialize(void)
+{
+#ifdef CONFIG_SMP
+  cpu_set_t saved;
+  cpu_set_t core0;
+
+  /* The Espressif shared software interrupt must be allocated on CPU 0. */
+
+  CPU_ZERO(&core0);
+  CPU_SET(0, &core0);
+  if (sched_getaffinity(0, sizeof(saved), &saved) < 0 ||
+      sched_setaffinity(0, sizeof(core0), &core0) < 0)
+    {
+      syslog(LOG_ERR, "CoreS3 radio startup affinity failed: %d\n", errno);
+      return;
+    }
+
+  if (up_cpu_index() != 0)
+    {
+      syslog(LOG_ERR, "CoreS3 radio startup did not move to CPU 0\n");
+      goto restore_affinity;
+    }
+#endif
+
+#ifdef CONFIG_ESPRESSIF_WIFI_BT_COEXIST
+  int coexist = esp_wifi_bt_coexist_init();
+  if (coexist < 0)
+    {
+      syslog(LOG_ERR, "CoreS3 radio coexistence registration failed: %d\n",
+             coexist);
+    }
+#endif
+#ifdef CONFIG_ESPRESSIF_BLE
+  int ble = esp32s3_ble_initialize();
+  if (ble < 0)
+    {
+      syslog(LOG_ERR, "CoreS3 BLE registration failed: %d\n", ble);
+    }
+#endif
+#ifdef CONFIG_ESPRESSIF_WIFI_STATION
+  int station = esp_wlan_sta_initialize();
+  if (station < 0)
+    {
+      syslog(LOG_ERR, "CoreS3 Wi-Fi station registration failed: %d\n",
+             station);
+    }
+#endif
+
+#ifdef CONFIG_SMP
+restore_affinity:
+  if (sched_setaffinity(0, sizeof(saved), &saved) < 0)
+    {
+      syslog(LOG_ERR, "CoreS3 radio affinity restore failed: %d\n", errno);
+    }
+#endif
+}
+#endif
+#endif
+
 void esp32s3_board_initialize(void) {}
 #ifdef CONFIG_BOARD_LATE_INITIALIZE
 void board_late_initialize(void)
@@ -110,12 +177,8 @@ void board_late_initialize(void)
     }
 
 #endif
-#ifdef CONFIG_ESPRESSIF_BLE
-  int radio = esp32s3_ble_initialize();
-  if (radio < 0)
-    {
-      syslog(LOG_ERR, "CoreS3 BLE registration failed: %d\n", radio);
-    }
+#if defined(CONFIG_ESPRESSIF_BLE) || defined(CONFIG_ESPRESSIF_WIFI_STATION)
+  cores3_radio_initialize();
 #endif
 #ifdef CONFIG_ESP32S3_M5_CORES3_LCD
   int lcd = cores3_lcd_bus_initialize();

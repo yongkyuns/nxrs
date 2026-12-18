@@ -4,6 +4,10 @@
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
+#include <nuttx/irq.h>
+#include <nuttx/mm/iob.h>
+#include <nuttx/mqueue.h>
+#include <nuttx/semaphore.h>
 #include <nuttx/wireless/bluetooth/bt_core.h>
 #include <nuttx/wireless/bluetooth/bt_gatt.h>
 #include <nuttx/wireless/bluetooth/bt_hci.h>
@@ -196,9 +200,79 @@ void peripheral_disconnect(struct bt_conn_s *connection)
 }
 
 int peripheral_notify(struct bt_conn_s *connection, const uint8_t *data,
-                      size_t count)
+                      size_t count, uint8_t *blocked)
 {
   int result = bt_att_try_notify(connection, 10, data, count,
                                  peripheral_tx_ready_rust);
-  return result == -EAGAIN ? 0 : result;
+  *blocked = 0;
+  switch (result)
+    {
+      case -EAGAIN:
+        *blocked = 1;
+        return 0;
+      case -ENOBUFS:
+        *blocked = 2;
+        return 0;
+      case -ENOMEM:
+        *blocked = 3;
+        return 0;
+      default:
+        return result;
+    }
+}
+
+/* The controller still owns submitted ACL packets until their completion
+ * events arrive. This observation delays redundant retries when the queue
+ * or controller is busy. A packet moving between the queue and submit may
+ * briefly be absent from both counters; the stream still handles duplicates.
+ */
+bool peripheral_transmit_idle(struct bt_conn_s *connection)
+{
+  struct mq_attr attr;
+  irqstate_t flags;
+  bool idle;
+
+  if (file_mq_getattr(&connection->tx_queue, &attr) < 0 ||
+      attr.mq_curmsgs != 0)
+    {
+      return false;
+    }
+
+  flags = enter_critical_section();
+  idle = connection->pending_pkts == 0;
+  leave_critical_section(flags);
+  return idle;
+}
+
+void peripheral_pressure(struct bt_conn_s *connection, int32_t values[5])
+{
+  struct mq_attr attr;
+  int credits;
+  irqstate_t flags;
+
+  values[0] = iob_navail(true);
+  values[1] = nxsem_get_value(&g_btdev.le_pkts_sem, &credits) < 0 ?
+              -32768 : credits;
+  values[2] = file_mq_getattr(&connection->tx_queue, &attr) < 0 ?
+              -1 : attr.mq_curmsgs;
+  flags = enter_critical_section();
+  values[3] = connection->pending_pkts;
+  values[4] = g_btdev.le_pkts;
+  leave_critical_section(flags);
+}
+
+/* Interval units are 1.25 ms. Capture a coherent native observation. */
+uint16_t peripheral_interval(struct bt_conn_s *connection)
+{
+  irqstate_t flags = enter_critical_section();
+  uint16_t interval = connection->le_conn_interval;
+  leave_critical_section(flags);
+  return interval;
+}
+
+int peripheral_request_interval(struct bt_conn_s *connection,
+                                uint16_t min, uint16_t max,
+                                uint16_t latency, uint16_t timeout)
+{
+  return bt_conn_le_conn_update(connection, min, max, latency, timeout);
 }

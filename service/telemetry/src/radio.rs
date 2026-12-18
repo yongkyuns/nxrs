@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
+const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
+const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 use text::Text;
 
 /// Legacy polling and notification-capable BLE byte-stream UUID triples.
@@ -138,6 +140,7 @@ struct Export {
     len: usize,
     sent: usize,
     next: Option<Instant>,
+    summary_after: Option<Instant>,
 }
 
 impl Default for Export {
@@ -152,6 +155,7 @@ impl Default for Export {
             len: 0,
             sent: 0,
             next: None,
+            summary_after: None,
         }
     }
 }
@@ -203,11 +207,33 @@ impl Export {
         }
         self.pending_start = false;
         self.next = Some(now + self.version.unwrap().batch_interval());
+        self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
         Ok(true)
     }
 
-    /// True means this turn serviced the pending frame, even if it just ended.
-    /// Bytes cannot be replaced or another batch consumed while a suffix remains.
+    /// While recording, sensor batches own the stream. Summaries are still
+    /// needed for connection state and map requests, so bound ordinary
+    /// summary admission to one per second and allow explicit map requests.
+    /// A continuously ready capture must still allow fresh dashboard state.
+    fn can_offer_summary(&self, capture: &Capture, now: Instant, urgent: bool) -> bool {
+        self.next.is_none()
+            || urgent
+            || (self.len == 0
+                && self.summary_after.is_none_or(|deadline| {
+                    now >= deadline
+                        && (!capture.batch_ready()
+                            || now >= deadline + RECORDING_SUMMARY_MAX_DEFER)
+                }))
+    }
+
+    fn summary_accepted(&mut self, now: Instant) {
+        if self.next.is_some() {
+            self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
+        }
+    }
+
+    /// True means a suffix remains. A completed write releases the frame so
+    /// the consumer can use the same turn for the next batch.
     fn write_pending(&mut self, stream: &mut impl Write) -> io::Result<bool> {
         if self.len == 0 {
             return Ok(false);
@@ -222,7 +248,7 @@ impl Export {
             self.sent = 0;
             self.len = 0;
         }
-        Ok(true)
+        Ok(self.len != 0)
     }
 
     fn service(
@@ -240,7 +266,13 @@ impl Export {
         let version = self.version.unwrap();
         if let Some(batch) = capture.take(&mut self.bytes, now >= deadline, version)? {
             self.len = batch.len;
-            self.next = (!batch.terminal).then(|| now + version.batch_interval());
+            self.next = (!batch.terminal).then(|| {
+                if capture.batch_ready() {
+                    now
+                } else {
+                    now + version.batch_interval()
+                }
+            });
             if batch.terminal {
                 // The terminal key is now owned by this immutable wire frame.
                 // Pool retirement does not destroy it during partial writes.
@@ -549,7 +581,9 @@ impl<'a, L: Listener> Output<'a, L> {
                                 Ok(frame)
                             })?
                     };
-                    return Ok(None);
+                    if !notifications || !self.publication.is_idle() {
+                        return Ok(None);
+                    }
                 }
                 if !notifications {
                     self.drained = match conn.flush() {
@@ -591,14 +625,27 @@ impl<'a, L: Listener> Output<'a, L> {
     }
 
     /// Sample and queue one summary if the stream can accept it. The producer
-    /// is called only after admission. There is no hidden rate limit: the
-    /// caller advances its cadence only when this returns true.
+    /// is called only after admission. The caller advances its cadence when
+    /// this returns true. During recording, ordinary summaries are admitted
+    /// at most once per second and defer to complete sensor batches for at most
+    /// one further second, at an export frame boundary.
     /// Pending frame bytes are never replaced, including during export.
     /// Choose a cadence that leaves service turns without queued summaries for
     /// export and tile progress; see [`Self::service`] for their priority.
-    pub fn offer(&mut self, snapshot: impl FnOnce() -> Snapshot) -> bool {
-        if self.live && (self.drained || self.listener.notifying()) && self.publication.is_idle() {
+    pub fn offer(
+        &mut self,
+        capture: &Capture,
+        now: Instant,
+        urgent: bool,
+        snapshot: impl FnOnce() -> Snapshot,
+    ) -> bool {
+        if self.live
+            && (self.drained || self.listener.notifying())
+            && self.publication.is_idle()
+            && self.export.can_offer_summary(capture, now, urgent)
+        {
             self.publication.offer(snapshot());
+            self.export.summary_accepted(now);
             true
         } else {
             false
@@ -609,15 +656,22 @@ impl<'a, L: Listener> Output<'a, L> {
     /// Only an authenticated notification peer that requested the syslog flag
     /// receives these records. Legacy requests and polling peers are unchanged.
     /// The caller offers due summaries first and owns the log rate allowance.
-    /// No read occurs while another frame is pending; a partial syslog frame
+    /// No read occurs while another frame or a complete sensor batch is pending;
+    /// a partial syslog frame
     /// retains its bytes and has a three-second deadline on the current stream.
     pub fn offer_syslog(
         &mut self,
+        capture: &Capture,
         now: Instant,
         sequence: u64,
         read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
     ) -> io::Result<bool> {
-        if !self.live || !self.listener.notifying() || !self.export.syslog || self.export.len != 0 {
+        if !self.live
+            || !self.listener.notifying()
+            || !self.export.syslog
+            || self.export.len != 0
+            || capture.batch_ready()
+        {
             return Ok(false);
         }
         self.publication
@@ -800,6 +854,89 @@ mod tests {
             offset = end;
         }
         frames
+    }
+
+    #[test]
+    fn full_backlog_retains_an_active_service_deadline() {
+        let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
+        let now = Instant::now();
+        let mut export = Export::default();
+        let mut peer = Peer::request(Version::Timed);
+        request(&mut export, &mut peer);
+        assert!(export.start(&mut capture, now).unwrap());
+
+        // A short transport stall can leave several complete batches queued.
+        // The consumer's next turn must remain the active transport poll,
+        // rather than imposing a fresh 75 ms short-batch delay each time.
+        for sequence in 0..48 {
+            gnss.record(fix(sequence));
+        }
+        let resumed = now + Duration::from_millis(240);
+        export.service(&mut capture, &mut peer, resumed).unwrap();
+        assert_eq!(frames(&peer.output).len(), 1);
+        assert_eq!(export.next, Some(resumed));
+
+        let active_poll = resumed + Duration::from_millis(15);
+        export
+            .service(&mut capture, &mut peer, active_poll)
+            .unwrap();
+        assert_eq!(frames(&peer.output).len(), 2);
+        assert_eq!(export.next, Some(active_poll));
+
+        let complete = active_poll + Duration::from_millis(15);
+        export.service(&mut capture, &mut peer, complete).unwrap();
+        assert_eq!(frames(&peer.output).len(), 3);
+        assert_eq!(
+            export.next,
+            Some(complete + Version::Timed.batch_interval())
+        );
+    }
+
+    #[test]
+    fn recording_bounds_summary_traffic_and_defers_to_queued_samples() {
+        let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
+        let now = Instant::now();
+        let mut export = Export::default();
+        let mut peer = Peer::request(Version::Timed);
+        assert!(export.can_offer_summary(&capture, now, false));
+        request(&mut export, &mut peer);
+        assert!(export.start(&mut capture, now).unwrap());
+        assert!(!export.can_offer_summary(&capture, now, false));
+        assert!(export.can_offer_summary(&capture, now, true));
+        let later = now + Duration::from_secs(1);
+        assert!(export.can_offer_summary(&capture, later, false));
+        for sequence in 0..16 {
+            gnss.record(fix(sequence));
+        }
+        assert!(!export.can_offer_summary(&capture, later, false));
+        let overdue = later + RECORDING_SUMMARY_MAX_DEFER;
+        assert!(export.can_offer_summary(&capture, overdue, false));
+        peer.steps.push_back(WriteStep::Limit(3));
+        export.service(&mut capture, &mut peer, overdue).unwrap();
+        assert!(!export.can_offer_summary(&capture, overdue, false));
+        export.service(&mut capture, &mut peer, overdue).unwrap();
+        assert!(export.can_offer_summary(&capture, overdue, false));
+        export.summary_accepted(overdue);
+        assert!(!export.can_offer_summary(&capture, overdue, false));
+    }
+
+    #[test]
+    fn completed_suffix_allows_the_next_ready_batch_in_the_same_turn() {
+        let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
+        let now = Instant::now();
+        let mut export = Export::default();
+        let mut peer = Peer::request(Version::Timed);
+        request(&mut export, &mut peer);
+        assert!(export.start(&mut capture, now).unwrap());
+        for sequence in 0..32 {
+            gnss.record(fix(sequence));
+        }
+        peer.steps.push_back(WriteStep::Limit(3));
+        export.service(&mut capture, &mut peer, now).unwrap();
+        assert_eq!(peer.output.len(), 3);
+        export.service(&mut capture, &mut peer, now).unwrap();
+        assert_eq!(frames(&peer.output).len(), 2);
+        assert_eq!(export.len, 0);
     }
 
     #[test]

@@ -112,7 +112,8 @@ int main(void)
       fail_frame = cause == 0;
       fail_buffer = cause == 1;
       queue_result = cause == 2 ? -ETIMEDOUT : cause == 3 ? -EAGAIN : 0;
-      assert(bt_att_try_notify(&conn, 10, value, sizeof(value), ready) == -EAGAIN);
+      int expected = cause == 0 ? -ENOBUFS : cause == 1 ? -ENOMEM : -EAGAIN;
+      assert(bt_att_try_notify(&conn, 10, value, sizeof(value), ready) == expected);
       assert(queued == cause && !frame_in_use && !buffer_in_use);
       assert(conn.notify_tx_ready == (cause >= 2 ? ready : NULL));
 

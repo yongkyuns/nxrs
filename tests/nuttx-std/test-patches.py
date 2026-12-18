@@ -707,13 +707,16 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 if label == "patched":
                     declaration = (function_definition(native, "struct esp_irq_entry_s\n") +
                                    ";\n" + declaration)
+                owner_setup = ("static int esp_alloc_irq(",) if label == "patched" else ()
                 owner_teardown = ("int esp_teardown_irq_on_cpu(",) if label == "patched" else ()
+                owner_route = ("int esp_setup_irq_get_cpu(",) if label == "patched" else ()
                 functions = "\n\n".join(function_definition(native, signature) for signature in (
                     "IRAM_ATTR static int esp_cpuint_to_irq(",
                     "IRAM_ATTR static void isr_adapter_func(",
                     "int esp_set_handle(", "intr_handle_t esp_get_handle(",
                     "int esp_get_irq(", "static void esp_clear_handle(",
-                    "int esp_setup_irq_with_flags_intrstatus(", *owner_teardown,
+                    *owner_setup, "int esp_setup_irq_with_flags_intrstatus(",
+                    *owner_route, *owner_teardown,
                     "void esp_teardown_irq(",
                 ))
                 program = self.base / f"esp-irq-lifetime-{label}.c"
@@ -1268,6 +1271,33 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                     self.assertEqual(result.returncode, 0, result.stderr)
                     result = subprocess.run([str(executable)], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_vhci_packet_permit_is_returned_only_by_completion(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        native = (source / "arch/xtensa/src/esp32s3/esp32s3_ble.c").read_text()
+        template = (ROOT / "tests/nuttx-std/esp-vhci-permit.c").read_text()
+        types = function_definition(native, "struct esp32s3_ble_priv_s\n") + ";"
+        functions = "\n\n".join(function_definition(native, signature) for signature in (
+            "static void esp32s3_ble_send_ready(", "static int esp32s3_ble_send("))
+        program = self.base / "esp-vhci-permit.c"
+        binary = self.base / "esp-vhci-permit"
+        program.write_text(template.replace("/* TYPES */", types).replace("/* FUNCTIONS */", functions))
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(program), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+
+    def test_deferred_frees_reclaim_idle_cpu_under_pressure(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        native = (source / "mm/mm_heap/mm_malloc.c").read_text()
+        template = (ROOT / "tests/nuttx-std/mm-deferred-frees.c").read_text()
+        program = self.base / "mm-deferred-frees.c"
+        binary = self.base / "mm-deferred-frees"
+        program.write_text(template.replace("/* FUNCTIONS */", function_definition(native, "static bool free_delaylist(")))
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(program), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
 
     def test_bluetooth_notify_admission_reports_backpressure(self):
         source, _, _, _ = self.fixture("nuttx")
