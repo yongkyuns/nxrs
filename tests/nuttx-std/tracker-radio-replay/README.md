@@ -38,6 +38,51 @@ before the tracker starts and after the radio and tracker have stopped, to avoid
 introducing heap walks into the live pairing workload. The test owner uses a 16 KiB
 stack and a bounded 16-event inbox. These are fixture resources.
 
+## Qualify shared ESP32-S3 startup and SPI master DMA
+
+The optional native fixture forces CoreS3 board bring-up onto CPU 1 and
+checks that the wireless interrupt registration restores its caller's affinity.
+It opens and closes the common interrupt four times on CPU 1, including in
+the PSRAM profile where the legacy flash-cache interrupt is otherwise unused.
+Before starting playback, it connects the CoreS3 SPI2 MOSI pin to MISO through
+the GPIO matrix with chip selects inactive, at 1 MHz. It checks data and guard bytes for
+internal RAM, PSRAM, mixed, receive-only and in-place exchanges over different
+word sizes, address alignments and descriptor boundaries. The fixture restores
+the display wiring and releases its test buffers before normal tracker startup.
+
+Use the same command above with this extra source and linker wrapping:
+
+```sh
+EXTRALINKCMDS='--wrap=board_late_initialize --wrap=nxrs_wifi_test_credentials' cargo nxrs build \
+  --manifest-path tests/nuttx-std/tracker-radio-replay/Cargo.toml \
+  --profile cores3-main-radio-replay --features probe \
+  --overlay /path/to/playback.toml \
+  --target-c-source tests/nuttx-std/wifi/ffi/credentials.c \
+  --target-c-source tests/nuttx-std/tracker-radio-replay/native/esp32s3-startup-spi.c \
+  --out target/tracker-radio-spi-replay
+```
+
+The fixture must report CPU1 startup success and 160 passing SPI exchanges
+before the full radio coexistence test. The shared SPI2/SPI3 master driver
+uses one internal staging buffer per enabled bus with PSRAM, sized by the
+existing `ESP32S3_SPI_DMA_BUFSIZE` (5,120 bytes on the CoreS3). It uses direct
+DMA for suitable internal buffers and polling for unsuitable buffers when
+PSRAM is disabled. The SPI interface returns no transfer status. A failed DMA
+wait stops the engines before any staged receive data is copied. Enable native
+SPI error diagnostics to see the recoverable error report. A non-quiescent
+engine triggers a fatal error to protect caller memory.
+
+In the current CoreS3 qualification, four boot runs passed the 160 exchanges
+each. The 390-second recording delivered all 78,139 inputs with zero fusion
+resets and three addressed WPA2 reconnects. The recording ended before the
+1,984-frame app run and reported its terminal sensor fault. The separate
+725-frame rapid-reconnect run passed another three reconnects, reported zero
+input gaps and resets, and exited successfully. One earlier initial association
+timed out. The automated iPhone harness below checks authenticated export and
+recording continuity during the same reconnect sequence. A separate ESP32-S3 DevKit
+build compiled both SPI masters and the legacy cache interrupt with one CPU
+and PSRAM disabled. Only CoreS3 was tested on hardware.
+
 ## Use the iPhone without scanning
 
 Install a signed Debug build of NxrsMonitor on the test iPhone. The existing

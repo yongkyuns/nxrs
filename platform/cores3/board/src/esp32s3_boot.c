@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Board registration only; device protocols belong to Rust capability HALs. */
 #include <nuttx/config.h>
-#include <errno.h>
-#include <sched.h>
 #include <nuttx/board.h>
 #include <nuttx/arch.h>
 #include <arch/board/board.h>
@@ -79,28 +77,6 @@ static struct gpio_dev_s g_gpio10 =
 #if defined(CONFIG_ESPRESSIF_BLE) || defined(CONFIG_ESPRESSIF_WIFI_STATION)
 static void cores3_radio_initialize(void)
 {
-#ifdef CONFIG_SMP
-  cpu_set_t saved;
-  cpu_set_t core0;
-
-  /* The Espressif shared software interrupt must be allocated on CPU 0. */
-
-  CPU_ZERO(&core0);
-  CPU_SET(0, &core0);
-  if (sched_getaffinity(0, sizeof(saved), &saved) < 0 ||
-      sched_setaffinity(0, sizeof(core0), &core0) < 0)
-    {
-      syslog(LOG_ERR, "CoreS3 radio startup affinity failed: %d\n", errno);
-      return;
-    }
-
-  if (up_cpu_index() != 0)
-    {
-      syslog(LOG_ERR, "CoreS3 radio startup did not move to CPU 0\n");
-      goto restore_affinity;
-    }
-#endif
-
 #ifdef CONFIG_ESPRESSIF_WIFI_BT_COEXIST
   int coexist = esp_wifi_bt_coexist_init();
   if (coexist < 0)
@@ -125,13 +101,6 @@ static void cores3_radio_initialize(void)
     }
 #endif
 
-#ifdef CONFIG_SMP
-restore_affinity:
-  if (sched_setaffinity(0, sizeof(saved), &saved) < 0)
-    {
-      syslog(LOG_ERR, "CoreS3 radio affinity restore failed: %d\n", errno);
-    }
-#endif
 }
 #endif
 #endif
