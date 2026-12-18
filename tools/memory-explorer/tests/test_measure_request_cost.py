@@ -85,6 +85,25 @@ class CostTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "inventory"):
             cost.admit_context(self.root, ledger, patches)
 
+    def test_later_patch_source_chain_is_verified(self):
+        patches, ledger = self.context()
+        path = "mm/mm_heap/mm_malloc.c"
+        prior = cost.digest(self.root / path)
+        self.file(path, "later-patched")
+        later = {"name": "later.patch", "files": {
+            path: {"before": prior, "after": cost.digest(self.root / path)}}}
+        ledger["patches"].append(later)
+        selected, _, followups = cost.admit_context(self.root, ledger, patches)
+        self.assertEqual(selected, "entry")
+        self.assertEqual(followups, [(later, later["files"])])
+        later["files"][path]["before"] = "wrong"
+        with self.assertRaisesRegex(RuntimeError, "patch chain differs"):
+            cost.admit_context(self.root, ledger, patches)
+        later["files"][path]["before"] = prior
+        self.file(path, "drift")
+        with self.assertRaisesRegex(RuntimeError, "source differs"):
+            cost.admit_context(self.root, ledger, patches)
+
     def test_duplicate_patch_ledger_is_rejected(self):
         patches, ledger = self.context()
         ledger["patches"].append(ledger["patches"][0])

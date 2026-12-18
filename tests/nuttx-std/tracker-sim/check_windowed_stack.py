@@ -46,7 +46,10 @@ def check_windowed_stack(disassembly):
                 continue
             if entry:
                 windowed = True
-                found_tracker |= rust_symbol == 'nxrs_motion_tracker::runtime::track'
+                tracker = 'nxrs_motion_tracker::runtime::track'
+                found_tracker |= (rust_symbol == tracker or
+                                  (rust_symbol.startswith(tracker + '::<') and
+                                   rust_symbol.endswith('>')))
             elif windowed and SP_ARITHMETIC.match(line):
                 raise ValueError(f'{rust_symbol} changes a1 without MOVSP: {line.strip()}')
     if not found_tracker:

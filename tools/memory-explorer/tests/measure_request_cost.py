@@ -3,7 +3,10 @@
 
 Compare the entry-only and paired allocator patches with tracing enabled and
 compiled out. Private source/configuration overlays borrow real native headers
-from a prepared, read-only NuttX context. Object sections and GCC stack frames
+from a prepared, read-only NuttX context. Reconstruct the original recorder
+patch preimage when later patches overlap its sources, so both recorder
+variants use exactly the same allocator code at the recorder patch boundary.
+Object sections and GCC stack frames
 are not final-link costs, call-chain bounds, peak stack use, or timing evidence.
 """
 
@@ -129,12 +132,13 @@ class Commands:
         finally:
             (self.output / "commands.json").write_text(json.dumps(self.commands, indent=2) + "\n")
 
-    def apply_patch(self, directory, patch, *, reverse=False, ignore_space_change=False):
+    def apply_patch(self, directory, patch, *, reverse=False, ignore_space_change=False, paths=()):
         command = ["git", "-c", "core.autocrlf=false", "apply"]
         if reverse:
             command.append("--reverse")
         if ignore_space_change:
             command.append("--ignore-space-change")
+        command.extend("--include=" + path for path in paths)
         # Git otherwise discovers the enclosing checkout and skips paths
         # outside the scratch directory's repository-relative prefix.
         environment = {"GIT_CEILING_DIRECTORIES": str(directory.parent)}
@@ -161,9 +165,24 @@ def admit_context(context, ledger, patches):
     require(len(admitted) == 1, "Context recorder patch is neither the baseline nor the candidate")
     selected = patches[admitted[0]]
     require(sorted(record.get("files", {})) == selected["paths"], "Context patch file inventory differs")
-    for name, identity in record["files"].items():
-        require(digest(context / name) == identity["after"], f"Context patched source differs: {name}")
-    return admitted[0], record
+    # Later patches can change the same sources. Check the ordered digest
+    # chain and its final state, then reconstruct the recorder preimage in a
+    # disposable copy before applying either recorder variant.
+    expected = {name: identity["after"] for name, identity in record["files"].items()}
+    followups = []
+    for later in ledger["patches"][ledger["patches"].index(record) + 1:]:
+        files = {name: identity for name, identity in later.get("files", {}).items()
+                 if name in PATHS}
+        if not files:
+            continue
+        for name, identity in files.items():
+            require(name not in expected or identity["before"] == expected[name],
+                    f"Context patch chain differs: {name}")
+            expected[name] = identity["after"]
+        followups.append((later, files))
+    for name, value in expected.items():
+        require(digest(context / name) == value, f"Context patched source differs: {name}")
+    return admitted[0], record, followups
 
 
 def cost_configuration(text, enabled):
@@ -356,11 +375,25 @@ def measure(args, commands):
     guard = hashes([context / path for path in PATHS] + [args.config, args.context_receipt,
                     context / ".config", context / "include/nuttx/config.h"])
     ledger = json.loads(args.context_receipt.read_text())
-    selected, context_patch = admit_context(context, ledger, patches)
+    selected, context_patch, followups = admit_context(context, ledger, patches)
+    later_patches = []
+    for later, files in followups:
+        name = later["name"]
+        require(Path(name).name == name, "Invalid context patch name")
+        patch = repo / Path(PATCH).parent / name
+        require(digest(patch) == later["sha256"] and
+                patch_paths(patch.read_text()) == sorted(later["files"]),
+                f"Context patch differs: {name}")
+        later_patches.append((patch, files))
+        guard.update(hashes([patch]))
     pristine = output / "pristine"
     for path in PATHS:
         (pristine / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(context / path, pristine / path)
+    for patch, files in reversed(later_patches):
+        commands.apply_patch(pristine, patch, reverse=True, paths=files)
+        require(all(digest(pristine / path) == identity["before"] for path, identity in files.items()),
+                f"Reconstructed source differs before {patch.name}")
     commands.apply_patch(pristine, patch_files[selected], reverse=True)
     require(all(digest(pristine / path) == identity["before"] for path, identity in context_patch["files"].items()),
             "Reconstructed original source differs from the context patch ledger")
@@ -434,7 +467,9 @@ def measure(args, commands):
     return {"schema_version": 1, "evidence": "arm_allocator_recorder_translation_unit_cost", "passed": True,
         "scope": "Six complete production C translation units; no final link or runtime execution",
         "nuttx_revision": NUTTX_REVISION, "context": str(context), "context_recorder_patch": selected,
-        "patches": patches, "original_sources": original, "input_sha256": guard, "compiler": version,
+        "patches": patches, "original_sources": original,
+        "later_overlapping_patches_reversed": [record["name"] for record, _ in followups],
+        "input_sha256": guard, "compiler": version,
         "compiler_inputs_sha256": tool_hashes, "optimization": args.optimization,
         "harness_sha256": harness_hashes,
         "compiler_policy": {"kind": "explicit recorded object-measurement flags, not final firmware build flags",
@@ -454,6 +489,7 @@ def measure(args, commands):
             "Request/result bytes exclude ordinary heap notes, markers and other concurrent events",
             "Runtime-filtered calls still update counters/IDs; they are not the compile-disabled control",
             "The note ring reservation is unchanged; larger records consume its existing capacity",
+            "Overlapping later patches to the measured sources are reversed for both recorder variants",
             "No timing, interrupt/SMP cost, physical-board or full-firmware overhead qualification"]}
 
 
