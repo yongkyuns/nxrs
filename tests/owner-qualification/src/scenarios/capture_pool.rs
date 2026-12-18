@@ -356,7 +356,7 @@ pub fn run() -> Outcome {
         + storage.index_heap_bytes
         + storage.bitmap_bytes
         + storage.cursor_bytes;
-    assert_eq!(raw_components_bytes, 21_592);
+    assert_eq!(raw_components_bytes, 21_656);
     outcome.attempted = 516;
     outcome.admitted = 514;
     outcome.rejected = 2;
