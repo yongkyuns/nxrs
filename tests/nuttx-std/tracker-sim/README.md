@@ -264,9 +264,10 @@ target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
 ```
 
 The explicit `probe` feature exposes telemetry capture and pooled messaging
-instrumentation hooks for qualification. The BLE export high-water and
-service-gap measurements checked here are part of the normal telemetry path,
-including their `Info` log. Native diagnostics remain controlled by the profile.
+instrumentation hooks for qualification. The BLE export high-water,
+reserved capacity and service-gap measurements are part of the normal telemetry
+path, including their `Info` log. Native diagnostics remain controlled by the
+profile.
 
 The simulated phone scans the dashboard QR code, authenticates and starts
 full-rate export while a cellular TCP payload is held. After both links deliver
@@ -295,7 +296,29 @@ export even with the link up. A receiver that discards data after a gap
 also has to recover during the legacy export reconnect.
 The test requires contiguous sequences, queue recovery, an advancing cellular
 stream, and one UTC mapping for sensor records on BLE, USB and cellular TLS.
+A full-rate run also requires the requested span of sensor timestamps. After
+the scheduled BLE faults, the Stamp terminates PPP and refuses redial while
+the same authenticated BLE stream continues. Both IMUs and GNSS must export
+fresh data at their configured rates during the outage. The collector must
+receive fresh sensor records over a new TLS connection after PPP redial, and
+BLE samples must advance past that recovery without sequence gaps. CI checks
+one outage; `--ppp-reconnects` selects additional outages on the same stream.
 A legacy export reconnect uses the same pairing key.
+
+The full-rate test uses the product's 4.5-second capture retention budget plus
+64 burst records. At 100, 100 and 2 Hz this reserves 973 slots. The firmware
+reports the actual capacity and the test requires spare capacity at the observed
+high-water mark. An independent USB snapshot of each source supplies a guest-clock
+reference for receiver backlog. Observed lag must fit the retention budget and
+return to within two USB report intervals (one second) after each scheduled BLE
+stall and at stream completion. Count, sequence continuity, source-clock span
+and rate are checked independently of host elapsed time. The four-second
+dashboard freshness gate also uses the guest source clock and requires each
+snapshot to advance. Host receive intervals, paced-notification scheduling delay,
+and the maximum interval between BLE service calls are reported for diagnosis.
+Host timeouts still bound a stalled test. This avoids using CI runner scheduling
+latency as a firmware deadline while preserving the real bounded-delivery
+requirements. The existing heap, stack and guard checks remain mandatory.
 
 The coexistence profile uses an 8 MiB PSRAM user heap, matching the physical
 CoreS3 memory arrangement. The dashboard runner selects QEMU memory from the
@@ -355,18 +378,19 @@ The current merged source still requires fresh `--export` and
 comes from the heap, so stack headroom alone cannot qualify the change.
 Physical CoreS3 qualification remains a separate gate.
 
-For a five-minute soak, pass `--export --export-seconds 300 --timeout 440`.
+For a five-minute export soak with three PPP outages, pass
+`--export --export-seconds 300 --ppp-reconnects 3 --timeout 540`.
 The runner repeats the fault sequence and checks that the export catches up
 after each minute. CI runs one sequence.
 
 CoreS3 production qualification uses the physical display, both IMUs at
 100 Hz, GNSS at 2 Hz and a cellular TLS collector while a physical iPhone
 receives the stream. Compare source sequence ranges against the phone's
-decoded counts. The firmware reports queue high-water and maximum time
+decoded counts. The firmware reports queue high-water, capacity and maximum time
 between BLE service calls when the session ends. Check that the queue
 drains after a stall and that the worst supported load leaves sustained
-capacity for recovery. The 512-sample queue covers about 2.5 seconds
-of complete blockage at the nominal source rate.
+capacity for recovery. The current 973-slot reservation covers the configured
+4.5-second stall and 64-record burst allowance at the nominal source rate.
 
 On the unbuffered TCP build, this control reproduced a 4.02-second BLE gap and
 zero records during the hold. With bounded TCP writes enabled, three

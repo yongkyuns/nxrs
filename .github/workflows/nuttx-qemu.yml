@@ -115,9 +115,10 @@ jobs:
   esp32s3:
     name: Xtensa firmware execution (qualification)
     runs-on: ubuntu-24.04
-    # Setup/build/prior stages take ~27 min; 12 aiding cases allow 120 s each.
-    # Leave room for the complete matrix, artifact upload and runner variation.
-    timeout-minutes: 60
+    # Budget 46 min for setup, builds and preceding scenarios on slower runners,
+    # 24 min for 12 aiding cases, and 10 min for evidence upload and cleanup.
+    # Each execution scenario retains its own timeout.
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -322,7 +323,7 @@ jobs:
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
-            --wall-clock --export --timeout 190 --log target/tracker-coexist-sim/coexist.log
+            --wall-clock --export --ppp-reconnects 1 --timeout 220 --log target/tracker-coexist-sim/coexist.log
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \

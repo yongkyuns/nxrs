@@ -983,7 +983,7 @@ through operational `Info`, `Warn` and `Error` messages. Hosted runs retain an
 already installed logger. The application uses the `log` crate's default
 compile-time policy.
 
-The telemetry service records BLE export queue high-water and maximum
+The telemetry service records BLE export queue high-water, reserved capacity and maximum
 service-gap measurements in ordinary builds and logs them at `Info` when an
 export session ends. The application's `probe` feature exposes the telemetry
 capture and pooled messaging instrumentation hooks used by qualification:

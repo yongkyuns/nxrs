@@ -415,6 +415,11 @@ impl Capture {
         high_water
     }
 
+    /// Actual retained sample slots, or zero when export was not reserved.
+    pub fn capacity(&self) -> usize {
+        self.owner.as_ref().map_or(0, pooled::Owner::capacity)
+    }
+
     /// Drain only published work without waiting for a preempted producer.
     /// The caller includes a bounded deadline while this returns true.
     pub fn retire(&mut self) -> bool {
@@ -955,6 +960,7 @@ pub(crate) mod tests {
         let (mut capture, [_, _, mut gnss]) =
             Capture::new(config([None; 2], [None; 2], false)).unwrap();
         assert!(capture.owner.is_none());
+        assert_eq!(capture.capacity(), 0);
         let view = capture.view();
         let Measurement::Gnss(mut point) = fix(1) else {
             unreachable!()
@@ -981,6 +987,7 @@ pub(crate) mod tests {
         let origin = u64::from(u32::MAX) - 2;
         for version in [Version::Fixed, Version::Compact, Version::Timed] {
             let (mut capture, mut publishers) = fixture(scales);
+            assert_eq!(capture.capacity(), pooled::CAPACITY);
             let Measurement::Gnss(mut anchor) = fix(0) else {
                 unreachable!()
             };
