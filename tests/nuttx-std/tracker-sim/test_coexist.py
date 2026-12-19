@@ -1,16 +1,20 @@
 import asyncio
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
 from queue import Queue
 import tempfile
+import struct
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, call, patch
 
 from bumble.hci import HCI_Reset_Command
-from coexist import (STACK_GUARD_ASSERTION, OutageStamp, Scenario, check_capture_capacity,
-                     check_dashboard_gap, check_export_lag, export_duration_met, export_rates)
+from coexist import (HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION, HeapRow, OutageStamp, Scenario,
+                     check_capture_capacity, check_dashboard_gap, check_export_lag, check_heap_rows,
+                     export_duration_met, export_rates, read_active_heap, validate_active_heaps,
+                     validate_tracker_heap_cycles)
 from dashboard import Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
 from run import TERMINATE_ID, control
 # Keep the existing CI entry point; these also run without BLE dependencies.
@@ -32,6 +36,50 @@ class MemoryConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'PSRAM size'):
                 psram_arguments(image)
 
+
+class HeapRecoveryTests(unittest.TestCase):
+    def heaps(self):
+        return {'Kmem': HeapRow(200_000, 60_000, 140_000, 100_000, 130_000, 20, 3),
+                'Umem': HeapRow(8_000_000, 200_000, 7_800_000, 400_000, 7_700_000, 30, 4)}
+
+    def test_joined_recovery_rejects_retention_fragmentation_and_new_peaks(self):
+        warm = self.heaps()
+        validate_tracker_heap_cycles(warm, warm, [warm] * 3)
+        with self.assertRaisesRegex(AssertionError, 'distinct SRAM and PSRAM'):
+            check_heap_rows({'Umem': warm['Umem']})
+        for name, change, message in (
+            ('Kmem', {'used': 60_064, 'free': 139_936}, 'live heap drift'),
+            ('Umem', {'maxfree': 7_699_999}, 'largest free block'),
+            ('Kmem', {'nfree': 4}, 'free block count'),
+            ('Umem', {'nused': 31}, 'retained block count'),
+            ('Umem', {'maxused': 400_001}, 'heap peak increased'),
+        ):
+            with self.subTest(name=name, change=change), self.assertRaisesRegex(AssertionError, message):
+                validate_tracker_heap_cycles(warm, warm, [{**warm, name: replace(warm[name], **change)}])
+
+    def test_active_windows_allow_transient_work_but_detect_persistent_drift(self):
+        warm = self.heaps()
+        busy = {**warm, 'Kmem': replace(warm['Kmem'], used=60_128, free=139_872, nused=21)}
+        reference = [warm, busy, warm, busy, warm]
+        validate_active_heaps(reference, [[busy] * HEAP_SAMPLE_COUNT])
+        drift = {**busy, 'Kmem': replace(busy['Kmem'], used=60_129, free=139_871)}
+        with self.assertRaisesRegex(AssertionError, 'active cycle 1: retained heap drift'):
+            validate_active_heaps(reference, [[drift] * HEAP_SAMPLE_COUNT])
+        fragmented = {**warm, 'Umem': replace(warm['Umem'], maxfree=7_699_999)}
+        with self.assertRaisesRegex(AssertionError, 'largest free block regressed'):
+            validate_active_heaps(reference, [[fragmented] * HEAP_SAMPLE_COUNT])
+
+
+class HeapObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_waits_for_native_snapshot_and_decodes_both_heaps(self):
+        k = (200_000, 60_000, 140_000, 100_000, 130_000, 20, 3)
+        u = (8_000_000, 200_000, 7_800_000, 400_000, 7_700_000, 30, 4)
+        panel = SimpleNamespace(addresses={'tracker_heap_request': 0x100},
+                                word=AsyncMock(side_effect=[0, 0, 1]), query=AsyncMock(),
+                                read=AsyncMock(return_value=struct.pack('<14I', *k, *u)))
+        self.assertEqual(await read_active_heap(panel), {'Kmem': HeapRow(*k), 'Umem': HeapRow(*u)})
+        panel.query.assert_awaited_once_with('writel 0x100 1')
+        panel.read.assert_awaited_once_with('tracker_heap_rows', 56)
 
 class StackGuardTests(unittest.TestCase):
     def test_guard_assertion_identifies_the_console_on_one_or_two_cores(self):

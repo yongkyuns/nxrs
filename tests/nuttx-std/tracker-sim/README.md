@@ -302,7 +302,9 @@ the same authenticated BLE stream continues. Both IMUs and GNSS must export
 fresh data at their configured rates during the outage. The collector must
 receive fresh sensor records over a new TLS connection after PPP redial, and
 BLE samples must advance past that recovery without sequence gaps. CI checks
-one outage; `--ppp-reconnects` selects additional outages on the same stream.
+three outages; `--ppp-reconnects` selects the number of outages on the same
+stream. The second recovery also withholds TCP SYN packets through a collector
+dial timeout before allowing TLS to reconnect.
 A legacy export reconnect uses the same pairing key.
 
 The full-rate test uses the product's 4.5-second capture retention budget plus
@@ -325,14 +327,39 @@ CoreS3 memory arrangement. The dashboard runner selects QEMU memory from the
 effective firmware configuration. This permits the same bounded fusion, export
 and TLS storage reservations while retaining the internal heap for native work.
 The coexistence image also enables NuttX stack coloration, the stack monitor,
-and a 256-byte scheduler guard. During `--export` and `--tiles`, the harness checks the
-peak touched stack against the usable capacity for the tracker and all its
-workers, including both IMU tasks. It warns below 20% free and fails below
-15% free. The same workload runs with the hardware watchdog armed.
-After warm-up, three restart, pairing, export and shutdown cycles must recover
-the same free heap. The largest user-heap free block must stay at least 44 KiB and at
-least as large as it was after warm-up. QEMU then touches the last word of the
-console task's guard and requires the scheduler to assert.
+and a 256-byte scheduler guard. During `--export` and `--tiles`, the harness checks
+the peak touched stack against the usable capacity for the tracker and its
+workers, including both IMU tasks. The full resource qualification also checks
+the native Bluetooth, work-queue, idle and console stacks and the stack monitor
+itself. It warns below 20% free and fails below 15% free. The same workload runs
+with the hardware watchdog armed.
+
+The coexistence fixture asks the existing low-priority work queue to sample
+NuttX's kernel SRAM (`Kmem`) and user PSRAM (`Umem`) heaps with the normal
+allocator locks. It retains seven scalar fields per heap, including used/free
+bytes, historical peak, largest free block, and used/free block counts. The
+host requests snapshots through qtest before link loss, during refused redial
+and the TCP dial timeout, and after each TLS recovery. Five connected samples
+per observation window distinguish retained memory from ordinary in-flight
+traffic. After the first connected recovery, subsequent recovery windows must
+stay within the measured warm allocation and fragmentation envelope. The two
+heap walks are separate observations and may reclaim deferred frees; they are
+resource diagnostics, not a simultaneous memory snapshot or a physical timing
+benchmark.
+
+After the long export, one warm-up and three checked complete tracker lifetimes
+each start the display, both sensors, fusion, BLE, PPP and a TLS collector. Each
+rejects an invalid BLE export request, recovers the authenticated export with
+notification loss, and forces a refused PPP redial and TLS recovery while
+export continues. Each app must shut down successfully. The checked active
+windows are compared with the warm lifetime's connected recovery window. The
+joined `/proc/meminfo` samples from both heaps must return to the warm used and
+free bytes and allocation-block count, with no smaller largest free block, no
+increase in free-block count and no higher historical allocation peak. The
+largest free PSRAM block must remain at least 44 KiB for the next capture
+reservation. The structured observations and stack peaks are retained in
+`coexist.resources.json` even when a check fails. QEMU then touches the last
+word of the console task's guard and requires the scheduler to assert.
 On an interrupt-driven switch the assertion reuses the outgoing task's saved
 registers to report the fault.
 
@@ -378,8 +405,8 @@ The current merged source still requires fresh `--export` and
 comes from the heap, so stack headroom alone cannot qualify the change.
 Physical CoreS3 qualification remains a separate gate.
 
-For a five-minute export soak with three PPP outages, pass
-`--export --export-seconds 300 --ppp-reconnects 3 --timeout 540`.
+For a five-minute export soak with three PPP outages and the repeated complete
+lifecycle checks, pass `--export --export-seconds 300 --ppp-reconnects 3 --timeout 660`.
 The runner repeats the fault sequence and checks that the export catches up
 after each minute. CI runs one sequence.
 
