@@ -699,7 +699,9 @@ optional adapters added from a consumed package's
 and each value is a table with `feature` and `consumer-feature`. Both
 name ordinary declared Cargo features. The consumer feature must select the
 independent software operation that needs the adapter. Only bound capabilities
-are selected. Explicitly forcing an unbound adapter is rejected.
+are selected. The firmware entry package declares the adapter owner as a direct
+dependency, including when the entry embeds an application as a library.
+Explicitly forcing an unbound adapter is rejected.
 The `driver_features` report includes
 the catalogue's required resource features as well as chip features.
 Dry runs do not claim compiler, SDK, binary-target or physical-resource qualification.

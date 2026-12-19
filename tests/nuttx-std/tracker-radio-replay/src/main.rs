@@ -334,6 +334,10 @@ mod physical {
     }
 
     pub fn run() -> ExitCode {
+        if !connectivity::configured(connectivity::Route::Wifi) {
+            println!("NXRS_REPLAY_WIFI profile_binding_missing");
+            return ExitCode::FAILURE;
+        }
         let frames = match std::env::args().nth(1) {
             Some(value) if value.parse::<u32>().is_ok_and(|frames| frames > 0) => value,
             Some(_) => return ExitCode::FAILURE,
@@ -342,6 +346,7 @@ mod physical {
         let reconnects = match std::env::args().nth(2).as_deref() {
             None => [65, 223, 350],
             Some("rapid-reconnects") => [20, 45, 65],
+            Some("reconnects") => [65, 223, 350],
             Some(_) => return ExitCode::FAILURE,
         };
         let Ok((ssid, credentials)) = wifi_scan_owner::station::credentials() else {
@@ -364,7 +369,8 @@ mod physical {
                     frames,
                     "--ble".to_owned(),
                 ]
-                .into_iter(),
+                .into_iter()
+                .chain(std::env::args().skip(3)),
                 pairing_key,
             )
         } else {

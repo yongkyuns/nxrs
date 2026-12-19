@@ -2570,6 +2570,7 @@ dependencies = [
  "nxrs-boot",
  "nxrs-build-support",
  "nxrs-camera",
+ "nxrs-connectivity-service",
  "nxrs-console",
  "nxrs-detection-service",
  "nxrs-detector",
@@ -2702,6 +2703,7 @@ name = "nxrs-tracker-radio-replay"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "nxrs-connectivity-service",
  "nxrs-device",
  "nxrs-motion-tracker",
  "nxrs-std-wifi",

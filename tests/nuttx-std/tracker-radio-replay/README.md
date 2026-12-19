@@ -31,6 +31,18 @@ The replay defaults to 1,984 tracker frames. For a shorter manual fixture
 run, `tracker_radio_replay 725 rapid-reconnects` keeps the same input timing
 and reconnects at 20, 45 and 65 seconds.
 
+For cellular coexistence, use the `m5stack-cores3-stamp-catm` profile with an
+attached modem and active SIM. Pass the normal tracker IP options after the
+frame count and reconnect schedule, for example:
+
+```text
+tracker_radio_replay 1984 reconnects --cellular-apn APN --collector IPV4:PORT --collector-pin SHA256 --collector-report-secs 5
+```
+
+The fixture still owns Wi-Fi and the app owns PPP for its collector. Check
+collector receipt while Wi-Fi is addressed and across all three reconnects.
+
+
 A full pass requires three confirmed addressed reconnects during the replay,
 both estimator lanes with zero input loss and continuity resets, and a complete,
 sequence-contiguous phone recording spanning all three reconnects. CPU counters are sampled outside reconnect attempts. Heap snapshots are taken
