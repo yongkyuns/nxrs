@@ -741,6 +741,30 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("cycles=200 live_bytes=0", result.stdout)
 
+    def test_esp32s3_wireless_irq_owner(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        native = (source / "arch/xtensa/src/common/espressif/esp_wireless.c").read_text()
+        types = function_definition(native, "struct esp_wireless_priv_s\n") + ";"
+        functions = "\n\n".join(function_definition(native, signature) for signature in (
+            "static int esp_wireless_release(", "int esp_wireless_init(",
+            "int esp_wireless_deinit(",
+        ))
+        template = (ROOT / "tests/nuttx-std/esp32s3-wireless-owner.c").read_text()
+        program = self.base / "esp32s3-wireless-owner.c"
+        binary = self.base / "esp32s3-wireless-owner"
+        program.write_text(template.replace("/* TYPES */", types)
+                           .replace("/* FUNCTIONS */", functions))
+        compiled = subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(program),
+            "-o", str(binary),
+        ], capture_output=True, text=True, timeout=30)
+        self.assertEqual(compiled.returncode, 0, compiled.stderr)
+        result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("rollback and retry pass", result.stdout)
+
     def test_att_disconnect_resolves_pending_and_detaches_before_callbacks(self):
         source, _, _, _ = self.fixture("nuttx")
         result = self.apply("nuttx", source)

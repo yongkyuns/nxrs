@@ -85,8 +85,9 @@ resetting `Reports` before reconnecting under the caller's retry policy.
 The BLE operation instead accepts summaries through `radio::Output::offer`;
 the application requests their cadence. During sensor export, ordinary summaries
 are admitted at most once per second. Complete sensor batches can defer an
-ordinary summary for one further second, after which it is admitted at an
-export frame boundary. An explicit map request can still advertise its key immediately.
+ordinary summary for one further second. An overdue summary waits in the
+existing publisher until the current export frame finishes and is sent before
+the next batch. An explicit map request can still advertise its key immediately.
 `offer` reports whether the snapshot was accepted and calls its snapshot closure
 only after admission. The protocol operation owns export batching and session
 deadlines. A pending export request or an idle map or relay

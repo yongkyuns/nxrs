@@ -214,16 +214,17 @@ impl Export {
     /// While recording, sensor batches own the stream. Summaries are still
     /// needed for connection state and map requests, so bound ordinary
     /// summary admission to one per second and allow explicit map requests.
-    /// A continuously ready capture must still allow fresh dashboard state.
+    /// After the deferral limit, queue a snapshot even during a partial
+    /// export write. The publisher sends it after that frame completes and
+    /// before the next sensor batch.
     fn can_offer_summary(&self, capture: &Capture, now: Instant, urgent: bool) -> bool {
         self.next.is_none()
             || urgent
-            || (self.len == 0
-                && self.summary_after.is_none_or(|deadline| {
-                    now >= deadline
-                        && (!capture.batch_ready()
-                            || now >= deadline + RECORDING_SUMMARY_MAX_DEFER)
-                }))
+            || self.summary_after.is_none_or(|deadline| {
+                now >= deadline
+                    && ((self.len == 0 && !capture.batch_ready())
+                        || now >= deadline + RECORDING_SUMMARY_MAX_DEFER)
+            })
     }
 
     fn summary_accepted(&mut self, now: Instant) {
@@ -628,7 +629,8 @@ impl<'a, L: Listener> Output<'a, L> {
     /// is called only after admission. The caller advances its cadence when
     /// this returns true. During recording, ordinary summaries are admitted
     /// at most once per second and defer to complete sensor batches for at most
-    /// one further second, at an export frame boundary.
+    /// one further second. An overdue summary can wait in the publisher
+    /// while an export frame finishes; it is sent before the next batch.
     /// Pending frame bytes are never replaced, including during export.
     /// Choose a cadence that leaves service turns without queued summaries for
     /// export and tile progress; see [`Self::service`] for their priority.
@@ -912,11 +914,13 @@ mod tests {
         let overdue = later + RECORDING_SUMMARY_MAX_DEFER;
         assert!(export.can_offer_summary(&capture, overdue, false));
         peer.steps.push_back(WriteStep::Limit(3));
-        export.service(&mut capture, &mut peer, overdue).unwrap();
-        assert!(!export.can_offer_summary(&capture, overdue, false));
-        export.service(&mut capture, &mut peer, overdue).unwrap();
+        export.service(&mut capture, &mut peer, later).unwrap();
+        assert!(!export.can_offer_summary(&capture, later, false));
         assert!(export.can_offer_summary(&capture, overdue, false));
         export.summary_accepted(overdue);
+        assert!(!export.can_offer_summary(&capture, overdue, false));
+        assert!(!export.write_pending(&mut peer).unwrap());
+        assert_eq!(frames(&peer.output).len(), 1);
         assert!(!export.can_offer_summary(&capture, overdue, false));
     }
 

@@ -150,12 +150,12 @@
       "0176-esp32s3-synchronize-i2c-transfers-on-smp.patch",
       "0177-esp32s3-guard-entropy-across-radio-reconnects.patch",
       "0178-xtensa-save-boolean-register.patch",
-      "0179-esp32s3-clean-spi-psram-transmit.patch",
-      "0180-esp32s3-stage-spi-psram-write-only.patch",
       "0181-bluetooth-retain-negotiated-connection-interval.patch",
       "0182-bluetooth-respect-disabled-host-flow-control.patch",
       "0183-esp32s3-wait-for-vhci-packet-completion.patch",
-      "0184-bluetooth-distinguish-notification-resource-exhaustion.patch"
+      "0184-bluetooth-distinguish-notification-resource-exhaustion.patch",
+      "0185-esp32s3-own-wireless-cache-interrupt.patch",
+      "0186-esp32s3-stage-spi-master-dma-exchanges.patch"
     ]
   },
   "mcuboot": {
