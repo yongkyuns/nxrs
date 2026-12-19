@@ -29,6 +29,7 @@ MAX_WALL_BLE_GAP = 2.5
 TCP_HOLD_MS = 3200
 SPACED_NOTIFICATION_LOSSES = 10
 EXPORT_SAMPLES_PER_MINUTE = 6_000
+RECONNECT_TIMEOUT = 35
 STACK_GUARD_BYTES = 256
 STACK_GUARD_ASSERTION = re.compile(
     rb'Assertion failed stack margin overwritten[^\n]+task(?:\(CPU\d+\))?: tracker_sim_init\b')
@@ -42,6 +43,22 @@ EXPORT_FAULTS = (
     (4_500, 'hold credits'),
     (5_850, 'check recovery'),
 )
+
+
+def export_rates(intervals, elapsed_ms):
+    assert all(duration > 0 for duration in elapsed_ms), elapsed_ms
+    rates = [samples * 1000 / duration for samples, duration in zip(intervals, elapsed_ms)]
+    assert all(92 <= rate <= 108 for rate in rates[:2]) and 1.8 <= rates[2] <= 2.2, rates
+    return rates
+
+
+def export_duration_met(minimum, count, first, latest):
+    if min(count[:2]) < minimum or count[2] < minimum // 50:
+        return False
+    # Require source-clock coverage as well as record counts. A compressed
+    # burst cannot stand in for the requested observation window.
+    return all(end[1] - start >= minimum * 10 - period
+               for start, end, period in zip(first, latest, (10, 10, 500)))
 
 
 async def start_stack_monitor(guest):
@@ -207,6 +224,12 @@ class OutageStamp(TcpStamp):
         else:
             super().command(line)
 
+    def terminate_link(self):
+        if self.terminated:
+            assert self.terminate_ack and self.ipcp and self.dials > self.lost_dial
+            self.terminated = self.terminate_ack = False
+        super().terminate_link()
+
     def ipv4(self, body):
         ip_length = (body[0] & 0xf) * 4
         tcp_length = (body[ip_length + 12] >> 4) * 4
@@ -275,18 +298,21 @@ class Scenario:
                 self.tls_connections.add(number)
             elif event == 'closed':
                 self.collector_closures.append((number, value))
+            elif event == 'invalid':
+                raise AssertionError(f'collector connection {number}: {value}')
             elif event == 'frame' and is_live(value[1]):
                 check_fix(value[1])
                 self.collector_samples[number] = value[1]
         return connection in self.tls_connections and connection in self.collector_samples
 
-    async def sample_export(self, guest, panel, phone, key, seconds):
+    async def sample_export(self, guest, panel, phone, key, seconds, reconnects):
         panel_work = panel.addresses['tracker_panel_work_us']
         await panel.query(f'writel {panel_work:#x} 0x7d0')
         busy_before = await panel.word('tracker_panel_busy_rows')
 
         before = self.collector_samples[1]['imu1_received_ms']
         previous = None
+        collector_connection = 1
         for minimum in (100 * seconds, 200):
             if previous is not None:
                 _, rejected, retired = await authenticated_link(phone, key)
@@ -296,7 +322,9 @@ class Scenario:
                 print('PASS: tracker retires the link after an invalid export request', flush=True)
             connection, stream, disconnected = await authenticated_link(
                 phone, key, retain_out_of_order=previous is None)
-            latest = await self.export_window(guest, stream, minimum, previous, disconnected)
+            latest, collector_connection = await self.export_window(
+                guest, stream, minimum, previous, disconnected, collector_connection,
+                reconnects if previous is None else 0)
             after = len(guest.buffer)
             await connection.disconnect()
             metrics = re.compile(rb'motion-tracker BLE export: high_water=(\d+) samples max_service_gap=(\d+) us\n')
@@ -307,8 +335,10 @@ class Scenario:
                   flush=True)
             previous = latest
         assert guest.gnss.navigation == (500, 1)
-        assert self.collector_live(1) and self.collector_samples[1]['imu1_received_ms'] > before
-        assert self.tls_connections == {1} and not self.collector_closures
+        assert self.collector_live(collector_connection)
+        assert self.collector_samples[collector_connection]['imu1_received_ms'] > before
+        assert len(self.tls_connections) == 1 + reconnects
+        assert collector_connection not in {number for number, _ in self.collector_closures}
         assert await panel.word('tracker_panel_busy_rows') > busy_before
         await panel.query(f'writel {panel_work:#x} 0')
         print('PASS: full-rate export reconnected with the same pairing key and continuing cellular TLS', flush=True)
@@ -317,7 +347,8 @@ class Scenario:
         assert await panel.pairing_key() == key
         print('PASS: the tracker offers its pairing code again after disconnect', flush=True)
 
-    async def export_window(self, guest, stream, minimum, previous, disconnected):
+    async def export_window(self, guest, stream, minimum, previous, disconnected,
+                            collector_connection, reconnects):
         version = 3 if previous is None else 1
         link = guest.ble_link
         if version == 3:
@@ -347,8 +378,20 @@ class Scenario:
         if version == 1:
             faults = iter(((40, 'legacy losses'),))
         fault = next(faults, None)
-        async with asyncio.timeout(15 + minimum / 92), asyncio.TaskGroup() as stalls:
-            while min(count[:2]) < minimum or count[2] < minimum // 50 or len(dashboard) < 2:
+        recovery = None
+        async with asyncio.timeout(15 + minimum / 92 + reconnects * RECONNECT_TIMEOUT), asyncio.TaskGroup() as stalls:
+            while True:
+                if export_duration_met(minimum, count, first, latest) and len(dashboard) >= 2:
+                    if not reconnects or (recovery is not None and recovery.done()):
+                        break
+                    if recovery is None:
+                        # Keep reading the same export stream while the modem loses
+                        # and restores its link. No new BLE session may hide a gap.
+                        assert fault is None, f'export finished before scheduled fault at {fault}'
+                        assert self.collector_live(1)
+                        assert self.tls_connections == {1} and not self.collector_closures
+                        recovery = stalls.create_task(self.reconnect_export(
+                            guest, latest, count, collector_connection, reconnects))
                 try:
                     record = await asyncio.wait_for(stream.export_record(), timeout=6)
                 except TimeoutError as error:
@@ -411,6 +454,8 @@ class Scenario:
                         link.notifications_to_drop = 2
                 fault = next(faults, None)
         assert fault is None, f'export finished before scheduled fault at {fault}'
+        if recovery is not None:
+            collector_connection = recovery.result()
         assert not link.notifications_to_drop and stream.out_of_order > 0
         if version == 3:
             link.notification_rate = 0
@@ -419,7 +464,7 @@ class Scenario:
             usb_tick = guest.samples[-1]['imu'][0]['received_ms']
             assert usb_tick - latest[0][1] < 800, (usb_tick, latest[0][1])
             snapshot = guest.samples[-1]
-            for reading in [*snapshot['imu'], snapshot['gnss'], self.collector_samples[1]['gnss']]:
+            for reading in [*snapshot['imu'], snapshot['gnss'], self.collector_samples[collector_connection]['gnss']]:
                 assert reading['utc_ms'] - reading['received_ms'] == clock_offset
             print('PASS: the 4.8–5.5 kB/s BLE limit retained all samples, with one UTC mapping on BLE, USB and TLS',
                   flush=True)
@@ -430,14 +475,60 @@ class Scenario:
                   flush=True)
         else:
             print('PASS: a receiver that discards out-of-order packets still recovers', flush=True)
-        rates = [(n - 1) * 1000 / (end[1] - start) for n, end, start in zip(count, latest, first)]
-        assert all(92 <= rate <= 108 for rate in rates[:2]) and 1.8 <= rates[2] <= 2.2, rates
+        elapsed = [end[1] - start for end, start in zip(latest, first)]
+        rates = export_rates([n - 1 for n in count], elapsed)
         times = [started, *dashboard, time.monotonic()]
         gap = max(end - start for start, end in zip(times, times[1:]))
         assert gap < 4, ('dashboard became stale during full-rate export', gap)
         print(f'PASS: BLE export counts {count}, rates {[round(rate, 2) for rate in rates]}, '
+              f'source spans {elapsed} ms, '
               f'zero sequence gaps and {len(dashboard)} dashboard snapshots with max gap {gap:.2f}s', flush=True)
-        return latest
+        return latest, collector_connection
+
+    async def reconnect_export(self, guest, latest, count, connection, reconnects):
+        stamp = self.stamp
+        for cycle in range(reconnects):
+            assert self.collector_live(connection) and stamp.ipcp and stamp.data_mode
+            floor = guest.samples[-1]['imu'][0]['received_ms']
+            before = count.copy()
+            before_ticks = latest.copy()
+            denied = stamp.denied
+            dial = stamp.dials
+            stamp.hold = True
+            stamp.terminate_link()
+            # The USB clock supplies a floor independent of the buffered BLE
+            # records. A new dial must actually be refused while export advances.
+            try:
+                await wait_until(
+                    lambda: stamp.terminate_ack and stamp.denied > denied
+                    and all(sample[1] > floor + 1500 for sample in latest)
+                    and all(after - start >= minimum for after, start, minimum in
+                            zip(count, before, (150, 150, 3))),
+                    'fresh full-rate BLE samples while PPP redial is refused', timeout=15)
+            finally:
+                stamp.hold = False
+            offline = [after - start for after, start in zip(count, before)]
+            rates = export_rates(offline, [end[1] - start[1] for end, start in zip(latest, before_ticks)])
+            floor = guest.samples[-1]['imu'][0]['received_ms']
+
+            def recovered():
+                self.collector_live(connection)  # Drain independent collector events.
+                if not (stamp.data_mode and stamp.ipcp and stamp.dials > dial):
+                    return None
+                return next((number for number, sample in self.collector_samples.items()
+                             if number > connection and number in self.tls_connections
+                             and sample['imu1_received_ms'] > floor), None)
+
+            await wait_until(recovered, 'fresh collector TLS on redialed PPP', timeout=15)
+            connection = recovered()
+            assert connection is not None
+            floor = self.collector_samples[connection]['imu1_received_ms']
+            await wait_until(lambda: all(sample[1] > floor for sample in latest),
+                             'all BLE sources after collector TLS recovery', timeout=5)
+            print(f'PASS: PPP reconnect {cycle + 1}/{reconnects}, BLE exported {offline} samples '
+                  f'at {[round(rate, 2) for rate in rates]} Hz during link loss, '
+                  f'fresh collector TLS connection {connection}', flush=True)
+        return connection
 
     async def hold_acl_credits(self, guest, individual=False):
         def source_time():
@@ -568,7 +659,7 @@ class Scenario:
         if args.export:
             await start_stack_monitor(guest)
         offset = len(guest.buffer)
-        frames = 2 * (args.export_seconds + 30) if args.export else FRAMES
+        frames = 2 * (args.export_seconds + 30 + args.ppp_reconnects * RECONNECT_TIMEOUT) if args.export else FRAMES
         guest.command(
             f'motion_tracker --frames {frames} '
             f'--interval-ms {INTERVAL_MS} --stream-usb --ble '
@@ -577,7 +668,7 @@ class Scenario:
         key = await panel.pairing_key()
         await wait_until(lambda: self.collector_live(1), 'initial cellular TLS telemetry', 12)
         if args.export:
-            await self.sample_export(guest, panel, phone, key, args.export_seconds)
+            await self.sample_export(guest, panel, phone, key, args.export_seconds, args.ppp_reconnects)
             await tracker_exit(guest, offset, frames, args.timeout)
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
             check_stack_headroom(bytes(guest.buffer[offset:]))
@@ -731,6 +822,8 @@ def main():
     scenario_kind = parser.add_mutually_exclusive_group()
     scenario_kind.add_argument('--export', action='store_true', help='qualify authenticated full-rate BLE export')
     parser.add_argument('--export-seconds', type=int, default=60)
+    parser.add_argument('--ppp-reconnects', type=int, default=1,
+                        help='PPP outages during the same full-rate export (default: one)')
     scenario_kind.add_argument('--tiles', action='store_true', help='verify full-rate export during BLE and PPP tile delivery')
     parser.add_argument('--tile-write-loss', action='store_true', help='drop one unacknowledged tile write in --tiles')
     parser.add_argument('--timeout', default=100, type=float)
@@ -740,6 +833,8 @@ def main():
         parser.error('--tile-write-loss requires --tiles')
     if args.export and args.export_seconds < 60:
         parser.error('--export-seconds must be at least 60 for the three credit-stall controls')
+    if args.ppp_reconnects < 0:
+        parser.error('--ppp-reconnects must be nonnegative')
     args.wall_clock = args.shift is None
     args.log.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='nxrs-coexist-', dir='/tmp') as folder:

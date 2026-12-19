@@ -295,6 +295,13 @@ export even with the link up. A receiver that discards data after a gap
 also has to recover during the legacy export reconnect.
 The test requires contiguous sequences, queue recovery, an advancing cellular
 stream, and one UTC mapping for sensor records on BLE, USB and cellular TLS.
+A full-rate run also requires the requested span of sensor timestamps. After
+the scheduled BLE faults, the Stamp terminates PPP and refuses redial while
+the same authenticated BLE stream continues. Both IMUs and GNSS must export
+fresh data at their configured rates during the outage. The collector must
+receive fresh sensor records over a new TLS connection after PPP redial, and
+BLE samples must advance past that recovery without sequence gaps. CI checks
+one outage; `--ppp-reconnects` selects additional outages on the same stream.
 A legacy export reconnect uses the same pairing key.
 
 The coexistence profile uses an 8 MiB PSRAM user heap, matching the physical
@@ -355,7 +362,8 @@ The current merged source still requires fresh `--export` and
 comes from the heap, so stack headroom alone cannot qualify the change.
 Physical CoreS3 qualification remains a separate gate.
 
-For a five-minute soak, pass `--export --export-seconds 300 --timeout 440`.
+For a five-minute export soak with three PPP outages, pass
+`--export --export-seconds 300 --ppp-reconnects 3 --timeout 540`.
 The runner repeats the fault sequence and checks that the export catches up
 after each minute. CI runs one sequence.
 
