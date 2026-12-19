@@ -553,6 +553,9 @@ pub(crate) mod device {
         if let Some(result) = super::model::batch_command(&arguments) {
             return result;
         }
+        if !connectivity::configured(connectivity::Route::Wifi) {
+            return Err("stream qualification requires a Wi-Fi profile binding".into());
+        }
         let tls_mode = startup_mode || arguments.first().is_some_and(|value| value == "tls");
         if tls_mode {
             arguments.remove(0);

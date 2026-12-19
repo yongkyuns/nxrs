@@ -46,6 +46,9 @@ def qualify(platform, archive):
         environment['RUSTFLAGS'] = environment.get('RUSTFLAGS', '')+' -C default-linker-libraries=yes -C link-arg=-fsanitize=address,undefined'
         subprocess.run(['cargo', 'test', '--locked', '--target', host, '-p', 'nxrs-tls', '--features', 'probe'],
                        cwd=ROOT, env=environment, check=True, timeout=180)
+        subprocess.run(['cargo', 'test', '--locked', '--target', host,
+                        '-p', 'nxrs-connectivity-service', '--no-default-features', '--features', 'ble'],
+                       cwd=ROOT, env=environment, check=True, timeout=180)
         keys = []
         for name in ['first.csr', 'second.csr']:
             path = work/name

@@ -1,7 +1,7 @@
 # Home camera
 
 `home-cam` owns streaming, commissioning, TLS enrollment, detection, trial
-confirmation and OTA policy. Its entry and lifecycle use only portable HAL APIs;
+confirmation and OTA policy. Its entry and lifecycle use portable service and HAL APIs.
 console access, scheduling and device admission stay below the HAL boundary.
 Target configuration and generic entry wiring belong to `platform/`.
 
@@ -9,7 +9,10 @@ Build through `cargo nxrs build --app home-cam --platform wroom`; supply
 operator signing inputs as described in [signed updates](../../docs/firmware-updates.md).
 Saved records are loaded before network bring-up. USB opens only for missing
 first-time commissioning records; enrollment, trusted time and OTA then use
-Wi-Fi. Qualification controls remain in the
+Wi-Fi. The product supplies its saved station credentials to the shared
+[connectivity service](../../service/connectivity/README.md), which owns the
+managed IP session. The current Home Cam profiles require Wi-Fi for
+commissioning and update maintenance. Qualification controls remain in the
 [stream fixture](../../tests/nuttx-std/stream/README.md).
 
 On the WROOM, capture and the TLS writer run above the PICO inference worker.

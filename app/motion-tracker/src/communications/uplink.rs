@@ -1,8 +1,7 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
-use super::{Endpoint, Error};
-use cellular::{LinkState, Status};
+use super::Endpoint;
+use connectivity::{Egress, LinkState};
 use std::io;
-use std::thread;
 use std::time::{Duration, Instant};
 use telemetry::{collector, Snapshot};
 use tls::TcpDial;
@@ -12,53 +11,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 // Check such faults on this cadence while TLS has no pending application work.
 const IDLE_FAULT_CHECK: Duration = Duration::from_millis(100);
 
-#[derive(Clone)]
-pub struct Config {
-    pub apn: String,
-    pub collector: Option<Collector>,
-}
-
 #[derive(Clone, Copy)]
 pub struct Collector {
     pub endpoint: Endpoint,
     pub interval: Duration,
-}
-
-pub struct Modem {
-    link: Box<dyn cellular::Session>,
-}
-
-impl Modem {
-    pub fn start(config: Config) -> Result<Self, Error> {
-        if config.collector.is_some() && !tls::Identity::SUPPORTS_PINNED_CLIENT {
-            return Err(Error::TlsUnavailable("collector"));
-        }
-        let worker = thread::current();
-        let link: Box<dyn cellular::Session> = if config.collector.is_some() {
-            Box::new(
-                cellular::connect_managed_with_ingress(&config.apn, move || worker.unpark())
-                    .map_err(Error::Cellular)?,
-            )
-        } else {
-            Box::new(
-                cellular::connect_managed(&config.apn, move |_| worker.unpark())
-                    .map_err(Error::Cellular)?,
-            )
-        };
-        Ok(Self { link })
-    }
-
-    pub(super) fn state(&self) -> LinkState {
-        self.link.state()
-    }
-
-    pub(super) fn take_ingress(&self) -> bool {
-        self.link.take_ingress()
-    }
-
-    pub fn stop(&mut self) -> Result<(), Error> {
-        self.link.stop().map_err(Error::Cellular)
-    }
 }
 
 struct Retry {
@@ -83,7 +39,7 @@ impl Retry {
 pub(super) struct Output<'a> {
     endpoint: Endpoint,
     reports: collector::Reports,
-    generation: u32,
+    generation: u64,
     dial: Option<TcpDial>,
     upload: Option<collector::Upload<'a>>,
     ingress_route: bool,
@@ -127,7 +83,7 @@ impl<'a> Output<'a> {
             self.tcp_retry = Retry::new(now);
             self.tls_retry = Retry::new(now);
         }
-        let Status::Online { address } = link.status else {
+        let Ok(egress) = link.egress() else {
             return;
         };
         if let Some(upload) = self.upload.as_mut() {
@@ -155,14 +111,15 @@ impl<'a> Output<'a> {
         if now < self.tcp_retry.next.max(self.tls_retry.next) {
             return;
         }
-        let result = self.connect(now);
+        let result = self.connect(now, egress);
         match result {
             Ok(Some(socket)) => {
                 self.dial = None;
                 self.tcp_retry = Retry::new(now);
-                self.ingress_route = socket
-                    .local_addr()
-                    .is_ok_and(|local| local.ip() == std::net::IpAddr::V4(address));
+                self.ingress_route = socket.local_addr().is_ok_and(|local| {
+                    link.address()
+                        .is_some_and(|address| local.ip() == std::net::IpAddr::V4(address))
+                });
                 match identity()
                     .map_err(collector::UploadError::Tls)
                     .and_then(|identity| {
@@ -203,12 +160,13 @@ impl<'a> Output<'a> {
         Ok(admitted)
     }
 
-    fn connect(&mut self, now: Instant) -> io::Result<Option<std::net::TcpStream>> {
+    fn connect(&mut self, now: Instant, egress: Egress) -> io::Result<Option<std::net::TcpStream>> {
         if let Some(dial) = self.dial.as_mut() {
             return dial.poll(now);
         }
-        self.dial = Some(TcpDial::start(
+        self.dial = Some(TcpDial::start_on(
             self.endpoint.address,
+            egress.interface_index(),
             now + CONNECT_TIMEOUT,
         )?);
         Ok(None)
@@ -223,7 +181,7 @@ impl<'a> Output<'a> {
     }
 
     pub fn next_service(&self, link: LinkState, poll: Instant) -> Option<Instant> {
-        if !matches!(link.status, Status::Online { .. }) {
+        if link.egress().is_err() {
             return None;
         }
         Some(if self.dial.is_some() || self.upload.is_some() {

@@ -24,12 +24,12 @@ fn invalid_intervals_preserve_the_callers_endpoint_before_starting_io() {
     pending.as_mut().unwrap().interval = Duration::from_millis(100);
     for interval in [Duration::ZERO, Duration::MAX] {
         let mut config = test_config();
-        config.cellular = Some(CellularConfig {
+        config.ip = IpConfig::Cellular {
             apn: "fixture".into(),
-            collector: Some(Collector {
-                endpoint: Endpoint::parse("127.0.0.1:1", &"01".repeat(32)).unwrap(),
-                interval,
-            }),
+        };
+        config.collector = Some(Collector {
+            endpoint: Endpoint::parse("127.0.0.1:1", &"01".repeat(32)).unwrap(),
+            interval,
         });
         let error = Communications::start(config, &mut pending, || {})
             .err()
@@ -100,19 +100,20 @@ fn telemetry() -> (
 }
 
 fn test_config() -> Config {
-    let service = ble::peripheral::Service {
-        uuid: ble::Uuid([0; 16]),
-        ingress: ble::Uuid([1; 16]),
-        egress: ble::Uuid([2; 16]),
+    let service = connectivity::ble::Service {
+        uuid: connectivity::ble::Uuid([0; 16]),
+        ingress: connectivity::ble::Uuid([1; 16]),
+        egress: connectivity::ble::Uuid([2; 16]),
     };
     Config {
         ble: BleServices {
-            pairing: service,
-            telemetry: service,
+            legacy: service,
+            notifications: Some(service),
         },
         pair_on_start: false,
         allow_ble: false,
-        cellular: None,
+        ip: IpConfig::System,
+        collector: None,
         relays: Relays::default(),
         names: Names::default(),
     }

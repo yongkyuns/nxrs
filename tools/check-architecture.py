@@ -166,7 +166,13 @@ def inspect(metadata: dict, root: Path) -> list[str]:
                 if roles[target] not in ALLOWED[role]:
                     errors.append(f'{context}: forbidden {role} -> {roles[target]} edge')
             elif dep_path:
-                errors.append(f'{context}: local dependency is outside classified workspace packages')
+                # Reviewed third-party source capsules remain external packages.
+                # Permit only the already-qualified owner and exact vendor path.
+                vendor = root / 'vendor' / dep['name']
+                if (dep['name'] not in ('microflow', 'ppproto')
+                        or dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())
+                        or Path(dep_path).resolve() != vendor):
+                    errors.append(f'{context}: local dependency is outside classified workspace packages')
             elif (role in PORTABLE and dep['name'] not in PORTABLE_EXTERNAL
                   and dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())):
                 errors.append(f'{context}: external dependency has not been qualified as portable')

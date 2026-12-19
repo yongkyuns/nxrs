@@ -69,6 +69,11 @@ impl Interface {
         Ok(Self(name))
     }
 
+    pub fn index(&self) -> Option<core::num::NonZeroU32> {
+        // SAFETY: Interface owns the terminated name throughout the lookup.
+        core::num::NonZeroU32::new(unsafe { cellular_interface_index(self.0.as_ptr()) })
+    }
+
     pub fn bring_up(&self, address: Ipv4Addr, gateway: Ipv4Addr) -> io::Result<()> {
         let name = self.0.as_ptr();
         // SAFETY: the kernel supplied the terminated interface name. Each call
@@ -94,6 +99,7 @@ unsafe extern "C" {
     fn cellular_nonblock() -> c_int;
     fn cellular_raw(fd: c_int) -> c_int;
     fn cellular_poll(uart: c_int, tun: c_int, stop: c_int, interest: c_int, ms: c_int) -> c_int;
+    fn cellular_interface_index(name: *const c_char) -> u32;
     fn cellular_tun(fd: c_int, name: *mut c_char) -> c_int;
     fn cellular_addr(name: *const c_char, addr: *const u8) -> c_int;
     fn cellular_gateway(name: *const c_char, addr: *const u8) -> c_int;

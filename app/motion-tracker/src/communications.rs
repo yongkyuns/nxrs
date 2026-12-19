@@ -10,23 +10,41 @@ mod uplink;
 use crate::error::CommunicationsError as Error;
 use aiding::Aiding;
 pub(super) use aiding::Config as AidingConfig;
-use ble::{Uuid, peripheral::Service};
+use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
+use connectivity::Session as _;
 use maps::wire::Response;
 use maps::{Key, Tile};
 use navigation::observations::ObservationReader;
+pub(super) use remote::Relays;
 use remote::Reply;
-pub(super) use remote::{DIRECT_RELAY_AVAILABLE, Relays};
 use std::cell::OnceCell;
 use std::io;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use telemetry::{
-    BleServices, BleStatus, BleView, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint,
-    Snapshot, radio,
-};
-pub use uplink::{Collector, Config as CellularConfig};
+use telemetry::{radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Snapshot};
+pub use uplink::Collector;
+
+#[derive(Clone)]
+pub enum IpConfig {
+    System,
+    Wifi { ssid: String, password: String },
+    Cellular { apn: String },
+}
+
+impl IpConfig {
+    fn selected(&self, ingress: bool) -> connectivity::Config<'_> {
+        match self {
+            Self::System => connectivity::Config::System,
+            Self::Wifi { ssid, password } => connectivity::Config::Wifi {
+                ssid: ssid.as_bytes(),
+                password: password.as_bytes(),
+            },
+            Self::Cellular { apn } => connectivity::Config::Cellular { apn, ingress },
+        }
+    }
+}
 
 const ACTIVE_POLL: Duration = Duration::from_millis(15);
 const MAX_REPORT_INTERVAL: Duration = Duration::from_secs(86_400);
@@ -34,7 +52,8 @@ const MAX_REPORT_INTERVAL: Duration = Duration::from_secs(86_400);
 pub fn config(
     pair_on_start: bool,
     allow_ble: bool,
-    cellular: Option<CellularConfig>,
+    ip: IpConfig,
+    collector: Option<Collector>,
     relays: Relays,
 ) -> Config {
     let service = |base| Service {
@@ -44,12 +63,13 @@ pub fn config(
     };
     Config {
         ble: BleServices {
-            pairing: service(0),
-            telemetry: service(0x20),
+            legacy: service(0),
+            notifications: Some(service(0x20)),
         },
         pair_on_start,
         allow_ble,
-        cellular,
+        ip,
+        collector,
         relays,
         names: Names {
             product: "motion-tracker",
@@ -108,7 +128,8 @@ pub struct Config {
     pub ble: BleServices,
     pub pair_on_start: bool,
     allow_ble: bool,
-    pub cellular: Option<CellularConfig>,
+    pub ip: IpConfig,
+    pub collector: Option<Collector>,
     pub relays: Relays,
     pub names: Names,
 }
@@ -227,7 +248,7 @@ impl Communications {
         if let Some(telemetry) = telemetry.as_ref() {
             validate_interval(telemetry.interval, "telemetry report interval")?;
         }
-        if let Some(collector) = config.cellular.as_ref().and_then(|config| config.collector) {
+        if let Some(collector) = config.collector {
             validate_interval(collector.interval, "collector report interval")?;
         }
         Self::start_owner(telemetry, move |incoming| {
@@ -409,39 +430,37 @@ fn run(
         Err(error) => return Err(Error::Priority(error)),
     }
     telemetry.capture.register_owner();
-    let metered = config.cellular.is_some();
-    let collector = config.cellular.as_ref().and_then(|config| config.collector);
-    let mut modem =
-        config
-            .cellular
-            .take()
-            .and_then(|cellular| match uplink::Modem::start(cellular) {
-                Ok(modem) => Some(modem),
-                Err(error) => {
-                    log::warn!("{} cellular disabled: {error}", config.names.product);
-                    None
-                }
-            });
-    // A failed requested modem does not admit an ambient IP fallback.
-    if metered && modem.is_none() {
-        config.relays = Relays::default();
+    if config.collector.is_some() && !tls::Identity::SUPPORTS_PINNED_CLIENT {
+        log::warn!("{} collector TLS unavailable", config.names.product);
+        config.collector = None;
     }
-    let result = serve(
-        shared,
-        &config,
-        modem.as_ref().map(|modem| (modem, collector)),
-        telemetry,
-        notify,
-    );
-    // Both transports and their shared TLS identity have left scope.
-    let stopped = modem.as_mut().map_or(Ok(()), uplink::Modem::stop);
+    let requested_ip = config.ip.selected(config.collector.is_some());
+    let route = requested_ip.route();
+    let owner = thread::current();
+    let wake = move || owner.unpark();
+    let mut link = match connectivity::open(requested_ip, wake.clone()) {
+        Ok(link) => link,
+        Err(error) => {
+            log::warn!("{} {route:?} disabled: {error}", config.names.product);
+            config.relays = Relays {
+                map: None,
+                time: config.relays.time.filter(|_| config.relays.phone_time),
+                phone_time: config.relays.phone_time,
+            };
+            config.collector = None;
+            connectivity::open(connectivity::Config::Offline, wake).map_err(Error::Connectivity)?
+        }
+    };
+    let result = serve(shared, &config, route, &mut link, telemetry, notify);
+    let stopped = link.stop().map_err(Error::Connectivity);
     result.and(stopped)
 }
 
 fn serve(
     shared: &Mutex<Shared>,
     config: &Config,
-    modem: Option<(&uplink::Modem, Option<Collector>)>,
+    route: connectivity::Route,
+    ip: &mut impl connectivity::Session,
     telemetry: &mut Telemetry,
     notify: &mut impl FnMut(),
 ) -> Result<(), Error> {
@@ -459,19 +478,19 @@ fn serve(
     }
     let mut requests = remote::Requests::new(config.relays, Instant::now(), config.names.product);
     let mut next_radio = Instant::now();
-    let mut link_generation = 0;
+    let mut link_generation = 0_u64;
     let mut pairing_failed = false;
     let mut command = config.pair_on_start.then_some(Pairing::Start);
-    let mut cellular = modem
-        .and_then(|(_, collector)| collector)
+    let mut collector = config
+        .collector
         .map(|collector| uplink::Output::new(collector, Instant::now(), config.names.product));
     // The relay shares one connection for maps and GNSS. A display can
     // start pairing while the collector or relay is already active.
     let connections = usize::from(config.allow_ble)
-        + usize::from(cellular.is_some())
+        + usize::from(collector.is_some())
         + usize::from(config.relays.map.is_some() || config.relays.time.is_some());
     let tls = || identity::get(&identity, connections, tls::open);
-    let mut cellular_status = None;
+    let mut route_status = None;
     let mut reported_failure = false;
 
     let result = loop {
@@ -491,36 +510,42 @@ fn serve(
         };
         capture.retire();
         let now = Instant::now();
-        let ingress = modem.is_some_and(|(modem, _)| modem.take_ingress());
-        let link = modem.map(|(modem, _)| modem.state());
-        let link_changed = link.is_some_and(|link| {
-            let changed = link.generation != link_generation;
-            link_generation = link.generation;
-            changed
-        });
-        let ip_route_online = match link {
-            Some(link) => {
-                let online = matches!(link.status, cellular::Status::Online { .. });
-                if !config.relays.phone_time
-                    && (link_changed || !online)
-                    && requests.retire_aiding()
-                {
-                    if let Some(seed) = aiding.as_mut() {
-                        seed.unavailable(now);
-                    }
-                }
-                online
-            }
-            None => DIRECT_RELAY_AVAILABLE,
-        };
-        if let Some(link) = link {
-            let status = link.status;
-            if cellular_status != Some(status) {
-                log::info!("{} cellular {status:?}", config.names.product);
-                cellular_status = Some(status);
+        // The IP owner retains any fault alongside its route generation.
+        let _ = ip.poll(now);
+        let ingress = ip.take_ingress();
+        let link = ip.state();
+        let link_changed = link.generation != link_generation;
+        link_generation = link.generation;
+        let egress = link.egress().ok();
+        let ip_route_online = egress.is_some();
+        if !config.relays.phone_time
+            && (link_changed || !ip_route_online)
+            && requests.retire_aiding()
+        {
+            if let Some(seed) = aiding.as_mut() {
+                seed.unavailable(now);
             }
         }
-        if radio.as_ref().is_some_and(|output| output.expired(now)) {
+        if route != connectivity::Route::System && route_status != Some(link.status) {
+            let name = if route == connectivity::Route::Cellular {
+                "cellular"
+            } else {
+                "wifi"
+            };
+            log::info!("{} {name} {:?}", config.names.product, link.status);
+            if link.ready() && egress.is_none() {
+                log::warn!(
+                    "{} {name} has no bindable IP interface",
+                    config.names.product
+                );
+            }
+            route_status = Some(link.status);
+        }
+        if link_changed {
+            requests.set_ip_route(None);
+        }
+        requests.set_ip_route(egress);
+        if radio.as_mut().is_some_and(|output| output.expire(now)) {
             capture.finish();
             radio = None;
         }
@@ -532,12 +557,20 @@ fn serve(
                     capture.finish();
                     radio = None;
                 }
+                Pairing::Start if !connectivity::ble::AVAILABLE || !config.allow_ble => {
+                    pairing_failed = true;
+                }
                 Pairing::Start => match radio.as_mut() {
                     Some(output) => output.show_pairing_code(),
                     None => {
                         match tls().map_err(Error::Tls).and_then(|identity| {
-                            radio::pair(identity, config.ble, config.names.product)
-                                .map_err(Error::Pairing)
+                            radio::pair(
+                                identity,
+                                config.ble,
+                                config.names.product,
+                                connectivity::ble::Wake::Thread(thread::current()),
+                            )
+                            .map_err(Error::Pairing)
                         }) {
                             Ok(output) => radio = Some(output),
                             Err(error) => {
@@ -581,14 +614,14 @@ fn serve(
                 }
                 output.view()
             }
-            None if pairing_failed => unavailable(),
+            None if pairing_failed || !config.allow_ble => unavailable(),
             None => BleView::default(),
         };
         let previous = std::mem::replace(&mut shared.lock().unwrap().view, view);
         if view != previous {
             notify();
         }
-        if let Some((output, link)) = cellular.as_mut().zip(link) {
+        if let Some(output) = collector.as_mut() {
             output.service(link, ingress, now, tls, || snapshot(now));
         }
         if let Some(seed) = aiding.as_mut() {
@@ -633,7 +666,9 @@ fn serve(
         ) {
             Some(Reply::TimeStarted) => {
                 if let Some(seed) = aiding.as_mut() {
-                    seed.source_started(config.relays.phone_time || modem.is_some());
+                    seed.source_started(
+                        config.relays.phone_time || route == connectivity::Route::Cellular,
+                    );
                 }
             }
             Some(Reply::Tile(Response::Tile(tile))) => {
@@ -676,7 +711,7 @@ fn serve(
                 }
             }
             if !read {
-                if let Some(output) = cellular.as_mut() {
+                if let Some(output) = collector.as_mut() {
                     collector_log_admitted =
                         output.offer_syslog(now, sequence, |bytes| source.read(bytes))?;
                     return Ok(collector_log_admitted);
@@ -695,7 +730,7 @@ fn serve(
         let mut wake = reporting
             .then_some(summaries.next)
             .filter(|deadline| *deadline > now);
-        if let Some(deadline) = cellular
+        if let Some(deadline) = collector
             .as_ref()
             .filter(|output| output.authenticated())
             .and_then(|_| logs.next_attempt())
@@ -709,12 +744,14 @@ fn serve(
             let poll = Instant::now() + ACTIVE_POLL;
             wake = Some(wake.map_or(poll, |deadline| deadline.min(poll)));
         }
-        if let Some(deadline) = cellular
+        if let Some(deadline) = collector
             .as_ref()
-            .zip(link)
-            .and_then(|(output, link)| output.next_service(link, Instant::now() + ACTIVE_POLL))
+            .and_then(|output| output.next_service(link, Instant::now() + ACTIVE_POLL))
         {
             wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
+        }
+        if let Some(deadline) = ip.next_service() {
+            wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
         if let Some(deadline) = requests.next_service(
             Instant::now() + ACTIVE_POLL,

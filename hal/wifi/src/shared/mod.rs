@@ -14,6 +14,9 @@ impl<B: Station> Native<B> {
     }
 }
 impl<B: Station> Driver for Native<B> {
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        self.state.as_ref().and_then(Station::interface_index)
+    }
     fn check(&mut self) -> Result<(), Error> {
         if self.state.is_none() {
             self.state = Some(B::open(self.storage)?);

@@ -3,6 +3,7 @@ use std::ffi::{c_char, c_int, c_void};
 
 unsafe extern "C" {
     pub(super) fn tls_tcp_socket() -> c_int;
+    pub(super) fn tls_tcp_bind_interface(fd: c_int, index: u32) -> c_int;
     pub(super) fn tls_tcp_connect(fd: c_int, address: u32, port: u16) -> c_int;
     pub(super) fn tls_tcp_writable(fd: c_int) -> c_int;
     pub(super) fn tls_attributes_size() -> usize;
@@ -221,4 +222,9 @@ unsafe extern "C" {
         length: usize,
     ) -> c_int;
     pub(super) fn tls_pairing_cipher(ssl: *mut c_void) -> bool;
+}
+
+#[cfg(test)]
+unsafe extern "C" {
+    pub(super) fn if_nametoindex(name: *const core::ffi::c_char) -> u32;
 }

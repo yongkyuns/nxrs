@@ -7,6 +7,7 @@ edition.workspace = true
 probe = ["nxrs-detector/probe"]
 
 [dependencies]
+nxrs-connectivity-service = { path = "../../../service/connectivity" }
 nxrs-console = { path = "../../../hal/console" }
 nxrs-execution = { path = "../../../hal/execution" }
 nxrs-enrollment = { path = "../../../shared/enrollment" }

@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+nxrs-connectivity-service = { path = "../../../service/connectivity" }
 nxrs-device = { path = "../../../platform", features = ["imu", "gnss", "battery", "display", "touch"] }
 nxrs-motion-tracker = { path = "../../../app/motion-tracker" }
 nxrs-wifi = { path = "../../../hal/wifi" }

@@ -13,6 +13,16 @@
 
 _Static_assert(IFNAMSIZ == 16, "interface name ABI");
 
+uint32_t cellular_interface_index(const char *name)
+{
+#ifdef CONFIG_NETDEV_IFINDEX
+  return if_nametoindex(name);
+#else
+  (void)name;
+  return 0;
+#endif
+}
+
 int cellular_nonblock(void)
 {
   return O_NONBLOCK;

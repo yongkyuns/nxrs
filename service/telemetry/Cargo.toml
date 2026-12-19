@@ -8,13 +8,13 @@ name = "telemetry"
 
 [features]
 default = []
-ble = ["dep:nxrs-ble", "dep:nxrs-tls", "nxrs-tls/pairing", "dep:log"]
+ble = ["dep:nxrs-connectivity-service", "nxrs-connectivity-service/ble", "dep:nxrs-tls", "nxrs-tls/pairing", "dep:log"]
 collector-tls = ["dep:nxrs-tls", "dep:log"]
-probe = ["nxrs-messaging/probe", "nxrs-ble?/probe"]
+probe = ["nxrs-messaging/probe", "nxrs-connectivity-service?/probe"]
 
 [dependencies]
+nxrs-connectivity-service = { path = "../connectivity", default-features = false, optional = true }
 log = { version = "0.4", optional = true }
-nxrs-ble = { path = "../../hal/ble", features = ["peripheral"], optional = true }
 nxrs-gnss = { path = "../../hal/gnss" }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-tls = { path = "../../hal/tls", optional = true }

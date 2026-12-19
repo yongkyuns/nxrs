@@ -98,6 +98,9 @@ impl<D: Wifi> Controller<D> {
     pub fn session(&self) -> SessionId {
         self.session
     }
+    pub fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        self.device.interface_index()
+    }
     pub fn capabilities(&self) -> Capabilities {
         self.device.capabilities()
     }

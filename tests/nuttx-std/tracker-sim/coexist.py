@@ -786,7 +786,7 @@ class Scenario:
     async def exercise_tiles(self, guest, panel, phone, args):
         await guest.wait_text(b'nsh>')
         offset = len(guest.buffer)
-        guest.command(f'motion_tracker --map-relay {COLLECTOR}:{self.stamp.port} --map-pin {self.pin}')
+        guest.command(f'motion_tracker --cellular-apn nxrs.test --map-relay {COLLECTOR}:{self.stamp.port} --map-pin {self.pin}')
         await guest.wait_text(b'direct map relay is unavailable with cellular', offset)
         await guest.wait_text(b'nsh>', offset)
         await start_stack_monitor(guest)
@@ -890,6 +890,7 @@ class Scenario:
 
     async def exercise(self, guest, panel, phone, args):
         stamp = self.stamp
+        await guest.wait_text(b'PASS: TCP interface selection with two live IPv4 routes')
         await guest.wait_text(b'nsh>')
         if args.export:
             await self.joined_heap(guest, 'before-tracker')

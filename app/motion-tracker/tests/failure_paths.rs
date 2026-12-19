@@ -294,15 +294,19 @@ fn communications_errors() {
             "collector TLS is unavailable",
         ),
         (
-            CommunicationsError::Cellular(cellular::Error::RecoveryRequired),
-            "the modem did not return to command mode",
+            CommunicationsError::Connectivity(connectivity::Error::unsupported(
+                connectivity::Route::Cellular,
+            )),
+            "connectivity: Unsupported(Cellular)",
         ),
         (
-            CommunicationsError::Pairing(telemetry::radio::PairingError::Ble(ble::Error::Busy)),
+            CommunicationsError::Pairing(connectivity::ble::PairingError::Ble(
+                connectivity::ble::PeripheralError::Busy,
+            )),
             "BLE: Busy",
         ),
         (
-            CommunicationsError::Pairing(telemetry::radio::PairingError::Tls(tls::Error::Entropy)),
+            CommunicationsError::Pairing(connectivity::ble::PairingError::Tls(tls::Error::Entropy)),
             "Pairing key: Entropy",
         ),
     ] {

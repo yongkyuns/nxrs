@@ -29,3 +29,11 @@ pub fn connect_managed_with_ingress(
 ) -> Result<impl Session, Error> {
     connect(apn)
 }
+
+pub fn connect_managed_wake(
+    apn: &str,
+    _: bool,
+    _: impl Fn() + Send + Sync + 'static,
+) -> Result<impl Session, Error> {
+    connect(apn)
+}

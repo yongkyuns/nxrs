@@ -21,11 +21,12 @@ pub struct Selection {
     /// Profile features that were verified by Cargo and appended to the build.
     pub model_features: Vec<String>,
     pub driver_features: Vec<String>,
+    pub capability_features: Vec<String>,
     pub diagnostic_features: Vec<String>,
 }
 impl Selection {
     pub fn json(&self) -> Value {
-        json!({"status":"resolved","packages":self.packages,"model_features":self.model_features,"driver_features":self.driver_features,"diagnostic_features":self.diagnostic_features})
+        json!({"status":"resolved","packages":self.packages,"model_features":self.model_features,"driver_features":self.driver_features,"capability_features":self.capability_features,"diagnostic_features":self.diagnostic_features})
     }
 
     pub fn path_packages(&self) -> impl Iterator<Item = (&str, &Path, &BTreeSet<String>)> {
@@ -91,6 +92,7 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
             }
         }
     }
+    let capability_features = resolve_capability_features(&mut trial, profile, &mut graph)?;
     let mut driver_features = Vec::new();
     if composed {
         for (capability, catalogue) in profile.catalogs().packages() {
@@ -170,8 +172,107 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
             .collect(),
         model_features,
         driver_features,
+        capability_features,
         diagnostic_features,
     })
+}
+
+/// Select optional capability adapters only for packages already consumed by
+/// the product and only when the profile binds that capability.
+fn resolve_capability_features(
+    build: &mut Command,
+    profile: &Profile,
+    graph: &mut Graph,
+) -> Result<Vec<String>> {
+    let mut selected = Vec::new();
+    loop {
+        let mut wanted = None;
+        for (identity, package) in graph.iter() {
+            let Some((_, source)) = identity.split_once(" (") else {
+                continue;
+            };
+            let Some(source) = source.strip_suffix(')') else {
+                continue;
+            };
+            let directory = Path::new(source);
+            if !directory.is_absolute() {
+                continue;
+            }
+            let manifest = nxrs_build_support::profile::manifest(&directory.join("Cargo.toml"))?;
+            let Some(adapters) = manifest.pointer("/package/metadata/nxrs/profile-features") else {
+                continue;
+            };
+            for (capability, feature) in adapters
+                .as_object()
+                .ok_or("profile-features must be a table")?
+            {
+                if !nxrs_build_support::profile::CAPABILITIES.contains(&capability.as_str()) {
+                    return Err(format!("unknown capability {capability} in {identity}").into());
+                }
+                let adapter = feature
+                    .as_object()
+                    .ok_or("profile adapter must be a table")?;
+                let feature = adapter
+                    .get("feature")
+                    .and_then(Value::as_str)
+                    .ok_or("profile adapter must name a feature")?;
+                let consumer = adapter
+                    .get("consumer-feature")
+                    .and_then(Value::as_str)
+                    .ok_or("profile adapter must name its consumer feature")?;
+                for declared in [feature, consumer] {
+                    if manifest
+                        .pointer("/features")
+                        .and_then(|features| features.get(declared))
+                        .is_none()
+                    {
+                        return Err(format!("{identity} does not declare {declared}").into());
+                    }
+                }
+                let active = package.features.contains(feature);
+                if !package.features.contains(consumer) {
+                    if active {
+                        return Err(format!(
+                            "{identity}/{feature} requires its {consumer} consumer feature"
+                        )
+                        .into());
+                    }
+                    continue;
+                }
+                if profile.binding(capability) == "none" {
+                    if active {
+                        return Err(format!(
+                            "{identity}/{feature} requires a bound {capability} profile capability"
+                        )
+                        .into());
+                    }
+                } else if !active && wanted.is_none() {
+                    wanted = Some((identity.clone(), feature.to_owned()));
+                }
+            }
+        }
+        let Some((identity, feature)) = wanted else {
+            return Ok(selected);
+        };
+        let query = Query::from_build(build)?;
+        let mut resolved_feature = None;
+        for candidate in query.feature_candidates(build, &graph[&identity], &feature)? {
+            let resolved = query.graph(build, Some(&candidate))?;
+            if resolved
+                .get(&identity)
+                .is_some_and(|p| p.features.contains(&feature))
+            {
+                resolved_feature = Some((candidate, resolved));
+                break;
+            }
+        }
+        let (candidate, resolved) = resolved_feature.ok_or_else(|| {
+            format!("{} requires {feature} for {identity}; declare the adapter package as a direct dependency", profile.name())
+        })?;
+        build.args(["--features", &candidate]);
+        *graph = resolved;
+        selected.push(candidate);
+    }
 }
 
 /// Owning packages declare their existing optional probes. Only consumed

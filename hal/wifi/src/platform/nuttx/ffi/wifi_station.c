@@ -33,6 +33,16 @@ static int control(int fd, int command, void *request)
          (errno != 0 ? errno : EIO) : 0;
 }
 
+uint32_t wifi_station_interface_index(const char *name)
+{
+#ifdef CONFIG_NETDEV_IFINDEX
+  return if_nametoindex(name);
+#else
+  (void)name;
+  return 0;
+#endif
+}
+
 int wifi_station_available(void)
 {
 #ifdef CONFIG_NETUTILS_DHCPC

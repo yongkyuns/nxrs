@@ -828,3 +828,71 @@ probe = []
         build.get_args().map(ToOwned::to_owned).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn profile_selects_only_bound_connectivity_adapters() {
+    let fixture = Fixture::new(
+        "[dependencies]\nnetwork={package=\"detection-service\",path=\"../../sdk/service\"}\n",
+    );
+    fixture.write(
+        "sdk/service/Cargo.toml",
+        r#"
+[package]
+name = "detection-service"
+version = "0.1.0"
+edition = "2024"
+[package.metadata.nxrs.profile-features]
+wifi = { feature = "station", consumer-feature = "ip" }
+cellular = { feature = "modem", consumer-feature = "ip" }
+[features]
+default = ["ip"]
+ip = []
+station = ["ip", "dep:wifi"]
+modem = ["ip", "dep:modem"]
+[dependencies]
+wifi = { package = "wifi-adapter", path = "../wifi", optional = true }
+modem = { package = "cellular-adapter", path = "../modem", optional = true }
+"#,
+    );
+    for (dir, package) in [("wifi", "wifi-adapter"), ("modem", "cellular-adapter")] {
+        fixture.write(
+            &format!("sdk/{dir}/Cargo.toml"),
+            &format!("[package]\nname=\"{package}\"\nversion=\"0.1.0\"\nedition=\"2024\"\n"),
+        );
+        fixture.write(&format!("sdk/{dir}/src/lib.rs"), "");
+    }
+    fixture.write(
+        "sdk/Cargo.toml",
+        "[workspace]\nmembers=[\"service\",\"wifi\",\"modem\"]\nresolver=\"2\"\n",
+    );
+    fixture.lock();
+    for (wifi, modem) in [(false, false), (true, false), (false, true), (true, true)] {
+        let profile = Profile::from_data(
+            json!({"name":"fixture","hal":{"wifi":if wifi {"nuttx"} else {"none"},"cellular":if modem {"nuttx"} else {"none"}}}),
+            vec![],
+        );
+        let selection = cargo_graph::resolve(&mut fixture.build(), &profile).unwrap();
+        assert_eq!(contains(&selection, "wifi-adapter"), wifi);
+        assert_eq!(contains(&selection, "cellular-adapter"), modem);
+        assert_eq!(
+            selection.capability_features.len(),
+            usize::from(wifi) + usize::from(modem)
+        );
+    }
+    fixture.write(
+        "consumer/app/Cargo.toml",
+        "[package]\nname=\"consumer\"\nversion=\"0.1.0\"\nedition=\"2024\"\n[dependencies]\nnetwork={package=\"detection-service\",path=\"../../sdk/service\",default-features=false}\n",
+    );
+    let all = Profile::from_data(
+        json!({"name":"fixture","hal":{"wifi":"nuttx","cellular":"nuttx"}}),
+        vec![],
+    );
+    let selection = cargo_graph::resolve(&mut fixture.build(), &all).unwrap();
+    assert!(selection.capability_features.is_empty());
+    assert!(!contains(&selection, "wifi-adapter"));
+    assert!(!contains(&selection, "cellular-adapter"));
+    let unbound = Profile::from_data(json!({"name":"fixture","hal":{}}), vec![]);
+    let mut build = fixture.build();
+    build.args(["--features", "network/station"]);
+    assert!(cargo_graph::resolve(&mut build, &unbound).is_err());
+}

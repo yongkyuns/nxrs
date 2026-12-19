@@ -53,6 +53,7 @@ struct Shared {
     abandoned: AtomicBool,
     status: AtomicU32,
     fault: AtomicU32,
+    interface_index: AtomicU32,
 }
 
 impl Shared {
@@ -67,6 +68,7 @@ impl Shared {
             abandoned: AtomicBool::new(false),
             status: AtomicU32::new(0),
             fault: AtomicU32::new(0),
+            interface_index: AtomicU32::new(0),
         }
     }
     fn stopping(&self) -> bool {
@@ -147,6 +149,9 @@ impl Wifi for Worker {
     }
     fn capabilities(&self) -> Capabilities {
         self.capabilities
+    }
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        core::num::NonZeroU32::new(self.shared.interface_index.load(Ordering::Acquire))
     }
     fn status(&self) -> ProviderStatus {
         decode_status(self.shared.status.load(Ordering::Acquire))
@@ -266,6 +271,9 @@ impl Drop for Worker {
 }
 
 pub(crate) trait Driver: Send + 'static {
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        None
+    }
     fn capabilities(&self) -> Capabilities;
     /// Initialize blocking SDK/IPC resources on this worker, before Ready.
     fn check(&mut self) -> Result<(), Error> {
@@ -321,6 +329,12 @@ fn worker<N: Driver, S: FnMut(Event) -> messaging::DeliveryResult<Event>>(
     let initialized = !state.stopping()
         && match native.check() {
             Ok(()) => {
+                state.interface_index.store(
+                    native
+                        .interface_index()
+                        .map_or(0, core::num::NonZeroU32::get),
+                    Ordering::Release,
+                );
                 let _ = state
                     .status
                     .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire);

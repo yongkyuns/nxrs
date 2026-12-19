@@ -11,6 +11,7 @@ path = "src/main.rs"
 name = "home_cam"
 
 [dependencies]
+nxrs-connectivity-service = { path = "../../service/connectivity" }
 nxrs-console = { path = "../../hal/console" }
 nxrs-execution = { path = "../../hal/execution" }
 nxrs-ssh = { path = "../../hal/ssh" }

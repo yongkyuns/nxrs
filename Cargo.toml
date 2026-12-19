@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor/microflow"]
+exclude = ["vendor/microflow", "vendor/ppproto"]
 members = [
     "app/event-demo",
     "app/dual-imu-demo",
@@ -34,6 +34,7 @@ members = [
     "hal/touch",
     "hal/cellular",
     "service/detection",
+    "service/connectivity",
     "service/stream",
     "service/telemetry",
     "service/ui",
@@ -111,6 +112,7 @@ default-members = [
     "app/home-cam",
     "app/motion-tracker",
     "service/detection",
+    "service/connectivity",
     "service/stream",
     "service/telemetry",
     "service/ui",
@@ -145,8 +147,6 @@ version = "0.1.0"
 # provenance and regression witnesses are recorded under upstream/microflow. The macro compiler
 # and other dependencies remain registry-pinned in Cargo.lock.
 microflow = { path = "vendor/microflow" }
-# Keep the published PPP implementation with the RustSec-fixed heapless release.
-ppproto = { path = "vendor/ppproto" }
 
 [profile.release.package.nxrs-detector]
 opt-level = 3

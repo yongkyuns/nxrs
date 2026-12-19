@@ -449,7 +449,15 @@ impl State {
 // on that worker and never transferred after initialization.
 unsafe impl Send for State {}
 
+#[path = "ffi/interface.rs"]
+mod interface;
+
 impl Station for State {
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        let props = self.properties(&self.device, DEVICE).ok()?;
+        let name = required(&props, "Interface", "s").ok()?.string();
+        interface::index(&name)
+    }
     fn open(_storage: CredentialStorage) -> Result<Self, Error> {
         Self::acquire()
     }

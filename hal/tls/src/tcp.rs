@@ -1,5 +1,6 @@
 use std::io;
 use std::net::{SocketAddrV4, TcpStream};
+use std::num::NonZeroU32;
 use std::time::Instant;
 
 /// A bounded TCP connection attempt for a caller-driven TLS client.
@@ -12,8 +13,18 @@ pub struct TcpDial {
 impl TcpDial {
     /// Begin connecting without waiting for the peer.
     pub fn start(peer: SocketAddrV4, deadline: Instant) -> io::Result<Self> {
+        Self::start_on(peer, None, deadline)
+    }
+
+    /// Select an interface before connect. The OS must support binding the
+    /// specified interface, or the attempt fails before any peer traffic.
+    pub fn start_on(
+        peer: SocketAddrV4,
+        interface: Option<NonZeroU32>,
+        deadline: Instant,
+    ) -> io::Result<Self> {
         Ok(Self {
-            socket: Some(crate::platform::tcp_begin(peer)?),
+            socket: Some(crate::platform::tcp_begin(peer, interface)?),
             deadline,
         })
     }

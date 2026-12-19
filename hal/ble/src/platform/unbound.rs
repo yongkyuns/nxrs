@@ -75,3 +75,6 @@ mod tests {
         ));
     }
 }
+
+#[cfg(feature = "peripheral")]
+pub(crate) const PERIPHERAL_AVAILABLE: bool = false;

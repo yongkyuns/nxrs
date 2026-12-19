@@ -155,6 +155,155 @@ _Static_assert(offsetof(struct uart_rambuf_s, wroff) == CONFIG_RAM_UART_BUFSIZE 
 #include <nuttx/wireless/bluetooth/bt_uart_shim.h>
 #endif
 
+#if defined(CONFIG_NET_TUN) && defined(CONFIG_NET_BINDTODEVICE) && \
+    CONFIG_TUN_NINTERFACES >= 2
+#  include <arpa/inet.h>
+#  include <fcntl.h>
+#  include <net/if.h>
+#  include <netinet/in.h>
+#  include <netutils/netlib.h>
+#  include <nuttx/net/tun.h>
+#  include <poll.h>
+#  include <sys/ioctl.h>
+#  include <sys/socket.h>
+#  include <stdint.h>
+#  include <string.h>
+#  include <unistd.h>
+
+int tls_tcp_bind_interface(int fd, uint32_t index);
+
+static int route_interface(const char *ip, struct ifreq *request)
+{
+  struct in_addr address = { .s_addr = inet_addr(ip) };
+  struct in_addr mask = { .s_addr = inet_addr("255.255.255.0") };
+  int fd = open("/dev/tun", O_NONBLOCK | O_RDWR);
+  if (fd < 0)
+    {
+      return -1;
+    }
+
+  if (ioctl(fd, TUNSETIFF, (unsigned long)request) < 0 ||
+      netlib_set_ipv4addr(request->ifr_name, &address) < 0 ||
+      netlib_set_ipv4netmask(request->ifr_name, &mask) < 0 ||
+      netlib_ifup(request->ifr_name) < 0)
+    {
+      close(fd);
+      return -1;
+    }
+
+  return fd;
+}
+
+/* The ordinary OS route to 192.0.2.3 is the first TUN. Select the second,
+ * then require its queue alone to receive the TCP SYN. Exercise the exact
+ * native helper used by TcpDial and keep this control outside app runtime.
+ */
+static int check_bound_route(void)
+{
+  struct ifreq ordinary = { .ifr_flags = IFF_TUN };
+  struct ifreq selected = { .ifr_flags = IFF_TUN };
+  int first = route_interface("192.0.2.1", &ordinary);
+  int second = route_interface("198.51.100.1", &selected);
+  int result = -EIO;
+  int fd = -1;
+  const char *stage = "open both TUN devices";
+  struct sockaddr_in peer = {0};
+  struct pollfd fds[2] = {
+    { .fd = first, .events = POLLIN },
+    { .fd = second, .events = POLLIN },
+  };
+  unsigned char packet[128];
+
+  if (first < 0 || second < 0)
+    {
+      goto out;
+    }
+
+  peer.sin_family = AF_INET;
+  peer.sin_port = htons(12345);
+  peer.sin_addr.s_addr = inet_addr("192.0.2.3");
+
+  for (int bound = 0; bound < 2; bound++)
+    {
+      stage = "open nonblocking TCP socket";
+      fd = socket(AF_INET, SOCK_STREAM, 0);
+      if (fd < 0 || fcntl(fd, F_SETFL, O_NONBLOCK) < 0)
+        {
+          goto out;
+        }
+
+      if (bound)
+        {
+          stage = "bind TCP socket to second interface";
+          unsigned int index = if_nametoindex(selected.ifr_name);
+          if (index == 0 || tls_tcp_bind_interface(fd, index) < 0)
+            {
+              goto out;
+            }
+        }
+
+      stage = bound ? "connect bound TCP socket" : "connect ordinary TCP socket";
+      int connected = connect(fd, (const struct sockaddr *)&peer, sizeof(peer));
+      if (connected < 0 && errno != EINPROGRESS)
+        {
+          goto out;
+        }
+
+      stage = bound ? "read bound TCP SYN" : "read ordinary TCP SYN";
+      int events = poll(fds, 2, 2000);
+      if (events != 1 || !(fds[bound].revents & POLLIN) ||
+          fds[1 - bound].revents != 0)
+        {
+          printf("route control: bound=%d events=%d first=%x second=%x\n",
+                 bound, events, fds[0].revents, fds[1].revents);
+          goto out;
+        }
+
+      ssize_t length = read(fds[bound].fd, packet, sizeof(packet));
+      if (length < 40 || (packet[0] >> 4) != 4 ||
+          packet[9] != IPPROTO_TCP)
+        {
+          printf("route control: bound=%d packet bytes=%ld\n", bound,
+                 (long)length);
+          goto out;
+        }
+
+      struct in_addr source = { .s_addr = inet_addr(bound ?
+                                  "198.51.100.1" : "192.0.2.1") };
+      if (memcmp(packet + 12, &source, 4) != 0)
+        {
+          printf("route control: bound=%d source=%u.%u.%u.%u\n",
+                 bound, packet[12], packet[13], packet[14], packet[15]);
+          goto out;
+        }
+
+      close(fd);
+      fd = -1;
+    }
+
+  result = 0;
+
+out:
+  if (result < 0)
+    {
+      printf("route control failed: %s errno=%d\n", stage, errno);
+    }
+  if (fd >= 0)
+    {
+      close(fd);
+    }
+  if (second >= 0)
+    {
+      close(second);
+    }
+  if (first >= 0)
+    {
+      close(first);
+    }
+  return result;
+}
+#endif
+
 int tracker_sim_devices(void);
 int nsh_main(int argc, char *argv[]);
 
@@ -162,6 +311,18 @@ int tracker_sim_init(int argc, char *argv[])
 {
   const char *stage = "register simulated devices";
   int ret = tracker_sim_devices();
+#if defined(CONFIG_NET_TUN) && defined(CONFIG_NET_BINDTODEVICE) && \
+    CONFIG_TUN_NINTERFACES >= 2
+  if (ret >= 0)
+    {
+      stage = "bind TCP to the selected interface";
+      ret = check_bound_route();
+      if (ret >= 0)
+        {
+          puts("PASS: TCP interface selection with two live IPv4 routes");
+        }
+    }
+#endif
 #if defined(CONFIG_SMP) && defined(CONFIG_ESP32S3_UART1)
   if (ret >= 0)
     {

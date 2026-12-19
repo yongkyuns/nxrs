@@ -193,6 +193,10 @@ pub trait Wifi {
     /// Immutable for this object's lifetime, including stopping/failure.
     fn session(&self) -> SessionId;
     fn capabilities(&self) -> Capabilities;
+    /// OS network interface owned by this provider, when available.
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        None
+    }
     /// Sticky state permits recovery when a terminal event could not be queued.
     /// Providers must arrange a wakeup or retain rejected important events;
     /// callers must not have to periodically poll this snapshot.

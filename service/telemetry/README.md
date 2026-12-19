@@ -32,8 +32,9 @@ a dependency because the public wire APIs use `maps::Key`.
 `ble` and `collector-tls` are independent software features. `probe` is for
 diagnostics; normal consumers do not need it. Neither transport operation opens
 a modem, selects a route or creates a worker. `radio::pair` is a convenience for
-opening the caller-configured BLE services; `radio::Output::start` accepts an
-existing listener.
+opening the caller-configured BLE services through the
+[connectivity service](../connectivity/README.md). `radio::Output::start` accepts
+an existing listener.
 Both return `radio::PairingError`, preserving the cause of a BLE-open or TLS
 pairing-key failure without a diagnostic string or boxed I/O error. Callers can
 match the variants directly; display keeps the `BLE: ...` and `Pairing key: ...`

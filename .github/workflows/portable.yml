@@ -108,8 +108,9 @@ jobs:
   native:
     name: Native qualification (${{ matrix.os }})
     runs-on: ${{ matrix.image }}
-    # Windows needs more time for the detached consumers' cold builds.
-    timeout-minutes: ${{ matrix.platform == 'windows' && 25 || 15 }}
+    # Cold native SDK and detached-consumer builds exceeded the previous
+    # macOS job limit. Allow the same bounded budget on every host.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -146,7 +147,9 @@ jobs:
           cargo test --locked -p nxrs-log-qualification --test file -- --nocapture
           cargo test --locked -p nxrs-telemetry-service --lib publication::tests
       - name: Portable applications, mocks and actual native adapters
-        run: cargo test --locked
+        run: |
+          cargo test --locked
+          cargo test --locked -p nxrs-connectivity-service --all-features
       - name: Tracker settings failure allocation and policy controls
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
       - name: Build frontend and support
