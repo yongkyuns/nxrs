@@ -7,7 +7,7 @@ use display::{Display, Error};
 #[cfg(test)]
 use display::{Rect, Size};
 use maps::{Key, Position, Tile, View as MapView, Viewport, Zoom};
-use telemetry::{BleStatus, BleView};
+use connectivity::ble::{BleStatus, BleView};
 use text::{FixedDecimal, Text};
 use ui::chart::{Columns, Point};
 use ui::gesture::{Gesture, Recognizer};

@@ -16,13 +16,14 @@ python3 tests/native/motion_tracker.py
 The runtime composes acquisition, navigation, telemetry and the product
 dashboard. The application selects devices, BLE UUIDs, source rates, report
 intervals and permitted routes. Its [communications module](src/communications.rs)
-owns the worker, modem startup, collector reconnects, shared TLS identity and
+owns the worker, collector reconnects, shared TLS identity and
 phone/IP map routing. Its `screen` module owns the pages, layout, colors, pairing
 actions and redraw deadlines.
 
 | Reusable component | Responsibility | Execution |
 | --- | --- | --- |
 | [Navigation](../../service/navigation/src/lib.rs) | One complete `imu_gnss_fusion` estimator per configured IMU, shared GNSS input, readiness and selected output | One computation worker for one or two estimators |
+| [Connectivity](../../service/connectivity/README.md) | Selected IP session, link recovery and authenticated BLE pairing | Existing HAL workers and communications worker |
 | [Telemetry](../../service/telemetry/README.md) | Fixed-schema snapshots, capture/export, bounded publication, optional paired BLE and collector TLS operations | Synchronous calls on the application's communications worker |
 | [Maps](../../shared/map/README.md) | Tile protocol, Mercator projection, viewport selection and bounded cache | Synchronous calls by the communications and presentation owners |
 | [UI](../../service/ui/README.md) | Reusable strip buffer, bitmap text, gesture recognition, bounded history and chart damage | Synchronous calls on the application's event loop |
@@ -33,6 +34,24 @@ includes wire encoders, capture, publication and `collector::Reports`; `ble` and
 `collector-tls` independently add transport operations. A one-IMU consumer can
 adapt its observation reader to the fixed two-slot wire format without creating
 a second source. Arbitrary sensor counts require a deliberate protocol extension.
+
+## Connectivity
+
+Choose the IP route when starting the tracker. With no managed link requested,
+collector and relay endpoints use ordinary OS IP sockets, so Ethernet or an
+already configured Wi-Fi connection works without opening a radio session.
+
+- `--wifi-ssid NAME` joins an open Wi-Fi network. For WPA2 Personal, add
+  `--wifi-password-file PATH` pointing to a file containing the passphrase.
+- `--cellular-apn APN` selects a managed PPP link.
+- `--collector IPv4:PORT --collector-pin SHA256` enables pinned TLS summaries
+  on the selected IP route. `--collector-report-secs` controls that cadence.
+- `--ble` starts independent authenticated sensor export on a supported
+  BLE peripheral. Pairing is available from the display, too.
+
+A managed Wi-Fi or cellular session needs the corresponding HAL binding in
+the product profile. Select at most one managed IP route. Maps use BLE or a
+configured nonmetered IP relay. BLE remains available during IP recovery.
 
 ## Vehicle navigation
 
@@ -370,10 +389,11 @@ telemetry from the tracker.
 ### Direct Wi-Fi
 
 For operation without a phone, run the pinned IPv4 relay on a private,
-unmetered Wi-Fi network. The tracker uses the OS default route. A
-cellular-capable profile rejects direct map relay configuration because that
-route could use PPP. The stock CoreS3 profile leaves Wi-Fi disabled. Use
-the paired phone for maps on the Stamp profile.
+unmetered Wi-Fi network. Select managed Wi-Fi or use an already configured
+OS route. Selecting cellular with an APN disables direct map relay requests.
+Use the paired phone for maps while using cellular. On a system-managed route,
+the caller is responsible for ensuring the OS routes map traffic over an
+unmetered connection.
 
 ```sh
 python3 -m pip install 'Pillow>=10,<14' 'requests-cache>=1.2,<2'
@@ -417,7 +437,7 @@ to work. Configure a time endpoint independently of maps:
 motion_tracker --time-relay IPV4:8444 --time-pin SHA256
 ```
 
-On a cellular profile, supply the APN as well. The time source waits for the
+To use cellular, supply the APN as well. The time source waits for the
 existing modem session to report an online route; it does not start another modem
 session. A collector is optional, and its address and pin are never inferred as
 time-service configuration:
@@ -430,7 +450,7 @@ The endpoint uses the OS default route. Configuring it alongside an APN explicit
 permits these bounded time exchanges over that connection. Without cellular,
 existing `--map-relay` and `--map-pin` settings remain the fallback time endpoint
 when no explicit time endpoint is supplied. A time-only endpoint never serves as
-a map fallback, and direct map requests remain disabled on cellular profiles.
+a map fallback, and direct map requests remain disabled when cellular is selected.
 
 Each fresh authenticated connection carries one query and one response. The
 device timestamps the query write and complete reply on its own monotonic clock.
@@ -468,14 +488,14 @@ set device UTC, change the telemetry clock anchor, or refresh observation health
 Source failure leaves autonomous acquisition running. System-clock discipline
 continues under [device-time synchronization #490](https://github.com/yongkyuns/nxrs/issues/490).
 
-The source shares the relay request slot. Enabling it on a cellular profile
+The source shares the relay request slot. Enabling it on the cellular route
 allows one additional socket and TLS context alongside BLE and the collector.
 The request and reply carry 30 bytes
 in total; carrier traffic also includes TLS, TCP and PPP overhead, so this is an
 attempt limit rather than a byte quota.
 
 The same pinned relay works over an existing Wi-Fi or cellular IP route.
-The stock CoreS3 profile leaves Wi-Fi disabled. To use the paired iPhone's
+To use the paired iPhone's
 connection instead, enter the relay's IPv4 address and port in the iPhone
 tracker pairing screen before scanning the code and add
 `--aiding-via-phone` on the tracker:
@@ -523,10 +543,10 @@ motion_tracker --aiding-relay IPV4:8444 --aiding-pin SHA256 --aiding live
 motion_tracker --aiding-relay IPV4:8444 --aiding-pin SHA256 --aiding predicted --aiding-days 7 --aiding-cache CACHE_PATH
 ```
 
-Add `--cellular-apn YOUR_APN` on a cellular profile. The aiding endpoint options
+Add `--cellular-apn YOUR_APN` to use managed cellular. The aiding endpoint options
 are aliases for `--time-relay` and `--time-pin`; there is one endpoint and one
 shared relay request slot. A configured map relay is also an endpoint fallback
-on profiles where direct map access is available. No provider credential or
+on routes where direct map access is enabled. No provider credential or
 provider URL belongs in the device command. Configure the
 [relay's source adapter](../../tools/tracker-map/README.md) separately.
 
@@ -926,7 +946,7 @@ BLE paths. Map tiles travel over BLE or the unmetered Wi-Fi relay.
 By default the tracker starts at most one upload per minute, with a
 288-byte limit per record including the newline. That caps summary payload
 at about 0.42 MB per day during continuous operation. Carrier usage also
-includes TLS, TCP and PPP traffic. Set `--cellular-report-secs 1..86400` to
+includes TLS, TCP and PPP traffic. Set `--collector-report-secs 1..86400` to
 change this interval independently of the dashboard and BLE cadence.
 Reconnects preserve the rate limit and never replay a backlog.
 

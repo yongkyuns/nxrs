@@ -1,16 +1,16 @@
 use crate::{Error, LinkState, Session, Status};
 use frames::MTU;
 use ppproto::{
-    Config, Phase,
     pppos::{PPPoS, PPPoSAction},
+    Config, Phase,
 };
-use sim7080::{Reply, reply};
+use sim7080::{reply, Reply};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::ops::Range;
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -56,6 +56,22 @@ pub fn connect_managed_with_ingress(
     wake: impl Fn() + Send + Sync + 'static,
 ) -> Result<impl Session, Error> {
     start(apn, Some(Notify::Activity(Box::new(wake))))
+}
+
+/// Maintain PPP and wake its owner on status, optionally also on ingress.
+pub fn connect_managed_wake(
+    apn: &str,
+    ingress: bool,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Result<impl Session, Error> {
+    start(
+        apn,
+        Some(if ingress {
+            Notify::Activity(Box::new(wake))
+        } else {
+            Notify::Status(Box::new(move |_| wake()))
+        }),
+    )
 }
 
 enum Notify {

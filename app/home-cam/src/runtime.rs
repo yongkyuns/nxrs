@@ -2,14 +2,13 @@
 #![forbid(unsafe_code)]
 use crate::commissioning;
 use camera::{Camera, Device, JpegQuality};
+use connectivity::Session as _;
 use home_cam::{update::Update, LiveCamera, StreamOutput, TlsOptions};
 
 use std::{
     net::TcpListener,
-    sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError},
     time::{Duration, Instant},
 };
-use wifi::{Command, DeliveryError, Event, LinkState, ProviderStatus, Reconnector, Rejected};
 
 const BYTES: usize = 320 * 240 * 2;
 const HEALTH_AGE_MS: u64 = 5000;
@@ -17,77 +16,8 @@ const CAPTURE_TIMEOUT_MS: u64 = 5_000;
 const RECOVERY_RESET_FRAMES: u64 = 32;
 const MAX_RETRY_DELAY: u64 = 30;
 
-struct Sink {
-    events: SyncSender<Event>,
-    owner: std::thread::Thread,
-}
-impl Sink {
-    fn try_emit(&mut self, event: Event) -> Result<(), Rejected<Event, DeliveryError>> {
-        let result = self.events.try_send(event).map_err(|e| match e {
-            TrySendError::Full(value) => Rejected {
-                value,
-                error: DeliveryError::Full,
-            },
-            TrySendError::Disconnected(value) => Rejected {
-                value,
-                error: DeliveryError::Closed,
-            },
-        });
-        self.owner.unpark();
-        result
-    }
-}
 fn now(origin: Instant) -> u64 {
     origin.elapsed().as_millis() as u64
-}
-fn network_poll<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
-    network: &mut Reconnector<W, F>,
-    events: &Receiver<Event>,
-    elapsed: u64,
-) -> Result<(), String> {
-    for _ in 0..16 {
-        match events.try_recv() {
-            Ok(event) => network
-                .on_event(event, elapsed)
-                .map_err(|e| format!("Wi-Fi event {e:?}"))?,
-            Err(std::sync::mpsc::TryRecvError::Empty) => break,
-            Err(_) => return Err("Wi-Fi event channel closed".into()),
-        }
-    }
-    network
-        .poll(elapsed)
-        .map_err(|e| format!("Wi-Fi poll {e:?}"))
-}
-fn wait_addressed<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
-    network: &mut Reconnector<W, F>,
-    events: &Receiver<Event>,
-    origin: Instant,
-) -> Result<(), String> {
-    let until = Instant::now() + Duration::from_secs(90);
-    while Instant::now() < until {
-        network_poll(network, events, now(origin))?;
-        if network.link() == LinkState::Addressed {
-            return Ok(());
-        }
-        std::thread::park_timeout(Duration::from_millis(5));
-    }
-    Err("Wi-Fi did not reach addressed state".into())
-}
-fn retire_network<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
-    network: &mut Reconnector<W, F>,
-    events: &Receiver<Event>,
-    origin: Instant,
-) -> Result<(), String> {
-    let stop = network
-        .request_disconnect_and_stop(now(origin))
-        .map_err(|e| format!("Wi-Fi stop {e:?}"));
-    let until = Instant::now() + Duration::from_secs(35);
-    while network.status() != ProviderStatus::Stopped && Instant::now() < until {
-        let _ = network_poll(network, events, now(origin));
-        std::thread::park_timeout(Duration::from_millis(5));
-    }
-    let joined = network.finish().map_err(|e| format!("Wi-Fi join {e:?}"));
-    stop.and(joined)
 }
 
 enum Outcome {
@@ -247,19 +177,14 @@ pub(crate) fn run() -> Result<(), String> {
         } else {
             None
         };
-        let (sender, events) = sync_channel(8);
-        let controller = wifi::open({
-            let mut sink = Sink {
-                events: sender,
-                owner: std::thread::current(),
-            };
-            move |event| sink.try_emit(event)
-        })
-        .map_err(|e| format!("Wi-Fi open {e:?}"))?;
-        let mut network = Reconnector::new(controller, || settings.wifi.command());
+        let (ssid, password) = settings.wifi.credentials();
+        let mut network = connectivity::open_wifi(ssid, password)
+            .map_err(|error| format!("Wi-Fi open: {error}"))?;
         let mut maintenance = None;
         let operation: Result<Outcome, String> = (|| {
-            wait_addressed(&mut network, &events, origin)?;
+            network
+                .wait_ready(Duration::from_secs(90))
+                .map_err(|e| format!("Wi-Fi readiness: {e}"))?;
             if settings.save_wifi {
                 return Ok(Outcome::SaveWifi);
             }
@@ -276,9 +201,11 @@ pub(crate) fn run() -> Result<(), String> {
             run_camera_sessions(&mut update, |update, retry_delay, pause| {
                 let until = Instant::now() + pause;
                 loop {
-                    network_poll(&mut network, &events, now(origin))?;
+                    network
+                        .poll(Instant::now())
+                        .map_err(|e| format!("Wi-Fi: {e}"))?;
                     let remaining = until.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() && network.link() == LinkState::Addressed {
+                    if remaining.is_zero() && network.state().ready() {
                         break;
                     }
                     std::thread::park_timeout(if remaining.is_zero() {
@@ -335,11 +262,15 @@ pub(crate) fn run() -> Result<(), String> {
                 }
                 run_live(
                     live,
-                    |elapsed| {
-                        network_poll(&mut network, &events, elapsed)?;
+                    |_| {
+                        network
+                            .poll(Instant::now())
+                            .map_err(|e| format!("Wi-Fi: {e}"))?;
                         Ok((
-                            network.link() == LinkState::Addressed,
-                            network.next_deadline_ms(),
+                            network.state().ready(),
+                            network
+                                .next_service()
+                                .map(|at| at.saturating_duration_since(origin).as_millis() as u64),
                         ))
                     },
                     || now(origin),
@@ -354,7 +285,7 @@ pub(crate) fn run() -> Result<(), String> {
         if let Some(session) = maintenance {
             session.stop().map_err(|e| format!("SSH stop {e:?}"))?;
         }
-        let retired = retire_network(&mut network, &events, origin);
+        let retired = network.stop().map_err(|e| format!("Wi-Fi stop: {e}"));
         let outcome = operation?;
         retired?;
         match outcome {

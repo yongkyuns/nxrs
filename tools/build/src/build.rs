@@ -537,6 +537,7 @@ pub fn host(
     evidence["dependency_resolution"] = selection.json();
     evidence["model_features"] = json!(selection.model_features);
     evidence["driver_features"] = json!(selection.driver_features);
+    evidence["capability_features"] = json!(selection.capability_features);
     write_json(&out.join("provider-selection.json"), &evidence)?;
     run(&mut command)
 }

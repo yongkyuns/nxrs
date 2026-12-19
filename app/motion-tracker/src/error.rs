@@ -69,8 +69,8 @@ impl std::error::Error for Error {
 pub(super) enum CommunicationsError {
     Io(io::Error),
     Tls(tls::Error),
-    Pairing(telemetry::radio::PairingError),
-    Cellular(cellular::Error),
+    Pairing(connectivity::ble::PairingError),
+    Connectivity(connectivity::Error),
     Priority(execution::Error),
     InvalidInterval(&'static str),
     ReaderInUse,
@@ -102,7 +102,7 @@ impl fmt::Display for CommunicationsError {
             Self::Io(error) => error.fmt(output),
             Self::Tls(error) => write!(output, "TLS: {error:?}"),
             Self::Pairing(error) => error.fmt(output),
-            Self::Cellular(error) => error.fmt(output),
+            Self::Connectivity(error) => error.fmt(output),
             Self::Priority(error) => write!(output, "telemetry links priority: {error:?}"),
             Self::InvalidInterval(name) => {
                 write!(
@@ -122,7 +122,7 @@ impl std::error::Error for CommunicationsError {
         match self {
             Self::Io(error) => Some(error),
             Self::Pairing(error) => Some(error),
-            Self::Cellular(error) => Some(error),
+            Self::Connectivity(error) => Some(error),
             // TLS and execution causes remain typed, but do not implement Error.
             _ => None,
         }

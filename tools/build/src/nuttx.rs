@@ -1286,6 +1286,7 @@ fn build_or_prepare(
     deployment["dependency_resolution"] = selection.json();
     deployment["model_features"] = json!(selection.model_features);
     deployment["driver_features"] = json!(selection.driver_features);
+    deployment["capability_features"] = json!(selection.capability_features);
     deployment["diagnostic_features"] = json!(selection.diagnostic_features);
     let editor_sdk: BTreeMap<_, _> = ["NXRS_PICO_SDK", "NXRS_TLS_ARCHIVE"]
         .into_iter()
@@ -1295,6 +1296,7 @@ fn build_or_prepare(
         "cargo": tools.cargo,
         "features": options.features.iter()
             .chain(&selection.driver_features)
+            .chain(&selection.capability_features)
             .chain(&selection.model_features)
             .chain(&selection.diagnostic_features)
             .collect::<Vec<_>>(),

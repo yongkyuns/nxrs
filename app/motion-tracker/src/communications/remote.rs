@@ -15,8 +15,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const DIRECT_RELAY_AVAILABLE: bool = !cellular::LINK_AVAILABLE;
-
 const BLE_DEADLINE: Duration = Duration::from_secs(25);
 const RETRY: Duration = Duration::from_secs(30);
 const REQUEST_INTERVAL: Duration = Duration::from_secs(5);
@@ -32,7 +30,7 @@ pub struct Relays {
 impl Relays {
     fn endpoint(&self, query: Query) -> Option<&Endpoint> {
         match query {
-            Query::Tile(_) => self.map.as_ref().filter(|_| DIRECT_RELAY_AVAILABLE),
+            Query::Tile(_) => self.map.as_ref(),
             Query::Time | Query::Artifact(_) => self.time.as_ref().or(self.map.as_ref()),
         }
     }
@@ -46,6 +44,7 @@ pub struct Requests<'a> {
     next: Instant,
     throttle: Instant,
     try_ip: bool,
+    ip_online: bool,
     artifact: Option<ArtifactRequest>,
 }
 
@@ -91,6 +90,7 @@ impl<'a> Requests<'a> {
             next: now,
             throttle: now,
             try_ip: false,
+            ip_online: true,
             artifact: None,
         }
     }
@@ -128,6 +128,16 @@ impl<'a> Requests<'a> {
         }
     }
 
+    pub fn set_ip_online(&mut self, online: bool) {
+        self.ip_online = online;
+        if !online {
+            self.try_ip = false;
+        }
+        if !online && matches!(self.active, Some(Transfer::Relay(_, Query::Tile(_), _))) {
+            self.active = None;
+        }
+    }
+
     pub fn next_service(
         &self,
         poll: Instant,
@@ -138,7 +148,7 @@ impl<'a> Requests<'a> {
             Some(Transfer::Phone(deadline)) => Some(*deadline),
             Some(Transfer::Relay(deadline, _, _)) => Some(poll.min(*deadline)),
             None => {
-                let direct = DIRECT_RELAY_AVAILABLE && self.relays.map.is_some();
+                let direct = self.ip_online && self.relays.map.is_some();
                 let tile = (self.key.is_some() && ((phone_live && !self.try_ip) || direct))
                     .then_some(self.next.max(self.throttle));
                 tile.into_iter()
@@ -193,7 +203,7 @@ impl<'a> Requests<'a> {
                 _ => return None,
             },
             Some(Transfer::Relay(deadline, query, relay))
-                if (query.is_aiding() || DIRECT_RELAY_AVAILABLE) && now < *deadline =>
+                if (query.is_aiding() || self.ip_online) && now < *deadline =>
             {
                 let result = relay.poll(*query, &self.relays, now, identity);
                 if query.is_aiding() && Instant::now() >= *deadline {
@@ -240,7 +250,7 @@ impl<'a> Requests<'a> {
                 if phone_live && !self.try_ip {
                     self.throttle = now + REQUEST_INTERVAL;
                     self.active = Some(Transfer::Phone(now + BLE_DEADLINE));
-                } else if self.relays.endpoint(Query::Tile(key)).is_some() {
+                } else if self.ip_online && self.relays.endpoint(Query::Tile(key)).is_some() {
                     if self.start_relay(Query::Tile(key), now).is_ok() {
                         self.throttle = now + REQUEST_INTERVAL;
                     } else {
@@ -275,7 +285,7 @@ impl<'a> Requests<'a> {
             }
             Ok(Some(Reply::Tile(Response::Unavailable(_)))) | Err(_) => {
                 self.try_ip = matches!(self.active, Some(Transfer::Phone(_)))
-                    && DIRECT_RELAY_AVAILABLE
+                    && self.ip_online
                     && self.relays.map.is_some();
                 self.active = None;
                 self.next = if self.try_ip { now } else { now + RETRY };
@@ -561,7 +571,7 @@ mod tests {
             relays
                 .endpoint(Query::Tile(key()))
                 .map(|endpoint| endpoint.pin),
-            DIRECT_RELAY_AVAILABLE.then_some(map.pin)
+            Some(map.pin)
         );
         assert_eq!(
             Relays {
@@ -576,10 +586,21 @@ mod tests {
         let now = Instant::now();
         let mut requests = Requests::new(relays, now, "telemetry");
         requests.select(Some(key()), now);
-        assert_eq!(
-            requests.next_service(now, false, None),
-            DIRECT_RELAY_AVAILABLE.then_some(now)
-        );
+        assert_eq!(requests.next_service(now, false, None), Some(now));
+    }
+
+    #[test]
+    fn direct_tile_work_waits_for_the_selected_ip_route() {
+        let now = Instant::now();
+        let mut requests = Requests::new(relays(), now, "telemetry");
+        requests.select(Some(key()), now);
+        requests.set_ip_online(false);
+        assert_eq!(requests.next_service(now, false, None), None);
+        assert!(requests
+            .service(|| unreachable!(), false, None, None, now)
+            .is_none());
+        requests.set_ip_online(true);
+        assert_eq!(requests.next_service(now, false, None), Some(now));
     }
 
     #[test]
@@ -628,9 +649,6 @@ mod tests {
     #[test]
     fn expired_relay_releases_its_slot_and_schedules_retry_without_external_work() {
         for query in [Query::Tile(key()), Query::Time, Query::Artifact(artifact())] {
-            if matches!(query, Query::Tile(_)) && !DIRECT_RELAY_AVAILABLE {
-                continue;
-            }
             let now = Instant::now();
             let mut requests = Requests::new(relays(), now, "telemetry");
             if let Query::Tile(key) = query {

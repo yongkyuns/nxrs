@@ -192,6 +192,10 @@ impl Identity {
     /// This provider implements pinned TLS client connections.
     pub const SUPPORTS_PINNED_CLIENT: bool = true;
 
+    /// Whether this provider implements authenticated BLE pairing streams.
+    #[cfg(feature = "pairing")]
+    pub const SUPPORTS_PAIRING: bool = true;
+
     /// Reserve SDK input, output and setup contexts for up to four connections.
     /// Call once during owner initialization. TLS returns each slot when it
     /// releases the corresponding SDK object. Other SDK allocations retain

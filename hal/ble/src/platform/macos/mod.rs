@@ -31,3 +31,6 @@ pub(crate) fn gatt_driver<const N: usize>(
 
 #[cfg(feature = "peripheral")]
 pub(crate) use crate::platform::unavailable_peripheral::open as open_peripheral;
+
+#[cfg(feature = "peripheral")]
+pub(crate) const PERIPHERAL_AVAILABLE: bool = false;

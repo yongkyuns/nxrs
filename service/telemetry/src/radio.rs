@@ -10,7 +10,7 @@ use super::{
     wire,
 };
 use crate::Snapshot;
-use ble::peripheral::{self, Link, Listener};
+use connectivity::ble::Listener;
 use maps::wire::{Key, Receiver, Response};
 use std::io::{self, Read, Write};
 use std::net::SocketAddrV4;
@@ -22,57 +22,8 @@ const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 use text::Text;
 
-/// Legacy polling and notification-capable BLE byte-stream UUID triples.
-#[derive(Clone, Copy)]
-pub struct BleServices {
-    pub pairing: peripheral::Service,
-    pub telemetry: peripheral::Service,
-}
-
-/// BLE state only. It does not describe a collector, modem or map relay.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BleStatus {
-    Idle,
-    Pairing,
-    Paired,
-    Connected,
-    Unavailable,
-}
-
-/// Pairing presentation state. The caller uses Idle before a session is opened
-/// and Unavailable when opening fails or its owner stops.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct BleView {
-    pub link: BleStatus,
-    pub key: Option<[u8; 32]>,
-}
-
-impl Default for BleView {
-    fn default() -> Self {
-        Self {
-            link: BleStatus::Idle,
-            key: None,
-        }
-    }
-}
-
-/// Failure to open BLE or create its TLS pairing key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PairingError {
-    Ble(ble::Error),
-    Tls(tls::Error),
-}
-
-impl std::fmt::Display for PairingError {
-    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Ble(error) => write!(output, "BLE: {error:?}"),
-            Self::Tls(error) => write!(output, "Pairing key: {error:?}"),
-        }
-    }
-}
-
-impl std::error::Error for PairingError {}
+use connectivity::ble::{listen, Pairing};
+pub use connectivity::ble::{BleServices, BleStatus, BleView, PairingError};
 
 /// Open the selected BLE services. The caller's identity outlives the session.
 pub fn pair<'a>(
@@ -80,36 +31,7 @@ pub fn pair<'a>(
     services: BleServices,
     product: &'static str,
 ) -> Result<Output<'a, impl Listener>, PairingError> {
-    let listener = peripheral::open_with_notifications(services.pairing, services.telemetry)
-        .map_err(PairingError::Ble)?;
-    Output::start(listener, identity, product)
-}
-
-struct Bearer<T>(T);
-impl<T: Link> Read for Bearer<T> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(buf)
-    }
-}
-impl<T: Link> Write for Bearer<T> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.write(buf)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
-    }
-}
-impl<T: Link> tls::Stream for Bearer<T> {
-    fn input_is_empty(&self) -> bool {
-        self.0.input_is_empty()
-    }
-
-    fn prepare(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-    fn abort(&mut self) {
-        self.0.abort();
-    }
+    Output::start(listen(services)?, identity, product)
 }
 
 struct Receive<'a, 'tls, T: tls::Stream> {
@@ -292,12 +214,8 @@ impl Export {
 /// active capture when cancelling or dropping the session; dropping this value
 /// releases its connection and listener without retaining the capture owner.
 pub struct Output<'a, L: Listener> {
-    // Fields leave scope in declaration order. Retire TLS before its listener.
-    connection: Option<tls::Connection<'a, Bearer<L::Transport>>>,
-    listener: L,
-    identity: &'a tls::Identity,
+    pairing: Pairing<'a, L>,
     product: &'static str,
-    key: [u8; 32],
     tile: Receiver,
     relay: relay::Relay,
     advertised_tile: Option<Key>,
@@ -305,10 +223,7 @@ pub struct Output<'a, L: Listener> {
     last_export_service: Option<Instant>,
     max_service_gap: Duration,
     publication: Publisher<Snapshot, Text<768>>,
-    live: bool,
-    paired: bool,
     drained: bool,
-    expires: Instant,
 }
 
 impl<'a, L: Listener> Output<'a, L> {
@@ -318,55 +233,36 @@ impl<'a, L: Listener> Output<'a, L> {
         identity: &'a tls::Identity,
         product: &'static str,
     ) -> Result<Self, PairingError> {
-        let key = identity.pairing_key().map_err(PairingError::Tls)?;
-        let now = Instant::now();
         Ok(Self {
-            listener,
-            identity,
+            pairing: Pairing::new(
+                listener,
+                identity,
+                Instant::now() + Duration::from_secs(3600),
+            )?,
             product,
-            key,
             tile: Receiver::default(),
             relay: relay::Relay::default(),
             advertised_tile: None,
             export: Export::default(),
             last_export_service: None,
             max_service_gap: Duration::ZERO,
-            connection: None,
             publication: Publisher::default(),
-            live: false,
-            paired: false,
             drained: false,
-            expires: now + Duration::from_secs(3600),
         })
     }
     /// Current BLE pairing/connection state for presentation. A disconnected
     /// previously paired session remains Paired and can accept another peer.
     pub fn view(&self) -> BleView {
-        if self.live {
-            BleView {
-                link: BleStatus::Connected,
-                key: None,
-            }
-        } else if self.paired {
-            BleView {
-                link: BleStatus::Paired,
-                key: None,
-            }
-        } else {
-            BleView {
-                link: BleStatus::Pairing,
-                key: Some(self.key),
-            }
-        }
+        self.pairing.view()
     }
     /// Whether the current peer has completed the TLS handshake.
     pub fn live(&self) -> bool {
-        self.live
+        self.pairing.live()
     }
 
     /// An authenticated export peer has enabled the relay protocol.
     pub fn relay_ready(&self) -> bool {
-        self.live && self.export.relay_requested()
+        self.pairing.live() && self.export.relay_requested()
     }
 
     pub fn open_relay(&mut self, address: SocketAddrV4) -> io::Result<RelayStream> {
@@ -383,20 +279,18 @@ impl<'a, L: Listener> Output<'a, L> {
     /// Show the existing pairing code again when no authenticated peer is live.
     /// This neither replaces the identity nor extends the session lifetime.
     pub fn show_pairing_code(&mut self) {
-        if !self.live {
-            self.paired = false;
-        }
+        self.pairing.show_pairing_code();
     }
 
     /// Whether the one-hour session lifetime has elapsed. The caller retires
     /// this output and finishes capture before opening a replacement session.
     pub fn expired(&self, now: Instant) -> bool {
-        now >= self.expires
+        now >= self.pairing.expires()
     }
 
     /// Whether an accepted transport needs polling, including TLS negotiation.
     pub fn active(&self) -> bool {
-        self.connection.is_some()
+        self.pairing.active()
     }
 
     /// Combine protocol/idle retry deadlines with the caller's next active
@@ -406,7 +300,9 @@ impl<'a, L: Listener> Output<'a, L> {
         let mut wake = if self.active() {
             active_at
         } else {
-            self.listener.idle_retry_at().unwrap_or(self.expires)
+            self.pairing
+                .idle_retry_at()
+                .unwrap_or(self.pairing.expires())
         };
         // A short batch wakes at its deadline, independent of the transport's
         // polling phase. An expired empty deadline must not cause a busy loop;
@@ -416,7 +312,7 @@ impl<'a, L: Listener> Output<'a, L> {
                 wake = wake.min(deadline);
             }
         }
-        wake.min(self.expires)
+        wake.min(self.pairing.expires())
     }
 
     /// Like `next_service`, with readiness-driven waits while exporting or
@@ -424,8 +320,8 @@ impl<'a, L: Listener> Output<'a, L> {
     /// The owner services readiness promptly and reschedules newly queued work.
     /// Use `next_service` when awaiting a map response.
     pub fn next_recording_service(&self, now: Instant, poll: Instant) -> Instant {
-        if self.live
-            && self.listener.notifying()
+        if self.pairing.live()
+            && self.pairing.notifying()
             && self.export.len == 0
             && self.publication.is_idle()
             && self.relay.has_slot()
@@ -433,8 +329,8 @@ impl<'a, L: Listener> Output<'a, L> {
             && self.tile.at_response_boundary()
         {
             let deadline = self.export.next.or_else(|| {
-                self.connection
-                    .as_ref()
+                self.pairing
+                    .connection()
                     .filter(|_| !self.export.requested())
                     .and_then(tls::Connection::read_wait_until)
             });
@@ -442,12 +338,12 @@ impl<'a, L: Listener> Output<'a, L> {
             // work keep a bounded retry.
             if let Some(deadline) = deadline.filter(|&at| at > now) {
                 let wake = self
-                    .listener
+                    .pairing
                     .notification_retry_at(poll)
                     .map_or(deadline, |retry| {
                         deadline.min(if retry > now { retry } else { poll })
                     });
-                return wake.min(self.expires);
+                return wake.min(self.pairing.expires());
             }
         }
         self.next_service(now, poll)
@@ -456,7 +352,7 @@ impl<'a, L: Listener> Output<'a, L> {
     /// Consume the listener's retained readiness hint. Capture publications
     /// have their own hint; the caller checks both before its logical wait.
     pub fn take_ready(&self) -> bool {
-        self.listener.take_ready()
+        self.pairing.take_ready()
     }
 
     /// Advance bounded BLE, capture-export and optional phone-tile work.
@@ -490,7 +386,7 @@ impl<'a, L: Listener> Output<'a, L> {
             Ok(response) => return response,
             Err(error) => error,
         };
-        self.connection = None;
+        self.pairing.retire();
         let high_water = capture.finish();
         log::warn!("{} BLE session ended: {error}", self.product);
         if self.last_export_service.take().is_some() {
@@ -505,25 +401,9 @@ impl<'a, L: Listener> Output<'a, L> {
         self.relay.reset();
         self.advertised_tile = None;
         self.export = Export::default();
-        self.live = false;
         self.drained = false;
         self.publication = Publisher::default();
         None
-    }
-
-    // TLS construction initializes a record buffer. Release that scratch before
-    // polling the handshake or publishing telemetry on the same service turn.
-    #[inline(never)]
-    fn accept_connection(&mut self) -> io::Result<()> {
-        if let Some(stream) = self
-            .listener
-            .accept()
-            .map_err(|_| io::ErrorKind::NotConnected)?
-        {
-            let conn = self.identity.accept_pairing(Bearer(stream), &self.key)?;
-            self.connection = Some(conn);
-        }
-        Ok(())
     }
 
     fn poll(
@@ -533,86 +413,78 @@ impl<'a, L: Listener> Output<'a, L> {
         wanted: Option<Key>,
     ) -> io::Result<Option<Response>> {
         let mut response = None;
-        self.listener.service()?;
-        if self.connection.is_none() {
-            self.accept_connection()?;
-        }
-        if let Some(conn) = self.connection.as_mut() {
-            self.live = conn.poll()?;
-            if self.live {
-                self.paired = true;
-                let notifications = self.listener.notifying();
-                // A dashboard would reset the client's retry budget before export fails.
-                if notifications && capture.failed() {
-                    return Err(io::ErrorKind::NotConnected.into());
-                }
-                if notifications && !self.export.requested() && self.publication.is_idle() {
-                    self.export.read_request(&mut Receive {
-                        connection: conn,
-                        defer_empty_input: true,
-                    })?;
-                }
-                if notifications && self.export.start(capture, now)? {
-                    self.last_export_service = Some(now);
-                    self.max_service_gap = Duration::ZERO;
-                }
-                if (self.relay.writing() && self.relay.send(conn)?)
-                    || self.export.write_pending(conn)?
-                {
+        self.pairing.poll()?;
+        let notifications = self.pairing.notifying();
+        let expires = self.pairing.expires();
+        if let Some(conn) = self.pairing.connection_mut() {
+            // A dashboard would reset the client's retry budget before export fails.
+            if notifications && capture.failed() {
+                return Err(io::ErrorKind::NotConnected.into());
+            }
+            if notifications && !self.export.requested() && self.publication.is_idle() {
+                self.export.read_request(&mut Receive {
+                    connection: conn,
+                    defer_empty_input: true,
+                })?;
+            }
+            if notifications && self.export.start(capture, now)? {
+                self.last_export_service = Some(now);
+                self.max_service_gap = Duration::ZERO;
+            }
+            if (self.relay.writing() && self.relay.send(conn)?)
+                || self.export.write_pending(conn)?
+            {
+                return Ok(None);
+            }
+            let tile_ready = !notifications || self.export.requested();
+            let requested_tile = wanted.filter(|_| tile_ready);
+            if !self.publication.is_idle() {
+                self.drained = if notifications {
+                    self.publication.enqueue(conn, now, expires, |snapshot| {
+                        let frame = wire::export_frame_with_relay(
+                            snapshot,
+                            capture.scales(),
+                            requested_tile,
+                        )?;
+                        self.advertised_tile = requested_tile;
+                        Ok(frame)
+                    })?
+                } else {
+                    self.publication.service(conn, now, expires, |snapshot| {
+                        let frame = wire::ble_frame(snapshot, requested_tile)?;
+                        self.advertised_tile = requested_tile;
+                        Ok(frame)
+                    })?
+                };
+                if !notifications || !self.publication.is_idle() {
                     return Ok(None);
                 }
-                let tile_ready = !notifications || self.export.requested();
-                let requested_tile = wanted.filter(|_| tile_ready);
-                if !self.publication.is_idle() {
-                    self.drained = if notifications {
-                        self.publication
-                            .enqueue(conn, now, self.expires, |snapshot| {
-                                let frame = wire::export_frame_with_relay(
-                                    snapshot,
-                                    capture.scales(),
-                                    requested_tile,
-                                )?;
-                                self.advertised_tile = requested_tile;
-                                Ok(frame)
-                            })?
-                    } else {
-                        self.publication
-                            .service(conn, now, self.expires, |snapshot| {
-                                let frame = wire::ble_frame(snapshot, requested_tile)?;
-                                self.advertised_tile = requested_tile;
-                                Ok(frame)
-                            })?
-                    };
-                    if !notifications || !self.publication.is_idle() {
-                        return Ok(None);
-                    }
-                }
-                if !notifications {
-                    self.drained = match conn.flush() {
-                        Ok(()) => true,
-                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => false,
-                        Err(error) => return Err(error),
-                    };
-                }
-                // Read a bounded portion per turn, then service the sensor batch.
-                if tile_ready && (notifications || self.drained) {
-                    let mut input = Receive {
-                        connection: conn,
-                        defer_empty_input: notifications
-                            && wanted.is_none()
-                            && self.tile.at_response_boundary()
-                            && self.relay.has_slot()
-                            && !self.relay.pending_read(),
-                    };
-                    response = if self.export.relay_requested() {
-                        receive_phone(&mut input, &mut self.tile, &mut self.relay, wanted)?
-                    } else {
-                        self.tile.poll(&mut input, wanted)?
-                    };
-                }
-                if notifications && !self.relay.send(conn)? {
-                    self.export.service(capture, conn, now)?;
-                }
+            }
+            if !notifications {
+                self.drained = match conn.flush() {
+                    Ok(()) => true,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => false,
+                    Err(error) => return Err(error),
+                };
+            }
+            // Read a bounded portion per turn, then service the sensor batch.
+            if tile_ready && (notifications || self.drained) {
+                let mut input = Receive {
+                    connection: conn,
+                    defer_empty_input: notifications
+                        && wanted.is_none()
+                        && self.tile.at_response_boundary()
+                        && self.relay.has_slot()
+                        && !self.relay.pending_read(),
+                };
+                response = if self.export.relay_requested() {
+                    receive_phone(&mut input, &mut self.tile, &mut self.relay, wanted)?
+                } else {
+                    self.tile.poll(&mut input, wanted)?
+                };
+            }
+            if notifications && !self.relay.send(conn)? {
+                self.export.service(capture, conn, now)?;
             }
         }
         Ok(response)
@@ -623,7 +495,7 @@ impl<'a, L: Listener> Output<'a, L> {
     pub fn needs_tile_advertisement(&self, wanted: Option<Key>) -> bool {
         wanted.is_some()
             && wanted != self.advertised_tile
-            && (!self.listener.notifying() || self.export.requested())
+            && (!self.pairing.notifying() || self.export.requested())
     }
 
     /// Sample and queue one summary if the stream can accept it. The producer
@@ -642,8 +514,8 @@ impl<'a, L: Listener> Output<'a, L> {
         urgent: bool,
         snapshot: impl FnOnce() -> Snapshot,
     ) -> bool {
-        if self.live
-            && (self.drained || self.listener.notifying())
+        if self.pairing.live()
+            && (self.drained || self.pairing.notifying())
             && self.publication.is_idle()
             && self.export.can_offer_summary(capture, now, urgent)
         {
@@ -669,8 +541,8 @@ impl<'a, L: Listener> Output<'a, L> {
         sequence: u64,
         read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
     ) -> io::Result<bool> {
-        if !self.live
-            || !self.listener.notifying()
+        if !self.pairing.live()
+            || !self.pairing.notifying()
             || !self.export.syslog
             || self.export.len != 0
             || capture.batch_ready()
@@ -708,7 +580,6 @@ fn receive_phone(
 
 impl<L: Listener> Drop for Output<'_, L> {
     fn drop(&mut self) {
-        self.key.fill(0);
         self.relay.reset();
     }
 }

@@ -1,0 +1,25 @@
+[package]
+name = "nxrs-connectivity-service"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "connectivity"
+
+[package.metadata.nxrs.profile-features]
+wifi = { feature = "wifi", consumer-feature = "ip" }
+cellular = { feature = "cellular", consumer-feature = "ip" }
+
+[features]
+default = ["ip"]
+ip = []
+ble = ["dep:nxrs-ble", "dep:nxrs-tls", "nxrs-tls/pairing"]
+probe = ["nxrs-ble?/probe"]
+wifi = ["ip", "dep:nxrs-wifi"]
+cellular = ["ip", "dep:nxrs-cellular"]
+
+[dependencies]
+nxrs-ble = { path = "../../hal/ble", features = ["peripheral"], optional = true }
+nxrs-tls = { path = "../../hal/tls", optional = true }
+nxrs-wifi = { path = "../../hal/wifi", optional = true }
+nxrs-cellular = { path = "../../hal/cellular", optional = true }

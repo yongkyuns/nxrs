@@ -33,6 +33,10 @@ impl Profile {
         Ok(profile)
     }
 
+    pub fn credentials(&self) -> (&[u8], &[u8]) {
+        (self.ssid.as_bytes(), &self.password[..self.length])
+    }
+
     pub fn command(&self) -> Result<Command, wifi::Error> {
         let credentials = if self.length == 0 {
             Credentials::Open

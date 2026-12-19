@@ -39,4 +39,4 @@ cfg_if::cfg_if! {
 pub(crate) use selected::{gatt_driver, open};
 
 #[cfg(feature = "peripheral")]
-pub(crate) use selected::open_peripheral;
+pub(crate) use selected::{open_peripheral, PERIPHERAL_AVAILABLE};

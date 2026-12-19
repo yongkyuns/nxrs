@@ -146,7 +146,9 @@ jobs:
           cargo test --locked -p nxrs-log-qualification --test file -- --nocapture
           cargo test --locked -p nxrs-telemetry-service --lib publication::tests
       - name: Portable applications, mocks and actual native adapters
-        run: cargo test --locked
+        run: |
+          cargo test --locked
+          cargo test --locked -p nxrs-connectivity-service --all-features
       - name: Tracker settings failure allocation and policy controls
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
       - name: Build frontend and support

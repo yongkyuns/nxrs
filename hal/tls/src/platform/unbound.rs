@@ -27,6 +27,10 @@ impl Identity {
     /// A profile without a TLS provider cannot open pinned client sessions.
     pub const SUPPORTS_PINNED_CLIENT: bool = false;
 
+    /// Whether this provider implements authenticated BLE pairing streams.
+    #[cfg(feature = "pairing")]
+    pub const SUPPORTS_PAIRING: bool = false;
+
     pub fn reserve_connection_buffers(&mut self, _: usize) -> Result<(), Error> {
         Err(Error::Unsupported)
     }

@@ -4,6 +4,9 @@ use crate::{Error, Uuid};
 use std::io::{Read, Write};
 use std::time::Instant;
 
+/// Whether the selected provider implements BLE peripheral operation.
+pub const AVAILABLE: bool = crate::platform::PERIPHERAL_AVAILABLE;
+
 pub trait Link: Read + Write {
     fn abort(&mut self);
 

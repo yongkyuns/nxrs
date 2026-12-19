@@ -1961,6 +1961,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-connectivity-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-ble",
+ "nxrs-cellular",
+ "nxrs-tls",
+ "nxrs-wifi",
+]
+
+[[package]]
 name = "nxrs-console"
 version = "0.1.0"
 dependencies = [
@@ -2142,6 +2152,7 @@ dependencies = [
  "nxrs-audio",
  "nxrs-boot",
  "nxrs-camera",
+ "nxrs-connectivity-service",
  "nxrs-console",
  "nxrs-detection-service",
  "nxrs-detector",
@@ -2321,9 +2332,8 @@ dependencies = [
  "log",
  "nxrs-allocation-probe",
  "nxrs-battery",
- "nxrs-ble",
  "nxrs-boot",
- "nxrs-cellular",
+ "nxrs-connectivity-service",
  "nxrs-console",
  "nxrs-device",
  "nxrs-display",
@@ -2636,7 +2646,7 @@ version = "0.1.0"
 dependencies = [
  "log",
  "nxrs-allocation-probe",
- "nxrs-ble",
+ "nxrs-connectivity-service",
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-map-service",

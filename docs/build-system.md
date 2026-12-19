@@ -690,10 +690,17 @@ external transitive-only detector cannot be given a feature by Cargo and fails
 with a direct-dependency diagnostic.
 
 Dry runs reject backend-incompatible switches before any build starts. Their
-`dependency_resolution` is `pending`, with null `model_features` and `driver_features`.
+`dependency_resolution` is `pending`, with null `model_features`, `driver_features` and `capability_features`.
 Resolving a NuttX custom target waits for its actual compiler and target spec.
 Completed builds record the Cargo-selected packages and the model and driver
-feature requests added by the frontend. The `driver_features` report includes
+feature requests added by the frontend. The `capability_features` report records
+optional adapters added from a consumed package's
+`package.metadata.nxrs.profile-features` table. Each key names a HAL capability
+and each value is a table with `feature` and `consumer-feature`. Both
+name ordinary declared Cargo features. The consumer feature must select the
+independent software operation that needs the adapter. Only bound capabilities
+are selected. Explicitly forcing an unbound adapter is rejected.
+The `driver_features` report includes
 the catalogue's required resource features as well as chip features.
 Dry runs do not claim compiler, SDK, binary-target or physical-resource qualification.
 

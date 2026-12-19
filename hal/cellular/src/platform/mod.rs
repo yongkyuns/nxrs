@@ -8,4 +8,6 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use selected::{connect, connect_managed, connect_managed_with_ingress, LINK_AVAILABLE};
+pub use selected::{
+    connect, connect_managed, connect_managed_wake, connect_managed_with_ingress, LINK_AVAILABLE,
+};

@@ -239,24 +239,31 @@ validate messages. The stream service's wire module defines the multipart A/V
 contract, so gateway ingest can read it with the camera-side server disabled.
 
 `camera::capture::Session` owns frame validation, fixed history and stop.
-`wifi::Reconnector` owns station retry and rejoin; its caller supplies credentials
-and drives polling. Home-cam composes those APIs with streaming and detection.
+The [connectivity service](../service/connectivity/README.md) exposes one
+IP session interface for system-managed networking, Wi-Fi and cellular, plus
+authenticated BLE byte streams. Wi-Fi and cellular HALs own native link
+recovery. The application chooses the route and supplies credentials,
+endpoints and permission to use metered links. It drives the session from its
+existing owner using retained readiness, route generation and deadlines.
+A failed managed route never implicitly admits another one. Profiles enable
+the optional Wi-Fi and cellular adapters only when their HAL is bound.
+Home Cam composes the station session with streaming and detection.
+
 The [telemetry service](../service/telemetry/README.md) owns the fixed navigation
 wire schema, bounded capture and publication, and synchronous delivery
 operations. Its default core includes `collector::Reports` over a caller-owned
-`Write`; independent `ble` and `collector-tls` features add paired BLE and TLS
-operations. The core retains the portable map codec used by its wire APIs, but
-no BLE, TLS, cellular or execution runtime. A one-IMU observation reader adapts
-to the fixed wire schema with the unused slot waiting.
+`Write`; independent `ble` and `collector-tls` features add BLE and TLS
+protocol operations. The core retains the portable map codec used by its wire
+APIs. A one-IMU observation reader adapts to the fixed wire schema with the
+unused slot waiting.
 
-Motion Tracker owns the communications worker, shared TLS identity, modem
-startup, collector dial/retry and phone/IP routing for maps and GNSS assistance.
-That worker advances pending TCP connections alongside BLE using the TLS HAL's
-bounded dial operation.
-The cellular HAL owns PPP redial and publishes link changes. The app supplies
-BLE UUIDs, source rates, capture budgets, summary cadence and permitted
-endpoints. It selects full-rate BLE export, limited cellular summaries, and
-map relay only on an unmetered route.
+Motion Tracker owns its communications worker, collector dial/retry and
+phone/IP routing for maps and GNSS assistance. It supplies BLE UUIDs, source
+rates, capture budgets, summary cadence and permitted endpoints. It reserves
+the export pool only when the selected provider supports BLE peripheral
+operation. The worker advances BLE and pending TCP connections using bounded
+TLS operations. Full-rate export and limited collector summaries remain
+product policy.
 
 Production CoreS3 tracker diagnostics use the
 [`syslog` capability](../hal/syslog/README.md). The portable logging service

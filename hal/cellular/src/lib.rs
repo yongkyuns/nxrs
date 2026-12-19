@@ -4,7 +4,9 @@
 use std::{fmt, net::Ipv4Addr};
 
 mod platform;
-pub use platform::{connect, connect_managed, connect_managed_with_ingress, LINK_AVAILABLE};
+pub use platform::{
+    connect, connect_managed, connect_managed_wake, connect_managed_with_ingress, LINK_AVAILABLE,
+};
 
 #[cfg(test)]
 mod test_support;

@@ -1,7 +1,7 @@
 use crate::{clock, communications, error::Error, fusion, screen, tracker, usb, ReportOptions};
 use battery::Device as _;
 use communications::{
-    AidingConfig, CellularConfig, Collector, Communications, Pairing, Relays, Telemetry,
+    AidingConfig, Collector, Communications, IpConfig, Pairing, Relays, Telemetry,
 };
 use display::Device as _;
 use maps::Zoom;
@@ -11,10 +11,11 @@ use navigation::observations::{
     ObservationService, Published, SensorFault,
 };
 use screen::{Action, Screen};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
-use telemetry::{BleView, Capture, CapturePublisher, CaptureView, Endpoint};
+use connectivity::ble::{BleStatus, BleView};
+use telemetry::{Capture, CapturePublisher, CaptureView, Endpoint};
 use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
 
@@ -22,7 +23,8 @@ struct Options {
     reports: ReportOptions,
     ble: bool,
     battery: bool,
-    cellular: Option<CellularConfig>,
+    ip: IpConfig,
+    collector: Option<Collector>,
     relays: Relays,
     aiding: Option<AidingConfig>,
     zoom: Option<Zoom>,
@@ -34,12 +36,15 @@ impl Options {
             reports: ReportOptions::default(),
             ble: false,
             battery: false,
-            cellular: None,
+            ip: IpConfig::System,
+            collector: None,
             relays: Relays::default(),
             aiding: None,
             zoom: None,
         };
         let mut apn = None;
+        let mut wifi_ssid = None;
+        let mut wifi_password_file = None;
         let mut collector = None;
         let mut pin = None;
         let mut report_interval = None;
@@ -64,9 +69,11 @@ impl Options {
                     options.relays.phone_time = true;
                 }
                 "--cellular-apn" => apn = Some(value(&mut args)?),
+                "--wifi-ssid" => wifi_ssid = Some(value(&mut args)?),
+                "--wifi-password-file" => wifi_password_file = Some(value(&mut args)?),
                 "--collector" => collector = Some(value(&mut args)?),
                 "--collector-pin" => pin = Some(value(&mut args)?),
-                "--cellular-report-secs" => {
+                "--cellular-report-secs" | "--collector-report-secs" => {
                     let seconds = value(&mut args)?
                         .parse()
                         .ok()
@@ -74,7 +81,7 @@ impl Options {
                         .ok_or_else(|| {
                             io::Error::new(
                                 io::ErrorKind::InvalidInput,
-                                "--cellular-report-secs expects 1 through 86400",
+                                "--collector-report-secs expects 1 through 86400",
                             )
                         })?;
                     report_interval = Some(Duration::from_secs(seconds));
@@ -122,24 +129,20 @@ impl Options {
         }
         let collector = match (collector, pin) {
             (None, None) if report_interval.is_none() => None,
-            (Some(address), Some(pin)) if apn.is_some() => Some(Collector {
+            (Some(address), Some(pin)) => Some(Collector {
                 endpoint: Endpoint::parse(&address, &pin)?,
                 interval: report_interval.unwrap_or(Duration::from_secs(60)),
             }),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--collector and --collector-pin require each other and --cellular-apn. --cellular-report-secs requires a collector",
+                    "--collector and --collector-pin require each other. --collector-report-secs requires a collector",
                 ));
             }
         };
         options.relays.map = match (tile_relay, tile_pin) {
             (None, None) => None,
-            (Some(address), Some(pin))
-                if communications::DIRECT_RELAY_AVAILABLE && apn.is_none() =>
-            {
-                Some(Endpoint::parse(&address, &pin)?)
-            }
+            (Some(address), Some(pin)) if apn.is_none() => Some(Endpoint::parse(&address, &pin)?),
             (Some(_), Some(_)) => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -155,19 +158,7 @@ impl Options {
         };
         options.relays.time = match (time_relay, time_pin) {
             (None, None) => None,
-            (Some(address), Some(pin))
-                if communications::DIRECT_RELAY_AVAILABLE
-                    || apn.is_some()
-                    || options.relays.phone_time =>
-            {
-                Some(Endpoint::parse(&address, &pin)?)
-            }
-            (Some(_), Some(_)) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "--time-relay requires --cellular-apn or --aiding-via-phone on a cellular profile",
-                ));
-            }
+            (Some(address), Some(pin)) => Some(Endpoint::parse(&address, &pin)?),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -181,7 +172,45 @@ impl Options {
                 "--aiding-via-phone requires a pinned --time-relay",
             ));
         }
-        options.cellular = apn.map(|apn| CellularConfig { apn, collector });
+        let metered = apn.is_some();
+        options.ip = match (apn, wifi_ssid, wifi_password_file) {
+            (Some(apn), None, None) => IpConfig::Cellular { apn },
+            (None, Some(ssid), file) => {
+                if !connectivity::WIFI_CONFIGURED {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "Wi-Fi is unavailable",
+                    ));
+                }
+                let mut password = String::new();
+                if let Some(path) = file {
+                    std::fs::File::open(path)?
+                        .take(66)
+                        .read_to_string(&mut password)?;
+                    if password.len() > 65 {
+                        return Err(io::ErrorKind::InvalidInput.into());
+                    }
+                    if password.ends_with('\n') {
+                        password.pop();
+                    }
+                    if password.ends_with('\r') {
+                        password.pop();
+                    }
+                }
+                if ssid.is_empty() || ssid.len() > 32 || password.len() > 63 {
+                    return Err(io::Error::from(io::ErrorKind::InvalidInput));
+                }
+                IpConfig::Wifi { ssid, password }
+            }
+            (None, None, None) => IpConfig::System,
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "choose cellular or Wi-Fi; a password file requires --wifi-ssid",
+                ))
+            }
+        };
+        options.collector = collector;
         options.aiding = match aiding_product {
             Some(product) if (options.relays.time.is_some() || options.relays.map.is_some()
                 || (product == gnss::aiding::Product::Predicted && aiding_cache.is_some()))
@@ -190,7 +219,7 @@ impl Options {
                     days: if product == gnss::aiding::Product::Predicted { aiding_days.unwrap_or(7) } else { 0 },
                     cache: aiding_cache,
                     // The cellular worker reserves memory even before the link is online.
-                    max_bytes: if options.cellular.is_some() { 24 * 1024 } else { 40 * 1024 },
+                    max_bytes: if metered { 24 * 1024 } else { 40 * 1024 },
                 }),
             None if aiding_days.is_none() && aiding_cache.is_none() => None,
             _ => return Err(io::Error::new(io::ErrorKind::InvalidInput,
@@ -201,7 +230,8 @@ impl Options {
                 || options.reports.frames.is_some()
                 || options.reports.usb_stream
                 || options.ble
-                || options.cellular.is_some()
+                || !matches!(options.ip, IpConfig::System)
+                || options.collector.is_some()
                 || options.relays.map.is_some()
                 || options.relays.time.is_some()
                 || options.aiding.is_some()
@@ -242,7 +272,8 @@ fn sensor_event(
 
 pub(super) const USAGE: &[&str] = &[
     "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble]",
-    "  [--cellular-apn APN [--collector IPv4:PORT --collector-pin SHA256 [--cellular-report-secs 1..86400]]]",
+    "  [--cellular-apn APN | --wifi-ssid SSID [--wifi-password-file PATH]]",
+    "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery",
@@ -415,10 +446,25 @@ fn track(
         required,
         mut clock,
         mut fusion,
-    } = start_sensors(&events, options.ble || screen.is_some(), quiescent)?;
-    let mut view = BleView::default();
-    let start_links = options.ble
-        || options.cellular.is_some()
+    } = start_sensors(
+        &events,
+        connectivity::ble::AVAILABLE && (options.ble || screen.is_some()),
+        quiescent,
+    )?;
+    if options.ble && !connectivity::ble::AVAILABLE {
+        log::warn!("motion-tracker BLE peripheral unavailable");
+    }
+    let mut view = if connectivity::ble::AVAILABLE {
+        BleView::default()
+    } else {
+        BleView {
+            link: BleStatus::Unavailable,
+            key: None,
+        }
+    };
+    let start_links = (options.ble && connectivity::ble::AVAILABLE)
+        || !matches!(options.ip, IpConfig::System)
+        || options.collector.is_some()
         || options.relays.map.is_some()
         || options.relays.time.is_some()
         || options.aiding.is_some();
@@ -431,9 +477,10 @@ fn track(
         options.aiding,
     ));
     let link_config = communications::config(
-        options.ble,
-        options.ble || screen.is_some(),
-        options.cellular,
+        options.ble && connectivity::ble::AVAILABLE,
+        connectivity::ble::AVAILABLE && (options.ble || screen.is_some()),
+        options.ip,
+        options.collector,
         options.relays,
     );
     let mut communications = start_links
@@ -645,7 +692,7 @@ fn track(
                         .as_mut()
                         .and_then(|screen| screen.input(view.link, event, missed))
                     {
-                        Some(Action::Pair) => {
+                        Some(Action::Pair) if connectivity::ble::AVAILABLE => {
                             if let Err(error) = Communications::pair_or_start(
                                 &mut communications,
                                 &mut telemetry,
@@ -667,6 +714,7 @@ fn track(
                             }
                         }
                         Some(Action::Redraw) => redraw = true,
+                        Some(Action::Pair) => {}
                         None => {}
                     }
                 }
@@ -804,12 +852,8 @@ mod tests {
         assert!(parse(&["--map-pin", &pin]).is_err());
         let args = ["--map-relay", "192.0.2.3:8444", "--map-pin", &pin];
         assert!(parse(&[&args[..], &["--cellular-apn", "example"]].concat()).is_err());
-        if cellular::LINK_AVAILABLE {
-            assert!(parse(&args).is_err());
-            return;
-        }
         let options = parse(&args).unwrap();
-        assert!(options.cellular.is_none());
+        assert!(matches!(options.ip, IpConfig::System));
         assert_eq!(options.relays.map.unwrap().pin, [0xab; 32]);
     }
 
@@ -823,8 +867,9 @@ mod tests {
         let options = parse(&[&args[..], &["--cellular-apn", "example"]].concat()).unwrap();
         assert_eq!(options.relays.time.unwrap().pin, [0xab; 32]);
         assert!(options.relays.map.is_none());
-        assert!(options.cellular.unwrap().collector.is_none());
-        assert_eq!(parse(&args).is_ok(), !cellular::LINK_AVAILABLE);
+        assert!(matches!(options.ip, IpConfig::Cellular { .. }));
+        assert!(options.collector.is_none());
+        assert!(parse(&args).is_ok());
         assert!(parse(&[&args[..], &["--battery"]].concat()).is_err());
         let modem_only = parse(&["--cellular-apn", "example"]).unwrap();
         assert!(modem_only.relays.time.is_none());
@@ -884,7 +929,7 @@ mod tests {
         let offline = parse(&cached).unwrap();
         assert!(offline.relays.time.is_none());
         assert!(offline.relays.map.is_none());
-        assert!(offline.cellular.is_none());
+        assert!(matches!(offline.ip, IpConfig::System));
         assert!(!offline.ble);
         let config = offline.aiding.unwrap();
         assert_eq!(config.product, gnss::aiding::Product::Predicted);
@@ -893,10 +938,10 @@ mod tests {
     }
 
     #[test]
-    fn cellular_collector_requires_an_address_pin_and_apn() {
+    fn collector_requires_an_address_and_pin() {
         let pin = "aB".repeat(32);
         let parse = |args: &[&str]| Options::parse(args.iter().map(ToString::to_string));
-        assert!(parse(&["--collector", "192.0.2.3:1234", "--collector-pin", &pin]).is_err());
+        assert!(parse(&["--collector", "192.0.2.3:1234", "--collector-pin", &pin]).is_ok());
         assert!(parse(&["--cellular-apn", "example", "--collector", "192.0.2.3:1234"]).is_err());
         assert!(parse(&["--cellular-apn", "example", "--collector-pin", &pin]).is_err());
         assert!(parse(&["--cellular-apn", "example", "--cellular-report-secs", "5"]).is_err());
@@ -912,13 +957,7 @@ mod tests {
         assert!(timed("0").is_err());
         assert!(timed("86401").is_err());
         assert_eq!(
-            timed("5")
-                .unwrap()
-                .cellular
-                .unwrap()
-                .collector
-                .unwrap()
-                .interval,
+            timed("5").unwrap().collector.unwrap().interval,
             Duration::from_secs(5)
         );
 
@@ -935,17 +974,10 @@ mod tests {
         assert!(launch("192.0.2.3:0", &pin).is_err());
         assert!(launch("192.0.2.3:1234", &"00".repeat(32)).is_err());
         assert!(launch("192.0.2.3:1234", &"é".repeat(32)).is_err());
-        let collector = launch("192.0.2.3:1234", &pin)
-            .unwrap()
-            .cellular
-            .unwrap()
-            .collector
-            .unwrap();
+        let collector = launch("192.0.2.3:1234", &pin).unwrap().collector.unwrap();
         assert_eq!(collector.endpoint.pin, [0xab; 32]);
         assert_eq!(collector.interval, Duration::from_secs(60));
         assert!(parse(&["--cellular-apn", "example"])
-            .unwrap()
-            .cellular
             .unwrap()
             .collector
             .is_none());
