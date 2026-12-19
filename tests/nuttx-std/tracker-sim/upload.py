@@ -16,6 +16,7 @@ import socketserver
 import ssl
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -127,6 +128,9 @@ def collector(directory, *, close_first=True, idle_timeout=3, handler=None):
 
 def forward_command(port):
     # Propagate guest EOF to the server while still forwarding its final reply.
+    # macOS's system nc does this by default; its -N means TCP write probes.
+    if sys.platform == 'darwin':
+        return ['/usr/bin/nc', '127.0.0.1', str(port)]
     return [shutil.which('nc') or 'nc', '-N', '127.0.0.1', str(port)]
 
 

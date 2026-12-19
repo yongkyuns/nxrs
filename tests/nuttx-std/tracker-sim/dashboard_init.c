@@ -4,6 +4,60 @@
 #include <errno.h>
 #include <stdio.h>
 
+#if defined(CONFIG_ESP32S3_SPIRAM_USER_HEAP) && defined(CONFIG_RAM_UART)
+#  include <malloc.h>
+#  include <stdint.h>
+#  include <nuttx/arch.h>
+#  include <nuttx/clock.h>
+#  include <nuttx/mm/mm.h>
+#  include <nuttx/wqueue.h>
+
+/* Qtest requests observations from the existing low-priority work queue.
+ * Both allocator walks run in task context with the normal heap locks.
+ * Publish fixed scalar rows only after both walks finish. No logging,
+ * retained allocation, or additional worker is needed for a sample.
+ */
+
+volatile uint32_t tracker_heap_request;
+volatile uint32_t tracker_heap_ready;
+volatile uint32_t tracker_heap_rows[2][7];
+volatile int32_t tracker_heap_error;
+static struct work_s g_tracker_heap_work;
+
+static void tracker_store_heap(volatile uint32_t row[7], struct mallinfo info)
+{
+  row[0] = info.arena;
+  row[1] = info.uordblks;
+  row[2] = info.fordblks;
+  row[3] = info.usmblks;
+  row[4] = info.mxordblk;
+  row[5] = info.aordblks;
+  row[6] = info.ordblks;
+}
+
+static void tracker_heap_observe(void *arg)
+{
+  uint32_t request = tracker_heap_request;
+  (void)arg;
+  if (request == UINT32_MAX)
+    {
+      return;
+    }
+
+  if (request != tracker_heap_ready)
+    {
+      tracker_store_heap(tracker_heap_rows[0], kmm_mallinfo());
+      tracker_store_heap(tracker_heap_rows[1], mallinfo());
+      SMP_MB();
+      tracker_heap_ready = request;
+    }
+
+  tracker_heap_error = work_queue(LPWORK, &g_tracker_heap_work,
+                                  tracker_heap_observe, NULL,
+                                  MSEC2TICK(250));
+}
+#endif
+
 #if defined(CONFIG_SMP) && defined(CONFIG_ESP32S3_UART1)
 #  include <fcntl.h>
 #  include <sched.h>
@@ -156,6 +210,16 @@ int tracker_sim_init(int argc, char *argv[])
 #if defined(CONFIG_STACKCHECK_MARGIN) && CONFIG_STACKCHECK_MARGIN == 256
   tracker_console_stack_base =
     (uintptr_t)nxsched_get_tcb(getpid())->stack_base_ptr;
+#endif
+#if defined(CONFIG_ESP32S3_SPIRAM_USER_HEAP) && defined(CONFIG_RAM_UART)
+  ret = work_queue(LPWORK, &g_tracker_heap_work, tracker_heap_observe,
+                   NULL, MSEC2TICK(250));
+  if (ret < 0)
+    {
+      printf("tracker simulator initialization failed: %d (heap observer)\n",
+             ret);
+      return ret;
+    }
 #endif
   return nsh_main(argc, argv);
 }

@@ -1,17 +1,21 @@
 import asyncio
+from dataclasses import replace
 import io
 import json
 from pathlib import Path
 from queue import Queue
 import tempfile
+import struct
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, call, patch
 
 from bumble.hci import HCI_Reset_Command
-from coexist import (STACK_GUARD_ASSERTION, OutageStamp, Scenario, check_capture_capacity,
-                     check_dashboard_gap, check_export_lag, export_duration_met, export_rates)
-from dashboard import Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
+from coexist import (HEAP_PEAK_BUDGET, HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION, HeapRow, OutageStamp, Scenario,
+                     check_capture_capacity, check_dashboard_gap, check_export_lag, check_heap_rows,
+                     export_duration_met, export_rates, read_active_heap, stop_stack_monitor, validate_active_heaps,
+                     validate_tracker_heap_cycles)
+from dashboard import BluetoothLink, Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
 from run import TERMINATE_ID, control
 # Keep the existing CI entry point; these also run without BLE dependencies.
 from test_fusion_playback import FusionPlaybackTests
@@ -31,6 +35,93 @@ class MemoryConfigTests(unittest.TestCase):
             config.write_text('CONFIG_ESP32S3_SPIRAM=y\n')
             with self.assertRaisesRegex(ValueError, 'PSRAM size'):
                 psram_arguments(image)
+
+
+class HeapRecoveryTests(unittest.TestCase):
+    def heaps(self):
+        return {'Kmem': HeapRow(200_000, 16_000, 184_000, 25_000, 180_000, 20, 3),
+                'Umem': HeapRow(8_000_000, 200_000, 7_800_000, 290_000, 7_700_000, 30, 4)}
+
+    def test_joined_recovery_rejects_retention_fragmentation_and_peak_budget_overrun(self):
+        warm = self.heaps()
+        higher_peak = {**warm, 'Umem': replace(warm['Umem'], maxused=290_008)}
+        validate_tracker_heap_cycles(warm, warm, [warm, higher_peak, higher_peak])
+        with self.assertRaisesRegex(AssertionError, 'distinct SRAM and PSRAM'):
+            check_heap_rows({'Umem': warm['Umem']})
+        for name, change, message in (
+            ('Kmem', {'used': 16_064, 'free': 183_936}, 'live heap drift'),
+            ('Umem', {'maxfree': 7_699_999}, 'largest free block'),
+            ('Kmem', {'nfree': 4}, 'free block count'),
+            ('Umem', {'nused': 31}, 'retained block count'),
+            ('Kmem', {'maxused': HEAP_PEAK_BUDGET['Kmem'] + 1}, 'exceeds .* budget'),
+            ('Umem', {'maxused': HEAP_PEAK_BUDGET['Umem'] + 1}, 'exceeds .* budget'),
+        ):
+            with self.subTest(name=name, change=change), self.assertRaisesRegex(AssertionError, message):
+                validate_tracker_heap_cycles(warm, warm, [{**warm, name: replace(warm[name], **change)}])
+
+    def test_active_windows_allow_transient_layout_but_detect_retention(self):
+        warm = self.heaps()
+        busy = {**warm, 'Kmem': replace(warm['Kmem'], used=16_128, free=183_872, nused=21)}
+        reference = [warm, busy, warm, busy, warm]
+        active = {**busy, 'Umem': replace(warm['Umem'], used=200_008, free=7_799_992, nfree=5)}
+        validate_active_heaps(reference, [[active] * HEAP_SAMPLE_COUNT])
+        for name, change, message in (
+            ('Kmem', {'used': 25_001, 'free': 174_999, 'maxused': 25_001, 'maxfree': 174_999},
+             'retained heap exceeds warm peak'),
+            ('Umem', {'maxfree': 7_699_999}, 'largest free block regressed'),
+            ('Umem', {'nused': 31}, 'used block count regressed'),
+        ):
+            sample = {**active, name: replace(active[name], **change)}
+            with self.subTest(change=change), self.assertRaisesRegex(AssertionError, message):
+                validate_active_heaps(reference, [[sample] * HEAP_SAMPLE_COUNT])
+
+
+class HeapObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_waits_for_native_snapshot_and_decodes_both_heaps(self):
+        k = (200_000, 60_000, 140_000, 100_000, 130_000, 20, 3)
+        u = (8_000_000, 200_000, 7_800_000, 400_000, 7_700_000, 30, 4)
+        panel = SimpleNamespace(addresses={'tracker_heap_request': 0x100},
+                                word=AsyncMock(side_effect=[0, 0, 1]), query=AsyncMock(),
+                                read=AsyncMock(return_value=struct.pack('<14I', *k, *u)))
+        self.assertEqual(await read_active_heap(panel), {'Kmem': HeapRow(*k), 'Umem': HeapRow(*u)})
+        panel.query.assert_awaited_once_with('writel 0x100 1')
+        panel.read.assert_awaited_once_with('tracker_heap_rows', 56)
+
+
+class StackMonitorRetirementTests(unittest.IsolatedAsyncioTestCase):
+    async def test_waits_for_task_retirement_after_stop_message(self):
+        guest = SimpleNamespace(buffer=bytearray(), wait_text=AsyncMock())
+        results = iter((b'0', b'1'))
+
+        def command(text):
+            if text == 'stackmonitor_stop':
+                guest.buffer.extend(b'Stack Monitor: Stopped: 42\nnsh>\nStack Monitor: Stopped: 42\n')
+            elif text == 'echo monitor-present:$?':
+                guest.buffer.extend(b'\nmonitor-present:' + next(results) + b'\nnsh>')
+            else:
+                guest.buffer.extend(b'\nnsh>')
+
+        guest.command = Mock(side_effect=command)
+        await stop_stack_monitor(guest)
+        self.assertEqual(guest.command.call_args_list, [
+            call('stackmonitor_stop'), call('test -d /proc/42'),
+            call('echo monitor-present:$?'), call('test -d /proc/42'),
+            call('echo monitor-present:$?'),
+        ])
+
+
+class BluetoothLinkTests(unittest.IsolatedAsyncioTestCase):
+    async def test_paced_packet_cannot_enter_a_replacement_connection(self):
+        link = BluetoothLink()
+        connection = object()
+        sender = SimpleNamespace(le_connections={'phone': connection})
+        peer = Mock()
+        deadline = asyncio.get_running_loop().time()
+        link.deliver_notification(deadline, sender, 'phone', connection, peer, 'tracker', 'LE', b'old')
+        peer.on_link_acl_data.assert_called_once_with('tracker', 'LE', b'old')
+        sender.le_connections['phone'] = object()
+        link.deliver_notification(deadline, sender, 'phone', connection, peer, 'tracker', 'LE', b'stale')
+        peer.on_link_acl_data.assert_called_once_with('tracker', 'LE', b'old')
 
 
 class StackGuardTests(unittest.TestCase):

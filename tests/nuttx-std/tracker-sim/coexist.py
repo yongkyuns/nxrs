@@ -2,6 +2,8 @@
 import argparse
 import asyncio
 import base64
+from dataclasses import asdict
+import json
 from pathlib import Path
 import re
 import struct
@@ -19,7 +21,7 @@ from stack_headroom import STACK_TASKS, check_stack_headroom
 from upload import CELLULAR_INTERVAL_S, COLLECTOR, TcpStamp, collector, is_live, network
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / 'host'))
-from test_nuttx_memory import parse_meminfo, validate_heap_cycles
+from test_nuttx_memory import HeapRow, parse_meminfo, validate_heap_cycles
 
 RAM_UART_SIZE = 2048
 FRAMES = 80
@@ -31,10 +33,19 @@ TCP_HOLD_MS = 3200
 SPACED_NOTIFICATION_LOSSES = 10
 EXPORT_SAMPLES_PER_MINUTE = 6_000
 RECONNECT_TIMEOUT = 35
+HEAP_SAMPLE_COUNT = 5
+HEAP_RESTARTS = 3
+COEXIST_STACK_TASKS = {
+    **STACK_TASKS, 'Idle_Task': 1, 'hpwork': 1, 'lpwork': 1,
+    'tracker_sim_init': 1, 'Stack_Monitor': 1, 'BT_HCI_Tx': 1, 'BT_Conn_Tx': 1,
+}
 STACK_GUARD_BYTES = 256
 STACK_GUARD_ASSERTION = re.compile(
     rb'Assertion failed stack margin overwritten[^\n]+task(?:\(CPU\d+\))?: tracker_sim_init\b')
 EXPORT_HEAP_FLOOR = 44 * 1024
+# Measured coexistence peaks were 25.3 KiB SRAM and 286.5 KiB PSRAM.
+# Reserve small fixed budgets for transient TLS and allocator variation.
+HEAP_PEAK_BUDGET = {'Kmem': 28 * 1024, 'Umem': 292 * 1024}
 # The dual-IMU tracker admission contract reserves a 4.5-second stall
 # plus 64 burst records, using the configured source periods.
 SOURCE_PERIOD_MS = (10, 10, 500)
@@ -101,6 +112,33 @@ async def start_stack_monitor(guest):
     await guest.wait_text(b'\nnsh>', offset)
 
 
+async def stop_stack_monitor(guest):
+    offset = len(guest.buffer)
+    guest.command('stackmonitor_stop')
+    await guest.wait_text(b'\nnsh>', offset)
+    stopped = re.compile(rb'Stack Monitor: Stopped: (\d+)\n')
+    await wait_until(lambda: len(stopped.findall(guest.buffer[offset:])) >= 2,
+                     'stack monitor stopping')
+    pids = stopped.findall(guest.buffer[offset:])
+    assert len(pids) == 2 and pids[0] == pids[1], 'stack monitor stop PID mismatch'
+    pid = int(pids[0])
+    # The daemon prints its final message before returning from its entry
+    # point. Wait for the NuttX task to retire before sampling either heap.
+    async with asyncio.timeout(5):
+        while True:
+            offset = len(guest.buffer)
+            guest.command(f'test -d /proc/{pid}')
+            await guest.wait_text(b'\nnsh>', offset)
+            offset = len(guest.buffer)
+            guest.command('echo monitor-present:$?')
+            await guest.wait_text(b'\nnsh>', offset)
+            result = re.search(rb'\nmonitor-present:([01])\n', guest.buffer[offset:])
+            assert result, 'stack monitor task check failed'
+            if result[1] == b'1':
+                return
+            await asyncio.sleep(0.05)
+
+
 async def check_stack_guard(guest, panel):
     base = await panel.word('tracker_console_stack_base')
     # The adjusted stack base follows TLS data; the guard consists of uint32_t words.
@@ -147,46 +185,63 @@ async def read_heap(guest):
     offset = len(guest.buffer)
     guest.command('cat /proc/meminfo')
     await guest.wait_text(b'\nnsh>', offset)
-    return parse_meminfo(guest.buffer[offset:].decode(errors='replace'))
+    return check_heap_rows(parse_meminfo(guest.buffer[offset:].decode(errors='replace')))
 
 
-async def check_heap_recovery(guest, panel, phone, previous_key):
-    offset = len(guest.buffer)
-    guest.command('stackmonitor_stop')
-    await wait_until(lambda: guest.buffer[offset:].count(b'Stack Monitor: Stopped:') >= 2,
-                     'stack monitor exited')
+def check_heap_rows(rows):
+    assert set(rows) == {'Kmem', 'Umem'}, f'expected distinct SRAM and PSRAM heaps: {rows}'
+    for name, row in rows.items():
+        assert row.used + row.free == row.total, (name, row)
+        assert 0 < row.used <= row.maxused <= row.total, (name, row)
+        assert 0 < row.maxfree <= row.free, (name, row)
+        assert row.nused > 0 and row.nfree >= 0, (name, row)
+    return rows
 
-    baseline = await read_heap(guest)
-    snapshots = []
-    for _ in range(4):
-        frames = 16
-        offset = len(guest.buffer)
-        received = len(guest.samples)
-        guest.command(f'motion_tracker --frames {frames} --interval-ms {INTERVAL_MS} --stream-usb --ble')
-        await wait_until(lambda: len(guest.samples) > received, 'restarted tracker sensor report')
-        # The panel can still show the last run's frame before the background
-        # display task has painted the new pairing code.
-        key = await panel.pairing_key(previous=previous_key)
-        previous_key = key
-        connection, stream, _ = await authenticated_link(phone, key)
-        await asyncio.wait_for(stream.sample(), 5)
-        stream.tls.write(b'NXRS\x01')
-        await stream.flush()
-        async with asyncio.timeout(6):
-            while isinstance(await stream.export_record(), dict):
-                pass
-        await connection.disconnect()
-        await guest.wait_text(b'motion-tracker BLE export: high_water=', offset)
-        await tracker_exit(guest, offset, frames, 15)
-        snapshots.append(await read_heap(guest))
 
-    warm, *checked = snapshots
-    validate_heap_cycles('motion-tracker', baseline, warm, checked)
-    assert all(snapshot['Umem'].maxfree >= EXPORT_HEAP_FLOOR for snapshot in snapshots), (
+async def read_active_heap(panel):
+    request = await panel.word('tracker_heap_ready') + 1
+    assert not await panel.word('tracker_heap_error'), 'heap observer failed to schedule'
+    await panel.query(f'writel {panel.addresses["tracker_heap_request"]:#x} {request}')
+    async with asyncio.timeout(5):
+        while await panel.word('tracker_heap_ready') != request:
+            assert not await panel.word('tracker_heap_error'), 'heap observer failed to schedule'
+            await asyncio.sleep(0.05)
+    values = struct.unpack('<14I', await panel.read('tracker_heap_rows', 56))
+    return check_heap_rows({'Kmem': HeapRow(*values[:7]), 'Umem': HeapRow(*values[7:])})
+
+
+def validate_active_heaps(warm, checked):
+    # Recreated TLS sessions can have different allocation sizes and free-block
+    # layouts. Require recovery of live capacity against the warm lifetime and
+    # leave exact reclamation to the joined heap checks.
+    assert len(warm) == HEAP_SAMPLE_COUNT and checked, 'missing active heap windows'
+    for index, window in enumerate(checked, 1):
+        assert len(window) == HEAP_SAMPLE_COUNT, f'incomplete active heap window {index}'
+        for name in ('Kmem', 'Umem'):
+            reference = [check_heap_rows(rows)[name] for rows in warm]
+            samples = [check_heap_rows(rows)[name] for rows in window]
+            assert all(row.total == reference[0].total for row in reference + samples), (name, index)
+            assert min(row.used for row in samples) <= max(row.maxused for row in reference), (
+                f'{name} active cycle {index}: retained heap exceeds warm peak', samples, reference)
+            assert max(row.maxfree for row in samples) >= min(row.maxfree for row in reference), (
+                f'{name} active cycle {index}: largest free block regressed outside warm range', samples, reference)
+            assert min(row.nused for row in samples) <= max(row.nused for row in reference), (
+                f'{name} active cycle {index}: used block count regressed outside warm range', samples, reference)
+
+
+def validate_tracker_heap_cycles(baseline, warm, checked):
+    snapshots = [check_heap_rows(rows) for rows in (baseline, warm, *checked)]
+    validate_heap_cycles('motion-tracker', snapshots[0], snapshots[1], snapshots[2:])
+    for snapshot in snapshots:
+        for name, row in snapshot.items():
+            assert row.maxused <= HEAP_PEAK_BUDGET[name], (
+                f'{name} historical heap peak {row.maxused} B exceeds {HEAP_PEAK_BUDGET[name]} B budget')
+    for index, snapshot in enumerate(checked, 1):
+        for name, row in snapshot.items():
+            assert row.nused == warm[name].nused, f'{name} cycle {index}: retained block count changed'
+            assert row.nfree <= warm[name].nfree, f'{name} cycle {index}: free block count increased'
+    assert all(snapshot['Umem'].maxfree >= EXPORT_HEAP_FLOOR for snapshot in [warm, *checked]), (
         'largest free block cannot accommodate the next BLE export capture allocation')
-    heap = checked[-1]['Umem']
-    print(f'PASS: {len(checked)} tracker restart and BLE export cycles returned to '
-          f'{heap.free} B free, largest free block {heap.maxfree} B', flush=True)
 
 
 class RamUart:
@@ -304,6 +359,7 @@ class Scenario:
         self.collector_samples = {}
         self.tls_connections = set()
         self.collector_closures = []
+        self.resources = {'active': {}, 'joined': {}, 'stacks': {}}
 
     async def attach(self, panel, modem_reader, modem_writer, receive_hci, tasks):
         host_reader, host_writer = await asyncio.open_connection(sock=self.ethernet)
@@ -338,6 +394,50 @@ class Scenario:
                 self.collector_samples[number] = value[1]
         return connection in self.tls_connections and connection in self.collector_samples
 
+    async def disconnect_export(self, guest, connection):
+        after = len(guest.buffer)
+        await connection.disconnect()
+        metrics = re.compile(rb'motion-tracker BLE export: high_water=(\d+) samples max_service_gap=(\d+) us capacity=(\d+) samples\n')
+        await wait_until(lambda: metrics.search(guest.buffer[after:]), 'completed export metrics', timeout=5)
+        peak, gap, capacity = map(int, metrics.search(guest.buffer[after:]).groups())
+        check_capture_capacity(peak, capacity)
+        print(f'PASS: capture high-water {peak}/{capacity} samples', flush=True)
+        print(f'BLE service gap (diagnostic): {gap} us', flush=True)
+
+    async def reject_export(self, phone, key):
+        _, rejected, retired = await authenticated_link(phone, key)
+        rejected.tls.write(b'!')
+        await rejected.flush()
+        await asyncio.wait_for(retired.wait(), 5)
+        print('PASS: tracker retires the link after an invalid export request', flush=True)
+
+    async def heap_window(self, guest, panel, label, samples=HEAP_SAMPLE_COUNT):
+        window = self.resources['active'].setdefault(label, [])
+        assert not window, f'duplicate heap window {label}'
+        for index in range(samples):
+            if index:
+                floor = guest.samples[-1]['imu'][0]['received_ms'] + INTERVAL_MS
+                await wait_until(lambda: guest.samples[-1]['imu'][0]['received_ms'] >= floor,
+                                 'source progress between heap observations')
+            window.append(await read_active_heap(panel))
+        for name in ('Kmem', 'Umem'):
+            rows = [sample[name] for sample in window]
+            print(f'HEAP active {label} {name}: used {min(row.used for row in rows)}–{max(row.used for row in rows)} B, '
+                  f'largest free {min(row.maxfree for row in rows)}–{max(row.maxfree for row in rows)} B, '
+                  f'historical peak {max(row.maxused for row in rows)} B', flush=True)
+
+    async def joined_heap(self, guest, label):
+        rows = await read_heap(guest)
+        self.resources['joined'][label] = rows
+        for name, row in rows.items():
+            print(f'HEAP joined {label} {name}: used {row.used} B, free {row.free} B, '
+                  f'largest free {row.maxfree} B, peak {row.maxused} B, blocks {row.nused}/{row.nfree}, '
+                  f'free space outside largest block {100 * (row.free - row.maxfree) / row.free:.2f}%', flush=True)
+        return rows
+
+    def stack_peaks(self, guest, offset, label):
+        self.resources['stacks'][label] = check_stack_headroom(bytes(guest.buffer[offset:]), COEXIST_STACK_TASKS)
+
     async def sample_export(self, guest, panel, phone, key, seconds, reconnects):
         panel_work = panel.addresses['tracker_panel_work_us']
         await panel.query(f'writel {panel_work:#x} 0x7d0')
@@ -348,24 +448,13 @@ class Scenario:
         collector_connection = 1
         for minimum in (100 * seconds, 200):
             if previous is not None:
-                _, rejected, retired = await authenticated_link(phone, key)
-                rejected.tls.write(b'!')
-                await rejected.flush()
-                await asyncio.wait_for(retired.wait(), 5)
-                print('PASS: tracker retires the link after an invalid export request', flush=True)
+                await self.reject_export(phone, key)
             connection, stream, disconnected = await authenticated_link(
                 phone, key, retain_out_of_order=previous is None)
             latest, collector_connection = await self.export_window(
-                guest, stream, minimum, previous, disconnected, collector_connection,
-                reconnects if previous is None else 0)
-            after = len(guest.buffer)
-            await connection.disconnect()
-            metrics = re.compile(rb'motion-tracker BLE export: high_water=(\d+) samples max_service_gap=(\d+) us capacity=(\d+) samples\n')
-            await wait_until(lambda: metrics.search(guest.buffer[after:]), 'completed export metrics', timeout=5)
-            peak, gap, capacity = map(int, metrics.search(guest.buffer[after:]).groups())
-            check_capture_capacity(peak, capacity)
-            print(f'PASS: capture high-water {peak}/{capacity} samples', flush=True)
-            print(f'BLE service gap (diagnostic): {gap} us', flush=True)
+                guest, panel, stream, minimum, previous, disconnected, collector_connection,
+                reconnects if previous is None else 0, 'live')
+            await self.disconnect_export(guest, connection)
             previous = latest
         assert guest.gnss.navigation == (500, 1)
         assert self.collector_live(collector_connection)
@@ -380,8 +469,8 @@ class Scenario:
         assert await panel.pairing_key() == key
         print('PASS: the tracker offers its pairing code again after disconnect', flush=True)
 
-    async def export_window(self, guest, stream, minimum, previous, disconnected,
-                            collector_connection, reconnects):
+    async def export_window(self, guest, panel, stream, minimum, previous, disconnected,
+                            collector_connection, reconnects, heap_label):
         version = 3 if previous is None else 1
         link = guest.ble_link
         if version == 3:
@@ -406,14 +495,15 @@ class Scenario:
         dashboard_ticks = []
         last_dashboard_sample = None
         max_lag = [0] * 3
+        initial_connections = self.tls_connections.copy()
         minutes = minimum // EXPORT_SAMPLES_PER_MINUTE if version == 3 else 0
         faults = iter(
             (minute * EXPORT_SAMPLES_PER_MINUTE + count, action)
             for minute in range(minutes)
             for count, action in EXPORT_FAULTS
         )
-        if version == 1:
-            faults = iter(((40, 'legacy losses'),))
+        if not minutes:
+            faults = iter(((40, 'drop notifications'),))
         fault = next(faults, None)
         recovery = None
         # The outer scenario timeout bounds host execution. Source progress and
@@ -427,10 +517,11 @@ class Scenario:
                         # Keep reading the same export stream while the modem loses
                         # and restores its link. No new BLE session may hide a gap.
                         assert fault is None, f'export finished before scheduled fault at {fault}'
-                        assert self.collector_live(1)
-                        assert self.tls_connections == {1} and not self.collector_closures
+                        assert self.collector_live(collector_connection)
+                        assert self.tls_connections == initial_connections
+                        assert collector_connection not in {number for number, _ in self.collector_closures}
                         recovery = stalls.create_task(self.reconnect_export(
-                            guest, latest, count, collector_connection, reconnects))
+                            guest, panel, latest, count, collector_connection, reconnects, heap_label))
                 try:
                     record = await asyncio.wait_for(stream.export_record(), timeout=EXPORT_RECORD_WATCHDOG)
                 except TimeoutError as error:
@@ -498,7 +589,7 @@ class Scenario:
                         check_export_lag(snapshot, latest, CATCH_UP_MS)
                         print(f'PASS: export caught up after minute {1 + fault[0] // EXPORT_SAMPLES_PER_MINUTE}',
                               flush=True)
-                    case 'legacy losses':
+                    case 'drop notifications':
                         link.notifications_to_drop = 2
                 fault = next(faults, None)
         assert fault is None, f'export finished before scheduled fault at {fault}'
@@ -516,9 +607,10 @@ class Scenario:
                   flush=True)
             print(f'PASS: compact export used {wire_bytes} payload bytes versus {fixed_bytes} fixed bytes',
                   flush=True)
-            print(f'PASS: recovered {minutes * (SPACED_NOTIFICATION_LOSSES + 2)} lost notifications and {minutes * 2} lost '
-                  f'acknowledgments, replaying {link.replayed_bytes} ciphertext bytes',
-                  flush=True)
+            if minutes:
+                print(f'PASS: recovered {minutes * (SPACED_NOTIFICATION_LOSSES + 2)} lost notifications and {minutes * 2} lost '
+                      f'acknowledgments, replaying {link.replayed_bytes} ciphertext bytes',
+                      flush=True)
         else:
             print('PASS: a receiver that discards out-of-order packets still recovers', flush=True)
         elapsed = [end[1] - start for end, start in zip(latest, first)]
@@ -537,8 +629,9 @@ class Scenario:
               f'dashboard gap {host_gap:.2f}s', flush=True)
         return latest, collector_connection
 
-    async def reconnect_export(self, guest, latest, count, connection, reconnects):
+    async def reconnect_export(self, guest, panel, latest, count, connection, reconnects, heap_label):
         stamp = self.stamp
+        await self.heap_window(guest, panel, f'{heap_label}-before')
         for cycle in range(reconnects):
             assert self.collector_live(connection) and stamp.ipcp and stamp.data_mode
             floor = guest.samples[-1]['imu'][0]['received_ms']
@@ -557,11 +650,27 @@ class Scenario:
                     and all(after - start >= minimum for after, start, minimum in
                             zip(count, before, (150, 150, 3))),
                     'fresh full-rate BLE samples while PPP redial is refused', timeout=15)
+                await self.heap_window(guest, panel, f'{heap_label}-outage-{cycle + 1}', samples=1)
             finally:
                 stamp.hold = False
             offline = [after - start for after, start in zip(count, before)]
             rates = export_rates(offline, [end[1] - start[1] for end, start in zip(latest, before_ticks)])
             floor = guest.samples[-1]['imu'][0]['received_ms']
+
+            if cycle == 1:
+                # Exercise retirement of a pending TCP dial as well as loss of
+                # an already authenticated TLS connection during this long run.
+                offset = len(guest.buffer)
+                dropped = stamp.dropped_syn
+                stamp.drop_syn = True
+                try:
+                    await wait_until(lambda: stamp.dropped_syn > dropped
+                                     and b'collector TCP: timed out' in guest.buffer[offset:],
+                                     'collector dial timeout during full-rate export', timeout=15)
+                    await self.heap_window(guest, panel, f'{heap_label}-dial-timeout', samples=1)
+                    print('PASS: collector dial timed out during continued BLE export', flush=True)
+                finally:
+                    stamp.drop_syn = False
 
             def recovered():
                 self.collector_live(connection)  # Drain independent collector events.
@@ -577,10 +686,61 @@ class Scenario:
             floor = self.collector_samples[connection]['imu1_received_ms']
             await wait_until(lambda: all(sample[1] > floor for sample in latest),
                              'all BLE sources after collector TLS recovery', timeout=5)
+            await self.heap_window(guest, panel, f'{heap_label}-recovered-{cycle + 1}')
             print(f'PASS: PPP reconnect {cycle + 1}/{reconnects}, BLE exported {offline} samples '
                   f'at {[round(rate, 2) for rate in rates]} Hz during link loss, '
                   f'fresh collector TLS connection {connection}', flush=True)
         return connection
+
+    async def check_heap_recovery(self, guest, panel, phone, previous_key, timeout):
+        await stop_stack_monitor(guest)
+        baseline = await self.joined_heap(guest, 'before-restarts')
+        snapshots = []
+        active = []
+        for cycle in range(HEAP_RESTARTS + 1):
+            label = f'restart-{cycle}'
+            await start_stack_monitor(guest)
+            frames = 80
+            offset = len(guest.buffer)
+            received = len(guest.samples)
+            self.collector_live(0)
+            prior_connections = self.tls_connections.copy()
+            floor = guest.samples[-1]['imu'][0]['received_ms']
+            guest.command(
+                f'motion_tracker --frames {frames} --interval-ms {INTERVAL_MS} --stream-usb --ble '
+                f'--cellular-apn nxrs.test --collector {COLLECTOR}:{self.stamp.port} --collector-pin {self.pin} '
+                f'--cellular-report-secs {CELLULAR_INTERVAL_S}')
+            await wait_until(lambda: len(guest.samples) > received, 'restarted tracker sensor report')
+            key = await panel.pairing_key(previous=previous_key)
+            previous_key = key
+
+            def collector_ready():
+                self.collector_live(0)
+                return next((number for number in self.tls_connections - prior_connections
+                             if number in self.collector_samples
+                             and self.collector_samples[number]['imu1_received_ms'] > floor), None)
+
+            await wait_until(collector_ready, 'initial collector TLS after tracker restart', timeout=15)
+            collector_connection = collector_ready()
+            assert collector_connection is not None
+            await self.reject_export(phone, key)
+            connection, stream, disconnected = await authenticated_link(phone, key)
+            _, collector_connection = await self.export_window(
+                guest, panel, stream, 200, None, disconnected, collector_connection, 1, label)
+            await self.disconnect_export(guest, connection)
+            assert self.collector_live(collector_connection)
+            assert len(self.tls_connections - prior_connections) == 2
+            await tracker_exit(guest, offset, frames, timeout)
+            self.stack_peaks(guest, offset, label)
+            await stop_stack_monitor(guest)
+            snapshots.append(await self.joined_heap(guest, label))
+            active.append(self.resources['active'][f'{label}-recovered-1'])
+
+        warm, *checked = snapshots
+        validate_tracker_heap_cycles(baseline, warm, checked)
+        validate_active_heaps(active[0], active[1:])
+        print(f'PASS: {HEAP_RESTARTS} checked complete tracker restart, reconnect and failure cycles '
+              'reclaimed both heaps without fragmentation regression', flush=True)
 
     async def hold_acl_credits(self, guest, individual=False):
         def source_time():
@@ -709,6 +869,7 @@ class Scenario:
         stamp = self.stamp
         await guest.wait_text(b'nsh>')
         if args.export:
+            await self.joined_heap(guest, 'before-tracker')
             await start_stack_monitor(guest)
         offset = len(guest.buffer)
         frames = 2 * (args.export_seconds + 30 + args.ppp_reconnects * RECONNECT_TIMEOUT) if args.export else FRAMES
@@ -727,8 +888,15 @@ class Scenario:
                       f'{guest.ble_link.max_notification_delay * 1000:.2f} ms', flush=True)
             await tracker_exit(guest, offset, frames, args.timeout)
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
-            check_stack_headroom(bytes(guest.buffer[offset:]))
-            await check_heap_recovery(guest, panel, phone, key)
+            self.stack_peaks(guest, offset, 'full-rate')
+            if args.ppp_reconnects > 1:
+                active = self.resources['active']
+                validate_active_heaps(active['live-recovered-1'], [
+                    active[f'live-recovered-{cycle}'] for cycle in range(2, args.ppp_reconnects + 1)])
+                print(f'PASS: {args.ppp_reconnects - 1} recoveries stayed within warm active heap ranges', flush=True)
+            await self.check_heap_recovery(guest, panel, phone, key, args.timeout)
+            await panel.query(f'writel {panel.addresses["tracker_heap_request"]:#x} 0xffffffff')
+            assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
             await check_stack_guard(guest, panel)
             return
         stamp.begin_hold()
@@ -899,7 +1067,12 @@ def main():
                 directory, args.network_qemu, server.server_address[1]) as ethernet, args.log.open('wb') as log:
             scenario = Scenario(server, pin, ethernet)
             test = scenario.exercise_tiles if args.tiles else scenario.exercise
-            asyncio.run(run(args, log, test, scenario.attach))
+            try:
+                asyncio.run(run(args, log, test, scenario.attach))
+            finally:
+                if args.export:
+                    args.log.with_suffix('.resources.json').write_text(
+                        json.dumps(scenario.resources, default=asdict, indent=2) + '\n')
 
 
 if __name__ == '__main__':

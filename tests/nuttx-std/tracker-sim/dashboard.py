@@ -105,6 +105,7 @@ class BluetoothLink(LocalLink):
     drop_ingress_at = None
     notification_rate = 0
     paced_notifications = 0
+    paced_connection = None
     max_notification_delay = 0.0
     next_notification = 0.0
     notification_end = 0
@@ -128,11 +129,16 @@ class BluetoothLink(LocalLink):
             return
         peer = self.find_le_controller(destination)
         if peer is not None:
-            source = sender.le_connections[destination].self_address
+            connection = sender.le_connections[destination]
+            source = connection.self_address
             loop = asyncio.get_running_loop()
             if self.notification_rate and data[2:5] == b'\x04\x00\x1b':
                 # Pace the ciphertext payload, excluding the L2CAP, ATT and
                 # replay headers. Keep emitting link credits and ACKs normally.
+                if self.paced_connection is not connection:
+                    self.paced_connection = connection
+                    self.next_notification = 0.0
+                    self.notification_end = 0
                 count = len(data) - 11
                 self.next_notification = max(loop.time(), self.next_notification) + count / self.notification_rate
                 self.paced_notifications += 1
@@ -145,11 +151,16 @@ class BluetoothLink(LocalLink):
                     self.spaced_losses_remaining -= 1
                     return
                 loop.call_at(self.next_notification, self.deliver_notification,
-                             self.next_notification, peer, source, transport, data)
+                             self.next_notification, sender, destination, connection,
+                             peer, source, transport, data)
             else:
                 loop.call_soon(peer.on_link_acl_data, source, transport, data)
 
-    def deliver_notification(self, deadline, peer, source, transport, data):
+    def deliver_notification(self, deadline, sender, destination, connection, peer, source, transport, data):
+        # A delayed packet belongs to the original link, even if the phone
+        # reconnects using the same device address before its timer fires.
+        if sender.le_connections.get(destination) is not connection:
+            return
         self.max_notification_delay = max(self.max_notification_delay,
                                           asyncio.get_running_loop().time() - deadline)
         peer.on_link_acl_data(source, transport, data)
