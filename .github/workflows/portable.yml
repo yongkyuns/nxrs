@@ -108,8 +108,9 @@ jobs:
   native:
     name: Native qualification (${{ matrix.os }})
     runs-on: ${{ matrix.image }}
-    # Windows needs more time for the detached consumers' cold builds.
-    timeout-minutes: ${{ matrix.platform == 'windows' && 25 || 15 }}
+    # Cold native SDK and detached-consumer builds exceeded the previous
+    # macOS job limit. Allow the same bounded budget on every host.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
