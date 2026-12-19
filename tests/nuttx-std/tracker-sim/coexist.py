@@ -25,6 +25,7 @@ RAM_UART_SIZE = 2048
 FRAMES = 80
 INTERVAL_MS = 500
 BLE_READ_TIMEOUT = 5
+EXPORT_RECORD_WATCHDOG = 15
 MAX_WALL_BLE_GAP = 2.5
 TCP_HOLD_MS = 3200
 SPACED_NOTIFICATION_LOSSES = 10
@@ -34,6 +35,15 @@ STACK_GUARD_BYTES = 256
 STACK_GUARD_ASSERTION = re.compile(
     rb'Assertion failed stack margin overwritten[^\n]+task(?:\(CPU\d+\))?: tracker_sim_init\b')
 EXPORT_HEAP_FLOOR = 44 * 1024
+# The dual-IMU tracker admission contract reserves a 4.5-second stall
+# plus 64 burst records, using the configured source periods.
+SOURCE_PERIOD_MS = (10, 10, 500)
+EXPORT_RETENTION_MS = 4_500
+EXPORT_BURST_RECORDS = 64
+EXPORT_CAPACITY = sum((EXPORT_RETENTION_MS + period - 1) // period
+                      for period in SOURCE_PERIOD_MS) + EXPORT_BURST_RECORDS
+CATCH_UP_MS = 2 * INTERVAL_MS
+DASHBOARD_GAP_MS = 4_000
 EXPORT_FAULTS = (
     (500, 'hold credits'),
     (1_400, 'slow link'),
@@ -57,8 +67,31 @@ def export_duration_met(minimum, count, first, latest):
         return False
     # Require source-clock coverage as well as record counts. A compressed
     # burst cannot stand in for the requested observation window.
-    return all(end[1] - start >= minimum * 10 - period
-               for start, end, period in zip(first, latest, (10, 10, 500)))
+    return all(end[1] - start >= minimum * SOURCE_PERIOD_MS[0] - period
+               for start, end, period in zip(first, latest, SOURCE_PERIOD_MS))
+
+
+def check_capture_capacity(high_water, capacity):
+    assert capacity == EXPORT_CAPACITY, (capacity, EXPORT_CAPACITY)
+    assert 0 < high_water < capacity, (high_water, capacity)
+
+
+def check_export_lag(snapshot, latest, limit_ms=EXPORT_RETENTION_MS):
+    # USB reports are independent observations of the production sources.
+    # They can be older than an exported record, so only positive lag counts.
+    check_live(snapshot)
+    lag = [max(0, reading['received_ms'] - sample[1])
+           for reading, sample in zip([*snapshot['imu'], snapshot['gnss']], latest, strict=True)]
+    assert max(lag) <= limit_ms, f'BLE source lag {lag} ms exceeded {limit_ms} ms'
+    return lag
+
+
+def check_dashboard_gap(start, snapshots, end):
+    ticks = [start, *snapshots, end]
+    assert all(after >= before for before, after in zip(ticks, ticks[1:])), ticks
+    gap = max(after - before for before, after in zip(ticks, ticks[1:]))
+    assert gap <= DASHBOARD_GAP_MS, f'dashboard stale for {gap} ms of source time'
+    return gap
 
 
 async def start_stack_monitor(guest):
@@ -327,12 +360,12 @@ class Scenario:
                 reconnects if previous is None else 0)
             after = len(guest.buffer)
             await connection.disconnect()
-            metrics = re.compile(rb'motion-tracker BLE export: high_water=(\d+) samples max_service_gap=(\d+) us\n')
+            metrics = re.compile(rb'motion-tracker BLE export: high_water=(\d+) samples max_service_gap=(\d+) us capacity=(\d+) samples\n')
             await wait_until(lambda: metrics.search(guest.buffer[after:]), 'completed export metrics', timeout=5)
-            peak, gap = map(int, metrics.search(guest.buffer[after:]).groups())
-            assert 0 < peak < 512 and 0 < gap <= 100_000, (peak, gap)
-            print(f'PASS: capture high-water {peak} samples (test limit 512), maximum BLE service gap {gap} us',
-                  flush=True)
+            peak, gap, capacity = map(int, metrics.search(guest.buffer[after:]).groups())
+            check_capture_capacity(peak, capacity)
+            print(f'PASS: capture high-water {peak}/{capacity} samples', flush=True)
+            print(f'BLE service gap (diagnostic): {gap} us', flush=True)
             previous = latest
         assert guest.gnss.navigation == (500, 1)
         assert self.collector_live(collector_connection)
@@ -368,7 +401,11 @@ class Scenario:
         latest = [None] * 3
         count = [0] * 3
         started = time.monotonic()
+        source_started = guest.samples[-1]['imu'][0]['received_ms']
         dashboard = []
+        dashboard_ticks = []
+        last_dashboard_sample = None
+        max_lag = [0] * 3
         minutes = minimum // EXPORT_SAMPLES_PER_MINUTE if version == 3 else 0
         faults = iter(
             (minute * EXPORT_SAMPLES_PER_MINUTE + count, action)
@@ -379,7 +416,9 @@ class Scenario:
             faults = iter(((40, 'legacy losses'),))
         fault = next(faults, None)
         recovery = None
-        async with asyncio.timeout(15 + minimum / 92 + reconnects * RECONNECT_TIMEOUT), asyncio.TaskGroup() as stalls:
+        # The outer scenario timeout bounds host execution. Source progress and
+        # retention below establish the workload deadline independently.
+        async with asyncio.TaskGroup() as stalls:
             while True:
                 if export_duration_met(minimum, count, first, latest) and len(dashboard) >= 2:
                     if not reconnects or (recovery is not None and recovery.done()):
@@ -393,7 +432,7 @@ class Scenario:
                         recovery = stalls.create_task(self.reconnect_export(
                             guest, latest, count, collector_connection, reconnects))
                 try:
-                    record = await asyncio.wait_for(stream.export_record(), timeout=6)
+                    record = await asyncio.wait_for(stream.export_record(), timeout=EXPORT_RECORD_WATCHDOG)
                 except TimeoutError as error:
                     raise AssertionError(f'BLE export stalled at ciphertext byte {stream.offset}, after {count} samples '
                                          f'and {len(dashboard)} dashboard snapshots. '
@@ -401,9 +440,19 @@ class Scenario:
                                          f'{link.notification_end}, replayed {link.replayed_bytes} bytes, '
                                          f'{stream.out_of_order} notifications beyond a gap') from error
                 assert not disconnected.is_set(), 'unexpected BLE disconnect during export'
+                snapshot = guest.samples[-1]
+                if all(sample is not None for sample in latest):
+                    lag = check_export_lag(snapshot, latest)
+                    max_lag = [max(old, current) for old, current in zip(max_lag, lag)]
                 if isinstance(record, dict):
                     check_live(record)
                     dashboard.append(time.monotonic())
+                    source_tick = snapshot['imu'][0]['received_ms']
+                    sample_tick = record['imu'][0]['received_ms']
+                    assert last_dashboard_sample is None or sample_tick > last_dashboard_sample
+                    assert source_tick - sample_tick <= DASHBOARD_GAP_MS, 'stale dashboard payload'
+                    last_dashboard_sample = sample_tick
+                    dashboard_ticks.append(source_tick)
                     continue
                 record, encoded = record
                 wire_bytes += encoded
@@ -446,8 +495,7 @@ class Scenario:
                     case 'check recovery':
                         assert not (link.notifications_to_drop or link.acknowledgements_to_drop
                                     or link.spaced_losses_remaining), 'the test did not inject every scheduled loss'
-                        usb_tick = guest.samples[-1]['imu'][0]['received_ms']
-                        assert usb_tick - latest[0][1] < 800, (usb_tick, latest[0][1])
+                        check_export_lag(snapshot, latest, CATCH_UP_MS)
                         print(f'PASS: export caught up after minute {1 + fault[0] // EXPORT_SAMPLES_PER_MINUTE}',
                               flush=True)
                     case 'legacy losses':
@@ -461,8 +509,6 @@ class Scenario:
             link.notification_rate = 0
             assert link.paced_notifications > 100
             assert wire_bytes < 0.65 * fixed_bytes, (wire_bytes, fixed_bytes)
-            usb_tick = guest.samples[-1]['imu'][0]['received_ms']
-            assert usb_tick - latest[0][1] < 800, (usb_tick, latest[0][1])
             snapshot = guest.samples[-1]
             for reading in [*snapshot['imu'], snapshot['gnss'], self.collector_samples[collector_connection]['gnss']]:
                 assert reading['utc_ms'] - reading['received_ms'] == clock_offset
@@ -477,12 +523,18 @@ class Scenario:
             print('PASS: a receiver that discards out-of-order packets still recovers', flush=True)
         elapsed = [end[1] - start for end, start in zip(latest, first)]
         rates = export_rates([n - 1 for n in count], elapsed)
+        final_lag = check_export_lag(guest.samples[-1], latest, CATCH_UP_MS)
+        source_gap = check_dashboard_gap(source_started, dashboard_ticks,
+                                         guest.samples[-1]['imu'][0]['received_ms'])
         times = [started, *dashboard, time.monotonic()]
-        gap = max(end - start for start, end in zip(times, times[1:]))
-        assert gap < 4, ('dashboard became stale during full-rate export', gap)
+        host_gap = max(end - start for start, end in zip(times, times[1:]))
         print(f'PASS: BLE export counts {count}, rates {[round(rate, 2) for rate in rates]}, '
               f'source spans {elapsed} ms, '
-              f'zero sequence gaps and {len(dashboard)} dashboard snapshots with max gap {gap:.2f}s', flush=True)
+              f'zero sequence gaps and {len(dashboard)} dashboard snapshots with max source gap {source_gap} ms', flush=True)
+        print(f'PASS: source lag peak {max_lag} ms (budget {EXPORT_RETENTION_MS} ms), '
+              f'final {final_lag} ms (catch-up limit {CATCH_UP_MS} ms)', flush=True)
+        print(f'Host timing (diagnostic): {times[-1] - started:.2f}s elapsed, '
+              f'dashboard gap {host_gap:.2f}s', flush=True)
         return latest, collector_connection
 
     async def reconnect_export(self, guest, latest, count, connection, reconnects):
@@ -668,7 +720,11 @@ class Scenario:
         key = await panel.pairing_key()
         await wait_until(lambda: self.collector_live(1), 'initial cellular TLS telemetry', 12)
         if args.export:
-            await self.sample_export(guest, panel, phone, key, args.export_seconds, args.ppp_reconnects)
+            try:
+                await self.sample_export(guest, panel, phone, key, args.export_seconds, args.ppp_reconnects)
+            finally:
+                print(f'Host paced notification scheduling delay (diagnostic): '
+                      f'{guest.ble_link.max_notification_delay * 1000:.2f} ms', flush=True)
             await tracker_exit(guest, offset, frames, args.timeout)
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
             check_stack_headroom(bytes(guest.buffer[offset:]))

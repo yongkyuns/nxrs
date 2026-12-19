@@ -105,6 +105,7 @@ class BluetoothLink(LocalLink):
     drop_ingress_at = None
     notification_rate = 0
     paced_notifications = 0
+    max_notification_delay = 0.0
     next_notification = 0.0
     notification_end = 0
     replayed_bytes = 0
@@ -143,9 +144,15 @@ class BluetoothLink(LocalLink):
                     self.next_spaced_loss = end + 5_500
                     self.spaced_losses_remaining -= 1
                     return
-                loop.call_at(self.next_notification, peer.on_link_acl_data, source, transport, data)
+                loop.call_at(self.next_notification, self.deliver_notification,
+                             self.next_notification, peer, source, transport, data)
             else:
                 loop.call_soon(peer.on_link_acl_data, source, transport, data)
+
+    def deliver_notification(self, deadline, peer, source, transport, data):
+        self.max_notification_delay = max(self.max_notification_delay,
+                                          asyncio.get_running_loop().time() - deadline)
+        peer.on_link_acl_data(source, transport, data)
 
 
 class H4Controller(Controller):

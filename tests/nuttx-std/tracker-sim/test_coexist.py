@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import AsyncMock, Mock, call, patch
 
 from bumble.hci import HCI_Reset_Command
-from coexist import STACK_GUARD_ASSERTION, OutageStamp, Scenario, export_duration_met, export_rates
+from coexist import (STACK_GUARD_ASSERTION, OutageStamp, Scenario, check_capture_capacity,
+                     check_dashboard_gap, check_export_lag, export_duration_met, export_rates)
 from dashboard import Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
 from run import TERMINATE_ID, control
 # Keep the existing CI entry point; these also run without BLE dependencies.
@@ -42,6 +43,32 @@ class StackGuardTests(unittest.TestCase):
 
 
 class ExportQualificationTests(unittest.TestCase):
+    def test_capture_capacity_uses_the_admitted_retention_and_burst(self):
+        check_capture_capacity(246, 973)
+        check_capture_capacity(700, 973)
+        for peak, capacity in ((246, 512), (246, 1023), (973, 973), (974, 973)):
+            with self.subTest(peak=peak, capacity=capacity), self.assertRaises(AssertionError):
+                check_capture_capacity(peak, capacity)
+
+    def test_source_clock_detects_stalled_or_unrecovered_export(self):
+        snapshot = {'v': 1, 'imu': [
+            {'state': 'live', 'received_ms': 10_000, 'accel_mps2': [-1]},
+            {'state': 'live', 'received_ms': 10_000, 'accel_mps2': [1]},
+        ], 'gnss': {'state': 'live', 'received_ms': 9_500,
+                    'lat_deg': 48.1173, 'lon_deg': -11.5166667}}
+        latest = [(1, 6_000), (1, 6_000), (1, 6_000)]
+        self.assertEqual(check_export_lag(snapshot, latest), [4000, 4000, 3500])
+        with self.assertRaisesRegex(AssertionError, 'exceeded 4500 ms'):
+            check_export_lag(snapshot, [latest[0], (1, 5499), latest[2]])
+        with self.assertRaisesRegex(AssertionError, 'exceeded 1000 ms'):
+            check_export_lag(snapshot, latest, 1000)
+        self.assertEqual(check_export_lag(snapshot, [(2, 10_010), (2, 10_010), (2, 9_500)], 1000), [0, 0, 0])
+
+    def test_dashboard_deadline_is_measured_in_source_time(self):
+        self.assertEqual(check_dashboard_gap(0, [1000, 5000, 6000], 6500), 4000)
+        with self.assertRaisesRegex(AssertionError, 'source time'):
+            check_dashboard_gap(0, [1000, 5500, 6000], 6500)
+
     def test_full_rate_requires_counts_and_source_duration(self):
         first = [100, 100, 500]
         counts = [6000, 6000, 120]

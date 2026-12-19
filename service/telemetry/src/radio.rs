@@ -495,9 +495,10 @@ impl<'a, L: Listener> Output<'a, L> {
         log::warn!("{} BLE session ended: {error}", self.product);
         if self.last_export_service.take().is_some() {
             log::info!(
-                "{} BLE export: high_water={high_water} samples max_service_gap={} us",
+                "{} BLE export: high_water={high_water} samples max_service_gap={} us capacity={} samples",
                 self.product,
                 self.max_service_gap.as_micros(),
+                capture.capacity(),
             );
         }
         self.tile = Receiver::default();
