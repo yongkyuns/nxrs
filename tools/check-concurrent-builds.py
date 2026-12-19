@@ -175,8 +175,10 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
     require(receipt["data"]["target"] == TARGET
             and receipt["data"]["board"] == "esp32s3-m5-cores3:nsh",
             "wrong target or board")
+    require(receipt["data"].get("playback") is None, "concurrent device builds require physical devices")
     semantic = {"graph": graph, "target": TARGET,
-                "nuttx-resources": receipt["data"].get("resolved-nuttx-resources")}
+                "nuttx-resources": receipt["data"].get("resolved-nuttx-resources"),
+                "playback": None}
     semantic_digest = hashlib.sha256(json.dumps(semantic, sort_keys=True,
         ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
     require(receipt["semantic_digest"] == semantic_digest, "incorrect semantic digest")

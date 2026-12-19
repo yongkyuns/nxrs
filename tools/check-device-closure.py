@@ -309,9 +309,11 @@ def validate_selection(evidence, case, revision):
     composition = s["resolved-composition"]
     graph = r["graph"]
     require(composition["graph"] == graph, "provider/receipt composition mismatch")
+    require(r["data"].get("playback") is None, "device closure requires physical devices")
     require(composition["semantic-digest"] == r["semantic_digest"] == json_digest({
         "graph": graph, "target": r["data"].get("target"),
-        "nuttx-resources": r["data"].get("resolved-nuttx-resources")}), "semantic digest mismatch")
+        "nuttx-resources": r["data"].get("resolved-nuttx-resources"),
+        "playback": None}), "semantic digest mismatch")
     require(composition["input-fingerprint"] == r["raw_fingerprint"]
             and SHA.fullmatch(r["raw_fingerprint"]), "input fingerprint mismatch")
     require(graph["version"] == 1 and graph["mode"] == "hardware", "wrong composition mode")

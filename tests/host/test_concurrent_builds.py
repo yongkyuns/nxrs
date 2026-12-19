@@ -118,7 +118,7 @@ class Witness:
                     for name in ("platform/cores3/profile.toml", *CHECK.BOARD_SOURCES)]
         profiles += [*overlays,
                     str(source / "platform/nuttx/resources/esp32s3-m5-cores3.toml")]
-        semantic = text_sha(json.dumps({"graph": graph, "target": TARGET, "nuttx-resources": None},
+        semantic = text_sha(json.dumps({"graph": graph, "target": TARGET, "nuttx-resources": None, "playback": None},
                                       sort_keys=True, separators=(",", ":")))
         save(out / ".nxrs-build.json", {"workspace": str(source)})
         save(out / "resolved-profile.json", {"version": 1, "workspace": str(source), "profile": "m5stack-cores3-gnss",
@@ -286,7 +286,8 @@ class ConcurrentCheckerTests(unittest.TestCase):
         mutations = [lambda row: row["graph"]["devices"]["imu"].update(address=106),
                      lambda row: row["graph"]["devices"]["imu"].update(compatible="st,lsm6dso"),
                      lambda row: row["graph"]["resources"]["sensor_bus"].update(device="/dev/i2c1"),
-                     lambda row: row.update(cli_overlays=[str(self.fixture.root / CHECK.OVERLAY)])]
+                     lambda row: row.update(cli_overlays=[str(self.fixture.root / CHECK.OVERLAY)]),
+                     lambda row: row["data"].update(playback={"dataset": "unexpected.bin"})]
         for change in mutations:
             with self.subTest(change=change):
                 row = copy.deepcopy(original)
