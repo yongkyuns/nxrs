@@ -1,8 +1,8 @@
-use crate::peripheral::{Link, Listener, Service};
+use crate::peripheral::{Link, Listener, Service, Wake};
 use crate::Error;
 use std::io::{self, Read, Write};
 
-pub(crate) fn open(_: Service, _: Option<Service>) -> Result<impl Listener, Error> {
+pub(crate) fn open(_: Service, _: Option<Service>, _: Wake) -> Result<impl Listener, Error> {
     Err::<Unavailable, _>(Error::Unsupported)
 }
 

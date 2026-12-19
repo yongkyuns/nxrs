@@ -3,6 +3,7 @@ use battery::Device as _;
 use communications::{
     AidingConfig, Collector, Communications, IpConfig, Pairing, Relays, Telemetry,
 };
+use connectivity::ble::{BleStatus, BleView};
 use display::Device as _;
 use maps::Zoom;
 use messaging::{bounded, Sender};
@@ -14,7 +15,6 @@ use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
-use connectivity::ble::{BleStatus, BleView};
 use telemetry::{Capture, CapturePublisher, CaptureView, Endpoint};
 use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
@@ -176,7 +176,7 @@ impl Options {
         options.ip = match (apn, wifi_ssid, wifi_password_file) {
             (Some(apn), None, None) => IpConfig::Cellular { apn },
             (None, Some(ssid), file) => {
-                if !connectivity::WIFI_CONFIGURED {
+                if !connectivity::configured(connectivity::Route::Wifi) {
                     return Err(io::Error::new(
                         io::ErrorKind::Unsupported,
                         "Wi-Fi is unavailable",

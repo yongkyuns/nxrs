@@ -23,9 +23,7 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use telemetry::{
-    radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Snapshot,
-};
+use telemetry::{radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Snapshot};
 pub use uplink::Collector;
 
 #[derive(Clone)]
@@ -65,8 +63,8 @@ pub fn config(
     };
     Config {
         ble: BleServices {
-            pairing: service(0),
-            telemetry: service(0x20),
+            legacy: service(0),
+            notifications: Some(service(0x20)),
         },
         pair_on_start,
         allow_ble,
@@ -438,7 +436,9 @@ fn run(
     }
     let requested_ip = config.ip.selected(config.collector.is_some());
     let route = requested_ip.route();
-    let mut link = match connectivity::open(requested_ip) {
+    let owner = thread::current();
+    let wake = move || owner.unpark();
+    let mut link = match connectivity::open(requested_ip, wake.clone()) {
         Ok(link) => link,
         Err(error) => {
             log::warn!("{} {route:?} disabled: {error}", config.names.product);
@@ -448,7 +448,7 @@ fn run(
                 phone_time: config.relays.phone_time,
             };
             config.collector = None;
-            connectivity::open(connectivity::Config::Offline).map_err(Error::Connectivity)?
+            connectivity::open(connectivity::Config::Offline, wake).map_err(Error::Connectivity)?
         }
     };
     let result = serve(shared, &config, route, &mut link, telemetry, notify);
@@ -491,7 +491,6 @@ fn serve(
         + usize::from(config.relays.map.is_some() || config.relays.time.is_some());
     let tls = || identity::get(&identity, connections, tls::open);
     let mut route_status = None;
-    let mut ip_failure = None;
     let mut reported_failure = false;
 
     let result = loop {
@@ -511,20 +510,14 @@ fn serve(
         };
         capture.retire();
         let now = Instant::now();
-        if ip_failure.is_none() {
-            if let Err(error) = ip.poll(now) {
-                log::warn!("{} {route:?}: {error}", config.names.product);
-                ip_failure = Some(connectivity::LinkState {
-                    status: connectivity::Status::Failed(error),
-                    generation: link_generation.wrapping_add(1),
-                });
-            }
-        }
-        let ingress = ip_failure.is_none() && ip.take_ingress();
-        let link = ip_failure.unwrap_or_else(|| ip.state());
+        // The IP owner retains any fault alongside its route generation.
+        let _ = ip.poll(now);
+        let ingress = ip.take_ingress();
+        let link = ip.state();
         let link_changed = link.generation != link_generation;
         link_generation = link.generation;
-        let ip_route_online = link.ready();
+        let egress = link.egress().ok();
+        let ip_route_online = egress.is_some();
         if !config.relays.phone_time
             && (link_changed || !ip_route_online)
             && requests.retire_aiding()
@@ -540,13 +533,19 @@ fn serve(
                 "wifi"
             };
             log::info!("{} {name} {:?}", config.names.product, link.status);
+            if link.ready() && egress.is_none() {
+                log::warn!(
+                    "{} {name} has no bindable IP interface",
+                    config.names.product
+                );
+            }
             route_status = Some(link.status);
         }
         if link_changed {
-            requests.set_ip_online(false);
+            requests.set_ip_route(None);
         }
-        requests.set_ip_online(ip_route_online);
-        if radio.as_ref().is_some_and(|output| output.expired(now)) {
+        requests.set_ip_route(egress);
+        if radio.as_mut().is_some_and(|output| output.expire(now)) {
             capture.finish();
             radio = None;
         }
@@ -565,8 +564,13 @@ fn serve(
                     Some(output) => output.show_pairing_code(),
                     None => {
                         match tls().map_err(Error::Tls).and_then(|identity| {
-                            radio::pair(identity, config.ble, config.names.product)
-                                .map_err(Error::Pairing)
+                            radio::pair(
+                                identity,
+                                config.ble,
+                                config.names.product,
+                                connectivity::ble::Wake::Thread(thread::current()),
+                            )
+                            .map_err(Error::Pairing)
                         }) {
                             Ok(output) => radio = Some(output),
                             Err(error) => {
@@ -746,7 +750,7 @@ fn serve(
         {
             wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }
-        if let Some(deadline) = ip_failure.is_none().then(|| ip.next_service()).flatten() {
+        if let Some(deadline) = ip.next_service() {
             wake = Some(wake.map_or(deadline, |wake| wake.min(deadline)));
         }
         if let Some(deadline) = requests.next_service(

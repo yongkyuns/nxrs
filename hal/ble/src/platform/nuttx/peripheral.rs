@@ -1,10 +1,9 @@
-use crate::peripheral::{Link, Listener, Service};
+use crate::peripheral::{Link, Listener, Service, Wake};
 use crate::{Error, Uuid};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
 #[path = "ffi/peripheral.rs"]
@@ -31,7 +30,7 @@ const GENERATION: u32 = 1 << 14;
 static NOTIFY: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
-static OWNER: Mutex<Option<Thread>> = Mutex::new(None);
+static OWNER: Mutex<Option<Wake>> = Mutex::new(None);
 static REGISTERED: Mutex<Option<(Service, Option<Service>)>> = Mutex::new(None);
 // One atomic tracks the HCI handle, its generation and the link state.
 static STAMP: AtomicU32 = AtomicU32::new(0);
@@ -54,7 +53,10 @@ fn signal_ready() {
     // GATT callbacks and transmit-capacity notifications run in task context.
     if OPEN.load(Ordering::Acquire) && !READY.swap(true, Ordering::AcqRel) {
         if let Some(owner) = OWNER.lock().unwrap().as_ref() {
-            owner.unpark();
+            match owner {
+                Wake::Thread(thread) => thread.unpark(),
+                Wake::Callback(wake) => wake(),
+            }
         }
     }
 }
@@ -352,6 +354,7 @@ struct Peripheral {
 pub(crate) fn open_peripheral(
     legacy: Service,
     notifications: Option<Service>,
+    wake: Wake,
 ) -> Result<impl Listener, Error> {
     if unsafe { ffi::peripheral_max_connections } != 1 {
         return Err(Error::Unsupported);
@@ -407,12 +410,13 @@ pub(crate) fn open_peripheral(
             *registered = Some((legacy, notifications));
         }
     }
-    *OWNER.lock().unwrap() = Some(thread::current());
+    *OWNER.lock().unwrap() = Some(wake);
     READY.store(false, Ordering::Relaxed);
     OPEN.store(true, Ordering::Release);
     if unsafe { ffi::peripheral_start() } != 0 {
         OPEN.store(false, Ordering::Release);
-        *OWNER.lock().unwrap() = None;
+        let retired = OWNER.lock().unwrap().take();
+        drop(retired);
         return Err(Error::Io);
     }
     Ok(Peripheral {
@@ -559,10 +563,11 @@ impl Listener for Peripheral {
 impl Drop for Peripheral {
     fn drop(&mut self) {
         OPEN.store(false, Ordering::Release);
-        *OWNER.lock().unwrap() = None;
+        let retired = OWNER.lock().unwrap().take();
         // Tables and callbacks have static lifetimes across controller reuse.
         unsafe { ffi::peripheral_stop() };
         disconnect(STAMP.load(Ordering::Acquire));
+        drop(retired);
     }
 }
 

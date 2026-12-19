@@ -22,7 +22,7 @@ const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 use text::Text;
 
-use connectivity::ble::{listen, Pairing};
+use connectivity::ble::{listen, Pairing, Wake};
 pub use connectivity::ble::{BleServices, BleStatus, BleView, PairingError};
 
 /// Open the selected BLE services. The caller's identity outlives the session.
@@ -30,8 +30,9 @@ pub fn pair<'a>(
     identity: &'a tls::Identity,
     services: BleServices,
     product: &'static str,
+    wake: Wake,
 ) -> Result<Output<'a, impl Listener>, PairingError> {
-    Output::start(listen(services)?, identity, product)
+    Output::start(listen(services, wake)?, identity, product)
 }
 
 struct Receive<'a, 'tls, T: tls::Stream> {
@@ -284,8 +285,8 @@ impl<'a, L: Listener> Output<'a, L> {
 
     /// Whether the one-hour session lifetime has elapsed. The caller retires
     /// this output and finishes capture before opening a replacement session.
-    pub fn expired(&self, now: Instant) -> bool {
-        now >= self.pairing.expires()
+    pub fn expire(&mut self, now: Instant) -> bool {
+        self.pairing.expire(now)
     }
 
     /// Whether an accepted transport needs polling, including TLS negotiation.
@@ -413,7 +414,7 @@ impl<'a, L: Listener> Output<'a, L> {
         wanted: Option<Key>,
     ) -> io::Result<Option<Response>> {
         let mut response = None;
-        self.pairing.poll()?;
+        self.pairing.poll(now)?;
         let notifications = self.pairing.notifying();
         let expires = self.pairing.expires();
         if let Some(conn) = self.pairing.connection_mut() {

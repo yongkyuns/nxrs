@@ -5,11 +5,14 @@
 pub mod ble;
 
 #[cfg(feature = "ip")]
+mod error;
+#[cfg(feature = "ip")]
 mod ip;
 #[cfg(feature = "ip")]
+pub use error::{Error, ErrorKind};
+#[cfg(feature = "ip")]
 pub use ip::{
-    open, open_cellular, open_wifi, Config, Error, LinkState, Route, Session, Status,
-    WIFI_CONFIGURED,
+    configured, open, open_cellular, open_wifi, Config, Egress, LinkState, Route, Session, Status,
 };
 
 #[cfg(feature = "cellular")]

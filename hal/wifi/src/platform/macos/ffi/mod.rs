@@ -12,6 +12,7 @@ unsafe extern "C" {
         bssid: *mut u8,
         length: *mut u32,
     ) -> i32;
+    pub(super) fn macos_wifi_interface_index(context: *mut c_void) -> u32;
     pub(super) fn macos_wifi_addresses(
         context: *mut c_void,
         arg: *mut c_void,

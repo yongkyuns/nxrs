@@ -91,6 +91,7 @@ fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
     let shared = Arc::new(Shared {
         state: Mutex::new(LinkState {
             status: Status::Connecting,
+            interface_index: None,
             generation: 0,
         }),
         stop: AtomicBool::new(false),
@@ -135,7 +136,11 @@ struct Shared {
 
 impl Shared {
     fn publish(&self, status: Status) {
-        let changed = self.state.lock().unwrap().update(status);
+        self.publish_route(status, None);
+    }
+
+    fn publish_route(&self, status: Status, interface_index: Option<core::num::NonZeroU32>) {
+        let changed = self.state.lock().unwrap().update(status, interface_index);
         if changed {
             match &self.notify {
                 Some(Notify::Status(notify)) => notify(status),
@@ -516,7 +521,7 @@ impl Modem<'_> {
                     *online = true;
                     ready.tun_read = true;
                     echo_at = now + ECHO_INTERVAL;
-                    shared.publish(Status::Online { address });
+                    shared.publish_route(Status::Online { address }, interface.index());
                 }
             }
 

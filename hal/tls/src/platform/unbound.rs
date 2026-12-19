@@ -17,7 +17,7 @@ pub struct Connection<'a, T: Stream = TcpStream> {
 pub fn open() -> Result<Identity, Error> {
     Err(Error::Unsupported)
 }
-pub(crate) fn tcp_begin(_: SocketAddrV4) -> io::Result<TcpStream> {
+pub(crate) fn tcp_begin(_: SocketAddrV4, _: Option<std::num::NonZeroU32>) -> io::Result<TcpStream> {
     Err(io::ErrorKind::Unsupported.into())
 }
 pub(crate) fn tcp_ready(_: &TcpStream) -> io::Result<bool> {

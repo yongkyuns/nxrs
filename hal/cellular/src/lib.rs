@@ -57,6 +57,7 @@ pub enum Status {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkState {
     pub status: Status,
+    pub interface_index: Option<core::num::NonZeroU32>,
     /// Changes when an online route is lost or replaced, including a loss
     /// followed by recovery at the same address between observations.
     pub generation: u32,
@@ -64,14 +65,15 @@ pub struct LinkState {
 
 #[cfg(any(platform = "nuttx", test))]
 impl LinkState {
-    fn update(&mut self, status: Status) -> bool {
-        if self.status == status {
+    fn update(&mut self, status: Status, interface_index: Option<core::num::NonZeroU32>) -> bool {
+        if self.status == status && self.interface_index == interface_index {
             return false;
         }
         if matches!(self.status, Status::Online { .. }) {
             self.generation = self.generation.wrapping_add(1);
         }
         self.status = status;
+        self.interface_index = interface_index;
         true
     }
 }
@@ -88,6 +90,7 @@ pub trait Session {
     fn state(&self) -> LinkState {
         LinkState {
             status: self.status(),
+            interface_index: None,
             generation: 0,
         }
     }

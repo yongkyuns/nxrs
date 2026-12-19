@@ -6,43 +6,56 @@ product chooses its route and the protocol it wants to run over it.
 
 ## IP session
 
-`connectivity::open(Config)` returns a caller-owned `Session`. Select
+`connectivity::open(config, wake)` returns a caller-owned `Session`. Select
 `System` for ordinary OS networking, `Wifi` for a managed station, `Cellular`
 for managed PPP, or `Offline` for no IP route. The fixed-route constructors
-`open_wifi` and `open_cellular` have the same session interface.
+`open_wifi` and `open_cellular` avoid retaining storage for other adapters.
 
-Call `poll` on the opening thread after a readiness wake or
-`next_service()` deadline. Read `state().ready()` before opening sockets and
-use its generation to retire connections when an owned link is replaced.
-An IP-ready state admits socket work. The socket protocol establishes actual
-remote reachability. `take_ingress()` is an optional coalesced cellular
-progress hint. End the protocol's sockets and call `stop()` to join native
-work before releasing the session.
+Supply a bounded task-context wake callback that signals the existing event
+owner. Call `poll` on a wake or at `next_service()`. Startup code can
+use `wait_ready` with its own wait primitive. Read the retained state and
+generation to retire connections when an owned link is lost or replaced.
+A terminal polling failure remains visible in `state()`, and teardown still
+advances and joins native work. `Error::kind()` supplies the same portable
+classification on every profile while retaining inline typed provider causes
+for diagnostics.
+
+An addressed link admits socket work. For outbound connections use
+`state().egress()` and pass its optional interface index to the existing
+`tls::TcpDial::start_on` operation. The OS-managed route allows the ordinary
+socket route. An explicitly managed route requires an interface identity and
+a supported native bind operation. The dial fails before connecting if either
+is unavailable. The application never substitutes an ambient route for a
+managed one.
+The Wi-Fi provider publishes its selected interface index before Ready.
+Cellular publishes its dynamically allocated PPP interface together with its
+online address and generation. On NuttX a profile that admits managed TCP
+routing enables `CONFIG_NET_BINDTODEVICE`.
 
 The Wi-Fi HAL handles disassociation, rejoin and recovery, and the cellular
 HAL handles PPP negotiation and redial. There is no additional service thread.
-Wi-Fi uses the existing eight-event bounded inbox, drains at most sixteen
-events per turn and reconciles retained provider state. Cellular uses its
-existing task-context notifications. System and offline routes allocate no
-session heap, queue or worker. No implicit fallback occurs on acquisition
-failure.
+Wi-Fi reuses the eight-event bounded inbox and drains at most sixteen events
+per turn. Cellular uses its existing task-context notifications, with an
+optional coalesced ingress hint. System and offline routes allocate no
+session heap, queue or worker.
 
 ## BLE
 
-The independent BLE pairing operation exposes `ble::Pairing`. Supply UUIDs
-a TLS identity and an expiry time. Poll the bounded byte-stream listener and
-handshake, then
-use the authenticated connection for your own protocol. The service owns the
-pairing key, peer state, expiry and connection retirement. The telemetry service
-adds navigation-specific framing, capture and flow control.
+Supply a legacy byte-stream service, optional notification service, a TLS
+identity and an expiry deadline. `ble::listen` accepts a wake endpoint,
+including a parked thread without an additional allocation.
+`ble::Pairing::poll(now)` advances the listener and handshake, retires a peer
+on a transport failure and releases both connection and listener on expiry.
+The telemetry service supplies its UUIDs and protocol-specific framing, capture
+and flow control.
 
 ## Build selection
 
 Applications declare the connectivity service dependency. The Wi-Fi and
 cellular adapters are optional dependencies selected automatically by
 `cargo nxrs build` from profile bindings. The default IP interface supports
-system and offline networking without either HAL. Authenticated BLE pairing is an independent software operation
-requested by its protocol consumer, which can omit the IP interface entirely.
+system and offline networking without either HAL. Authenticated BLE pairing
+is an independent software operation requested by its protocol consumer, which can omit the IP interface entirely.
 `ble::AVAILABLE` reports whether the selected providers implement peripheral
 operation and TLS pairing so a product can avoid reserving export buffers on unsupported
 platforms. Host library tests may enable individual adapters with ordinary
@@ -54,30 +67,35 @@ their own configuration.
 
 ## Qualification
 
-The existing `esp32s3-qemu-tracker-coexist` product test exercises BLE
-pairing, full-rate sensor export, collector TLS, three PPP outages and three
-complete joined restart and recovery cycles. The connectivity refactor passes
-the existing flash, static RAM and stack budgets. The production dependency
-receipt selects cellular alongside BLE and omits Wi-Fi.
+The `esp32s3-qemu-tracker-coexist` test profile enables interface binding
+and two TUN slots for its startup control. An ordinary TCP connection sends
+its SYN through the first interface. An explicitly bound connection to the
+same destination sends its SYN through the second interface, with that
+interface's source address. Both interfaces are closed before the tracker
+starts.
 
-| Metric | Previous CI build, same Kconfig | Connectivity build |
-| --- | ---: | ---: |
-| Linked flash | 875,731 B | 878,895 B |
-| Packaged image | 910,140 B | 910,284 B |
-| Static RAM | 142,924 B | 142,924 B |
+The full export qualification build delivered 9,180 samples from each IMU
+at 100 Hz and 183 GNSS fixes at 2 Hz during three PPP reconnects with zero export sequence
+gaps. Three joined restart and recovery cycles reclaimed the same SRAM and
+PSRAM allocations and largest free blocks. The communications worker retained
+at least 4,696 bytes of stack (24.4%), and the stack guard detected an intentional
+overwrite. After the final fault and callback-retirement cleanup, the final
+firmware passed the same two-interface control and the BLE map transfer and
+dropped-write recovery test with full-rate export.
 
-The host-built QEMU firmware uses the same profile and effective Kconfig as
-the prior CI measurement. Over the main export window it delivers 9,111
-samples from each IMU at 100 Hz and 182 GNSS fixes at 2 Hz, with zero sequence
-gaps. All three joined restart cycles recover the same SRAM and PSRAM
-allocation totals and largest free blocks. The communications worker retains
-at least 5,224 bytes (27%) of its stack in the recorded restart measurements.
+The final QEMU image uses 883,539 B of linked flash, 910,940 B of packaged
+image and 143,244 B of static RAM, within the existing gates. The extra TUN
+slot is test-specific. The physical CoreS3 profile does not need a second
+TUN interface for Wi-Fi and PPP. The normal two-core Stamp CatM image
+builds with Wi-Fi, BLE, cellular and PSRAM. Compared with the preceding
+connectivity build under identical effective Kconfig, its linked flash grows
+from 1,436,693 to 1,440,017 B, packaged image from 1,498,104 to 1,498,144 B,
+and static RAM from 216,356 to 216,372 B.
 
-Host tests verify the profile graph for no managed adapters, Wi-Fi only,
-cellular only, both, and a BLE-only consumer. The Wi-Fi session test also
-verifies that an addressed loss followed by recovery in one service turn
-changes its route generation. The normal two-core CoreS3 Stamp CatM profile builds with PSRAM, BLE and both
-managed IP adapters selected. Its packaged image is 1,498,104 bytes and its
-static RAM is 216,356 bytes. The macOS Wi-Fi provider also builds and runs the
-caller-owned session unit tests. Physical radio throughput and coexistence
-require device qualification.
+Host tests cover stable error classification, retained terminal Wi-Fi
+failures, generation changes during recovery and replacement, and admission
+of only configured adapters. Native macOS tests verify loopback interface
+binding, invalid interface rejection and BLE pairing expiry with the real
+TLS SDK. The expiry test checks that the peer retires before its listener
+and that later polls cannot accept another peer. Physical radio throughput
+and simultaneous Wi-Fi/cellular operation require device qualification.

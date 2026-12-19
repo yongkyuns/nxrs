@@ -53,16 +53,34 @@ pub struct Service {
     pub egress: Uuid,
 }
 
+/// A coalesced task-context wake. Callback implementations must be bounded
+/// and must return without waiting on the listener. The thread variant avoids
+/// a callback allocation for the common parked owner.
+pub enum Wake {
+    Thread(std::thread::Thread),
+    Callback(Box<dyn Fn() + Send + Sync + 'static>),
+}
+
+/// Advertise the supplied byte-stream services and notify the chosen owner.
+pub fn open_services(
+    legacy: Service,
+    notifications: Option<Service>,
+    wake: Wake,
+) -> Result<impl Listener, Error> {
+    crate::platform::open_peripheral(legacy, notifications, wake)
+}
+
 /// Advertise one service with a write-with-response ingress and a read egress
 /// characteristic. UUIDs use the conventional (display) byte order.
 pub fn open(service: Uuid, ingress: Uuid, egress: Uuid) -> Result<impl Listener, Error> {
-    crate::platform::open_peripheral(
+    open_services(
         Service {
             uuid: service,
             ingress,
             egress,
         },
         None,
+        Wake::Thread(std::thread::current()),
     )
 }
 
@@ -76,5 +94,9 @@ pub fn open_with_notifications(
     legacy: Service,
     notifications: Service,
 ) -> Result<impl Listener, Error> {
-    crate::platform::open_peripheral(legacy, Some(notifications))
+    open_services(
+        legacy,
+        Some(notifications),
+        Wake::Thread(std::thread::current()),
+    )
 }

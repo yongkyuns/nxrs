@@ -1,6 +1,6 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
-use connectivity::LinkState;
+use connectivity::{Egress, LinkState};
 use std::io;
 use std::time::{Duration, Instant};
 use telemetry::{collector, Snapshot};
@@ -83,9 +83,9 @@ impl<'a> Output<'a> {
             self.tcp_retry = Retry::new(now);
             self.tls_retry = Retry::new(now);
         }
-        if !link.ready() {
+        let Ok(egress) = link.egress() else {
             return;
-        }
+        };
         if let Some(upload) = self.upload.as_mut() {
             if !ingress && self.idle_until.is_some_and(|until| now < until) {
                 return;
@@ -111,7 +111,7 @@ impl<'a> Output<'a> {
         if now < self.tcp_retry.next.max(self.tls_retry.next) {
             return;
         }
-        let result = self.connect(now);
+        let result = self.connect(now, egress);
         match result {
             Ok(Some(socket)) => {
                 self.dial = None;
@@ -160,12 +160,13 @@ impl<'a> Output<'a> {
         Ok(admitted)
     }
 
-    fn connect(&mut self, now: Instant) -> io::Result<Option<std::net::TcpStream>> {
+    fn connect(&mut self, now: Instant, egress: Egress) -> io::Result<Option<std::net::TcpStream>> {
         if let Some(dial) = self.dial.as_mut() {
             return dial.poll(now);
         }
-        self.dial = Some(TcpDial::start(
+        self.dial = Some(TcpDial::start_on(
             self.endpoint.address,
+            egress.interface_index(),
             now + CONNECT_TIMEOUT,
         )?);
         Ok(None)
@@ -180,7 +181,7 @@ impl<'a> Output<'a> {
     }
 
     pub fn next_service(&self, link: LinkState, poll: Instant) -> Option<Instant> {
-        if !link.ready() {
+        if link.egress().is_err() {
             return None;
         }
         Some(if self.dial.is_some() || self.upload.is_some() {

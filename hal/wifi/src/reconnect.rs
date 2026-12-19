@@ -139,6 +139,10 @@ where
         self.start_connect(now_ms)
     }
 
+    pub fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        self.controller.interface_index()
+    }
+
     pub fn link(&self) -> LinkState {
         self.controller.link()
     }

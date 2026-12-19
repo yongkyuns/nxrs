@@ -178,12 +178,13 @@ pub(crate) fn run() -> Result<(), String> {
             None
         };
         let (ssid, password) = settings.wifi.credentials();
-        let mut network = connectivity::open_wifi(ssid, password)
+        let owner = std::thread::current();
+        let mut network = connectivity::open_wifi(ssid, password, move || owner.unpark())
             .map_err(|error| format!("Wi-Fi open: {error}"))?;
         let mut maintenance = None;
         let operation: Result<Outcome, String> = (|| {
             network
-                .wait_ready(Duration::from_secs(90))
+                .wait_ready(Duration::from_secs(90), std::thread::park_timeout)
                 .map_err(|e| format!("Wi-Fi readiness: {e}"))?;
             if settings.save_wifi {
                 return Ok(Outcome::SaveWifi);

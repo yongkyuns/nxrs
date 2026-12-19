@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-pub use ble::peripheral::{Link, Listener};
+pub use ble::peripheral::{Link, Listener, Wake};
 pub use ble::{peripheral::Service, Error as PeripheralError, Uuid};
 
 /// Pairing requires both a BLE peripheral and an available TLS provider.
@@ -15,8 +15,8 @@ pub const AVAILABLE: bool = peripheral::AVAILABLE && tls::Identity::SUPPORTS_PAI
 /// Legacy polling and notification-capable BLE byte-stream UUID triples.
 #[derive(Clone, Copy)]
 pub struct BleServices {
-    pub pairing: peripheral::Service,
-    pub telemetry: peripheral::Service,
+    pub legacy: Service,
+    pub notifications: Option<Service>,
 }
 
 /// BLE state only. It does not describe a collector, modem or map relay.
@@ -94,7 +94,7 @@ impl<T: Link> tls::Stream for Bearer<T> {
 /// Retire the TLS stream before the listener that owns its native resources.
 pub struct Pairing<'a, L: Listener> {
     connection: Option<tls::Connection<'a, Bearer<L::Transport>>>,
-    listener: L,
+    listener: Option<L>,
     identity: &'a tls::Identity,
     key: [u8; 32],
     live: bool,
@@ -102,8 +102,8 @@ pub struct Pairing<'a, L: Listener> {
     expires: Instant,
 }
 
-pub fn listen(services: BleServices) -> Result<impl Listener, PairingError> {
-    peripheral::open_with_notifications(services.pairing, services.telemetry)
+pub fn listen(services: BleServices, wake: Wake) -> Result<impl Listener, PairingError> {
+    peripheral::open_services(services.legacy, services.notifications, wake)
         .map_err(PairingError::Ble)
 }
 
@@ -115,7 +115,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
     ) -> Result<Self, PairingError> {
         Ok(Self {
             connection: None,
-            listener,
+            listener: Some(listener),
             identity,
             key: identity.pairing_key().map_err(PairingError::Tls)?,
             live: false,
@@ -125,7 +125,12 @@ impl<'a, L: Listener> Pairing<'a, L> {
     }
 
     pub fn view(&self) -> BleView {
-        if self.live {
+        if self.listener.is_none() {
+            BleView {
+                link: BleStatus::Unavailable,
+                key: None,
+            }
+        } else if self.live {
             BleView {
                 link: BleStatus::Connected,
                 key: None,
@@ -144,7 +149,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
     }
 
     pub fn show_pairing_code(&mut self) {
-        if !self.live {
+        if !self.live && self.listener.is_some() {
             self.paired = false;
         }
     }
@@ -159,16 +164,18 @@ impl<'a, L: Listener> Pairing<'a, L> {
         self.expires
     }
     pub fn notifying(&self) -> bool {
-        self.listener.notifying()
+        self.listener.as_ref().is_some_and(Listener::notifying)
     }
     pub fn take_ready(&self) -> bool {
-        self.listener.take_ready()
+        self.listener.as_ref().is_some_and(Listener::take_ready)
     }
     pub fn idle_retry_at(&self) -> Option<Instant> {
-        self.listener.idle_retry_at()
+        self.listener.as_ref().and_then(Listener::idle_retry_at)
     }
     pub fn notification_retry_at(&self, poll: Instant) -> Option<Instant> {
-        self.listener.notification_retry_at(poll)
+        self.listener
+            .as_ref()
+            .and_then(|listener| listener.notification_retry_at(poll))
     }
     pub fn connection(&self) -> Option<&tls::Connection<'a, Bearer<L::Transport>>> {
         self.connection.as_ref()
@@ -182,12 +189,28 @@ impl<'a, L: Listener> Pairing<'a, L> {
         self.live = false;
     }
 
+    /// Expiry is terminal. Release the connection before its listener, clear
+    /// the key and refuse additional accepts even if the owner calls poll again.
+    pub fn expire(&mut self, now: Instant) -> bool {
+        if now >= self.expires || self.listener.is_none() {
+            self.retire();
+            self.listener = None;
+            self.key.fill(0);
+            self.paired = false;
+            true
+        } else {
+            false
+        }
+    }
+
     // TLS construction initializes a record buffer. Keep that scratch outside
     // the application protocol's service frame.
     #[inline(never)]
     fn accept_connection(&mut self) -> io::Result<()> {
         if let Some(stream) = self
             .listener
+            .as_mut()
+            .ok_or(io::ErrorKind::NotConnected)?
             .accept()
             .map_err(|_| io::ErrorKind::NotConnected)?
         {
@@ -196,8 +219,22 @@ impl<'a, L: Listener> Pairing<'a, L> {
         Ok(())
     }
 
-    pub fn poll(&mut self) -> io::Result<()> {
-        self.listener.service()?;
+    pub fn poll(&mut self, now: Instant) -> io::Result<()> {
+        if self.expire(now) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let result = self.progress();
+        if result.is_err() {
+            self.retire();
+        }
+        result
+    }
+
+    fn progress(&mut self) -> io::Result<()> {
+        self.listener
+            .as_mut()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .service()?;
         if self.connection.is_none() {
             self.accept_connection()?;
         }
@@ -214,5 +251,87 @@ impl<'a, L: Listener> Pairing<'a, L> {
 impl<L: Listener> Drop for Pairing<'_, L> {
     fn drop(&mut self) {
         self.key.fill(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, rc::Rc, time::Duration};
+
+    struct Peer(Rc<Cell<bool>>);
+    impl Drop for Peer {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+    impl Read for Peer {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::WouldBlock.into())
+        }
+    }
+    impl Write for Peer {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Link for Peer {
+        fn abort(&mut self) {}
+    }
+
+    struct TestListener {
+        accepts: Rc<Cell<usize>>,
+        retired: Rc<Cell<bool>>,
+        peer_retired: Rc<Cell<bool>>,
+    }
+    impl Listener for TestListener {
+        type Transport = Peer;
+        fn accept(&mut self) -> Result<Option<Peer>, PeripheralError> {
+            self.accepts.set(self.accepts.get() + 1);
+            Ok((self.accepts.get() == 1).then(|| Peer(self.peer_retired.clone())))
+        }
+    }
+    impl Drop for TestListener {
+        fn drop(&mut self) {
+            self.retired.set(self.peer_retired.get());
+        }
+    }
+
+    #[test]
+    fn expiry_retires_listener_and_refuses_new_peers() {
+        if !tls::Identity::SUPPORTS_PAIRING {
+            return;
+        }
+        let mut identity = tls::open().unwrap();
+        identity.reserve_connection_buffers(1).unwrap();
+        let accepts = Rc::new(Cell::new(0));
+        let retired = Rc::new(Cell::new(false));
+        let peer_retired = Rc::new(Cell::new(false));
+        let listener = TestListener {
+            accepts: accepts.clone(),
+            retired: retired.clone(),
+            peer_retired: peer_retired.clone(),
+        };
+        let now = Instant::now();
+        let expires = now + Duration::from_secs(1);
+        let mut pairing = Pairing::new(listener, &identity, expires).unwrap();
+        pairing.poll(now).unwrap();
+        assert_eq!(accepts.get(), 1);
+        assert!(pairing.active());
+        assert!(!peer_retired.get());
+        assert!(pairing.view().key.is_some());
+        assert_eq!(
+            pairing.poll(expires).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(peer_retired.get());
+        assert!(retired.get());
+        assert_eq!(pairing.view().link, BleStatus::Unavailable);
+        assert!(pairing.view().key.is_none());
+        assert!(pairing.poll(expires).is_err());
+        assert_eq!(accepts.get(), 1);
     }
 }

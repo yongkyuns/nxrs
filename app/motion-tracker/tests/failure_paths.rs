@@ -294,7 +294,7 @@ fn communications_errors() {
             "collector TLS is unavailable",
         ),
         (
-            CommunicationsError::Connectivity(connectivity::Error::Unsupported(
+            CommunicationsError::Connectivity(connectivity::Error::unsupported(
                 connectivity::Route::Cellular,
             )),
             "connectivity: Unsupported(Cellular)",

@@ -241,11 +241,13 @@ contract, so gateway ingest can read it with the camera-side server disabled.
 `camera::capture::Session` owns frame validation, fixed history and stop.
 The [connectivity service](../service/connectivity/README.md) exposes one
 IP session interface for system-managed networking, Wi-Fi and cellular, plus
-authenticated BLE byte streams. Wi-Fi and cellular HALs own native link
+authenticated, expiring BLE byte streams. Wi-Fi and cellular HALs own native link
 recovery. The application chooses the route and supplies credentials,
-endpoints and permission to use metered links. It drives the session from its
-existing owner using retained readiness, route generation and deadlines.
-A failed managed route never implicitly admits another one. Profiles enable
+endpoints and permission to use metered links. It injects a bounded wake endpoint for its
+existing owner. The service retains readiness, terminal faults, route
+generation and deadlines. Explicitly selected IP bearers publish their actual
+interface index, and outbound dials bind that interface before connecting.
+The OS-managed route permits the ordinary OS route. Profiles enable
 the optional Wi-Fi and cellular adapters only when their HAL is bound.
 Home Cam composes the station session with streaming and detection.
 

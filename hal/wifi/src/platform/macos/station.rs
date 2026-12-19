@@ -258,6 +258,10 @@ impl State {
 unsafe impl Send for State {}
 
 impl Station for State {
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        // SAFETY: the live CoreWLAN context is owned by this worker.
+        core::num::NonZeroU32::new(unsafe { ffi::macos_wifi_interface_index(self.sdk.0.as_ptr()) })
+    }
     fn open(storage: CredentialStorage) -> Result<Self, Error> {
         let mut raw = core::ptr::null_mut();
         check(unsafe { macos_wifi_open(&mut raw) })?;

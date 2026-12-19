@@ -18,8 +18,8 @@ use self::ffi::{
     wifi_dhcp_close, wifi_dhcp_open, wifi_dhcp_request, wifi_initialize_network,
     wifi_interface_flags_get, wifi_interface_flags_set, wifi_quiescence_available, wifi_scan_check,
     wifi_scan_next, wifi_scan_read, wifi_scan_start, wifi_station_address, wifi_station_available,
-    wifi_station_cipher, wifi_station_disconnect, wifi_station_infra, wifi_station_key,
-    wifi_station_link, wifi_station_mac, wifi_station_ssid, wifi_station_wpa,
+    wifi_station_cipher, wifi_station_disconnect, wifi_station_infra, wifi_station_interface_index,
+    wifi_station_key, wifi_station_link, wifi_station_mac, wifi_station_ssid, wifi_station_wpa,
 };
 
 pub(super) struct Native {
@@ -141,6 +141,10 @@ impl Native {
 }
 
 impl Driver for Native {
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        // SAFETY: the owned interface name is a live NUL-terminated string.
+        core::num::NonZeroU32::new(unsafe { wifi_station_interface_index(self.interface.as_ptr()) })
+    }
     fn capabilities(&self) -> Capabilities {
         // SAFETY: no-argument build-configuration witness.
         let station = unsafe { wifi_station_available() } == 1;

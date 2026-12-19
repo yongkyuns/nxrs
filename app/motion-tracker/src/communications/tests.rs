@@ -107,8 +107,8 @@ fn test_config() -> Config {
     };
     Config {
         ble: BleServices {
-            pairing: service,
-            telemetry: service,
+            legacy: service,
+            notifications: Some(service),
         },
         pair_on_start: false,
         allow_ble: false,

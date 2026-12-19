@@ -2,6 +2,7 @@ use super::{station, Field};
 use core::ffi::{c_char, c_int};
 
 unsafe extern "C" {
+    pub(super) fn wifi_station_interface_index(interface: *const c_char) -> u32;
     pub(super) fn wifi_station_available() -> c_int;
     pub(super) fn wifi_quiescence_available() -> c_int;
     pub(super) fn wifi_interface_flags_get(
