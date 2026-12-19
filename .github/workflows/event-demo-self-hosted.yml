@@ -198,7 +198,7 @@ jobs:
           status=$?
           set -e
           test "$status" -ne 0
-          grep -q 'Imu HAL: Unsupported' \
+          grep -Fxq 'dual-imu-demo: IMU A: Unsupported' \
             target/event-demo/dual-unconfigured.log
 
       - name: Exercise composition matrix consumers with mock devices
