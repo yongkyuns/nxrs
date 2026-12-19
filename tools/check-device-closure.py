@@ -172,10 +172,18 @@ def package_name(artifact):
     prefix, separator, fragment = identity.rpartition("#")
     require(separator and fragment, f"invalid Cargo package identity: {identity}")
     if "@" in fragment:
-        return fragment.rsplit("@", 1)[0]
-    # Cargo omits a redundant name for e.g. the private std source package.
-    require(prefix.startswith("path+file://"), f"unnamed non-path Cargo package: {identity}")
-    return Path(unquote(urlsplit(prefix[5:]).path)).name
+        name = fragment.rsplit("@", 1)[0]
+    else:
+        # Cargo omits a redundant name when the package matches the source
+        # directory or Git repository name (for example, std or stack-algebra).
+        require(re.fullmatch(r"[0-9]+\..+", fragment), "invalid Cargo package version")
+        if prefix.startswith("path+file://"):
+            name = Path(unquote(urlsplit(prefix.removeprefix("path+")).path)).name
+        else:
+            require(prefix.startswith("git+https://"), "unsupported Cargo package identity")
+            name = Path(unquote(urlsplit(prefix.removeprefix("git+")).path)).name.removesuffix(".git")
+    require(re.fullmatch(r"[A-Za-z0-9_-]+", name) is not None, "invalid Cargo package name")
+    return name
 
 
 def normal_packages(selection):

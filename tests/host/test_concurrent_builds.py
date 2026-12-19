@@ -272,6 +272,12 @@ class ConcurrentCheckerTests(unittest.TestCase):
         second = self.fixture.json("lsm6dso", "provider-selection.json")["native-resources"]
         self.assertEqual([row["sha256"] for row in first], [row["sha256"] for row in second])
 
+    def test_abbreviated_git_package_id_uses_repository_name(self):
+        identity = "git+https://github.com/yongkyuns/stack-algebra?rev=1b56af6c405ebca63554683be78f2456662e61bf#0.4.0"
+        self.assertEqual(CHECK.package_name({"package_id": identity}), "stack-algebra")
+        with self.assertRaisesRegex(ValueError, "unsupported Cargo package identity"):
+            CHECK.package_name({"package_id": "registry+https://example.com/index#0.4.0"})
+
     def test_partial_and_initial_selection_do_not_signal_prepared(self):
         selection = self.out / "provider-selection.json"
         for contents in ('{"configuration":', '{"dependency_resolution":{"status":"pending"}}'):

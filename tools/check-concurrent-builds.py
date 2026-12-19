@@ -17,7 +17,6 @@ import shutil
 import struct
 import subprocess
 import tempfile
-from urllib.parse import unquote, urlsplit
 
 CASES = ("bmi270", "lsm6dso")
 TARGET = "xtensa-esp32s3-nuttx"
@@ -329,20 +328,7 @@ def snapshot_prepared(case: str, out: Path, source_root: Path) -> dict[str, str]
     return _prepared(case, Context(source_root.resolve(), source_root, out.resolve(), out))[0]
 
 
-def package_name(message: dict) -> str:
-    identity = message["package_id"]
-    fragment = identity.rsplit("#", 1)[-1]
-    if "@" in fragment:
-        name = fragment.split("@", 1)[0]
-    else:
-        # Cargo omits a redundant name for path packages such as build-std's
-        # `.../library/std#0.0.0`.
-        require(identity.startswith("path+file://") and re.fullmatch(r"[0-9]+\..+", fragment),
-                "unsupported Cargo package identity")
-        name = Path(unquote(urlsplit(identity.removeprefix("path+")).path)).name
-    require(re.fullmatch(r"[A-Za-z0-9_-]+", name) is not None, "invalid Cargo package name")
-    return name
-
+package_name = _device_checker.package_name
 
 def check_elf(path: Path, expected_type: int) -> None:
     with path.open("rb") as stream:
