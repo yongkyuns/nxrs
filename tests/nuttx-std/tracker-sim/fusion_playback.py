@@ -83,8 +83,6 @@ def validate(metadata, text, receipt):
             # A complete recording ends through the HAL's existing EOF path.
             # Exact terminal counts above are still required; premature EOF fails.
             assert int(lost) <= 1, f'IMU {lane}: discontinuity before recording ended'
-            assert (imu_seq, gnss_seq) == (imu_records, gnss_records), (
-                f'IMU {lane}: incomplete terminal input sequences')
             terminal[lane] = [imu_seq, gnss_seq]
             continue
         assert int(lost) == 0, f'IMU {lane}: input discontinuity'
@@ -98,6 +96,9 @@ def validate(metadata, text, receipt):
     lanes = []
     for lane, rows in by_lane.items():
         assert rows, f'IMU {lane}: no estimator reports'
+        if lane in terminal:
+            assert terminal[lane] == [imu_records, gnss_records], (
+                f'IMU {lane}: incomplete terminal input sequences')
         for previous, current in zip(rows, rows[1:]):
             assert current['imu'] >= previous['imu'] and current['gnss'] >= previous['gnss'], (
                 f'IMU {lane}: estimator sequence moved backwards')
