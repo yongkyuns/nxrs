@@ -57,6 +57,14 @@ publication and lifecycle. `tests/host/test-event-demo-nuttx.py` checks the demo
 transcript during NuttX qualification. The current sensor composition is also
 used in the Motion Tracker SIL replay; see its [vehicle navigation guide](../app/motion-tracker/README.md#vehicle-navigation).
 
+The matched full-fusion CoreS3 `event-demo` build (`m5stack-cores3-gnss`,
+identical effective NuttX configuration and toolchain) reduced linked flash from
+524,906 to 482,142 bytes and the unpadded image from 574,968 to 509,104 bytes.
+Static RAM remained 61,448 bytes. The firmware build check allows 491,520 bytes
+linked flash, 524,288 bytes image and 64,512 bytes static RAM. These are
+build-size measurements; the Motion Tracker replay separately qualifies its
+runtime resources.
+
 ### Retained-control comparison
 
 This historical comparison predates direct sensor service callbacks. The 2026-11-26 comparison used clean baseline `5511a6c97be0ccc026261222df9e3317a50873bb`
