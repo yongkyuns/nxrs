@@ -340,6 +340,9 @@ jobs:
         run: |
           set -o pipefail
           source target/qemu-tools/environment.sh
+          # setup-python later in the job selects the peer interpreter. The
+          # native Kconfig build still needs the installed build environment.
+          export PATH="$GITHUB_WORKSPACE/target/qemu-venv/bin:$PATH"
           python3 tools/prepare-sensor-playback.py --source target/playback-source \
             --window 1330 1570 --output target/tracker-fusion-input/outage.bin
           cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
