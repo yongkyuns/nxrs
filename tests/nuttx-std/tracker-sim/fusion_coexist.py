@@ -146,7 +146,8 @@ class FusionScenario(Scenario):
             f'--cellular-report-secs {CELLULAR_INTERVAL_S}')
 
         def captures():
-            return START.findall(guest.buffer[offset:].decode(errors='replace'))
+            complete_lines = guest.buffer[offset:].rpartition(b'\n')[0]
+            return START.findall(complete_lines.decode(errors='replace'))
 
         await wait_until(lambda: len(captures()) == 2, 'both playback devices started', timeout=15)
         starts = captures()
