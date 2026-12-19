@@ -100,10 +100,19 @@ class ReceiverAidingTests(unittest.TestCase):
 
 
 class TimeFixtureTests(unittest.TestCase):
+    def test_guest_forwarder_selects_the_supported_host_eof_behavior(self):
+        with patch('upload.sys.platform', 'darwin'):
+            self.assertEqual(forward_command(1234), ['/usr/bin/nc', '127.0.0.1', '1234'])
+        with patch('upload.sys.platform', 'linux'), patch('upload.shutil.which', return_value='/usr/bin/nc'):
+            self.assertEqual(forward_command(1234), ['/usr/bin/nc', '-N', '127.0.0.1', '1234'])
+
     @unittest.skipUnless(shutil.which('nc'), 'OpenBSD nc is required for the guest-forwarding EOF witness')
     def test_guest_forwarder_propagates_eof_and_keeps_the_reply_direction_open(self):
         request, response = b'guest request', b'server reply after input EOF'
-        for propagate in (False, True):
+        # Omitting Linux's explicit half-close flag is a negative control;
+        # macOS's system nc already half-closes on input EOF.
+        cases = (False, True) if '-N' in forward_command(0) else (True,)
+        for propagate in cases:
             with self.subTest(propagate_eof=propagate), socket.socket() as server:
                 server.bind(('127.0.0.1', 0))
                 server.listen()
