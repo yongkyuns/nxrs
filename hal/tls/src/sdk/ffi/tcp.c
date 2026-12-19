@@ -1,4 +1,8 @@
 /* Native socket address and poll descriptor layouts absent from Rust std. */
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+/* glibc hides SO_BINDTODEVICE and IFNAMSIZ in strict C11 mode. */
+#  define _DEFAULT_SOURCE
+#endif
 #include <errno.h>
 #include <stdint.h>
 #ifdef __APPLE__
