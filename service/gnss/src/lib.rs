@@ -209,6 +209,9 @@ impl GnssHandle {
         if session.is_finished() {
             if result.is_err() {
                 let _ = session.join();
+                if let Some(fault) = &self.fault {
+                    fault.fail();
+                }
             }
             self.session = None;
         }
@@ -240,6 +243,37 @@ impl GnssHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Completed;
+    impl Session for Completed {
+        fn request_stop(&mut self) -> Result<(), DeviceError> {
+            Ok(())
+        }
+        fn join(&mut self) -> Result<(), DeviceError> {
+            Err(DeviceError::Io)
+        }
+        fn is_finished(&self) -> bool {
+            true
+        }
+        fn dropped(&self) -> u32 {
+            0
+        }
+    }
+
+    #[test]
+    fn explicit_join_retains_terminal_fault_for_readers() {
+        let (publisher, [mut reader]) = publication::<1>(Duration::from_secs(1));
+        let mut handle = GnssHandle {
+            session: Some(Box::new(Completed)),
+            fault: Some(publisher.state()),
+        };
+        assert_eq!(handle.join(), Err(DeviceError::Io));
+        assert!(handle.is_quiescent());
+        let now = Instant::now();
+        assert_eq!(reader.reading(now), Reading::Fault);
+        assert_eq!(reader.satellites(now), Reading::Fault);
+    }
+
     #[test]
     fn satellites_and_no_fix_have_independent_freshness_and_one_terminal_state() {
         let (mut publisher, [mut reader]) = publication::<1>(Duration::from_secs(1));

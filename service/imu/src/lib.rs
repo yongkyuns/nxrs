@@ -170,6 +170,9 @@ impl ImuHandle {
         if session.is_finished() {
             if result.is_err() {
                 let _ = session.join();
+                if let Some(fault) = &self.fault {
+                    fault.fail();
+                }
             }
             self.session = None;
         }
@@ -257,5 +260,20 @@ mod tests {
         assert_eq!(first.reading(now), Reading::Fault);
         assert_eq!(second.reading(now), Reading::Fault);
         assert_eq!(joins.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
+    fn explicit_join_retains_terminal_fault_for_readers() {
+        let (publisher, [mut reader]) = publication::<1>(Duration::from_secs(1));
+        let mut handle = ImuHandle {
+            session: Some(Box::new(Completed(
+                Arc::new(AtomicBool::new(true)),
+                Arc::new(AtomicUsize::new(0)),
+            ))),
+            fault: Some(publisher.state()),
+        };
+        assert_eq!(handle.join(), Err(DeviceError::Io));
+        assert!(handle.is_quiescent());
+        assert_eq!(reader.reading(Instant::now()), Reading::Fault);
     }
 }
