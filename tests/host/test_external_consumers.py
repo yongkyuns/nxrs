@@ -134,7 +134,19 @@ class ExternalConsumerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return result
 
-        command("generate-lockfile", "--offline")
+        # A fresh Cargo cache might lack metadata for an unused optional
+        # dependency. Resolve and fetch it only in that case; the actual
+        # detached compilation still runs with a fixed lockfile and offline.
+        initial = subprocess.run(["cargo", "generate-lockfile", "--offline"],
+                                 cwd=directory, env=environment,
+                                 capture_output=True, text=True, timeout=180)
+        if initial.returncode:
+            self.assertIn("no matching package named", initial.stderr)
+            command("generate-lockfile")
+            version = subprocess.check_output(["rustc", "-vV"], env=environment, text=True)
+            host = next(line.split(": ", 1)[1] for line in version.splitlines()
+                        if line.startswith("host: "))
+            command("fetch", "--locked", "--target", host)
         lock = (directory / "Cargo.lock").read_bytes()
         built = command("build", "--offline", "--locked", "--message-format=json")
         records = [json.loads(line) for line in built.stdout.splitlines() if line]
@@ -142,8 +154,8 @@ class ExternalConsumerTests(unittest.TestCase):
                     if item.get("reason") == "compiler-artifact"}
         self.assertIn("telemetry", compiled)
         self.assertIn("navigation", compiled)
-        self.assertTrue(compiled.isdisjoint({"ble", "cellular", "tls", "execution",
-                                            "linux_gio", "nxrs_motion_tracker"}),
+        self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",
+                                            "execution", "linux_gio", "nxrs_motion_tracker"}),
                         f"unexpected runtime dependencies: {sorted(compiled)}")
         binary = next(item["executable"] for item in records
                       if item.get("reason") == "compiler-artifact"

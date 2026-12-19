@@ -17,7 +17,7 @@ cfg-if = "=1.0.5"
 [target.'cfg(target_os = "nuttx")'.dependencies]
 nxrs-acquisition = { path = "../../shared/acquisition" }
 nxrs-sim7080 = { path = "../../driver/sim7080" }
-ppproto = "=0.2.1"
+ppproto = { path = "../../vendor/ppproto", version = "=0.2.1" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

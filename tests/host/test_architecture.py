@@ -405,6 +405,19 @@ class ArchitectureTests(unittest.TestCase):
         self.packages['camera']['dependencies'].append({'name': 'experiment', 'path': str(directory), 'kind': None})
         self.assertTrue(self.violations())
 
+    def test_reviewed_vendor_dependency_requires_its_owner_and_path(self):
+        cellular = self.package('nxrs-cellular', 'hal/cellular')
+        self.metadata['packages'].append(cellular)
+        self.metadata['workspace_members'].append('nxrs-cellular')
+        dependency = {'name': 'ppproto', 'path': str(self.root / 'vendor/ppproto'), 'kind': None}
+        cellular['dependencies'].append(dependency)
+        self.assertEqual(CHECK.inspect(self.metadata, self.root), [])
+        self.packages['app']['dependencies'].append(dependency)
+        self.assertTrue(CHECK.inspect(self.metadata, self.root))
+        self.packages['app']['dependencies'].pop()
+        dependency['path'] = str(self.root / 'other/ppproto')
+        self.assertTrue(CHECK.inspect(self.metadata, self.root))
+
     def test_nested_build_output_is_not_source_inventory(self):
         directory = self.root / 'tests/portable/target/vendor'
         directory.mkdir(parents=True)
