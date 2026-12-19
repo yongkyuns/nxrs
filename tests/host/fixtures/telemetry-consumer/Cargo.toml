@@ -13,5 +13,5 @@ edition = "2021"
 
 [dependencies]
 reports = { package = "nxrs-telemetry-service", path = "deps/service/telemetry", default-features = false }
-navigation_state = { package = "nxrs-navigation-services", path = "deps/service/navigation" }
 inertial = { package = "nxrs-imu", path = "deps/hal/imu" }
+messaging = { package = "nxrs-messaging", path = "deps/shared/messaging", features = ["latest"] }

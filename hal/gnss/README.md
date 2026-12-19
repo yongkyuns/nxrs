@@ -104,8 +104,7 @@ keep the named primary accessor and return `Unsupported` on acquisition.
 An active session can transfer one `AidingHandle` through `Session::aiding()`.
 The portable handle reports supported hint and artifact types and admits at most one request,
 including its retained completion. Receivers without this capability return
-`None`; ordinary acquisition is unchanged. Navigation exposes the same handle
-through `ObservationService::take_gnss_aiding()` and `GnssHandle::take_aiding()`.
+`None`; ordinary acquisition is unchanged. The GNSS service exposes the same handle through `GnssHandle::take_aiding()`.
 Applications and services use these APIs without selecting a chip protocol.
 
 The seed API accepts two inputs in `gnss::aiding`:

@@ -16,7 +16,7 @@ fn report_admission_rejects_invalid_intervals_before_requesting_a_stream() {
 }
 
 fn snapshot(sequence: u64) -> Snapshot {
-    Snapshot::from(navigation::observations::Snapshot {
+    Snapshot::from(telemetry::observations::Snapshot {
         imu: [Reading::Live(imu::ImuSample {
             sequence,
             timestamp_us: sequence * 1_000,

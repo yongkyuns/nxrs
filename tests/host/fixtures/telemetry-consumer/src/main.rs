@@ -1,4 +1,4 @@
-use navigation_state::observations::{publication, Observation};
+use reports::observations::publication;
 use reports::{collector::Reports, Reading, Snapshot};
 use std::time::{Duration, Instant};
 
@@ -14,10 +14,7 @@ fn main() {
         accel_mps2: [1.0, 2.0, 3.0],
         gyro_rps: [4.0, 5.0, 6.0],
     };
-    assert!(sources.imu[0]
-        .record(&Observation::imu(0, inertial::Event::Sample(sample), now))
-        .unwrap()
-        .is_some());
+    assert!(!sources.imu[0].record(messaging::reading::Received { value: inertial::Event::Sample(sample), at: now }));
     let snapshot = Snapshot::from(reader.snapshot(now));
     assert_eq!(snapshot.imu, [Reading::Live(sample), Reading::Waiting]);
     assert_eq!(snapshot.gnss, Reading::Waiting);

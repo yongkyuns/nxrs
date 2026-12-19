@@ -13,7 +13,7 @@ qualification-only = true
 [dependencies]
 lock_order = { package = "nxrs-lock-order", path = "../../shared/lock-order" }
 messaging = { package = "nxrs-messaging", path = "../../shared/messaging", features = ["latest", "pooled", "probe"] }
-navigation = { package = "nxrs-navigation-services", path = "../../service/navigation" }
+telemetry = { package = "nxrs-telemetry-service", path = "../../service/telemetry" }
 allocation_probe = { package = "nxrs-allocation-probe", path = "../allocation-probe" }
 imu = { package = "nxrs-imu", path = "../../hal/imu" }
 gnss = { package = "nxrs-gnss", path = "../../hal/gnss" }

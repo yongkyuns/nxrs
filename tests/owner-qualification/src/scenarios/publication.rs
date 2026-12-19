@@ -5,16 +5,16 @@
 use super::{join, observe_wait, spawn, until};
 use crate::{platform, Outcome, ALLOCATOR};
 use allocation_probe::Snapshot as AllocationSnapshot;
-use navigation::observations::{
-    publication, Measurement, Observation, ObservationPublishers, ObservationReader, Observations,
-    Reading, SensorFault, Snapshot,
-};
+use messaging::reading::Received;
 use serde::Serialize;
 use std::hint::black_box;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
+use telemetry::observations::{
+    publication, ObservationPublishers, ObservationReader, Reading, Snapshot,
+};
 
 const READS: usize = 64;
 const ADVANCES: usize = 64;
@@ -183,27 +183,20 @@ fn satellites(sequence: u8, interval_ms: u32) -> gnss::SatelliteReport {
 
 fn publish_all(publishers: &mut Publishers, sequence: u64, received: Instant) {
     for (index, publisher) in publishers.imu.iter_mut().enumerate() {
-        assert!(publisher
-            .record(&Observation::imu(
-                index,
-                imu::Event::Sample(sample(index, sequence)),
-                received,
-            ))
-            .is_ok());
+        assert!(!publisher.record(Received {
+            value: imu::Event::Sample(sample(index, sequence)),
+            at: received
+        }));
     }
     let receiver = publishers.gnss.as_mut().unwrap();
-    assert!(receiver
-        .record(&Observation::gnss(
-            gnss::Event::Fix(fix(sequence)),
-            received
-        ))
-        .is_ok());
-    assert!(receiver
-        .record(&Observation::gnss(
-            gnss::Event::Satellites(satellites(sequence as u8, 3_000)),
-            received,
-        ))
-        .is_ok());
+    assert!(!receiver.record(Received {
+        value: gnss::Event::Fix(fix(sequence)),
+        at: received
+    }));
+    assert!(!receiver.record(Received {
+        value: gnss::Event::Satellites(satellites(sequence as u8, 3_000)),
+        at: received
+    }));
 }
 
 fn assert_samples(snapshot: Snapshot<2>, sequences: [u64; 2]) {
@@ -304,13 +297,10 @@ fn progress(
         let done = writer_done.clone();
         move |_| {
             for sequence in 3..=2 + ADVANCES as u64 {
-                assert!(publishers.imu[0]
-                    .record(&Observation::imu(
-                        0,
-                        imu::Event::Sample(sample(0, sequence)),
-                        now,
-                    ))
-                    .is_ok());
+                assert!(!publishers.imu[0].record(Received {
+                    value: imu::Event::Sample(sample(0, sequence)),
+                    at: now
+                }));
                 assert_complete(&mut first, [sequence, 2], 2, now);
             }
             done.store(true, SeqCst);
@@ -354,22 +344,14 @@ fn verify_contracts(mut publishers: Publishers, mut readers: [Reader; 2], receiv
     }
 
     let updated = received + IMU_FRESH;
-    assert!(publishers.imu[1]
-        .record(&Observation::imu(
-            1,
-            imu::Event::Sample(sample(1, 77)),
-            updated
-        ))
-        .is_ok());
-    assert!(publishers
-        .gnss
-        .as_mut()
-        .unwrap()
-        .record(&Observation::gnss(
-            gnss::Event::Satellites(satellites(7, 10_000)),
-            updated,
-        ))
-        .is_ok());
+    assert!(!publishers.imu[1].record(Received {
+        value: imu::Event::Sample(sample(1, 77)),
+        at: updated
+    }));
+    assert!(!publishers.gnss.as_mut().unwrap().record(Received {
+        value: gnss::Event::Satellites(satellites(7, 10_000)),
+        at: updated
+    }));
     for reader in &mut readers {
         let independent = reader.snapshot(updated);
         assert_eq!(
@@ -391,58 +373,37 @@ fn verify_contracts(mut publishers: Publishers, mut readers: [Reader; 2], receiv
         );
     }
 
-    assert!(matches!(
-        publishers.imu[0].record(&Observation::imu(
-            0,
-            imu::Event::Failed(imu::DeviceError::Io),
-            updated,
-        )),
-        Err(SensorFault::Imu(0, imu::DeviceError::Io))
-    ));
-    assert!(matches!(
-        publishers.imu[0].record(&Observation::imu(
-            0,
-            imu::Event::Failed(imu::DeviceError::Io),
-            updated,
-        )),
-        Ok(None)
-    ));
-    // Late samples remain returned for an ordered capture path, while they
-    // cannot revive the terminal latest state.
-    match publishers.imu[0].record(&Observation::imu(
-        0,
-        imu::Event::Sample(sample(0, 88)),
-        updated,
-    )) {
-        Ok(Some(Measurement::Imu(0, value))) => assert_eq!(value, sample(0, 88)),
-        _ => panic!("late IMU capture value was not retained"),
-    }
+    assert!(publishers.imu[0].record(Received {
+        value: imu::Event::Failed(imu::DeviceError::Io),
+        at: updated
+    }));
+    assert!(!publishers.imu[0].record(Received {
+        value: imu::Event::Failed(imu::DeviceError::Io),
+        at: updated
+    }));
+    // A late sample cannot revive a terminal source; ordered delivery uses the
+    // independent typed event endpoint instead of reading latest state.
+    assert!(!publishers.imu[0].record(Received {
+        value: imu::Event::Sample(sample(0, 88)),
+        at: updated
+    }));
     let receiver = publishers.gnss.as_mut().unwrap();
-    assert!(matches!(
-        receiver.record(&Observation::gnss(
-            gnss::Event::Failed(gnss::DeviceError::Io),
-            updated
-        )),
-        Err(SensorFault::Gnss(gnss::DeviceError::Io))
-    ));
-    assert!(matches!(
-        receiver.record(&Observation::gnss(
-            gnss::Event::Failed(gnss::DeviceError::Io),
-            updated
-        )),
-        Ok(None)
-    ));
-    match receiver.record(&Observation::gnss(gnss::Event::Fix(fix(9)), updated)) {
-        Ok(Some(Measurement::Gnss(value))) => assert_eq!(value, fix(9)),
-        _ => panic!("late GNSS capture value was not retained"),
-    }
-    assert!(matches!(
-        receiver.record(&Observation::gnss(
-            gnss::Event::Satellites(satellites(9, 3_000)),
-            updated,
-        )),
-        Ok(None)
-    ));
+    assert!(receiver.record(Received {
+        value: gnss::Event::Failed(gnss::DeviceError::Io),
+        at: updated
+    }));
+    assert!(!receiver.record(Received {
+        value: gnss::Event::Failed(gnss::DeviceError::Io),
+        at: updated
+    }));
+    assert!(!receiver.record(Received {
+        value: gnss::Event::Fix(fix(9)),
+        at: updated
+    }));
+    assert!(!receiver.record(Received {
+        value: gnss::Event::Satellites(satellites(9, 3_000)),
+        at: updated
+    }));
     for reader in &mut readers {
         let terminal = reader.snapshot(updated);
         assert_eq!(terminal.imu, [Reading::Fault, Reading::Live(sample(1, 77))]);
@@ -456,12 +417,12 @@ fn verify_contracts(mut publishers: Publishers, mut readers: [Reader; 2], receiv
 }
 
 struct MutexValues {
-    writers: [Arc<Mutex<Observations<2>>>; 2],
-    readers: [Arc<Mutex<Observations<2>>>; 2],
+    writers: [Arc<Mutex<[Option<Received<imu::ImuSample>>; 2]>>; 2],
+    readers: [Arc<Mutex<[Option<Received<imu::ImuSample>>; 2]>>; 2],
 }
 
 fn mutex_values() -> MutexValues {
-    let values = Arc::new(Mutex::new(Observations::new(IMU_FRESH, None)));
+    let values = Arc::new(Mutex::new([None; 2]));
     MutexValues {
         writers: [values.clone(), values.clone()],
         readers: [values.clone(), values],
@@ -470,15 +431,21 @@ fn mutex_values() -> MutexValues {
 
 fn mutex_round(values: &mut MutexValues, sequence: u64, now: Instant) -> [Snapshot<2>; 2] {
     for (index, writer) in values.writers.iter().enumerate() {
-        writer
-            .lock()
-            .unwrap()
-            .imu_sample(index, sample(index, sequence), now);
+        writer.lock().unwrap()[index] = Some(Received {
+            value: sample(index, sequence),
+            at: now,
+        });
     }
-    values
-        .readers
-        .each_ref()
-        .map(|reader| reader.lock().unwrap().snapshot(now))
+    values.readers.each_ref().map(|reader| Snapshot {
+        imu: reader.lock().unwrap().map(|sample| match sample {
+            Some(sample) if now.saturating_duration_since(sample.at) < IMU_FRESH => {
+                Reading::Live(sample.value)
+            }
+            Some(_) => Reading::Stale,
+            None => Reading::Waiting,
+        }),
+        gnss: None,
+    })
 }
 
 fn publication_round(
@@ -487,13 +454,10 @@ fn publication_round(
     now: Instant,
 ) -> [Snapshot<2>; 2] {
     for (index, publisher) in values.0.imu.iter_mut().enumerate() {
-        let _ = publisher
-            .record(&Observation::imu(
-                index,
-                imu::Event::Sample(sample(index, sequence)),
-                now,
-            ))
-            .unwrap();
+        let _ = publisher.record(Received {
+            value: imu::Event::Sample(sample(index, sequence)),
+            at: now,
+        });
     }
     values.1.each_mut().map(|reader| reader.snapshot(now))
 }

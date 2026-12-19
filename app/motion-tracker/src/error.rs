@@ -1,6 +1,6 @@
 //! Runtime failures retain their causes without allocating diagnostic strings.
-use navigation::observations::SensorFault;
 use std::{fmt, io};
+use telemetry::observations::SensorFault;
 
 #[derive(Debug)]
 pub(super) enum Error {

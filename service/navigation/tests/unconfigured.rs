@@ -1,25 +1,18 @@
-use navigation::{FusionService, GnssService, ImuService, SensorError};
+use gnss_service::GnssService;
+use imu_service::ImuService;
 
 #[test]
 fn sensor_services_fail_without_selected_providers() {
-    let (_fusion, inputs) = FusionService::new();
-
-    let imu_error = match ImuService::new(inputs.imu).start_on(device::imu::primary_imu()) {
-        Ok(_) => panic!("IMU unexpectedly started without a selected provider"),
-        Err(error) => error,
-    };
-    let gnss_error = match GnssService::new(inputs.gnss).start_on(device::gnss::primary_gnss())
-    {
-        Ok(_) => panic!("GNSS unexpectedly started without a HAL platform"),
-        Err(error) => error,
-    };
-
-    assert!(matches!(
-        imu_error,
-        SensorError::Imu(imu::DeviceError::Unsupported)
-    ));
-    assert!(matches!(
-        gnss_error,
-        SensorError::Gnss(gnss::DeviceError::Unsupported)
-    ));
+    assert_eq!(
+        ImuService::new()
+            .start_on(device::imu::primary_imu(), |_| Ok(()))
+            .err(),
+        Some(imu::DeviceError::Unsupported)
+    );
+    assert_eq!(
+        GnssService::new()
+            .start_on(device::gnss::primary_gnss(), |_| Ok(()))
+            .err(),
+        Some(gnss::DeviceError::Unsupported)
+    );
 }

@@ -1,7 +1,7 @@
-use navigation::observations::Measurement;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
+use telemetry::observations::Measurement;
 use telemetry::{
     export::probe::{self, Stage},
     CapturePublisher,

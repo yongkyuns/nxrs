@@ -172,7 +172,7 @@ app/event-demo follows this rule. Its main creates ImuService,
 GnssService and FusionService without naming any IMU/GNSS implementation.
 
 app/dual-imu-demo is a separate ordinary firmware image that reuses the same
-navigation services but creates two ImuService/FusionService pipelines. The two
+IMU and navigation services but creates two ImuService/FusionService pipelines. The two
 service-owned IMU acquisitions are independent; app instances do not require a
 global resource registry or application-defined HAL instance IDs.
 
@@ -213,12 +213,12 @@ join workers before releasing the device. The caller still owns product
 decisions such as which service to run, what credentials to use and where to
 send the resulting data.
 
-The navigation services are the first implementation of this rule:
+The independent IMU and GNSS services implement this rule:
 
 | Service construction | Acquired resource | Lifetime owner |
 | --- | --- | --- |
-| `imu.start_on(device::imu::primary_imu())` | HAL IMU acquisition | The service owner retains the session through shutdown and join |
-| `gnss.start_on(device::gnss::primary_gnss())` | HAL GNSS acquisition | The service owner retains the session through shutdown and join |
+| `imu.start_on(device::imu::primary_imu(), sink)` | HAL IMU acquisition | The service owner retains the session through shutdown and join |
+| `gnss.start_on(device::gnss::primary_gnss(), sink)` | HAL GNSS acquisition | The service owner retains the session through shutdown and join |
 
 Their public constructors contain only service configuration and service
 connections.
@@ -287,7 +287,10 @@ synchronous strip rendering, text,
 gesture recognition and bounded chart mechanics. The application supplies the
 display, page layout, colors, input actions and deadlines. It continues rendering
 on its existing event loop; extracting a service does not introduce a thread.
-Navigation publishes measurements and terminal faults to shared observation readers.
+The IMU and GNSS services publish measurements and retain terminal faults in
+independent latest-value readers. Telemetry combines these readers for its wire
+contract. Navigation consumes ordered inputs for estimation and is optional for
+raw telemetry. Sensor processing executes in the existing acquisition task.
 
 The [enrollment library](../shared/enrollment/src/lib.rs) shares commissioning,
 discovery and enrollment records. Home Cam owns the client workflow and gateway
@@ -302,14 +305,14 @@ reset on communications restart. Link generation changes retire an obsolete
 exchange. Map traffic retains its existing cellular restriction. The time source
 shares the relay slot and temporary dial task; cellular use makes that task and
 one socket/TLS context reachable alongside the collector and BLE.
-Navigation converts a causally fresh peer sample and local exchange
+The GNSS service converts a causally fresh peer sample and local exchange
 timing into the portable GNSS aiding input; the existing GNSS worker owns delivery.
 The source must supply an explicit clock error bound. Aiding does not set system
 time or feed the receiver's telemetry clock back as independent evidence. The
 [Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
 defines the wire format, policy bounds and current connectivity scope.
 The same owner can acquire live or predicted satellite assistance through
-navigation's bounded `AssistanceDownload`, optionally save predicted bytes through
+the GNSS service's bounded `AssistanceDownload`, optionally save predicted bytes through
 `ArtifactCache`, and move the complete artifact into the same GNSS request slot.
 The advertised format identifier stays opaque above HAL. Provider URLs,
 credentials and product mapping belong to the relay's source adapter; receiver
@@ -474,8 +477,8 @@ The independent `latest` feature supplies fixed-reader publication when
 consumers may skip intermediate values. `latest::channel::<T, READERS>` creates
 one publisher and all readers during setup; non-cloneable endpoints require
 mutable access and copied payloads. It adds no thread or wake mechanism.
-Navigation uses it for Motion Tracker's two observation readers and owns the
-timestamps, freshness and terminal fault policy above the generic storage.
+The IMU and GNSS services use it for Motion Tracker's two telemetry readers,
+with source-specific freshness and terminal fault policy above the generic storage.
 See [observations and capture](concurrency-event-communication.md#motion-tracker-observations-and-capture)
 for allocation, lifecycle, target progress and ordered-history boundaries.
 
@@ -507,8 +510,9 @@ The owner always calls the same operation:
 
 The wrapper uses std `recv` or `recv_timeout` underneath. An owner with an
 internal deadline can handle timeout expiry through its normal dispatch logic.
-The IMU and GNSS service loops use `inbox.wait(None)`. Fusion uses a timed wait
-when input freshness or a retained solution must expire. Hardware readiness and
+The IMU and GNSS services process bounded local operations in the HAL
+acquisition callback. Fusion uses a timed wait when input freshness or a
+retained solution must expire. Hardware readiness and
 acquisition deadlines belong to the HAL providers.
 
 Device readiness, callbacks and IRQ notifications are adapted by the HAL before
@@ -747,18 +751,16 @@ Its production graph is:
 
 | Dependency boundary | Consumer and selected dependency |
 | --- | --- |
-| Application composition | `app/event-demo` uses navigation services |
-| Portable device access | Navigation services use `nxrs-imu` and `nxrs-gnss` |
+| Application composition | `app/event-demo` uses IMU, GNSS and navigation services |
+| Portable device access | Each sensor service uses its own HAL; navigation accepts typed inputs |
 | Acquisition implementation | Each capability uses its build-selected provider |
 
 With `NXRS_PLATFORM=mock`, ImuService and GnssService acquire synthetic
 providers internally. The app source and manifest do not know that.
 
-Service tests exercise explicit mock providers and test-only session injection
-for controlled lifecycle failures. The private `start_with_test_device` helpers
-in the navigation services keep those injected sessions out of production
-construction. Production applications acquire their selected devices through
-the same public service lifecycle.
+Service tests exercise mock providers and test-only devices for controlled
+lifecycle failures. All callers acquire their selected devices through each
+service's public lifetime API.
 
 The acquisition and service-lifecycle graph has qualification evidence on:
 
@@ -785,8 +787,8 @@ secondary IMU is configured. Its
 [application guide](../app/motion-tracker/README.md#vehicle-navigation) records
 normal startup and operating limits.
 
-The observation service connects its acquisition callbacks directly to fusion
-at setup. The same physical samples reach raw readers and capture independently
+The application connects the independent sensor service callbacks directly to
+typed fusion inputs at setup. The same physical samples reach raw readers and capture independently
 of fusion admission. The fusion inbox is ordered because every IMU interval
 matters. Queue overflow or a sequence gap resets that sensor's estimator.
 The worker publishes its latest complete estimate. `FusionHandle::latest`

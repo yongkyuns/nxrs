@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use super::capture::{Capture, MAX_BYTES, Version};
-use navigation::observations::Measurement;
 use std::fmt::Write;
+use telemetry::observations::Measurement;
 
 const UTC: i64 = 1_767_225_600_000;
 const SCALE: [f32; 2] = [0.125, 0.25];

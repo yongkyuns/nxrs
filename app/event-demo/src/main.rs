@@ -8,10 +8,12 @@ use std::io;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use navigation::{
-    ControlCompletion, ControlRequest, FusionHandle, FusionService, GnssHandle, GnssService,
-    GnssStatus, HealthService, ImuHandle, ImuService, ImuStatus, RequestError, RequestId,
+use gnss_service::GnssService;
+use imu_service::ImuService;
+use messaging::control::{
+    Control, ControlCompletion, ControlRequest, RequestError, RequestId, StreamStatus,
 };
+use navigation::{FusionHandle, FusionService, HealthService};
 
 mod orchestration;
 
@@ -24,8 +26,8 @@ struct PendingPhase {
     request: ControlRequest,
     imu_id: Option<RequestId>,
     gnss_id: Option<RequestId>,
-    imu: Option<ImuStatus>,
-    gnss: Option<GnssStatus>,
+    imu: Option<StreamStatus>,
+    gnss: Option<StreamStatus>,
     expires: Duration,
     retry_at: Duration,
 }
@@ -46,9 +48,9 @@ impl PendingPhase {
     fn advance(
         &mut self,
         elapsed: Duration,
-        imu: &mut ImuHandle,
-        gnss: &mut GnssHandle,
-    ) -> io::Result<Option<(ImuStatus, GnssStatus)>> {
+        imu: &mut Control,
+        gnss: &mut Control,
+    ) -> io::Result<Option<(StreamStatus, StreamStatus)>> {
         // Expiry ends this demo's observation. It does not release a service's
         // outstanding request or claim that native acquisition has stopped.
         if elapsed >= self.expires {
@@ -132,48 +134,57 @@ fn duration_from_args() -> Result<Duration, Box<dyn std::error::Error>> {
     Ok(Duration::from_millis(value))
 }
 
+// The GNSS sink returns an owned rejected event without allocation.
+#[allow(clippy::result_large_err)]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let duration = duration_from_args()?;
 
     let (fusion, inputs) = FusionService::new();
-    let imu = ImuService::new(inputs.imu);
-    let gnss = GnssService::new(inputs.gnss);
+    let imu = ImuService::new();
+    let gnss = GnssService::new();
 
     let owner = thread::current();
     let wake = owner.clone();
     let mut fusion = fusion.start_with_wake(move || wake.unpark())?;
     let wake = owner.clone();
-    let mut imu = match imu.start_on_with_wake(device::imu::primary_imu(), move || wake.unpark()) {
+    let (mut imu, mut imu_control) = match imu.start_controlled_on(
+        device::imu::primary_imu(),
+        move |event| inputs.imu.accept(event),
+        move || wake.unpark(),
+    ) {
         Ok(imu) => imu,
         Err(error) => {
             // Roll back the owner that was already started.
             if let Err(cleanup) = fusion.stop() {
                 eprintln!("event-demo: fusion rollback failed: {cleanup}");
             }
-            return Err(error.into());
+            return Err(io::Error::other(format!("sensor startup: {error:?}")).into());
         }
     };
-    let mut gnss =
-        match gnss.start_on_with_wake(device::gnss::primary_gnss(), move || owner.unpark()) {
-            Ok(gnss) => gnss,
-            Err(error) => {
-                let imu_cleanup = imu.stop();
-                let fusion_cleanup = fusion.stop();
-                if let Err(cleanup) = imu_cleanup {
-                    eprintln!("event-demo: IMU rollback failed: {cleanup}");
-                }
-                if let Err(cleanup) = fusion_cleanup {
-                    eprintln!("event-demo: fusion rollback failed: {cleanup}");
-                }
-                return Err(error.into());
+    let (mut gnss, mut gnss_control) = match gnss.start_controlled_on(
+        device::gnss::primary_gnss(),
+        move |event| inputs.gnss.accept(event),
+        move || owner.unpark(),
+    ) {
+        Ok(gnss) => gnss,
+        Err(error) => {
+            let imu_cleanup = imu.stop();
+            let fusion_cleanup = fusion.stop();
+            if let Err(cleanup) = imu_cleanup {
+                eprintln!("event-demo: IMU rollback failed: {cleanup:?}");
             }
-        };
+            if let Err(cleanup) = fusion_cleanup {
+                eprintln!("event-demo: fusion rollback failed: {cleanup}");
+            }
+            return Err(io::Error::other(format!("sensor startup: {error:?}")).into());
+        }
+    };
 
     println!("EVENT_DEMO topology:");
-    println!("  ImuService  owns HAL session + processing/event loop; HAL owns acquisition");
-    println!("  GnssService owns HAL session + processing/event loop; HAL owns acquisition");
+    println!("  ImuService  owns HAL session + processing on its acquisition task");
+    println!("  GnssService owns HAL session + processing on its acquisition task");
     println!("  FusionService owns one bounded inbox + fusion state + owner thread");
-    println!("  active services use one wait point and run each event to completion");
+    println!("  sensor acquisition and fusion use independent existing wait points");
     println!("  app receives retained control completions and fusion output at one wait point");
     println!(
         "  app selects a portable device name; the profile supplies its concrete construction"
@@ -181,7 +192,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("  app orchestration = create -> connect -> start -> command -> stop");
 
     let mut observation = Observation::default();
-    let outcome = observe(duration, &mut fusion, &mut imu, &mut gnss, &mut observation);
+    let outcome = observe(
+        duration,
+        &mut fusion,
+        &mut imu_control,
+        &mut gnss_control,
+        &mut observation,
+    );
 
     // Join all started owners even after expiry/failure. An unconsumed control
     // completion cannot block a producer, so these joins need no reply draining.
@@ -195,8 +212,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let fusion_result = fusion.stop();
     outcome?;
-    let imu_stats = imu_result?;
-    let gnss_stats = gnss_result?;
+    imu_result.map_err(|error| io::Error::other(format!("IMU stop: {error:?}")))?;
+    gnss_result.map_err(|error| io::Error::other(format!("GNSS stop: {error:?}")))?;
+    let imu_stats = imu_control.status()?.stats;
+    let gnss_stats = gnss_control.status()?.stats;
     let fusion_stats = fusion_result?;
 
     if !observation.phase1_done
@@ -231,8 +250,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 fn observe(
     duration: Duration,
     fusion: &mut FusionHandle,
-    imu: &mut ImuHandle,
-    gnss: &mut GnssHandle,
+    imu: &mut Control,
+    gnss: &mut Control,
     observation: &mut Observation,
 ) -> io::Result<()> {
     let started = Instant::now();

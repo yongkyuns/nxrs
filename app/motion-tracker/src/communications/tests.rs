@@ -1,9 +1,8 @@
 mod capture;
 use super::*;
-use navigation::observations::{
-    publication, Observation, ObservationPublishers, ObservationReader, Reading,
-};
+use messaging::reading::Received;
 use std::sync::mpsc;
+use telemetry::observations::{publication, ObservationPublishers, ObservationReader, Reading};
 use telemetry::{export, CapturePublisher};
 
 #[test]
@@ -135,9 +134,10 @@ fn failed_spawn_preserves_the_reader_for_late_start_and_joined_reuse() {
     let (publishers, mut display, mut pending, _capture_publishers) = telemetry();
     let [mut publisher, _] = publishers.imu;
     let now = Instant::now();
-    publisher
-        .record(&Observation::imu(0, imu::Event::Sample(sample(1)), now))
-        .unwrap();
+    assert!(!publisher.record(Received {
+        value: imu::Event::Sample(sample(1)),
+        at: now
+    }));
     let error = Communications::start_owner(&mut pending, |_| {
         Err(io::Error::other("thread creation failed"))
     })
@@ -151,13 +151,10 @@ fn failed_spawn_preserves_the_reader_for_late_start_and_joined_reuse() {
     assert_eq!(display.snapshot(now).imu[0], Reading::Live(sample(1)));
 
     for sequence in 2..=3 {
-        publisher
-            .record(&Observation::imu(
-                0,
-                imu::Event::Sample(sample(sequence)),
-                now,
-            ))
-            .unwrap();
+        assert!(!publisher.record(Received {
+            value: imu::Event::Sample(sample(sequence)),
+            at: now
+        }));
         // Run the real owner on the normal host test stack. The product's
         // fixed stack requires optimized target qualification separately.
         let mut links = Communications::start_owner(&mut pending, |incoming| {
@@ -283,9 +280,10 @@ fn the_running_reader_does_not_need_the_communications_control_mutex() {
     .unwrap();
     attached.recv_timeout(Duration::from_secs(2)).unwrap();
     let control = links.shared.lock().unwrap();
-    publisher
-        .record(&Observation::imu(0, imu::Event::Sample(sample(9)), now))
-        .unwrap();
+    assert!(!publisher.record(Received {
+        value: imu::Event::Sample(sample(9)),
+        at: now
+    }));
     go.send(()).unwrap();
     assert_eq!(
         observation.recv_timeout(Duration::from_secs(2)).unwrap(),
@@ -340,9 +338,10 @@ fn pairing_retry_restarts_an_exited_worker_with_the_existing_reader() {
     assert_eq!(exited.view(BleView::default()).link, BleStatus::Unavailable);
     assert!(pending.is_none());
     let now = Instant::now();
-    publisher
-        .record(&Observation::imu(0, imu::Event::Sample(sample(9)), now))
-        .unwrap();
+    assert!(!publisher.record(Received {
+        value: imu::Event::Sample(sample(9)),
+        at: now
+    }));
 
     let failed = Communications::pair_or_start(&mut links, &mut pending, |telemetry| {
         Communications::start_owner(telemetry, |_| Err(io::Error::other("spawn failed")))

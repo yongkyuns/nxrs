@@ -1,7 +1,7 @@
 //! The sensor layout of the versioned navigation telemetry protocol.
 
+pub use crate::observations::Reading;
 use crate::ClockAnchor;
-pub use navigation::observations::Reading;
 
 /// Two IMU channels and one GNSS receiver, as defined by the telemetry wire
 /// contract. Applications choose the actual devices and freshness deadlines.
@@ -13,8 +13,8 @@ pub struct Snapshot {
     pub clock: Option<ClockAnchor>,
 }
 
-impl From<navigation::observations::Snapshot<2>> for Snapshot {
-    fn from(snapshot: navigation::observations::Snapshot<2>) -> Self {
+impl From<crate::observations::Snapshot<2>> for Snapshot {
+    fn from(snapshot: crate::observations::Snapshot<2>) -> Self {
         Self {
             imu: snapshot.imu,
             gnss: snapshot.gnss.unwrap_or(Reading::Waiting),
@@ -25,8 +25,8 @@ impl From<navigation::observations::Snapshot<2>> for Snapshot {
 
 /// Adapt a natural one-IMU observation source without adding a subscription.
 /// The second protocol slot remains waiting; no source is discarded.
-impl From<navigation::observations::Snapshot<1>> for Snapshot {
-    fn from(snapshot: navigation::observations::Snapshot<1>) -> Self {
+impl From<crate::observations::Snapshot<1>> for Snapshot {
+    fn from(snapshot: crate::observations::Snapshot<1>) -> Self {
         Self {
             imu: [snapshot.imu[0], Reading::Waiting],
             gnss: snapshot.gnss.unwrap_or(Reading::Waiting),
@@ -51,7 +51,7 @@ mod tests {
 
     #[test]
     fn absent_gnss_has_no_live_data_and_does_not_panic() {
-        let snapshot = Snapshot::from(navigation::observations::Snapshot {
+        let snapshot = Snapshot::from(crate::observations::Snapshot {
             imu: [Reading::Waiting; 2],
             gnss: None,
         });

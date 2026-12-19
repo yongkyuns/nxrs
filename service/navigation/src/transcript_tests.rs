@@ -9,9 +9,8 @@ use nxrs_simulation::{
     SimulationSpec, Source, DEFAULT_GNSS_PERIOD_US, DEFAULT_IMU_PERIOD_US,
 };
 
-use crate::gnss::{GnssService, TestInput as GnssTestInput};
-use crate::imu::{ImuService, TestInput as ImuTestInput};
 use crate::{FusionConfig, FusionService, NavState};
+use messaging::control::{self, Control, Gate};
 
 const RUN_DURATION_US: u64 = 2_000_000;
 // Independent fixture deadlines bracket the 10 ms source tick and each occurs once.
@@ -110,40 +109,6 @@ struct Counts {
     suppressed_gnss: u64,
 }
 
-struct IdleImu;
-
-impl imu_hal::Session for IdleImu {
-    fn request_stop(&mut self) -> Result<(), imu_hal::DeviceError> {
-        Ok(())
-    }
-    fn join(&mut self) -> Result<(), imu_hal::DeviceError> {
-        Ok(())
-    }
-    fn is_finished(&self) -> bool {
-        true
-    }
-    fn dropped(&self) -> u32 {
-        0
-    }
-}
-
-struct IdleGnss;
-
-impl gnss_hal::Session for IdleGnss {
-    fn request_stop(&mut self) -> Result<(), gnss_hal::DeviceError> {
-        Ok(())
-    }
-    fn join(&mut self) -> Result<(), gnss_hal::DeviceError> {
-        Ok(())
-    }
-    fn is_finished(&self) -> bool {
-        true
-    }
-    fn dropped(&self) -> u32 {
-        0
-    }
-}
-
 fn imu_sample(key: EventKey, observation: ImuObservation) -> imu_hal::ImuSample {
     imu_hal::ImuSample {
         sequence: key.sequence.saturating_add(1),
@@ -186,10 +151,24 @@ fn gnss_fix(key: EventKey, observation: GnssObservation) -> gnss_hal::GnssFix {
     }
 }
 
-fn admit(event: SourceEvent, imu: &ImuTestInput, gnss: &GnssTestInput) -> Result<(), ()> {
+fn admit(
+    event: SourceEvent,
+    imu: &mut Gate,
+    gnss: &mut Gate,
+    inputs: &crate::FusionInputs,
+) -> Result<(), ()> {
     match (event.key.source, event.observation) {
-        (Source::Imu, Observation::Imu(value)) => imu.sample(imu_sample(event.key, value)),
-        (Source::Gnss, Observation::Gnss(value)) => gnss.fix(gnss_fix(event.key, value)),
+        (Source::Imu, Observation::Imu(value)) => imu
+            .deliver(
+                imu_hal::Event::Sample(imu_sample(event.key, value)),
+                |event| inputs.imu.accept(event),
+            )
+            .map_err(|_| ()),
+        (Source::Gnss, Observation::Gnss(value)) => gnss
+            .deliver(gnss_hal::Event::Fix(gnss_fix(event.key, value)), |event| {
+                inputs.gnss.accept(event)
+            })
+            .map_err(|_| ()),
         _ => Err(()),
     }
 }
@@ -197,7 +176,7 @@ fn admit(event: SourceEvent, imu: &ImuTestInput, gnss: &GnssTestInput) -> Result
 fn record_control(
     time_us: u64,
     pause: bool,
-    gnss: &crate::GnssHandle,
+    gnss: &Control,
     counts: &Counts,
     transcript: &mut Vec<TranscriptRecord>,
 ) {
@@ -220,8 +199,8 @@ fn record_control(
 
 fn process_event(
     event: SourceEvent,
-    imu: &crate::ImuHandle,
-    gnss: &crate::GnssHandle,
+    imu: &Control,
+    gnss: &Control,
     fusion: &mut crate::FusionHandle,
     counts: &mut Counts,
     transcript: &mut Vec<TranscriptRecord>,
@@ -282,12 +261,8 @@ fn run_trial(order: WakeOrder) -> Trial {
         ..FusionConfig::default()
     });
     let mut fusion = crate::fusion::test_support::start(fusion);
-    let (imu, imu_input) = ImuService::new(outputs.imu)
-        .start_with_test_device(IdleImu)
-        .unwrap();
-    let (gnss, gnss_input) = GnssService::new(outputs.gnss)
-        .start_with_test_device(IdleGnss)
-        .unwrap();
+    let (mut imu_input, imu) = control::stream(|| {});
+    let (mut gnss_input, gnss) = control::stream(|| {});
     let producers = [
         Producer::start(Source::Imu, imu_endpoint),
         Producer::start(Source::Gnss, gnss_endpoint),
@@ -335,7 +310,7 @@ fn run_trial(order: WakeOrder) -> Trial {
         }
 
         for event in events {
-            admit(event, &imu_input, &gnss_input)
+            admit(event, &mut imu_input, &mut gnss_input, &outputs)
                 .expect("service device-message inbox full, closed, or mismatched");
             process_event(
                 event,
@@ -374,8 +349,10 @@ fn run_trial(order: WakeOrder) -> Trial {
 
     let source_drops: u64 = producers.into_iter().map(Producer::stop).sum();
     assert_eq!(source_drops, 0);
-    let imu_stats = imu.stop().unwrap();
-    let gnss_stats = gnss.stop().unwrap();
+    drop(imu_input);
+    drop(gnss_input);
+    let imu_stats = imu.status().unwrap().stats;
+    let gnss_stats = gnss.status().unwrap().stats;
     let fusion_stats = fusion.stop().unwrap();
     assert_eq!(
         (imu_stats.produced, imu_stats.dropped, imu_stats.errors),

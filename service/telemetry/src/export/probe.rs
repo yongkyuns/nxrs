@@ -2,7 +2,7 @@
 //! Test orchestration belongs to the consumer; normal record calls are unchanged.
 use super::{CapturePublisher, Sample};
 pub use messaging::pooled::{Rejected, Stage};
-use navigation::observations::Measurement;
+use crate::observations::Measurement;
 
 /// Publish with hooks inside the reserved capture pool.
 ///

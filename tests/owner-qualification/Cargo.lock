@@ -12,21 +12,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "approx"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "autocfg"
-version = "1.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
-
-[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -146,19 +131,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
-
-[[package]]
-name = "num-traits"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
-dependencies = [
- "autocfg",
-]
 
 [[package]]
 name = "nxrs-acquisition"
@@ -197,6 +179,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-gnss-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-gnss",
+ "nxrs-messaging",
+]
+
+[[package]]
 name = "nxrs-gpio"
 version = "0.1.0"
 dependencies = [
@@ -218,6 +208,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-imu-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-imu",
+ "nxrs-messaging",
+]
+
+[[package]]
 name = "nxrs-linux-gio"
 version = "0.1.0"
 dependencies = [
@@ -229,21 +227,17 @@ name = "nxrs-lock-order"
 version = "0.1.0"
 
 [[package]]
+name = "nxrs-map-service"
+version = "0.1.0"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "nxrs-messaging"
 version = "0.1.0"
 dependencies = [
  "triple_buffer",
-]
-
-[[package]]
-name = "nxrs-navigation-services"
-version = "0.1.0"
-dependencies = [
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-messaging",
- "sensor_fusion",
- "stack-algebra",
 ]
 
 [[package]]
@@ -255,8 +249,8 @@ dependencies = [
  "nxrs-imu",
  "nxrs-lock-order",
  "nxrs-messaging",
- "nxrs-navigation-services",
  "nxrs-std-wifi",
+ "nxrs-telemetry-service",
  "nxrs-wifi",
  "serde",
  "serde_json",
@@ -282,6 +276,24 @@ dependencies = [
  "crossbeam-channel",
  "nxrs-wifi",
 ]
+
+[[package]]
+name = "nxrs-telemetry-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-gnss",
+ "nxrs-gnss-service",
+ "nxrs-imu",
+ "nxrs-imu-service",
+ "nxrs-map-service",
+ "nxrs-messaging",
+ "nxrs-text",
+ "ryu",
+]
+
+[[package]]
+name = "nxrs-text"
+version = "0.1.0"
 
 [[package]]
 name = "nxrs-wifi"
@@ -348,14 +360,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
-name = "sensor_fusion"
-version = "0.1.0"
-source = "git+https://github.com/yongkyuns/imu_gnss_fusion?rev=e4482308a27f2c017590dffae32c74f2f4e97d34#e4482308a27f2c017590dffae32c74f2f4e97d34"
-dependencies = [
- "stack-algebra",
-]
-
-[[package]]
 name = "serde"
 version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -382,7 +386,7 @@ checksum = "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn",
 ]
 
 [[package]]
@@ -423,34 +427,6 @@ name = "shlex"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
-
-[[package]]
-name = "stack-algebra"
-version = "0.4.0"
-source = "git+https://github.com/yongkyuns/stack-algebra?rev=1b56af6c405ebca63554683be78f2456662e61bf#1b56af6c405ebca63554683be78f2456662e61bf"
-dependencies = [
- "approx",
- "num-traits",
- "stride",
- "vectrix-macro",
-]
-
-[[package]]
-name = "stride"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66fbe380626ec180138f45d13b4afa4e458ab14ea199a603649f3d84a75ac254"
-
-[[package]]
-name = "syn"
-version = "1.0.109"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
-dependencies = [
- "proc-macro2",
- "quote",
- "unicode-ident",
-]
 
 [[package]]
 name = "syn"
@@ -532,17 +508,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "vectrix-macro"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "961b790783162926255834ddd57ccb307006cbcf99efc8d3545e018234bf8bf5"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 1.0.109",
-]
 
 [[package]]
 name = "version_check"

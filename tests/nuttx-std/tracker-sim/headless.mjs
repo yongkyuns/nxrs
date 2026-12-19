@@ -93,7 +93,7 @@ async function checkArchive() {
     await shell('usleep 10000');
     const sensorLog = await readArchive('/logs/system.log');
     assert.equal(sensorLog.toString().split('log witness: BMI270 configured').length - 1, 2);
-    const serviceRecord = '[INFO navigation::observations] configured 1 IMU channels, GNSS disabled';
+    const serviceRecord = '[INFO imu-service] configured IMU service';
     assert.equal(sensorLog.toString().split(serviceRecord).length - 1, 2);
 
     const lines = Array.from({ length: 40 }, (_, index) => `route-${String(index).padStart(2, '0')}-${'x'.repeat(25)}`);
@@ -122,7 +122,7 @@ try {
     const archive = hasArchive ? await checkArchive() : undefined;
     await writeFile(reportPath, JSON.stringify({ image, devices, first, restarted, archive }, null, 2) + '\n');
     console.log('PASS: one live IMU, no GNSS or display, and two clean session exits in one NuttX boot');
-    if (archive) console.log('PASS: boot, driver and observation service logs reached the archive and rotated');
+    if (archive) console.log('PASS: boot, driver and IMU service logs reached the archive and rotated');
 } finally {
     guest.kill();
     await closed;
