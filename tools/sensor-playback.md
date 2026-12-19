@@ -138,6 +138,13 @@ does not establish those original acquisition properties independently.
 
 ## Time and continuity
 
+For bounded SIL scenarios, `--window START_S END_S --output recording.bin`
+selects an inclusive range of the original source timestamps. The complete
+source package is checked against its manifest first. The sidecar records the
+selected source window, actual retained counts, original epochs and gaps.
+The default command still prepares the entire recording.
+
+
 Each source timestamp is rounded to the nearest microsecond, with half values
 rounded upward. The earliest measured input supplies the common origin:
 `source_start_us = 191158`. Each record stores its original rounded epoch minus

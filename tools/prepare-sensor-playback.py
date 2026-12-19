@@ -59,7 +59,7 @@ def microseconds(seconds: float) -> int:
     return result
 
 
-def samples(path: Path, kind: str):
+def samples(path: Path, kind: str, window: tuple[int, int] | None = None):
     """Yield source seconds, quantized epoch and validated measurement fields."""
     required = IMU_COLUMNS if kind == "imu" else GNSS_COLUMNS
     with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
@@ -95,7 +95,8 @@ def samples(path: Path, kind: str):
             except (ValueError, OverflowError, struct.error) as error:
                 raise ValueError(f"{path.name}:{line}: {error}") from error
             # Legacy course is deliberately omitted, including held zero or NaN.
-            yield values[0], epoch, values[1:]
+            if window is None or window[0] <= epoch <= window[1]:
+                yield values[0], epoch, values[1:]
 
 
 @dataclass
@@ -109,9 +110,9 @@ class Stream:
     max_interval_us: int | None
 
 
-def inspect(path: Path, kind: str) -> Stream:
+def inspect(path: Path, kind: str, window: tuple[int, int] | None = None) -> Stream:
     result = None
-    for seconds, epoch, _ in samples(path, kind):
+    for seconds, epoch, _ in samples(path, kind, window):
         if result is None:
             result = Stream(1, seconds, seconds, epoch, epoch, None, None)
             continue
@@ -159,7 +160,8 @@ def write_text_atomic(path: Path, text: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def prepare(source: Path, output: Path | None = None) -> dict:
+def prepare(source: Path, output: Path | None = None,
+            window: tuple[int, int] | None = None) -> dict:
     directory = source.expanduser().resolve()
     if not (directory / "manifest.json").is_file():
         directory = directory / "web" / "datasets" / DATASET
@@ -190,6 +192,12 @@ def prepare(source: Path, output: Path | None = None) -> dict:
         paths[kind], stats[kind] = path, stream
         inputs[kind] = {"path": filename, "bytes": path.stat().st_size, "sha256": digest}
 
+    if window is not None:
+        if not 0 <= window[0] < window[1] or output is None:
+            raise ValueError("a playback window needs increasing nonnegative times and an explicit output")
+        # Validate the complete source against its manifest before selecting
+        # the excerpt, and preserve its original capture epochs.
+        stats = {kind: inspect(path, kind, window) for kind, path in paths.items()}
     imu, gnss = stats["imu"], stats["gnss"]
     origin = min(imu.first_us, gnss.first_us)
     duration = max(imu.last_us, gnss.last_us) - origin
@@ -219,10 +227,10 @@ def prepare(source: Path, output: Path | None = None) -> dict:
         ) as target:
             temporary = Path(target.name)
             target.write(header)
-            for _, epoch, values in samples(paths["imu"], "imu"):
+            for _, epoch, values in samples(paths["imu"], "imu", window):
                 target.write(IMU.pack(epoch - origin, *values))
             previous = None
-            for seconds, epoch, values in samples(paths["gnss"], "gnss"):
+            for seconds, epoch, values in samples(paths["gnss"], "gnss", window):
                 target.write(GNSS.pack(epoch - origin, *values))
                 if previous is not None and epoch - previous[1] > gnss.min_interval_us + 1:
                     gaps.append({
@@ -266,6 +274,8 @@ def prepare(source: Path, output: Path | None = None) -> dict:
             "sAcc": "max(vel_std_n_mps, vel_std_e_mps, vel_std_d_mps)",
         },
     }
+    if window is not None:
+        summary["source_window_us"] = list(window)
     write_text_atomic(output.with_suffix(".json"), json.dumps(summary, indent=2, sort_keys=True) + "\n")
     write_text_atomic(output.with_suffix(".toml"),
                       "[playback]\ndataset = " + json.dumps(output.name, ensure_ascii=False) + "\n")
@@ -278,9 +288,12 @@ def main() -> None:
                         help="imu_gnss_fusion checkout or generic replay package directory")
     parser.add_argument("--output", type=Path,
                         help=".bin output; default: target/playback/<dataset_id>.bin")
+    parser.add_argument("--window", nargs=2, type=float, metavar=("START_S", "END_S"),
+                        help="inclusive source-time window in seconds; requires --output")
     args = parser.parse_args()
     try:
-        summary = prepare(args.source, args.output)
+        window = tuple(microseconds(value) for value in args.window) if args.window else None
+        summary = prepare(args.source, args.output, window)
     except (OSError, ValueError, EOFError, csv.Error, struct.error) as error:
         parser.exit(2, f"error: {error}\n")
     print(json.dumps(summary, indent=2, sort_keys=True))

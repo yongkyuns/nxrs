@@ -39,8 +39,8 @@ class MemoryConfigTests(unittest.TestCase):
 
 class HeapRecoveryTests(unittest.TestCase):
     def heaps(self):
-        return {'Kmem': HeapRow(200_000, 16_000, 184_000, 25_000, 180_000, 20, 3),
-                'Umem': HeapRow(8_000_000, 200_000, 7_800_000, 290_000, 7_700_000, 30, 4)}
+        return {'Kmem': HeapRow(200_000, 16_000, 184_000, 25_000, 183_500, 20, 3),
+                'Umem': HeapRow(8_000_000, 200_000, 7_800_000, 290_000, 7_785_000, 30, 4)}
 
     def test_joined_recovery_rejects_retention_fragmentation_and_peak_budget_overrun(self):
         warm = self.heaps()
@@ -63,12 +63,13 @@ class HeapRecoveryTests(unittest.TestCase):
         warm = self.heaps()
         busy = {**warm, 'Kmem': replace(warm['Kmem'], used=16_128, free=183_872, nused=21)}
         reference = [warm, busy, warm, busy, warm]
-        active = {**busy, 'Umem': replace(warm['Umem'], used=200_008, free=7_799_992, nfree=5)}
+        active = {**busy, 'Kmem': replace(busy['Kmem'], maxfree=183_400, nfree=5),
+                  'Umem': replace(warm['Umem'], used=200_008, free=7_799_992, nfree=5)}
         validate_active_heaps(reference, [[active] * HEAP_SAMPLE_COUNT])
         for name, change, message in (
             ('Kmem', {'used': 25_001, 'free': 174_999, 'maxused': 25_001, 'maxfree': 174_999},
              'retained heap exceeds warm peak'),
-            ('Umem', {'maxfree': 7_699_999}, 'largest free block regressed'),
+            ('Umem', {'maxfree': 7_779_511}, 'active scattered free space'),
             ('Umem', {'nused': 31}, 'used block count regressed'),
         ):
             sample = {**active, name: replace(active[name], **change)}

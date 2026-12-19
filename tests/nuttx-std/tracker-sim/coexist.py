@@ -46,6 +46,10 @@ EXPORT_HEAP_FLOOR = 44 * 1024
 # Measured coexistence peaks were 25.3 KiB SRAM and 286.5 KiB PSRAM.
 # Reserve small fixed budgets for transient TLS and allocator variation.
 HEAP_PEAK_BUDGET = {'Kmem': 28 * 1024, 'Umem': 292 * 1024}
+# Largest observed scattered free space while running was 480 B SRAM and
+# 17,336 B PSRAM, including dial failures. Bound it independently of the
+# exact placement of temporary allocations in a recreated TLS session.
+ACTIVE_FRAGMENT_BUDGET = {'Kmem': 1024, 'Umem': 20 * 1024}
 # The dual-IMU tracker admission contract reserves a 4.5-second stall
 # plus 64 burst records, using the configured source periods.
 SOURCE_PERIOD_MS = (10, 10, 500)
@@ -82,8 +86,8 @@ def export_duration_met(minimum, count, first, latest):
                for start, end, period in zip(first, latest, SOURCE_PERIOD_MS))
 
 
-def check_capture_capacity(high_water, capacity):
-    assert capacity == EXPORT_CAPACITY, (capacity, EXPORT_CAPACITY)
+def check_capture_capacity(high_water, capacity, expected=EXPORT_CAPACITY):
+    assert capacity == expected, (capacity, expected)
     assert 0 < high_water < capacity, (high_water, capacity)
 
 
@@ -210,6 +214,16 @@ async def read_active_heap(panel):
     return check_heap_rows({'Kmem': HeapRow(*values[:7]), 'Umem': HeapRow(*values[7:])})
 
 
+def check_active_heap(rows):
+    for name, row in check_heap_rows(rows).items():
+        assert row.maxused <= HEAP_PEAK_BUDGET[name], (
+            f'{name} historical heap peak {row.maxused} B exceeds {HEAP_PEAK_BUDGET[name]} B budget')
+        scattered = row.free - row.maxfree
+        assert scattered <= ACTIVE_FRAGMENT_BUDGET[name], (
+            f'{name} active scattered free space {scattered} B exceeds {ACTIVE_FRAGMENT_BUDGET[name]} B budget')
+    return rows
+
+
 def validate_active_heaps(warm, checked):
     # Recreated TLS sessions can have different allocation sizes and free-block
     # layouts. Require recovery of live capacity against the warm lifetime and
@@ -218,13 +232,11 @@ def validate_active_heaps(warm, checked):
     for index, window in enumerate(checked, 1):
         assert len(window) == HEAP_SAMPLE_COUNT, f'incomplete active heap window {index}'
         for name in ('Kmem', 'Umem'):
-            reference = [check_heap_rows(rows)[name] for rows in warm]
-            samples = [check_heap_rows(rows)[name] for rows in window]
+            reference = [check_active_heap(rows)[name] for rows in warm]
+            samples = [check_active_heap(rows)[name] for rows in window]
             assert all(row.total == reference[0].total for row in reference + samples), (name, index)
             assert min(row.used for row in samples) <= max(row.maxused for row in reference), (
                 f'{name} active cycle {index}: retained heap exceeds warm peak', samples, reference)
-            assert max(row.maxfree for row in samples) >= min(row.maxfree for row in reference), (
-                f'{name} active cycle {index}: largest free block regressed outside warm range', samples, reference)
             assert min(row.nused for row in samples) <= max(row.nused for row in reference), (
                 f'{name} active cycle {index}: used block count regressed outside warm range', samples, reference)
 
@@ -380,6 +392,12 @@ class Scenario:
         ])
         return hci
 
+    def check_collector_frame(self, sample):
+        if not is_live(sample):
+            return False
+        check_fix(sample)
+        return True
+
     def collector_live(self, connection):
         while not self.server.events.empty():
             number, event, value = self.server.events.get_nowait()
@@ -389,20 +407,20 @@ class Scenario:
                 self.collector_closures.append((number, value))
             elif event == 'invalid':
                 raise AssertionError(f'collector connection {number}: {value}')
-            elif event == 'frame' and is_live(value[1]):
-                check_fix(value[1])
+            elif event == 'frame' and self.check_collector_frame(value[1]):
                 self.collector_samples[number] = value[1]
         return connection in self.tls_connections and connection in self.collector_samples
 
-    async def disconnect_export(self, guest, connection):
+    async def disconnect_export(self, guest, connection, expected_capacity=EXPORT_CAPACITY):
         after = len(guest.buffer)
         await connection.disconnect()
         metrics = re.compile(rb'motion-tracker BLE export: high_water=(\d+) samples max_service_gap=(\d+) us capacity=(\d+) samples\n')
         await wait_until(lambda: metrics.search(guest.buffer[after:]), 'completed export metrics', timeout=5)
         peak, gap, capacity = map(int, metrics.search(guest.buffer[after:]).groups())
-        check_capture_capacity(peak, capacity)
+        check_capture_capacity(peak, capacity, expected_capacity)
         print(f'PASS: capture high-water {peak}/{capacity} samples', flush=True)
         print(f'BLE service gap (diagnostic): {gap} us', flush=True)
+        return {'high_water': peak, 'capacity': capacity, 'max_service_gap_us': gap}
 
     async def reject_export(self, phone, key):
         _, rejected, retired = await authenticated_link(phone, key)
@@ -420,6 +438,7 @@ class Scenario:
                 await wait_until(lambda: guest.samples[-1]['imu'][0]['received_ms'] >= floor,
                                  'source progress between heap observations')
             window.append(await read_active_heap(panel))
+            check_active_heap(window[-1])
         for name in ('Kmem', 'Umem'):
             rows = [sample[name] for sample in window]
             print(f'HEAP active {label} {name}: used {min(row.used for row in rows)}–{max(row.used for row in rows)} B, '
@@ -629,7 +648,8 @@ class Scenario:
               f'dashboard gap {host_gap:.2f}s', flush=True)
         return latest, collector_connection
 
-    async def reconnect_export(self, guest, panel, latest, count, connection, reconnects, heap_label):
+    async def reconnect_export(self, guest, panel, latest, count, connection, reconnects, heap_label,
+                               *, sources=(0, 1, 2), force_dial_timeout=False):
         stamp = self.stamp
         await self.heap_window(guest, panel, f'{heap_label}-before')
         for cycle in range(reconnects):
@@ -646,18 +666,21 @@ class Scenario:
             try:
                 await wait_until(
                     lambda: stamp.terminate_ack and stamp.denied > denied
-                    and all(sample[1] > floor + 1500 for sample in latest)
-                    and all(after - start >= minimum for after, start, minimum in
-                            zip(count, before, (150, 150, 3))),
+                    and all(latest[index][1] > floor + 1500 for index in sources)
+                    and all(count[index] - before[index] >= (150, 150, 3)[index] for index in sources),
                     'fresh full-rate BLE samples while PPP redial is refused', timeout=15)
                 await self.heap_window(guest, panel, f'{heap_label}-outage-{cycle + 1}', samples=1)
             finally:
                 stamp.hold = False
             offline = [after - start for after, start in zip(count, before)]
-            rates = export_rates(offline, [end[1] - start[1] for end, start in zip(latest, before_ticks)])
+            elapsed = [latest[index][1] - before_ticks[index][1] for index in sources]
+            assert all(duration > 0 for duration in elapsed)
+            rates = [offline[index] * 1000 / duration for index, duration in zip(sources, elapsed)]
+            assert all((1.8 <= rate <= 2.2) if index == 2 else (92 <= rate <= 108)
+                       for index, rate in zip(sources, rates)), rates
             floor = guest.samples[-1]['imu'][0]['received_ms']
 
-            if cycle == 1:
+            if cycle == 1 or force_dial_timeout:
                 # Exercise retirement of a pending TCP dial as well as loss of
                 # an already authenticated TLS connection during this long run.
                 offset = len(guest.buffer)
@@ -684,8 +707,8 @@ class Scenario:
             connection = recovered()
             assert connection is not None
             floor = self.collector_samples[connection]['imu1_received_ms']
-            await wait_until(lambda: all(sample[1] > floor for sample in latest),
-                             'all BLE sources after collector TLS recovery', timeout=5)
+            await wait_until(lambda: all(latest[index][1] > floor for index in sources),
+                             'available BLE sources after collector TLS recovery', timeout=5)
             await self.heap_window(guest, panel, f'{heap_label}-recovered-{cycle + 1}')
             print(f'PASS: PPP reconnect {cycle + 1}/{reconnects}, BLE exported {offline} samples '
                   f'at {[round(rate, 2) for rate in rates]} Hz during link loss, '
