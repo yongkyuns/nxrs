@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, Mock, call, patch
 from bumble.hci import HCI_Reset_Command
 from coexist import (HEAP_PEAK_BUDGET, HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION, HeapRow, OutageStamp, Scenario,
                      check_capture_capacity, check_dashboard_gap, check_export_lag, check_heap_rows,
-                     export_duration_met, export_rates, read_active_heap, validate_active_heaps,
+                     export_duration_met, export_rates, read_active_heap, stop_stack_monitor, validate_active_heaps,
                      validate_tracker_heap_cycles)
 from dashboard import BluetoothLink, Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
 from run import TERMINATE_ID, control
@@ -86,6 +86,28 @@ class HeapObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await read_active_heap(panel), {'Kmem': HeapRow(*k), 'Umem': HeapRow(*u)})
         panel.query.assert_awaited_once_with('writel 0x100 1')
         panel.read.assert_awaited_once_with('tracker_heap_rows', 56)
+
+
+class StackMonitorRetirementTests(unittest.IsolatedAsyncioTestCase):
+    async def test_waits_for_task_retirement_after_stop_message(self):
+        guest = SimpleNamespace(buffer=bytearray(), wait_text=AsyncMock())
+        results = iter((b'0', b'1'))
+
+        def command(text):
+            if text == 'stackmonitor_stop':
+                guest.buffer.extend(b'Stack Monitor: Stopped: 42\nnsh>\nStack Monitor: Stopped: 42\n')
+            elif text == 'echo monitor-present:$?':
+                guest.buffer.extend(b'\nmonitor-present:' + next(results) + b'\nnsh>')
+            else:
+                guest.buffer.extend(b'\nnsh>')
+
+        guest.command = Mock(side_effect=command)
+        await stop_stack_monitor(guest)
+        self.assertEqual(guest.command.call_args_list, [
+            call('stackmonitor_stop'), call('test -d /proc/42'),
+            call('echo monitor-present:$?'), call('test -d /proc/42'),
+            call('echo monitor-present:$?'),
+        ])
 
 
 class BluetoothLinkTests(unittest.IsolatedAsyncioTestCase):

@@ -115,8 +115,28 @@ async def start_stack_monitor(guest):
 async def stop_stack_monitor(guest):
     offset = len(guest.buffer)
     guest.command('stackmonitor_stop')
-    await wait_until(lambda: guest.buffer[offset:].count(b'Stack Monitor: Stopped:') >= 2,
-                     'stack monitor exited')
+    await guest.wait_text(b'\nnsh>', offset)
+    stopped = re.compile(rb'Stack Monitor: Stopped: (\d+)\n')
+    await wait_until(lambda: len(stopped.findall(guest.buffer[offset:])) >= 2,
+                     'stack monitor stopping')
+    pids = stopped.findall(guest.buffer[offset:])
+    assert len(pids) == 2 and pids[0] == pids[1], 'stack monitor stop PID mismatch'
+    pid = int(pids[0])
+    # The daemon prints its final message before returning from its entry
+    # point. Wait for the NuttX task to retire before sampling either heap.
+    async with asyncio.timeout(5):
+        while True:
+            offset = len(guest.buffer)
+            guest.command(f'test -d /proc/{pid}')
+            await guest.wait_text(b'\nnsh>', offset)
+            offset = len(guest.buffer)
+            guest.command('echo monitor-present:$?')
+            await guest.wait_text(b'\nnsh>', offset)
+            result = re.search(rb'\nmonitor-present:([01])\n', guest.buffer[offset:])
+            assert result, 'stack monitor task check failed'
+            if result[1] == b'1':
+                return
+            await asyncio.sleep(0.05)
 
 
 async def check_stack_guard(guest, panel):

@@ -356,9 +356,10 @@ each start the display, both sensors, fusion, BLE, PPP and a TLS collector. Each
 rejects an invalid BLE export request, recovers the authenticated export with
 notification loss, and forces a refused PPP redial and TLS recovery while
 export continues. Each app must shut down successfully. The checked active
-windows use the same recovery requirements as the long export. The joined `/proc/meminfo` samples from both heaps must return to the warm used and
-free bytes and allocation-block count, with no smaller largest free block, no
-increase in free-block count. The historical peaks must stay within explicit
+windows use the same recovery requirements as the long export. The joined
+`/proc/meminfo` samples are taken after the stack monitor task has retired.
+Both heaps must return to the warm used and free bytes and allocation-block
+count, with no smaller largest free block or increase in free-block count. The historical peaks must stay within explicit
 28 KiB SRAM and 292 KiB PSRAM budgets throughout the test. These budgets
 allow modest transient variation above the measured 25.3 KiB and 286.5 KiB
 peaks. The largest free PSRAM block must remain at least 44 KiB for the next capture
