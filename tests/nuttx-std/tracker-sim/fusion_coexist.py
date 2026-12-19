@@ -264,6 +264,9 @@ class FusionScenario(Scenario):
         text = guest.buffer[offset:status_offset].decode(errors='replace')
         assert not re.search(r'queue drops:|inbox overflow', text), 'dropped sensor inputs'
         self.resources['navigation'] = validate(self.recording.metadata, text, self.receipt)
+        for lane in self.resources['navigation']['lanes']:
+            assert lane['terminal_sequences'] == [self.recording.counts[lane['imu'] - 1],
+                                                  self.recording.counts[2]], 'missing complete lane EOF'
         self.stack_peaks(guest, offset, 'playback')
         await stop_stack_monitor(guest)
         joined = await self.joined_heap(guest, 'playback')
