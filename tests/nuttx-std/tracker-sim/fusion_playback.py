@@ -73,6 +73,7 @@ def validate(metadata, text, receipt):
     outage_end = capture + gap['next_relative_us']
     assert outage_end - outage_start > 3 * LOG_INTERVAL_US, 'GNSS outage is too short for reporting'
     by_lane = {1: [], 2: []}
+    terminal = {}
     for row in LANE.findall(text):
         lane, state, fresh, usable, tilt, yaw, stamp, imu_seq, gnss_seq, lost, bad_imu, bad_gnss, issue = row
         lane, imu_seq, gnss_seq = int(lane), int(imu_seq), int(gnss_seq)
@@ -82,6 +83,7 @@ def validate(metadata, text, receipt):
             # A complete recording ends through the HAL's existing EOF path.
             # Exact terminal counts above are still required; premature EOF fails.
             assert int(lost) <= 1, f'IMU {lane}: discontinuity before recording ended'
+            terminal[lane] = [imu_seq, gnss_seq]
             continue
         assert int(lost) == 0, f'IMU {lane}: input discontinuity'
         timestamp = None if stamp == 'None' else int(stamp[5:-1])
@@ -94,6 +96,9 @@ def validate(metadata, text, receipt):
     lanes = []
     for lane, rows in by_lane.items():
         assert rows, f'IMU {lane}: no estimator reports'
+        if lane in terminal:
+            assert terminal[lane] == [imu_records, gnss_records], (
+                f'IMU {lane}: incomplete terminal input sequences')
         for previous, current in zip(rows, rows[1:]):
             assert current['imu'] >= previous['imu'] and current['gnss'] >= previous['gnss'], (
                 f'IMU {lane}: estimator sequence moved backwards')
@@ -118,7 +123,8 @@ def validate(metadata, text, receipt):
         lanes.append({'imu': lane, 'reports': len(rows), 'initialized_reports': len(poses),
                       'first_pose_us': poses[0]['time_us'], 'last_pose_us': poses[-1]['time_us'],
                       'last_imu_sequence': rows[-1]['imu'], 'last_gnss_sequence': rows[-1]['gnss'],
-                      'outage_pose_reports': len(during)})
+                      'outage_pose_reports': len(during),
+                      'terminal_sequences': terminal.get(lane)})
     return {'dataset_id': identity, 'device_ids': sorted(devices),
             'capture_us': capture, 'duration_us': duration,
             'inputs': inputs, 'outputs': outputs,

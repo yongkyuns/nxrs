@@ -115,10 +115,10 @@ jobs:
   esp32s3:
     name: Xtensa firmware execution (qualification)
     runs-on: ubuntu-24.04
-    # Budget 46 min for setup, builds and preceding scenarios on slower runners,
+    # Budget 56 min for setup, builds, measured replay and preceding scenarios on slower runners,
     # 24 min for 12 aiding cases, and 10 min for evidence upload and cleanup.
     # Each execution scenario retains its own timeout.
-    timeout-minutes: 80
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -329,6 +329,35 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --tiles --tile-write-loss --timeout 140 --log target/tracker-coexist-sim/tiles.log
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: yongkyuns/imu_gnss_fusion
+          ref: 9be33dfec980dbbaf318963bf9887f994bbef403
+          path: target/playback-source
+          persist-credentials: false
+      - name: Verify initialized fusion through recorded GNSS outage with BLE and PPP recovery
+        shell: bash
+        run: |
+          set -o pipefail
+          source target/qemu-tools/environment.sh
+          # setup-python later in the job selects the peer interpreter. The
+          # native Kconfig build still needs the installed build environment.
+          export PATH="$GITHUB_WORKSPACE/target/qemu-venv/bin:$PATH"
+          python3 tools/prepare-sensor-playback.py --source target/playback-source \
+            --window 1330 1570 --output target/tracker-fusion-input/outage.bin
+          cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+            --overlay target/tracker-fusion-input/outage.toml --features probe \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-fusion-sim 2>&1 | tee target/tracker-fusion-build.log
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-fusion-sim/nuttx/nuttx
+          target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_coexist.py
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/fusion_coexist.py \
+            target/tracker-fusion-sim/nuttx/nuttx.merged.bin \
+            --recording target/tracker-fusion-input/outage.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --timeout 360 --log target/tracker-fusion-sim/coexist.log
       - name: Verify cellular GNSS aiding and cached prediction with BLE and collector TLS
         shell: bash
         run: |
@@ -449,6 +478,21 @@ jobs:
             target/tracker-coexist-sim/*tiles*.log
             target/tracker-coexist-sim/coexist.log
             target/tracker-coexist-sim/coexist.resources.json
+            target/tracker-fusion-input/*.json
+            target/tracker-fusion-input/*.toml
+            target/tracker-fusion-build.log
+            target/tracker-fusion-sim/coexist.log
+            target/tracker-fusion-sim/coexist.resources.json
+            target/tracker-fusion-sim/*.failure.json
+            target/tracker-fusion-sim/resolved-profile.json
+            target/tracker-fusion-sim/provider-selection.json
+            target/tracker-fusion-sim/abi-report.json
+            target/tracker-fusion-sim/resolved.config
+            target/tracker-fusion-sim/binaries.sha256
+            target/tracker-fusion-sim/provenance.txt
+            target/tracker-fusion-sim/nuttx/nuttx
+            target/tracker-fusion-sim/nuttx/nuttx.merged.bin
+            target/tracker-fusion-sim/nuttx/.config
             target/tracker-aiding-build.log
             target/tracker-aiding-sim/time-aiding-*.log
             target/tracker-aiding-sim/*.failure.json

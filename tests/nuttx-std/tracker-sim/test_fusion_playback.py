@@ -124,7 +124,10 @@ class FusionPlaybackTests(unittest.TestCase):
         text = transcript() + ('IMU 2 Uninitialized, fresh=false, usable=false, tilt=false, '
                                'yaw=false, t_us=None, seq=3000/42, gaps=1, rejected=0/0, '
                                'issue=Some(SourceFailed)\n')
-        validate(METADATA, text)
+        result = validate(METADATA, text)
+        self.assertEqual(result['lanes'][1]['terminal_sequences'], [3000, 42])
+        with self.assertRaisesRegex(AssertionError, 'incomplete terminal input sequences'):
+            validate(METADATA, text.replace('seq=3000/42', 'seq=2999/42'))
         with self.assertRaisesRegex(AssertionError, 'fatal diagnostic'):
             validate(METADATA, text + 'xtensa_debug_handler: Unhandled debug cause 0x8\n')
 
