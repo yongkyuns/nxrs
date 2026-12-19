@@ -344,10 +344,12 @@ host requests snapshots through qtest before link loss, during refused redial
 and the TCP dial timeout, and after each TLS recovery. Five connected samples
 per observation window distinguish retained memory from ordinary in-flight
 traffic. After the first connected recovery, subsequent recovery windows must
-recover the warm largest free block and live allocation count, and return
-below the warm historical peak. Connected TLS sessions can vary slightly in
-allocation sizes and free-block layouts. The two
-heap walks are separate observations and may reclaim deferred frees; they are
+recover the warm live allocation count and return below the warm historical
+peak. Connected TLS sessions can vary slightly in allocation sizes and
+free-block layouts. Every active sample must keep free space outside the
+largest free block below 1 KiB SRAM and 20 KiB PSRAM. These budgets account
+for the measured 480 B and 17,336 B peaks during reconnects and failed dials.
+The two heap walks are separate observations and may reclaim deferred frees; they are
 resource diagnostics, not a simultaneous memory snapshot or a physical timing
 benchmark.
 
@@ -549,6 +551,57 @@ missing intervals. It rejects empty archives and requires a valid footer.
 NuttX scheduling and device-read timing still affect when tasks observe samples.
 
 ## Recorded navigation and resource qualification
+
+### GNSS outage with BLE and PPP/TLS in QEMU
+
+The coexistence workflow also builds the normal tracker with the recorded
+device overlay. It selects the inclusive 1330–1570 s window of the
+Covered-parking urban drive recording. Both IMU workers consume the same
+23,881 measured samples at approximately 99.5 Hz, and the GNSS worker consumes
+364 measured fixes at 2 Hz outside the recorded 59-second outage. The original
+capture clock and missing fixes are preserved. No reference estimates are
+used to initialize the filter.
+
+`fusion_coexist.py` opens an authenticated BLE export on the production UI and
+establishes collector TLS over the emulated modem. Playback uses float v3
+records because the recorded devices have no calibrated integer count scale.
+The peer limits ciphertext delivery to 8 kB/s. It checks every exported sequence, timestamp and measurement against the
+prepared binary. A source-clock deadline initiates a PPP loss before, during,
+and after the GNSS outage, with a forced TCP dial timeout during the outage.
+Both IMUs must continue exporting while redial is refused. During GNSS loss,
+the phone and collector must observe stale GNSS; the filter must continue
+advancing both inertial poses and recover usable estimates when fixes return.
+
+The BLE measurement ends nine seconds (two capture stall budgets) before
+the recorded EOF, when normal playback source retirement closes the export
+session. The joined fusion summary still must account for every input in
+the selected recording with zero continuity resets or rejected samples. A short warm-up
+lifetime establishes native resource ownership before the complete replay.
+The same SRAM/PSRAM peak budgets, active recovery checks, joined heap checks,
+and stack headroom floors used by the other coexistence scenarios apply.
+
+```sh
+python3 tools/prepare-sensor-playback.py --source /path/to/imu_gnss_fusion \
+  --window 1330 1570 --output target/tracker-fusion-input/outage.bin
+cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+  --overlay target/tracker-fusion-input/outage.toml --features probe \
+  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+  --out target/tracker-fusion-sim
+python3 tests/nuttx-std/tracker-sim/fusion_coexist.py \
+  target/tracker-fusion-sim/nuttx/nuttx.merged.bin \
+  --recording target/tracker-fusion-input/outage.bin \
+  --qemu /path/to/patched/qemu-system-xtensa \
+  --network-qemu /path/to/qemu-system-xtensa \
+  --log target/tracker-fusion-sim/coexist.log
+```
+
+The single-core NuttX guest uses the production services, display, BLE host
+and PPP/TLS path with recorded sensor devices. The test establishes estimator
+continuity and resource behavior in SIL. Independent sensor accuracy and
+physical dual-core radio behavior need separate measurements.
+
+### Complete-drive qualification
 
 `fusion_playback.py` checks the measured IMU/GNSS playback overlay prepared by
 `tools/prepare-sensor-playback.py`. The overlay uses normal Motion Tracker

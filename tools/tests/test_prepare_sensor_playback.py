@@ -148,6 +148,21 @@ class PreparationTests(unittest.TestCase):
                     PLAYBACK.prepare(self.source, self.output)
                 self.assertFalse(self.output.exists())
 
+    def test_window_preserves_source_epochs_and_recorded_gnss_gap(self):
+        imu = [[t, 0.125, -0.25, 0.5, 1.0, -2.0, 9.8125]
+               for t in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5)]
+        self.fixture(imu=imu)
+        summary = PLAYBACK.prepare(self.source, self.output, (1_000_000, 3_000_000))
+        self.assertEqual(summary["source_window_us"], [1_000_000, 3_000_000])
+        self.assertEqual(summary["time"]["source_start_us"], 1_000_000)
+        self.assertEqual(summary["time"]["duration_us"], 2_000_000)
+        self.assertEqual(summary["streams"]["imu"]["rows"], 5)
+        self.assertEqual(summary["streams"]["gnss"]["rows"], 3)
+        self.assertEqual(summary["gnss_gaps"][0]["gap_us"], 1_500_000)
+        data = self.output.read_bytes()
+        self.assertEqual([record[0] for record in struct.iter_unpack("<I6f", data[64:64 + 5 * 28])],
+                         [0, 500_000, 1_000_000, 1_500_000, 2_000_000])
+
     def test_rejects_reordered_epochs_quantization_collisions_and_imu_gaps(self):
         for times in ((1.0, 0.99), (1.0, 1.0000001), (0.0, 0.01, 0.03)):
             with self.subTest(times=times):
