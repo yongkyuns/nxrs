@@ -133,6 +133,10 @@ fn invalid_capacity_and_deadlines_fail_at_construction() {
             request_timeout_ms: 0,
             ..Options::default()
         },
+        Options {
+            write_budget: 8193,
+            ..Options::default()
+        },
     ] {
         assert!(Server::new(TcpListener::bind("127.0.0.1:0").unwrap(), [0; 64], options).is_err());
     }

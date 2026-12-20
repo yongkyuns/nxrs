@@ -2,6 +2,7 @@
 extends = "esp32s3-camera-stream"
 board = "esp32s3-m5-cores3:nsh"
 board-dir = "../board"
+hal = { tls = "nuttx" }
 iram-layout = "platform/nuttx/linker/esp32s3-camera-media.ld"
 
 [camera]
@@ -10,6 +11,9 @@ jpeg-encoding = "software"
 dma-buffer-memory = "user"
 # One held image, one completed image and one active DMA buffer.
 dma-buffer-count = 3
+
+[tls]
+record-bytes = 8192
 
 [scheduling]
 background = 80

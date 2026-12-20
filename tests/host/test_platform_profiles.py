@@ -235,7 +235,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
                     expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
                 expected["m5stack-cores3-camera-hardware"] = dict.fromkeys(
-                    ("camera", "console", "detector", "execution", "wifi"), "nuttx",
+                    ("camera", "console", "detector", "execution", "tls", "wifi"), "nuttx",
                 )
                 expected["cores3-camera-qualification"] = {
                     **expected["m5stack-cores3-camera-hardware"], "tls": "nuttx",

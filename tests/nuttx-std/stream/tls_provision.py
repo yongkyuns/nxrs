@@ -45,6 +45,7 @@ _KNOWN_LINES = tuple(re.compile(pattern) for pattern in (
     r"NXRS_STARTUP_CONFIRMED joined=1 resumed=1 watchdog_stopped=1",
     r"NXRS_UPDATE_REBOOT staged=1 joined=1 pending=1",
     r"NXRS_STREAM_STACK budget=\d+ used=\d+",
+    r"NXRS_STREAM_CORES cpu0_busy_pm=\d+ cpu1_busy_pm=\d+",
     r"NXRS_STREAM_REPORT ms=\d+ captured=\d+ delivered=\d+ bytes=\d+ max_bytes=\d+ heap_user=\d+ heap_kernel=\d+ cpu_busy_pm=\d+ owner_cpu_ms=\d+ online=[01] attempts=\d+ rejoined=\d+ errors=\d+(?: camera_discarded=\d+)?",
     r"NXRS_STREAM_ONLINE ip=(?:\d{1,3}\.){3}\d{1,3} port=(?:8080|8443) ms=\d+",
     r"NXRS_DETECTION_REPORT ms=\d+ state=(?:Unavailable|Clear|Person) submitted=\d+ completed=\d+ failures=\d+ inference_us=\d+ max_inference_us=\d+ events=\d+ sequence=\d+ age_ms=\d+ score=\d+",

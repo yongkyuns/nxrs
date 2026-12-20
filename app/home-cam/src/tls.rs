@@ -212,6 +212,10 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
             return Err(Error::Tls(::tls::Error::InvalidInput));
         }
         // Validate HTTP resources before starting capture or a native owner.
+        let options = Options {
+            write_budget: ::tls::RECORD_BYTES,
+            ..options
+        };
         let http = HttpSession::<TcpStream, _>::new(outgoing, options).map_err(Error::Network)?;
         listener.set_nonblocking(true).map_err(Error::Network)?;
         let shared = Arc::new(Shared {
@@ -673,7 +677,9 @@ fn serve<
                     counters,
                     microphone_origin,
                     &mut microphone,
-                )? {
+                )?
+                .active
+                {
                     return Err(::tls::Error::Io);
                 }
                 thread::park_timeout(resources.poll_interval);
@@ -693,7 +699,7 @@ fn serve<
             }
             refreshed = Instant::now();
         }
-        match poll_media(
+        let progress = match poll_media(
             shared,
             listener,
             &mut http,
@@ -702,11 +708,20 @@ fn serve<
             microphone_origin,
             &mut microphone,
         ) {
-            Ok(true) => {}
-            Ok(false) => break Ok(()),
+            Ok(progress) if progress.active => progress,
+            Ok(_) => break Ok(()),
             Err(error) => break Err(error),
+        };
+        // A published image wakes this worker. Between frames there is no
+        // need to poll the mailbox at the socket-backpressure interval.
+        if progress.bytes_written == 0 {
+            let wait = if http.ready_for_frame() && microphone.is_none() {
+                resources.poll_interval.max(Duration::from_millis(20))
+            } else {
+                resources.poll_interval
+            };
+            thread::park_timeout(wait);
         }
-        thread::park_timeout(resources.poll_interval);
     };
     let storage = http.retire();
     let retired = microphone.as_mut().map_or(Ok(()), Microphone::stop);
@@ -721,9 +736,9 @@ fn poll_media<B: AsRef<[u8]> + AsMut<[u8]>>(
     counters: &mut Counters,
     microphone_origin: Option<Instant>,
     microphone: &mut Option<Microphone>,
-) -> Result<bool, ::tls::Error> {
+) -> Result<Progress, ::tls::Error> {
     if !current(shared, epoch) {
-        return Ok(false);
+        return Ok(Progress::default());
     }
     reject_busy(listener, counters);
     if let Some(state) = http.microphone_change() {
@@ -785,7 +800,7 @@ fn poll_media<B: AsRef<[u8]> + AsMut<[u8]>>(
         .progress
         .frames_completed
         .saturating_add(progress.frames_completed);
-    Ok(progress.active)
+    Ok(progress)
 }
 
 #[cfg(test)]

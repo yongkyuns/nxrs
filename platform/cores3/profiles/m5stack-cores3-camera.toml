@@ -1,6 +1,6 @@
 # Signed CoreS3 camera product. Hardware and format policy live in the base.
 extends = "m5stack-cores3-camera-hardware"
-hal = { boot = "nuttx", tls = "nuttx", watchdog = "nuttx", settings = "nuttx" }
+hal = { boot = "nuttx", watchdog = "nuttx", settings = "nuttx" }
 boot-watchdog-ms = 180000
 image-class = "972fb8b7-4149-4b80-822a-833cdb86dcda"
 

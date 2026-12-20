@@ -199,7 +199,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
             | "build" | "kconfig" | "kconfig-add" | "nuttx-config" | "cpus" | "scheduling" | "init"
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
-            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular"
+            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular" | "tls"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
             | "iram-layout" | "radio-firmware" | "math" | "memory" | "metadata")
         {
@@ -1452,8 +1452,23 @@ impl Profile {
             compute_core: core,
         }))
     }
+    /// TLS record storage is selected by the product's throughput budget.
+    pub fn tls_record_bytes(&self) -> Result<usize> {
+        let Some(value) = self.data.get("tls") else {
+            return Ok(4096);
+        };
+        if self.binding("tls") == "none" || !keys(value, &["record-bytes"], &[]) {
+            return Err("TLS record configuration requires a TLS HAL".into());
+        }
+        match value["record-bytes"].as_u64() {
+            Some(4096) => Ok(4096),
+            Some(8192) => Ok(8192),
+            _ => Err("TLS record-bytes must be 4096 or 8192".into()),
+        }
+    }
     pub fn validate_resources(&self) -> Result<()> {
         self.detector()?;
+        self.tls_record_bytes()?;
         self.cellular_uart()?;
         if let Some(memory) = self.data.get("memory") {
             let requires = |setting: &str| {
@@ -1761,6 +1776,7 @@ impl Profile {
             "boot" if self.binding(capability) == "nuttx" && self.data.get("mcuboot").is_some() => {
                 env("BOOT_UPDATE_CONTROL", "1".into());
             }
+            "tls" => env("TLS_RECORD_BYTES", self.tls_record_bytes()?.to_string()),
             "detector" => {
                 if let Some(c) = self.detector()? {
                     if let Some(core) = c.compute_core {
@@ -2260,6 +2276,21 @@ mod tests {
         assert!(profile.validate_resources().is_ok());
         profile.data["camera"]["jpeg-encoding"] = json!("invalid");
         assert!(profile.validate_resources().is_err());
+    }
+
+    #[test]
+    fn tls_record_budget_is_profile_owned() {
+        let root = root();
+        let mut camera = Profile::resolve(&root, "m5stack-cores3-camera").unwrap();
+        let fixture = Profile::resolve(&root, "cores3-camera-qualification").unwrap();
+        let tracker = Profile::resolve(&root, "m5stack-cores3-dual-imu").unwrap();
+        assert_eq!(camera.tls_record_bytes().unwrap(), 8192);
+        assert_eq!(fixture.tls_record_bytes().unwrap(), 8192);
+        assert_eq!(tracker.tls_record_bytes().unwrap(), 4096);
+        assert!(camera.cargo_output(&root, "tls", "nuttx").unwrap()
+            .contains(&"cargo:rustc-env=TLS_RECORD_BYTES=8192".to_owned()));
+        camera.data["tls"]["record-bytes"] = json!(16384);
+        assert!(camera.validate_resources().is_err());
     }
 
     #[test]

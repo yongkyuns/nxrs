@@ -1,3 +1,2 @@
 # Physical camera/TLS qualification uses the same CoreS3 camera hardware.
 extends = "m5stack-cores3-camera-hardware"
-hal = { tls = "nuttx" }

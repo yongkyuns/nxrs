@@ -8,9 +8,9 @@ use std::{
 };
 
 // PSA copies the nonce, associated data, input and output. Record slots
-// include the pinned 4 KiB TLS content limit and room for GCM record overhead.
+// include the profile-selected TLS content limit and room for GCM record overhead.
 const SMALL: usize = 32;
-const LARGE: usize = 4096 + 64;
+const LARGE: usize = crate::RECORD_BYTES + 64;
 const SLOTS: [(usize, usize); 4] = [
     (0, SMALL),
     (SMALL, SMALL),

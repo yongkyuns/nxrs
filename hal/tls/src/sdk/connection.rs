@@ -5,7 +5,8 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-const RECORD: usize = 4096;
+const RECORD: usize = crate::RECORD_BYTES;
+const CERTIFICATE_LIMIT: usize = 4096;
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const VERIFY_STEP_OPS: u32 = 64;
 // RFC 5280 id-kp-serverAuth/clientAuth OID contents, parsed by the SDK.
@@ -155,7 +156,7 @@ impl Roots {
         certs.policy.validate()?;
         if [certs.own, certs.issuer, certs.approved_peer]
             .iter()
-            .any(|v| v.is_empty() || v.len() > RECORD)
+            .any(|v| v.is_empty() || v.len() > CERTIFICATE_LIMIT)
             || certs.revocations.is_empty()
             || certs.revocations.len() > 16_384
         {
@@ -452,7 +453,7 @@ impl<T: Stream> Socket<T> {
             return None;
         }
         self.last.set(now);
-        if size == 0 || size > 8192 {
+        if size == 0 || size > 2 * RECORD {
             self.fault.set(true);
             return None;
         }
@@ -836,7 +837,7 @@ impl<T: Stream> Connection<'_, T> {
         self.waiting_for_input = false;
         let epoch = self.epoch()?;
         self.socket.calls.set(8);
-        self.socket.bytes.set(8192);
+        self.socket.bytes.set(2 * RECORD);
         self.socket.until.set(if self.ready {
             self.until
         } else {

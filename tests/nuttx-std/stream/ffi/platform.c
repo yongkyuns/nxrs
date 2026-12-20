@@ -55,7 +55,7 @@ int nxrs_stream_address(uint8_t address[4])
   return 0;
 }
 
-int nxrs_stream_metrics(uint32_t values[2], uint64_t times[3])
+static int stream_metrics(uint32_t values[2], uint64_t times[3], uint64_t *cores)
 {
   irqstate_t flags;
   clock_t idle_runtime[CONFIG_SMP_NCPUS];
@@ -96,13 +96,30 @@ int nxrs_stream_metrics(uint32_t values[2], uint64_t times[3])
   /* Mean idle time per CPU, including a currently running remote idle slice.
    * The Rust fixture computes utilization against one wall-time interval.
    * Thread CPU below observes only the caller, not the numerical helper. */
+  if (cores != NULL)
+    {
+      cores[0] = CONFIG_SMP_NCPUS;
+      cores[1] = cores[2] = 0;
+    }
   for (int cpu_index = 0; cpu_index < CONFIG_SMP_NCPUS; ++cpu_index)
     {
       perf_convert(idle_runtime[cpu_index], &idle_time);
-      idle_us += (uint64_t)idle_time.tv_sec * 1000000 + idle_time.tv_nsec / 1000;
+      uint64_t core_idle = (uint64_t)idle_time.tv_sec * 1000000 + idle_time.tv_nsec / 1000;
+      idle_us += core_idle;
+      if (cores != NULL && cpu_index < 2) cores[cpu_index + 1] = core_idle;
     }
   times[0] = (uint64_t)wall.tv_sec * 1000000 + wall.tv_nsec / 1000;
   times[1] = idle_us / CONFIG_SMP_NCPUS;
   times[2] = (uint64_t)cpu.tv_sec * 1000000 + cpu.tv_nsec / 1000;
   return 0;
+}
+
+int nxrs_stream_metrics(uint32_t values[2], uint64_t times[3])
+{
+  return stream_metrics(values, times, NULL);
+}
+
+int nxrs_stream_metrics_cores(uint32_t values[2], uint64_t times[3], uint64_t cores[3])
+{
+  return stream_metrics(values, times, cores);
 }

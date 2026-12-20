@@ -109,19 +109,30 @@ detection contracts and do not need raw staging.
 
 The CoreS3 sensor produces approximately 20 VSYNC edges/s. The camera profile
 selects two 240 MHz cores, 120 MHz Quad PSRAM, 40 MHz flash and a one-second
-PICO sampling interval. On the physical CoreS3, the three-buffer path delivered
-19.60 raw FPS and 13.91 software JPEG FPS in successive five-second sessions.
-At 320×240, quality 81, with Wi-Fi, authenticated TLS and real PICO inference,
-the receiver decoded 516 frames in 60.08 seconds (8.59 FPS) with timing probes
-disabled. PICO completed 61 observations with zero inference failures and a
-maximum call duration of 668 ms. No TLS failures or driver-flagged corrupt
-frames occurred. Ten FPS concurrent streaming remains a qualification target.
-During streaming, sampled allocated user and kernel heap stayed near 2,403 kB
-and 96 kB. Stack peaks were 26,896 of 32,456 bytes for capture, 14,064 of 65,312
-bytes for TLS and 51,536 of 130,848 bytes for detection. The CoreS3 profile
-places hot JPEG and TLS routines in instruction SRAM. Signed product builds
-passed separately. Freenove hardware was unavailable for matched physical
-measurements.
+PICO sampling interval. With three capture buffers, the physical CoreS3
+delivered 19.40 raw FPS and 13.91 software JPEG FPS in separate five-second
+sessions.
+
+During concurrent 320×240 quality 81 streaming, the encoder shares CPU and
+memory bandwidth with TLS and PICO. Place the DCT, quantization, block loading
+and YUYV conversion in instruction SRAM along with the existing hot encoder
+routines. The CoreS3 camera profile uses 8 KiB TLS records to reduce per-record
+work, and the stream worker waits for frame publication when the transport
+is ready.
+
+In a physical 60.04-second authenticated TLS run with real PICO inference,
+the receiver decoded 570 frames (9.49 FPS), compared with 516 (8.59 FPS)
+before these changes. PICO completed 62 observations with zero inference
+failures and a maximum duration of 567 ms. No driver-flagged corrupt frames
+or TLS failures occurred during delivery. The fixture reported a TLS time
+failure at teardown. The ten FPS concurrent target remains open.
+
+Steady reports measured 78–79% mean CPU utilization across the two cores,
+with approximately 83% of one core spent in capture and JPEG encoding.
+Sampled allocated user heap was 2,423 kB and kernel heap was 96–102 kB.
+Capture peaked at 26,912 of 32,456 stack bytes, TLS at 18,704 of 65,304,
+and detection at 51,520 of 130,848. The signed Home Cam product build passed
+separately. Freenove hardware was unavailable for matched physical measurements.
 
 The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
 its original CPU across opens. Stream-off masks VSYNC at the camera and

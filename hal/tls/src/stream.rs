@@ -35,7 +35,7 @@ pub trait Stream: Read + Write {
 
 impl Stream for TcpStream {
     fn record_write_limit(&self) -> usize {
-        4096
+        crate::RECORD_BYTES
     }
 
     fn prepare(&mut self) -> io::Result<()> {

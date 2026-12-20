@@ -97,7 +97,8 @@ fn run_live<D: Camera, O: StreamOutput>(
                 return Ok(true);
             }
             let stats = live.stats();
-            if stats.captured > captured {
+            let advanced = stats.captured > captured;
+            if advanced {
                 captured = stats.captured;
                 last_capture = now_ms();
                 if captured == RECOVERY_RESET_FRAMES {
@@ -114,7 +115,12 @@ fn run_live<D: Camera, O: StreamOutput>(
                 .min()
                 .unwrap_or(elapsed + 5)
                 .min(elapsed + 5);
-            std::thread::park_timeout(Duration::from_millis(wake.saturating_sub(now_ms()).max(1)));
+            let remaining = wake.saturating_sub(now_ms());
+            // A completed frame can leave another DMA buffer ready. Poll it
+            // immediately; a pending capture advertises its next retry.
+            if !advanced || remaining != 0 {
+                std::thread::park_timeout(Duration::from_millis(remaining.max(1)));
+            }
         }
     })();
     if matches!(operation, Ok(true)) {

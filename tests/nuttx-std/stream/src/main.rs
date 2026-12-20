@@ -33,6 +33,7 @@ pub(crate) mod device {
             password_length: *mut u32,
         ) -> i32;
         fn nxrs_stream_metrics(values: *mut u32, times: *mut u64) -> i32;
+        fn nxrs_stream_metrics_cores(values: *mut u32, times: *mut u64, cores: *mut u64) -> i32;
         fn nxrs_stream_address(address: *mut u8) -> i32;
         fn console_ready(descriptor: i32) -> i32;
 
@@ -143,10 +144,10 @@ pub(crate) mod device {
         online: bool,
         attempts: u64,
         rejoined: u64,
-        previous: &mut Option<[u64; 3]>,
+        previous: &mut Option<[u64; 6]>,
     ) -> Result<(), String> {
         let mut memory = [0; 2];
-        let mut times = [0; 3];
+        let mut times = [0; 6];
 
         {
             let mut stack = [0; 2];
@@ -155,8 +156,12 @@ pub(crate) mod device {
                 println!("NXRS_STREAM_STACK budget={} used={}", stack[0], stack[1]);
             }
         }
-        // SAFETY: writable arrays match the two scalar output arrays in C.
-        if unsafe { nxrs_stream_metrics(memory.as_mut_ptr(), times.as_mut_ptr()) } != 0 {
+        let (base, cores) = times.split_at_mut(3);
+        // SAFETY: writable arrays match the three output arrays in C.
+        if unsafe {
+            nxrs_stream_metrics_cores(memory.as_mut_ptr(), base.as_mut_ptr(), cores.as_mut_ptr())
+        } != 0
+        {
             return Err("resource measurement failed".into());
         }
         let Some(last) = previous.replace(times) else {
@@ -174,6 +179,19 @@ pub(crate) mod device {
             ));
         }
         let busy = 1000 - idle_us * 1000 / elapsed_us;
+        if times[3] == 2 && last[3] == 2 {
+            let cpu0 = times[4]
+                .checked_sub(last[4])
+                .ok_or("CPU 0 idle counter regressed")?;
+            let cpu1 = times[5]
+                .checked_sub(last[5])
+                .ok_or("CPU 1 idle counter regressed")?;
+            println!(
+                "NXRS_STREAM_CORES cpu0_busy_pm={} cpu1_busy_pm={}",
+                1000 - cpu0.min(elapsed_us) * 1000 / elapsed_us,
+                1000 - cpu1.min(elapsed_us) * 1000 / elapsed_us
+            );
+        }
         let stats = live.stats();
         let discarded = stats
             .camera_discarded
@@ -441,7 +459,8 @@ pub(crate) mod device {
                     );
                     reported_errors = stats.stream.errors;
                 }
-                if stats.captured != captured {
+                let advanced = stats.captured != captured;
+                if advanced {
                     captured = stats.captured;
                     last_capture = elapsed;
                 }
@@ -473,9 +492,10 @@ pub(crate) mod device {
                     .min()
                     .unwrap_or(elapsed + 5)
                     .min(elapsed + 5);
-                std::thread::park_timeout(Duration::from_millis(
-                    wake.saturating_sub(now(origin)).max(1),
-                ));
+                let remaining = wake.saturating_sub(now(origin));
+                if !advanced || remaining != 0 {
+                    std::thread::park_timeout(Duration::from_millis(remaining.max(1)));
+                }
             }
             report(
                 &live,
