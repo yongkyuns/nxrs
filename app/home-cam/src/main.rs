@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod commissioning;
+mod failure;
 mod runtime;
 
 fn main() {

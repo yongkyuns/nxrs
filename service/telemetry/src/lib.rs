@@ -14,7 +14,9 @@ pub mod wire;
 
 pub use clock::ClockAnchor;
 pub use endpoint::Endpoint;
-pub use export::{Capture, CaptureBudget, CaptureConfig, CapturePublisher, CaptureView};
+pub use export::{
+    Capture, CaptureBudget, CaptureConfig, CapturePublisher, CaptureSetupError, CaptureView,
+};
 #[cfg(feature = "ble")]
 pub use radio::{BleServices, BleStatus, BleView};
 pub use snapshot::{reading_status, Reading, Snapshot};

@@ -282,7 +282,7 @@ pub(super) fn run(
 ) -> Result<(), Error> {
     let options = Options::parse(args)?;
     if options.battery {
-        return report_battery().map_err(Error::Io);
+        return report_battery();
     }
     crate::health::run(|timer, quiescent| track(options, timer, quiescent, &mut observe_pairing))
 }
@@ -324,7 +324,8 @@ fn start_sensors(
                 .map(|applied| applied.ok().and_then(|config| config.counts_scale)),
             rates,
             reserve_export,
-        ))?;
+        ))
+        .map_err(Error::Capture)?;
     let capture_view = capture.view();
     let (
         ObservationPublishers {
@@ -798,10 +799,10 @@ fn track(
     result
 }
 
-fn report_battery() -> io::Result<()> {
+fn report_battery() -> Result<(), Error> {
     let status = device::battery::primary_battery()
         .status()
-        .map_err(|error| io::Error::other(format!("battery status: {error:?}")))?;
+        .map_err(Error::Battery)?;
     let input = if status.external_power {
         "external power present"
     } else {
@@ -823,6 +824,7 @@ fn report_battery() -> io::Result<()> {
         },
         None => writeln!(output, "No battery detected ({input})"),
     }
+    .map_err(Error::Io)
 }
 
 #[cfg(test)]

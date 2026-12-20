@@ -1,6 +1,55 @@
 //! Validate application-supplied traffic and retention budgets before acquisition.
-use messaging::pooled::{CAPACITY, MAX_CAPACITY};
-use std::io;
+use messaging::pooled::{self, CAPACITY, MAX_CAPACITY};
+use std::{fmt, io};
+
+/// Capture setup retains the exact budget or allocation failure inline.
+#[derive(Debug)]
+pub enum CaptureSetupError {
+    InvalidRate,
+    TooManyRecords {
+        required: u64,
+        stall_ms: u32,
+        burst_records: u32,
+    },
+    InvalidCapacity(usize),
+    Pool {
+        capacity: usize,
+        cause: pooled::SetupError,
+    },
+}
+
+impl CaptureSetupError {
+    pub fn kind(&self) -> io::ErrorKind {
+        match self {
+            Self::Pool {
+                cause: pooled::SetupError::Allocation(_),
+                ..
+            } => io::ErrorKind::OutOfMemory,
+            _ => io::ErrorKind::InvalidInput,
+        }
+    }
+}
+
+impl fmt::Display for CaptureSetupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidRate => f.write_str("capture requires a nonzero resolved IMU rate"),
+            Self::TooManyRecords { required, stall_ms, burst_records } => write!(f,
+                "capture needs {required} slots for a {stall_ms} ms stall and {burst_records} burst records; maximum capacity is {MAX_CAPACITY}"),
+            Self::InvalidCapacity(capacity) => write!(f, "invalid capture capacity {capacity}"),
+            Self::Pool { capacity, cause } => write!(f, "capture reservation for {capacity} slots: {cause}"),
+        }
+    }
+}
+
+impl std::error::Error for CaptureSetupError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Pool { cause, .. } => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 /// Retention to admit before reserving the fixed scalar pool.
 ///
@@ -24,24 +73,23 @@ impl CaptureBudget {
             + u64::from(self.burst_records)
     }
 
-    pub(super) fn validate(self, rates: [Option<u32>; 2], gnss_rate: u32) -> io::Result<usize> {
+    pub(super) fn validate(
+        self,
+        rates: [Option<u32>; 2],
+        gnss_rate: u32,
+    ) -> Result<usize, CaptureSetupError> {
         // Failed/unsupported sources have no admitted traffic. Their original
         // acquisition errors remain the application's responsibility.
         if rates.contains(&Some(0)) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "capture requires a nonzero resolved IMU rate",
-            ));
+            return Err(CaptureSetupError::InvalidRate);
         }
         let required = self.required_slots(rates.map(|rate| rate.unwrap_or(0)), gnss_rate);
         if required > MAX_CAPACITY as u64 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "capture needs {required} slots for a {} ms stall and {} burst records; maximum capacity is {MAX_CAPACITY}",
-                    self.stall_ms, self.burst_records,
-                ),
-            ));
+            return Err(CaptureSetupError::TooManyRecords {
+                required,
+                stall_ms: self.stall_ms,
+                burst_records: self.burst_records,
+            });
         }
         Ok((required as usize).max(CAPACITY))
     }

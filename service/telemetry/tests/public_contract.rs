@@ -1,7 +1,7 @@
 //! A separate consumer uses the public protocol without an application worker.
 use std::time::{Duration, Instant};
-use telemetry::export::{Version, MAX_BYTES};
-use telemetry::observations::{publication, Measurement, Reading};
+use telemetry::export::{MAX_BYTES, Version};
+use telemetry::observations::{Measurement, Reading, publication};
 use telemetry::{Capture, CaptureBudget, CaptureConfig, ClockAnchor, Snapshot};
 
 #[test]
@@ -75,6 +75,14 @@ fn failed_budget_admission_returns_before_any_acquisition_endpoint_is_created() 
     })
     .err()
     .unwrap();
+    assert!(matches!(
+        error,
+        telemetry::CaptureSetupError::TooManyRecords {
+            required: 664,
+            stall_ms: 2_000,
+            burst_records: 64
+        }
+    ));
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert!(error.to_string().contains("664 slots"));
 }

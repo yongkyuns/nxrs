@@ -22,6 +22,27 @@ PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-upload-
   --report target/tracker-upload-sim/footprint.json
 ```
 
+A matched firmware comparison after #619 measured the following savings while
+retaining Rust `std`, the actual PICO detector and the fusion algorithms.
+
+| Build | Linked flash before / after | Static RAM before / after |
+| --- | ---: | ---: |
+| Tracker QEMU coexistence | 1,508,879 / 1,500,215 B | 142,204 / 142,204 B |
+| Home Cam WROOM signed production | 1,789,821 / 1,748,569 B | 178,812 / 178,804 B |
+
+The detector's baseline JPEG path resamples from two reusable RGB scanlines
+straight into its model tensor. At 320×240 this changes retained RGB workspace
+from 230,400 B to 3,840 B. Full decoder support remains available where selected.
+The fusion conditioner shares the final covariance operation across factor
+capacities without widening the IMU-only workspace. Typed application errors
+retain their causes until final reporting.
+
+The tracker coexistence SIL completed a four-minute recorded outage with both
+estimators, three PPP/TLS reconnects and zero dropped inputs or continuity
+resets. The Home Cam host SIL with the PICO model delivered 10.15 FPS over three
+TLS sessions, with zero missing frames within each session. Those results
+qualify the respective SIL environments and target-build sizes.
+
 The older studies below describe their recorded builds.
 
 <a id="matched-work-not-just-matching-names"></a>

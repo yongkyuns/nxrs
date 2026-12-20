@@ -31,7 +31,7 @@ pub trait Kernel: Send + 'static {
 }
 pub struct Pico<K> {
     kernel: K,
-    decoded: Vec<u8>,
+    workspace: image::Workspace,
     input: Box<[i8; INPUT_BYTES]>,
     output: Box<[i8; OUTPUT_BYTES]>,
     threshold: Score,
@@ -60,7 +60,7 @@ impl<K: Kernel> Pico<K> {
                 .into_boxed_slice()
                 .try_into()
                 .map_err(|_| Error::Model)?,
-            decoded: Vec::new(),
+            workspace: image::Workspace::new()?,
             output: output
                 .into_boxed_slice()
                 .try_into()
@@ -81,18 +81,18 @@ impl<K: Kernel> Pico<K> {
         mut observe: impl FnMut(Stage),
     ) -> Result<crate::DetectionResult, Error> {
         observe(Stage::Decode);
-        image::decode(image.bytes, image.width, image.height, &mut self.decoded)?;
-        observe(Stage::Resize);
-        // Fill a reusable heap tensor directly; 224x224 RGB arrays must not
-        // accumulate in nested stack frames on the MCU.
         let input = &mut *self.input;
-        image::resize_rgb_emit::<INPUT_SIDE>(
-            &self.decoded,
-            usize::from(image.width),
-            usize::from(image.height),
-            3,
-            |index, pixel| {
-                input[index] = u16::from(pixel).div_ceil(2).min(127) as i8;
+        self.workspace.resize::<INPUT_SIDE>(
+            image.bytes,
+            image.width,
+            image.height,
+            |index, pixel| input[index] = u16::from(pixel).div_ceil(2).min(127) as i8,
+            |resizing| {
+                observe(if resizing {
+                    Stage::Resize
+                } else {
+                    Stage::Decode
+                })
             },
         )?;
         observe(Stage::Kernel);

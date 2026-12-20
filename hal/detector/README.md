@@ -24,8 +24,11 @@ for person in result.objects.iter() {
 
 `Detector` is a synchronous, exclusively owned `Send` resource. It retains no
 borrowed image. Errors are capability-owned `DeviceError`; failure does not
-produce an empty successful result. Input is baseline 8-bit JPEG, at most 640×480
-and 153,600 bytes. Providers report their model dimensions and localization
+produce an empty successful result. Input is single-scan baseline 8-bit JPEG, at most 640×480
+and 153,600 bytes. The decoder skips non-pixel metadata and emits one RGB
+row at a time into the model preprocessor. Two reusable RGB rows require
+3,840 bytes at the maximum supported width. MCU and upsampling workspace
+remain decoder-owned. Providers report their model dimensions and localization
 support. Requesting localization from a presence-only provider is unsupported.
 This input-safety limit is separate from a platform's qualified real-time profile.
 
@@ -167,7 +170,7 @@ For per-stage qualification, build with `pico-model,probe` and use
 `detector::qualification::open` and `Profiled::timings()`. This opt-in witness
 observes the same Rust pipeline and selected kernel. Ordinary `open` supplies
 an empty observation closure; it stores no timings and reads no clock. The
-`--probe` stream fixture reports JPEG decode, resize/quantization,
+`--probe` stream fixture reports JPEG decode, accumulated row resize/quantization,
 numerical-call and postprocessing wall time. Its numerical interval includes
 the scoped compute lease and tensor copies. Production builds use the default camera-stream profile, with no probe feature
 or batch endpoint.

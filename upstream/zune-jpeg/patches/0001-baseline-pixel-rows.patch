@@ -1,0 +1,427 @@
+--- a/src/decoder.rs
++++ b/src/decoder.rs
+@@ -399,7 +399,7 @@
+     ///  - SOF(n) -> Decoder images which are not baseline/progressive
+     ///  - DAC -> Images using Arithmetic tables
+     ///  - JPG(n)
+-    fn decode_headers_internal(&mut self) -> Result<(), DecodeErrors> {
++    fn decode_headers_internal<const METADATA: bool>(&mut self) -> Result<(), DecodeErrors> {
+         if self.headers_decoded {
+             trace!("Headers decoded!");
+             return Ok(());
+@@ -480,9 +480,9 @@
+ 
+                     bytes_before_marker = 0;
+ 
+-                    self.parse_marker_inner(n)?;
+-
+-                    if !self.extended_xmp_segments.is_empty() {
++                    self.parse_marker_inner::<METADATA>(n)?;
++
++                    if METADATA && !self.extended_xmp_segments.is_empty() {
+                         self.reassemble_extended_xmp();
+                     }
+ 
+@@ -540,7 +540,7 @@
+         // Check if image is RGB
+     }
+     #[allow(clippy::too_many_lines)]
+-    pub(crate) fn parse_marker_inner(&mut self, m: Marker) -> Result<(), DecodeErrors> {
++    pub(crate) fn parse_marker_inner<const METADATA: bool>(&mut self, m: Marker) -> Result<(), DecodeErrors> {
+         match m {
+             Marker::SOF(0..=2) => {
+                 let marker = {
+@@ -590,11 +590,11 @@
+ 
+                 //parse_app(buf, m, &mut self.info)?;
+             }
+-            Marker::APP(1) => {
++            Marker::APP(1) if METADATA => {
+                 parse_app1(self)?;
+             }
+ 
+-            Marker::APP(2) => {
++            Marker::APP(2) if METADATA => {
+                 parse_app2(self)?;
+             }
+             // Quantization tables
+@@ -632,7 +632,7 @@
+             Marker::APP(14) => {
+                 parse_app14(self)?;
+             }
+-            Marker::APP(13) => {
++            Marker::APP(13) if METADATA => {
+                 parse_app13(self)?;
+             }
+             _ => {
+@@ -825,7 +825,7 @@
+     ///
+     ///
+     pub fn decode_into(&mut self, out: &mut [u8]) -> Result<(), DecodeErrors> {
+-        self.decode_headers_internal()?;
++        self.decode_headers_internal::<true>()?;
+ 
+         let expected_size = self.output_buffer_size().unwrap();
+ 
+@@ -841,8 +841,41 @@
+         if self.is_progressive {
+             self.decode_mcu_ycbcr_progressive(out)
+         } else {
+-            self.decode_mcu_ycbcr_baseline(out)
+-        }
++            self.decode_mcu_ycbcr_baseline::<true, true, _>(out)
++        }
++    }
++
++    /// Read the headers needed for pixel decoding, skipping EXIF, XMP, ICC and IPTC.
++    /// APP0 and APP14 are still parsed because they can affect decoding.
++    pub fn decode_pixel_headers(&mut self) -> Result<(), DecodeErrors> {
++        self.decode_headers_internal::<false>()
++    }
++
++    /// Decode single-scan baseline pixels in row order using caller-owned row storage.
++    /// Non-pixel metadata is skipped. Each completed row is passed to `emit` once.
++    /// The callback may observe partial output if a later decoding error occurs.
++    pub fn decode_baseline_rows(
++        &mut self, scratch: &mut [u8], emit: impl FnMut(usize, &[u8])
++    ) -> Result<(), DecodeErrors> {
++        self.decode_pixel_headers()?;
++        if self.is_progressive {
++            return Err(DecodeErrors::FormatStatic("Expected baseline JPEG"));
++        }
++        if usize::from(self.num_scans) != self.components.len() {
++            return Err(DecodeErrors::FormatStatic("Expected one interleaved JPEG scan"));
++        }
++        let row_bytes = usize::from(self.info.width)
++            * self.options.jpeg_get_out_colorspace().num_components();
++        if row_bytes == 0 || scratch.len() < row_bytes {
++            return Err(DecodeErrors::TooSmallOutput(row_bytes, scratch.len()));
++        }
++        let height = usize::from(self.info.height);
++        let mut output = crate::mcu::RowOutput::new(&mut scratch[..row_bytes], height, emit);
++        self.decode_mcu_ycbcr_baseline::<false, false, _>(&mut output)?;
++        if output.completed() != height {
++            return Err(DecodeErrors::FormatStatic("Incomplete baseline image"));
++        }
++        Ok(())
+     }
+ 
+     /// Read only headers from a jpeg image buffer
+@@ -865,7 +898,7 @@
+     /// # Errors
+     /// See DecodeErrors enum for list of possible errors during decoding
+     pub fn decode_headers(&mut self) -> Result<(), DecodeErrors> {
+-        self.decode_headers_internal()?;
++        self.decode_headers_internal::<true>()?;
+         Ok(())
+     }
+     /// Create a new decoder with the specified options to be used for decoding
+--- a/src/mcu.rs
++++ b/src/mcu.rs
+@@ -28,6 +28,62 @@
+ /// The size of a DC block for a MCU.
+ 
+ pub const DCT_BLOCK: usize = 64;
++
++// A full image and a borrowed row buffer share the same color conversion path.
++pub(crate) trait PixelOutput {
++    fn row(&mut self, offset: usize, bytes: usize) -> Option<&mut [u8]>;
++    fn commit(&mut self, offset: usize);
++    fn fill_remaining(&mut self, offset: usize);
++}
++
++impl PixelOutput for [u8] {
++    fn row(&mut self, offset: usize, bytes: usize) -> Option<&mut [u8]> {
++        self.get_mut(offset..offset + bytes)
++    }
++    fn commit(&mut self, _: usize) {}
++    fn fill_remaining(&mut self, offset: usize) {
++        if let Some(rest) = self.get_mut(offset..) {
++            rest.fill(128);
++        }
++    }
++}
++
++pub(crate) struct RowOutput<'a, F> {
++    buffer: &'a mut [u8],
++    height: usize,
++    completed: usize,
++    emit: F
++}
++
++impl<'a, F> RowOutput<'a, F> {
++    pub(crate) fn new(buffer: &'a mut [u8], height: usize, emit: F) -> Self {
++        Self { buffer, height, completed: 0, emit }
++    }
++    pub(crate) fn completed(&self) -> usize {
++        self.completed
++    }
++}
++
++impl<F: FnMut(usize, &[u8])> PixelOutput for RowOutput<'_, F> {
++    fn row(&mut self, offset: usize, bytes: usize) -> Option<&mut [u8]> {
++        if bytes == self.buffer.len() && offset == self.completed * bytes
++            && self.completed < self.height {
++            Some(self.buffer)
++        } else {
++            None
++        }
++    }
++    fn commit(&mut self, _: usize) {
++        (self.emit)(self.completed, self.buffer);
++        self.completed += 1;
++    }
++    fn fill_remaining(&mut self, _: usize) {
++        self.buffer.fill(128);
++        while self.completed < self.height {
++            self.commit(0);
++        }
++    }
++}
+ 
+ impl<T: ZByteReaderTrait> JpegDecoder<T> {
+     /// Check for existence of DC and AC Huffman Tables
+@@ -85,8 +141,8 @@
+         clippy::cast_possible_truncation
+     )]
+     #[inline(never)]
+-    pub(crate) fn decode_mcu_ycbcr_baseline(
+-        &mut self, pixels: &mut [u8]
++    pub(crate) fn decode_mcu_ycbcr_baseline<const METADATA: bool, const MULTI_SCAN: bool, P: PixelOutput + ?Sized>(
++        &mut self, pixels: &mut P
+     ) -> Result<(), DecodeErrors> {
+         setup_component_params(self)?;
+ 
+@@ -170,7 +226,7 @@
+         // If all components are contained in the first scan of MCUs, then we can process into
+         // (upsampled) pixels immediately after each MCU, for convenience we use each row of MCUS.
+         // Otherwise, we must first wait until following SOS provide the remaining components.
+-        let all_components_in_first_scan = usize::from(self.num_scans) == self.components.len();
++        let all_components_in_first_scan = !MULTI_SCAN || usize::from(self.num_scans) == self.components.len();
+         let mut progressive_mcus: [Vec<i16>; 4] = core::array::from_fn(|_| vec![]);
+ 
+         if !all_components_in_first_scan {
+@@ -200,7 +256,7 @@
+ 
+             for i in 0..mcu_height {
+                 if stream.overread_by > 0 {
+-                    pixels.get_mut(pixels_written..).map(|v| v.fill(128));
++                    pixels.fill_remaining(pixels_written);
+                     if self.options.strict_mode() {
+                         return Err(DecodeErrors::FormatStatic("Premature end of buffer"));
+                     };
+@@ -212,7 +268,7 @@
+                 // decode a whole MCU width,
+                 // this takes into account interleaved components.
+                 let terminate = if all_components_in_first_scan {
+-                    self.decode_mcu_width::<false>(
++                    self.decode_mcu_width::<false, METADATA>(
+                         mcu_width,
+                         i,
+                         &mut tmp,
+@@ -237,7 +293,7 @@
+                     *
+                     */
+ 
+-                    self.decode_mcu_width::<true>(
++                    self.decode_mcu_width::<true, METADATA>(
+                         mcu_width,
+                         i,
+                         &mut tmp,
+@@ -270,7 +326,7 @@
+                     McuContinuation::InterScanMarker(marker) => {
+                         // Handle inter-scan markers (DHT/DQT/etc) uniformly here.
+                         // This keeps all marker handling in the outer loop.
+-                        if self.advance_to_next_sos(marker, &mut stream)? {
++                        if self.advance_to_next_sos::<METADATA>(marker, &mut stream)? {
+                             continue 'sos;
+                         } else {
+                             // Hit EOI
+@@ -279,7 +335,7 @@
+                     }
+                     McuContinuation::Terminate => {
+                         warn!("Got terminate signal, will not process further");
+-                        pixels.get_mut(pixels_written..).map(|v| v.fill(128));
++                        pixels.fill_remaining(pixels_written);
+                         return Ok(());
+                     }
+                 }
+@@ -324,8 +380,8 @@
+     /// of an interleaved baseline decoding would use.
+     #[allow(clippy::too_many_lines)]
+     #[allow(clippy::cast_sign_loss)]
+-    pub(crate) fn finish_baseline_decoding(
+-        &mut self, block: &[Vec<i16>; MAX_COMPONENTS], _mcu_width: usize, pixels: &mut [u8]
++    pub(crate) fn finish_baseline_decoding<P: PixelOutput + ?Sized>(
++        &mut self, block: &[Vec<i16>; MAX_COMPONENTS], _mcu_width: usize, pixels: &mut P
+     ) -> Result<(), DecodeErrors> {
+         let mcu_height = self.mcu_y;
+ 
+@@ -394,7 +450,7 @@
+         return Ok(());
+     }
+ 
+-    fn decode_mcu_width<const PROGRESSIVE: bool>(
++    fn decode_mcu_width<const PROGRESSIVE: bool, const METADATA: bool>(
+         &mut self, mcu_width: usize, mcu_height: usize, tmp: &mut [i32; 64],
+         stream: &mut BitStream, progressive: &mut [Vec<i16>; 4]
+     ) -> Result<McuContinuation, DecodeErrors> {
+@@ -410,7 +466,7 @@
+         // We statically specialize on this to improve code generation of the common case a little
+         // bit. We could also special case common sub-sampling cases but be mindful of code bloat.
+         if is_one_by_one {
+-            self.inner_decode_mcu_width::<PROGRESSIVE, false>(
++            self.inner_decode_mcu_width::<PROGRESSIVE, false, METADATA>(
+                 mcu_width,
+                 mcu_height,
+                 tmp,
+@@ -418,7 +474,7 @@
+                 progressive
+             )
+         } else {
+-            self.inner_decode_mcu_width::<PROGRESSIVE, true>(
++            self.inner_decode_mcu_width::<PROGRESSIVE, true, METADATA>(
+                 mcu_width,
+                 mcu_height,
+                 tmp,
+@@ -433,7 +489,7 @@
+     // constant folding. And constant folding is quite important for performance here as
+     // when `not SAMPLED` then the inner loop has exactly one iteration per component in
+     // the scan. The difference was ~1% or a bit more.
+-    fn inner_decode_mcu_width<const PROGRESSIVE: bool, const SAMPLED: bool>(
++    fn inner_decode_mcu_width<const PROGRESSIVE: bool, const SAMPLED: bool, const METADATA: bool>(
+         &mut self, mcu_width: usize, mcu_height: usize, tmp: &mut [i32; 64],
+         stream: &mut BitStream, progressive: &mut [Vec<i16>; 4]
+     ) -> Result<McuContinuation, DecodeErrors> {
+@@ -607,10 +663,10 @@
+             }
+         }
+ 
+-        self.check_stream_marker_after_mcu_width(stream)
+-    }
+-
+-    fn check_stream_marker_after_mcu_width(
++        self.check_stream_marker_after_mcu_width::<METADATA>(stream)
++    }
++
++    fn check_stream_marker_after_mcu_width<const METADATA: bool>(
+         &mut self, stream: &mut BitStream
+     ) -> Result<McuContinuation, DecodeErrors> {
+         // After all interleaved components, that's an MCU
+@@ -641,7 +697,7 @@
+                     self.handle_rst(stream)?;
+                 }
+             } else if let Marker::SOS = m {
+-                self.parse_marker_inner(m)?;
++                self.parse_marker_inner::<METADATA>(m)?;
+                 stream.marker.take();
+                 stream.reset();
+                 trace!("Found SOS marker");
+@@ -666,7 +722,7 @@
+                     m
+                 );
+ 
+-                self.parse_marker_inner(m)?;
++                self.parse_marker_inner::<METADATA>(m)?;
+                 stream.marker.take();
+                 stream.reset();
+                 return Ok(McuContinuation::Terminate);
+@@ -690,7 +746,7 @@
+     /// * `Ok(true)` - Found SOS, ready to continue decoding
+     /// * `Ok(false)` - Found EOI, decoding complete
+     /// * `Err(_)` - Error (too many markers, unexpected marker in strict mode, etc.)
+-    fn advance_to_next_sos(
++    fn advance_to_next_sos<const METADATA: bool>(
+         &mut self,
+         first_marker: Marker,
+         stream: &mut BitStream
+@@ -699,7 +755,7 @@
+         const MAX_INTER_SCAN_MARKERS: usize = 64;
+ 
+         // Parse the first marker that triggered this call
+-        self.parse_marker_inner(first_marker)?;
++        self.parse_marker_inner::<METADATA>(first_marker)?;
+         stream.reset();
+ 
+         for _ in 0..MAX_INTER_SCAN_MARKERS {
+@@ -707,7 +763,7 @@
+ 
+             match marker {
+                 Marker::SOS => {
+-                    self.parse_marker_inner(Marker::SOS)?;
++                    self.parse_marker_inner::<METADATA>(Marker::SOS)?;
+                     stream.reset();
+                     trace!("Found SOS marker, continuing decode");
+                     return Ok(true);
+@@ -719,11 +775,11 @@
+                 }
+                 Marker::DHT | Marker::DQT | Marker::DRI | Marker::COM => {
+                     trace!("Parsing inter-scan marker {:?}", marker);
+-                    self.parse_marker_inner(marker)?;
++                    self.parse_marker_inner::<METADATA>(marker)?;
+                 }
+                 Marker::APP(_) => {
+                     trace!("Parsing inter-scan APP marker {:?}", marker);
+-                    self.parse_marker_inner(marker)?;
++                    self.parse_marker_inner::<METADATA>(marker)?;
+                 }
+                 other => {
+                     if self.options.strict_mode() {
+@@ -785,8 +841,8 @@
+         Ok(())
+     }
+     #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+-    pub(crate) fn post_process(
+-        &mut self, pixels: &mut [u8], i: usize, mcu_height: usize, width: usize,
++    pub(crate) fn post_process<P: PixelOutput + ?Sized>(
++        &mut self, pixels: &mut P, i: usize, mcu_height: usize, width: usize,
+         padded_width: usize, pixels_written: &mut usize, upsampler_scratch_space: &mut [i16]
+     ) -> Result<(), DecodeErrors> {
+         let out_colorspace_components = self.options.jpeg_get_out_colorspace().num_components();
+@@ -809,11 +865,11 @@
+         }
+         let mut color_conv_function =
+             |num_iters: usize, samples: [&[i16]; 4]| -> Result<(), DecodeErrors> {
+-                for (pos, output) in pixels[px..]
+-                    .chunks_exact_mut(width * out_colorspace_components)
+-                    .take(num_iters)
+-                    .enumerate()
+-                {
++                let row_bytes = width * out_colorspace_components;
++                for pos in 0..num_iters {
++                    let Some(output) = pixels.row(px, row_bytes) else {
++                        break;
++                    };
+                     let mut raw_samples: [&[i16]; 4] = [&[], &[], &[], &[]];
+ 
+                     // iterate over each line, since color-convert needs only
+@@ -834,7 +890,8 @@
+                         width,
+                         padded_width
+                     )?;
+-                    px += width * out_colorspace_components;
++                    pixels.commit(px);
++                    px += row_bytes;
+                 }
+                 Ok(())
+             };
+--- a/src/mcu_prog.rs
++++ b/src/mcu_prog.rs
+@@ -184,7 +184,7 @@
+                     self.handle_rst(&mut stream)?;
+                 }
+                 _ => {
+-                    self.parse_marker_inner(marker)?;
++                    self.parse_marker_inner::<true>(marker)?;
+                 }
+             }
+ 
+@@ -323,7 +323,7 @@
+                             // Check for a marker.
+                             // It can appear in stream CC https://github.com/etemesi254/zune-image/issues/300
+                             // if let Some(marker) = stream.marker.take() {
+-                            //     self.parse_marker_inner(marker)?;
++                            //     self.parse_marker_inner::<true>(marker)?;
+                             // }
+                         }
+                     }

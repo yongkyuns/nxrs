@@ -6,15 +6,15 @@
 mod policy;
 #[cfg(feature = "probe")]
 pub mod probe;
-pub use policy::CaptureBudget;
+pub use policy::{CaptureBudget, CaptureSetupError};
 
 use crate::clock::ClockAnchor;
-use messaging::pooled::{self, Notify, StartError, Status};
 use crate::observations::Measurement;
+use messaging::pooled::{self, Notify, StartError, Status};
 use std::io;
 use std::sync::{
-    Arc, Mutex, OnceLock,
     atomic::{AtomicBool, Ordering},
+    Arc, Mutex, OnceLock,
 };
 use std::thread::{self, Thread};
 use std::time::Duration;
@@ -291,7 +291,9 @@ impl Capture {
     /// pool in active and idle epochs until the last owner/publisher is dropped.
     /// Scalar arenas use fallible reservation; Arc control allocation follows
     /// Rust's ordinary infallible allocation contract.
-    pub fn new(config: CaptureConfig) -> io::Result<(Self, [CapturePublisher; pooled::SOURCES])> {
+    pub fn new(
+        config: CaptureConfig,
+    ) -> Result<(Self, [CapturePublisher; pooled::SOURCES]), CaptureSetupError> {
         let capacity = if config.reserve_export {
             config
                 .budget
@@ -301,15 +303,15 @@ impl Capture {
         };
         if config.reserve_export {
             let required = pooled::required_bytes_for::<CaptureWake>(capacity)
-                .ok_or(io::ErrorKind::InvalidInput)?;
+                .ok_or(CaptureSetupError::InvalidCapacity(capacity))?;
             if required > config.budget.max_requested_bytes {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!(
-                        "capture reservation for {capacity} slots requires {required} bytes, budget is {}",
-                        config.budget.max_requested_bytes
-                    ),
-                ));
+                return Err(CaptureSetupError::Pool {
+                    capacity,
+                    cause: pooled::SetupError::BudgetExceeded {
+                        required,
+                        maximum: config.budget.max_requested_bytes,
+                    },
+                });
             }
         }
         let shared = Arc::new(CaptureShared {
@@ -326,14 +328,7 @@ impl Capture {
                 },
                 CaptureWake(shared.clone()),
             )
-            .map_err(|error| match error {
-                pooled::SetupError::Allocation(_) => io::ErrorKind::OutOfMemory.into(),
-                pooled::SetupError::InvalidCapacity { .. } => io::ErrorKind::InvalidInput.into(),
-                pooled::SetupError::BudgetExceeded { required, maximum } => io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("capture reservation for {capacity} slots requires {required} bytes, budget is {maximum}"),
-                ),
-            })?;
+            .map_err(|cause| CaptureSetupError::Pool { capacity, cause })?;
             (Some(owner), publishers.map(Some))
         } else {
             (None, [None, None, None])
@@ -741,12 +736,10 @@ pub(crate) mod tests {
         capture.enable().unwrap();
         gnss.record(fix(1));
         let mut bytes = [0; MAX_BYTES];
-        assert!(
-            capture
-                .take(&mut bytes, false, Version::Fixed)
-                .unwrap()
-                .is_none()
-        );
+        assert!(capture
+            .take(&mut bytes, false, Version::Fixed)
+            .unwrap()
+            .is_none());
         assert_eq!(capture.owner.as_ref().unwrap().obligations().0, 1);
         let batch = capture
             .take(&mut bytes, true, Version::Fixed)
@@ -894,12 +887,10 @@ pub(crate) mod tests {
         }
         capture.finish();
         assert!(capture.enable().unwrap());
-        assert!(
-            capture
-                .take(&mut bytes, true, Version::Fixed)
-                .unwrap()
-                .is_none()
-        );
+        assert!(capture
+            .take(&mut bytes, true, Version::Fixed)
+            .unwrap()
+            .is_none());
     }
 
     #[test]

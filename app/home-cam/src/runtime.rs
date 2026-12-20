@@ -1,6 +1,6 @@
 //! Fixed product lifecycle; qualification controls stay in the stream fixture.
 #![forbid(unsafe_code)]
-use crate::commissioning;
+use crate::{commissioning, failure::Failure};
 use camera::{Camera, Device, JpegQuality};
 use connectivity::Session as _;
 use home_cam::{update::Update, LiveCamera, StreamOutput, TlsOptions};
@@ -27,7 +27,7 @@ enum Outcome {
     Healthy(home_cam::startup::Health),
 }
 
-fn camera_failure(stage: &str, error: camera::DeviceError) -> Result<Outcome, String> {
+fn camera_failure(stage: &'static str, error: camera::DeviceError) -> Result<Outcome, Failure> {
     if matches!(
         error,
         camera::DeviceError::Io | camera::DeviceError::Timeout
@@ -35,20 +35,20 @@ fn camera_failure(stage: &str, error: camera::DeviceError) -> Result<Outcome, St
         eprintln!("CAMERA_RETRY stage={stage} error={error:?}");
         Ok(Outcome::Retry)
     } else {
-        Err(format!("camera {stage} {error:?}"))
+        Err(Failure::Camera(stage, error))
     }
 }
 
 fn run_live<D: Camera, O: StreamOutput>(
     mut live: LiveCamera<D, BYTES, Vec<u8>, O>,
-    mut poll_network: impl FnMut(u64) -> Result<(bool, Option<u64>), String>,
+    mut poll_network: impl FnMut(u64) -> Result<(bool, Option<u64>), Failure>,
     now_ms: impl Fn() -> u64,
     update: Option<&Update>,
     trial: bool,
     budget: Option<detector::ExecutionBudget>,
     retry_delay: &mut u64,
-) -> Result<Outcome, String> {
-    let operation: Result<bool, String> = (|| {
+) -> Result<Outcome, Failure> {
+    let operation: Result<bool, Failure> = (|| {
         if let Some(budget) = budget {
             let detection = detection_service::Session::start(
                 detection_service::WorkerOptions {
@@ -64,9 +64,9 @@ fn run_live<D: Camera, O: StreamOutput>(
                     detector::open(detector::Config::default()).map_err(Into::into)
                 },
             )
-            .map_err(|e| format!("detector startup {e:?}"))?;
+            .map_err(|e| Failure::Detection("detector startup", e))?;
             live.attach_detection(detection)
-                .map_err(|e| format!("detection attachment {e:?}"))?;
+                .map_err(|e| Failure::Product("detection attachment", e))?;
         }
         match live.start(320, 240) {
             Ok(_) => {}
@@ -74,7 +74,7 @@ fn run_live<D: Camera, O: StreamOutput>(
                 camera_failure("start", error)?;
                 return Ok(false);
             }
-            Err(error) => return Err(format!("capture start {error:?}")),
+            Err(error) => return Err(Failure::Product("capture start", error)),
         }
         let mut captured = 0;
         let mut last_capture = now_ms();
@@ -90,7 +90,7 @@ fn run_live<D: Camera, O: StreamOutput>(
                     camera_failure("read", error)?;
                     return Ok(false);
                 }
-                Err(error) => return Err(format!("stream {error:?}")),
+                Err(error) => return Err(Failure::Product("stream", error)),
             }
             if trial && online && home_cam::startup::healthy(&live, elapsed, HEALTH_AGE_MS) {
                 // Consuming retirement below joins before handing health to confirmation.
@@ -120,9 +120,11 @@ fn run_live<D: Camera, O: StreamOutput>(
     if matches!(operation, Ok(true)) {
         return home_cam::startup::retire_healthy(live, now_ms(), HEALTH_AGE_MS)
             .map(Outcome::Healthy)
-            .map_err(|e| format!("startup retirement {e:?}"));
+            .map_err(|e| Failure::Startup("startup retirement", e));
     }
-    let stopped = live.stop().map_err(|e| format!("camera retirement {e:?}"));
+    let stopped = live
+        .stop()
+        .map_err(|e| Failure::Product("camera retirement", e));
     stopped?;
     operation?;
     Ok(if update.is_some_and(home_cam::update::Update::ready) {
@@ -134,8 +136,8 @@ fn run_live<D: Camera, O: StreamOutput>(
 
 fn run_camera_sessions(
     update: &mut Option<Update>,
-    mut run_session: impl FnMut(Option<&Update>, &mut u64, Duration) -> Result<Outcome, String>,
-) -> Result<Outcome, String> {
+    mut run_session: impl FnMut(Option<&Update>, &mut u64, Duration) -> Result<Outcome, Failure>,
+) -> Result<Outcome, Failure> {
     let mut retry_delay = 0;
     let mut pause = Duration::ZERO;
     loop {
@@ -150,19 +152,22 @@ fn run_camera_sessions(
             .take()
             .map(Update::renew)
             .transpose()
-            .map_err(|e| format!("update renewal {e:?}"))?;
+            .map_err(|e| Failure::Product("update renewal", e))?;
     }
 }
 
-pub(crate) fn run() -> Result<(), String> {
+pub(crate) fn run() -> Result<(), Failure> {
     // Adoption precedes storage, first-time input and network initialization.
-    let watchdog = watchdog::adopt().map_err(|e| format!("watchdog adopt {e:?}"))?;
-    let boot = boot::open().map_err(|e| format!("boot open {e:?}"))?;
-    let mut trial =
-        home_cam::startup::Trial::begin(boot, watchdog).map_err(|e| format!("startup {e:?}"))?;
+    let watchdog = watchdog::adopt().map_err(|e| Failure::Watchdog("watchdog adopt", e))?;
+    let boot = boot::open().map_err(|e| Failure::Boot("boot open", e))?;
+    let mut trial = home_cam::startup::Trial::begin(boot, watchdog)
+        .map_err(|e| Failure::Startup("startup", e))?;
     let budget = detector::execution_budget();
-    let mut store = Some(settings::open().map_err(|e| format!("settings open {e:?}"))?);
-    let mut settings = commissioning::load(store.as_mut().ok_or("missing store")?, console::open)?;
+    let mut store = Some(settings::open().map_err(|e| Failure::Settings("settings open", e))?);
+    let mut settings = commissioning::load(
+        store.as_mut().ok_or(Failure::State("missing store"))?,
+        console::open,
+    )?;
     if !settings.save_wifi {
         drop(store.take());
     }
@@ -172,7 +177,7 @@ pub(crate) fn run() -> Result<(), String> {
         let mut update = if trial.is_none() {
             Some(
                 home_cam::update::Update::new(update_capacity()?, Duration::from_secs(120))
-                    .map_err(|e| format!("update setup {e:?}"))?,
+                    .map_err(|e| Failure::Product("update setup", e))?,
             )
         } else {
             None
@@ -180,12 +185,12 @@ pub(crate) fn run() -> Result<(), String> {
         let (ssid, password) = settings.wifi.credentials();
         let owner = std::thread::current();
         let mut network = connectivity::open_wifi(ssid, password, move || owner.unpark())
-            .map_err(|error| format!("Wi-Fi open: {error}"))?;
+            .map_err(|error| Failure::Connectivity("Wi-Fi open", error))?;
         let mut maintenance = None;
-        let operation: Result<Outcome, String> = (|| {
+        let operation: Result<Outcome, Failure> = (|| {
             network
                 .wait_ready(Duration::from_secs(90), std::thread::park_timeout)
-                .map_err(|e| format!("Wi-Fi readiness: {e}"))?;
+                .map_err(|e| Failure::Connectivity("Wi-Fi readiness", e))?;
             if settings.save_wifi {
                 return Ok(Outcome::SaveWifi);
             }
@@ -196,15 +201,17 @@ pub(crate) fn run() -> Result<(), String> {
                 }
             }
             if listener.is_none() {
-                listener =
-                    Some(TcpListener::bind("0.0.0.0:8443").map_err(|e| format!("listener {e:?}"))?);
+                listener = Some(
+                    TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, 8443))
+                        .map_err(|e| Failure::Io("listener", e))?,
+                );
             }
             run_camera_sessions(&mut update, |update, retry_delay, pause| {
                 let until = Instant::now() + pause;
                 loop {
                     network
                         .poll(Instant::now())
-                        .map_err(|e| format!("Wi-Fi: {e}"))?;
+                        .map_err(|e| Failure::Connectivity("Wi-Fi", e))?;
                     let remaining = until.saturating_duration_since(Instant::now());
                     if remaining.is_zero() && network.state().ready() {
                         break;
@@ -219,7 +226,7 @@ pub(crate) fn run() -> Result<(), String> {
                     Ok(camera) => camera,
                     Err(error) => return camera_failure("open", error),
                 };
-                let quality = JpegQuality::new(81).map_err(|e| format!("quality {e:?}"))?;
+                let quality = JpegQuality::new(81).map_err(|e| Failure::Camera("quality", e))?;
                 if let Err(error) = camera.set_jpeg_quality(quality) {
                     return camera_failure("quality", error);
                 }
@@ -228,9 +235,9 @@ pub(crate) fn run() -> Result<(), String> {
                     camera,
                     listener
                         .as_ref()
-                        .ok_or("missing listener")?
+                        .ok_or(Failure::State("missing listener"))?
                         .try_clone()
-                        .map_err(|e| format!("listener clone {e:?}"))?,
+                        .map_err(|e| Failure::Io("listener clone", e))?,
                     std::array::from_fn(|_| vec![0; BYTES]),
                     stream_service::Options::default(),
                     TlsOptions {
@@ -251,22 +258,22 @@ pub(crate) fn run() -> Result<(), String> {
                         eprintln!("CAMERA_RETRY stage=tls error={error:?}");
                         return Ok(Outcome::Retry);
                     }
-                    Err(error) => return Err(format!("TLS composition {error:?}")),
+                    Err(error) => return Err(Failure::Product("TLS composition", error)),
                 };
                 if let Some(update) = update {
                     live.enable_updates(update.clone())
-                        .map_err(|e| format!("update receiver {e:?}"))?;
+                        .map_err(|e| Failure::Product("update receiver", e))?;
                 }
                 if audio::AVAILABLE {
                     live.enable_microphone(origin)
-                        .map_err(|e| format!("microphone authorization {e:?}"))?;
+                        .map_err(|e| Failure::Product("microphone authorization", e))?;
                 }
                 run_live(
                     live,
                     |_| {
                         network
                             .poll(Instant::now())
-                            .map_err(|e| format!("Wi-Fi: {e}"))?;
+                            .map_err(|e| Failure::Connectivity("Wi-Fi", e))?;
                         Ok((
                             network.state().ready(),
                             network
@@ -284,22 +291,32 @@ pub(crate) fn run() -> Result<(), String> {
         })();
         // Reap the maintenance task before releasing Wi-Fi or modifying flash.
         if let Some(session) = maintenance {
-            session.stop().map_err(|e| format!("SSH stop {e:?}"))?;
+            session.stop().map_err(|e| Failure::Io("SSH stop", e))?;
         }
-        let retired = network.stop().map_err(|e| format!("Wi-Fi stop: {e}"));
+        let retired = network
+            .stop()
+            .map_err(|e| Failure::Connectivity("Wi-Fi stop", e));
         let outcome = operation?;
         retired?;
         match outcome {
             Outcome::SaveWifi => {
                 use wifi::QuiescenceControl;
-                let mut quiet =
-                    wifi::open_for_quiescence().map_err(|e| format!("config maintenance {e:?}"))?;
-                quiet.quiesce().map_err(|e| format!("config quiet {e:?}"))?;
+                let mut quiet = wifi::open_for_quiescence()
+                    .map_err(|e| Failure::Wifi("config maintenance", e))?;
+                quiet
+                    .quiesce()
+                    .map_err(|e| Failure::Wifi("config quiet", e))?;
                 let saved = settings
                     .wifi
-                    .save(store.as_mut().ok_or("missing profile store")?)
-                    .map_err(|e| format!("config save {e:?}"));
-                let resumed = quiet.resume().map_err(|e| format!("config resume {e:?}"));
+                    .save(
+                        store
+                            .as_mut()
+                            .ok_or(Failure::State("missing profile store"))?,
+                    )
+                    .map_err(|e| Failure::NetworkProfile("config save", e));
+                let resumed = quiet
+                    .resume()
+                    .map_err(|e| Failure::Wifi("config resume", e));
                 saved?;
                 resumed?;
                 drop(quiet);
@@ -308,43 +325,45 @@ pub(crate) fn run() -> Result<(), String> {
             }
             Outcome::Healthy(health) => {
                 use boot::Control;
-                let startup = trial.take().ok_or("missing trial owner")?;
+                let startup = trial.take().ok_or(Failure::State("missing trial owner"))?;
                 let mut quiet = wifi::open_for_quiescence()
-                    .map_err(|e| format!("confirmation maintenance {e:?}"))?;
+                    .map_err(|e| Failure::Wifi("confirmation maintenance", e))?;
                 startup
                     .complete(health, &mut quiet, || now(origin))
-                    .map_err(|e| format!("trial confirmation {e:?}"))?;
+                    .map_err(|e| Failure::Startup("trial confirmation", e))?;
                 drop(quiet);
-                let mut boot = boot::open().map_err(|e| format!("confirmed boot {e:?}"))?;
+                let mut boot = boot::open().map_err(|e| Failure::Boot("confirmed boot", e))?;
                 match boot
                     .reboot_confirmed()
-                    .map_err(|e| format!("confirmed reboot {e:?}"))? {}
+                    .map_err(|e| Failure::Boot("confirmed reboot", e))? {}
             }
             Outcome::Update => {
                 use boot::Control;
-                let mut boot = boot::open().map_err(|e| format!("update boot {e:?}"))?;
-                let mut quiet =
-                    wifi::open_for_quiescence().map_err(|e| format!("update maintenance {e:?}"))?;
+                let mut boot = boot::open().map_err(|e| Failure::Boot("update boot", e))?;
+                let mut quiet = wifi::open_for_quiescence()
+                    .map_err(|e| Failure::Wifi("update maintenance", e))?;
                 update
                     .take()
-                    .ok_or("missing update")?
+                    .ok_or(Failure::State("missing update"))?
                     .stage(&mut boot, &mut quiet)
-                    .map_err(|e| format!("update stage {e:?}"))?;
+                    .map_err(|e| Failure::Startup("update stage", e))?;
                 drop(quiet);
-                match boot.reboot().map_err(|e| format!("update reboot {e:?}"))? {}
+                match boot
+                    .reboot()
+                    .map_err(|e| Failure::Boot("update reboot", e))? {}
             }
-            Outcome::Retry => return Err("unhandled camera retry".into()),
+            Outcome::Retry => return Err(Failure::State("unhandled camera retry")),
         }
     }
 }
 
-fn update_capacity() -> Result<u32, String> {
+fn update_capacity() -> Result<u32, Failure> {
     use boot::Control;
-    let mut boot = boot::open().map_err(|e| format!("update capacity open {e:?}"))?;
+    let mut boot = boot::open().map_err(|e| Failure::Boot("update capacity open", e))?;
     // Bound reception RAM independently of the selected storage geometry.
     boot.update_capacity()
         .map(|bytes| bytes.min(2 * 1024 * 1024))
-        .map_err(|e| format!("update capacity {e:?}"))
+        .map_err(|e| Failure::Boot("update capacity", e))
 }
 
 #[cfg(test)]
@@ -436,7 +455,7 @@ mod tests {
                         .windows(4)
                         .any(|bytes| bytes == [0xff, 0xd8, 0xff, 0xd9])
                     {
-                        return Err("frame received".into());
+                        return Err(Failure::State("frame received"));
                     }
                 }
                 clock.set(elapsed + if elapsed < 31_000 { 1_000 } else { 5 });
@@ -448,7 +467,7 @@ mod tests {
             None,
             &mut 0,
         );
-        assert_eq!(result.err().as_deref(), Some("frame received"));
+        assert!(matches!(result, Err(Failure::State("frame received"))));
         assert!(response.starts_with(b"HTTP/1.1 200 OK\r\n"));
         assert_eq!(retired.get(), 1);
     }
@@ -498,10 +517,13 @@ mod tests {
                 assert!(matches!(result, Ok(Outcome::Update)));
                 assert_eq!(pauses, [0, 0, 1, 2, 4, 8, 16, 30, 0, 1]);
             } else {
-                assert_eq!(
-                    result.err().as_deref(),
-                    Some("camera retirement Camera(Device(Io))")
-                );
+                assert!(matches!(
+                    result,
+                    Err(Failure::Product(
+                        "camera retirement",
+                        home_cam::Error::Camera(camera::capture::Error::Device(DeviceError::Io))
+                    ))
+                ));
                 assert_eq!(pauses, [0]);
             }
         }
