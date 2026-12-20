@@ -183,6 +183,19 @@ owner's retained state with a wake for one-time startup results, completions
 that have one outstanding slot, and state-change hints. Introduce an additional
 FIFO only when consumers require the order of distinct admitted events.
 
+Matched builds of the compact inbox and retained startup results reduced
+Motion Tracker's coexistence linked flash from 879,803 to 859,435 bytes
+and Home Cam's WROOM linked flash from 1,799,613 to 1,789,821 bytes.
+The [tracker SIL](../tests/nuttx-std/tracker-sim/README.md) passed full-rate
+two-IMU export, three PPP/TLS reconnects, the recorded GNSS outage and
+joined heap reclamation. The [Home Cam host fixture](../tests/tls/product.rs)
+sustained about 10 JPEG frames per second with a synthetic detector, ordered
+frame delivery, and a stable live allocation histogram across five reconnects.
+The tracker SIL uses one active NuttX core. Home Cam's host fixture tests
+ordinary Rust synchronization and TLS, with a separate two-core WROOM firmware
+build for linked footprint. Physical SMP timing and WROOM stack watermarks
+require device measurements.
+
 ### Requests that leave the owner responsive
 
 While external work is pending, its requesting owner must continue handling its
