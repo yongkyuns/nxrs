@@ -192,7 +192,7 @@ producing output while the other sensor's service is paused. See the
 
 An app with an optional IMU can use `device::imu::primary_imu()` on a
 profile without an IMU binding. Keep the `imu` Cargo feature enabled and
-handle `navigation::SensorError::Imu(imu::DeviceError::Unsupported)` from
+handle `imu::DeviceError::Unsupported` from
 `ImuService::start_on()`.
 The dual-IMU demo declares IMU as required, so the build rejects an unbound
 profile. See [Required and optional devices](profiles.md#required-and-optional-devices).

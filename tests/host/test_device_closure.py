@@ -148,7 +148,7 @@ class DeviceClosureFixture(unittest.TestCase):
         data = {"board": "esp32s3-m5-cores3:nsh", "target": TARGET, "build": {"size-optimized": True},
                 "resolved-nuttx-resources": {"fixture_bus": imu["bus"]}}
         semantic = CHECK.json_digest({"graph": graph, "target": TARGET,
-                                      "nuttx-resources": data["resolved-nuttx-resources"]})
+                                      "nuttx-resources": data["resolved-nuttx-resources"], "playback": None})
         overlay = [] if bmi else ["tests/host/fixtures/lsm6dso-overlay.toml"]
         if matrix:
             overlay = ["tests/nuttx-std/device-composition/overlays/two-bmi270.toml"]
@@ -423,12 +423,20 @@ class DeviceClosureTests(DeviceClosureFixture):
         receipt["graph"]["devices"]["imu"]["compatible"] = "st,lsm6dso"
         selection["resolved-composition"]["graph"] = receipt["graph"]
         semantic = CHECK.json_digest({"graph": receipt["graph"], "target": TARGET,
-                                      "nuttx-resources": receipt["data"]["resolved-nuttx-resources"]})
+                                      "nuttx-resources": receipt["data"]["resolved-nuttx-resources"], "playback": None})
         receipt["semantic_digest"] = selection["resolved-composition"]["semantic-digest"] = semantic
         write_json(out / "resolved-profile.json", receipt)
         write_json(out / "provider-selection.json", selection)
         self.refresh_hash("bmi270", "provider-selection.json")
         with self.assertRaisesRegex(ValueError, "wrong bmi270 device model"):
+            self.check()
+
+    def test_playback_cannot_satisfy_physical_device_evidence(self):
+        path = self.outputs["bmi270"] / "resolved-profile.json"
+        receipt = read_json(path)
+        receipt["data"]["playback"] = {"dataset": "unexpected.bin"}
+        write_json(path, receipt)
+        with self.assertRaisesRegex(ValueError, "device closure requires physical devices"):
             self.check()
 
     def test_swapped_provider_receipt_or_cargo_case_is_rejected(self):

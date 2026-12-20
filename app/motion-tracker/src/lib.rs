@@ -10,6 +10,7 @@ mod health;
 mod preferences;
 mod runtime;
 mod screen;
+mod sensors;
 mod tracker;
 mod usb;
 

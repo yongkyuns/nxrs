@@ -8,10 +8,10 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crate::control::Notification;
 use crate::estimator::{Estimator, NavState, ReceiverFix};
 use gnss::GnssFix;
 use imu::ImuSample;
+use messaging::control::Notification;
 use messaging::{bounded, latest, Inbox, Sender};
 
 #[cfg(feature = "probe")]
@@ -205,6 +205,28 @@ pub enum Submit {
 }
 
 impl ImuInput {
+    /// A sensor callback can submit directly to this consumer. Admission and
+    /// terminal state are owned by the navigation input.
+    pub fn accept(&self, event: imu::Event) -> messaging::DeliveryResult<imu::Event> {
+        let result = match event {
+            imu::Event::Sample(sample) => self.submit(sample),
+            imu::Event::Failed(_) => {
+                self.fail();
+                return Ok(());
+            }
+        };
+        match result {
+            Submit::Accepted | Submit::Disabled => Ok(()),
+            Submit::Dropped => Err(messaging::Rejected {
+                value: event,
+                error: messaging::DeliveryError::Full,
+            }),
+            Submit::Disconnected => Err(messaging::Rejected {
+                value: event,
+                error: messaging::DeliveryError::Closed,
+            }),
+        }
+    }
     /// Nonblocking raw input admission. Offer every acquired physical interval.
     /// Inbox loss is retained independently and invalidates this estimator's history.
     pub fn submit(&self, sample: ImuSample) -> Submit {
@@ -241,6 +263,29 @@ impl ImuInput {
 }
 
 impl GnssInput {
+    // Preserve the original rejected value without allocating.
+    #[allow(clippy::result_large_err)]
+    pub fn accept(&self, event: gnss::Event) -> messaging::DeliveryResult<gnss::Event> {
+        let result = match event {
+            gnss::Event::Fix(fix) => self.submit(fix),
+            gnss::Event::Failed(_) => {
+                self.fail();
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        match result {
+            Submit::Accepted | Submit::Disabled => Ok(()),
+            Submit::Dropped => Err(messaging::Rejected {
+                value: event,
+                error: messaging::DeliveryError::Full,
+            }),
+            Submit::Disconnected => Err(messaging::Rejected {
+                value: event,
+                error: messaging::DeliveryError::Closed,
+            }),
+        }
+    }
     /// Offer each receiver epoch once; the worker feeds both estimators.
     pub fn submit(&self, fix: GnssFix) -> Submit {
         if self.ingress.gnss_failed.load(Ordering::Acquire) {
@@ -273,7 +318,7 @@ pub struct FusionInputs {
 }
 
 impl FusionInputs {
-    pub(crate) fn imu(&self, index: usize) -> Option<&ImuInput> {
+    pub fn imu(&self, index: usize) -> Option<&ImuInput> {
         [&self.imu, &self.secondary_imu]
             .get(index)
             .copied()

@@ -137,7 +137,6 @@ mod health {
 }
 
 use error::{CommunicationsError, Error};
-use navigation::observations::SensorFault;
 use nxrs_allocation_probe::{begin_measurement, Tracking};
 use std::alloc::System;
 use std::error::Error as _;
@@ -145,6 +144,7 @@ use std::fmt::{self, Write as _};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 use telemetry::collector::{Reports, UploadError};
+use telemetry::observations::SensorFault;
 use text::Text;
 
 #[global_allocator]
@@ -353,26 +353,6 @@ fn identity_retry() {
     }
 }
 
-fn navigation_errors() {
-    use navigation::SensorError;
-    for (error, expected) in [
-        (SensorError::Imu(imu::DeviceError::Busy), "Imu HAL: Busy"),
-        (
-            SensorError::Gnss(gnss::DeviceError::Timeout),
-            "Gnss HAL: Timeout",
-        ),
-        (SensorError::ImuPanicked, "imu service panicked"),
-        (SensorError::GnssPanicked, "gnss service panicked"),
-    ] {
-        let mut output = Text::<128>::new();
-        write!(output, "{error}").unwrap();
-        assert_eq!(output.bytes(), expected.as_bytes());
-    }
-    let error = SensorError::from(io::Error::from_raw_os_error(28));
-    let source = error.source().unwrap().downcast_ref::<io::Error>().unwrap();
-    assert_eq!(source.raw_os_error(), Some(28));
-}
-
 #[derive(Debug)]
 struct Original {
     tag: u32,
@@ -496,7 +476,7 @@ fn collector_recovery() {
     let now = Instant::now();
     let interval = Duration::from_secs(60);
     let mut reports = Reports::new(interval, now).unwrap();
-    let sample = telemetry::Snapshot::from(navigation::observations::Snapshot::<1> {
+    let sample = telemetry::Snapshot::from(telemetry::observations::Snapshot::<1> {
         imu: [telemetry::Reading::Waiting],
         gnss: None,
     });
@@ -546,8 +526,6 @@ fn main() {
     measured("communications-errors-first", communications_errors);
     measured("communications-errors-repeat", communications_errors);
     measured("tls-identity-first-and-retry", identity_retry);
-    measured("navigation-errors-first", navigation_errors);
-    measured("navigation-errors-repeat", navigation_errors);
     retained_sources();
     measured("collector-reset-first", collector_recovery);
     measured("collector-reset-repeat", collector_recovery);

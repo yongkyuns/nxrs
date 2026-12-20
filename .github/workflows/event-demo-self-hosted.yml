@@ -12,6 +12,8 @@ on:
     paths:
       - 'app/event-demo/**'
       - 'app/dual-imu-demo/**'
+      - 'service/imu/**'
+      - 'service/gnss/**'
       - 'service/navigation/**'
       - 'shared/messaging/**'
       - 'shared/simulation/**'
@@ -125,7 +127,7 @@ jobs:
       - name: Qualify workspace and active services
         run: |
           cargo +1.100.0 test --locked
-          cargo +1.100.0 test --locked -p nxrs-messaging
+          cargo +1.100.0 test --locked -p nxrs-messaging -p nxrs-imu-service -p nxrs-gnss-service
           cargo +1.100.0 test --locked \
             -p nxrs-navigation-services --test unconfigured
           NXRS_PLATFORM=mock cargo +1.100.0 test --locked \
@@ -196,7 +198,7 @@ jobs:
           status=$?
           set -e
           test "$status" -ne 0
-          grep -q 'Imu HAL: Unsupported' \
+          grep -Fxq 'dual-imu-demo: IMU A: Unsupported' \
             target/event-demo/dual-unconfigured.log
 
       - name: Exercise composition matrix consumers with mock devices
@@ -222,10 +224,10 @@ jobs:
         run: |
           cargo +1.100.0 clippy --locked \
             -p nxrs-navigation-services -p nxrs-messaging \
-            -p nxrs-imu -p nxrs-gnss -- -D warnings
+            -p nxrs-imu-service -p nxrs-gnss-service -p nxrs-imu -p nxrs-gnss -- -D warnings
           NXRS_PLATFORM=mock cargo +1.100.0 clippy --locked \
             -p nxrs-navigation-services -p nxrs-messaging \
-            -p nxrs-imu -p nxrs-gnss -- -D warnings
+            -p nxrs-imu-service -p nxrs-gnss-service -p nxrs-imu -p nxrs-gnss -- -D warnings
           NXRS_PLATFORM=mock cargo +1.100.0 clippy --locked \
             -p nxrs-event-demo -p nxrs-imu -p nxrs-gnss --bin event-demo -- -D warnings
           NXRS_PLATFORM=host-imu cargo +1.100.0 clippy --locked \
@@ -300,10 +302,11 @@ jobs:
         run: |
           set -o pipefail
           source target/qemu-tools/environment.sh
-          # The timestamp-aware BMI270 image occupies seven 64 KiB flash mapping regions.
+          # Full fusion is part of this image. The matched refactor build uses
+          # 482,142 B linked flash and a 509,104 B image; keep a narrow regression budget.
           PYTHONPATH=tests python3 -m rtos_harness.footprint_budget \
             target/firmware/event-demo/concurrent-profiles/bmi270 \
-            --linked-flash 368640 --image 458752 --static-ram 64512 | tee -a "$GITHUB_STEP_SUMMARY"
+            --linked-flash 491520 --image 524288 --static-ram 64512 | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify selected devices in the linked CoreS3 images
         shell: bash

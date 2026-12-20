@@ -1,7 +1,7 @@
 //! A separate consumer uses the public protocol without an application worker.
-use navigation::observations::{publication, Observation, Reading};
 use std::time::{Duration, Instant};
 use telemetry::export::{Version, MAX_BYTES};
+use telemetry::observations::{publication, Measurement, Reading};
 use telemetry::{Capture, CaptureBudget, CaptureConfig, ClockAnchor, Snapshot};
 
 #[test]
@@ -29,11 +29,11 @@ fn imu_only_consumer_selects_its_budget_and_uses_the_existing_wire_contract() {
     };
     let now = Instant::now();
     let (mut observations, [mut reader]) = publication::<1, 1>(Duration::from_secs(1), None);
-    let measurement = observations.imu[0]
-        .record(&Observation::imu(0, imu::Event::Sample(sample), now))
-        .unwrap()
-        .unwrap();
-    publishers[0].record(measurement);
+    assert!(!observations.imu[0].record(messaging::reading::Received {
+        value: imu::Event::Sample(sample),
+        at: now
+    }));
+    publishers[0].record(Measurement::Imu(0, sample));
     let mut bytes = [0; MAX_BYTES];
     let batch = capture
         .take(&mut bytes, true, Version::Fixed)

@@ -402,22 +402,22 @@ function pulseControllerCommand(p) {
 
 function navigationDataflow(p) {
   return guideFigure(p, 'Acquisition and service ownership in the navigation example',
-    'IMU IRQ or HAL timer readiness wakes a HAL worker that drains the FIFO and produces typed samples. GNSS UART readiness wakes a HAL worker that reads and parses UBX into typed fixes. The corresponding sensor services each own an event inbox and forward normalized events to the fusion owner. Commands enter the service inboxes. No service handler runs inline in the acquisition producer or interrupt.', 756, `
+    'IMU IRQ or HAL timer readiness wakes a HAL worker that drains the FIFO and produces typed samples. GNSS UART readiness wakes a HAL worker that reads and parses UBX into typed fixes. The independent sensor services process normalized events in the acquisition tasks and send ordered inputs to the fusion owner. Optional stream control shares a bounded gate. Interrupts only notify acquisition.', 756, `
   ${panel({ id: 'imu-wake', x: 64, y: 24, w: 300, title: 'IMU readiness', lines: ['IRQ or HAL timer'] })}
   ${panel({ id: 'gnss-wake', x: 436, y: 24, w: 300, title: 'GNSS readiness', lines: ['UART readable'] })}
   ${panel({ id: 'imu-hal', x: 64, y: 172, w: 300, title: 'IMU acquisition worker', lines: ['FIFO drain · typed Sample'], accent: p.blue })}
   ${panel({ id: 'gnss-hal', x: 436, y: 172, w: 300, title: 'GNSS acquisition worker', lines: ['Read / UBX parse · typed Fix'], accent: p.blue })}
-  ${panel({ id: 'imu-service', x: 64, y: 324, w: 300, title: 'ImuService', lines: ['Own inbox · local processing'] })}
-  ${panel({ id: 'gnss-service', x: 436, y: 324, w: 300, title: 'GnssService', lines: ['Own inbox · local processing'] })}
+  ${panel({ id: 'imu-service', x: 64, y: 324, w: 300, title: 'ImuService', lines: ['On acquisition task'] })}
+  ${panel({ id: 'gnss-service', x: 436, y: 324, w: 300, title: 'GnssService', lines: ['On acquisition task'] })}
   ${edge('imu-wake', 'imu-hal', 'M214 112 V170')}
   ${edge('gnss-wake', 'gnss-hal', 'M586 112 V170')}
   ${edge('imu-hal', 'imu-service', 'M214 260 V322')}
   ${edge('gnss-hal', 'gnss-service', 'M586 260 V322')}
-  ${label(400, 296, 'Bounded task-context delivery')}
+  ${label(400, 296, 'Direct acquisition callbacks')}
   ${panel({ id: 'fusion', x: 224, y: 500, w: 352, h: 100, title: 'FusionService', lines: ['One inbox · private state'], accent: p.orange })}
   ${edge('imu-service', 'fusion', 'M214 412 V456 H312 V498')}
   ${edge('gnss-service', 'fusion', 'M586 412 V456 H488 V498')}
-  ${panel({ id: 'commands', x: 240, y: 656, w: 320, h: 76, title: 'Application commands', lines: ['Typed service inputs'] })}
+  ${panel({ id: 'commands', x: 240, y: 656, w: 320, h: 76, title: 'Application commands', lines: ['Typed control inputs'] })}
   ${edge('commands', 'imu-service', 'M240 694 H24 V368 H62')}
   ${edge('commands', 'gnss-service', 'M560 694 H776 V368 H738')}
   ${edge('commands', 'fusion', 'M400 656 V602')}

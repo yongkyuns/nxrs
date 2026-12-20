@@ -14,7 +14,6 @@ use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
 use connectivity::Session as _;
 use maps::wire::Response;
 use maps::{Key, Tile};
-use navigation::observations::ObservationReader;
 pub(super) use remote::Relays;
 use remote::Reply;
 use std::cell::OnceCell;
@@ -23,6 +22,7 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use telemetry::observations::ObservationReader;
 use telemetry::{radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Snapshot};
 pub use uplink::Collector;
 

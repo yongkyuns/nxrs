@@ -1,7 +1,7 @@
 # Cross-platform service logging
 
-Navigation emits optional diagnostics through Rust `log` with its `probe` feature.
-Qualification startup installs one logger before creating services. The observation service's configuration
+The IMU and GNSS services emit optional diagnostics through Rust `log` with its `probe` feature.
+Qualification startup installs one logger before creating services. The IMU service's configuration
 record is the same in the desktop, browser and NuttX tests. Tracker
 measurements continue through the typed observation stream.
 
@@ -11,7 +11,7 @@ Call `logging::start_file(path, limit, level)` from host startup with a
 writable path and byte limit. A worker drains up to 32 queued records to
 the active file and keeps one rotated `.1` file. Call `FileLog::finish()` at
 shutdown to drain pending records and obtain any writer error or the number
-of dropped records. The file test calls the observation service directly and
+of dropped records. The file test calls the sensor services directly and
 checks that both files contain the expected records.
 
 ```sh

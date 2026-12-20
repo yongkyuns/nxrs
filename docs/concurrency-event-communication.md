@@ -180,13 +180,13 @@ one well-structured event loop. Blocking sends, worker joins and destructors tha
 join need the same review.
 
 The [navigation demonstration](event-driven-demo.md#control-without-suspending-observation)
-uses startup-allocated reply storage, one outstanding request per sensor handle,
-and a wake callback shared with fusion output. Completion is retained before
-notification. Full wake admission therefore does not lose the result. Consuming
-the reply releases the outstanding slot; a caller's expired deadline does not.
-The private reply channel scopes request identity to the service lifetime, and
-stale wake hints carry no response data. Existing blocking convenience calls
-remain available for explicitly blocking callers.
+uses an optional stream control with one retained completion per sensor,
+allocated during setup. Commands update the stream gate directly through a
+nonblocking lock attempt. A contended sample is rejected and counted.
+Completion is retained before notification, so a missed wake cannot lose it.
+Consuming the reply releases the outstanding slot. The controlled stream adds
+no worker or request channel. Blocking convenience calls remain available
+for callers with a suitable execution context.
 
 Keep callback behavior bounded and in its declared context. A producer callback
 may publish owned data or a wake hint; it must not call the recipient's mutable
@@ -210,8 +210,8 @@ For NXRS, decide per consumer whether it needs current state or ordered history.
 
 ### Motion Tracker observations and capture
 
-Motion Tracker's acquisition callbacks publish directly through navigation's
-fixed latest-value endpoints. Construction creates two independent readers
+Motion Tracker's acquisition callbacks publish directly through the IMU and
+GNSS services' fixed latest-value endpoints. Construction creates two independent readers
 before opening any acquisition session: one belongs to the display owner
 (including USB and satellite rendering), and one belongs to communications.
 Each `FnMut` callback exclusively owns its source publisher. The GNSS publisher
@@ -235,13 +235,13 @@ reports after two receiver intervals with a six-second minimum. Faults stay
 terminal for the acquisition lifetime. Per-source mailboxes permit skew
 between sources and between readers, so their consumers must tolerate it.
 
-Navigation owns a separate shared set of monotonic atomic fault flags. Callback
-faults, failed opens and joined-session reconciliation set those flags without
-acquiring a payload publisher. Readers check the flag after copying the payload;
-a late sample cannot clear a fault. Sensor notifications in the display inbox
-are wake hints, so full or missed notifications do not hide terminal state. A published
-`ObservationService` cannot call the local service's `observe` method. A new
-acquisition lifetime requires new endpoints and fault state.
+Each sensor publication owns monotonic atomic fault state shared with its
+readers and acquisition handle. Callback faults, failed opens and joined-session
+reconciliation set it without acquiring a payload publisher. Readers check the
+flag after copying the payload; a late sample cannot clear a fault. GNSS also
+retains the no-fix state. Display notifications are wake hints, so full or
+missed notifications do not hide terminal state. A new acquisition lifetime
+requires new endpoints and fault state.
 
 [Motion Tracker's communications owner](../app/motion-tracker/src/communications.rs)
 keeps its fixed reader while inactive. Startup transfers it through the existing

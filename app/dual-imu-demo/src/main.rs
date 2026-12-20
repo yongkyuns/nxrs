@@ -7,7 +7,9 @@
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
-use navigation::{FusionConfig, FusionHandle, FusionService, ImuHandle, ImuService, NavState};
+use imu_service::ImuService;
+use messaging::control::Control;
+use navigation::{FusionConfig, FusionHandle, FusionService, NavState};
 
 fn first_state(fusion: &mut FusionHandle, name: &str) -> io::Result<NavState> {
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -31,7 +33,7 @@ fn first_state(fusion: &mut FusionHandle, name: &str) -> io::Result<NavState> {
 }
 
 fn wait_for_progress(
-    imu: &ImuHandle,
+    imu: &Control,
     fusion: &mut FusionHandle,
     baseline: u64,
     name: &str,
@@ -66,15 +68,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (fusion_a, inputs_a) = FusionService::with_config(fusion_config);
     let (fusion_b, inputs_b) = FusionService::with_config(fusion_config);
 
-    let imu_a = ImuService::new(inputs_a.imu);
-    let imu_b = ImuService::new(inputs_b.imu);
+    let imu_a = ImuService::new();
+    let imu_b = ImuService::new();
 
     let caller = thread::current();
     let wake = move || caller.unpark();
     let mut fusion_a = fusion_a.start_with_wake(wake.clone())?;
     let mut fusion_b = fusion_b.start_with_wake(wake)?;
-    let imu_a = imu_a.start_on(device::imu::primary_imu())?;
-    let imu_b = imu_b.start_on(device::imu::secondary())?;
+    let (mut handle_a, imu_a) = imu_a
+        .start_controlled_on(
+            device::imu::primary_imu(),
+            move |event| inputs_a.imu.accept(event),
+            || {},
+        )
+        .map_err(|error| io::Error::other(format!("IMU A: {error:?}")))?;
+    let (mut handle_b, imu_b) = imu_b
+        .start_controlled_on(
+            device::imu::secondary(),
+            move |event| inputs_b.imu.accept(event),
+            || {},
+        )
+        .map_err(|error| io::Error::other(format!("IMU B: {error:?}")))?;
 
     println!("DUAL_IMU topology:");
     println!("  app owns two independent FusionService instances");
@@ -106,8 +120,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "pipeline A",
     )?;
 
-    let stats_a = imu_a.stop()?;
-    let stats_b = imu_b.stop()?;
+    handle_a
+        .stop()
+        .map_err(|error| io::Error::other(format!("IMU A stop: {error:?}")))?;
+    handle_b
+        .stop()
+        .map_err(|error| io::Error::other(format!("IMU B stop: {error:?}")))?;
+    let stats_a = imu_a.status()?.stats;
+    let stats_b = imu_b.status()?.stats;
     let fusion_stats_a = fusion_a.stop()?;
     let fusion_stats_b = fusion_b.stop()?;
 

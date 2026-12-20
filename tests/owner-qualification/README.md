@@ -49,7 +49,7 @@ and joined threads; a hang is a failed capture, never an expected pass.
 | `std-mutex-no-inherit` | The same Rust mutex workload with kernel PI still enabled and the default pthread mutex protocol set to `NONE`. The low holder remains at priority 120. | Medium completes its finite work window before low releases and high acquires; protected value becomes 42; 3 worker joins and schedule restoration. |
 | `std-mutex-nested` | A priority-120 owner holds nine ordinary Rust mutexes while nine waiters at priorities 140–180 block in turn. The owner releases them in reverse order, then repeats the complete cycle. | 18 checked handoffs, 48 native waits, 10 worker joins; tracked holders grow from zero to nine and return to zero each round, with donation and stepwise priority restoration. All nine final protected values are 22. |
 | `latest-value-progress` | Two fixed triple-buffer readers. A priority-120 writer pauses during record preparation and between the two publications. A priority-120 reader then holds a slot while the coordinator publishes to both readers. | 2 complete prior reads, 1 check for different complete versions across readers, 32 publications while the slow reader retains its slot, both peers joined. Separate from FIFO accounting. |
-| `publication-progress` | Actual navigation publication API with two readers. A priority-120 writer is paused while a priority-180 reader obtains 64 complete prior snapshots; a priority-120 reader is then paused while a priority-180 writer publishes 64 IMU updates. | 4 joins, 2 native waits, original timestamps/freshness, independent sources, sticky IMU/GNSS/satellite faults and late-sample suppression. Coalescing is separate from FIFO accounting. |
+| `publication-progress` | Actual sensor publication API with two readers. A priority-120 writer is paused while a priority-180 reader obtains 64 complete prior snapshots; a priority-120 reader is then paused while a priority-180 writer publishes 64 IMU updates. | 4 joins, 2 native waits, original timestamps/freshness, independent sources, sticky IMU/GNSS/satellite faults and late-sample suppression. Coalescing is separate from FIFO accounting. |
 | `capture-pool-progress` | A priority-120 producer pauses after claiming a shared slot and before writing its payload. The priority-180 owner publishes and drains 511 records from another source, observes overflow with an outstanding obligation, then parks until the low producer publishes and wakes it. | 514 admitted / handled across two epochs, 1 full and 1 stale-epoch rejection, 2 native waits, 2 joins, exact payloads and per-source FIFO, sticky terminal, complete slot/obligation retirement and restart across the index-ring wrap. |
 
 The latest-value case compares 4,096 uncontended rounds for IMU, GNSS fix and
@@ -79,7 +79,7 @@ adoption gates.
 
 ### Production publication comparison
 
-`publication-progress` exercises `navigation::observations::publication`, the
+`publication-progress` exercises `telemetry::observations::publication`, the
 same fixed-reader API used by Motion Tracker. Native peer snapshots retain
 their thread IDs, FIFO policy, base/effective priority 120 and semaphore-wait
 state. The higher-priority worker completes while that peer remains paused.

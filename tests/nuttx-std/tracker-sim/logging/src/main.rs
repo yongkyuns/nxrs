@@ -4,7 +4,8 @@
 #[cfg(target_os = "nuttx")]
 mod syslog;
 
-use navigation::observations::{ObservationService, Reading};
+use imu_service::{publication, ImuService};
+use messaging::reading::Reading;
 use std::fs::File;
 use std::io;
 use std::io::Write;
@@ -33,17 +34,22 @@ fn observe(mut args: impl Iterator<Item = String>) -> io::Result<()> {
         }
     }
     // The archive and this task share the installed log facade on NuttX.
-    let (sender, inbox) = messaging::bounded(32);
-    let mut sensor = ObservationService::<1>::new(Duration::from_millis(500), None);
-    sensor
-        .start_imu(0, device::imu::primary_imu(), sender, |event| event)
+    let (sender, inbox) = messaging::bounded(1);
+    let (publisher, [mut reader]) = publication::<1>(Duration::from_millis(500));
+    let mut sensor = ImuService::new()
+        .start_published_on(device::imu::primary_imu(), publisher, move |event| {
+            if matches!(event.value, imu::Event::Failed(_)) {
+                let _ = sender.try_send(());
+            }
+            Ok(())
+        })
         .map_err(|error| io::Error::other(format!("open IMU: {error:?}")))?;
     let result = (|| {
         let mut deadline = Instant::now();
         loop {
             let now = Instant::now();
             if now >= deadline {
-                let reading = sensor.snapshot(now).imu[0];
+                let reading = reader.reading(now);
                 if stream {
                     let mut output = io::stdout().lock();
                     match reading {
@@ -72,24 +78,17 @@ fn observe(mut args: impl Iterator<Item = String>) -> io::Result<()> {
                 deadline = now + interval;
             }
             match inbox.wait(Some(deadline.saturating_duration_since(Instant::now()))) {
-                Ok(event) => {
-                    if sensor.observe(event).is_some() {
-                        return Err(io::Error::other("IMU failed"));
-                    }
-                }
+                Ok(()) => return Err(io::Error::other("IMU failed")),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(io::Error::other("IMU stopped")),
             }
         }
     })();
-    let mut failed = false;
-    sensor.request_stop(|_| failed = true);
-    sensor.join(|_| failed = true);
-    result.and(if failed {
-        Err(io::Error::other("stop IMU"))
-    } else {
-        Ok(())
-    })
+    result.and(
+        sensor
+            .stop()
+            .map_err(|error| io::Error::other(format!("stop IMU: {error:?}"))),
+    )
 }
 
 fn archive(mut args: impl Iterator<Item = String>) -> io::Result<()> {

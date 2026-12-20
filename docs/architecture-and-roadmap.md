@@ -508,12 +508,12 @@ that minimal images exclude unselected Rust/C providers and registrations.
 ### M4 — Prove multi-app, multi-instance configuration
 
 **Implemented.** `app/event-demo` and `app/dual-imu-demo` are separate
-ordinary Rust firmware binaries that both reuse `nxrs-navigation-services`
+ordinary Rust firmware binaries that both reuse `nxrs-imu-service` and `nxrs-navigation-services`
 and contain handwritten composition roots. Neither app depends on the other.
 
 The dual-IMU app creates two independent `ImuService` instances and two
 `FusionService` instances. Each IMU service independently acquires a HAL
-resource at `start()`; with the mock provider both resources begin at sequence
+resource at `start_on()`; with the mock provider both resources begin at sequence
 1. The app pauses one instance while verifying the other continues, then resumes
 the paused instance. This proves multi-instance service/resource ownership
 without a registry, global HAL object, generated instance table, or universal

@@ -9,7 +9,9 @@ and reconnect policy. Motion Tracker composes these operations in its
 The navigation telemetry protocol has two IMU channels and one GNSS channel.
 Those are protocol slots, independent of a board or concrete sensor model.
 Acquisition capabilities supply normalized measurements and source identities.
-`Snapshot::from` accepts navigation snapshots with one or two IMUs. A one-IMU
+`Snapshot::from` accepts raw observation snapshots with one or two IMUs.
+Independent IMU and GNSS readers supply the measurements; no estimator or
+numerical library is required. A one-IMU
 producer keeps its natural `ObservationReader<1>`; conversion fills the second
 wire slot with `Waiting`. Absent GNSS also becomes `Waiting`, without coordinates.
 No source is truncated. The three export versions and existing browser/collector

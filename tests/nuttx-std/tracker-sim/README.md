@@ -97,7 +97,7 @@ shell-based restart heap check on one core.
 ## Headless one-IMU tracker
 
 The acquisition fixture registers one modeled BMI270 on NuttX's I²C driver
-and exposes NSH over UART0. It exercises the same observation service used in
+and exposes NSH over UART0. It exercises the same IMU service used in
 the tracker. The verifier checks live readings, a clean exit and reacquisition
 in the same boot.
 
@@ -133,7 +133,7 @@ The archive keeps `/logs/system.log` and one rotated `system.log.1`, up to 512
 bytes each. Rotation preserves byte order and can split a log line. TMPFS is
 volatile, and the kernel RAMLOG can overwrite unread data during a burst.
 The verifier checks the boot SYSLOG marker before the tracker runs, the
-modeled driver’s SYSLOG markers, the observation service's Rust log records
+modeled driver’s SYSLOG markers, the IMU service's Rust log records
 during two tracker runs, and retention after repeated rotations. Tracker
 measurements use the typed snapshot stream. [Desktop and browser qualification](../../logging/README.md)
 

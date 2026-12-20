@@ -10,7 +10,7 @@ pub use policy::CaptureBudget;
 
 use crate::clock::ClockAnchor;
 use messaging::pooled::{self, Notify, StartError, Status};
-use navigation::observations::Measurement;
+use crate::observations::Measurement;
 use std::io;
 use std::sync::{
     Arc, Mutex, OnceLock,

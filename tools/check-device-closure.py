@@ -172,10 +172,18 @@ def package_name(artifact):
     prefix, separator, fragment = identity.rpartition("#")
     require(separator and fragment, f"invalid Cargo package identity: {identity}")
     if "@" in fragment:
-        return fragment.rsplit("@", 1)[0]
-    # Cargo omits a redundant name for e.g. the private std source package.
-    require(prefix.startswith("path+file://"), f"unnamed non-path Cargo package: {identity}")
-    return Path(unquote(urlsplit(prefix[5:]).path)).name
+        name = fragment.rsplit("@", 1)[0]
+    else:
+        # Cargo omits a redundant name when the package matches the source
+        # directory or Git repository name (for example, std or stack-algebra).
+        require(re.fullmatch(r"[0-9]+\..+", fragment), "invalid Cargo package version")
+        if prefix.startswith("path+file://"):
+            name = Path(unquote(urlsplit(prefix.removeprefix("path+")).path)).name
+        else:
+            require(prefix.startswith("git+https://"), "unsupported Cargo package identity")
+            name = Path(unquote(urlsplit(prefix.removeprefix("git+")).path)).name.removesuffix(".git")
+    require(re.fullmatch(r"[A-Za-z0-9_-]+", name) is not None, "invalid Cargo package name")
+    return name
 
 
 def normal_packages(selection):
@@ -309,9 +317,11 @@ def validate_selection(evidence, case, revision):
     composition = s["resolved-composition"]
     graph = r["graph"]
     require(composition["graph"] == graph, "provider/receipt composition mismatch")
+    require(r["data"].get("playback") is None, "device closure requires physical devices")
     require(composition["semantic-digest"] == r["semantic_digest"] == json_digest({
         "graph": graph, "target": r["data"].get("target"),
-        "nuttx-resources": r["data"].get("resolved-nuttx-resources")}), "semantic digest mismatch")
+        "nuttx-resources": r["data"].get("resolved-nuttx-resources"),
+        "playback": None}), "semantic digest mismatch")
     require(composition["input-fingerprint"] == r["raw_fingerprint"]
             and SHA.fullmatch(r["raw_fingerprint"]), "input fingerprint mismatch")
     require(graph["version"] == 1 and graph["mode"] == "hardware", "wrong composition mode")

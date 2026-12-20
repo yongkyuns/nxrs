@@ -148,14 +148,21 @@ class ExternalConsumerTests(unittest.TestCase):
                         if line.startswith("host: "))
             command("fetch", "--locked", "--target", host)
         lock = (directory / "Cargo.lock").read_bytes()
+        for capability, other in (("imu", "gnss"), ("gnss", "imu")):
+            tree = command("tree", "--offline", "--locked", "-e", "normal",
+                           "-p", f"nxrs-{capability}-service").stdout
+            for excluded in (f"nxrs-{other}", "nxrs-navigation-services",
+                             "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
+                self.assertNotIn(excluded, tree)
         built = command("build", "--offline", "--locked", "--message-format=json")
         records = [json.loads(line) for line in built.stdout.splitlines() if line]
         compiled = {item["target"]["name"] for item in records
                     if item.get("reason") == "compiler-artifact"}
         self.assertIn("telemetry", compiled)
-        self.assertIn("navigation", compiled)
+        self.assertIn("imu_service", compiled)
+        self.assertIn("gnss_service", compiled)
         self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",
-                                            "execution", "linux_gio", "nxrs_motion_tracker"}),
+                                            "execution", "linux_gio", "nxrs_motion_tracker", "navigation", "sensor_fusion", "stack_algebra"}),
                         f"unexpected runtime dependencies: {sorted(compiled)}")
         binary = next(item["executable"] for item in records
                       if item.get("reason") == "compiler-artifact"

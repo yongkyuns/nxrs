@@ -118,7 +118,7 @@ class Witness:
                     for name in ("platform/cores3/profile.toml", *CHECK.BOARD_SOURCES)]
         profiles += [*overlays,
                     str(source / "platform/nuttx/resources/esp32s3-m5-cores3.toml")]
-        semantic = text_sha(json.dumps({"graph": graph, "target": TARGET, "nuttx-resources": None},
+        semantic = text_sha(json.dumps({"graph": graph, "target": TARGET, "nuttx-resources": None, "playback": None},
                                       sort_keys=True, separators=(",", ":")))
         save(out / ".nxrs-build.json", {"workspace": str(source)})
         save(out / "resolved-profile.json", {"version": 1, "workspace": str(source), "profile": "m5stack-cores3-gnss",
@@ -272,6 +272,12 @@ class ConcurrentCheckerTests(unittest.TestCase):
         second = self.fixture.json("lsm6dso", "provider-selection.json")["native-resources"]
         self.assertEqual([row["sha256"] for row in first], [row["sha256"] for row in second])
 
+    def test_abbreviated_git_package_id_uses_repository_name(self):
+        identity = "git+https://github.com/yongkyuns/stack-algebra?rev=1b56af6c405ebca63554683be78f2456662e61bf#0.4.0"
+        self.assertEqual(CHECK.package_name({"package_id": identity}), "stack-algebra")
+        with self.assertRaisesRegex(ValueError, "unsupported Cargo package identity"):
+            CHECK.package_name({"package_id": "registry+https://example.com/index#0.4.0"})
+
     def test_partial_and_initial_selection_do_not_signal_prepared(self):
         selection = self.out / "provider-selection.json"
         for contents in ('{"configuration":', '{"dependency_resolution":{"status":"pending"}}'):
@@ -286,7 +292,8 @@ class ConcurrentCheckerTests(unittest.TestCase):
         mutations = [lambda row: row["graph"]["devices"]["imu"].update(address=106),
                      lambda row: row["graph"]["devices"]["imu"].update(compatible="st,lsm6dso"),
                      lambda row: row["graph"]["resources"]["sensor_bus"].update(device="/dev/i2c1"),
-                     lambda row: row.update(cli_overlays=[str(self.fixture.root / CHECK.OVERLAY)])]
+                     lambda row: row.update(cli_overlays=[str(self.fixture.root / CHECK.OVERLAY)]),
+                     lambda row: row["data"].update(playback={"dataset": "unexpected.bin"})]
         for change in mutations:
             with self.subTest(change=change):
                 row = copy.deepcopy(original)

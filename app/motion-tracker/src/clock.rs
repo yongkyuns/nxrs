@@ -1,6 +1,6 @@
 use gnss::{aiding::TimeAid, PpsTime};
-use navigation::observations::{Measurement, Observation};
 use std::time::{Duration, Instant, UNIX_EPOCH};
+use telemetry::observations::{Measurement, Observation};
 use time::Control;
 
 mod controller;

@@ -23,10 +23,10 @@ fn service_diagnostics_reach_the_desktop_rotating_archive() {
     assert!(active.len() <= 256);
     assert!(std::str::from_utf8(&previous)
         .unwrap()
-        .contains("[INFO navigation::observations] configured 1 IMU channels, GNSS disabled\n"));
+        .contains("[INFO imu-service] configured IMU service\n"));
     assert!(std::str::from_utf8(&active)
         .unwrap()
-        .ends_with("[INFO navigation::observations] configured 1 IMU channels, GNSS enabled\n"));
+        .ends_with("[INFO gnss-service] configured GNSS service\n"));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
     println!(
         "Observation service records verified in system.log ({} bytes) and system.log.1 ({} bytes)",

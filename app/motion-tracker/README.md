@@ -78,12 +78,34 @@ aligned output and retains that selection while it remains eligible. It does
 not average the two solutions. Losing one IMU invalidates that estimator without
 transferring its calibration to the other.
 
-The observation service connects the acquisition callbacks to the bounded
+The app connects independent IMU and GNSS service callbacks to the bounded
 fusion inbox during setup. Raw readings and capture continue independently of
 fusion admission. Both estimators execute sequentially on **one** worker, apart
 from display SPI transfers and communications. Inbox loss invalidates the
 affected estimator's continuity. Shutdown first stops and joins acquisition,
 then drains and joins fusion.
+
+SIL qualification uses the existing single-core `esp32s3-qemu-tracker-coexist`
+profile with 8 MiB of emulated PSRAM and a 240-second recorded replay through a
+GNSS outage. Both initialized estimators completed with zero continuity resets
+and dropped inputs. BLE delivered 22,857 samples per IMU at about 99.5 Hz and
+343 GNSS fixes at 2 Hz when available, including three PPP/TLS reconnects.
+The capture queue peaked at 51 of 969 samples. Joined SRAM and PSRAM heap use,
+free-block counts and largest free blocks were identical after warmup and after
+replay. Fusion had 17,696 of 61,216 stack bytes free at its peak. All product
+workers retained at least 20% stack headroom; the diagnostic `Stack_Monitor`
+reached 312 of 1,784 bytes free (17.5%), above the 256-byte guard. This verifies
+software behavior on the emulator; physical timing and multicore performance
+need their own target qualification.
+
+The matched synthetic coexistence build uses 879,659 bytes of linked flash
+(3,880 fewer than the previous sensor composition) and 143,244 bytes of static
+RAM (unchanged). Full-rate BLE delivered both 100 Hz IMUs and 2 Hz GNSS without
+sequence gaps during three PPP/TLS reconnects. Three checked restart, reconnect
+and failure cycles recovered identical joined heap usage (17,240 bytes SRAM,
+13,464 bytes PSRAM), the same free-block counts and largest free blocks. Peak
+heap usage was 25,872 bytes SRAM and 293,576 bytes PSRAM. The 256-byte
+stack guard also detected its deliberate overwrite.
 
 The filter requires IMU capture epochs and captured 3D GNSS fixes with altitude,
 NED velocity and positive accuracy estimates. Missing timing or measurements are
@@ -600,7 +622,7 @@ that expires after receiver admission is bounded by the existing receiver
 deadline; without a relay, the cache is reconsidered on the next tracker start.
 The reusable APIs also accept another caller's qualified local or phone time.
 
-The reusable APIs are `navigation::aiding::ArtifactRequest`,
+The reusable APIs are `gnss_service::aiding::ArtifactRequest`,
 `AssistanceDownload`, `AssistanceReply`, `DownloadedAssistance`, `ArtifactCache` and
 `gnss::aiding::AidingHandle::try_submit_artifact`. The shared time/orbit downloader steps a
 caller-authenticated `Read + Write` stream; it does not open a socket or own a
@@ -909,7 +931,8 @@ when that allowance opens. Snapshot sampling runs only after queue admission.
 Collector cadence is owned by `collector::Reports`
 and survives replacement of its TLS stream.
 
-Sensor workers update shared latest readings through the observation service.
+Each sensor service publishes latest readings from its existing HAL task.
+Telemetry combines the independent readers without depending on navigation.
 The dashboard and communications worker read them on independent deadlines.
 During full-rate export, the sensor workers also admit ordered samples to the
 bounded capture queue. The communications worker encodes each batch after

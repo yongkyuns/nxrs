@@ -21,6 +21,12 @@ pub mod latest;
 #[cfg(feature = "pooled")]
 pub mod pooled;
 
+#[cfg(all(feature = "channels", feature = "latest"))]
+pub mod reading;
+
+#[cfg(feature = "channels")]
+pub mod control;
+
 /// Rejection returns the original owned value to its producer.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Rejected<T, E> {

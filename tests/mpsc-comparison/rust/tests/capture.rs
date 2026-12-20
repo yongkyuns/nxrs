@@ -25,7 +25,6 @@ mod capture_protocol;
 use allocation_probe::{Snapshot, Tracking};
 use capture::{Capture, CaptureBudget, CaptureConfig, CapturePublisher, MAX_BYTES, Version};
 use heapless::spsc::Queue;
-use navigation::observations::Measurement;
 use std::alloc::System;
 use std::io::Write;
 use std::mem::size_of;
@@ -37,6 +36,7 @@ use std::sync::{
 };
 use std::thread;
 use std::time::Duration;
+use telemetry::observations::{self, Measurement};
 
 #[global_allocator]
 static ALLOCATOR: Tracking<System> = Tracking::new(System);

@@ -1,3 +1,4 @@
+use crate::sensors::Sensors;
 use crate::{clock, communications, error::Error, fusion, screen, tracker, usb, ReportOptions};
 use battery::Device as _;
 use communications::{
@@ -7,14 +8,11 @@ use connectivity::ble::{BleStatus, BleView};
 use display::Device as _;
 use maps::Zoom;
 use messaging::{bounded, Sender};
-use navigation::observations::{
-    publication, Measurement, Observation, ObservationPublishers, ObservationReader,
-    ObservationService, Published, SensorFault,
-};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::time::{Duration, Instant};
+use telemetry::observations::{publication, Observation, ObservationPublishers, ObservationReader};
 use telemetry::{Capture, CapturePublisher, CaptureView, Endpoint};
 use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
@@ -255,18 +253,17 @@ enum Event {
 
 fn sensor_event(
     mut capture: CapturePublisher,
-    mut record: impl FnMut(&Observation) -> Result<Option<Measurement>, SensorFault> + Send + 'static,
 ) -> impl FnMut(Observation) -> Option<Event> + Send + 'static {
     move |event| {
-        match record(&event) {
-            Ok(Some(sample)) => capture.record(sample),
-            Ok(None) => {}
-            Err(_) => {
-                capture.sensor_failed();
-                return Some(Event::SensorChanged);
-            }
+        if let Some(sample) = event.measurement() {
+            capture.record(sample);
         }
-        None
+        if event.fault().is_some() {
+            capture.sensor_failed();
+            Some(Event::SensorChanged)
+        } else {
+            None
+        }
     }
 }
 
@@ -291,7 +288,7 @@ pub(super) fn run(
 }
 
 struct StartedSensors<C> {
-    sensors: ObservationService<2, Published>,
+    sensors: Sensors,
     readings: ObservationReader<2>,
     capture: Capture,
     capture_view: CaptureView,
@@ -331,35 +328,39 @@ fn start_sensors(
     let capture_view = capture.view();
     let (
         ObservationPublishers {
-            imu: [mut primary_publisher, mut secondary_publisher],
+            imu: [primary_publisher, secondary_publisher],
             gnss,
         },
         [display_readings, readings],
     ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
-    let mut gnss_publisher = gnss.expect("GNSS publication configured");
+    let gnss_publisher = gnss.expect("GNSS publication configured");
     let (fusion, fusion_inputs) =
         fusion::Fusion::start(secondary_present).map_err(Error::Fusion)?;
-    let mut sensors = ObservationService::with_reader(display_readings).with_fusion(fusion_inputs);
+    let mut sensors = Sensors::new(display_readings, fusion_inputs);
     *quiescent = false;
     let mut required = Ok(());
     let clock = clock::open();
     let mut clock_source = clock.is_some().then(clock::GnssSource::default);
-    let mut gnss_event = sensor_event(gnss_capture, move |event| gnss_publisher.record(event));
+    let mut gnss_event = sensor_event(gnss_capture);
     for result in [
-        sensors.start_imu_with(
+        sensors.start_imu(
             0,
             primary,
+            primary_publisher,
             events.clone(),
-            sensor_event(primary_capture, move |event| {
-                primary_publisher.record(event)
-            }),
+            sensor_event(primary_capture),
         ),
-        sensors.start_gnss_with(device::gnss::primary_gnss(), events.clone(), move |event| {
-            let sample = clock_source
-                .as_mut()
-                .and_then(|source| source.record(&event));
-            gnss_event(event).or_else(|| sample.map(Event::ClockSample))
-        }),
+        sensors.start_gnss(
+            device::gnss::primary_gnss(),
+            gnss_publisher,
+            events.clone(),
+            move |event| {
+                let sample = clock_source
+                    .as_mut()
+                    .and_then(|source| source.record(&event));
+                gnss_event(event).or_else(|| sample.map(Event::ClockSample))
+            },
+        ),
     ] {
         if let Err(fault) = result {
             capture_view.sensor_failed();
@@ -368,13 +369,12 @@ fn start_sensors(
         }
     }
     if required.is_ok() && secondary_present {
-        if let Err(fault) = sensors.start_imu_with(
+        if let Err(fault) = sensors.start_imu(
             1,
             secondary,
+            secondary_publisher,
             events.clone(),
-            sensor_event(secondary_capture, move |event| {
-                secondary_publisher.record(event)
-            }),
+            sensor_event(secondary_capture),
         ) {
             capture_view.sensor_failed();
             report_fault(fault);
