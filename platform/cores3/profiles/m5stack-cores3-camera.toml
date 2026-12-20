@@ -1,0 +1,32 @@
+# Signed CoreS3 camera product. Hardware and format policy live in the base.
+extends = "m5stack-cores3-camera-hardware"
+hal = { boot = "nuttx", tls = "nuttx", watchdog = "nuttx", settings = "nuttx" }
+boot-watchdog-ms = 180000
+image-class = "972fb8b7-4149-4b80-822a-833cdb86dcda"
+
+[mcuboot]
+flash-size = 0x1000000
+primary-offset = 0x20000
+secondary-offset = 0x220000
+slot-size = 0x200000
+scratch-offset = 0x420000
+scratch-size = 0x40000
+header-size = 32
+write-align = 4
+erase-size = 4096
+
+[init]
+network = "on-acquire"
+priority = 100
+stack-bytes = 32768
+
+[build]
+abi-profile = "minimal"
+size-optimized = true
+
+[watchdog]
+device = "/dev/watchdog2"
+
+[wifi]
+interface = "wlan0"
+exclusive-station = true

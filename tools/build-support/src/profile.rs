@@ -1545,6 +1545,7 @@ impl Profile {
                     "audio" => (&[field, "slot"], &[]),
                     "watchdog" => (&[field], &["mode"]),
                     "wifi" => (&[field], &["exclusive-station"]),
+                    "camera" => (&[field], &["jpeg-encoding"]),
                     _ => (&[field], &[]),
                 };
                 if !keys(value, required, optional) || !valid {
@@ -1562,6 +1563,12 @@ impl Profile {
                         || !matches!(value["slot"].as_str(), Some("left" | "right")))
                 {
                     return Err("audio requires the I2S0 capture endpoint and a left or right slot".into());
+                }
+                if capability == "camera"
+                    && value.get("jpeg-encoding").is_some()
+                    && !matches!(value["jpeg-encoding"].as_str(), Some("native" | "software"))
+                {
+                    return Err("camera jpeg-encoding must be native or software".into());
                 }
                 if capability == "watchdog"
                     && value.get("mode").is_some()
@@ -2197,6 +2204,17 @@ mod tests {
         assert!(profile.validate_resources().is_err());
         profile.data["audio"]["slot"] = json!("right");
         profile.data["audio"]["device"] = json!("/dev/audio/pcm_in1");
+        assert!(profile.validate_resources().is_err());
+    }
+
+    #[test]
+    fn camera_encoding_is_explicit_and_validated() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "m5stack-cores3-camera-hardware").unwrap();
+        assert_eq!(profile.data["camera"]["jpeg-encoding"], "software");
+        profile.data["camera"]["jpeg-encoding"] = json!("native");
+        assert!(profile.validate_resources().is_ok());
+        profile.data["camera"]["jpeg-encoding"] = json!("invalid");
         assert!(profile.validate_resources().is_err());
     }
 

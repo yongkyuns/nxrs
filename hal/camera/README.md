@@ -98,12 +98,21 @@ start (`None` means unmeasured). Invalid ownership/length metadata and failed
 requeues still fault closed. This follows the recoverable
 [V4L2 error-buffer contract](https://cdn.kernel.org/doc/html/latest/userspace-api/media/v4l/vidioc-qbuf.html).
 
-The sensor supports 320×240 RGB565, and 320×240 or 640×480 JPEG. The adapter
+The WROOM OV3660 supports 320×240 RGB565, and 320×240 or 640×480 JPEG. The adapter
 reserves two raw-size DMA capacities (width × height × 2), even for compressed
 JPEG: 307,200 B at QVGA or 1,228,800 B at VGA. The caller's destination is
 additional. This is selected image storage, not fixed framework overhead; JPEG
 reports its actual compressed length. See the physical fixtures below for what
 has actually been qualified.
+
+Raw-only sensors can select `camera.jpeg-encoding = "software"` in their
+profile. The NuttX provider then uses the optional software JPEG encoder behind
+the same `Camera` interface. The encoder accepts RGB565 directly and writes
+baseline JPEG to the caller's bounded output buffer. It reserves one raw frame
+at start (153,600 B at QVGA); the encoder also uses temporary MCU-row allocations
+per frame. A short output buffer retains the raw capture for retry. Native JPEG
+profiles exclude this dependency. The CoreS3 GC0308 profiles are undergoing
+physical qualification.
 
 `Camera::set_jpeg_quality(JpegQuality::new(81)?)` requests quality before start;
 the portable range is 1 (lowest) through 100 (highest), not a promise of equal

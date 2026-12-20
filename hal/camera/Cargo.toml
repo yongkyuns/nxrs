@@ -11,6 +11,8 @@ name = "camera"
 # Explicit software functionality, not an OS or hardware-provider selection.
 # No defaults: contract-only and physical-camera consumers need no file replay.
 replay = []
+# Optional conversion for camera hardware that supplies raw RGB565 frames.
+software-jpeg = ["dep:jpeg-encoder"]
 
 [[example]]
 name = "native_replay"
@@ -29,3 +31,4 @@ nxrs-build-support = { path = "../../tools/build-support" }
 
 [dependencies]
 cfg-if = "=1.0.5"
+jpeg-encoder = { version = "=0.6.1", default-features = false, features = ["std"], optional = true }

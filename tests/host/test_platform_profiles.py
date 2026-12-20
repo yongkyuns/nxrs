@@ -233,6 +233,16 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
                     expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
+                expected["m5stack-cores3-camera-hardware"] = dict.fromkeys(
+                    ("camera", "console", "detector", "execution", "wifi"), "nuttx",
+                )
+                expected["cores3-camera-qualification"] = {
+                    **expected["m5stack-cores3-camera-hardware"], "tls": "nuttx",
+                }
+                expected["m5stack-cores3-camera"] = {
+                    **expected["cores3-camera-qualification"],
+                    **dict.fromkeys(("boot", "settings", "watchdog"), "nuttx"),
+                }
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)

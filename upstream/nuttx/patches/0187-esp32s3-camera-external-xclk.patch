@@ -1,0 +1,32 @@
+--- a/arch/xtensa/src/esp32s3/esp32s3_cam.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+@@ -540,6 +540,7 @@
+ 
+ static void esp32s3_cam_xclk_gpio_config(void)
+ {
++#if CONFIG_ESP32S3_CAM_XCLK_PIN >= 0
+   static const gpio_pinattr_t drive[] =
+   {
+     DRIVE_0, DRIVE_1, DRIVE_2, DRIVE_3
+@@ -549,6 +550,7 @@
+                  OUTPUT | drive[CONFIG_ESP32S3_CAM_XCLK_DRIVE_STRENGTH]);
+   esp_gpio_matrix_out(CONFIG_ESP32S3_CAM_XCLK_PIN,
+                       CAM_CLK_IDX, false, false);
++#endif
+ }
+ 
+ /****************************************************************************
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -2847,8 +2847,10 @@
+ 	depends on ESP32S3_CAM
+ 
+ config ESP32S3_CAM_XCLK_PIN
+-	int "CAM XCLK Output Pin"
++	int "CAM XCLK Output Pin (-1 for external clock)"
+ 	default 5
++	---help---
++		Use -1 when the board supplies the sensor clock independently.
+ 
+ config ESP32S3_CAM_PCLK_PIN
+ 	int "CAM PCLK Input Pin"

@@ -6,3 +6,7 @@ VPATH += :board
 ifeq ($(CONFIG_ESP32S3_M5_CORES3_LCD),y)
   CSRCS += esp32s3_lcd_bus.c
 endif
+
+ifeq ($(CONFIG_ESP32S3_M5_CORES3_CAMERA),y)
+  CSRCS += esp32s3_camera.c
+endif

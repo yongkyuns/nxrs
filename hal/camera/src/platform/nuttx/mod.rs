@@ -396,7 +396,14 @@ impl Drop for LiveCamera {
 }
 
 pub fn open() -> Result<impl crate::Camera, crate::DeviceError> {
-    LiveCamera::acquire()
+    let camera = LiveCamera::acquire()?;
+    cfg_if::cfg_if! {
+        if #[cfg(feature = "software-jpeg")] {
+            Ok(crate::software_jpeg::SoftwareJpeg::new(camera))
+        } else {
+            Ok(camera)
+        }
+    }
 }
 
 #[cfg(test)]

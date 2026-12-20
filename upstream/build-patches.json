@@ -155,7 +155,8 @@
       "0183-esp32s3-wait-for-vhci-packet-completion.patch",
       "0184-bluetooth-distinguish-notification-resource-exhaustion.patch",
       "0185-esp32s3-own-wireless-cache-interrupt.patch",
-      "0186-esp32s3-stage-spi-master-dma-exchanges.patch"
+      "0186-esp32s3-stage-spi-master-dma-exchanges.patch",
+      "0187-esp32s3-camera-external-xclk.patch"
     ]
   },
   "mcuboot": {

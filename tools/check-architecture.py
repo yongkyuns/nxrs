@@ -63,6 +63,7 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # BLE's optional probe reports aggregate transport counters in task context.
     'nxrs-ble': {'log'},
     'nxrs-detector': {'microflow', 'nalgebra', 'zune-jpeg'},
+    'nxrs-camera': {'jpeg-encoder'},
     # Fixed-capacity camera/gateway wire protocol, with bounded JSON buffers.
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.
     # The actual NuttX publisher is qualified with the camera product image.
