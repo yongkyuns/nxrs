@@ -164,7 +164,7 @@ impl LiveCamera {
         };
         if requested.width == 0
             || requested.height == 0
-            || (requested.pixels == PixelFormat::Yuyv && requested.width % 2 != 0)
+            || (requested.pixels == PixelFormat::Yuyv && !requested.width.is_multiple_of(2))
         {
             return Err(DeviceError::InvalidData);
         }
@@ -426,7 +426,7 @@ impl Camera for LiveCamera {
             // SAFETY: dequeue transferred exclusive ownership from DMA.
             let bytes =
                 unsafe { core::slice::from_raw_parts_mut(buffer.pointer.as_ptr(), ready.bytes) };
-            for pixel in bytes.chunks_exact_mut(2) {
+            for pixel in bytes.as_chunks_mut::<2>().0 {
                 pixel.swap(0, 1);
             }
         }
@@ -514,7 +514,7 @@ pub fn open() -> Result<impl crate::Camera, crate::DeviceError> {
         if #[cfg(feature = "vector-jpeg")] {
             Ok(crate::software_jpeg::SoftwareJpeg::<_, ffi::vector::VectorOperations>::with_operations(camera))
         } else if #[cfg(feature = "software-jpeg")] {
-            Ok(crate::software_jpeg::SoftwareJpeg::new(camera))
+            Ok(crate::software_jpeg::SoftwareJpeg::<_>::with_operations(camera))
         } else {
             Ok(camera)
         }

@@ -54,7 +54,7 @@ impl Format {
         match self.pixels {
             PixelFormat::Gray8 => Some(pixels),
             PixelFormat::Rgb565 => pixels.checked_mul(2),
-            PixelFormat::Yuyv if self.width % 2 == 0 => pixels.checked_mul(2),
+            PixelFormat::Yuyv if self.width.is_multiple_of(2) => pixels.checked_mul(2),
             PixelFormat::Yuyv => None,
             PixelFormat::Jpeg => None,
         }

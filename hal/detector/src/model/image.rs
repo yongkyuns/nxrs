@@ -41,7 +41,7 @@ impl Workspace {
                     || image.height == 0
                     || image.width > MAX_WIDTH
                     || image.height > MAX_HEIGHT
-                    || (image.format == crate::ImageFormat::Yuyv && image.width % 2 != 0)
+                    || (image.format == crate::ImageFormat::Yuyv && !image.width.is_multiple_of(2))
                     || image.bytes.len() != usize::from(image.width) * usize::from(image.height) * 2
                 {
                     return Err(Error::Frame);

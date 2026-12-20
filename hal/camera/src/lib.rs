@@ -11,7 +11,7 @@ extern crate alloc;
 extern crate std;
 
 mod api;
-#[cfg(feature = "software-jpeg")]
+#[cfg(all(feature = "software-jpeg", any(platform = "nuttx", test)))]
 mod software_jpeg;
 pub mod capture;
 mod platform;

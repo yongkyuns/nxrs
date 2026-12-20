@@ -21,12 +21,6 @@ pub(crate) struct SoftwareJpeg<C, O = DefaultOperations> {
     operations: PhantomData<O>,
 }
 
-impl<C: Camera> SoftwareJpeg<C> {
-    pub(crate) fn new(camera: C) -> Self {
-        Self::with_operations(camera)
-    }
-}
-
 impl<C: Camera, O: CameraOperations> SoftwareJpeg<C, O> {
     pub(crate) fn with_operations(camera: C) -> Self {
         Self {
@@ -309,7 +303,7 @@ mod tests {
         }
         fn poll_frame_ref(&mut self, now_ms: u64) -> Result<Option<(Capture, &[u8])>, DeviceError> {
             self.reads += 1;
-            for pixel in self.bytes.chunks_exact_mut(2) {
+            for pixel in self.bytes.as_chunks_mut::<2>().0 {
                 pixel.copy_from_slice(&[0, 0xf8]);
             }
             let capture = Capture {
@@ -333,7 +327,7 @@ mod tests {
 
     #[test]
     fn yuyv_native_source_is_selected_and_encoded() {
-        let mut camera = SoftwareJpeg::new(RawCamera {
+        let mut camera = SoftwareJpeg::<_>::with_operations(RawCamera {
             format: None,
             reads: 0,
             yuyv: true,
@@ -359,7 +353,7 @@ mod tests {
 
     #[test]
     fn raw_capture_encodes_baseline_and_retains_the_frame_on_short_output() {
-        let mut camera = SoftwareJpeg::new(RawCamera {
+        let mut camera = SoftwareJpeg::<_>::with_operations(RawCamera {
             format: None,
             reads: 0,
             yuyv: false,

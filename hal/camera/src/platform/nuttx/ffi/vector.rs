@@ -35,7 +35,7 @@ pub(crate) struct VectorOperations;
 impl Operations for VectorOperations {
     #[inline(always)]
     fn fdct(block: &mut [i16; 64]) {
-        if block.as_ptr().addr() % 16 != 0 {
+        if !block.as_ptr().addr().is_multiple_of(16) {
             DefaultOperations::fdct(block);
             return;
         }
@@ -55,7 +55,7 @@ impl Operations for VectorOperations {
     ) {
         // The codec aligns the coefficients. A caller-supplied unaligned
         // block still uses the same portable quantizer.
-        if block.as_ptr().addr() % 16 != 0 {
+        if !block.as_ptr().addr().is_multiple_of(16) {
             DefaultOperations::quantize_block(block, output, table);
             return;
         }

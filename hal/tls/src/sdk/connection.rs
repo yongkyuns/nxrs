@@ -482,7 +482,7 @@ unsafe extern "C" fn send<T: Stream>(context: *mut c_void, input: *const u8, siz
         socket.fault.set(true);
         return unsafe { tls_io_failure() };
     };
-    let result = crate::write_profile::socket(|| {
+    let result = super::write_profile::socket(|| {
         stream.write(unsafe { std::slice::from_raw_parts(input, size) })
     });
     match result {
@@ -1068,7 +1068,7 @@ impl<T: Stream> Write for Connection<'_, T> {
         }
         let pointer = self.pending.as_ptr();
         let size = self.pending_size;
-        let result = crate::write_profile::sdk(|| {
+        let result = super::write_profile::sdk(|| {
             let status = self.operation(&mut |p| unsafe { mbedtls_ssl_write(p, pointer, size) })?;
             self.io_status(status)
         });

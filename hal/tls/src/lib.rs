@@ -86,14 +86,3 @@ pub use platform::{open, Connection, Identity};
 
 #[cfg(feature = "probe")]
 pub mod probe;
-#[cfg(feature = "probe")]
-use probe as write_profile;
-#[cfg(not(feature = "probe"))]
-mod write_profile {
-    pub(crate) fn sdk<T>(write: impl FnOnce() -> T) -> T {
-        write()
-    }
-    pub(crate) fn socket<T>(write: impl FnOnce() -> T) -> T {
-        write()
-    }
-}
