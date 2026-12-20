@@ -117,31 +117,44 @@ calling task and its existing stack. No new worker or frame buffer is needed.
 The NuttX context frame saves and restores the incoming task's coprocessor
 enable mask along with its registers, including after migration.
 
-On the physical CoreS3, five-second measurements delivered 19.40 raw FPS
-and 19.06 JPEG FPS. Mean encoding time fell from 68.52 to 45.89 ms compared
-with the preceding scalar build. The on-device numerical checks covered 128
+On the physical CoreS3, mean isolated JPEG encoding time is 44.80 ms,
+compared with 68.52 ms using scalar arithmetic. On-device numerical checks covered 128
 DCT blocks and 16,448 quantization cases. Quality-81 decoded fixture comparisons
 against the scalar encoder yielded at least 55 dB PSNR; the quantization
 kernel matched scalar arithmetic exactly.
 
-A physical 60.08-second authenticated TLS run with real PICO inference
-received 568 frames (9.45 FPS) and completed 62 observations with zero
-inference failures. Steady mean CPU utilization fell from 78–79% to 69–70%
-across both cores. Sampled allocated user heap was 2,423 kB and kernel heap
-was 96 kB. Capture peaked at 27,008 of 32,456 stack bytes, TLS at 18,704 of
-65,304, and detection at 51,536 of 130,848. No driver-flagged corrupt frames
-or TLS failures occurred during delivery. The fixture reported a TLS time
-failure at teardown. The ten FPS concurrent target remains open. An independent
-physical VSYNC count measured 1,202 sensor edges in approximately 60 seconds
-while the native camera driver completed 587 frames and recorded 279 missed
-rearm checks. There was one buffer-starvation stop. Restricting camera startup to CPU 1 timed out before its IRQ placement
-could be confirmed, so the existing placement remains. The signed Home Cam build passed separately; Freenove hardware was
-unavailable.
+For staged raw capture, the ESP32-S3 lower half observes the physical rising
+VSYNC edge through the GPIO interrupt independently of camera and GDMA reset.
+The GC0308 asserts VSYNC throughout its active frame (approximately 49.2 ms of
+its 50 ms period). A high pin level with HREF idle can therefore occur within
+the same frame. The driver completes the last memory copy, publishes the
+finished buffer and waits for an observed next edge before arming DMA. The
+static GPIO callback is registered once, masked between sessions, and shares
+the existing camera lock and frame state machine. Native JPEG continues to use
+the LCD_CAM interrupt. Stream-off masks the active source and synchronizes with
+an active callback before releasing DMA storage, including cross-core close.
 
-The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
-its original CPU across opens. Stream-off masks VSYNC at the camera and
-synchronizes with the active callback before releasing DMA storage, including
-when the camera owner closes the file from another CPU.
+An independent VSYNC and HREF diagnostic on the CoreS3 measured 1,208
+physical frame edges and 838 completed raw frames in approximately 60 seconds.
+All completed images contained exactly 240 HREF lines, with zero missed rearm
+checks compared with 225 on the baseline driver. When all three buffers are
+owned, capture pauses and resumes at a physical edge. This bounded backpressure
+explains the difference between sensor cadence and completed frames.
+
+The normal firmware fixture sustained authenticated TLS streaming for 120.00
+seconds with 1,684 fully decoded JPEGs (14.03 FPS), up from 9.44 FPS before the
+boundary fix. Each ten-second window delivered 139–141 images and ten distinct
+PICO observations. The maximum source capture interval was 1.096 s and the
+maximum emitted observation age was 653 ms. There were zero driver-flagged
+corrupt frames, TLS delivery failures or inference failures. Steady mean CPU
+was 88–90% across both cores. Allocated user heap ranged from 2,423,248 to
+2,423,512 bytes and kernel heap stayed at 96,024 bytes. Capture used 27,008 of
+32,456 stack bytes, TLS 18,704 of 65,304, and detection 51,520 of 130,848.
+Standalone capture achieved 19.80 raw FPS and 19.66 JPEG FPS in separate
+five-second isolation tests. No new worker or frame storage is required.
+The matched signed Home Cam product build passed separately. The GPIO service
+increased static DRAM by 784 bytes and observed kernel heap by 480 bytes;
+the signed image grew by 321 bytes.
 
 A driver-flagged corrupt frame is discarded and requeued without copying its
 payload. `Camera::discarded_frames()` counts these events since the last successful

@@ -1,0 +1,363 @@
+Subject: [PATCH] esp32s3: rearm staged camera only on physical frame edges
+Based-on: nuttx 4268617f28ad0ed7e900a081ea1b33c9347458b3
+
+Observe staged raw VSYNC at its GPIO independently of CAM/AFIFO reset.
+A high VSYNC level may be the active image rather than vertical blanking.
+Use the boundary state, never its level alone, to admit the next frame.
+
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -971,6 +971,7 @@
+ 	bool "Camera (DVP)"
+ 	default n
+ 	select ESP32S3_DMA
++	select ESPRESSIF_GPIO_IRQ
+ 	select DRIVERS_VIDEO
+ 	---help---
+ 		Camera controller that receives parallel DVP data from image sensors.
+--- a/arch/xtensa/src/esp32s3/esp32s3_cam.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+@@ -53,6 +53,7 @@
+ #include "hardware/esp32s3_soc.h"
+ 
+ #include "hal/cam_ll.h"
++#include "driver/gpio.h"
+ #include "soc/gpio_pins.h"
+ 
+ #include "periph_ctrl.h"
+@@ -120,6 +121,7 @@
+   bool stop_pending;             /* DMA abort has not acknowledged idle */
+ 
+   bool irq_registered;           /* Static peripheral IRQ */
++  bool vsync_irq_registered;     /* Static physical GPIO edge callback */
+   int32_t dma_channel;
+   int dma_irq_cpu;                /* Owner of the raw EOF interrupt */
+   uint32_t raw_eof_bytes;         /* 0 selects ordinary VSYNC completion */
+@@ -339,9 +341,9 @@
+   return OK;
+ }
+ 
+-/* CAM_START must be enabled to observe VSYNC. While waiting for a boundary,
+- * discard input with DMA off. At that boundary, flush the old partial frame
+- * from CAM/AFIFO and arm DMA for the next complete frame.
++/* For staged raw capture the physical GPIO edge remains observable while
++ * CAM and GDMA are stopped, including during the final memory copy. Legacy
++ * capture observes VSYNC through LCD_CAM. Arm only at a received frame edge.
+  */
+ 
+ static int IRAM_ATTR cam_prepare_frame(struct esp32s3_cam_s *priv,
+@@ -389,9 +391,9 @@
+       esp_gpio_matrix_in(CONFIG_ESP32S3_CAM_VSYNC_PIN, CAM_V_SYNC_IDX, false);
+       up_udelay(10);
+ 
+-      /* Arm while HREF is still gated, then verify physical vertical
+-       * blanking again before admitting data. A lost window is not a bad
+-       * frame: quiesce DMA and wait for a fresh boundary without a callback.
++      /* The caller observed a frame edge. Keep HREF gated until DMA is
++       * armed, and reject an asserted HREF or deasserted VSYNC. Those
++       * levels are admission guards, not evidence of a new frame edge.
+        */
+ 
+       esp32s3_dma_load(priv->dmadesc, priv->dma_channel, false);
+@@ -428,9 +430,13 @@
+       priv->vsync_cnt = 0;
+     }
+ 
+-  /* Initial or delayed start: observe a physical boundary with DMA off. */
+-
+-  cam_ll_start(priv->hw);
++  /* GPIO observes the staged path independently of CAM_START. Leave the
++   * receiver stopped until the next physical rising edge. */
++
++  if (!priv->staged)
++    {
++      cam_ll_start(priv->hw);
++    }
+   return OK;
+ }
+ 
+@@ -649,8 +655,11 @@
+ 
+   if (priv->rx_done && !priv->copying)
+     {
+-      bool boundary = esp_gpioread(CONFIG_ESP32S3_CAM_VSYNC_PIN) &&
+-                      !esp_gpioread(CONFIG_ESP32S3_CAM_HREF_PIN);
++      /* VSYNC can remain asserted throughout the active frame. Only a
++       * physical edge handled since the current frame started can admit
++       * the next frame. A pin level must never stand in for that edge. */
++
++      bool boundary = priv->vsync_cnt >= 2;
+       return cam_complete_frame(priv, boundary);
+     }
+ 
+@@ -799,6 +808,83 @@
+   return ret;
+ }
+ 
++/* Shared boundary state machine. The caller holds the camera lock. */
++
++static int IRAM_ATTR cam_frame_boundary(struct esp32s3_cam_s *priv)
++{
++  int ret = OK;
++
++  if (priv->capturing)
++    {
++      priv->vsync_cnt++;
++
++      /* First VSYNC = start of frame (DMA begins filling buffer).
++       * Second VSYNC = end of frame (buffer is complete).
++       */
++
++      if (priv->vsync_cnt == 1)
++        {
++          ret = cam_prepare_frame(priv, true);
++          if (ret < 0)
++            {
++              priv->capturing = false;
++              priv->cb = NULL;
++              priv->cb_arg = NULL;
++              return ret;
++            }
++        }
++      else if (priv->vsync_cnt >= 2 && priv->cb)
++        {
++          if (priv->staged)
++            {
++              if (!priv->rx_done)
++                {
++                  ret = cam_stage_end_rx(priv);
++                }
++              else if (priv->vsync_cnt >= 3)
++                {
++                  /* A whole additional sensor period elapsed without
++                   * the final memory DMA completing. Bound the wait and
++                   * retain storage if the abort is still pending.
++                   */
++
++                  priv->copy_failed = true;
++                  ret = cam_stop_copy(priv);
++                  if (ret == OK)
++                    {
++                      ret = cam_stage_progress(priv);
++                    }
++                  else
++                    {
++                      priv->capturing = false;
++                      priv->cb = NULL;
++                      priv->cb_arg = NULL;
++                    }
++                }
++            }
++          else
++            {
++              ret = cam_complete_frame(priv, true);
++            }
++        }
++    }
++
++  return ret;
++}
++
++static void IRAM_ATTR cam_gpio_interrupt(void *arg)
++{
++  struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)arg;
++  irqstate_t flags = rspin_lock_irqsave(&priv->lock);
++
++  if (priv->staged && priv->capturing)
++    {
++      cam_frame_boundary(priv);
++    }
++
++  rspin_unlock_irqrestore(&priv->lock, flags);
++}
++
+ static int IRAM_ATTR cam_interrupt(int irq, void *context, void *arg)
+ {
+   struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)arg;
+@@ -806,80 +892,20 @@
+   uint32_t status = cam_ll_get_interrupt_status(priv->hw);
+   int ret = OK;
+ 
+-  /* Only handle CAM VSYNC interrupt */
+-
+   if (status & LCD_CAM_CAM_VSYNC_INT_ST_M)
+     {
+-      /* Clear interrupt */
+-
+-      cam_ll_clear_interrupt_status(priv->hw,
+-                                    LCD_CAM_CAM_VSYNC_INT_CLR_M);
+-
+-      if (priv->capturing)
+-        {
+-          priv->vsync_cnt++;
+-
+-          /* First VSYNC = start of frame (DMA begins filling buffer).
+-           * Second VSYNC = end of frame (buffer is complete).
+-           */
+-
+-          if (priv->vsync_cnt == 1)
+-            {
+-              ret = cam_prepare_frame(priv, true);
+-              if (ret < 0)
+-                {
+-                  priv->capturing = false;
+-                  priv->cb = NULL;
+-                  priv->cb_arg = NULL;
+-                  goto out;
+-                }
+-            }
+-          else if (priv->vsync_cnt >= 2 && priv->cb)
+-            {
+-              if (priv->staged)
+-                {
+-                  if (!priv->rx_done)
+-                    {
+-                      ret = cam_stage_end_rx(priv);
+-                    }
+-                  else if (priv->vsync_cnt >= 3)
+-                    {
+-                      /* A whole additional sensor period elapsed without
+-                       * the final memory DMA completing. Bound the wait and
+-                       * retain storage if the abort is still pending.
+-                       */
+-
+-                      priv->copy_failed = true;
+-                      ret = cam_stop_copy(priv);
+-                      if (ret == OK)
+-                        {
+-                          ret = cam_stage_progress(priv);
+-                        }
+-                      else
+-                        {
+-                          priv->capturing = false;
+-                          priv->cb = NULL;
+-                          priv->cb_arg = NULL;
+-                        }
+-                    }
+-                }
+-              else
+-                {
+-                  ret = cam_complete_frame(priv, true);
+-                }
+-            }
+-        }
+-    }
+-
+-  /* Clear any CAM HS interrupt too */
++      cam_ll_clear_interrupt_status(priv->hw, LCD_CAM_CAM_VSYNC_INT_CLR_M);
++      if (!priv->staged)
++        {
++          ret = cam_frame_boundary(priv);
++        }
++    }
+ 
+   if (status & LCD_CAM_CAM_HS_INT_ST_M)
+     {
+-      cam_ll_clear_interrupt_status(priv->hw,
+-                                    LCD_CAM_CAM_HS_INT_CLR_M);
+-    }
+-
+-out:
++      cam_ll_clear_interrupt_status(priv->hw, LCD_CAM_CAM_HS_INT_CLR_M);
++    }
++
+   rspin_unlock_irqrestore(&priv->lock, flags);
+   return ret;
+ }
+@@ -950,7 +976,7 @@
+ 
+   /* VSYNC input */
+ 
+-  esp_configgpio(CONFIG_ESP32S3_CAM_VSYNC_PIN, INPUT);
++  esp_configgpio(CONFIG_ESP32S3_CAM_VSYNC_PIN, INPUT | RISING);
+   esp_gpio_matrix_in(CONFIG_ESP32S3_CAM_VSYNC_PIN, CAM_V_SYNC_IDX, false);
+ 
+   /* HREF (H_ENABLE) input */
+@@ -1586,6 +1612,31 @@
+       return ret;
+     }
+ 
++  /* The GPIO callback belongs to the static camera instance, just like
++   * its LCD_CAM callback. Install it in task context once; mask the pin
++   * between sessions and never free a callback while it may be running.
++   */
++
++  if (priv->staged && !priv->vsync_irq_registered)
++    {
++      /* Set the SDK's edge-clear policy as well as the pin's edge type.
++       * The static callback needs no separately allocated adapter. */
++
++      if (gpio_set_intr_type(CONFIG_ESP32S3_CAM_VSYNC_PIN,
++                             GPIO_INTR_POSEDGE) != ESP_OK ||
++          gpio_isr_handler_add(CONFIG_ESP32S3_CAM_VSYNC_PIN,
++                               cam_gpio_interrupt, priv) != ESP_OK)
++        {
++          return -EIO;
++        }
++
++      priv->vsync_irq_registered = true;
++      if (gpio_intr_disable(CONFIG_ESP32S3_CAM_VSYNC_PIN) != ESP_OK)
++        {
++          return -EIO;
++        }
++    }
++
+   /* Allocate the raw completion route in task context, only for
+    * raw capture into internal DMA storage. The device interrupt remains masked
+    * until the next frame has been armed.
+@@ -1645,10 +1696,22 @@
+   priv->capturing = ret == OK;
+   if (ret == OK)
+     {
+-      priv->hw->lc_dma_int_ena.val |= LCD_CAM_CAM_VSYNC_INT_ENA_M;
+-    }
+-  else
+-    {
++      if (priv->staged)
++        {
++          if (gpio_intr_enable(CONFIG_ESP32S3_CAM_VSYNC_PIN) != ESP_OK)
++            {
++              ret = -EIO;
++            }
++        }
++      else
++        {
++          priv->hw->lc_dma_int_ena.val |= LCD_CAM_CAM_VSYNC_INT_ENA_M;
++        }
++    }
++
++  if (ret < 0)
++    {
++      priv->capturing = false;
+       priv->cb = NULL;
+       priv->cb_arg = NULL;
+     }
+@@ -1666,6 +1729,7 @@
+   struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)data;
+   irqstate_t flags;
+   int ret;
++  int irqret = OK;
+ 
+   flags = rspin_lock_irqsave(&priv->lock);
+ 
+@@ -1674,6 +1738,11 @@
+    */
+ 
+   priv->hw->lc_dma_int_ena.val = 0;
++  if (priv->vsync_irq_registered &&
++      gpio_intr_disable(CONFIG_ESP32S3_CAM_VSYNC_PIN) != ESP_OK)
++    {
++      irqret = -EIO;
++    }
+ 
+   priv->capturing = false;
+   priv->cb = NULL;
+@@ -1693,7 +1762,7 @@
+ 
+   rspin_unlock_irqrestore(&priv->lock, flags);
+ 
+-  return ret;
++  return ret < 0 ? ret : irqret;
+ }
+ 
+ /****************************************************************************

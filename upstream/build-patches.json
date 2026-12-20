@@ -159,7 +159,8 @@
       "0187-esp32s3-camera-external-xclk.patch",
       "0189-gc0308-program-format-on-change.patch",
       "0190-camera-continuous-staged-capture.patch",
-      "0191-xtensa-save-task-cpenable.patch"
+      "0191-xtensa-save-task-cpenable.patch",
+      "0192-esp32s3-camera-physical-frame-boundary.patch"
     ]
   },
   "mcuboot": {
