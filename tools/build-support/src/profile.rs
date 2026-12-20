@@ -1584,11 +1584,17 @@ impl Profile {
                 }
                 if capability == "camera"
                     && value.get("jpeg-encoding").is_some()
-                    && !matches!(value["jpeg-encoding"].as_str(), Some("native" | "software"))
+                    && !matches!(value["jpeg-encoding"].as_str(), Some("native" | "software" | "software-vector"))
                 {
-                    return Err("camera jpeg-encoding must be native or software".into());
+                    return Err("invalid camera JPEG encoding".into());
                 }
                 if capability == "camera" {
+                    if value["jpeg-encoding"] == "software-vector"
+                        && (self.data["target"] != "xtensa-esp32s3-nuttx"
+                            || self.binding("execution") != "nuttx")
+                    {
+                        return Err("vector JPEG requires the ESP32-S3 execution HAL".into());
+                    }
                     if value.get("dma-buffer-memory").is_some()
                         && !matches!(value["dma-buffer-memory"].as_str(), Some("user" | "internal"))
                     {
@@ -2258,7 +2264,7 @@ mod tests {
     fn camera_encoding_is_explicit_and_validated() {
         let root = root();
         let mut profile = Profile::resolve(&root, "m5stack-cores3-camera-hardware").unwrap();
-        assert_eq!(profile.data["camera"]["jpeg-encoding"], "software");
+        assert_eq!(profile.data["camera"]["jpeg-encoding"], "software-vector");
         assert_eq!(profile.data["camera"]["dma-buffer-memory"], "user");
         assert_eq!(profile.data["camera"]["dma-buffer-count"], 3);
         let output = profile.cargo_output(&root, "camera", "nuttx").unwrap();

@@ -13,7 +13,7 @@ fn main() {
         "detector::open(detector::Config::default()).map_err(Into::into)"
     };
     let context = if pico {
-        "unsafe extern \"C\" { fn detector_compute_enabled() -> i32; }\n// SAFETY: qualification reads this CPU's native compute state.\nunsafe { detector_compute_enabled() }"
+        "unsafe extern \"C\" { fn execution_vector_enabled() -> i32; }\n// SAFETY: qualification reads this CPU's native compute state.\nunsafe { execution_vector_enabled() }"
     } else {
         "0"
     };

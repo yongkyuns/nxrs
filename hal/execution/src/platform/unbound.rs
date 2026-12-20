@@ -26,3 +26,8 @@ impl<T: Copy> core::ops::Deref for HeapCopy<T> {
         match self.0 {}
     }
 }
+
+/// Hosts without a separately admitted vector coprocessor need no lease.
+pub fn with_vector_context<T>(operation: impl FnOnce() -> T) -> T {
+    operation()
+}

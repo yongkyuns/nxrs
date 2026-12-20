@@ -368,7 +368,9 @@ fn resolve_camera_encoding(
     profile: &Profile,
     graph: &mut Graph,
 ) -> Result<Vec<String>> {
-    let software = profile.data["camera"]["jpeg-encoding"] == "software";
+    let encoding = profile.data["camera"]["jpeg-encoding"].as_str();
+    let vector = encoding == Some("software-vector");
+    let software = vector || encoding == Some("software");
     let mut cameras = graph
         .iter()
         .filter(|(_, package)| package.name == "nxrs-camera");
@@ -378,10 +380,12 @@ fn resolve_camera_encoding(
     if cameras.next().is_some() {
         return Err("the selected app graph contains multiple camera HAL packages".into());
     }
-    let wanted = "software-jpeg";
-    if package.features.contains(wanted) && !software {
-        return Err("software JPEG encoding requires the camera profile selection".into());
+    if package.features.contains("software-jpeg") && !software
+        || package.features.contains("vector-jpeg") && !vector
+    {
+        return Err("JPEG encoding requires the camera profile selection".into());
     }
+    let wanted = if vector { "vector-jpeg" } else { "software-jpeg" };
     if !software || package.features.contains(wanted) {
         return Ok(vec![]);
     }

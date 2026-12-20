@@ -25,3 +25,6 @@ unsafe extern "C" {
     pub(super) fn camera_stream(fd: i32, on: i32) -> i32;
     pub(super) fn rc_nx_close(fd: i32) -> i32;
 }
+
+#[cfg(feature = "vector-jpeg")]
+pub(super) mod vector;

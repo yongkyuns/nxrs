@@ -18,3 +18,6 @@
 *(.literal.*jpeg_encoder*12quantization*8quantize* .text.*jpeg_encoder*12quantization*8quantize*)
 *(.literal.*jpeg_encoder*7encoder9get_block* .text.*jpeg_encoder*7encoder9get_block*)
 *(.literal.*software_jpeg*8RawImage*11ImageBuffer12fill_buffers* .text.*software_jpeg*8RawImage*11ImageBuffer12fill_buffers*)
+
+*(.literal.camera_quantize_vector .text.camera_quantize_vector)
+*(.literal.camera_dct_vector .text.camera_dct_vector)

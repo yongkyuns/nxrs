@@ -37,6 +37,9 @@ platforms = ["linux", "macos", "windows", "nuttx"]
 # Only PICO acquires the target compute-context lease.
 required-features = ["pico-model"]
 
+[target.'cfg(target_os = "nuttx")'.dependencies]
+nxrs-execution = { path = "../execution" }
+
 [build-dependencies]
 nxrs-detector-build-support = { path = "../../tools/detector-build-support" }
 nxrs-build-support = { path = "../../tools/build-support" }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor/microflow", "vendor/ppproto", "vendor/zune-jpeg"]
+exclude = ["vendor/microflow", "vendor/ppproto", "vendor/zune-jpeg", "vendor/jpeg-encoder"]
 members = [
     "app/event-demo",
     "app/dual-imu-demo",

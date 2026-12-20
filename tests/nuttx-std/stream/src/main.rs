@@ -561,6 +561,27 @@ pub(crate) mod device {
     // Same hardware and clock settings, with no Wi-Fi, detector or stream
     // client. Measure useful frames and active owner work separately.
     fn measure_camera(mode: &str) -> Result<(), String> {
+        if mode == "jpeg" {
+            unsafe extern "C" {
+                fn nxrs_stream_cp_context_check() -> i32;
+                fn nxrs_stream_vector_check() -> i32;
+            }
+            // SAFETY: synchronous fixture checks own and join their test task.
+            let context = unsafe { nxrs_stream_cp_context_check() };
+            if context != i32::MIN {
+                println!("NXRS_CP_CONTEXT_SELFTEST result={context}");
+                if context != 0 {
+                    return Err(format!("CP context self-test {context}"));
+                }
+            }
+            let vector = unsafe { nxrs_stream_vector_check() };
+            if vector != i32::MIN {
+                println!("NXRS_JPEG_SIMD_SELFTEST result={vector}");
+                if vector != 0 {
+                    return Err(format!("JPEG vector self-test {vector}"));
+                }
+            }
+        }
         use camera::{Camera, Format, PixelFormat};
         let pixels = match mode {
             "raw" => PixelFormat::Rgb565,

@@ -7,7 +7,7 @@ iram-layout = "platform/nuttx/linker/esp32s3-camera-media.ld"
 
 [camera]
 device = "/dev/video0"
-jpeg-encoding = "software"
+jpeg-encoding = "software-vector"
 dma-buffer-memory = "user"
 # One held image, one completed image and one active DMA buffer.
 dma-buffer-count = 3

@@ -1,29 +1,46 @@
 //! Synchronous, bounded conversion for raw camera providers.
 use crate::{Camera, Capture, DeviceError, Format, JpegQuality, PixelFormat};
-use jpeg_encoder::{Encoder, EncodingError, ImageBuffer, JpegColorType};
-use std::{io, vec::Vec};
+use jpeg_encoder::{DefaultOperations, Encoder, EncodingError, ImageBuffer, JpegColorType, Operations};
+use std::{io, marker::PhantomData, vec::Vec};
 
-pub(crate) struct SoftwareJpeg<C> {
+/// A codec can use a scoped numerical context for the synchronous encode.
+pub(crate) trait CameraOperations: Operations {
+    fn run<T>(operation: impl FnOnce() -> T) -> T {
+        operation()
+    }
+}
+
+impl CameraOperations for DefaultOperations {}
+
+pub(crate) struct SoftwareJpeg<C, O = DefaultOperations> {
     camera: C,
     quality: u8,
     active: Option<(Format, Format)>,
     pending: Option<Capture>,
     source: Option<Capture>,
+    operations: PhantomData<O>,
 }
 
 impl<C: Camera> SoftwareJpeg<C> {
     pub(crate) fn new(camera: C) -> Self {
+        Self::with_operations(camera)
+    }
+}
+
+impl<C: Camera, O: CameraOperations> SoftwareJpeg<C, O> {
+    pub(crate) fn with_operations(camera: C) -> Self {
         Self {
             camera,
             quality: 81,
             active: None,
             pending: None,
             source: None,
+            operations: PhantomData,
         }
     }
 }
 
-impl<C: Camera> Camera for SoftwareJpeg<C> {
+impl<C: Camera, O: CameraOperations> Camera for SoftwareJpeg<C, O> {
     fn set_jpeg_quality(&mut self, quality: JpegQuality) -> Result<(), DeviceError> {
         if self.active.is_some() {
             return Err(DeviceError::Busy);
@@ -117,7 +134,10 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
         };
         let capacity = destination.len();
         let mut output = destination;
-        match Encoder::new(&mut output, self.quality).encode_image(image) {
+        let encoded = O::run(|| {
+            Encoder::new(&mut output, self.quality).encode_image_with_operations::<_, O>(image)
+        });
+        match encoded {
             Ok(()) => {
                 self.pending = None;
                 self.source = Some(capture);

@@ -172,7 +172,7 @@ def inspect(metadata: dict, root: Path) -> list[str]:
                 # Reviewed third-party source capsules remain external packages.
                 # Permit only the already-qualified owner and exact vendor path.
                 vendor = root / 'vendor' / dep['name']
-                if (dep['name'] not in ('microflow', 'ppproto', 'zune-jpeg')
+                if (dep['name'] not in ('microflow', 'ppproto', 'zune-jpeg', 'jpeg-encoder')
                         or dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())
                         or Path(dep_path).resolve() != vendor):
                     errors.append(f'{context}: local dependency is outside classified workspace packages')
@@ -405,7 +405,7 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
 def inspect_dependency_capsule(root: Path) -> list[str]:
     """A small patched runtime is reviewable only with complete source identity."""
     errors = []
-    for crate in ('microflow', 'ppproto', 'zune-jpeg'):
+    for crate in ('microflow', 'ppproto', 'zune-jpeg', 'jpeg-encoder'):
         capsule = root / 'vendor' / crate
         if not capsule.exists():
             continue

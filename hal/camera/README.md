@@ -107,32 +107,36 @@ until the next mutable capture call. This removes the separate raw frame
 and its full-frame CPU copy. Native JPEG cameras use the same capture and
 detection contracts and do not need raw staging.
 
-The CoreS3 sensor produces approximately 20 VSYNC edges/s. The camera profile
-selects two 240 MHz cores, 120 MHz Quad PSRAM, 40 MHz flash and a one-second
-PICO sampling interval. With three capture buffers, the physical CoreS3
-delivered 19.40 raw FPS and 13.91 software JPEG FPS in separate five-second
-sessions.
+The CoreS3 camera profile selects two 240 MHz cores, 120 MHz Quad PSRAM,
+40 MHz flash, quality 81 JPEG and a one-second PICO sampling interval. The
+ESP32-S3 vector instructions accelerate the two 8×8 numerical operations in
+the bounded software encoder. The fixed-point DCT retains two fractional
+bits between passes, and quantization uses the existing signed rounding and
+quality tables. Both kernels execute from instruction SRAM using the same
+calling task and its existing stack. No new worker or frame buffer is needed.
+The NuttX context frame saves and restores the incoming task's coprocessor
+enable mask along with its registers, including after migration.
 
-During concurrent 320×240 quality 81 streaming, the encoder shares CPU and
-memory bandwidth with TLS and PICO. Place the DCT, quantization, block loading
-and YUYV conversion in instruction SRAM along with the existing hot encoder
-routines. The CoreS3 camera profile uses 8 KiB TLS records to reduce per-record
-work, and the stream worker waits for frame publication when the transport
-is ready.
+On the physical CoreS3, five-second measurements delivered 19.40 raw FPS
+and 19.06 JPEG FPS. Mean encoding time fell from 68.52 to 45.89 ms compared
+with the preceding scalar build. The on-device numerical checks covered 128
+DCT blocks and 16,448 quantization cases. Quality-81 decoded fixture comparisons
+against the scalar encoder yielded at least 55 dB PSNR; the quantization
+kernel matched scalar arithmetic exactly.
 
-In a physical 60.04-second authenticated TLS run with real PICO inference,
-the receiver decoded 570 frames (9.49 FPS), compared with 516 (8.59 FPS)
-before these changes. PICO completed 62 observations with zero inference
-failures and a maximum duration of 567 ms. No driver-flagged corrupt frames
+A physical 60.08-second authenticated TLS run with real PICO inference
+received 568 frames (9.45 FPS) and completed 62 observations with zero
+inference failures. Steady mean CPU utilization fell from 78–79% to 69–70%
+across both cores. Sampled allocated user heap was 2,423 kB and kernel heap
+was 96 kB. Capture peaked at 27,008 of 32,456 stack bytes, TLS at 18,704 of
+65,304, and detection at 51,536 of 130,848. No driver-flagged corrupt frames
 or TLS failures occurred during delivery. The fixture reported a TLS time
-failure at teardown. The ten FPS concurrent target remains open.
-
-Steady reports measured 78–79% mean CPU utilization across the two cores,
-with approximately 83% of one core spent in capture and JPEG encoding.
-Sampled allocated user heap was 2,423 kB and kernel heap was 96–102 kB.
-Capture peaked at 26,912 of 32,456 stack bytes, TLS at 18,704 of 65,304,
-and detection at 51,520 of 130,848. The signed Home Cam product build passed
-separately. Freenove hardware was unavailable for matched physical measurements.
+failure at teardown. The ten FPS concurrent target remains open. An independent
+physical VSYNC count measured 1,202 sensor edges in approximately 60 seconds
+while the native camera driver completed 587 frames and recorded 279 missed
+rearm checks. There was one buffer-starvation stop. Restricting camera startup to CPU 1 timed out before its IRQ placement
+could be confirmed, so the existing placement remains. The signed Home Cam build passed separately; Freenove hardware was
+unavailable.
 
 The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
 its original CPU across opens. Stream-off masks VSYNC at the camera and
@@ -153,8 +157,9 @@ reports its actual compressed length. See the physical fixtures below for what
 has actually been qualified.
 
 Raw-only sensors can select `camera.jpeg-encoding = "software"` in their
-profile. The NuttX provider then uses the optional software JPEG encoder behind
-the same `Camera` interface. The encoder accepts YUYV or RGB565 directly and writes baseline JPEG to the
+profile. The ESP32-S3 profile can select `software-vector` for the same
+encoder with accelerated numerical operations. The NuttX provider uses the
+selected encoder behind the same `Camera` interface. The encoder accepts YUYV or RGB565 directly and writes baseline JPEG to the
 caller's bounded output buffer. Acquisition buffers are reserved at start;
 the encoder also uses temporary MCU-row allocations per frame. A short output buffer retains the raw capture for retry. Native JPEG
 profiles exclude this dependency. CoreS3 GC0308 frame capture and encrypted

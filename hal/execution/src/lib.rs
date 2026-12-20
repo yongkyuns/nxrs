@@ -13,7 +13,7 @@ pub enum Error {
     Io,
 }
 mod platform;
-pub use platform::configure_current;
+pub use platform::{configure_current, with_vector_context};
 
 #[cfg(feature = "probe")]
 pub mod probe;
