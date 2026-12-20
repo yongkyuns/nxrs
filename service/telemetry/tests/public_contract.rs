@@ -75,14 +75,16 @@ fn failed_budget_admission_returns_before_any_acquisition_endpoint_is_created() 
     })
     .err()
     .unwrap();
-    assert!(matches!(
-        error,
-        telemetry::CaptureSetupError::TooManyRecords {
-            required: 664,
-            stall_ms: 2_000,
-            burst_records: 64
+    match &error {
+        telemetry::CaptureSetupError::Pool {
+            capacity: 664,
+            cause: messaging::pooled::SetupError::BudgetExceeded { required, maximum },
+        } => {
+            assert_eq!(*maximum, 24 * 1024);
+            assert!(required > maximum);
         }
-    ));
+        other => panic!("unexpected capture admission failure: {other:?}"),
+    }
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert!(error.to_string().contains("664 slots"));
 }
