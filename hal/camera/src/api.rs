@@ -119,9 +119,18 @@ pub trait Camera {
         destination: &mut [u8],
     ) -> Result<Option<Capture>, DeviceError>;
 
+    /// Borrow a completed frame directly from provider-owned storage.
+    /// Implementations hold that buffer until the next poll or stop; the
+    /// caller cannot retain the view across another mutable camera call.
+    /// Providers without a borrowed-frame path return Unsupported.
+    fn poll_frame_ref(&mut self, _: u64) -> Result<Option<(Capture, &[u8])>, DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
+
     /// When the provider converted the last successful capture, borrow its
     /// original pixels. The view is valid until the next mutable call.
-    /// Native-format providers return None; the published frame is the source.
+    /// A borrowed-frame provider may also return its currently retained frame.
+    /// Other native-format providers return None; the published frame is the source.
     fn source_frame(&self) -> Option<(Capture, &[u8])> {
         None
     }

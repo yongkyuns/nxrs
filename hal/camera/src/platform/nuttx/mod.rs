@@ -119,6 +119,7 @@ pub(super) struct LiveCamera {
     swap: bool,
     queued: [bool; BUFFER_COUNT],
     ready: Option<ReadyFrame>,
+    held: Option<(ReadyFrame, Capture)>,
     stream_may_run: bool,
     next_poll_ms: Option<u64>,
     close_error: Option<DeviceError>,
@@ -144,6 +145,7 @@ impl LiveCamera {
             swap: false,
             queued: [false; BUFFER_COUNT],
             ready: None,
+            held: None,
             stream_may_run: false,
             next_poll_ms: None,
             close_error: None,
@@ -258,39 +260,16 @@ impl LiveCamera {
         self.queued[index] = true;
         Ok(())
     }
-}
-
-impl Camera for LiveCamera {
-    fn set_jpeg_quality(&mut self, quality: JpegQuality) -> Result<(), DeviceError> {
-        if let Some(error) = self.close_error {
+    fn recycle(&mut self, index: usize) -> Result<(), DeviceError> {
+        if let Err(error) = self.queue_buffer(index) {
+            self.fault = Some(error);
+            self.next_poll_ms = None;
             return Err(error);
         }
-        if self.file.is_some() || self.stream_may_run {
-            return Err(DeviceError::Busy);
-        }
-        self.jpeg_quality = Some(quality);
         Ok(())
     }
 
-    fn start(&mut self, requested: Format) -> Result<Format, DeviceError> {
-        if self.file.is_some() {
-            return Err(DeviceError::Busy);
-        }
-        if let Some(error) = self.close_error {
-            return Err(error);
-        }
-        if let Err(error) = self.configure(requested) {
-            self.stop()?;
-            return Err(error);
-        }
-        Ok(requested)
-    }
-
-    fn poll_frame(
-        &mut self,
-        now_ms: u64,
-        destination: &mut [u8],
-    ) -> Result<Option<Capture>, DeviceError> {
+    fn dequeue_ready(&mut self, now_ms: u64) -> Result<Option<ReadyFrame>, DeviceError> {
         let format = self.format.ok_or(DeviceError::Io)?;
         if let Some(error) = self.fault {
             return Err(error);
@@ -299,6 +278,9 @@ impl Camera for LiveCamera {
             return Err(DeviceError::InvalidData);
         }
         self.last_poll_ms = Some(now_ms);
+        if let Some((held, _)) = self.held.take() {
+            self.recycle(held.index)?;
+        }
         let fd = self.file.as_ref().ok_or(DeviceError::Io)?.as_raw_fd();
         if self.ready.is_none() {
             let (mut index, mut address, mut capacity, mut bytes, mut flags) = (0, 0, 0, 0, 0);
@@ -349,11 +331,7 @@ impl Camera for LiveCamera {
                 // bridge normalizes that flag; ownership checks above still
                 // apply. Never copy or publish its possibly corrupt payload.
                 self.discarded_frames = self.discarded_frames.saturating_add(1);
-                if let Err(error) = self.queue_buffer(index) {
-                    self.fault = Some(error);
-                    self.next_poll_ms = None;
-                    return Err(error);
-                }
+                self.recycle(index)?;
                 self.next_poll_ms = Some(now_ms.saturating_add(5));
                 return Ok(None);
             }
@@ -367,7 +345,45 @@ impl Camera for LiveCamera {
                 bytes: bytes as usize,
             });
         }
-        let ready = self.ready.ok_or(DeviceError::Io)?;
+        Ok(self.ready)
+    }
+}
+
+impl Camera for LiveCamera {
+    fn set_jpeg_quality(&mut self, quality: JpegQuality) -> Result<(), DeviceError> {
+        if let Some(error) = self.close_error {
+            return Err(error);
+        }
+        if self.file.is_some() || self.stream_may_run {
+            return Err(DeviceError::Busy);
+        }
+        self.jpeg_quality = Some(quality);
+        Ok(())
+    }
+
+    fn start(&mut self, requested: Format) -> Result<Format, DeviceError> {
+        if self.file.is_some() {
+            return Err(DeviceError::Busy);
+        }
+        if let Some(error) = self.close_error {
+            return Err(error);
+        }
+        if let Err(error) = self.configure(requested) {
+            self.stop()?;
+            return Err(error);
+        }
+        Ok(requested)
+    }
+
+    fn poll_frame(
+        &mut self,
+        now_ms: u64,
+        destination: &mut [u8],
+    ) -> Result<Option<Capture>, DeviceError> {
+        let Some(ready) = self.dequeue_ready(now_ms)? else {
+            return Ok(None);
+        };
+        let format = self.format.ok_or(DeviceError::Io)?;
         if destination.len() < ready.bytes {
             return Err(DeviceError::Full);
         }
@@ -390,11 +406,7 @@ impl Camera for LiveCamera {
             };
         }
         self.ready = None;
-        if let Err(error) = self.queue_buffer(ready.index) {
-            self.fault = Some(error);
-            self.next_poll_ms = None;
-            return Err(error);
-        }
+        self.recycle(ready.index)?;
         self.next_poll_ms = Some(now_ms);
         // Observation time, not a claimed sensor exposure timestamp.
         Ok(Some(Capture {
@@ -402,6 +414,42 @@ impl Camera for LiveCamera {
             len: ready.bytes,
             timestamp_ms: now_ms,
         }))
+    }
+
+    fn poll_frame_ref(&mut self, now_ms: u64) -> Result<Option<(Capture, &[u8])>, DeviceError> {
+        let Some(ready) = self.dequeue_ready(now_ms)? else {
+            return Ok(None);
+        };
+        let format = self.format.ok_or(DeviceError::Io)?;
+        if self.swap {
+            let buffer = self.buffers[ready.index].as_mut().ok_or(DeviceError::Io)?;
+            // SAFETY: dequeue transferred exclusive ownership from DMA.
+            let bytes =
+                unsafe { core::slice::from_raw_parts_mut(buffer.pointer.as_ptr(), ready.bytes) };
+            for pixel in bytes.chunks_exact_mut(2) {
+                pixel.swap(0, 1);
+            }
+        }
+        self.ready = None;
+        self.held = Some((
+            ready,
+            Capture {
+                format,
+                len: ready.bytes,
+                timestamp_ms: now_ms,
+            },
+        ));
+        self.next_poll_ms = Some(now_ms);
+        Ok(self.source_frame())
+    }
+
+    fn source_frame(&self) -> Option<(Capture, &[u8])> {
+        let (held, capture) = self.held?;
+        let buffer = self.buffers[held.index].as_ref()?;
+        // SAFETY: the held buffer is dequeued and remains out of the
+        // native FIFO until the next mutable poll, or quiescent stop.
+        let bytes = unsafe { core::slice::from_raw_parts(buffer.pointer.as_ptr(), held.bytes) };
+        Some((capture, bytes))
     }
 
     fn next_poll_at_ms(&self) -> Option<u64> {
@@ -433,6 +481,7 @@ impl Camera for LiveCamera {
         self.format = None;
         self.queued = [false; BUFFER_COUNT];
         self.ready = None;
+        self.held = None;
         self.next_poll_ms = None;
         self.last_poll_ms = None;
         self.fault = None;

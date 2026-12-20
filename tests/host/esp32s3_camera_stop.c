@@ -12,6 +12,8 @@
 #define OK 0
 #define ESP32S3_CAM_DMA_ALIGN 64
 #define ESP32S3_CAM_DMA_BUFLEN 4096
+#define ESP32S3_CAM_RAW_NODE 3840
+#define ESP32S3_PERIPH_DMA_IN_CH0 66
 #define ESP32S3_DMA_CTRL_DATALEN_S 0
 #define ESP32S3_DMA_CTRL_DATALEN_V 4095
 #define IMGDATA_PIX_FMT_JPEG 1
@@ -45,6 +47,11 @@ struct esp32s3_cam_s {
   bool irq_registered;
   bool capturing, stop_pending;
   int cpuint, dma_channel, lock;
+  int dma_irq_cpu, copy_channel, copy_irq_cpu;
+  uint32_t raw_eof_bytes, raw_nodes, staging_size, captured_nodes, copied_nodes;
+  uint8_t *staging;
+  struct esp32s3_dmadesc_s *copydesc;
+  bool staged, copying, rx_done, copy_failed;
   struct esp32s3_dmadesc_s *dmadesc;
   uint8_t *fb;
   uint32_t fb_size;
@@ -57,6 +64,7 @@ struct esp32s3_cam_s {
 };
 static unsigned park, fifo, reset_fifo, reads, resets, releases, frees;
 static unsigned callbacks, enables, irq_teardowns, stop_commands;
+static int last_error;
 static unsigned cpu, irq_registrations;
 static int irq_cpu = -1;
 static bool stop_from_callback;
@@ -73,10 +81,23 @@ static void rspin_unlock_irqrestore(int *lock, irqstate_t f) { spin_unlock_irqre
 static void cam_ll_stop(struct hw_s *hw) { (void)hw; }
 static void cam_ll_reset(struct hw_s *hw) { (void)hw; }
 static void cam_ll_fifo_reset(struct hw_s *hw) { (void)hw; }
-static void esp32s3_dma_disable(int ch, bool tx) { assert(ch == 2 && !tx); stop_commands++; }
+static void esp32s3_dma_disable(int ch, bool tx)
+{
+  assert(ch == 3 || (ch == 2 && !tx));
+  if (ch == 2) stop_commands++;
+}
 static void esp32s3_dma_reset_channel(int ch, bool tx)
 { assert(ch == 2 && !tx); resets++; fifo = reset_fifo; }
 static void esp32s3_dma_release(int ch) { assert(ch == 2); releases++; }
+static void esp32s3_dma_enable_interrupt(int ch, bool tx, uint32_t mask, bool on)
+{ (void)ch; (void)tx; (void)mask; (void)on; }
+static void esp32s3_dma_clear_interrupt(int ch, bool tx, uint32_t mask)
+{ (void)ch; (void)tx; (void)mask; }
+static bool esp32s3_dma_is_idle(int ch, bool tx)
+{ (void)tx; return ch == 2 && park != 0; }
+static uint32_t esp32s3_dma_setup(struct esp32s3_dmadesc_s *desc, uint32_t n,
+                                 uint8_t *buf, uint32_t len, bool tx, int ch)
+{ (void)desc; (void)n; (void)buf; (void)tx; (void)ch; return len; }
 static void cam_ll_clear_interrupt_status(struct hw_s *hw, unsigned s) { (void)hw; (void)s; }
 static void cam_ll_set_recv_data_bytelen(struct hw_s *hw, unsigned s) { (void)hw; (void)s; }
 static void cam_ll_enable_vsync_filter(struct hw_s *hw, bool v) { (void)hw; (void)v; }
@@ -112,14 +133,17 @@ static void esp_teardown_irq(int p, int irq)
     irq_teardowns++;
   }
 }
-static void kmm_free(void *p) { assert(p); frees++; }
+static int esp_teardown_irq_on_cpu(int source, int owner)
+{ (void)source; (void)owner; return 0; }
+static void kmm_free(void *p) { if (p) frees++; }
 static int esp32s3_cam_stop_capture(struct imgdata_s *data);
 #include "camera_stop.inc"
 static void capture_done(int error, uint32_t len, const struct timeval *ts, void *arg)
 {
-  (void)error; (void)len; (void)ts;
+  (void)len; (void)ts;
   struct esp32s3_cam_s *p = arg;
   callbacks++;
+  last_error = error;
   if (stop_from_callback) assert(esp32s3_cam_stop_capture(&p->data) == 0);
   else p->capturing = false;
 }
@@ -130,6 +154,7 @@ int main(int argc, char **argv)
   struct esp32s3_dmadesc_s descriptor = {.ctrl = 2};
   uint8_t buffer[64];
   struct esp32s3_cam_s p = {.hw = &hw, .dma_channel = 2, .capturing = true,
+    .copy_channel = -1, .dma_irq_cpu = -1, .copy_irq_cpu = -1,
     .cb = capture_done, .dmadesc = &descriptor, .fb = buffer, .fb_size = 64,
     .fb_allocated = true, .width = 1, .height = 1, .vsync_cnt = 1};
   p.cb_arg = &p;
@@ -186,6 +211,43 @@ int main(int argc, char **argv)
       assert(irq_registrations == 1 && releases == 1);
       assert(hw.lc_dma_int_ena.val == 0);
       break;
+#ifdef TEST_STAGED
+    case 6: { /* Reject a ring slot when capture reaches its next reuse. */
+      struct esp32s3_dmadesc_s nodes[10] = {0};
+      p.dmadesc = nodes;
+      p.raw_nodes = 10;
+      p.staging_size = 8 * ESP32S3_CAM_RAW_NODE;
+      assert(!cam_copy_late(&p));
+      nodes[7].ctrl = ESP32S3_CAM_RAW_NODE;
+      assert(cam_copy_late(&p));
+      p.copied_nodes = 1;
+      assert(!cam_copy_late(&p));
+      nodes[8].ctrl = ESP32S3_CAM_RAW_NODE;
+      assert(cam_copy_late(&p));
+      break;
+    }
+    case 7: /* A copy missing its next whole frame boundary is invalid. */
+      park = DMA_INLINK_PARK_CH0;
+      p.staged = true;
+      p.rx_done = true;
+      p.vsync_cnt = 2;
+      stop_from_callback = true;
+      assert(cam_interrupt(0, NULL, &p) == 0);
+      assert(callbacks == 1 && last_error == EIO && !p.capturing);
+      break;
+    case 8: /* A stalled memory DMA must acknowledge stop before release. */
+      park = DMA_INLINK_PARK_CH0;
+      p.staged = true;
+      p.rx_done = true;
+      p.copying = true;
+      p.copy_channel = 3;
+      p.vsync_cnt = 2;
+      assert(cam_interrupt(0, NULL, &p) == -EAGAIN);
+      assert(callbacks == 0 && !p.capturing && !p.cb && p.copying);
+      assert(esp32s3_cam_uninit(&p.data) == -EAGAIN);
+      assert(p.dmadesc == &descriptor && p.fb == buffer && frees == 0);
+      break;
+#endif
     default: return 2;
   }
   return 0;

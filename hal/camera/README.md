@@ -80,43 +80,44 @@ contract is used only by synthetic qualification. Camera-local `close.c` reports
 consumptive close status. No native ioctl struct or errno crosses the scalar ABI.
 
 The live adapter owns one or two 64-byte-aligned DMA buffers in a FIFO queue.
-It prequeues the selected number at startup. Two buffers allow capture to
-continue while the owner consumes a frame. It
-copies only after nonblocking dequeue, validates the returned buffer identity,
-and requeues only after the copy. It retains a ready frame if the caller's
-buffer is too small, and normalizes big-endian sensor RGB565 to the contract's
-little-endian RGB565. Stop must quiesce DMA before storage is released. Failed
-stream-off retains storage for retry; Drop fails closed if quiescence is unknown.
+It validates buffer identity and length on dequeue. `Camera::poll_frame` copies
+into caller storage and requeues the buffer; `Camera::poll_frame_ref` borrows
+the dequeued buffer until the next mutable poll or successful stop. Both paths
+normalize RGB565 byte order. A short destination retains the frame for retry.
+Stop must quiesce DMA before storage is released; failures retain the storage.
+Profiles select the buffer count and memory through `camera.dma-buffer-count`
+and `camera.dma-buffer-memory`. The internal setting uses the kernel heap on
+flat NuttX targets with a separate internal SRAM heap.
 
-NuttX profiles may select `camera.dma-buffer-memory = "internal"` and
-`camera.dma-buffer-count = 1`. The defaults retain two buffers in the user heap.
-Internal allocation uses the kernel heap on flat targets with a separate kernel
-heap in internal SRAM. Allocation failure is reported before capture starts.
-CoreS3 selects one 153,600-byte internal DMA buffer for QVGA raw capture.
-The software encoder prefers native packed YUYV and falls back to RGB565
-when the camera refuses that format. YUYV supplies luma and chroma directly
-to the JPEG encoder, requiring no RGB-to-YCbCr conversion. The encoder retains
-one raw frame in PSRAM. After successful publication, `Session::latest_source_frame`
-borrows those original pixels with the same frame sequence as the JPEG.
-The caller may submit the source to the detector if it fits the detector's
-preallocated input buffer; native JPEG cameras use the published image.
-The view ends at the next mutable capture call.
-With both CoreS3 cores at 240 MHz, 80 MHz Quad PSRAM and 64-byte cache lines,
-an independent VSYNC counter measured 20 sensor boundaries/s. The standalone
-capture test delivered 6.6 raw frames/s, with roughly 35 ms spent copying each
-153,600-byte frame. JPEG encoding added about 96 ms per frame. With Wi-Fi,
-authenticated TLS and PICO running together, a 60-second physical test delivered
-250 decoded images (4.16 FPS), with zero driver-flagged corrupt frames.
-Nine PICO inferences completed; their latency exceeded the freshness deadline.
-The 17 FPS capture, 10 FPS stream and 1 Hz fresh detection targets remain open.
+The CoreS3 profile uses two QVGA buffers in PSRAM (307,200 bytes) and the
+ESP32-S3 raw capture lower half stages eight 3,840-byte nodes in internal SRAM
+(30,720 bytes). A second GDMA channel moves completed nodes to PSRAM while
+camera DMA continues writing the other slots. Neither channel needs a new
+worker. A completed frame is published only after both DMA transfers finish.
+A late or incomplete transfer invalidates the frame; restart and close retain
+storage until the channels acknowledge stop. V4L2 prepares and synchronizes
+external buffers in task context at queue and dequeue boundaries.
 
-A two-buffer PSRAM DMA control discarded half its raw frames even without
-network or inference activity. Aligned SIMD copy also failed to improve
-transfer time. Internal DMA remains selected. The capture lower half needs
-a reliable continuous capture path before increasing the raw frame rate.
-The OV3660's native JPEG path and CoreS3's raw path share the same capture,
-streaming, and detection contracts. The unavailable Freenove board prevents a
-matched physical throughput comparison.
+The software encoder prefers native packed YUYV and falls back to RGB565.
+It encodes directly from the borrowed frame; the original pixels remain
+available through `Session::latest_source_frame` with the JPEG sequence
+until the next mutable capture call. This removes the separate raw frame
+and its full-frame CPU copy. Native JPEG cameras use the same capture and
+detection contracts and do not need raw staging.
+
+The CoreS3 sensor produces 20 VSYNC edges/s. The camera profile selects
+two 240 MHz cores, 120 MHz Quad PSRAM and 40 MHz flash. On the CoreS3 the
+staging path delivered 19.80 raw FPS and 9.87 software JPEG FPS in successive
+five-second sessions without driver-flagged corrupt frames. With Wi-Fi,
+authenticated TLS and real PICO inference, it delivered 428 decoded frames in
+60.02 seconds (7.13 FPS), again with zero camera discards. An initial TLS time
+failure recovered before the measured streaming window. The previous single
+internal DMA buffer delivered 4.16 FPS in the combined workload. Late
+inference still exceeds its freshness deadline under full load; 10 FPS
+streaming and 1 Hz fresh detection remain open. The 80 MHz PSRAM/flash control
+delivered 9.80 raw FPS and 5.31 decoded FPS with 16 camera discards during the
+combined workload. Freenove hardware was unavailable for a matched physical
+comparison.
 
 The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
 its original CPU across opens. Stream-off masks VSYNC at the camera and
@@ -138,10 +139,9 @@ has actually been qualified.
 
 Raw-only sensors can select `camera.jpeg-encoding = "software"` in their
 profile. The NuttX provider then uses the optional software JPEG encoder behind
-the same `Camera` interface. The encoder accepts RGB565 directly and writes
-baseline JPEG to the caller's bounded output buffer. It reserves one raw frame
-at start (153,600 B at QVGA); the encoder also uses temporary MCU-row allocations
-per frame. A short output buffer retains the raw capture for retry. Native JPEG
+the same `Camera` interface. The encoder accepts YUYV or RGB565 directly and writes baseline JPEG to the
+caller's bounded output buffer. Acquisition buffers are reserved at start;
+the encoder also uses temporary MCU-row allocations per frame. A short output buffer retains the raw capture for retry. Native JPEG
 profiles exclude this dependency. CoreS3 GC0308 frame capture and encrypted
 stream delivery have been physically qualified; see the results above.
 

@@ -544,9 +544,9 @@ pub(crate) mod device {
         use camera::{Camera, Format, PixelFormat};
         let pixels = match mode {
             "raw" => PixelFormat::Rgb565,
-            "yuyv" => PixelFormat::Yuyv,
+            "yuyv" | "borrow-yuyv" => PixelFormat::Yuyv,
             "jpeg" => PixelFormat::Jpeg,
-            _ => return Err("use measure-camera raw|yuyv|jpeg".into()),
+            _ => return Err("use measure-camera raw|yuyv|borrow-yuyv|jpeg".into()),
         };
         let format = Format {
             width: 320,
@@ -579,9 +579,19 @@ pub(crate) mod device {
             let mut max_poll = 0u128;
             while origin.elapsed() < Duration::from_secs(5) {
                 let before = Instant::now();
-                let frame = camera
-                    .poll_frame(now(origin), data)
-                    .map_err(|e| format!("camera read {e:?}"))?;
+                let frame = if mode == "borrow-yuyv" {
+                    camera
+                        .poll_frame_ref(now(origin))
+                        .map_err(|e| format!("borrowed camera read {e:?}"))?
+                        .map(|(capture, bytes)| {
+                            assert_eq!(capture.len, bytes.len());
+                            capture
+                        })
+                } else {
+                    camera
+                        .poll_frame(now(origin), data)
+                        .map_err(|e| format!("camera read {e:?}"))?
+                };
                 let elapsed = before.elapsed().as_micros();
                 if let Some(frame) = frame {
                     if frame.format != format

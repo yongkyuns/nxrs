@@ -9,7 +9,6 @@ pub(crate) struct SoftwareJpeg<C> {
     active: Option<(Format, Format)>,
     pending: Option<Capture>,
     source: Option<Capture>,
-    raw: Vec<u8>,
 }
 
 impl<C: Camera> SoftwareJpeg<C> {
@@ -20,7 +19,6 @@ impl<C: Camera> SoftwareJpeg<C> {
             active: None,
             pending: None,
             source: None,
-            raw: Vec::new(),
         }
     }
 }
@@ -54,13 +52,6 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
             pixels: PixelFormat::Rgb565,
             ..requested
         };
-        let size = raw.raw_len().ok_or(DeviceError::Full)?;
-        if self.raw.len() < size {
-            self.raw
-                .try_reserve_exact(size - self.raw.len())
-                .map_err(|_| DeviceError::Full)?;
-        }
-        self.raw.resize(size, 0);
         // Prefer the sensor's native YCbCr data for JPEG. RGB565-only cameras
         // use the same conversion API and fall back on capability refusal.
         let yuyv = Format {
@@ -101,18 +92,23 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
         if format.pixels != PixelFormat::Jpeg {
             return self.camera.poll_frame(now_ms, destination);
         }
-        let bytes = source.raw_len().ok_or(DeviceError::InvalidData)?;
-        let raw = &mut self.raw[..bytes];
         if self.pending.is_none() {
-            let Some(capture) = self.camera.poll_frame(now_ms, raw)? else {
+            let Some((capture, raw)) = self.camera.poll_frame_ref(now_ms)? else {
                 return Ok(None);
             };
-            if capture.format != source || capture.len != raw.len() {
+            if capture.format != source
+                || source.raw_len() != Some(raw.len())
+                || capture.len != raw.len()
+            {
                 return Err(DeviceError::InvalidData);
             }
             self.pending = Some(capture);
         }
         let capture = self.pending.ok_or(DeviceError::Io)?;
+        let (retained, raw) = self.camera.source_frame().ok_or(DeviceError::Io)?;
+        if retained != capture || raw.len() != capture.len {
+            return Err(DeviceError::InvalidData);
+        }
         let image = RawImage {
             bytes: raw,
             format: source,
@@ -138,9 +134,25 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
         }
     }
 
+    fn poll_frame_ref(&mut self, now_ms: u64) -> Result<Option<(Capture, &[u8])>, DeviceError> {
+        let (format, _) = self.active.ok_or(DeviceError::Io)?;
+        if format.pixels == PixelFormat::Jpeg {
+            return Err(DeviceError::Unsupported);
+        }
+        self.camera.poll_frame_ref(now_ms)
+    }
+
     fn source_frame(&self) -> Option<(Capture, &[u8])> {
-        self.source
-            .map(|capture| (capture, &self.raw[..capture.len]))
+        if self
+            .active
+            .is_some_and(|(format, _)| format.pixels != PixelFormat::Jpeg)
+        {
+            return self.camera.source_frame();
+        }
+        let capture = self.source?;
+        self.camera
+            .source_frame()
+            .filter(|(retained, bytes)| *retained == capture && bytes.len() == capture.len)
     }
 
     fn next_poll_at_ms(&self) -> Option<u64> {
@@ -245,6 +257,8 @@ mod tests {
         format: Option<Format>,
         reads: usize,
         yuyv: bool,
+        retained: Option<Capture>,
+        bytes: [u8; 16 * 16 * 2],
     }
     impl Camera for RawCamera {
         fn start(&mut self, format: Format) -> Result<Format, DeviceError> {
@@ -261,18 +275,35 @@ mod tests {
             now_ms: u64,
             bytes: &mut [u8],
         ) -> Result<Option<Capture>, DeviceError> {
+            let Some((capture, source)) = self.poll_frame_ref(now_ms)? else {
+                return Ok(None);
+            };
+            if bytes.len() < capture.len {
+                return Err(DeviceError::Full);
+            }
+            bytes[..capture.len].copy_from_slice(source);
+            Ok(Some(capture))
+        }
+        fn poll_frame_ref(&mut self, now_ms: u64) -> Result<Option<(Capture, &[u8])>, DeviceError> {
             self.reads += 1;
-            for pixel in bytes.chunks_exact_mut(2) {
+            for pixel in self.bytes.chunks_exact_mut(2) {
                 pixel.copy_from_slice(&[0, 0xf8]);
             }
-            Ok(Some(Capture {
-                format: self.format.unwrap(),
-                len: bytes.len(),
+            let capture = Capture {
+                format: self.format.ok_or(DeviceError::Io)?,
+                len: self.bytes.len(),
                 timestamp_ms: now_ms,
-            }))
+            };
+            self.retained = Some(capture);
+            Ok(Some((capture, &self.bytes)))
+        }
+        fn source_frame(&self) -> Option<(Capture, &[u8])> {
+            self.retained
+                .map(|capture| (capture, self.bytes.as_slice()))
         }
         fn stop(&mut self) -> Result<(), DeviceError> {
             self.format = None;
+            self.retained = None;
             Ok(())
         }
     }
@@ -283,6 +314,8 @@ mod tests {
             format: None,
             reads: 0,
             yuyv: true,
+            retained: None,
+            bytes: [0; 16 * 16 * 2],
         });
         let requested = Format {
             width: 16,
@@ -307,6 +340,8 @@ mod tests {
             format: None,
             reads: 0,
             yuyv: false,
+            retained: None,
+            bytes: [0; 16 * 16 * 2],
         });
         let requested = Format {
             width: 16,

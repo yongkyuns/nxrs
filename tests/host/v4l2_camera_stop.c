@@ -56,7 +56,13 @@ typedef struct capture_type_inf_s {
   void *fds;
   unsigned seqnum;
 } capture_type_inf_t;
-struct imgdata_s { struct { void (*free)(struct imgdata_s *, void *); void *(*alloc)(struct imgdata_s *,unsigned,unsigned); } *ops; };
+struct imgdata_s;
+struct imgdata_ops_s {
+  void (*free)(struct imgdata_s *, void *);
+  void *(*alloc)(struct imgdata_s *, unsigned, unsigned);
+  int (*prepare_buf)(struct imgdata_s *, uint8_t *, uint32_t);
+};
+struct imgdata_s { struct imgdata_ops_s *ops; };
 struct imgsensor_s { int unused; };
 typedef struct capture_mng_s {
   unsigned open_num;
@@ -127,6 +133,8 @@ int main(int argc, char **argv)
 {
   assert(argc == 2);
   struct imgdata_s data = {0}; struct imgsensor_s sensor = {0};
+  struct imgdata_ops_s ops = {0};
+  data.ops = &ops;
   capture_mng_t c = {.open_num=1, .imgdata=&data, .imgsensor=&sensor};
   c.capture_inf.bufinf.vbuf_next = &container;
   c.capture_inf.remaining_capnum = -1;
