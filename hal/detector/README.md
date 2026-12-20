@@ -162,6 +162,11 @@ records stage timings and current concurrent throughput. The
 [original PICO qualification report](../../docs/camera-pico-qualification.md)
 keeps paired accuracy, localization and earlier physical measurements.
 
+PICO preprocessing writes quantized RGB directly into the exclusively owned
+SDK input tensor. This removes a 150,528-byte redundant allocation and copy.
+The row interpolation retains the same Q8 pixel-center weights and final Q16
+rounding. The native execution lease still covers synchronous numerical work.
+
 The evaluator records full HAL-call latency; it does not expose or separately
 claim preprocessing time. Dataset preparation remains in `tests/detection`.
 Video FPS, per-inference time, inference cadence and detection accuracy are

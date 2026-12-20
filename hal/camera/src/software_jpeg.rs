@@ -82,6 +82,8 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
         Ok(requested)
     }
 
+    // Keep the codec separately linkable for instruction RAM placement.
+    #[inline(never)]
     fn poll_frame(
         &mut self,
         now_ms: u64,
@@ -113,14 +115,15 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
             bytes: raw,
             format: source,
         };
-        let mut output = io::Cursor::new(destination);
+        let capacity = destination.len();
+        let mut output = destination;
         match Encoder::new(&mut output, self.quality).encode_image(image) {
             Ok(()) => {
                 self.pending = None;
                 self.source = Some(capture);
                 Ok(Some(Capture {
                     format,
-                    len: output.position() as usize,
+                    len: capacity - output.len(),
                     timestamp_ms: capture.timestamp_ms,
                 }))
             }

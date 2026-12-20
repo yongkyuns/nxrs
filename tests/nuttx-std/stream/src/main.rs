@@ -322,8 +322,8 @@ pub(crate) mod device {
                     },
                     Policy::default(),
                     || {
-                        // Match the product: synchronous inference runs below media delivery.
-                        execution::configure_current(execution::Priority::Background)
+                        // Match the product: inference and media delivery use normal priority.
+                        execution::configure_current(execution::Priority::Normal)
                             .map_err(|_| Error::Worker)?;
                         stage("detection_worker");
                         report_model_stack();

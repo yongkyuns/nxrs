@@ -58,8 +58,8 @@ fn run_live<D: Camera, O: StreamOutput>(
                 },
                 detection_service::Policy::default(),
                 || {
-                    // Keep synchronous inference below capture and video delivery.
-                    execution::configure_current(execution::Priority::Background)
+                    // Schedule the model alongside media delivery at normal priority.
+                    execution::configure_current(execution::Priority::Normal)
                         .map_err(|_| detection_service::Error::Worker)?;
                     detector::open(detector::Config::default()).map_err(Into::into)
                 },

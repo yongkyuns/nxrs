@@ -227,6 +227,14 @@ mod device {
                     .map_err(|_| tls::Error::Time)?;
                 }
             }
+            #[cfg(feature = "probe")]
+            if sequence > 1 {
+                let profile = tls::probe::take();
+                writeln!(stdout, "NXRS_TLS_WRITE_PROFILE sdk_calls={} sdk_us={} bytes={} socket_calls={} socket_us={} socket_bytes={}",
+                         profile.sdk_calls, profile.sdk_us, profile.accepted_bytes,
+                         profile.socket_calls, profile.socket_us, profile.socket_bytes)
+                    .map_err(|_| tls::Error::Time)?;
+            }
             let deadline = started + Duration::from_secs(1);
             let mut response = [0; 20];
             read_exact(&mut std::io::stdin(), &mut response, deadline)

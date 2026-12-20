@@ -2,18 +2,24 @@
 extends = "esp32s3-camera-stream"
 board = "esp32s3-m5-cores3:nsh"
 board-dir = "../board"
+iram-layout = "platform/nuttx/linker/esp32s3-camera-media.ld"
 
 [camera]
 device = "/dev/video0"
 jpeg-encoding = "software"
 dma-buffer-memory = "user"
-dma-buffer-count = 2
+# One held image, one completed image and one active DMA buffer.
+dma-buffer-count = 3
+
+[scheduling]
+background = 80
+normal = 100
 
 [detector]
 # The raw camera and TLS path let numerical work progress on CPU 0.
 model = "pico"
 stack-bytes = 131072
-sample-ms = 500
+sample-ms = 1000
 compute-core = 0
 
 [kconfig]

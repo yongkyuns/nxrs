@@ -6,8 +6,6 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 const RECORD: usize = 4096;
-// Application writes may be short without reducing native handshake/read buffers.
-const WRITE_CHUNK: usize = 1024;
 const HANDSHAKE: Duration = Duration::from_secs(5);
 const VERIFY_STEP_OPS: u32 = 64;
 // RFC 5280 id-kp-serverAuth/clientAuth OID contents, parsed by the SDK.
@@ -483,7 +481,10 @@ unsafe extern "C" fn send<T: Stream>(context: *mut c_void, input: *const u8, siz
         socket.fault.set(true);
         return unsafe { tls_io_failure() };
     };
-    match stream.write(unsafe { std::slice::from_raw_parts(input, size) }) {
+    let result = crate::write_profile::socket(|| {
+        stream.write(unsafe { std::slice::from_raw_parts(input, size) })
+    });
+    match result {
         Ok(n) if n > 0 && n <= size => {
             socket.bytes.set(socket.bytes.get() - n);
             n as c_int
@@ -578,7 +579,7 @@ pub struct Connection<'a, T: Stream = TcpStream> {
     ssl: Opaque,
     peer: Peer,
     socket: Box<Socket<T>>,
-    pending: Box<[u8; WRITE_CHUNK]>,
+    pending: Box<[u8]>,
     pending_size: usize,
     identity: &'a Identity,
     until: Instant,
@@ -738,6 +739,22 @@ impl Identity {
         #[cfg(not(feature = "pairing"))]
         let handshake = HANDSHAKE;
         stream.prepare().map_err(|_| Error::Io)?;
+        let record_limit = stream
+            .record_write_limit()
+            .min(if matches!(peer, Peer::Enrolled { .. }) {
+                RECORD
+            } else {
+                1024
+            });
+        if record_limit == 0 {
+            return Err(Error::InvalidInput);
+        }
+        let mut pending = Vec::new();
+        pending
+            .try_reserve_exact(record_limit)
+            .map_err(|_| Error::Capacity)?;
+        pending.resize(record_limit, 0);
+        let pending = pending.into_boxed_slice();
         let socket = try_boxed(Socket {
             stream: RefCell::new(Some(stream)),
             until: Cell::new(until.min(now + handshake)),
@@ -747,7 +764,6 @@ impl Identity {
             fault: Cell::new(false),
             read_probe: Cell::new(ReadProbe::Inactive),
         })?;
-        let pending = try_boxed([0u8; WRITE_CHUNK])?;
         let ssl = unsafe {
             Opaque::new(
                 tls_ssl_size(),
@@ -1043,7 +1059,7 @@ impl<T: Stream> Write for Connection<'_, T> {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         if self.pending_size == 0 {
-            self.pending_size = input.len().min(WRITE_CHUNK);
+            self.pending_size = input.len().min(self.pending.len());
             self.pending[..self.pending_size].copy_from_slice(&input[..self.pending_size]);
         } else if input.get(..self.pending_size) != Some(&self.pending[..self.pending_size]) {
             self.fail(Error::InvalidInput);
@@ -1051,14 +1067,16 @@ impl<T: Stream> Write for Connection<'_, T> {
         }
         let pointer = self.pending.as_ptr();
         let size = self.pending_size;
-        let status = self.operation(&mut |p| unsafe { mbedtls_ssl_write(p, pointer, size) })?;
-        let result = self.io_status(status);
+        let result = crate::write_profile::sdk(|| {
+            let status = self.operation(&mut |p| unsafe { mbedtls_ssl_write(p, pointer, size) })?;
+            self.io_status(status)
+        });
         if let Ok(n) = result {
             if n > size {
                 self.fail(Error::Crypto);
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            self.pending.fill(0);
+            self.pending[..size].fill(0);
             self.pending_size = 0;
         }
         result

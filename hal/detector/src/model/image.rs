@@ -257,18 +257,17 @@ fn resize_row<const SIDE: usize, const CHANNELS: usize>(
         let b: &[u8; CHANNELS] = upper[right..right + CHANNELS].try_into().unwrap();
         let lower_left: &[u8; CHANNELS] = lower[left..left + CHANNELS].try_into().unwrap();
         let d: &[u8; CHANNELS] = lower[right..right + CHANNELS].try_into().unwrap();
-        let weights = [
-            (256 - dx) * (256 - dy),
-            dx * (256 - dy),
-            (256 - dx) * dy,
-            dx * dy,
-        ];
+        let dx = dx as i32;
+        let dy = dy as i32;
         for c in 0..3 {
             let channel = if CHANNELS == 1 { 0 } else { c };
-            let value = u32::from(a[channel]) * weights[0]
-                + u32::from(b[channel]) * weights[1]
-                + u32::from(lower_left[channel]) * weights[2]
-                + u32::from(d[channel]) * weights[3];
+            let a = i32::from(a[channel]);
+            let lower_left = i32::from(lower_left[channel]);
+            // Separable Q8 interpolation, with rounding only on the final
+            // Q16 result. Difference form avoids a fourth multiply.
+            let top = (a << 8) + (i32::from(b[channel]) - a) * dx;
+            let bottom = (lower_left << 8) + (i32::from(d[channel]) - lower_left) * dx;
+            let value = (top << 8) + (bottom - top) * dy;
             emit((y * SIDE + x) * 3 + c, ((value + 32768) >> 16) as u8);
         }
     }

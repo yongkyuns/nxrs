@@ -1580,9 +1580,9 @@ impl Profile {
                         return Err("camera dma-buffer-memory must be user or internal".into());
                     }
                     if value.get("dma-buffer-count").is_some()
-                        && !matches!(value["dma-buffer-count"].as_u64(), Some(1 | 2))
+                        && !matches!(value["dma-buffer-count"].as_u64(), Some(1..=3))
                     {
-                        return Err("camera dma-buffer-count must be one or two".into());
+                        return Err("camera dma-buffer-count must be between one and three".into());
                     }
                 }
                 if capability == "watchdog"
@@ -2243,12 +2243,14 @@ mod tests {
         let root = root();
         let mut profile = Profile::resolve(&root, "m5stack-cores3-camera-hardware").unwrap();
         assert_eq!(profile.data["camera"]["jpeg-encoding"], "software");
-        assert_eq!(profile.data["camera"]["dma-buffer-memory"], "internal");
-        assert_eq!(profile.data["camera"]["dma-buffer-count"], 1);
+        assert_eq!(profile.data["camera"]["dma-buffer-memory"], "user");
+        assert_eq!(profile.data["camera"]["dma-buffer-count"], 3);
         let output = profile.cargo_output(&root, "camera", "nuttx").unwrap();
-        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_MEMORY=internal".to_owned()));
-        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_BUFFER_COUNT=1".to_owned()));
+        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_MEMORY=user".to_owned()));
+        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_BUFFER_COUNT=3".to_owned()));
         profile.data["camera"]["dma-buffer-count"] = json!(0);
+        assert!(profile.validate_resources().is_err());
+        profile.data["camera"]["dma-buffer-count"] = json!(4);
         assert!(profile.validate_resources().is_err());
         profile.data["camera"]["dma-buffer-count"] = json!(1);
         profile.data["camera"]["dma-buffer-memory"] = json!("invalid");

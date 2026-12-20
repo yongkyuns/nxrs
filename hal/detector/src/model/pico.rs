@@ -23,16 +23,12 @@ pub(crate) enum Stage {
 /// accelerator. Scores precede boxes, each in stage order 28², 14², 7², NHWC.
 /// Exponents are (-8,-7,-7) for scores and (-3,-3,-4) for 32-bin box logits.
 pub trait Kernel: Send + 'static {
-    fn run(
-        &mut self,
-        input: &[i8; INPUT_BYTES],
-        output: &mut [i8; OUTPUT_BYTES],
-    ) -> Result<(), Error>;
+    fn input(&mut self) -> Result<&mut [i8; INPUT_BYTES], Error>;
+    fn run(&mut self, output: &mut [i8; OUTPUT_BYTES]) -> Result<(), Error>;
 }
 pub struct Pico<K> {
     kernel: K,
     workspace: image::Workspace,
-    input: Box<[i8; INPUT_BYTES]>,
     output: Box<[i8; OUTPUT_BYTES]>,
     threshold: Score,
 }
@@ -44,11 +40,6 @@ impl<K: Kernel> Pico<K> {
         })
     }
     pub fn new(kernel: K) -> Result<Self, Error> {
-        let mut input = Vec::new();
-        input
-            .try_reserve_exact(INPUT_BYTES)
-            .map_err(|_| Error::Model)?;
-        input.resize(INPUT_BYTES, 0);
         let mut output = Vec::new();
         output
             .try_reserve_exact(OUTPUT_BYTES)
@@ -56,10 +47,6 @@ impl<K: Kernel> Pico<K> {
         output.resize(OUTPUT_BYTES, 0);
         Ok(Self {
             kernel,
-            input: input
-                .into_boxed_slice()
-                .try_into()
-                .map_err(|_| Error::Model)?,
             workspace: image::Workspace::new()?,
             output: output
                 .into_boxed_slice()
@@ -81,7 +68,7 @@ impl<K: Kernel> Pico<K> {
         mut observe: impl FnMut(Stage),
     ) -> Result<crate::DetectionResult, Error> {
         observe(Stage::Decode);
-        let input = &mut *self.input;
+        let input = self.kernel.input()?;
         self.workspace.resize_image::<INPUT_SIDE>(
             image,
             |index, pixel| input[index] = u16::from(pixel).div_ceil(2).min(127) as i8,
@@ -94,7 +81,7 @@ impl<K: Kernel> Pico<K> {
             },
         )?;
         observe(Stage::Kernel);
-        self.kernel.run(&self.input, &mut self.output)?;
+        self.kernel.run(&mut self.output)?;
         observe(Stage::Postprocess);
         let result = crate::DetectionResult {
             person_score: maximum(&self.output)?,
@@ -123,11 +110,16 @@ fn maximum(output: &[i8; OUTPUT_BYTES]) -> Result<Score, Error> {
     let mut offset = 0;
     let mut best = Score::new(0)?;
     for (stage, side) in [28, 14, 7].into_iter().enumerate() {
+        let mut maximum = 0;
         for &raw in &output[offset..offset + side * side] {
-            let score = confidence(raw, stage)?;
-            if score.permille() > best.permille() {
-                best = score;
+            if raw < 0 {
+                return Err(Error::Model);
             }
+            maximum = maximum.max(raw);
+        }
+        let score = confidence(maximum, stage)?;
+        if score.permille() > best.permille() {
+            best = score;
         }
         offset += side * side;
     }
@@ -218,12 +210,12 @@ fn boxes(output: &[i8; OUTPUT_BYTES], threshold: Score) -> Result<Detections, Er
 }
 
 impl Kernel for Engine {
-    fn run(
-        &mut self,
-        input: &[i8; INPUT_BYTES],
-        output: &mut [i8; OUTPUT_BYTES],
-    ) -> core::result::Result<(), crate::DeviceError> {
-        self.run(input, output);
+    fn input(&mut self) -> Result<&mut [i8; INPUT_BYTES], Error> {
+        self.input().map_err(|_| Error::Model)
+    }
+
+    fn run(&mut self, output: &mut [i8; OUTPUT_BYTES]) -> Result<(), Error> {
+        self.run(output);
         Ok(())
     }
 }

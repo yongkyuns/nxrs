@@ -318,6 +318,12 @@ impl<W: Write, B: AsRef<[u8]> + AsMut<[u8]>> MjpegSession<W, B> {
         }
 
         let mut progress = PollProgress::default();
+        // An idle media owner can be polled many times between frames.
+        // Avoid touching its 4 KiB batching workspace when no bytes are owed.
+        if self.state == State::Ready || byte_budget == 0 {
+            progress.ready = self.state == State::Ready;
+            return Ok(progress);
+        }
         let mut batch = [0u8; WRITE_BATCH_BYTES];
         while progress.calls < MAX_WRITE_CALLS && progress.bytes < byte_budget {
             let remaining = (byte_budget - progress.bytes).min(batch.len());

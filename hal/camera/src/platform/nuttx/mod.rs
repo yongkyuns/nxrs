@@ -14,7 +14,6 @@ use self::ffi::{
     camera_format, camera_open_flags, camera_quality, camera_queue, camera_stream, rc_nx_close,
 };
 
-const BUFFER_COUNT: usize = 2;
 #[cfg(not(test))]
 const DMA_INTERNAL: bool = match env!("CAMERA_DMA_MEMORY").as_bytes() {
     b"internal" => true,
@@ -22,15 +21,16 @@ const DMA_INTERNAL: bool = match env!("CAMERA_DMA_MEMORY").as_bytes() {
     _ => panic!("invalid camera DMA memory setting"),
 };
 #[cfg(not(test))]
-const ACTIVE_BUFFERS: usize = match env!("CAMERA_DMA_BUFFER_COUNT").as_bytes() {
+const BUFFER_COUNT: usize = match env!("CAMERA_DMA_BUFFER_COUNT").as_bytes() {
     b"1" => 1,
     b"2" => 2,
+    b"3" => 3,
     _ => panic!("invalid camera DMA buffer count"),
 };
 #[cfg(test)]
 const DMA_INTERNAL: bool = false;
 #[cfg(test)]
-const ACTIVE_BUFFERS: usize = BUFFER_COUNT;
+const BUFFER_COUNT: usize = 2;
 
 #[cfg(not(test))]
 const DEVICE_PATH: &str = env!("CAMERA_DEVICE");
@@ -139,7 +139,7 @@ impl LiveCamera {
         crate::ownership::acquire()?;
         Ok(Self {
             file: None,
-            buffers: [None, None],
+            buffers: [const { None }; BUFFER_COUNT],
             format: None,
             jpeg_quality: None,
             swap: false,
@@ -225,12 +225,12 @@ impl LiveCamera {
             // SAFETY: synchronous scalar control; the shim uses target V4L2 headers.
             status(unsafe { camera_quality(fd, quality.get()) })?;
         }
-        for buffer in self.buffers.iter_mut().take(ACTIVE_BUFFERS) {
+        for buffer in self.buffers.iter_mut() {
             *buffer = Some(Buffer::new(capacity)?);
         }
         // SAFETY: owned descriptor and retained FIFO allocations with stable addresses.
-        status(unsafe { camera_buffers(fd, ACTIVE_BUFFERS as u32) })?;
-        for index in 0..ACTIVE_BUFFERS {
+        status(unsafe { camera_buffers(fd, BUFFER_COUNT as u32) })?;
+        for index in 0..BUFFER_COUNT {
             self.queue_buffer(index)?;
         }
         self.stream_may_run = true;
@@ -477,7 +477,7 @@ impl Camera for LiveCamera {
         } else {
             Ok(())
         };
-        self.buffers = [None, None];
+        self.buffers = [const { None }; BUFFER_COUNT];
         self.format = None;
         self.queued = [false; BUFFER_COUNT];
         self.ready = None;

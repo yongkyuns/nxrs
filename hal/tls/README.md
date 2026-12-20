@@ -77,8 +77,11 @@ admits at most eight socket callbacks and 8 KiB. Event-loop callers can use
 `Connection::read_step` to distinguish a socket read that would block from
 pending internal work. `ReadStep::AwaitInput` provides the TLS lease deadline.
 Callers still wake for socket faults, their own deadlines and cancellation.
-Each application `Write` accepts at most 1 KiB and retains that prefix unchanged across `WouldBlock`; callers
-advance by the returned byte count. The TLS content limit is 4 KiB.
+An enrolled TCP server accepts up to 4 KiB per application `Write`. A pinned
+client, pairing connection or constrained stream retains the 1 KiB limit.
+The connection reserves its retry buffer on admission and retains the prefix
+unchanged across `WouldBlock`. Callers advance by the returned byte count.
+The TLS content limit remains 4 KiB.
 `Identity::reserve_connection_buffers` reserves the SDK input and output
 records, handshake context, negotiated session, and transform per admitted
 connection. The pinned ESP32-S3 SDK needs 8,288 aligned bytes for the two
@@ -94,15 +97,15 @@ The handshake has a five-second admission deadline. Native cryptography
 and entropy reads are synchronous: qualify their execution latency or isolate
 them from capture before product admission. Drop aborts without waiting on peers.
 
-The 1 KiB Rust retry allocation saves 3,072 requested heap bytes per connection
-compared with the former 4 KiB allocation, or 9,216 bytes with three live
-connections. The pinned crypto configuration also omits the inverse AES block
+The 1 KiB retry buffer saves 3,072 requested heap bytes for each small-record
+connection. An enrolled TCP server spends those bytes to amortize record
+processing and socket writes. The pinned crypto configuration also omits the inverse AES block
 operation and computes rotated table values from one forward table. AES-GCM
 uses forward AES for encryption and decryption; the admitted cipher suites are
 unchanged. The previous linked ESP32-S3 symbols attribute 7,424 bytes of static
 RAM to the tables these SDK options omit. The remaining lookup table stays in RAM.
-Together these are 16,640 bytes of storage savings before allocator bookkeeping
-and link layout effects. More short writes and table rotations can change
+With three small-record connections these savings total 16,640 bytes before
+allocator bookkeeping and link layout effects. Short writes and table rotations can change
 throughput and latency; host interoperability checks do not qualify physical
 performance, maximum concurrent heap use or recovery on the target.
 

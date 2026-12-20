@@ -89,11 +89,13 @@ Profiles select the buffer count and memory through `camera.dma-buffer-count`
 and `camera.dma-buffer-memory`. The internal setting uses the kernel heap on
 flat NuttX targets with a separate internal SRAM heap.
 
-The CoreS3 profile uses two QVGA buffers in PSRAM (307,200 bytes) and the
+The CoreS3 profile uses three QVGA buffers in PSRAM (460,800 bytes) and the
 ESP32-S3 raw capture lower half stages eight 3,840-byte nodes in internal SRAM
 (30,720 bytes). A second GDMA channel moves completed nodes to PSRAM while
 camera DMA continues writing the other slots. Neither channel needs a new
-worker. A completed frame is published only after both DMA transfers finish.
+worker. A completed frame is published only after both DMA transfers finish. The third
+buffer lets acquisition progress while the encoder retains an earlier image
+and another image is ready.
 A late or incomplete transfer invalidates the frame; restart and close retain
 storage until the channels acknowledge stop. V4L2 prepares and synchronizes
 external buffers in task context at queue and dequeue boundaries.
@@ -105,19 +107,21 @@ until the next mutable capture call. This removes the separate raw frame
 and its full-frame CPU copy. Native JPEG cameras use the same capture and
 detection contracts and do not need raw staging.
 
-The CoreS3 sensor produces 20 VSYNC edges/s. The camera profile selects
-two 240 MHz cores, 120 MHz Quad PSRAM and 40 MHz flash. On the CoreS3 the
-staging path delivered 19.80 raw FPS and 9.87 software JPEG FPS in successive
-five-second sessions without driver-flagged corrupt frames. With Wi-Fi,
-authenticated TLS and real PICO inference, it delivered 428 decoded frames in
-60.02 seconds (7.13 FPS), again with zero camera discards. An initial TLS time
-failure recovered before the measured streaming window. The previous single
-internal DMA buffer delivered 4.16 FPS in the combined workload. Late
-inference still exceeds its freshness deadline under full load; 10 FPS
-streaming and 1 Hz fresh detection remain open. The 80 MHz PSRAM/flash control
-delivered 9.80 raw FPS and 5.31 decoded FPS with 16 camera discards during the
-combined workload. Freenove hardware was unavailable for a matched physical
-comparison.
+The CoreS3 sensor produces approximately 20 VSYNC edges/s. The camera profile
+selects two 240 MHz cores, 120 MHz Quad PSRAM, 40 MHz flash and a one-second
+PICO sampling interval. On the physical CoreS3, the three-buffer path delivered
+19.60 raw FPS and 13.91 software JPEG FPS in successive five-second sessions.
+At 320×240, quality 81, with Wi-Fi, authenticated TLS and real PICO inference,
+the receiver decoded 516 frames in 60.08 seconds (8.59 FPS) with timing probes
+disabled. PICO completed 61 observations with zero inference failures and a
+maximum call duration of 668 ms. No TLS failures or driver-flagged corrupt
+frames occurred. Ten FPS concurrent streaming remains a qualification target.
+During streaming, sampled allocated user and kernel heap stayed near 2,403 kB
+and 96 kB. Stack peaks were 26,896 of 32,456 bytes for capture, 14,064 of 65,312
+bytes for TLS and 51,536 of 130,848 bytes for detection. The CoreS3 profile
+places hot JPEG and TLS routines in instruction SRAM. Signed product builds
+passed separately. Freenove hardware was unavailable for matched physical
+measurements.
 
 The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
 its original CPU across opens. Stream-off masks VSYNC at the camera and

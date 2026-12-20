@@ -260,7 +260,9 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
                     })
                     .or(latest)
             } else {
-                latest
+                // Wait for a newly published image instead of copying or
+                // decoding the previous JPEG when the raw source expired.
+                None
             };
             let input = frame.and_then(|frame| {
                 let format = frame.capture.format;

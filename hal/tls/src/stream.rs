@@ -5,6 +5,12 @@ use std::net::{Shutdown, TcpStream};
 /// Ordered, reliable bytes for a TLS record layer. Reads and writes must
 /// return promptly and report temporary lack of progress as WouldBlock.
 pub trait Stream: Read + Write {
+    /// Preferred maximum application record payload. Constrained transports
+    /// retain the small record buffer; byte-stream sockets can amortize I/O.
+    fn record_write_limit(&self) -> usize {
+        1024
+    }
+
     /// Set up nonblocking operation before the SDK can call the transport.
     fn prepare(&mut self) -> io::Result<()>;
 
@@ -28,6 +34,10 @@ pub trait Stream: Read + Write {
 }
 
 impl Stream for TcpStream {
+    fn record_write_limit(&self) -> usize {
+        4096
+    }
+
     fn prepare(&mut self) -> io::Result<()> {
         self.set_nonblocking(true)
     }
