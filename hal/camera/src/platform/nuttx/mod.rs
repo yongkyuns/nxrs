@@ -34,6 +34,30 @@ fn status(code: i32) -> Result<(), DeviceError> {
     }
 }
 
+// Convert big-endian RGB565 during the copy, avoiding a second PSRAM pass.
+fn copy_rgb565_le(source: &[u8], destination: &mut [u8]) {
+    // SAFETY: u32 admits every bit pattern. The slices are disjoint, and the
+    // returned word views cover only aligned, complete words in each slice.
+    let (source_prefix, source_words, source_tail) = unsafe { source.align_to::<u32>() };
+    let (destination_prefix, destination_words, destination_tail) =
+        unsafe { destination.align_to_mut::<u32>() };
+    if source_prefix.is_empty() && destination_prefix.is_empty() {
+        for (input, output) in source_words.iter().zip(destination_words) {
+            *output = ((*input & 0x00ff_00ff) << 8) | ((*input & 0xff00_ff00) >> 8);
+        }
+        if source_tail.len() == 2 {
+            destination_tail.copy_from_slice(&[source_tail[1], source_tail[0]]);
+        }
+    } else {
+        for (input, output) in source
+            .as_chunks::<2>().0.iter()
+            .zip(destination.as_chunks_mut::<2>().0)
+        {
+            *output = [input[1], input[0]];
+        }
+    }
+}
+
 struct Buffer {
     pointer: NonNull<u8>,
     layout: Layout,
@@ -313,23 +337,25 @@ impl Camera for LiveCamera {
         // SAFETY: successful dequeue ended this buffer's DMA ownership. Requeue only
         // after the copy so the driver cannot overwrite bytes while Rust reads them.
         // The caller's destination is disjoint from the provider-owned DMA allocation.
-        unsafe {
-            std::ptr::copy_nonoverlapping(
-                buffer.pointer.as_ptr(),
-                destination.as_mut_ptr(),
-                ready.bytes,
-            )
-        };
+        if self.swap {
+            // SAFETY: the dequeued allocation owns at least `ready.bytes`.
+            let source =
+                unsafe { core::slice::from_raw_parts(buffer.pointer.as_ptr(), ready.bytes) };
+            copy_rgb565_le(source, &mut destination[..ready.bytes]);
+        } else {
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    buffer.pointer.as_ptr(),
+                    destination.as_mut_ptr(),
+                    ready.bytes,
+                )
+            };
+        }
         self.ready = None;
         if let Err(error) = self.queue_buffer(ready.index) {
             self.fault = Some(error);
             self.next_poll_ms = None;
             return Err(error);
-        }
-        if self.swap {
-            for word in destination[..ready.bytes].as_chunks_mut::<2>().0.iter_mut() {
-                word.swap(0, 1);
-            }
         }
         self.next_poll_ms = Some(now_ms);
         // Observation time, not a claimed sensor exposure timestamp.

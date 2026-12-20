@@ -575,3 +575,16 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         }
     }
 }
+
+#[test]
+fn rgb565_copy_swaps_aligned_words_and_unaligned_destinations() {
+    #[repr(align(4))]
+    struct Aligned([u8; 10]);
+    let input = Aligned([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    let expected = [2, 1, 4, 3, 6, 5, 8, 7, 10, 9];
+    let mut output = Aligned([0; 10]);
+    copy_rgb565_le(&input.0, &mut output.0);
+    assert_eq!(output.0, expected);
+    copy_rgb565_le(&input.0[..8], &mut output.0[1..9]);
+    assert_eq!(output.0[1..9], expected[..8]);
+}
