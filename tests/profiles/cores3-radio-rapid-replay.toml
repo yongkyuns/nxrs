@@ -1,0 +1,5 @@
+# Recorded four-minute fusion qualification with three Wi-Fi reconnects.
+extends = "cores3-main-radio-replay"
+[init]
+network = "on-acquire"
+args = ["1220", "rapid-reconnects"]

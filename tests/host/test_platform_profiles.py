@@ -204,6 +204,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
                 expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-radio-rapid-replay"] = expected["cores3-main-radio-replay"]
                 expected["m5stack-cores3-stamp-catm"] = {
                     **expected["m5stack-cores3-dual-imu"], "cellular": "nuttx",
                 }
@@ -332,6 +333,11 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(product["cpus"], 2)
         self.assertEqual(product["kconfig"], replay["kconfig"])
         self.assertEqual(product["hal"], replay["hal"])
+        rapid = PLATFORM_CONFIG.resolve("cores3-radio-rapid-replay")
+        self.assertEqual(rapid["hal"], replay["hal"])
+        self.assertEqual(rapid["kconfig"], replay["kconfig"])
+        self.assertEqual(rapid["init"]["network"], "on-acquire")
+        self.assertEqual(rapid["init"]["args"], ["1220", "rapid-reconnects"])
         self.assertEqual(product["devices"]["navigation"]["pps"], "gnss_pps")
         self.assertEqual(product["devices"]["navigation"]["navigation-period-ms"], 500)
         required = set(product["kconfig"]["require"])
