@@ -9,6 +9,11 @@
 #define IRAM_ATTR
 /* DMA_REGISTERS */
 #define ESP32S3_CAM_DMA_BUFLEN 4096
+#define ESP32S3_CAM_RAW_NODE 3840
+#define ESP32S3_CAM_STAGE_SIZE (ESP32S3_CAM_RAW_NODE * 8)
+#define ESP32S3_DMA_CTRL_OWN (1u << 31)
+#define ESP32S3_DMA_CTRL_BUFLEN_S 0
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define LCD_CAM_CAM_VSYNC_INT_CLR_M 4
 #define LCD_CAM_CAM_VSYNC_INT_ST_M 2
 #define LCD_CAM_CAM_HS_INT_ST_M 8
@@ -39,7 +44,7 @@ struct fake_hw {
 struct imgdata_s { int unused; };
 typedef unsigned int irqstate_t;
 typedef struct { uint16_t width, height; uint32_t pixelformat; } imgdata_format_t;
-struct esp32s3_dmadesc_s { uint32_t ctrl; struct esp32s3_dmadesc_s *next; };
+struct esp32s3_dmadesc_s { uint32_t ctrl; uint8_t *pbuf; struct esp32s3_dmadesc_s *next; };
 struct esp32s3_cam_s {
   struct imgdata_s data;
   struct fake_hw *hw;
@@ -47,6 +52,9 @@ struct esp32s3_cam_s {
   struct esp32s3_dmadesc_s *dmadesc;
   bool capturing;
   bool stop_pending;
+  bool gpio_vsync, staged, copy_failed, rx_done;
+  uint32_t raw_eof_bytes, raw_nodes, captured_nodes, copied_nodes, staging_size;
+  uint8_t *staging;
   uint8_t vsync_cnt;
   uint8_t *fb;
   uint32_t fb_size, pixfmt, width, height;
@@ -84,6 +92,15 @@ static uint32_t dma_status(uint32_t reg, int channel)
 #define GET_GDMA_CH_REG(reg, channel) dma_status((reg), (channel))
 #define esp32s3_dma_disable(channel, tx) \
   (assert((channel) == 0 && !(tx)), dma_stops++, dma_enabled = false)
+static void esp32s3_dma_enable_interrupt(int channel, bool tx, uint32_t mask, bool enabled)
+{
+  assert(channel == 0 && !tx && mask == DMA_IN_SUC_EOF_CH0_INT_ENA_M);
+  assert(!enabled); /* This fixture exercises direct VSYNC completion. */
+}
+static void esp32s3_dma_clear_interrupt(int channel, bool tx, uint32_t mask)
+{
+  assert(channel == 0 && !tx && mask == DMA_IN_SUC_EOF_CH0_INT_CLR_M);
+}
 static bool external_memory;
 static uintptr_t invalidated;
 static unsigned int dma_setups;
@@ -125,6 +142,7 @@ static void event(char value)
   fake_gpio_matrix_in((pin), (signal), (invert))
 #define up_udelay(usec) fake_udelay(usec)
 #define esp32s3_ptr_extram(ptr) ((void)(ptr), external_memory)
+#define esp32s3_ptr_dma_capable(ptr) ((void)(ptr), !external_memory)
 #define up_invalidate_dcache(begin, end) \
   (assert(!dma_enabled), invalidated = (end) - (begin))
 #define up_flush_dcache(begin, end) \
@@ -221,6 +239,12 @@ static uint32_t esp32s3_dma_setup(struct esp32s3_dmadesc_s *desc, int count,
 
 /* FUNCTION */
 
+/* Staged paths have independent ownership and edge regressions. Direct
+ * capture must never call them. */
+static int cam_stage_end_rx(struct esp32s3_cam_s *cam) { (void)cam; abort(); }
+static int cam_stop_copy(struct esp32s3_cam_s *cam) { (void)cam; abort(); }
+static int cam_stage_progress(struct esp32s3_cam_s *cam) { (void)cam; abort(); }
+
 /* INTERRUPT */
 
 /* SET_BUFFER */
@@ -253,7 +277,7 @@ int main(void)
   struct esp32s3_cam_s camera = { .hw = &hw };
   sync_hw = &hw;
   cam_prepare_frame(&camera, false);
-  assert(hw.running && !dma_enabled && strcmp(events, "srfdbct") == 0);
+  assert(hw.running && !dma_enabled && strcmp(events, "srfdbVct") == 0);
   assert(synthetic_edges == 0 && delay_calls == 0);
 
   _Alignas(64) uint8_t dma_frame[256];
@@ -261,6 +285,8 @@ int main(void)
   imgdata_format_t format = { .width = 2, .height = 6, .pixelformat = IMGDATA_PIX_FMT_JPEG };
   external_memory = true;
   event_count = 0;
+  assert(esp32s3_cam_prepare_buf(&camera.data, dma_frame, sizeof(dma_frame)) == 0);
+  assert(strcmp(events, "w") == 0);
   assert(esp32s3_cam_set_buf(&camera.data, 1, &format, dma_frame, sizeof(dma_frame)) == 0);
   assert(dma_setups == 1 && strcmp(events, "wu") == 0);
   for (unsigned int i = 0; i < sizeof(dma_frame); i++) assert(dma_frame[i] == 0x55);
@@ -273,13 +299,13 @@ int main(void)
   event_count = 0;
   cam_prepare_frame(&camera, true);
   assert(hw.running && dma_enabled);
-  assert(strcmp(events, "srfdbcvh+t1-1leHcv") == 0);
+  assert(strcmp(events, "srfdbVcvh+t1-1leHcV") == 0);
   assert(synthetic_edges == 2 && delay_calls == 2);
   event_count = 0;
   cam_prepare_frame(&camera, false);
-  assert(hw.running && !dma_enabled && strcmp(events, "srfdbct") == 0);
+  assert(hw.running && !dma_enabled && strcmp(events, "srfdbVct") == 0);
 
-  /* Priming restores the caller's interrupt and EOF settings exactly. */
+  /* Priming restores the interrupt mask and selects JPEG VSYNC EOF. */
   for (unsigned int irq = 0; irq < 2; irq++)
     for (unsigned int eof = 0; eof < 2; eof++)
       {
@@ -292,11 +318,10 @@ int main(void)
         event_count = 0;
         cam_prepare_frame(&camera, true);
         assert(hw.lc_dma_int_ena.cam_vsync_int_ena == (irq != 0));
-        assert(hw.cam_ctrl.cam_vs_eof_en == (eof != 0));
+        assert(hw.cam_ctrl.cam_vs_eof_en);
         assert(hw.cam_ctrl.cam_update && hw.pending == 0);
         assert(synthetic_edges == 2 && delay_calls == 2);
-        assert(strcmp(events, eof ? "srfdbcvh+t1-1leHcV" :
-                                  "srfdbcvh+t1-1leHcv") == 0);
+        assert(strcmp(events, "srfdbVcvh+t1-1leHcV") == 0);
       }
 
   /* Initial active data or horizontal blanking must wait with DMA off. */
@@ -311,7 +336,7 @@ int main(void)
   assert(hw.lc_dma_int_ena.cam_vsync_int_ena && hw.cam_ctrl.cam_vs_eof_en);
   assert(!dma_enabled && camera.vsync_cnt == 0);
   assert(synthetic_edges == 0 && delay_calls == 0);
-  assert(strcmp(events, "srfdbct") == 0);
+  assert(strcmp(events, "srfdbVct") == 0);
   href_active = false;
   vsync_active = false;
   camera.vsync_cnt = 1;
@@ -319,7 +344,7 @@ int main(void)
   cam_prepare_frame(&camera, true);
   assert(!dma_enabled && camera.vsync_cnt == 0 && !href_gated);
   assert(synthetic_edges == 0 && delay_calls == 0);
-  assert(strcmp(events, "srfdbct") == 0);
+  assert(strcmp(events, "srfdbVct") == 0);
   vsync_active = true;
 
   /* Lose the blanking window during either delay. Physical HREF can rise
@@ -343,7 +368,7 @@ int main(void)
         assert(hw.lc_dma_int_ena.cam_vsync_int_ena);
         assert(hw.cam_ctrl.cam_vs_eof_en);
         assert(synthetic_edges == 2 && delay_calls == 2);
-        assert(strcmp(events, "srfdbcvh+t1-1lesrfdHcVt") == 0);
+        assert(strcmp(events, "srfdbVcvh+t1-1lesrfdHcVt") == 0);
       }
   href_rise_on_delay = vsync_fall_on_delay = 0;
   loss_on_arm = 0;

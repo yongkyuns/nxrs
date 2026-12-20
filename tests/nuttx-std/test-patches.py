@@ -452,8 +452,14 @@ int main(void)
         registers = registers.replace('#include "esp32s3_soc.h"',
                                       '#define DR_REG_GDMA_BASE 0\n#define BIT(n) (1u << (n))')
         start = function_definition(native, "static int esp32s3_cam_start_capture(")
-        interrupt = function_definition(native, "static int IRAM_ATTR cam_interrupt(")
-        set_buffer = function_definition(native, "static int esp32s3_cam_set_buf(")
+        interrupt = "\n\n".join(function_definition(native, signature) for signature in (
+            "static int IRAM_ATTR cam_complete_frame(",
+            "static int IRAM_ATTR cam_frame_boundary(",
+            "static int IRAM_ATTR cam_interrupt("))
+        set_buffer = "\n\n".join(function_definition(native, signature) for signature in (
+            "static bool cam_raw_descriptors(",
+            "static int esp32s3_cam_set_buf(",
+            "static int esp32s3_cam_prepare_buf("))
         self.assertIn("cam_prepare_frame(priv, false);", start)
         self.assertIn("cam_prepare_frame(priv, true);", interrupt)
         template = (ROOT / "tests/nuttx-std/camera-jpeg.c").read_text()
@@ -614,7 +620,7 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         subprocess.run([str(binary)], check=True, capture_output=True, timeout=10)
 
     def test_camera_start_errors_propagate_and_preserve_state(self):
-        source, _, _, _ = self.fixture("nuttx")
+        source, _, patches, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
         self.assertEqual(applied.returncode, 0, applied.stderr)
         target = source / "drivers/video/v4l2_cap.c"
@@ -645,13 +651,13 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(template.count("/* FRAMEBUFF_FUNCTIONS */"), 1)
         env = os.environ.copy()
         env["GIT_CEILING_DIRECTORIES"] = str(source.parent)
-        # Construct the historical QBUF counterfactual before the later stop
-        # acknowledgment patch changed the same rollback hunk.
-        for patch in ("0102-camera-stop-acknowledgement.patch",
-                      "0079-video-rollback-failed-qbuf.patch"):
+        # Reconstruct the historical QBUF driver in reverse patch order,
+        # including any later patches that touched this file.
+        first = patches.index(ROOT / "upstream/nuttx/patches/0079-video-rollback-failed-qbuf.patch")
+        for patch in reversed(patches[first:]):
             rollback = subprocess.run([
                 "git", "apply", "--reverse", "--include=drivers/video/v4l2_cap.c",
-                str(ROOT / "upstream/nuttx/patches" / patch),
+                str(patch),
             ], cwd=source, env=env, text=True, capture_output=True, timeout=10)
             self.assertEqual(rollback.returncode, 0, rollback.stderr)
         before_rollback_fix = target.read_text()
