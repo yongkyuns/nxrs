@@ -337,7 +337,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(rapid["hal"], replay["hal"])
         self.assertEqual(rapid["kconfig"], replay["kconfig"])
         self.assertEqual(rapid["init"]["network"], "on-acquire")
-        self.assertEqual(rapid["init"]["args"], ["1220", "rapid-reconnects"])
+        self.assertEqual(rapid["init"]["args"], ["1000", "rapid-reconnects"])
         self.assertEqual(product["devices"]["navigation"]["pps"], "gnss_pps")
         self.assertEqual(product["devices"]["navigation"]["navigation-period-ms"], 500)
         required = set(product["kconfig"]["require"])
