@@ -21,5 +21,5 @@ cellular = ["ip", "dep:nxrs-cellular"]
 [dependencies]
 nxrs-ble = { path = "../../hal/ble", features = ["peripheral"], optional = true }
 nxrs-tls = { path = "../../hal/tls", optional = true }
-nxrs-wifi = { path = "../../hal/wifi", optional = true }
+nxrs-wifi = { path = "../../hal/wifi", features = ["managed"], optional = true }
 nxrs-cellular = { path = "../../hal/cellular", optional = true }

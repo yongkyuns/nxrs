@@ -163,12 +163,38 @@ HAL-output queue. Rejected events remain owned by the caller. Admission means
 queued, not processed, acknowledged or durably stored. [Channel operations][cb]
 
 `shared/messaging` owns generic delivery results and the bounded `Sender<T>` /
-`Inbox<T>` wrapper. It has no HAL/service dependencies. Its default `channels`
-capability supplies std channels; HAL contracts disable that capability for
-core-only builds. Producers accept ordinary `FnMut(T) -> DeliveryResult<T>`
+`Inbox<T>`. It has no HAL/service dependencies. Its default `channels`
+capability supplies a preallocated positive-capacity FIFO and std
+synchronization; HAL contracts disable that capability for core-only builds. Producers accept ordinary `FnMut(T) -> DeliveryResult<T>`
 callbacks; no sink trait or forwarding worker is needed. Multi-instance identity
 uses local variants or bounded tags when needed. Explicit fan-out needs a partial-admission policy; a
 sender clone is not a broadcast subscription.
+
+The inbox reserves payload slots at creation and initializes its mutex and
+condition variables before publishing endpoints. The state lock protects only
+FIFO movement, participant counts and wait predicates. Blocked senders release
+the lock while waiting for space; nonblocking admission never waits for space.
+Notification and destruction of rejected or undelivered payloads occur outside
+the lock. On fixed-priority targets, qualify mutex contention and priority
+inheritance under the actual execution policy. The inbox is task-context only.
+
+Use this positive-capacity path for ordered event traffic. Prefer an existing
+owner's retained state with a wake for one-time startup results, completions
+that have one outstanding slot, and state-change hints. Introduce an additional
+FIFO only when consumers require the order of distinct admitted events.
+
+Matched builds of the compact inbox and retained startup results reduced
+Motion Tracker's coexistence linked flash from 879,803 to 859,435 bytes
+and Home Cam's WROOM linked flash from 1,799,613 to 1,789,821 bytes.
+The [tracker SIL](../tests/nuttx-std/tracker-sim/README.md) passed full-rate
+two-IMU export, three PPP/TLS reconnects, the recorded GNSS outage and
+joined heap reclamation. The [Home Cam host fixture](../tests/tls/product.rs)
+sustained about 10 JPEG frames per second with a synthetic detector, ordered
+frame delivery, and a stable live allocation histogram across five reconnects.
+The tracker SIL uses one active NuttX core. Home Cam's host fixture tests
+ordinary Rust synchronization and TLS, with a separate two-core WROOM firmware
+build for linked footprint. Physical SMP timing and WROOM stack watermarks
+require device measurements.
 
 ### Requests that leave the owner responsive
 

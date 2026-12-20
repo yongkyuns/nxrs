@@ -5,8 +5,7 @@ use std::io::{self, Read};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    mpsc::sync_channel,
-    Arc, Mutex, MutexGuard, TryLockError,
+    Arc, Condvar, Mutex, MutexGuard, TryLockError,
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -59,6 +58,7 @@ struct Packet<B> {
     epoch: usize,
 }
 struct State<B> {
+    startup: Option<Result<(), Error>>,
     update: Option<crate::update::Update>,
     microphone_origin: Option<Instant>,
     pending: Option<Packet<B>>,
@@ -72,12 +72,37 @@ struct State<B> {
 }
 struct Shared<B> {
     state: Mutex<State<B>>,
+    started: Condvar,
     // Even generations are offline. Transitions cannot be lost when an
     // offline/online cycle occurs during a synchronous native call.
     epoch: AtomicUsize,
     stop: AtomicBool,
     failed: AtomicBool,
 }
+// A failed or unwinding initializer must publish before the owner can join.
+struct Starting<'a, B> {
+    shared: &'a Shared<B>,
+    armed: bool,
+}
+impl<B> Starting<'_, B> {
+    fn publish(&mut self, result: Result<(), Error>) {
+        self.shared
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .startup = Some(result);
+        self.armed = false;
+        self.shared.started.notify_one();
+    }
+}
+impl<B> Drop for Starting<'_, B> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.publish(Err(Error::Worker));
+        }
+    }
+}
+
 pub struct Worker<B> {
     shared: Arc<Shared<B>>,
     thread: Option<JoinHandle<()>>,
@@ -191,6 +216,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
         listener.set_nonblocking(true).map_err(Error::Network)?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
+                startup: None,
                 update: None,
                 microphone_origin: None,
                 pending: None,
@@ -202,16 +228,20 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
                 progress: Progress::default(),
                 worker_now: 0,
             }),
+            started: Condvar::new(),
             epoch: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
             failed: AtomicBool::new(false),
         });
         let worker = shared.clone();
-        let (ready, started) = sync_channel(1);
         let thread = thread::Builder::new()
             .name("camera-tls".into())
             .stack_size(resources.stack_bytes)
             .spawn(move || {
+                let mut starting = Starting {
+                    shared: &worker,
+                    armed: true,
+                };
                 let context = initialize().and_then(|mut context| {
                     let time = (context.time)(&context.identity, None, &mut || {
                         thread::sleep(resources.poll_interval);
@@ -237,11 +267,11 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
                 });
                 let (identity, time) = match context {
                     Ok(context) => {
-                        let _ = ready.send(Ok(()));
+                        starting.publish(Ok(()));
                         context
                     }
                     Err(error) => {
-                        let _ = ready.send(Err(error));
+                        starting.publish(Err(error));
                         return;
                     }
                 };
@@ -259,9 +289,18 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
                 );
             })
             .map_err(|_| Error::Worker)?;
-        // An initializer unwind drops the sender, so startup cannot wait forever
-        // for an acknowledgement from a thread which has already exited.
-        match started.recv().unwrap_or(Err(Error::Worker)) {
+        // The worker publishes the result once, including on unwind. This
+        // startup predicate shares the existing mailbox and is never used in
+        // the capture loop.
+        let result = {
+            let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = shared
+                .started
+                .wait_while(state, |state| state.startup.is_none())
+                .unwrap_or_else(|e| e.into_inner());
+            state.startup.take().expect("published startup result")
+        };
+        match result {
             Ok(()) => Ok(Self {
                 shared,
                 thread: Some(thread),
@@ -789,6 +828,7 @@ mod tests {
     fn preempted_mailbox_does_not_block_capture_or_hide_network_transitions() {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::<[u8; 4]> {
+                startup: None,
                 update: None,
                 microphone_origin: None,
                 pending: None,
@@ -800,6 +840,7 @@ mod tests {
                 progress: Progress::default(),
                 worker_now: 0,
             }),
+            started: Condvar::new(),
             epoch: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
             failed: AtomicBool::new(false),

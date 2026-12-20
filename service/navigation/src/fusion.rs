@@ -1,6 +1,7 @@
 //! One ordered owner for one or two independent IMU/GNSS estimators.
 use std::io;
-use std::sync::mpsc::{self, RecvTimeoutError, TrySendError};
+use std::sync::mpsc::{RecvTimeoutError, TrySendError};
+use std::sync::OnceLock;
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
     Arc,
@@ -175,11 +176,23 @@ enum Event {
 
 #[derive(Default)]
 struct Ingress {
+    started: OnceLock<bool>,
     failed: [AtomicBool; 2],
     generation: [AtomicU32; 2],
     revision: [AtomicU32; 2],
     gnss_failed: AtomicBool,
     retired: AtomicBool,
+}
+
+// Startup runs on the numerical worker; failure and host unwind both
+// release the caller's one-time wait without a data queue.
+struct Starting(Arc<Ingress>);
+impl Drop for Starting {
+    fn drop(&mut self) {
+        if self.0.started.get().is_none() {
+            let _ = self.0.started.set(false);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -455,17 +468,17 @@ impl FusionService {
         let ingress = self.ingress.clone();
         let stopping = Arc::new(AtomicBool::new(false));
         let stop = stopping.clone();
-        let (ready, started) = mpsc::sync_channel(1);
         let join = thread::Builder::new()
             .name("fusion-service".into())
             .stack_size(self.config.worker_stack_size)
             .spawn(move || {
+                let starting = Starting(self.ingress.clone());
                 let mut output_wake = OutputWake {
                     ingress: self.ingress.clone(),
                     wake: Notification::new(wake),
                 };
                 let core = FusionCore::new(self.config);
-                let _ = ready.send(core.is_ok());
+                let _ = starting.0.started.set(core.is_ok());
                 match core {
                     Ok(core) => run(self, core, &stop, &mut output_wake.wake),
                     Err(_) => FusionStats::default(),
@@ -478,7 +491,7 @@ impl FusionService {
             join: Some(join),
             stopping,
         };
-        if started.recv().unwrap_or(false) {
+        if *handle.ingress.started.wait() {
             Ok(handle)
         } else {
             handle.stop()?;

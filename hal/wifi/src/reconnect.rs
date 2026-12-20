@@ -16,6 +16,7 @@ pub enum ReconnectError {
     Device(WifiError),
     Terminal(WifiError),
     ProviderFault(WifiError),
+    Closed,
 }
 
 impl From<ControllerError> for ReconnectError {
