@@ -99,6 +99,11 @@ The physical 45-second HTTP streaming test with Wi-Fi and PICO inference
 completed 171 full-size native frames with zero discards, delivered 72 decoded
 JPEGs at 1.92 FPS and left 26,600 bytes of kernel heap free at the final report.
 The kernel and user heaps returned to their original post-stop usage.
+With the product scheduling policy and PICO numerical execution on CPU 0, a
+35-second authenticated TLS run delivered 123 decoded images at 3.51 FPS,
+completed five inferences and recorded zero camera discards. The inference
+latency exceeded the detection freshness deadline, so detection remained
+unavailable during this run.
 
 The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
 its original CPU across opens. Stream-off masks VSYNC at the camera and
@@ -124,8 +129,8 @@ the same `Camera` interface. The encoder accepts RGB565 directly and writes
 baseline JPEG to the caller's bounded output buffer. It reserves one raw frame
 at start (153,600 B at QVGA); the encoder also uses temporary MCU-row allocations
 per frame. A short output buffer retains the raw capture for retry. Native JPEG
-profiles exclude this dependency. The CoreS3 GC0308 profiles are undergoing
-physical qualification.
+profiles exclude this dependency. CoreS3 GC0308 frame capture and encrypted
+stream delivery have been physically qualified; see the results above.
 
 `Camera::set_jpeg_quality(JpegQuality::new(81)?)` requests quality before start;
 the portable range is 1 (lowest) through 100 (highest), not a promise of equal

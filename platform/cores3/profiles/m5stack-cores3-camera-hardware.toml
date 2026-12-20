@@ -9,6 +9,13 @@ jpeg-encoding = "software"
 dma-buffer-memory = "internal"
 dma-buffer-count = 1
 
+[detector]
+# The raw camera and TLS path let numerical work progress on CPU 0.
+model = "pico"
+stack-bytes = 131072
+sample-ms = 500
+compute-core = 0
+
 [kconfig]
 enable = [
   "RAW_BINARY", "ESP32S3_SPIRAM", "ESP32S3_SPIRAM_MODE_QUAD",
