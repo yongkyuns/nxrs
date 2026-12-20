@@ -11,7 +11,7 @@ name = "camera"
 # Explicit software functionality, not an OS or hardware-provider selection.
 # No defaults: contract-only and physical-camera consumers need no file replay.
 replay = []
-# Optional conversion for camera hardware that supplies raw RGB565 frames.
+# Optional JPEG conversion for camera hardware that supplies raw frames.
 software-jpeg = ["dep:jpeg-encoder"]
 
 [[example]]

@@ -1031,10 +1031,7 @@ impl<T: Stream> Connection<'_, T> {
 }
 impl<T: Stream> Read for Connection<'_, T> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        match self.read_with_probe(output, false)? {
-            crate::ReadStep::Bytes(count) => Ok(count),
-            _ => Err(io::ErrorKind::WouldBlock.into()),
-        }
+        self.read_when_input(output)
     }
 }
 impl<T: Stream> Write for Connection<'_, T> {

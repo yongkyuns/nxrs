@@ -1,4 +1,4 @@
-//! Synchronous, bounded conversion for RGB565-only camera providers.
+//! Synchronous, bounded conversion for raw camera providers.
 use crate::{Camera, Capture, DeviceError, Format, JpegQuality, PixelFormat};
 use jpeg_encoder::{Encoder, EncodingError, ImageBuffer, JpegColorType};
 use std::{io, vec::Vec};
@@ -6,8 +6,9 @@ use std::{io, vec::Vec};
 pub(crate) struct SoftwareJpeg<C> {
     camera: C,
     quality: u8,
-    active: Option<Format>,
+    active: Option<(Format, Format)>,
     pending: Option<Capture>,
+    source: Option<Capture>,
     raw: Vec<u8>,
 }
 
@@ -18,6 +19,7 @@ impl<C: Camera> SoftwareJpeg<C> {
             quality: 81,
             active: None,
             pending: None,
+            source: None,
             raw: Vec::new(),
         }
     }
@@ -38,7 +40,7 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
         }
         if requested.pixels != PixelFormat::Jpeg {
             let actual = self.camera.start(requested)?;
-            self.active = Some(actual);
+            self.active = Some((actual, actual));
             return Ok(actual);
         }
         if requested.width == 0
@@ -59,11 +61,33 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
                 .map_err(|_| DeviceError::Full)?;
         }
         self.raw.resize(size, 0);
-        if self.camera.start(raw)? != raw {
+        // Prefer the sensor's native YCbCr data for JPEG. RGB565-only cameras
+        // use the same conversion API and fall back on capability refusal.
+        let yuyv = Format {
+            pixels: PixelFormat::Yuyv,
+            ..requested
+        };
+        let source = if yuyv.raw_len().is_some() {
+            match self.camera.start(yuyv) {
+                Ok(actual) if actual == yuyv => actual,
+                Ok(_) => {
+                    self.camera.stop()?;
+                    self.camera.start(raw)?
+                }
+                Err(DeviceError::Unsupported) => {
+                    self.camera.stop()?;
+                    self.camera.start(raw)?
+                }
+                Err(error) => return Err(error),
+            }
+        } else {
+            self.camera.start(raw)?
+        };
+        if source != raw && source != yuyv {
             self.camera.stop()?;
             return Err(DeviceError::Unsupported);
         }
-        self.active = Some(requested);
+        self.active = Some((requested, source));
         Ok(requested)
     }
 
@@ -72,35 +96,32 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
         now_ms: u64,
         destination: &mut [u8],
     ) -> Result<Option<Capture>, DeviceError> {
-        let format = self.active.ok_or(DeviceError::Io)?;
+        self.source = None;
+        let (format, source) = self.active.ok_or(DeviceError::Io)?;
         if format.pixels != PixelFormat::Jpeg {
             return self.camera.poll_frame(now_ms, destination);
         }
+        let bytes = source.raw_len().ok_or(DeviceError::InvalidData)?;
+        let raw = &mut self.raw[..bytes];
         if self.pending.is_none() {
-            let Some(capture) = self.camera.poll_frame(now_ms, &mut self.raw)? else {
+            let Some(capture) = self.camera.poll_frame(now_ms, raw)? else {
                 return Ok(None);
             };
-            if capture.format
-                != (Format {
-                    pixels: PixelFormat::Rgb565,
-                    ..format
-                })
-                || capture.len != self.raw.len()
-            {
+            if capture.format != source || capture.len != raw.len() {
                 return Err(DeviceError::InvalidData);
             }
             self.pending = Some(capture);
         }
         let capture = self.pending.ok_or(DeviceError::Io)?;
-        let image = Rgb565 {
-            bytes: &self.raw,
-            width: format.width,
-            height: format.height,
+        let image = RawImage {
+            bytes: raw,
+            format: source,
         };
         let mut output = io::Cursor::new(destination);
         match Encoder::new(&mut output, self.quality).encode_image(image) {
             Ok(()) => {
                 self.pending = None;
+                self.source = Some(capture);
                 Ok(Some(Capture {
                     format,
                     len: output.position() as usize,
@@ -115,6 +136,11 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
                 Err(DeviceError::InvalidData)
             }
         }
+    }
+
+    fn source_frame(&self) -> Option<(Capture, &[u8])> {
+        self.source
+            .map(|capture| (capture, &self.raw[..capture.len]))
     }
 
     fn next_poll_at_ms(&self) -> Option<u64> {
@@ -132,45 +158,83 @@ impl<C: Camera> Camera for SoftwareJpeg<C> {
     fn stop(&mut self) -> Result<(), DeviceError> {
         self.camera.stop()?;
         self.pending = None;
+        self.source = None;
         self.active = None;
         Ok(())
     }
 }
 
-struct Rgb565<'a> {
+struct RawImage<'a> {
     bytes: &'a [u8],
-    width: u16,
-    height: u16,
+    format: Format,
 }
 
-impl ImageBuffer for Rgb565<'_> {
+impl ImageBuffer for RawImage<'_> {
     fn get_jpeg_color_type(&self) -> JpegColorType {
         JpegColorType::Ycbcr
     }
     fn width(&self) -> u16 {
-        self.width
+        self.format.width
     }
     fn height(&self) -> u16 {
-        self.height
+        self.format.height
     }
     fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]) {
-        let width = usize::from(self.width) * 2;
-        let offset = usize::from(y) * width;
-        for pair in self.bytes[offset..offset + width].chunks_exact(2) {
-            let pixel = u16::from_le_bytes([pair[0], pair[1]]);
+        let width = usize::from(self.format.width);
+        let offset = usize::from(y) * width * 2;
+        let row = &self.bytes[offset..offset + width * 2];
+        let [luma, cb, cr, _] = buffers;
+        let luma = append_row(luma, width);
+        let cb = append_row(cb, width);
+        let cr = append_row(cr, width);
+        if self.format.pixels == PixelFormat::Yuyv {
+            for ((&[y0, u, y1, v], y), (cb, cr)) in row
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(luma.as_chunks_mut::<2>().0)
+                .zip(
+                    cb.as_chunks_mut::<2>()
+                        .0
+                        .iter_mut()
+                        .zip(cr.as_chunks_mut::<2>().0),
+                )
+            {
+                *y = [y0, y1];
+                *cb = [u, u];
+                *cr = [v, v];
+            }
+            return;
+        }
+        for ((&pair, y), (cb, cr)) in row
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(luma)
+            .zip(cb.iter_mut().zip(cr))
+        {
+            let pixel = u16::from_le_bytes(pair);
             let r = (pixel >> 11) as u8;
             let g = ((pixel >> 5) & 63) as u8;
             let b = (pixel & 31) as u8;
-            let (y, cb, cr) = jpeg_encoder::rgb_to_ycbcr(
+            let (luma_value, cb_value, cr_value) = jpeg_encoder::rgb_to_ycbcr(
                 (r << 3) | (r >> 2),
                 (g << 2) | (g >> 4),
                 (b << 3) | (b >> 2),
             );
-            buffers[0].push(y);
-            buffers[1].push(cb);
-            buffers[2].push(cr);
+            *y = luma_value;
+            *cb = cb_value;
+            *cr = cr_value;
         }
     }
+}
+
+// The encoder owns the MCU-row vectors. Extend each once, then fill the
+// admitted slices directly rather than growing three vectors per pixel.
+fn append_row(buffer: &mut Vec<u8>, width: usize) -> &mut [u8] {
+    let start = buffer.len();
+    buffer.resize(start + width, 0);
+    &mut buffer[start..]
 }
 
 #[cfg(test)]
@@ -180,10 +244,15 @@ mod tests {
     struct RawCamera {
         format: Option<Format>,
         reads: usize,
+        yuyv: bool,
     }
     impl Camera for RawCamera {
         fn start(&mut self, format: Format) -> Result<Format, DeviceError> {
-            assert_eq!(format.pixels, PixelFormat::Rgb565);
+            if format.pixels != PixelFormat::Rgb565
+                && !(self.yuyv && format.pixels == PixelFormat::Yuyv)
+            {
+                return Err(DeviceError::Unsupported);
+            }
             self.format = Some(format);
             Ok(format)
         }
@@ -209,10 +278,35 @@ mod tests {
     }
 
     #[test]
+    fn yuyv_native_source_is_selected_and_encoded() {
+        let mut camera = SoftwareJpeg::new(RawCamera {
+            format: None,
+            reads: 0,
+            yuyv: true,
+        });
+        let requested = Format {
+            width: 16,
+            height: 16,
+            pixels: PixelFormat::Jpeg,
+        };
+        assert_eq!(camera.start(requested).unwrap(), requested);
+        let mut jpeg = [0; 2048];
+        let capture = camera.poll_frame(10, &mut jpeg).unwrap().unwrap();
+        assert_eq!(
+            camera.source_frame().unwrap().0.format.pixels,
+            PixelFormat::Yuyv
+        );
+        assert!(jpeg[..capture.len].starts_with(&[0xff, 0xd8]));
+        assert!(jpeg[..capture.len].ends_with(&[0xff, 0xd9]));
+        camera.stop().unwrap();
+    }
+
+    #[test]
     fn raw_capture_encodes_baseline_and_retains_the_frame_on_short_output() {
         let mut camera = SoftwareJpeg::new(RawCamera {
             format: None,
             reads: 0,
+            yuyv: false,
         });
         let requested = Format {
             width: 16,
@@ -234,6 +328,11 @@ mod tests {
             (frame.format, frame.timestamp_ms, camera.camera.reads),
             (requested, 5, 1)
         );
+        let (source, raw) = camera.source_frame().unwrap();
+        assert_eq!(source.timestamp_ms, frame.timestamp_ms);
+        assert_eq!(source.format.pixels, PixelFormat::Rgb565);
+        assert_eq!(raw.len(), 16 * 16 * 2);
+        assert_eq!(&raw[..2], &[0, 0xf8]);
         assert_eq!(&output[..2], &[0xff, 0xd8]);
         assert_eq!(&output[frame.len - 2..frame.len], &[0xff, 0xd9]);
         assert!(
@@ -242,6 +341,7 @@ mod tests {
                 .any(|marker| marker == [0xff, 0xc0])
         );
         camera.stop().unwrap();
+        assert!(camera.source_frame().is_none());
         camera.start(requested).unwrap();
         assert!(camera.poll_frame(8, &mut output).unwrap().is_some());
         camera.stop().unwrap();

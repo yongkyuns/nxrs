@@ -16,9 +16,9 @@ pub(crate) mod device {
     use std::io::Read;
     use std::net::{Ipv4Addr, TcpListener};
     use std::sync::{
-        atomic::{AtomicU8, Ordering},
-        mpsc::{sync_channel, Receiver, SyncSender, TrySendError},
         Arc,
+        atomic::{AtomicU8, Ordering},
+        mpsc::{Receiver, SyncSender, TrySendError, sync_channel},
     };
     use std::time::{Duration, Instant};
     use wifi::{Command, DeliveryError, Event, LinkState, ProviderStatus, Reconnector, Rejected};
@@ -538,8 +538,92 @@ pub(crate) mod device {
         Ok(health)
     }
 
+    // Same hardware and clock settings, with no Wi-Fi, detector or stream
+    // client. Measure useful frames and active owner work separately.
+    fn measure_camera(mode: &str) -> Result<(), String> {
+        use camera::{Camera, Format, PixelFormat};
+        let pixels = match mode {
+            "raw" => PixelFormat::Rgb565,
+            "yuyv" => PixelFormat::Yuyv,
+            "jpeg" => PixelFormat::Jpeg,
+            _ => return Err("use measure-camera raw|yuyv|jpeg".into()),
+        };
+        let format = Format {
+            width: 320,
+            height: 240,
+            pixels,
+        };
+        let mut camera = camera::open().map_err(|e| format!("camera open {e:?}"))?;
+        camera
+            .set_jpeg_quality(camera::JpegQuality::new(81).unwrap())
+            .map_err(|e| format!("quality {e:?}"))?;
+        if camera
+            .start(format)
+            .map_err(|e| format!("camera start {e:?}"))?
+            != format
+        {
+            return Err("unexpected format".into());
+        }
+        let mut storage = vec![0; 320 * 240 * 2];
+        let data = storage.as_mut_slice();
+        let origin = Instant::now();
+        let mut times = [0; 3];
+        let mut memory = [0; 2];
+        let result: Result<(), String> = (|| {
+            if unsafe { nxrs_stream_metrics(memory.as_mut_ptr(), times.as_mut_ptr()) } != 0 {
+                return Err("camera measurement clock unavailable".into());
+            }
+            let start_cpu = times[2];
+            let mut frames = 0u32;
+            let mut total_poll = 0u128;
+            let mut max_poll = 0u128;
+            while origin.elapsed() < Duration::from_secs(5) {
+                let before = Instant::now();
+                let frame = camera
+                    .poll_frame(now(origin), data)
+                    .map_err(|e| format!("camera read {e:?}"))?;
+                let elapsed = before.elapsed().as_micros();
+                if let Some(frame) = frame {
+                    if frame.format != format
+                        || frame.len > data.len()
+                        || !format.accepts_len(frame.len)
+                        || (pixels == PixelFormat::Jpeg
+                            && (!data[..frame.len].starts_with(&[0xff, 0xd8])
+                                || !data[..frame.len].ends_with(&[0xff, 0xd9])))
+                    {
+                        return Err("invalid camera frame".into());
+                    }
+                    frames += 1;
+                    total_poll += elapsed;
+                    max_poll = max_poll.max(elapsed);
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            if frames == 0
+                || unsafe { nxrs_stream_metrics(memory.as_mut_ptr(), times.as_mut_ptr()) } != 0
+            {
+                return Err("no camera measurement".into());
+            }
+            println!(
+                "NXRS_CAMERA_RATE mode={mode} frames={frames} elapsed_us={} poll_us={} max_poll_us={max_poll} cpu_us={} discarded={}",
+                origin.elapsed().as_micros(),
+                total_poll / u128::from(frames),
+                times[2].saturating_sub(start_cpu),
+                camera.discarded_frames().unwrap_or(0)
+            );
+            Ok(())
+        })();
+        let stopped = camera.stop().map_err(|e| format!("camera stop {e:?}"));
+        result?;
+        stopped
+    }
+
     pub fn run() -> Result<(), String> {
         let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+        if arguments.first().is_some_and(|s| s == "measure-camera") && arguments.len() == 2 {
+            return measure_camera(&arguments[1]);
+        }
         let startup_mode = arguments.first().is_some_and(|value| value == "boot-tls");
         let mut startup = if startup_mode {
             let watchdog =
@@ -676,6 +760,7 @@ pub(crate) mod device {
                 if tls_mode {
                     stage("wifi_preflight");
                     wait_addressed(&mut network, &receiver, origin)?;
+                    println!("NXRS_TLS_ADDRESS ip={}", address()?);
                     if provision {
                         // Prove these credentials work, then use the common
                         // joined retirement below before writing data flash.

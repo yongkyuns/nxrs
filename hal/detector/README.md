@@ -24,17 +24,20 @@ for person in result.objects.iter() {
 
 `Detector` is a synchronous, exclusively owned `Send` resource. It retains no
 borrowed image. Errors are capability-owned `DeviceError`; failure does not
-produce an empty successful result. Input is single-scan baseline 8-bit JPEG, at most 640×480
-and 153,600 bytes. The decoder skips non-pixel metadata and emits one RGB
-row at a time into the model preprocessor. Two reusable RGB rows require
-3,840 bytes at the maximum supported width. MCU and upsampling workspace
+produce an empty successful result. Input supports single-scan baseline 8-bit
+JPEG (up to 153,600 bytes), packed little-endian RGB565, and packed full-range
+BT.601 YUYV with even width. All formats are limited to 640×480. JPEG decoding
+skips non-pixel metadata; raw input converts only the rows needed for resizing.
+Both paths use the same pixel-center interpolation and two reusable RGB rows
+(3,840 bytes at the maximum supported width). MCU and upsampling workspace
 remain decoder-owned. Providers report their model dimensions and localization
 support. Requesting localization from a presence-only provider is unsupported.
 This input-safety limit is separate from a platform's qualified real-time profile.
 
-`service/detection` supplies one owned JPEG, a lower-priority worker, a sampling
+`service/detection` supplies one owned image, a lower-priority worker, a sampling
 budget and temporal alert policy. Model execution cannot queue camera frames or
-block the capture loop. The service joins the worker before releasing the HAL.
+block the capture loop. The image format and source-frame identity travel with
+the existing bounded buffer. The service joins the worker before releasing the HAL.
 The camera application publishes presence, events and bounded boxes through the
 application-level detection protocol. The gateway and iOS client own transport
 and frame-matched presentation above the HAL; see
@@ -49,7 +52,7 @@ notifications remain separate work.
   `upstream/microflow`. This retains the previous baseline implementation.
 - `pico-model`: unchanged MIT-licensed ESP-DL PICO_S8_V1, 224×224 RGB int8, with
   three person score/box heads. The shared Rust implementation validates and
-  decodes JPEG, resizes, quantizes, decodes geometric confidence and DFL boxes,
+  prepares source pixels, resizes, quantizes, decodes geometric confidence and DFL boxes,
   and applies bounded NMS. The host uses scalar SDK operators; ESP32-S3 uses its
   optimized SIMD operators. See [model notice](models/PICO-NOTICE).
 

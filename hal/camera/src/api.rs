@@ -17,6 +17,8 @@ pub enum PixelFormat {
     Gray8,
     /// Packed RGB565, least-significant byte first, with no row padding.
     Rgb565,
+    /// Packed full-range BT.601 Y0 Cb Y1 Cr, with even row width.
+    Yuyv,
     Jpeg,
 }
 
@@ -52,6 +54,8 @@ impl Format {
         match self.pixels {
             PixelFormat::Gray8 => Some(pixels),
             PixelFormat::Rgb565 => pixels.checked_mul(2),
+            PixelFormat::Yuyv if self.width % 2 == 0 => pixels.checked_mul(2),
+            PixelFormat::Yuyv => None,
             PixelFormat::Jpeg => None,
         }
     }
@@ -114,6 +118,13 @@ pub trait Camera {
         now_ms: u64,
         destination: &mut [u8],
     ) -> Result<Option<Capture>, DeviceError>;
+
+    /// When the provider converted the last successful capture, borrow its
+    /// original pixels. The view is valid until the next mutable call.
+    /// Native-format providers return None; the published frame is the source.
+    fn source_frame(&self) -> Option<(Capture, &[u8])> {
+        None
+    }
 
     /// Earliest owner-clock millisecond at which another poll may make useful
     /// progress. A returned deadline is advisory for scheduling: the owner may

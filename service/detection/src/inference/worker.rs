@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, TryLockError};
 use std::thread::{Builder, JoinHandle};
 use std::time::Instant;
 
-/// A borrowed JPEG and its source-frame identity.
+/// A borrowed image and its source-frame identity.
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
     pub image: Image<'a>,
@@ -39,6 +39,7 @@ struct Job {
     captured_ms: u64,
     width: u16,
     height: u16,
+    format: detector::ImageFormat,
 }
 struct Completed {
     job: Job,
@@ -77,9 +78,9 @@ impl Drop for Starting {
     }
 }
 
-/// Exactly one owned JPEG moves through a single mailbox. The producer only
+/// Exactly one owned image moves through a single mailbox. The producer only
 /// tries its lock: a preempted lower-priority worker cannot make capture spin.
-/// Model execution, JPEG copying and allocation never hold the mailbox lock.
+/// Model execution, image copying and allocation never hold the mailbox lock.
 pub struct Worker {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
@@ -149,7 +150,12 @@ impl Worker {
                     drop(state);
                     let start = Instant::now();
                     let result = detector
-                        .detect(detector::Image::jpeg(&job.bytes, job.width, job.height))
+                        .detect(detector::Image {
+                            bytes: &job.bytes,
+                            width: job.width,
+                            height: job.height,
+                            format: job.format,
+                        })
                         .map_err(Error::from)
                         .map(|result| Observation {
                             sequence: job.sequence,
@@ -201,6 +207,9 @@ impl Worker {
     }
     pub fn stats(&self) -> WorkerStats {
         self.stats
+    }
+    pub(super) fn frame_capacity(&self) -> usize {
+        self.options.frame_capacity
     }
     pub fn capabilities(&self) -> detector::Capabilities {
         self.capabilities
@@ -264,6 +273,7 @@ impl Worker {
             captured_ms: input.captured_ms,
             width: image.width,
             height: image.height,
+            format: image.format,
         });
         drop(state);
         self.shared.changed.notify_one();

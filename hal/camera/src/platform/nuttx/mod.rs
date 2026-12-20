@@ -2,7 +2,7 @@
 #![allow(unsafe_code)]
 
 use crate::{Camera, Capture, DeviceError, Format, JpegQuality, PixelFormat};
-use std::alloc::{alloc_zeroed, dealloc, Layout};
+use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::fs::OpenOptionsExt;
@@ -157,9 +157,13 @@ impl LiveCamera {
         let pixels = match requested.pixels {
             PixelFormat::Rgb565 => 1,
             PixelFormat::Jpeg => 2,
+            PixelFormat::Yuyv => 4,
             PixelFormat::Gray8 => return Err(DeviceError::Unsupported),
         };
-        if requested.width == 0 || requested.height == 0 {
+        if requested.width == 0
+            || requested.height == 0
+            || (requested.pixels == PixelFormat::Yuyv && requested.width % 2 != 0)
+        {
             return Err(DeviceError::InvalidData);
         }
         // V4L2's NuttX capture upper half requires this maximum extent for JPEG too.

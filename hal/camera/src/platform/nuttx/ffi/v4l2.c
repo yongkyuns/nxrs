@@ -54,6 +54,7 @@ int camera_format(int fd, uint16_t width, uint16_t height,
   if (pixels == 1) expected = V4L2_PIX_FMT_RGB565;
   else if (pixels == 2) expected = V4L2_PIX_FMT_JPEG;
   else if (pixels == 3) expected = V4L2_PIX_FMT_RGB565X;
+  else if (pixels == 4) expected = V4L2_PIX_FMT_YUYV;
   else return -1;
 
   format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -70,6 +71,7 @@ int camera_format(int fd, uint16_t width, uint16_t height,
       case V4L2_PIX_FMT_RGB565: *actual_pixels = 1; break;
       case V4L2_PIX_FMT_JPEG: *actual_pixels = 2; break;
       case V4L2_PIX_FMT_RGB565X: *actual_pixels = 3; break;
+      case V4L2_PIX_FMT_YUYV: *actual_pixels = 4; break;
       default: *actual_pixels = UINT8_MAX; break;
     }
   return 0;

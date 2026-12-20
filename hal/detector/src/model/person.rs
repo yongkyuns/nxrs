@@ -24,14 +24,13 @@ impl MobileNet {
         width: u16,
         height: u16,
     ) -> Result<[u8; INPUT_BYTES], Error> {
+        self.preprocess_image(crate::Image::jpeg(jpeg, width, height))
+    }
+
+    fn preprocess_image(&mut self, image: crate::Image<'_>) -> Result<[u8; INPUT_BYTES], Error> {
         let mut output = [0; INPUT_BYTES];
-        self.workspace.resize::<INPUT_SIDE>(
-            jpeg,
-            width,
-            height,
-            |i, value| output[i] = value,
-            |_| {},
-        )?;
+        self.workspace
+            .resize_image::<INPUT_SIDE>(image, |i, value| output[i] = value, |_| {})?;
         Ok(output)
     }
     /// Interleaved 96x96 RGB, no crop/rotation. Scale 1/255 and zero point -128
@@ -56,7 +55,7 @@ impl crate::Detector for MobileNet {
         crate::Capabilities::presence(96, 96)
     }
     fn detect(&mut self, image: crate::Image<'_>) -> Result<crate::DetectionResult, Error> {
-        let pixels = self.preprocess(image.bytes, image.width, image.height)?;
+        let pixels = self.preprocess_image(image)?;
         Ok(crate::DetectionResult {
             person_score: self.rgb(&pixels)?,
             objects: crate::Detections::default(),

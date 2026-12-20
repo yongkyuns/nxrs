@@ -449,6 +449,7 @@ pub fn read_record(path: impl AsRef<Path>, max_frame_bytes: usize) -> io::Result
         0 => PixelFormat::Gray8,
         1 => PixelFormat::Rgb565,
         2 => PixelFormat::Jpeg,
+        3 => PixelFormat::Yuyv,
         _ => return Err(invalid("unknown recording pixel format")),
     };
     let format = Format {

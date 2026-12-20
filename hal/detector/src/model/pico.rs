@@ -82,10 +82,8 @@ impl<K: Kernel> Pico<K> {
     ) -> Result<crate::DetectionResult, Error> {
         observe(Stage::Decode);
         let input = &mut *self.input;
-        self.workspace.resize::<INPUT_SIDE>(
-            image.bytes,
-            image.width,
-            image.height,
+        self.workspace.resize_image::<INPUT_SIDE>(
+            image,
             |index, pixel| input[index] = u16::from(pixel).div_ceil(2).min(127) as i8,
             |resizing| {
                 observe(if resizing {
@@ -258,11 +256,13 @@ mod tests {
     #[test]
     fn suppression_bounds_and_zero_threshold_are_explicit() {
         let mut out = Box::new([0; OUTPUT_BYTES]);
-        assert!(boxes(&out, Score::new(500).unwrap())
-            .unwrap()
-            .boxes
-            .iter()
-            .all(Option::is_none));
+        assert!(
+            boxes(&out, Score::new(500).unwrap())
+                .unwrap()
+                .boxes
+                .iter()
+                .all(Option::is_none)
+        );
         out[14 * 28 + 14] = 100;
         let result = boxes(&out, Score::new(500).unwrap()).unwrap();
         let first = result.boxes[0].unwrap();

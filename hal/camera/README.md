@@ -13,7 +13,7 @@ optional explicit replay. Read `src/lib.rs` for the public surface; the private
 | `Device`, `Camera`, `Format`, `Capture`, errors | Always available; contract-only builds remain `no_std`. |
 | `device::camera::primary_camera().open()` | Uses the camera binding in `NXRS_PLATFORM`. NuttX selects live capture; an explicit mock selects a scripted source. Unbound or unsupported live acquisition returns `Unsupported`. |
 | `camera::open()` | Acquires the same configured object as named access, with the same ownership check. |
-| `camera::replay::open(...)`, `camera::replay::ReplayCamera` | Enabled by the ordinary Cargo `replay` feature. Loads packed Gray8/RGB565 files through Rust `std`, independently of camera admission. Not a physical camera driver. |
+| `camera::replay::open(...)`, `camera::replay::ReplayCamera` | Enabled by the ordinary Cargo `replay` feature. Loads packed Gray8/RGB565/YUYV files through Rust `std`, independently of camera admission. Not a physical camera driver. |
 
 For named access, enable the `camera` feature on `nxrs-device` and import
 `camera::Device`. All configured names refer to one object; aliases add no owner
@@ -92,18 +92,31 @@ NuttX profiles may select `camera.dma-buffer-memory = "internal"` and
 `camera.dma-buffer-count = 1`. The defaults retain two buffers in the user heap.
 Internal allocation uses the kernel heap on flat targets with a separate kernel
 heap in internal SRAM. Allocation failure is reported before capture starts.
-CoreS3 selects one 153,600-byte internal DMA buffer for QVGA RGB565 because
-raw frames captured into PSRAM lost bytes under concurrent Wi-Fi and software
-encoding load. The software encoder retains its separate raw frame in PSRAM.
-The physical 45-second HTTP streaming test with Wi-Fi and PICO inference
-completed 171 full-size native frames with zero discards, delivered 72 decoded
-JPEGs at 1.92 FPS and left 26,600 bytes of kernel heap free at the final report.
-The kernel and user heaps returned to their original post-stop usage.
-With the product scheduling policy and PICO numerical execution on CPU 0, a
-35-second authenticated TLS run delivered 123 decoded images at 3.51 FPS,
-completed five inferences and recorded zero camera discards. The inference
-latency exceeded the detection freshness deadline, so detection remained
-unavailable during this run.
+CoreS3 selects one 153,600-byte internal DMA buffer for QVGA raw capture.
+The software encoder prefers native packed YUYV and falls back to RGB565
+when the camera refuses that format. YUYV supplies luma and chroma directly
+to the JPEG encoder, requiring no RGB-to-YCbCr conversion. The encoder retains
+one raw frame in PSRAM. After successful publication, `Session::latest_source_frame`
+borrows those original pixels with the same frame sequence as the JPEG.
+The caller may submit the source to the detector if it fits the detector's
+preallocated input buffer; native JPEG cameras use the published image.
+The view ends at the next mutable capture call.
+With both CoreS3 cores at 240 MHz, 80 MHz Quad PSRAM and 64-byte cache lines,
+an independent VSYNC counter measured 20 sensor boundaries/s. The standalone
+capture test delivered 6.6 raw frames/s, with roughly 35 ms spent copying each
+153,600-byte frame. JPEG encoding added about 96 ms per frame. With Wi-Fi,
+authenticated TLS and PICO running together, a 60-second physical test delivered
+250 decoded images (4.16 FPS), with zero driver-flagged corrupt frames.
+Nine PICO inferences completed; their latency exceeded the freshness deadline.
+The 17 FPS capture, 10 FPS stream and 1 Hz fresh detection targets remain open.
+
+A two-buffer PSRAM DMA control discarded half its raw frames even without
+network or inference activity. Aligned SIMD copy also failed to improve
+transfer time. Internal DMA remains selected. The capture lower half needs
+a reliable continuous capture path before increasing the raw frame rate.
+The OV3660's native JPEG path and CoreS3's raw path share the same capture,
+streaming, and detection contracts. The unavailable Freenove board prevents a
+matched physical throughput comparison.
 
 The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
 its original CPU across opens. Stream-off masks VSYNC at the camera and

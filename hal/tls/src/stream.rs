@@ -36,6 +36,13 @@ impl Stream for TcpStream {
         shutdown_tcp(&*self);
     }
 
+    fn input_is_empty(&self) -> bool {
+        // A nonblocking peek observes readiness without consuming a record.
+        // EOF and socket errors must still be processed by the TLS adapter.
+        self.peek(&mut [0; 1])
+            .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+    }
+
     fn retire(self) {
         crate::platform::retire_tcp(self);
     }
@@ -43,4 +50,36 @@ impl Stream for TcpStream {
 
 pub(crate) fn shutdown_tcp(stream: impl Borrow<TcpStream>) {
     let _ = stream.borrow().shutdown(Shutdown::Both);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn tcp_input_probe_preserves_bytes_and_observes_eof() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.prepare().unwrap();
+        assert!(stream.input_is_empty());
+        peer.write_all(&[42]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while stream.input_is_empty() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mut byte = [0];
+        assert_eq!(stream.read(&mut byte).unwrap(), 1);
+        assert_eq!(byte, [42]);
+        assert!(stream.input_is_empty());
+        peer.shutdown(Shutdown::Write).unwrap();
+        while stream.input_is_empty() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(stream.read(&mut byte).unwrap(), 0);
+    }
 }

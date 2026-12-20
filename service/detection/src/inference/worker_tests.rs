@@ -1,6 +1,6 @@
 use super::worker::{Offer, Worker};
 use super::{Error, Input, Score, WorkerOptions};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 fn options() -> WorkerOptions {
     WorkerOptions {
@@ -17,7 +17,7 @@ fn frame(sequence: u64, bytes: &[u8]) -> Input<'_> {
     }
 }
 struct Blocked {
-    entered: SyncSender<Vec<u8>>,
+    entered: SyncSender<(detector::ImageFormat, Vec<u8>)>,
     resume: Receiver<()>,
 }
 impl detector::Detector for Blocked {
@@ -30,7 +30,7 @@ impl detector::Detector for Blocked {
     ) -> Result<detector::DetectionResult, detector::DeviceError> {
         let bytes = image.bytes;
         self.entered
-            .try_send(bytes.to_vec())
+            .try_send((image.format, bytes.to_vec()))
             .map_err(|_| detector::DeviceError::Model)?;
         self.resume
             .recv_timeout(Duration::from_secs(10))
@@ -68,7 +68,7 @@ fn overload_never_blocks_or_borrows_camera_and_returned_storage_is_reused() {
     source.fill(99);
     assert_eq!(
         entered_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
-        [1, 2, 3, 4]
+        (detector::ImageFormat::Jpeg, vec![1, 2, 3, 4])
     );
     assert_eq!(worker.offer(frame(2, &source), 20), Ok(Offer::Busy));
     resume.send(()).unwrap();
@@ -83,10 +83,14 @@ fn overload_never_blocks_or_borrows_camera_and_returned_storage_is_reused() {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
-    assert_eq!(worker.offer(frame(3, &source), 21), Ok(Offer::Accepted));
+    let raw = Input {
+        image: detector::Image::rgb565(&source, 2, 1),
+        ..frame(3, &source)
+    };
+    assert_eq!(worker.offer(raw, 21), Ok(Offer::Accepted));
     assert_eq!(
         entered_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
-        [99; 4]
+        (detector::ImageFormat::Rgb565, vec![99; 4])
     );
     resume.send(()).unwrap();
     worker.stop().unwrap();

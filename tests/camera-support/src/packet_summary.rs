@@ -45,6 +45,7 @@ impl<D: PacketSink> Telemetry for TelemetryService<D> {
             PixelFormat::Gray8 => 0,
             PixelFormat::Rgb565 => 1,
             PixelFormat::Jpeg => 2,
+        PixelFormat::Yuyv => 3,
         };
         packet[2..4].copy_from_slice(&frame.capture.format.width.to_le_bytes());
         packet[4..6].copy_from_slice(&frame.capture.format.height.to_le_bytes());

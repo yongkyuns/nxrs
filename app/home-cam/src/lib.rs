@@ -10,8 +10,8 @@ mod tls;
 pub mod update;
 pub use tls::{RefreshStep, TimeChannel, TlsIdentity, TlsOptions, TlsStats, Worker as TlsOutput};
 
-use camera::{Camera, Format, PixelFormat};
 use camera::capture::{Frames, Progress as CaptureProgress, Session as CaptureSession};
+use camera::{Camera, Format, PixelFormat};
 use detection_service::{Input as DetectionInput, Session as DetectionSession};
 use std::io;
 use std::net::TcpListener;
@@ -251,14 +251,36 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
             }
         }
         if let Some(detection) = self.detection.as_mut() {
-            let input = latest.map(|frame| DetectionInput {
-                image: detector::Image::jpeg(
-                    frame.bytes,
-                    frame.capture.format.width,
-                    frame.capture.format.height,
-                ),
-                sequence: frame.sequence,
-                captured_ms: frame.capture.timestamp_ms,
+            let frame = if matches!(captured, CaptureProgress::Published(_)) {
+                self.capture
+                    .latest_source_frame()
+                    .filter(|frame| {
+                        frame.bytes.len() <= detection.frame_capacity()
+                            && frame.capture.format.pixels != PixelFormat::Gray8
+                    })
+                    .or(latest)
+            } else {
+                latest
+            };
+            let input = frame.and_then(|frame| {
+                let format = frame.capture.format;
+                let image = match format.pixels {
+                    PixelFormat::Jpeg => {
+                        detector::Image::jpeg(frame.bytes, format.width, format.height)
+                    }
+                    PixelFormat::Rgb565 => {
+                        detector::Image::rgb565(frame.bytes, format.width, format.height)
+                    }
+                    PixelFormat::Yuyv => {
+                        detector::Image::yuyv(frame.bytes, format.width, format.height)
+                    }
+                    PixelFormat::Gray8 => return None,
+                };
+                Some(DetectionInput {
+                    image,
+                    sequence: frame.sequence,
+                    captured_ms: frame.capture.timestamp_ms,
+                })
             });
             detection.poll(now_ms, input);
         }

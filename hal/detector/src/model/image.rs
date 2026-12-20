@@ -23,7 +23,60 @@ impl Workspace {
         Ok(Self { rows })
     }
 
-    pub(crate) fn resize<const SIDE: usize>(
+    pub(crate) fn resize_image<const SIDE: usize>(
+        &mut self,
+        image: crate::Image<'_>,
+        mut emit: impl FnMut(usize, u8),
+        mut resizing: impl FnMut(bool),
+    ) -> Result<(), Error> {
+        match image.format {
+            crate::ImageFormat::Jpeg => {
+                self.resize::<SIDE>(image.bytes, image.width, image.height, emit, resizing)
+            }
+            crate::ImageFormat::Rgb565 | crate::ImageFormat::Yuyv => {
+                if SIDE == 0 {
+                    return Err(Error::Configuration);
+                }
+                if image.width == 0
+                    || image.height == 0
+                    || image.width > MAX_WIDTH
+                    || image.height > MAX_HEIGHT
+                    || (image.format == crate::ImageFormat::Yuyv && image.width % 2 != 0)
+                    || image.bytes.len() != usize::from(image.width) * usize::from(image.height) * 2
+                {
+                    return Err(Error::Frame);
+                }
+                resizing(true);
+                let width = usize::from(image.width);
+                let height = usize::from(image.height);
+                let horizontal = horizontal::<SIDE, 3>(width);
+                let (mut upper, rest) = self.rows.split_at_mut(width * 3);
+                let mut lower = &mut rest[..width * 3];
+                let mut upper_index = usize::MAX;
+                let mut lower_index = usize::MAX;
+                for y in 0..SIDE {
+                    let (y0, y1, dy) = axis::<SIDE>(y, height);
+                    if y0 == lower_index && y0 != upper_index {
+                        core::mem::swap(&mut upper, &mut lower);
+                        core::mem::swap(&mut upper_index, &mut lower_index);
+                    }
+                    if upper_index != y0 {
+                        raw_row(image, width, y0, upper);
+                        upper_index = y0;
+                    }
+                    if lower_index != y1 {
+                        raw_row(image, width, y1, lower);
+                        lower_index = y1;
+                    }
+                    resize_row::<SIDE, 3>(upper, lower, &horizontal, y, dy, &mut emit);
+                }
+                resizing(false);
+                Ok(())
+            }
+        }
+    }
+
+    fn resize<const SIDE: usize>(
         &mut self,
         jpeg: &[u8],
         width: u16,
@@ -97,6 +150,48 @@ impl Default for Workspace {
         Self {
             rows: std::vec![0; Self::BYTES],
         }
+    }
+}
+
+fn raw_row(image: crate::Image<'_>, width: usize, y: usize, output: &mut [u8]) {
+    let start = y * width * 2;
+    let row = &image.bytes[start..start + width * 2];
+    if image.format == crate::ImageFormat::Yuyv {
+        // Full-range BT.601, matching the JPEG decoder's Q14 transform.
+        for (&[y0, cb, y1, cr], pixels) in row
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(output.as_chunks_mut::<6>().0)
+        {
+            let cb = i32::from(cb) - 128;
+            let cr = i32::from(cr) - 128;
+            let r = cr * 22970;
+            let g = -11700 * cr - 5638 * cb;
+            let b = cb * 29032;
+            for (y, pixel) in [y0, y1].into_iter().zip(pixels.as_chunks_mut::<3>().0) {
+                let y = i32::from(y) * 16384 + 8191;
+                *pixel = [r, g, b].map(|v| ((y + v) >> 14).clamp(0, 255) as u8);
+            }
+        }
+        return;
+    }
+
+    for (pixel, rgb) in row
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(output.as_chunks_mut::<3>().0)
+    {
+        let value = u16::from_le_bytes(*pixel);
+        let r = (value >> 11) as u8;
+        let g = ((value >> 5) & 63) as u8;
+        let b = (value & 31) as u8;
+        *rgb = [
+            (r << 3) | (r >> 2),
+            (g << 2) | (g >> 4),
+            (b << 3) | (b >> 2),
+        ];
     }
 }
 
@@ -245,6 +340,71 @@ mod tests {
             actual,
             reference::<SIDE>(pixels, width, height, channels),
             "{width}x{height} channels={channels} output={SIDE}"
+        );
+    }
+
+    #[test]
+    fn yuyv_requires_even_width_and_preserves_chroma() {
+        let mut workspace = Workspace::new().unwrap();
+        let mut actual = [0; 12];
+        let pixels = [0, 128, 255, 128, 255, 128, 0, 128];
+        workspace
+            .resize_image::<2>(
+                crate::Image::yuyv(&pixels, 2, 2),
+                |i, v| actual[i] = v,
+                |_| {},
+            )
+            .unwrap();
+        assert_eq!(actual, [0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0]);
+        let colors = [76, 85, 76, 255, 29, 255, 29, 107];
+        workspace
+            .resize_image::<2>(
+                crate::Image::yuyv(&colors, 2, 2),
+                |i, v| actual[i] = v,
+                |_| {},
+            )
+            .unwrap();
+        assert_eq!(actual, [254, 0, 0, 254, 0, 0, 0, 0, 254, 0, 0, 254]);
+        assert_eq!(
+            workspace.resize_image::<2>(crate::Image::yuyv(&pixels[..6], 3, 1), |_, _| {}, |_| {}),
+            Err(Error::Frame),
+        );
+    }
+
+    #[test]
+    fn raw565_uses_the_same_pixel_center_resize() {
+        let width = 17;
+        let height = 13;
+        let mut raw = Vec::new();
+        let mut rgb = Vec::new();
+        for i in 0..width * height {
+            let word = ((i * 923 + 72) & 0xffff) as u16;
+            raw.extend_from_slice(&word.to_le_bytes());
+            for (value, maximum) in [(word >> 11, 31), ((word >> 5) & 63, 63), (word & 31, 31)] {
+                rgb.push(if maximum == 31 {
+                    ((value << 3) | (value >> 2)) as u8
+                } else {
+                    ((value << 2) | (value >> 4)) as u8
+                });
+            }
+        }
+        let mut workspace = Workspace::new().unwrap();
+        let mut actual = std::vec![0; 19 * 19 * 3];
+        workspace
+            .resize_image::<19>(
+                crate::Image::rgb565(&raw, width as u16, height as u16),
+                |i, v| actual[i] = v,
+                |_| {},
+            )
+            .unwrap();
+        assert_eq!(actual, reference::<19>(&rgb, width, height, 3));
+        assert_eq!(
+            workspace.resize_image::<19>(
+                crate::Image::rgb565(&raw[..2], width as u16, height as u16),
+                |_, _| panic!("invalid raw frame admitted"),
+                |_| {},
+            ),
+            Err(Error::Frame),
         );
     }
 

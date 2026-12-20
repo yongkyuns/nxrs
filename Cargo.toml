@@ -172,6 +172,13 @@ opt-level = 3
 [profile.release.package.zune-core]
 opt-level = 3
 
+# Raw camera providers encode every frame on the capture worker.
+[profile.release.package.jpeg-encoder]
+opt-level = 3
+
+[profile.release.package.nxrs-camera]
+opt-level = 3
+
 [profile.release.package.nxrs-detection-service]
 opt-level = 3
 
