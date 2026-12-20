@@ -11,3 +11,6 @@ camera images are committed.
 
 JPEG smoke inputs are baseline quality-81 encodings of those replicated RGB
 fixtures, generated with Pillow; they retain the same license and attribution.
+
+multiscan.jpg: generated 16 x 16 RGB gradient, JPEG quality 80, 1x1 sampling,
+three sequential component scans (cjpeg). This is a decoder admission fixture.

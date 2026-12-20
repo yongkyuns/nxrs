@@ -204,6 +204,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
                 expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-radio-rapid-replay"] = expected["cores3-main-radio-replay"]
                 expected["m5stack-cores3-stamp-catm"] = {
                     **expected["m5stack-cores3-dual-imu"], "cellular": "nuttx",
                 }
@@ -233,6 +234,16 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
                     expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
+                expected["m5stack-cores3-camera-hardware"] = dict.fromkeys(
+                    ("camera", "console", "detector", "execution", "tls", "wifi"), "nuttx",
+                )
+                expected["cores3-camera-qualification"] = {
+                    **expected["m5stack-cores3-camera-hardware"], "tls": "nuttx",
+                }
+                expected["m5stack-cores3-camera"] = {
+                    **expected["cores3-camera-qualification"],
+                    **dict.fromkeys(("boot", "settings", "watchdog"), "nuttx"),
+                }
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
@@ -322,6 +333,11 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(product["cpus"], 2)
         self.assertEqual(product["kconfig"], replay["kconfig"])
         self.assertEqual(product["hal"], replay["hal"])
+        rapid = PLATFORM_CONFIG.resolve("cores3-radio-rapid-replay")
+        self.assertEqual(rapid["hal"], replay["hal"])
+        self.assertEqual(rapid["kconfig"], replay["kconfig"])
+        self.assertEqual(rapid["init"]["network"], "on-acquire")
+        self.assertEqual(rapid["init"]["args"], ["1000", "rapid-reconnects"])
         self.assertEqual(product["devices"]["navigation"]["pps"], "gnss_pps")
         self.assertEqual(product["devices"]["navigation"]["navigation-period-ms"], 500)
         required = set(product["kconfig"]["require"])

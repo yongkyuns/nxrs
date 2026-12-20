@@ -24,6 +24,8 @@ pub struct Options {
     pub max_frame_age_ms: Option<u64>,
     /// Maximum time without output progress. None disables the idle timeout.
     pub idle_timeout_ms: Option<u64>,
+    /// Maximum contiguous transport write per poll, selected before startup.
+    pub write_budget: usize,
 }
 
 impl Default for Options {
@@ -35,6 +37,7 @@ impl Default for Options {
             send_deadline_ms: 3000,
             max_frame_age_ms: Some(1000),
             idle_timeout_ms: Some(5000),
+            write_budget: WRITE_BUDGET,
         }
     }
 }
@@ -277,6 +280,7 @@ impl<W: Read + Write, B: AsRef<[u8]> + AsMut<[u8]>> HttpSession<W, B> {
             || buffer.as_ref().len() != buffer.as_mut().len()
             || options.request_timeout_ms == 0
             || options.send_deadline_ms == 0
+            || !matches!(options.write_budget, 4096 | 8192)
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -724,7 +728,11 @@ impl<W: Read + Write, B: AsRef<[u8]> + AsMut<[u8]>> HttpSession<W, B> {
                     }
                 }
                 let before = stream.session.stats();
-                let result = stream.session.poll(now, WRITE_BUDGET);
+                let result = if self.options.write_budget == 8192 {
+                    stream.session.poll_batch::<8192>(now, self.options.write_budget)
+                } else {
+                    stream.session.poll(now, self.options.write_budget)
+                };
                 let after = stream.session.stats();
                 let completed = after.completed.saturating_sub(before.completed);
                 self.stats.frames_completed = self.stats.frames_completed.saturating_add(completed);

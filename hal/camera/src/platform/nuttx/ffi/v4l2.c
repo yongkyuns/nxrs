@@ -3,12 +3,40 @@
  * ownership, allocation, validation and retry policy belong to Rust.
  */
 #include <nuttx/config.h>
+#include <nuttx/kmalloc.h>
+#include <string.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/videoio.h>
 #include "status.h"
 #include "v4l2.h"
+
+/* The profile selects internal DMA storage only on flat targets. The Rust
+ * owner retains the allocation until native stream-off has acknowledged.
+ */
+uint8_t *camera_dma_alloc_internal(size_t length)
+{
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_MM_KERNEL_HEAP)
+  uint8_t *buffer = kmm_memalign(64, length);
+  if (buffer != NULL)
+    {
+      memset(buffer, 0, length);
+    }
+  return buffer;
+#else
+  return NULL;
+#endif
+}
+
+void camera_dma_free_internal(uint8_t *buffer)
+{
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_MM_KERNEL_HEAP)
+  kmm_free(buffer);
+#else
+  (void)buffer;
+#endif
+}
 
 int camera_open_flags(void)
 {
@@ -26,6 +54,7 @@ int camera_format(int fd, uint16_t width, uint16_t height,
   if (pixels == 1) expected = V4L2_PIX_FMT_RGB565;
   else if (pixels == 2) expected = V4L2_PIX_FMT_JPEG;
   else if (pixels == 3) expected = V4L2_PIX_FMT_RGB565X;
+  else if (pixels == 4) expected = V4L2_PIX_FMT_YUYV;
   else return -1;
 
   format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -42,6 +71,7 @@ int camera_format(int fd, uint16_t width, uint16_t height,
       case V4L2_PIX_FMT_RGB565: *actual_pixels = 1; break;
       case V4L2_PIX_FMT_JPEG: *actual_pixels = 2; break;
       case V4L2_PIX_FMT_RGB565X: *actual_pixels = 3; break;
+      case V4L2_PIX_FMT_YUYV: *actual_pixels = 4; break;
       default: *actual_pixels = UINT8_MAX; break;
     }
   return 0;

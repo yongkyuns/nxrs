@@ -17,6 +17,8 @@ pub enum PixelFormat {
     Gray8,
     /// Packed RGB565, least-significant byte first, with no row padding.
     Rgb565,
+    /// Packed full-range BT.601 Y0 Cb Y1 Cr, with even row width.
+    Yuyv,
     Jpeg,
 }
 
@@ -52,6 +54,8 @@ impl Format {
         match self.pixels {
             PixelFormat::Gray8 => Some(pixels),
             PixelFormat::Rgb565 => pixels.checked_mul(2),
+            PixelFormat::Yuyv if self.width.is_multiple_of(2) => pixels.checked_mul(2),
+            PixelFormat::Yuyv => None,
             PixelFormat::Jpeg => None,
         }
     }
@@ -114,6 +118,22 @@ pub trait Camera {
         now_ms: u64,
         destination: &mut [u8],
     ) -> Result<Option<Capture>, DeviceError>;
+
+    /// Borrow a completed frame directly from provider-owned storage.
+    /// Implementations hold that buffer until the next poll or stop; the
+    /// caller cannot retain the view across another mutable camera call.
+    /// Providers without a borrowed-frame path return Unsupported.
+    fn poll_frame_ref(&mut self, _: u64) -> Result<Option<(Capture, &[u8])>, DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
+
+    /// When the provider converted the last successful capture, borrow its
+    /// original pixels. The view is valid until the next mutable call.
+    /// A borrowed-frame provider may also return its currently retained frame.
+    /// Other native-format providers return None; the published frame is the source.
+    fn source_frame(&self) -> Option<(Capture, &[u8])> {
+        None
+    }
 
     /// Earliest owner-clock millisecond at which another poll may make useful
     /// progress. A returned deadline is advisory for scheduling: the owner may

@@ -7,10 +7,12 @@
 
 #[cfg(any(platform = "mock", test))]
 extern crate alloc;
-#[cfg(any(platform = "nuttx", feature = "replay", test))]
+#[cfg(any(platform = "nuttx", feature = "replay", feature = "software-jpeg", test))]
 extern crate std;
 
 mod api;
+#[cfg(all(feature = "software-jpeg", any(platform = "nuttx", test)))]
+mod software_jpeg;
 pub mod capture;
 mod platform;
 pub use api::{Camera, Capture, DeviceError, Format, Frame, JpegQuality, PixelFormat};

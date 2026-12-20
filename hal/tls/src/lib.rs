@@ -1,6 +1,16 @@
 //! Device TLS credential ownership. Unbound builds acquire no SDK or entropy.
 #![deny(unsafe_code)]
 
+/// Maximum TLS application record payload selected by the product profile.
+pub const RECORD_BYTES: usize = match option_env!("TLS_RECORD_BYTES") {
+    Some(value) => match value.as_bytes() {
+        b"4096" => 4096,
+        b"8192" => 8192,
+        _ => panic!("invalid TLS record budget"),
+    },
+    None => 4096,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Unsupported,
@@ -73,3 +83,6 @@ pub use tcp::TcpDial;
 #[allow(unsafe_code)]
 mod sdk;
 pub use platform::{open, Connection, Identity};
+
+#[cfg(feature = "probe")]
+pub mod probe;

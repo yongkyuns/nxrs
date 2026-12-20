@@ -155,7 +155,12 @@
       "0183-esp32s3-wait-for-vhci-packet-completion.patch",
       "0184-bluetooth-distinguish-notification-resource-exhaustion.patch",
       "0185-esp32s3-own-wireless-cache-interrupt.patch",
-      "0186-esp32s3-stage-spi-master-dma-exchanges.patch"
+      "0186-esp32s3-stage-spi-master-dma-exchanges.patch",
+      "0187-esp32s3-camera-external-xclk.patch",
+      "0189-gc0308-program-format-on-change.patch",
+      "0190-camera-continuous-staged-capture.patch",
+      "0191-xtensa-save-task-cpenable.patch",
+      "0192-esp32s3-camera-physical-frame-boundary.patch"
     ]
   },
   "mcuboot": {

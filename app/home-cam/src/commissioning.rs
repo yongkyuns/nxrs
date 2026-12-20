@@ -1,10 +1,11 @@
 //! One-time product input. Saved records never acquire the console.
 #![forbid(unsafe_code)]
-use settings::Store;
+use crate::failure::Failure;
 use home_cam::{
     bootstrap::{self, Commission},
     network::Profile,
 };
+use settings::Store;
 use std::{
     io::{self, Read, Write},
     sync::Arc,
@@ -42,20 +43,23 @@ fn exact(input: &mut impl Read, mut bytes: &mut [u8], until: Instant) -> io::Res
 pub(crate) fn load<I: Read + Write>(
     store: &mut impl Store,
     open: impl FnOnce() -> io::Result<I>,
-) -> Result<Settings, String> {
-    let saved = bootstrap::load(store).map_err(|e| format!("commission load {e:?}"))?;
-    let wifi = Profile::load(store).map_err(|e| format!("Wi-Fi load {e:?}"))?;
+) -> Result<Settings, Failure> {
+    let saved = bootstrap::load(store).map_err(|e| Failure::Settings("commission load", e))?;
+    let wifi = Profile::load(store).map_err(|e| Failure::NetworkProfile("Wi-Fi load", e))?;
     let mut input = if saved.is_none() || wifi.is_none() {
-        Some(open().map_err(|e| format!("commissioning open {e:?}"))?)
+        Some(open().map_err(|e| Failure::Io("commissioning open", e))?)
     } else {
         None
     };
     let commission = match saved {
         Some(value) => value,
         None => {
-            let input = input.as_mut().ok_or("missing commissioning input")?;
-            let packet = read_commission(input).map_err(|e| format!("commission input {e:?}"))?;
-            bootstrap::provision(store, &packet).map_err(|e| format!("commission save {e:?}"))?
+            let input = input
+                .as_mut()
+                .ok_or(Failure::State("missing commissioning input"))?;
+            let packet = read_commission(input).map_err(|e| Failure::Io("commission input", e))?;
+            bootstrap::provision(store, &packet)
+                .map_err(|e| Failure::Settings("commission save", e))?
         }
     };
     let save_wifi = wifi.is_none();
@@ -63,12 +67,16 @@ pub(crate) fn load<I: Read + Write>(
         Some(value) => {
             if let Some(input) = &mut input {
                 writeln!(input, "NXRS_WIFI_CREDENTIALS_SAVED")
-                    .map_err(|e| format!("commission acknowledgement {e:?}"))?;
+                    .map_err(|e| Failure::Io("commission acknowledgement", e))?;
             }
             value
         }
-        None => read_wifi(input.as_mut().ok_or("missing Wi-Fi input")?)
-            .map_err(|e| format!("Wi-Fi input {e:?}"))?,
+        None => read_wifi(
+            input
+                .as_mut()
+                .ok_or(Failure::State("missing Wi-Fi input"))?,
+        )
+        .map_err(|e| Failure::Io("Wi-Fi input", e))?,
     };
     // The native owner restores termios and closes before network initialization.
     drop(input);

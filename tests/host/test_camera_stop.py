@@ -12,6 +12,7 @@ CAM = 'arch/xtensa/src/esp32s3/esp32s3_cam.c'
 CAP = 'drivers/video/v4l2_cap.c'
 PATCH = '0102-camera-stop-acknowledgement.patch'
 IRQ_PATCH = '0125-esp32s3-camera-smp-irq-lifetime.patch'
+CONTINUOUS_PATCH = '0190-camera-continuous-staged-capture.patch'
 
 
 def function(source, name):
@@ -40,7 +41,7 @@ class CameraStopTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(upstream(path))
         env = {**os.environ, 'GIT_CEILING_DIRECTORIES': str(directory.parent)}
-        for name in series:
+        for name in series[:series.index(CONTINUOUS_PATCH)]:
             if name in (PATCH, IRQ_PATCH):
                 continue
             subprocess.run(['git', 'apply', '--include=' + CAM, '--include=' + CAP,
@@ -53,7 +54,15 @@ class CameraStopTests(unittest.TestCase):
             '#include "esp32s3_soc.h"', '#define DR_REG_GDMA_BASE 0\n#define BIT(n) (1u << (n))'))
         cls.binaries = {}
         for version, patch in (('baseline', None), ('stop-only', PATCH), ('current', IRQ_PATCH)):
-            if patch:
+            if version == 'current':
+                # Reconstruct the current driver in its real patch order.
+                for path in (CAM, CAP):
+                    (directory / path).write_text(upstream(path))
+                for name in series:
+                    subprocess.run(['git', 'apply', '--include=' + CAM, '--include=' + CAP,
+                                    str(ROOT / 'upstream/nuttx/patches' / name)], cwd=directory,
+                                   env=env, check=True, capture_output=True)
+            elif patch:
                 subprocess.run(['git', 'apply', '--check', '--whitespace=error',
                                 str(ROOT / 'upstream/nuttx/patches' / patch)], cwd=directory,
                                env=env, check=True, capture_output=True)
@@ -69,11 +78,18 @@ class CameraStopTests(unittest.TestCase):
                   'capture_takepict_stop', 'capture_open', 'capture_close', 'capture_unlink')),
             ):
                 actual = (directory / source).read_text()
+                if source == CAM and version == 'current':
+                    names = ('cam_stop_dma', 'cam_prepare_frame', 'cam_complete_frame',
+                             'cam_stop_copy', 'cam_copy_late', 'cam_copy_next',
+                             'cam_stage_progress', 'cam_stage_end_rx', 'cam_frame_boundary',
+                             'cam_gpio_interrupt', 'cam_interrupt',
+                             'esp32s3_cam_config', 'esp32s3_cam_stop_capture', 'esp32s3_cam_uninit')
                 selected = [function(actual, name) for name in names
                             if name != 'cam_stop_dma' or version != 'baseline']
                 (directory / (include + '.inc')).write_text('\n'.join(selected))
                 binary = directory / f'{fixture}-{version}'
                 built = subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-Wno-unused-function',
+                                        *(['-DTEST_STAGED'] if version == 'current' and source == CAM else []),
                                         '-I', str(directory), str(ROOT / 'tests/host' / (fixture + '.c')),
                                         '-o', str(binary)], capture_output=True, text=True)
                 if built.returncode:
@@ -102,6 +118,12 @@ class CameraStopTests(unittest.TestCase):
 
     def test_camera_reopens_after_close_on_another_cpu(self):
         self.cases('esp32s3_camera_stop', (5,), baseline_refuses=(5,), baseline='stop-only')
+
+    def test_staging_reuse_and_stalled_copy(self):
+        self.cases('esp32s3_camera_stop', (6, 7, 8))
+
+    def test_staged_capture_waits_for_physical_edge(self):
+        self.cases('esp32s3_camera_stop', (9, 10, 11))
 
     def test_async_stop_partial_start_and_queue_ownership(self):
         self.cases('v4l2_camera_stop', (0, 1, 4, 5, 6, 7), baseline_refuses=(0, 1, 4, 5, 6))

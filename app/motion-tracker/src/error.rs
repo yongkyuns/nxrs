@@ -6,6 +6,8 @@ use telemetry::observations::SensorFault;
 pub(super) enum Error {
     Io(io::Error),
     Fusion(io::Error),
+    Capture(telemetry::CaptureSetupError),
+    Battery(battery::Error),
     WatchdogArm(watchdog::DeviceError),
     WatchdogFeed(watchdog::DeviceError),
     WatchdogDisarm(watchdog::DeviceError),
@@ -32,6 +34,8 @@ impl fmt::Display for Error {
         match self {
             Self::Io(error) => error.fmt(output),
             Self::Fusion(error) => write!(output, "navigation filter: {error}"),
+            Self::Capture(error) => error.fmt(output),
+            Self::Battery(error) => write!(output, "battery status: {error:?}"),
             Self::WatchdogArm(error) => write!(output, "arm tracker watchdog: {error:?}"),
             Self::WatchdogFeed(error) => write!(output, "feed tracker watchdog: {error:?}"),
             Self::WatchdogDisarm(error) => write!(output, "disarm tracker watchdog: {error:?}"),
@@ -56,6 +60,7 @@ impl std::error::Error for Error {
         match self {
             Self::Io(error) => Some(error),
             Self::Fusion(error) => Some(error),
+            Self::Capture(error) => Some(error),
             Self::CommunicationsStop(error) => Some(error),
             // The HAL/service causes do not implement std::error::Error.
             // Those causes remain available in their typed variants above.

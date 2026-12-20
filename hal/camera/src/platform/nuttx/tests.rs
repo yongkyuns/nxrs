@@ -269,6 +269,29 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         assert_eq!(camera.poll_frame(12, &mut output), Err(DeviceError::Io));
     }
 
+    // A borrowed frame must stay outside the DMA FIFO until another poll.
+    // RGB565 normalization is performed in place under that exclusive lease.
+    {
+        let mut camera = camera();
+        assert_eq!(camera.start(FORMAT), Ok(FORMAT));
+        let (capture, pixels) = camera.poll_frame_ref(10).unwrap().unwrap();
+        assert_eq!(capture.format, FORMAT);
+        assert_eq!(pixels, &[2, 1, 4, 3, 6, 5, 8, 7]);
+        assert_eq!(driver().queue_count, 2);
+        assert_eq!(camera.source_frame().unwrap().0, capture);
+        assert_eq!(camera.source_frame().unwrap().1, &[2, 1, 4, 3, 6, 5, 8, 7]);
+
+        let (_, pixels) = camera.poll_frame_ref(11).unwrap().unwrap();
+        assert_eq!(pixels, &[3, 2, 5, 4, 7, 6, 9, 8]);
+        assert_eq!(driver().queue_order, VecDeque::from([0]));
+        assert_eq!(driver().queue_count, 3);
+        let mut output = [0; 8];
+        camera.poll_frame(12, &mut output).unwrap().unwrap();
+        assert_eq!(output, [4, 3, 6, 5, 8, 7, 10, 9]);
+        assert!(camera.source_frame().is_none());
+        camera.stop().unwrap();
+    }
+
     // An explicit request is applied after format negotiation and before buffers.
     // Busy setters cannot change it, and stop/restart reapplies the cached value.
     {
@@ -574,4 +597,17 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
             ));
         }
     }
+}
+
+#[test]
+fn rgb565_copy_swaps_aligned_words_and_unaligned_destinations() {
+    #[repr(align(4))]
+    struct Aligned([u8; 10]);
+    let input = Aligned([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    let expected = [2, 1, 4, 3, 6, 5, 8, 7, 10, 9];
+    let mut output = Aligned([0; 10]);
+    copy_rgb565_le(&input.0, &mut output.0);
+    assert_eq!(output.0, expected);
+    copy_rgb565_le(&input.0[..8], &mut output.0[1..9]);
+    assert_eq!(output.0[1..9], expected[..8]);
 }

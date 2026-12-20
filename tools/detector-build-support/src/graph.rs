@@ -521,7 +521,8 @@ pub fn generate(model: &[u8], destination: &Path, optimized: bool) -> Result<Val
     code.extend(["}","~Engine(){ops.clear();context.clear();}","void run(){for(auto &op:ops)op->forward(&context,RUNTIME_MODE_SINGLE_CORE);}","};"].map(str::to_owned));
     code.push(format!("extern \"C\" void *pico_create() {{void*arena=tool::calloc_aligned(1,{arena},MALLOC_CAP_DEFAULT);if(!arena)return nullptr;void*weights=tool::calloc_aligned(1,{parameter_bytes},MALLOC_CAP_DEFAULT);if(!weights){{free(arena);return nullptr;}}return new Engine(arena,weights);}}"));
     code.push("extern \"C\" void pico_destroy(void *p){delete static_cast<Engine*>(p);}".into());
-    code.push(format!("extern \"C\" void pico_run(void*p,const int8_t*input,int8_t*output){{auto&e=*static_cast<Engine*>(p);memcpy(e.context.get_tensor({})->data,input,150528);e.run();int offset=0;",ids["input"]));
+    code.push(format!("extern \"C\" int8_t *pico_input(void*p){{return static_cast<int8_t*>(static_cast<Engine*>(p)->context.get_tensor({})->data);}}",ids["input"]));
+    code.push("extern \"C\" void pico_run(void*p,int8_t*output){auto&e=*static_cast<Engine*>(p);e.run();int offset=0;".into());
     for name in ["score0", "score1", "score2", "bbox0", "bbox1", "bbox2"] {
         code.push(format!("{{auto*t=e.context.get_tensor({});memcpy(output+offset,t->data,t->size);offset+=t->size;}}",ids[name]));
     }

@@ -19,6 +19,7 @@ enum Case {
     Http,
     Product,
     Media,
+    MediaModel,
     Interleave,
     Network,
     NetworkTimeStall,
@@ -305,6 +306,7 @@ fn main() {
         Some("http") => Case::Http,
         Some("product") => Case::Product,
         Some("media") => Case::Media,
+        Some("media-model") => Case::MediaModel,
         Some("interleave") => Case::Interleave,
         Some("network") => Case::Network,
         Some("network-time-stall") => Case::NetworkTimeStall,
@@ -312,7 +314,7 @@ fn main() {
     };
     if matches!(
         case,
-        Case::Product | Case::Media | Case::Network | Case::NetworkTimeStall
+        Case::Product | Case::Media | Case::MediaModel | Case::Network | Case::NetworkTimeStall
     ) {
         let stack = std::env::args()
             .nth(4)

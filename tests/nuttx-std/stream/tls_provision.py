@@ -33,6 +33,11 @@ TLS_ERROR = r"(?:Unsupported|Busy|Entropy|Poisoned|InvalidInput|Capacity|Crypto|
 _KNOWN_LINES = tuple(re.compile(pattern) for pattern in (
     r"NXRS_TLS_LISTEN ip=(?:\d{1,3}\.){3}\d{1,3} port=8443",
     rf"NXRS_TLS_STACK budget=\d+ used=\d+",
+    r"NXRS_TLS_CPU at_us=\d+ cpu_us=\d+",
+    r"NXRS_TLS_WRITE_PROFILE sdk_calls=\d+ sdk_us=\d+ bytes=\d+ socket_calls=\d+ socket_us=\d+ socket_bytes=\d+",
+    r"NXRS_DETECTION_STACK budget=\d+ used=\d+",
+    r"NXRS_DETECTION_CPU wall_us=\d+ cpu_us=\d+ frequency_hz=\d+",
+    r"NXRS_DETECTION_PROFILE decode_us=\d+ resize_us=\d+ kernel_us=\d+ postprocess_us=\d+ total_us=\d+",
     rf"NXRS_TLS_REPORT ms=\d+ captured=\d+ delivered=\d+ handshakes=\d+ failures=\d+ last=(?:None|Some\({TLS_ERROR}\)) heap_user=\d+ heap_kernel=\d+",
     r"NXRS_TLS_DELIVERED captured=\d+ delivered=\d+ handshakes=\d+ failures=\d+",
     r"NXRS_TLS_CAMERA_PASS stopped=1 joined=1",
@@ -40,6 +45,7 @@ _KNOWN_LINES = tuple(re.compile(pattern) for pattern in (
     r"NXRS_STARTUP_CONFIRMED joined=1 resumed=1 watchdog_stopped=1",
     r"NXRS_UPDATE_REBOOT staged=1 joined=1 pending=1",
     r"NXRS_STREAM_STACK budget=\d+ used=\d+",
+    r"NXRS_STREAM_CORES cpu0_busy_pm=\d+ cpu1_busy_pm=\d+",
     r"NXRS_STREAM_REPORT ms=\d+ captured=\d+ delivered=\d+ bytes=\d+ max_bytes=\d+ heap_user=\d+ heap_kernel=\d+ cpu_busy_pm=\d+ owner_cpu_ms=\d+ online=[01] attempts=\d+ rejoined=\d+ errors=\d+(?: camera_discarded=\d+)?",
     r"NXRS_STREAM_ONLINE ip=(?:\d{1,3}\.){3}\d{1,3} port=(?:8080|8443) ms=\d+",
     r"NXRS_DETECTION_REPORT ms=\d+ state=(?:Unavailable|Clear|Person) submitted=\d+ completed=\d+ failures=\d+ inference_us=\d+ max_inference_us=\d+ events=\d+ sequence=\d+ age_ms=\d+ score=\d+",
@@ -392,15 +398,18 @@ class SupervisorTests(unittest.TestCase):
             supervisor.stop()
             for line in (
                 "NXRS_TLS_STACK budget=65536 used=4096",
+                "NXRS_TLS_WRITE_PROFILE sdk_calls=2 sdk_us=40 bytes=4096 socket_calls=4 socket_us=20 socket_bytes=4140",
                 "NXRS_TLS_REPORT ms=10000 captured=100 delivered=99 handshakes=1 failures=0 last=None heap_user=1 heap_kernel=2",
                 "NXRS_TLS_DELIVERED captured=100 delivered=99 handshakes=1 failures=0",
                 "NXRS_TLS_INPUT_ACK offset=32",
                 "NXRS_TLS_STACK budget=65536 used=untrusted",
+                "NXRS_TLS_WRITE_PROFILE sdk_calls=2 sdk_us=40 bytes=4096 socket_calls=4 socket_us=20 socket_bytes=untrusted",
                 "NXRS_TLS_CAMERA_PASS stopped=1 joined=1",
             ):
                 supervisor._record(line)
             self.assertEqual(supervisor.events, [
                 "NXRS_TLS_STACK budget=65536 used=4096",
+                "NXRS_TLS_WRITE_PROFILE sdk_calls=2 sdk_us=40 bytes=4096 socket_calls=4 socket_us=20 socket_bytes=4140",
                 "NXRS_TLS_REPORT ms=10000 captured=100 delivered=99 handshakes=1 failures=0 last=None heap_user=1 heap_kernel=2",
                 "NXRS_TLS_DELIVERED captured=100 delivered=99 handshakes=1 failures=0",
                 "NXRS_TLS_CAMERA_PASS stopped=1 joined=1",

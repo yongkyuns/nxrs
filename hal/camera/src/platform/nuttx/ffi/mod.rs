@@ -1,4 +1,6 @@
 unsafe extern "C" {
+    pub(super) fn camera_dma_alloc_internal(length: usize) -> *mut u8;
+    pub(super) fn camera_dma_free_internal(buffer: *mut u8);
     pub(super) fn camera_open_flags() -> i32;
     pub(super) fn camera_format(
         fd: i32,
@@ -23,3 +25,6 @@ unsafe extern "C" {
     pub(super) fn camera_stream(fd: i32, on: i32) -> i32;
     pub(super) fn rc_nx_close(fd: i32) -> i32;
 }
+
+#[cfg(feature = "vector-jpeg")]
+pub(super) mod vector;

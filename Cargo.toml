@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor/microflow", "vendor/ppproto"]
+exclude = ["vendor/microflow", "vendor/ppproto", "vendor/zune-jpeg", "vendor/jpeg-encoder"]
 members = [
     "app/event-demo",
     "app/dual-imu-demo",
@@ -149,6 +149,7 @@ version = "0.1.0"
 # provenance and regression witnesses are recorded under upstream/microflow. The macro compiler
 # and other dependencies remain registry-pinned in Cargo.lock.
 microflow = { path = "vendor/microflow" }
+zune-jpeg = { path = "vendor/zune-jpeg" }
 
 [profile.release.package.nxrs-detector]
 opt-level = 3
@@ -169,6 +170,13 @@ opt-level = "s"
 opt-level = 3
 
 [profile.release.package.zune-core]
+opt-level = 3
+
+# Raw camera providers encode every frame on the capture worker.
+[profile.release.package.jpeg-encoder]
+opt-level = 3
+
+[profile.release.package.nxrs-camera]
 opt-level = 3
 
 [profile.release.package.nxrs-detection-service]

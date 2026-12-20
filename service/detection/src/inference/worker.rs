@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, TryLockError};
 use std::thread::{Builder, JoinHandle};
 use std::time::Instant;
 
-/// A borrowed JPEG and its source-frame identity.
+/// A borrowed image and its source-frame identity.
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
     pub image: Image<'a>,
@@ -39,6 +39,7 @@ struct Job {
     captured_ms: u64,
     width: u16,
     height: u16,
+    format: detector::ImageFormat,
 }
 struct Completed {
     job: Job,
@@ -77,9 +78,9 @@ impl Drop for Starting {
     }
 }
 
-/// Exactly one owned JPEG moves through a single mailbox. The producer only
+/// Exactly one owned image moves through a single mailbox. The producer only
 /// tries its lock: a preempted lower-priority worker cannot make capture spin.
-/// Model execution, JPEG copying and allocation never hold the mailbox lock.
+/// Model execution, image copying and allocation never hold the mailbox lock.
 pub struct Worker {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
@@ -149,7 +150,12 @@ impl Worker {
                     drop(state);
                     let start = Instant::now();
                     let result = detector
-                        .detect(detector::Image::jpeg(&job.bytes, job.width, job.height))
+                        .detect(detector::Image {
+                            bytes: &job.bytes,
+                            width: job.width,
+                            height: job.height,
+                            format: job.format,
+                        })
                         .map_err(Error::from)
                         .map(|result| Observation {
                             sequence: job.sequence,
@@ -201,6 +207,9 @@ impl Worker {
     }
     pub fn stats(&self) -> WorkerStats {
         self.stats
+    }
+    pub(super) fn frame_capacity(&self) -> usize {
+        self.options.frame_capacity
     }
     pub fn capabilities(&self) -> detector::Capabilities {
         self.capabilities
@@ -264,12 +273,21 @@ impl Worker {
             captured_ms: input.captured_ms,
             width: image.width,
             height: image.height,
+            format: image.format,
         });
         drop(state);
         self.shared.changed.notify_one();
         self.stats.submitted = self.stats.submitted.saturating_add(1);
+        // Preserve the requested observation cadence across capture jitter.
+        // Missed slots are skipped; an owner never queues catch-up inference.
+        let interval = self.options.sample_interval_ms;
+        self.next_ms = if self.last_sequence == 0 {
+            now_ms.saturating_add(interval)
+        } else {
+            let late = now_ms.saturating_sub(self.next_ms) % interval;
+            now_ms.saturating_add(interval - late)
+        };
         self.last_sequence = input.sequence;
-        self.next_ms = now_ms.saturating_add(self.options.sample_interval_ms);
         Ok(Offer::Accepted)
     }
     pub fn poll(&mut self) -> Result<Option<Observation>, Error> {
@@ -364,6 +382,30 @@ mod tests {
             stack_bytes: 65536,
         }
     }
+    #[test]
+    fn late_capture_keeps_the_observation_cadence() {
+        let mut budget = options();
+        budget.sample_interval_ms = 100;
+        let mut worker = Worker::spawn(budget, || Ok(Immediate)).unwrap();
+        let mut frame = Input {
+            image: Image::jpeg(&[255, 216, 255, 217], 1, 1),
+            sequence: 1,
+            captured_ms: 10,
+        };
+        assert_eq!(worker.offer(frame, 10), Ok(Offer::Accepted));
+        assert_eq!(worker.next_ms, 110);
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        while worker.poll().unwrap().is_none() {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        frame.sequence = 2;
+        frame.captured_ms = 135;
+        assert_eq!(worker.offer(frame, 135), Ok(Offer::Accepted));
+        assert_eq!(worker.next_ms, 210);
+        worker.stop().unwrap();
+    }
+
     #[test]
     fn preempted_mailbox_owner_cannot_block_poll_or_admission() {
         let mut worker = Worker::spawn(options(), || Ok(Immediate)).unwrap();

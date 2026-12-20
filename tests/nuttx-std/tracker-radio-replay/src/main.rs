@@ -158,7 +158,7 @@ mod physical {
         };
         let (tx, rx) = bounded(16);
         let mut logs = Logs::new().map_err(|_| Error::Io)?;
-        let mut controller = wifi::open(move |event| {
+        let mut controller = match wifi::open(move |event| {
             tx.try_send(event).map_err(|error| match error {
                 TrySendError::Full(value) => wifi::Rejected {
                     value,
@@ -169,7 +169,14 @@ mod physical {
                     error: wifi::DeliveryError::Closed,
                 },
             })
-        })?;
+        }) {
+            Ok(controller) => controller,
+            Err(error) => {
+                logs.drain();
+                println!("NXRS_REPLAY_WIFI open_failed={error:?}");
+                return Err(error);
+            }
+        };
         let start = Instant::now();
         let mut replay_started = false;
         let mut replay_finished = false;

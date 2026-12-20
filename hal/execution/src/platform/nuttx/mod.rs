@@ -2,6 +2,7 @@
 mod ffi;
 
 pub use ffi::memory::{split_heap_available, HeapCopy};
+pub use ffi::vector::with_vector_context;
 
 #[cfg(feature = "probe")]
 pub use ffi::probe::snapshot;

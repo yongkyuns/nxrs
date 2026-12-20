@@ -6,7 +6,7 @@ The former `app/nxrs` replay CLI is retired. `app/home-cam` owns product-level c
 
 ## Implemented adapters
 
-- `ReplayCamera` reads a bounded packed Gray8/RGB565 file during setup. After
+- `ReplayCamera` reads a bounded packed Gray8/RGB565/YUYV file during setup. After
   setup it performs bounded in-memory capture with a configurable virtual frame
   period. Timestamps describe the replay schedule, not original exposure time.
   EOF stays pending; stop/start restarts the input. This is not a live camera.
@@ -54,7 +54,7 @@ substitute for flush/finish.
 
 Version-1 records have a 40-byte little-endian header followed by exactly len
 payload bytes: magic `RCAMREC1` (8), width (u16), height (u16), format (u8;
-Gray8=0/Rgb565=1/Jpeg=2), reserved zero (3), sequence (u64), timestamp_ms (u64),
+Gray8=0/Rgb565=1/Jpeg=2/Yuyv=3), reserved zero (3), sequence (u64), timestamp_ms (u64),
 len (u64). The reader validates metadata, input length and an allocation limit.
 The camera qualification's packet summary uses its existing 28-byte encoding.
 

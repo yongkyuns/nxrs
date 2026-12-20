@@ -43,7 +43,8 @@ class CameraOrganizationTests(unittest.TestCase):
 
     def test_replay_is_one_optional_cargo_functionality_boundary(self):
         manifest = tomllib.loads((CAMERA / 'Cargo.toml').read_text())
-        self.assertEqual(manifest['features'], {'replay': []})
+        self.assertEqual(manifest['features'], {'replay': [], 'software-jpeg': ['dep:jpeg-encoder'],
+                                                'vector-jpeg': ['software-jpeg', 'dep:nxrs-execution']})
         for kind in ('example', 'test'):
             target = next(t for t in manifest[kind] if t['name'] == 'native_replay')
             self.assertEqual(target['required-features'], ['replay'])

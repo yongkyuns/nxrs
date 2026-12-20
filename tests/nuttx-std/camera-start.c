@@ -139,6 +139,7 @@ struct imgdata_ops_s
   int (*start_capture)(struct imgdata_s *, uint8_t, imgdata_format_t *,
                        imgdata_interval_t *, imgdata_capture_t, void *);
   int (*stop_capture)(struct imgdata_s *);
+  int (*prepare_buf)(struct imgdata_s *, uint8_t *, uint32_t);
 };
 
 struct imgdata_s

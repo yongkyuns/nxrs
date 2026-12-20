@@ -1,6 +1,6 @@
-use super::{publication::Publication, worker::Worker};
 use super::{Error, Input, Monitor, Observation, Policy, WorkerOptions, WorkerStats};
-use crate::{Event, EventKind, Presence, EVENT_HISTORY};
+use super::{publication::Publication, worker::Worker};
+use crate::{EVENT_HISTORY, Event, EventKind, Presence};
 use detector::Detector;
 
 #[derive(Clone, Copy, Debug)]
@@ -41,6 +41,11 @@ impl Session {
             failures: 0,
             publication,
         })
+    }
+
+    /// Maximum source image bytes that fit in the preallocated worker buffer.
+    pub fn frame_capacity(&self) -> usize {
+        self.worker.frame_capacity()
     }
 
     pub fn snapshot(&self) -> Snapshot {

@@ -22,3 +22,10 @@ config ESP32S3_M5_CORES3_TOUCH
 	depends on FT5X06_POLLMODE && FT5X06_SINGLEPOINT
 	---help---
 		Enable the FT6336 reset line on the AW9523 and register /dev/input0.
+
+config ESP32S3_M5_CORES3_CAMERA
+	bool "Register the built-in GC0308 camera"
+	depends on ESP32S3_CAM && VIDEO_GC0308 && VIDEO_STREAM
+	depends on ESP32S3_I2C0_MASTER_MODE && BOARD_LATE_INITIALIZE
+	---help---
+		Enable the camera using AW9523 P1_0 and register the RGB565 sensor.

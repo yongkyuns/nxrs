@@ -68,7 +68,7 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();
     let address = listener.local_addr().unwrap();
     let root = directory.clone();
-    let media = matches!(case, Case::Media);
+    let media = matches!(case, Case::Media | Case::MediaModel);
     let images = if time_stall {
         Some(
             [
@@ -193,7 +193,20 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
     if let Some(update) = &update {
         live.enable_updates(update.clone()).unwrap();
     }
-    if media {
+    if matches!(case, Case::MediaModel) {
+        // Run the selected real model alongside its normal media and TLS owners.
+        let detection = detection_service::Session::start(
+            detection_service::WorkerOptions {
+                frame_capacity: 16384,
+                sample_interval_ms: 500,
+                stack_bytes: 128 * 1024,
+            },
+            detection_service::Policy::default(),
+            || detector::open(detector::Config::default()).map_err(Into::into),
+        )
+        .unwrap();
+        live.attach_detection(detection).unwrap();
+    } else if media {
         // Exercise real publication/transport with a deliberately synthetic box.
         // This is not model-quality or compute-performance evidence.
         struct Synthetic;

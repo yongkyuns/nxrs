@@ -63,6 +63,7 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # BLE's optional probe reports aggregate transport counters in task context.
     'nxrs-ble': {'log'},
     'nxrs-detector': {'microflow', 'nalgebra', 'zune-jpeg'},
+    'nxrs-camera': {'jpeg-encoder'},
     # Fixed-capacity camera/gateway wire protocol, with bounded JSON buffers.
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.
     # The actual NuttX publisher is qualified with the camera product image.
@@ -171,7 +172,7 @@ def inspect(metadata: dict, root: Path) -> list[str]:
                 # Reviewed third-party source capsules remain external packages.
                 # Permit only the already-qualified owner and exact vendor path.
                 vendor = root / 'vendor' / dep['name']
-                if (dep['name'] not in ('microflow', 'ppproto')
+                if (dep['name'] not in ('microflow', 'ppproto', 'zune-jpeg', 'jpeg-encoder')
                         or dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())
                         or Path(dep_path).resolve() != vendor):
                     errors.append(f'{context}: local dependency is outside classified workspace packages')
@@ -404,7 +405,7 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
 def inspect_dependency_capsule(root: Path) -> list[str]:
     """A small patched runtime is reviewable only with complete source identity."""
     errors = []
-    for crate in ('microflow', 'ppproto'):
+    for crate in ('microflow', 'ppproto', 'zune-jpeg', 'jpeg-encoder'):
         capsule = root / 'vendor' / crate
         if not capsule.exists():
             continue

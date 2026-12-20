@@ -15,8 +15,10 @@ managed IP session. The current Home Cam profiles require Wi-Fi for
 commissioning and update maintenance. Qualification controls remain in the
 [stream fixture](../../tests/nuttx-std/stream/README.md).
 
-On the WROOM, capture and the TLS writer run above the PICO inference worker.
-Detection still receives bounded copies and may skip samples under load.
+Capture, the TLS writer and PICO use the existing workers. The TLS writer and
+inference use the profile's normal scheduling priority. Detection accepts only
+newly published images, keeps its sampling cadence through capture jitter, and
+may skip samples under load without queuing work.
 
 ## SSH maintenance
 

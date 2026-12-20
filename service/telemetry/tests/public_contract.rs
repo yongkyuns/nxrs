@@ -1,7 +1,7 @@
 //! A separate consumer uses the public protocol without an application worker.
 use std::time::{Duration, Instant};
-use telemetry::export::{Version, MAX_BYTES};
-use telemetry::observations::{publication, Measurement, Reading};
+use telemetry::export::{MAX_BYTES, Version};
+use telemetry::observations::{Measurement, Reading, publication};
 use telemetry::{Capture, CaptureBudget, CaptureConfig, ClockAnchor, Snapshot};
 
 #[test]
@@ -75,6 +75,16 @@ fn failed_budget_admission_returns_before_any_acquisition_endpoint_is_created() 
     })
     .err()
     .unwrap();
+    match &error {
+        telemetry::CaptureSetupError::Pool {
+            capacity: 664,
+            cause: messaging::pooled::SetupError::BudgetExceeded { required, maximum },
+        } => {
+            assert_eq!(*maximum, 24 * 1024);
+            assert!(required > maximum);
+        }
+        other => panic!("unexpected capture admission failure: {other:?}"),
+    }
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert!(error.to_string().contains("664 slots"));
 }

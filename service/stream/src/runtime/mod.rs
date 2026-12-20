@@ -309,6 +309,16 @@ impl<W: Write, B: AsRef<[u8]> + AsMut<[u8]>> MjpegSession<W, B> {
     /// `Interrupted` preserve the pending offset. Timeout or fatal errors close
     /// the session so a partial multipart part is never followed by another.
     pub fn poll(&mut self, now_ms: u64, byte_budget: usize) -> Result<PollProgress, SessionError> {
+        self.poll_batch::<WRITE_BATCH_BYTES>(now_ms, byte_budget)
+    }
+
+    // Keep the larger stack frame separate from ordinary small-record streams.
+    #[inline(never)]
+    pub(super) fn poll_batch<const N: usize>(
+        &mut self,
+        now_ms: u64,
+        byte_budget: usize,
+    ) -> Result<PollProgress, SessionError> {
         if self.state == State::Closed {
             return Err(SessionError::Closed);
         }
@@ -318,7 +328,13 @@ impl<W: Write, B: AsRef<[u8]> + AsMut<[u8]>> MjpegSession<W, B> {
         }
 
         let mut progress = PollProgress::default();
-        let mut batch = [0u8; WRITE_BATCH_BYTES];
+        // An idle media owner can be polled many times between frames.
+        // Avoid touching its batching workspace when no bytes are owed.
+        if self.state == State::Ready || byte_budget == 0 {
+            progress.ready = self.state == State::Ready;
+            return Ok(progress);
+        }
+        let mut batch = [0u8; N];
         while progress.calls < MAX_WRITE_CALLS && progress.bytes < byte_budget {
             let remaining = (byte_budget - progress.bytes).min(batch.len());
             let length = self.fill_batch(&mut batch[..remaining]);

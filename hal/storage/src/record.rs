@@ -19,6 +19,7 @@ pub(crate) fn encode_header(
         PixelFormat::Gray8 => 0,
         PixelFormat::Rgb565 => 1,
         PixelFormat::Jpeg => 2,
+        PixelFormat::Yuyv => 3,
     };
     header[16..24].copy_from_slice(&sequence.to_le_bytes());
     header[24..32].copy_from_slice(&capture.timestamp_ms.to_le_bytes());
@@ -65,6 +66,7 @@ mod tests {
             (PixelFormat::Gray8, 0),
             (PixelFormat::Rgb565, 1),
             (PixelFormat::Jpeg, 2),
+            (PixelFormat::Yuyv, 3),
         ] {
             assert_eq!(encode_header(capture(pixels), 1, 0)[12], expected);
         }

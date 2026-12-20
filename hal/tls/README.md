@@ -73,36 +73,44 @@ uncertainty outward and refuses I/O at the earliest lease/certificate/CRL deadli
 It never reads ambient UTC. Refresh before expiry; closed connections stay closed.
 TLS uses P-256/ECDHE, SHA-256 and AES-128-GCM; tickets, early data and renegotiation
 are disabled. A write retry must present the same pending bytes. Each SDK call
-admits at most eight socket callbacks and 8 KiB. Event-loop callers can use
-`Connection::read_step` to distinguish a socket read that would block from
-pending internal work. `ReadStep::AwaitInput` provides the TLS lease deadline.
+admits at most eight socket callbacks and twice the configured record size.
+Event-loop callers can use `Connection::read_step` to distinguish a socket
+read that would block from pending internal work. `ReadStep::AwaitInput` provides the TLS lease deadline.
 Callers still wake for socket faults, their own deadlines and cancellation.
-Each application `Write` accepts at most 1 KiB and retains that prefix unchanged across `WouldBlock`; callers
-advance by the returned byte count. The TLS content limit is 4 KiB.
+An enrolled TCP server accepts up to the configured record size per application
+`Write`. Product profiles select `[tls] record-bytes`. The default is 4 KiB and
+the CoreS3 camera selects 8 KiB. A pinned client, pairing connection or constrained
+stream retains the 1 KiB limit.
+The connection reserves its retry buffer on admission and retains the prefix
+unchanged across `WouldBlock`. Callers advance by the returned byte count.
 `Identity::reserve_connection_buffers` reserves the SDK input and output
 records, handshake context, negotiated session, and transform per admitted
 connection. The pinned ESP32-S3 SDK needs 8,288 aligned bytes for the two
-record slots and 1,152 aligned bytes for the three setup objects. SDK release
+4 KiB record slots and 1,152 aligned bytes for the three setup objects. The
+8 KiB profile adds 8,192 bytes to the two record slots per connection. SDK release
 returns each slot for reuse. A connection beyond the reserved capacity returns
 `Error::Capacity`. Established record I/O reuses a separate 8,384-byte scratch
-workspace per identity. BLE's TLS 1.2 PSK handshake also borrows that
-workspace for record-sized PSA staging within a single SDK step. Each step
-checks that scratch slots were released before another operation can reuse
+workspace per identity at 4 KiB (16,576 bytes at 8 KiB). BLE's TLS 1.2 PSK
+handshake also borrows that workspace for record-sized PSA staging within a
+single SDK step. Each step checks that scratch slots were released before another operation can reuse
 them. Smaller handshake allocations, certificate setup and renewal use
 the ordinary allocator.
 The handshake has a five-second admission deadline. Native cryptography
 and entropy reads are synchronous: qualify their execution latency or isolate
 them from capture before product admission. Drop aborts without waiting on peers.
 
-The 1 KiB Rust retry allocation saves 3,072 requested heap bytes per connection
-compared with the former 4 KiB allocation, or 9,216 bytes with three live
-connections. The pinned crypto configuration also omits the inverse AES block
-operation and computes rotated table values from one forward table. AES-GCM
+The 1 KiB retry buffer saves 3,072 requested heap bytes per small-record
+connection with the default profile. An enrolled TCP server uses larger
+records to amortize processing and socket writes. The 8 KiB profile costs
+20,480 additional reserved bytes across one identity and one large-record
+connection, plus 4 KiB of temporary stream worker stack. The pinned crypto
+configuration also omits the inverse AES block operation and computes rotated
+table values from one forward table. AES-GCM
 uses forward AES for encryption and decryption; the admitted cipher suites are
 unchanged. The previous linked ESP32-S3 symbols attribute 7,424 bytes of static
 RAM to the tables these SDK options omit. The remaining lookup table stays in RAM.
-Together these are 16,640 bytes of storage savings before allocator bookkeeping
-and link layout effects. More short writes and table rotations can change
+With three small-record connections these savings total 16,640 bytes before
+allocator bookkeeping and link layout effects. Short writes and table rotations can change
 throughput and latency; host interoperability checks do not qualify physical
 performance, maximum concurrent heap use or recovery on the target.
 

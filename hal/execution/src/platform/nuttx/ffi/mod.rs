@@ -1,4 +1,5 @@
 pub mod memory;
+pub mod vector;
 
 #[cfg(feature = "probe")]
 pub mod probe;

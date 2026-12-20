@@ -31,6 +31,14 @@ The replay defaults to 1,984 tracker frames. For a shorter manual fixture
 run, `tracker_radio_replay 725 rapid-reconnects` keeps the same input timing
 and reconnects at 20, 45 and 65 seconds.
 
+For a roughly 200-second recorded trial with startup arguments supplied by
+the firmware, use `cores3-radio-rapid-replay` with a recording longer than
+the trial. The duration leaves time for orderly shutdown before recorded
+inputs end.
+Its complete `[init]` table keeps `network = "on-acquire"` so the Wi-Fi HAL
+brings the station up before association. A child profile's `[init]` table
+replaces the parent's table, including the network initialization policy.
+
 For cellular coexistence, use the `m5stack-cores3-stamp-catm` profile with an
 attached modem and active SIM. Pass the normal tracker IP options after the
 frame count and reconnect schedule, for example:

@@ -1,0 +1,254 @@
+Subject: [PATCH] xtensa: restore the incoming task coprocessor enable mask
+Based-on: nuttx 4268617f28ad0ed7e900a081ea1b33c9347458b3
+
+The eager context switch used the currently enabled CPU mask when restoring
+the incoming task, even though the tasks can enable different coprocessors.
+Save CPENABLE in the task frame and restore it before loading the selected
+register areas. Initialize new task frames with CONFIG_XTENSA_CP_INITSET.
+Reconstruct the save-area address before each coprocessor macro, since these
+macros may clobber their pointer. Use the saved masks for FPU comparison.
+
+--- a/arch/xtensa/include/irq.h
++++ b/arch/xtensa/include/irq.h
+@@ -166,7 +166,8 @@
+    */
+ 
+ #  define XALIGN_UP(x,a)    (((x) + ((a) - 1)) & ~((a) - 1))
+-#  define COMMON_CTX_REGS   XALIGN_UP(_REG_CP_START, XCHAL_TOTAL_SA_ALIGN / 4)
++#  define REG_CPENABLE      _REG_CP_START
++#  define COMMON_CTX_REGS   XALIGN_UP(REG_CPENABLE + 1, XCHAL_TOTAL_SA_ALIGN / 4)
+ #  define COPROC_CTX_REGS   (XTENSA_CP_SA_SIZE / 4)
+ #  define RESERVE_REGS      8
+ #  define XCPTCONTEXT_REGS  (COMMON_CTX_REGS + COPROC_CTX_REGS + RESERVE_REGS)
+--- a/arch/xtensa/src/common/xtensa_coproc.S
++++ b/arch/xtensa/src/common/xtensa_coproc.S
+@@ -101,11 +101,10 @@
+ 	* ---------------------------------------------------| <- SP
+ 	*/
+ 
+-	addi		a3, sp, (4 * COMMON_CTX_REGS)
+-
+-	/* CPENABLE should show which CPs are enabled. */
++	/* Save the outgoing task's enable mask along with its CP registers. */
+ 
+ 	rsr		a2, CPENABLE				/* a2 = which CPs are enabled */
++	s32i		a2, sp, (4 * REG_CPENABLE)
+ 	beqz		a2, Ldone1				/* Quick exit if none */
+ 
+ 	movi		a13, _xtensa_coproc_saoffsets		/* Array of CP save offsets */
+@@ -113,6 +112,7 @@
+ #if XCHAL_CP0_SA_SIZE > 0
+ 	bbci.l		a2,  0,   2f				/* CP 0 not enabled */
+ 	l32i		a14, a13, 0				/* a14 = _xtensa_coproc_saoffsets[0] */
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3				/* a3 = save area for CP 0 */
+ 	xchal_cp0_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -121,6 +121,7 @@
+ #if XCHAL_CP1_SA_SIZE > 0
+ 	bbci.l		a2,  1,   2f				/* CP 1 not enabled */
+ 	l32i		a14, a13, 4				/* a14 = _xtensa_coproc_saoffsets[1] */
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3				/* a3 = save area for CP 1 */
+ 	xchal_cp1_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -129,6 +130,7 @@
+ #if XCHAL_CP2_SA_SIZE > 0
+ 	bbci.l		a2,  2,   2f
+ 	l32i		a14, a13, 8
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp2_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -137,6 +139,7 @@
+ #if XCHAL_CP3_SA_SIZE > 0
+ 	bbci.l		a2,  3,   2f
+ 	l32i		a14, a13, 12
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp3_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -145,6 +148,7 @@
+ #if XCHAL_CP4_SA_SIZE > 0
+ 	bbci.l		a2,  4,   2f
+ 	l32i		a14, a13, 16
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp4_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -153,6 +157,7 @@
+ #if XCHAL_CP5_SA_SIZE > 0
+ 	bbci.l		a2,  5,   2f
+ 	l32i		a14, a13, 20
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp5_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -161,6 +166,7 @@
+ #if XCHAL_CP6_SA_SIZE > 0
+ 	bbci.l		a2,  6,   2f
+ 	l32i		a14, a13, 24
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp6_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -169,6 +175,7 @@
+ #if XCHAL_CP7_SA_SIZE > 0
+ 	bbci.l		a2,  7,   2f
+ 	l32i		a14, a13, 28
++	addi		a3, sp, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp7_store	a3,  a4,  a5, a6, a7
+ 2:
+@@ -212,9 +219,11 @@
+ 	* ---------------------------------------------------| <- SP
+ 	*/
+ 
+-	addi		a3, a2, (4 * COMMON_CTX_REGS)
+-
+-	rsr		a8, CPENABLE			/* a8 = which CPs are enabled */
++	/* Select the incoming task's coprocessors, including a zero mask. */
++
++	l32i		a8, a2, (4 * REG_CPENABLE)
++	wsr		a8, CPENABLE
++	rsync
+ 	beqz		a8, Ldone2			/* Quick exit if none */
+ 
+ 	movi		a13, _xtensa_coproc_saoffsets	/* Array of CP save offsets */
+@@ -222,6 +231,7 @@
+ #if XCHAL_CP0_SA_SIZE
+ 	bbci.l		a8,  0,   2f			/* CP 0 not enabled */
+ 	l32i		a14, a13, 0			/* a14 = _xtensa_coproc_saoffsets[0] */
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3			/* a3 = save area for CP 0 */
+ 	xchal_cp0_load	a3,  a4,  a5, a6, a7
+ 2:
+@@ -230,6 +240,7 @@
+ #if XCHAL_CP1_SA_SIZE
+ 	bbci.l		a8,  1,   2f			/* CP 1 not enabled */
+ 	l32i		a14, a13, 4			/* a14 = _xtensa_coproc_saoffsets[1] */
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3			/* a3 = save area for CP 1 */
+ 	xchal_cp1_load	a3,  a4,  a5, a6, a7
+ 2:
+@@ -238,6 +249,7 @@
+ #if XCHAL_CP2_SA_SIZE
+ 	bbci.l		a8,  2,   2f
+ 	l32i		a14, a13, 8
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp2_load	a3,  a4,  a5, a6, a7
+ 2:
+@@ -246,6 +258,7 @@
+ #if XCHAL_CP3_SA_SIZE
+ 	bbci.l		a8,  3,   2f
+ 	l32i		a14, a13, 12
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp3_load	a3,  a4,  a5, a6, a7
+ 2:
+@@ -254,6 +267,7 @@
+ #if XCHAL_CP4_SA_SIZE
+ 	bbci.l		a8,  4,   2f
+ 	l32i		a14, a13, 16
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp4_load	a3,  a4,  a5, a6, a7
+ 2:
+@@ -262,6 +276,7 @@
+ #if XCHAL_CP5_SA_SIZE
+ 	bbci.l		a8,  5,   2f
+ 	l32i		a14, a13, 20
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp5_load	a3,  a4,  a5, a6, a7
+ 2:
+@@ -270,6 +285,7 @@
+ #if XCHAL_CP6_SA_SIZE
+ 	bbci.l		a8,  6,   2f
+ 	l32i		a14, a13, 24
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp6_load	a3,  a4,  a5, a6, a7
+ 2:
+@@ -278,6 +294,7 @@
+ #if XCHAL_CP7_SA_SIZE
+ 	bbci.l		a8,  7,   2f
+ 	l32i		a14, a13, 28
++	addi		a3, a2, (4 * COMMON_CTX_REGS)
+ 	add		a3,  a14, a3
+ 	xchal_cp7_load	a3,  a4,  a5, a6, a7
+ 2:
+--- a/arch/xtensa/src/common/xtensa_initialstate.c
++++ b/arch/xtensa/src/common/xtensa_initialstate.c
+@@ -131,6 +131,10 @@
+   memset(xcp->regs, 0, XCPTCONTEXT_SIZE);
+ 
+   /* Set initial values of registers */
++
++#if XCHAL_CP_NUM > 0
++  xcp->regs[REG_CPENABLE] = CONFIG_XTENSA_CP_INITSET & XCHAL_CP_MASK;
++#endif
+ 
+   xcp->regs[REG_PC] = (uintptr_t)tcb->start;           /* Task entrypoint             */
+   xcp->regs[REG_A0] = 0;                               /* To terminate GDB backtrace  */
+--- a/arch/xtensa/src/common/xtensa_saveusercontext.c
++++ b/arch/xtensa/src/common/xtensa_saveusercontext.c
+@@ -83,6 +83,10 @@
+           "   rur  a2, THREADPTR\n"
+           "   s32i a2, %0, (4 * " STRINGIFY(THREADPTR) ")\n"
+ #endif
++#if XCHAL_CP_NUM > 0
++          "   rsr  a2, CPENABLE\n"
++          "   s32i a2, %0, (4 * " STRINGIFY(REG_CPENABLE) ")\n"
++#endif
+           "   rsr  a2, SAR\n"
+           "   s32i a2, %0, (4 * " STRINGIFY(REG_SAR) ")\n"
+ #if XCHAL_HAVE_BOOLEANS != 0
+--- a/arch/xtensa/src/common/xtensa_fpucmp.c
++++ b/arch/xtensa/src/common/xtensa_fpucmp.c
+@@ -79,29 +79,25 @@
+ #ifdef XCHAL_CP_ID_FPU
+   const uint32_t *regs1 = saveregs1;
+   const uint32_t *regs2 = saveregs2;
+-  uint32_t cpenable = xtensa_get_cpenable();
+-  int ndx = 0;
+-  bool ret = true;
+-  int i;
++  const uint32_t mask = 1u << XCHAL_CP_ID_FPU;
++  const uint32_t enabled1 = regs1[REG_CPENABLE] & mask;
++  const uint32_t enabled2 = regs2[REG_CPENABLE] & mask;
++  uint32_t offset;
+ 
+-  while (ret && (i = ffs(cpenable)))
++  if (enabled1 != enabled2)
+     {
+-      uint32_t reg_offset;
+-
+-      ndx += i;
+-      if ((ndx - 1) == XCHAL_CP_ID_FPU)
+-        {
+-          reg_offset = g_coproc_sa_offsets[ndx - 1] / 4;
+-          ret = memcmp(&regs1[COMMON_CTX_REGS + reg_offset],
+-                       &regs2[COMMON_CTX_REGS + reg_offset],
+-                       g_coproc_sa_sizes[ndx - 1]) == 0;
+-          break;
+-        }
+-
+-      cpenable >>= i;
++      return false;
+     }
+ 
+-  return ret;
++  if (enabled1 == 0)
++    {
++      return true;
++    }
++
++  offset = g_coproc_sa_offsets[XCHAL_CP_ID_FPU] / 4;
++  return memcmp(&regs1[COMMON_CTX_REGS + offset],
++                &regs2[COMMON_CTX_REGS + offset],
++                g_coproc_sa_sizes[XCHAL_CP_ID_FPU]) == 0;
+ #else
+   return true;
+ #endif

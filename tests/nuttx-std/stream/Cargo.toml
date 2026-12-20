@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [features]
-probe = ["nxrs-detector/probe"]
+probe = ["nxrs-detector/probe", "nxrs-tls/probe"]
 
 [dependencies]
 nxrs-connectivity-service = { path = "../../../service/connectivity" }

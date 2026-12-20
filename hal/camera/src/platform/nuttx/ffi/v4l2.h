@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+uint8_t *camera_dma_alloc_internal(size_t length);
+void camera_dma_free_internal(uint8_t *buffer);
 int camera_open_flags(void);
 int camera_format(int, uint16_t, uint16_t, uint8_t,
                        uint32_t *, uint32_t *, uint8_t *);

@@ -130,6 +130,28 @@ impl<D: Camera, const BYTES: usize, const HISTORY: usize, B: AsRef<[u8]> + AsMut
         }
     }
 
+    /// Original pixels for the latest published frame, if the provider retained
+    /// them during conversion. The frame identity remains the published one.
+    /// Call immediately after a successful poll.
+    pub fn latest_source_frame(&self) -> Option<Frame<'_>> {
+        let latest = self.next_after(self.latest_sequence().saturating_sub(1))?;
+        if let Some((capture, bytes)) = self.device.source_frame() {
+            if capture.timestamp_ms == latest.capture.timestamp_ms
+                && capture.format.width == latest.capture.format.width
+                && capture.format.height == latest.capture.format.height
+                && capture.format.raw_len() == Some(capture.len)
+                && bytes.len() == capture.len
+            {
+                return Some(Frame {
+                    capture,
+                    bytes,
+                    sequence: latest.sequence,
+                });
+            }
+        }
+        Some(latest)
+    }
+
     /// Owner-side diagnostics only; deliberately absent from Frames.
     pub fn backend(&self) -> &D {
         &self.device

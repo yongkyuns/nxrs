@@ -4,12 +4,12 @@
 _Static_assert((XCHAL_CP_MASK & (1 << 3)) != 0 && XCHAL_CP3_SA_SIZE > 0,
                "ESP32-S3 numerical SDK needs saved cop_ai context");
 
-int detector_compute_enabled(void)
+int execution_vector_enabled(void)
 {
   return (xtensa_get_cpenable() & (1 << 3)) != 0;
 }
 
-void detector_compute_set(int enabled)
+void execution_vector_set(int enabled)
 {
   if (enabled)
     {

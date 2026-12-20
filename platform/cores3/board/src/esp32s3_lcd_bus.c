@@ -12,6 +12,7 @@
 #include "espressif/esp_gpio.h"
 #include "esp32s3_i2c.h"
 #include "esp32s3_spi.h"
+#include "cores3_i2c.h"
 
 #define LCD_DC        35
 #define SD_CS         4
@@ -20,26 +21,6 @@
 #define LCD_RESET     (1 << 1) /* AW9523 P1_1 */
 #define LCD_BACKLIGHT (1 << 7) /* AXP2101 DLDO1 */
 
-static int set_bits(struct i2c_master_s *bus, uint8_t address, uint8_t reg,
-                    uint8_t mask, uint8_t bits)
-{
-  struct i2c_config_s config =
-    {
-      .frequency = I2C_SPEED_STANDARD,
-      .address = address,
-      .addrlen = 7,
-    };
-  uint8_t data[2] = {reg};
-  int ret = i2c_writeread(bus, &config, &reg, 1, &data[1], 1);
-
-  if (ret < 0)
-    {
-      return ret;
-    }
-
-  data[1] = (data[1] & ~mask) | bits;
-  return i2c_write(bus, &config, data, sizeof(data));
-}
 
 uint8_t esp32s3_spi2_status(struct spi_dev_s *dev, uint32_t devid)
 {
@@ -79,32 +60,32 @@ int cores3_lcd_bus_initialize(void)
    * Preserve the other power rails and expander outputs.
    */
 
-  ret = set_bits(i2c, AXP2101_ADDR, 0x90, LCD_BACKLIGHT, 0);
+  ret = cores3_set_bits(i2c, AXP2101_ADDR, 0x90, LCD_BACKLIGHT, 0);
   if (ret < 0)
     {
       goto out;
     }
 
-  ret = set_bits(i2c, AW9523_ADDR, 0x03, LCD_RESET, 0);
+  ret = cores3_set_bits(i2c, AW9523_ADDR, 0x03, LCD_RESET, 0);
   if (ret < 0)
     {
       goto out;
     }
 
-  ret = set_bits(i2c, AW9523_ADDR, 0x13, LCD_RESET, LCD_RESET);
+  ret = cores3_set_bits(i2c, AW9523_ADDR, 0x13, LCD_RESET, LCD_RESET);
   if (ret < 0)
     {
       goto out;
     }
 
-  ret = set_bits(i2c, AW9523_ADDR, 0x05, LCD_RESET, 0);
+  ret = cores3_set_bits(i2c, AW9523_ADDR, 0x05, LCD_RESET, 0);
   if (ret < 0)
     {
       goto out;
     }
 
   up_mdelay(10);
-  ret = set_bits(i2c, AW9523_ADDR, 0x03, LCD_RESET, LCD_RESET);
+  ret = cores3_set_bits(i2c, AW9523_ADDR, 0x03, LCD_RESET, LCD_RESET);
   if (ret < 0)
     {
       goto out;
@@ -120,10 +101,10 @@ int cores3_lcd_bus_initialize(void)
 
   /* 2.6 V is within the CoreS3 panel backlight supply range. */
 
-  ret = set_bits(i2c, AXP2101_ADDR, 0x99, 0x1f, 21);
+  ret = cores3_set_bits(i2c, AXP2101_ADDR, 0x99, 0x1f, 21);
   if (ret >= 0)
     {
-      ret = set_bits(i2c, AXP2101_ADDR, 0x90, LCD_BACKLIGHT, LCD_BACKLIGHT);
+      ret = cores3_set_bits(i2c, AXP2101_ADDR, 0x90, LCD_BACKLIGHT, LCD_BACKLIGHT);
     }
 
   if (ret >= 0)
@@ -133,7 +114,7 @@ int cores3_lcd_bus_initialize(void)
 
   if (ret < 0)
     {
-      set_bits(i2c, AXP2101_ADDR, 0x90, LCD_BACKLIGHT, 0);
+      cores3_set_bits(i2c, AXP2101_ADDR, 0x90, LCD_BACKLIGHT, 0);
       esp32s3_spibus_uninitialize(spi);
     }
 
@@ -161,16 +142,16 @@ int cores3_touch_initialize(void)
       return -ENODEV;
     }
 
-  ret = set_bits(i2c, AW9523_ADDR, 0x02, reset, 0);
+  ret = cores3_set_bits(i2c, AW9523_ADDR, 0x02, reset, 0);
   if (ret >= 0)
     {
-      ret = set_bits(i2c, AW9523_ADDR, 0x04, reset, 0);
+      ret = cores3_set_bits(i2c, AW9523_ADDR, 0x04, reset, 0);
     }
 
   if (ret >= 0)
     {
       up_mdelay(5);
-      ret = set_bits(i2c, AW9523_ADDR, 0x02, reset, reset);
+      ret = cores3_set_bits(i2c, AW9523_ADDR, 0x02, reset, reset);
     }
 
   if (ret >= 0)

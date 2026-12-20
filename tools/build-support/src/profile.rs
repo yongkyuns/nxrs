@@ -199,7 +199,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
             | "build" | "kconfig" | "kconfig-add" | "nuttx-config" | "cpus" | "scheduling" | "init"
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
-            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular"
+            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular" | "tls"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
             | "iram-layout" | "radio-firmware" | "math" | "memory" | "metadata")
         {
@@ -1452,8 +1452,23 @@ impl Profile {
             compute_core: core,
         }))
     }
+    /// TLS record storage is selected by the product's throughput budget.
+    pub fn tls_record_bytes(&self) -> Result<usize> {
+        let Some(value) = self.data.get("tls") else {
+            return Ok(4096);
+        };
+        if self.binding("tls") == "none" || !keys(value, &["record-bytes"], &[]) {
+            return Err("TLS record configuration requires a TLS HAL".into());
+        }
+        match value["record-bytes"].as_u64() {
+            Some(4096) => Ok(4096),
+            Some(8192) => Ok(8192),
+            _ => Err("TLS record-bytes must be 4096 or 8192".into()),
+        }
+    }
     pub fn validate_resources(&self) -> Result<()> {
         self.detector()?;
+        self.tls_record_bytes()?;
         self.cellular_uart()?;
         if let Some(memory) = self.data.get("memory") {
             let requires = |setting: &str| {
@@ -1545,6 +1560,10 @@ impl Profile {
                     "audio" => (&[field, "slot"], &[]),
                     "watchdog" => (&[field], &["mode"]),
                     "wifi" => (&[field], &["exclusive-station"]),
+                    "camera" => (
+                        &[field],
+                        &["jpeg-encoding", "dma-buffer-memory", "dma-buffer-count"],
+                    ),
                     _ => (&[field], &[]),
                 };
                 if !keys(value, required, optional) || !valid {
@@ -1562,6 +1581,30 @@ impl Profile {
                         || !matches!(value["slot"].as_str(), Some("left" | "right")))
                 {
                     return Err("audio requires the I2S0 capture endpoint and a left or right slot".into());
+                }
+                if capability == "camera"
+                    && value.get("jpeg-encoding").is_some()
+                    && !matches!(value["jpeg-encoding"].as_str(), Some("native" | "software" | "software-vector"))
+                {
+                    return Err("invalid camera JPEG encoding".into());
+                }
+                if capability == "camera" {
+                    if value["jpeg-encoding"] == "software-vector"
+                        && (self.data["target"] != "xtensa-esp32s3-nuttx"
+                            || self.binding("execution") != "nuttx")
+                    {
+                        return Err("vector JPEG requires the ESP32-S3 execution HAL".into());
+                    }
+                    if value.get("dma-buffer-memory").is_some()
+                        && !matches!(value["dma-buffer-memory"].as_str(), Some("user" | "internal"))
+                    {
+                        return Err("camera dma-buffer-memory must be user or internal".into());
+                    }
+                    if value.get("dma-buffer-count").is_some()
+                        && !matches!(value["dma-buffer-count"].as_u64(), Some(1..=3))
+                    {
+                        return Err("camera dma-buffer-count must be between one and three".into());
+                    }
                 }
                 if capability == "watchdog"
                     && value.get("mode").is_some()
@@ -1739,6 +1782,7 @@ impl Profile {
             "boot" if self.binding(capability) == "nuttx" && self.data.get("mcuboot").is_some() => {
                 env("BOOT_UPDATE_CONTROL", "1".into());
             }
+            "tls" => env("TLS_RECORD_BYTES", self.tls_record_bytes()?.to_string()),
             "detector" => {
                 if let Some(c) = self.detector()? {
                     if let Some(core) = c.compute_core {
@@ -1788,6 +1832,22 @@ impl Profile {
                     format!("{}_DEVICE", capability.to_uppercase())
                 };
                 env(&variable, composition::native_path(&self.data, capability)?);
+                if capability == "camera" {
+                    env(
+                        "CAMERA_DMA_MEMORY",
+                        self.data["camera"]["dma-buffer-memory"]
+                            .as_str()
+                            .unwrap_or("user")
+                            .into(),
+                    );
+                    env(
+                        "CAMERA_DMA_BUFFER_COUNT",
+                        self.data["camera"]["dma-buffer-count"]
+                            .as_u64()
+                            .unwrap_or(2)
+                            .to_string(),
+                    );
+                }
                 if capability == "audio" {
                     env(
                         "AUDIO_SLOT",
@@ -2198,6 +2258,45 @@ mod tests {
         profile.data["audio"]["slot"] = json!("right");
         profile.data["audio"]["device"] = json!("/dev/audio/pcm_in1");
         assert!(profile.validate_resources().is_err());
+    }
+
+    #[test]
+    fn camera_encoding_is_explicit_and_validated() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "m5stack-cores3-camera-hardware").unwrap();
+        assert_eq!(profile.data["camera"]["jpeg-encoding"], "software-vector");
+        assert_eq!(profile.data["camera"]["dma-buffer-memory"], "user");
+        assert_eq!(profile.data["camera"]["dma-buffer-count"], 3);
+        let output = profile.cargo_output(&root, "camera", "nuttx").unwrap();
+        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_MEMORY=user".to_owned()));
+        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_BUFFER_COUNT=3".to_owned()));
+        profile.data["camera"]["dma-buffer-count"] = json!(0);
+        assert!(profile.validate_resources().is_err());
+        profile.data["camera"]["dma-buffer-count"] = json!(4);
+        assert!(profile.validate_resources().is_err());
+        profile.data["camera"]["dma-buffer-count"] = json!(1);
+        profile.data["camera"]["dma-buffer-memory"] = json!("invalid");
+        assert!(profile.validate_resources().is_err());
+        profile.data["camera"]["dma-buffer-memory"] = json!("internal");
+        profile.data["camera"]["jpeg-encoding"] = json!("native");
+        assert!(profile.validate_resources().is_ok());
+        profile.data["camera"]["jpeg-encoding"] = json!("invalid");
+        assert!(profile.validate_resources().is_err());
+    }
+
+    #[test]
+    fn tls_record_budget_is_profile_owned() {
+        let root = root();
+        let mut camera = Profile::resolve(&root, "m5stack-cores3-camera").unwrap();
+        let fixture = Profile::resolve(&root, "cores3-camera-qualification").unwrap();
+        let tracker = Profile::resolve(&root, "m5stack-cores3-dual-imu").unwrap();
+        assert_eq!(camera.tls_record_bytes().unwrap(), 8192);
+        assert_eq!(fixture.tls_record_bytes().unwrap(), 8192);
+        assert_eq!(tracker.tls_record_bytes().unwrap(), 4096);
+        assert!(camera.cargo_output(&root, "tls", "nuttx").unwrap()
+            .contains(&"cargo:rustc-env=TLS_RECORD_BYTES=8192".to_owned()));
+        camera.data["tls"]["record-bytes"] = json!(16384);
+        assert!(camera.validate_resources().is_err());
     }
 
     #[test]

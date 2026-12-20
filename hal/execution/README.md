@@ -6,6 +6,18 @@ supplies the selected native scheduling operation. A NuttX profile binds
 `scheduling.normal` priorities. Applications use `configure_current(Priority)`
 without selecting an OS or duplicating those priority values.
 
+## Numerical coprocessor context
+
+The NuttX `with_vector_context` runs synchronous numerical work with the
+calling task's vector coprocessor enabled and restores its prior enable state
+when the operation returns or unwinds. ESP32-S3 JPEG and detector providers
+share this scope. The NuttX save/restore path retains the task's CPENABLE mask
+as part of the context frame. The CoreS3 stream fixture checks distinct
+coprocessor register values across task switches and verifies migration to the
+other core. The pinned context fix passed this test on hardware. The original
+restore path failed it. Keep all native numerical execution inside the scope;
+no worker, affinity change or shared lock is introduced by the scope itself.
+
 ## Separate memory heaps
 
 Use `execution::memory::HeapCopy::new` to place an immutable `Copy` value in

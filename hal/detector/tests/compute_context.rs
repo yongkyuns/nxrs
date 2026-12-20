@@ -1,6 +1,11 @@
 //! Host state-machine witness; target header/CPU behavior needs device checks.
 use detector::DeviceError;
 use std::cell::Cell;
+// The host test uses the real scoped context implementation with injected ABI.
+extern crate self as execution;
+#[path = "../../execution/src/platform/nuttx/ffi/vector.rs"]
+mod vector;
+pub use vector::with_vector_context;
 #[path = "../src/platform/nuttx/ffi/mod.rs"]
 mod context;
 thread_local! {
@@ -15,11 +20,11 @@ extern "C" fn detector_compute_cpus() -> i32 {
     2
 }
 #[no_mangle]
-extern "C" fn detector_compute_enabled() -> i32 {
+extern "C" fn execution_vector_enabled() -> i32 {
     ENABLED.get() as i32
 }
 #[no_mangle]
-extern "C" fn detector_compute_set(value: i32) {
+extern "C" fn execution_vector_set(value: i32) {
     ENABLED.set(value != 0);
 }
 #[no_mangle]

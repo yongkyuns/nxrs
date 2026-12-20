@@ -9,7 +9,7 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use selected::{configure_current, split_heap_available, HeapCopy};
+pub use selected::{configure_current, split_heap_available, with_vector_context, HeapCopy};
 
 #[cfg(feature = "probe")]
 pub use selected::snapshot;

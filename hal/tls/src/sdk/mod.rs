@@ -440,3 +440,44 @@ impl Drop for Identity {
 
 #[cfg(all(test, not(target_os = "nuttx")))]
 mod tests;
+
+#[cfg(feature = "probe")]
+mod write_profile {
+    use crate::probe::COUNTERS;
+    use std::{io, time::Instant};
+
+    pub(crate) fn sdk(write: impl FnOnce() -> io::Result<usize>) -> io::Result<usize> {
+        let start = Instant::now();
+        let result = write();
+        COUNTERS.with(|c| {
+            let mut v = c.get();
+            v.sdk_calls += 1;
+            v.sdk_us += start.elapsed().as_micros() as u64;
+            v.accepted_bytes += result.as_ref().copied().unwrap_or(0) as u64;
+            c.set(v);
+        });
+        result
+    }
+    pub(crate) fn socket(write: impl FnOnce() -> io::Result<usize>) -> io::Result<usize> {
+        let start = Instant::now();
+        let result = write();
+        COUNTERS.with(|c| {
+            let mut v = c.get();
+            v.socket_calls += 1;
+            v.socket_us += start.elapsed().as_micros() as u64;
+            v.socket_bytes += result.as_ref().copied().unwrap_or(0) as u64;
+            c.set(v);
+        });
+        result
+    }
+}
+
+#[cfg(not(feature = "probe"))]
+mod write_profile {
+    pub(crate) fn sdk<T>(write: impl FnOnce() -> T) -> T {
+        write()
+    }
+    pub(crate) fn socket<T>(write: impl FnOnce() -> T) -> T {
+        write()
+    }
+}

@@ -20,6 +20,9 @@ int cores3_lcd_bus_initialize(void);
 #ifdef CONFIG_ESP32S3_M5_CORES3_TOUCH
 int cores3_touch_initialize(void);
 #endif
+#ifdef CONFIG_ESP32S3_M5_CORES3_CAMERA
+int cores3_camera_initialize(void);
+#endif
 #if defined(CONFIG_ESP32S3_MTD) && defined(CONFIG_MTD_CONFIG_NVS)
 int board_spiflash_init(void);
 #endif
@@ -152,6 +155,13 @@ void board_late_initialize(void)
 #ifdef CONFIG_ESP32S3_M5_CORES3_LCD
   int lcd = cores3_lcd_bus_initialize();
   if (lcd < 0) syslog(LOG_ERR, "CoreS3 LCD bus registration failed: %d\n", lcd);
+#endif
+#ifdef CONFIG_ESP32S3_M5_CORES3_CAMERA
+  int camera = cores3_camera_initialize();
+  if (camera < 0)
+    {
+      syslog(LOG_ERR, "CoreS3 camera registration failed: %d\n", camera);
+    }
 #endif
 #ifdef CONFIG_ESP32S3_M5_CORES3_TOUCH
   int touch = cores3_touch_initialize();

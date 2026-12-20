@@ -1,0 +1,1 @@
+/* No hardware vector JPEG operations on this chip. */

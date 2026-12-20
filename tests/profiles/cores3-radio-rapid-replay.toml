@@ -1,0 +1,5 @@
+# Three reconnects and replay through the GNSS outage, before recording EOF.
+extends = "cores3-main-radio-replay"
+[init]
+network = "on-acquire"
+args = ["1000", "rapid-reconnects"]

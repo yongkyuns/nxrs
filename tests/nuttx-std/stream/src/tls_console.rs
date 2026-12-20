@@ -64,8 +64,8 @@ mod device {
     use std::{
         io::{Read, Write},
         sync::{
-            atomic::{AtomicU8, Ordering},
             Arc,
+            atomic::{AtomicU8, Ordering},
         },
         time::{Duration, Instant},
     };
@@ -96,6 +96,7 @@ mod device {
         fn console_mode(descriptor: i32, saved: *mut u32, raw: i32) -> i32;
         fn console_ready(descriptor: i32) -> i32;
         fn nxrs_stream_worker_stack(values: *mut u32) -> i32;
+        fn nxrs_stream_metrics(values: *mut u32, times: *mut u64) -> i32;
     }
 
     fn read_exact(
@@ -193,7 +194,9 @@ mod device {
 
         let mut sequence = 0u64;
         let raw = _raw;
-        let time = move |_: &tls::Identity, _: home_cam::TimeChannel<'_, '_>, _: home_cam::RefreshStep<'_>| {
+        let time = move |_: &tls::Identity,
+                         _: home_cam::TimeChannel<'_, '_>,
+                         _: home_cam::RefreshStep<'_>| {
             let _keep_console_raw = &raw;
             sequence = sequence.checked_add(1).ok_or(tls::Error::Time)?;
             let started = Instant::now();
@@ -213,6 +216,24 @@ mod device {
                     .and_then(|_| stdout.flush())
                     .map_err(|_| tls::Error::Time)?;
                 }
+                let mut memory = [0; 2];
+                let mut times = [0; 3];
+                if unsafe { nxrs_stream_metrics(memory.as_mut_ptr(), times.as_mut_ptr()) } == 0 {
+                    writeln!(
+                        stdout,
+                        "NXRS_TLS_CPU at_us={} cpu_us={}",
+                        times[0], times[2]
+                    )
+                    .map_err(|_| tls::Error::Time)?;
+                }
+            }
+            #[cfg(feature = "probe")]
+            if sequence > 1 {
+                let profile = tls::probe::take();
+                writeln!(stdout, "NXRS_TLS_WRITE_PROFILE sdk_calls={} sdk_us={} bytes={} socket_calls={} socket_us={} socket_bytes={}",
+                         profile.sdk_calls, profile.sdk_us, profile.accepted_bytes,
+                         profile.socket_calls, profile.socket_us, profile.socket_bytes)
+                    .map_err(|_| tls::Error::Time)?;
             }
             let deadline = started + Duration::from_secs(1);
             let mut response = [0; 20];

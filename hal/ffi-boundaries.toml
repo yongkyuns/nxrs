@@ -132,7 +132,7 @@ reason = "Private target errno to scalar status translation for the video bindin
 [[bridge]]
 path = "hal/camera/src/platform/nuttx/ffi/v4l2.c"
 kind = "abi"
-reason = "Target-header video format, queue, stream and JPEG-control ABI translation; Rust owns buffers and lifecycle."
+reason = "Target-header video format, queue, stream and JPEG-control ABI translation and aligned internal DMA allocation; Rust owns buffers and lifecycle."
 
 [[bridge]]
 path = "hal/camera/src/platform/nuttx/ffi/v4l2.h"
@@ -281,12 +281,12 @@ kind = "abi"
 reason = "Default quiescence admission for drivers without a qualified barrier."
 
 [[bridge]]
-path = "hal/detector/src/platform/nuttx/ffi/chips/esp32s3/context.c"
+path = "hal/execution/src/platform/nuttx/ffi/chips/esp32s3/vector.c"
 kind = "abi"
 reason = "ESP32-S3 Xtensa cop_ai state and context-save ABI for numerical execution."
 
 [[bridge]]
-path = "hal/detector/src/platform/nuttx/ffi/chips/unbound/context.c"
+path = "hal/execution/src/platform/nuttx/ffi/chips/unbound/vector.c"
 kind = "abi"
 reason = "Default compute context on NuttX targets without a numerical coprocessor hook."
 
@@ -299,3 +299,13 @@ reason = "ESP32-S3 GDMA alignment and NuttX audio buffer allocation for receive-
 path = "hal/audio/src/platform/nuttx/ffi/status.h"
 kind = "abi"
 reason = "Private retry classification for NuttX audio ioctl results."
+
+[[bridge]]
+path = "hal/camera/src/platform/nuttx/ffi/chips/esp32s3/vector.c"
+kind = "abi"
+reason = "Fixed-size ESP32-S3 vector dot product and signed quantization instructions; Rust owns buffers, alignment and task coprocessor scope."
+
+[[bridge]]
+path = "hal/camera/src/platform/nuttx/ffi/chips/unbound/vector.c"
+kind = "abi"
+reason = "No vector instructions on other NuttX chips."

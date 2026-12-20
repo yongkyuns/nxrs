@@ -22,7 +22,19 @@ PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-upload-
   --report target/tracker-upload-sim/footprint.json
 ```
 
-The older studies below describe their recorded builds.
+Matched builds after #619 retain Rust `std`, PICO and fusion.
+
+| Build | Linked flash before / after | Static RAM before / after |
+| --- | ---: | ---: |
+| Tracker QEMU coexistence | 1,508,879 / 1,500,215 B | 142,204 / 142,204 B |
+| Home Cam WROOM signed production | 1,789,821 / 1,748,569 B | 178,812 / 178,804 B |
+
+Two reusable RGB scanlines reduce JPEG detector workspace from 230,400 B to
+3,840 B at 320×240. Fusion shares covariance conditioning across factor
+capacities. Typed errors retain causes until reporting. Tracker SIL passed a
+four-minute outage replay with both estimators, three PPP/TLS reconnects and
+zero dropped inputs or resets. Home Cam host SIL delivered 10.15 FPS with no
+missing frames within three TLS sessions.
 
 <a id="matched-work-not-just-matching-names"></a>
 
@@ -63,11 +75,11 @@ This older fixture uses native adapters and retained formatted reporting. It doe
 
 ### Assumptions and accounting boundaries
 
-- **Native heap includes Rust allocations and worker storage.** Rust requested-byte counters are a subset, so adding the two would double-count memory.
-- **Heap growth is relative to a warmed workload baseline.** It is neither total firmware RAM nor a per-channel price. Linked resident RAM, baseline heap and platform reservations remain separate.
-- **Equal capacity does not mean equal semantics.** At 20 owners both inbox variants hold 480 events, or 30,720 payload bytes. Crossbeam provides three independently admitted queues per owner; std provides one shared FIFO.
-- **Image contents differ from storage span.** A flat binary includes layout gaps. The full ELF file also contains non-deployed metadata. Neither is interchangeable with linked code/data.
-- **Lifecycle observations are bounded by the exercised paths.** A stable retained allocation is not evidence of a continuing leak, and observed stack high water is not a worst-case bound.
+- Native heap includes Rust allocations and worker storage. Requested-byte counters are a subset.
+- Heap growth uses a warmed baseline, excluding resident RAM and platform reservations.
+- Equal 480-event capacities hold 30,720 payload bytes. Crossbeam has three independent queues per owner, std one FIFO.
+- Flat binaries include layout gaps, and ELF files include non-deployed metadata.
+- Lifecycle and stack high-water observations cover the exercised paths.
 
 ## RAM results
 
@@ -137,8 +149,8 @@ For image size, inspect retained symbols and their callers before removing APIs.
 
 ### Focused follow-up
 
-- **Target the measured native queue cost before changing execution structure.** Review spare pool capacity and descriptor/message bookkeeping against the required admission semantics. Compare one change with the same saturation and lifecycle checks. Smaller stacks require actual handler, error and teardown coverage; the observed 720-byte NuttX / 372-byte Zephyr worker high water does not qualify a new safe size. Neither zero-worker image is a bare-kernel baseline: application and queue reservations remain linked.
-- **Attribute flash growth with one matched build change.** Use the final map/symbol inventory to select the largest retained optional component, rebuild with it removed or simplified, and compare linked sections as well as binary span. Keep behavior checks fixed; do not infer current savings from the older fixture's formatting controls.
+- Review native queue pool capacity and descriptor bookkeeping against admission, saturation and lifecycle requirements. Stack reductions require handler, fault and teardown coverage beyond the observed NuttX 720-byte and Zephyr 372-byte worker high water. Zero-worker images retain application and queue reservations.
+- Identify retained optional code in the final symbol map, change one component and compare linked sections and binary span under matched behavior checks.
 
 ## Evidence and reproduction
 

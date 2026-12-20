@@ -92,7 +92,8 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
             }
         }
     }
-    let capability_features = resolve_capability_features(&mut trial, profile, &mut graph)?;
+    let mut capability_features = resolve_capability_features(&mut trial, profile, &mut graph)?;
+    capability_features.extend(resolve_camera_encoding(&mut trial, profile, &mut graph)?);
     let mut driver_features = Vec::new();
     if composed {
         for (capability, catalogue) in profile.catalogs().packages() {
@@ -359,6 +360,48 @@ fn resolve_diagnostics(
             missing.join(", ")
         ));
     }
+}
+
+// Raw-only cameras select their independent JPEG conversion at the HAL boundary.
+fn resolve_camera_encoding(
+    build: &mut Command,
+    profile: &Profile,
+    graph: &mut Graph,
+) -> Result<Vec<String>> {
+    let encoding = profile.data["camera"]["jpeg-encoding"].as_str();
+    let vector = encoding == Some("software-vector");
+    let software = vector || encoding == Some("software");
+    let mut cameras = graph
+        .iter()
+        .filter(|(_, package)| package.name == "nxrs-camera");
+    let Some((identity, package)) = cameras.next() else {
+        return Ok(vec![]);
+    };
+    if cameras.next().is_some() {
+        return Err("the selected app graph contains multiple camera HAL packages".into());
+    }
+    if package.features.contains("software-jpeg") && !software
+        || package.features.contains("vector-jpeg") && !vector
+    {
+        return Err("JPEG encoding requires the camera profile selection".into());
+    }
+    let wanted = if vector { "vector-jpeg" } else { "software-jpeg" };
+    if !software || package.features.contains(wanted) {
+        return Ok(vec![]);
+    }
+    let query = Query::from_build(build)?;
+    for feature in query.feature_candidates(build, package, wanted)? {
+        let resolved = query.graph(build, Some(&feature))?;
+        if resolved
+            .get(identity)
+            .is_some_and(|package| package.features.contains(wanted))
+        {
+            build.args(["--features", &feature]);
+            *graph = resolved;
+            return Ok(vec![feature]);
+        }
+    }
+    Err("camera profile requires software JPEG encoding; declare the camera HAL dependency".into())
 }
 
 fn resolve_model(build: &mut Command, profile: &Profile, graph: &mut Graph) -> Result<Vec<String>> {

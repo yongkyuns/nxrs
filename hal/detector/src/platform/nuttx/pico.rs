@@ -9,15 +9,21 @@ struct Kernel {
     failed: bool,
 }
 impl crate::model::pico::Kernel for Kernel {
+    fn input(&mut self) -> Result<&mut [i8; crate::model::pico::INPUT_BYTES], crate::DeviceError> {
+        if self.failed {
+            return Err(crate::DeviceError::Model);
+        }
+        self.engine.input().map_err(|_| crate::DeviceError::Model)
+    }
+
     fn run(
         &mut self,
-        input: &[i8; crate::model::pico::INPUT_BYTES],
         output: &mut [i8; crate::model::pico::OUTPUT_BYTES],
     ) -> Result<(), crate::DeviceError> {
         if self.failed {
             return Err(crate::DeviceError::Model);
         }
-        let result = ffi::run(self.core, || self.engine.run(input, output));
+        let result = ffi::run(self.core, || self.engine.run(output));
         self.failed = result.is_err();
         result
     }
