@@ -456,22 +456,24 @@ The simple single-inbox owner is:
 </figure>
 
 `shared/messaging` owns generic typed delivery and rejection results. Its
-`channels` feature, enabled by default, adds a thin ownership wrapper around
-`std::sync::mpsc::sync_channel`:
+default `channels` feature provides a positive-capacity FIFO using Rust
+`std` mutexes and condition variables. The payload storage and synchronization
+objects are prepared before the endpoints are published.
 
-- `Sender<E>` is cloneable so any number of producers can fan into one
-  entity;
-- `Inbox<E>` is intentionally not cloneable, so one execution owner
-  serializes state changes;
-- every inbox has an explicit finite capacity;
-- `wait(Option<Duration>)` is the canonical owner wait operation and maps
-  directly to std `recv` / `recv_timeout` semantics;
-- `send`, `try_send`, and `try_recv` remain available with their ordinary
-  std semantics.
+- Clone `Sender<E>` for multiple producers sharing one fixed capacity.
+- Give the unique `Inbox<E>` to the execution owner. It has one wait point,
+  `wait(Option<Duration>)`, for events, disconnection and deadlines.
+- Use `try_send` when a producer cannot wait for capacity. The short queue
+  transaction holds a qualified mutex. No handler, destructor or wake callback
+  executes under that lock.
+- Use retained state and a wake for startup acknowledgements and coalescible
+  state changes. Keep ordered measurements and operation results in bounded
+  storage.
 
-This is not an actor framework, service registry, executor, or global event bus.
-Each service keeps its event enum private and exposes narrow typed endpoints or
-domain methods.
+Every service keeps its event enum private and exposes narrow typed endpoints
+or domain methods. The bounded inbox avoids instantiating list and rendezvous
+channel implementations for each message type while ordinary Rust std channels
+remain available.
 
 The independent `latest` feature supplies fixed-reader publication when
 consumers may skip intermediate values. `latest::channel::<T, READERS>` creates

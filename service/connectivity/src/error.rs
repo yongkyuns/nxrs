@@ -50,7 +50,10 @@ impl Error {
     }
     #[cfg(feature = "wifi")]
     pub(crate) fn wifi(error: wifi::ReconnectError) -> Self {
-        Self(Cause::Wifi(error))
+        match error {
+            wifi::ReconnectError::Closed => Self::closed(),
+            error => Self(Cause::Wifi(error)),
+        }
     }
     #[cfg(feature = "cellular")]
     pub(crate) fn cellular(error: cellular::Error) -> Self {
@@ -73,6 +76,7 @@ impl Error {
                         error
                     }
                     wifi::ReconnectError::Controller(_) => return ErrorKind::Protocol,
+                    wifi::ReconnectError::Closed => return ErrorKind::Closed,
                 };
                 match device {
                     wifi::Error::Unsupported => ErrorKind::Unsupported,

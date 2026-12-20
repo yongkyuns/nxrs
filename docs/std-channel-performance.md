@@ -4,12 +4,19 @@ When several producers send commands to a worker, the inbox needs to bound memor
 
 This assessment examines positive-capacity Rust std channels in NXRS. It traces why the NuttX wait path differs from host std, then measures elapsed delivery on ESP32-S3 WROOM and Pico 2 W with a matched queue workload. It does not include sensor or handler time. [The std qualification article](rust-std-overhead.md#threads-queues-and-clocks) puts those results alongside other std APIs.
 
+NXRS now uses a dedicated positive-capacity FIFO in
+[`shared/messaging`](../shared/messaging/src/channel.rs). It uses ordinary
+std mutexes and condition variables and retains the typed endpoints. The
+physical channel measurements below describe the pinned std implementation.
+See the [event communication guide](concurrency-event-communication.md#typed-endpoints-without-a-global-event-graph)
+for the current service inbox contract.
+
 ## Scope and evaluation setup
 
 | Item | Scope |
 | --- | --- |
 | Public API | `std::sync::mpsc::sync_channel(n)` with `n > 0`; clonable senders and one receiver |
-| NXRS wrapper | `messaging::Sender` / `Inbox`, with no forwarding thread or intermediate queue |
+| NXRS wrapper during this measurement | `messaging::Sender` / `Inbox`, then using std's channel implementation |
 | Runtime under review | Repository-pinned NuttX std patches; ordinary desktop builds use host std |
 | Implementation evidence | Queue, parker and context-switch source, plus the channel semantic tests |
 | Physical evidence | The shared Rust MPSC workload on ESP32-S3 WROOM and Pico 2 W; three fresh-boot passes per case |

@@ -34,8 +34,12 @@ routing enables `CONFIG_NET_BINDTODEVICE`.
 
 The Wi-Fi HAL handles disassociation, rejoin and recovery, and the cellular
 HAL handles PPP negotiation and redial. There is no additional service thread.
-Wi-Fi reuses the eight-event bounded inbox and drains at most sixteen events
-per turn. Cellular uses its existing task-context notifications, with an
+Wi-Fi's managed station adapter in the HAL retains at most eight compact
+station events and drains at most sixteen per turn. It excludes scan payloads
+and preserves operation completions and ordered link transitions, including a
+loss and recovery between two calls to `poll`. The connectivity service maps
+the station state to the common route interface. Cellular uses its existing
+task-context notifications, with an
 optional coalesced ingress hint. System and offline routes allocate no
 session heap, queue or worker.
 
