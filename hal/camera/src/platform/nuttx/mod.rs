@@ -11,8 +11,7 @@ use std::ptr::NonNull;
 mod ffi;
 use self::ffi::{
     camera_buffers, camera_dequeue, camera_dma_alloc_internal, camera_dma_free_internal,
-    camera_format, camera_open_flags, camera_quality, camera_queue,
-    camera_stream, rc_nx_close,
+    camera_format, camera_open_flags, camera_quality, camera_queue, camera_stream, rc_nx_close,
 };
 
 const BUFFER_COUNT: usize = 2;
@@ -67,7 +66,9 @@ fn copy_rgb565_le(source: &[u8], destination: &mut [u8]) {
         }
     } else {
         for (input, output) in source
-            .as_chunks::<2>().0.iter()
+            .as_chunks::<2>()
+            .0
+            .iter()
             .zip(destination.as_chunks_mut::<2>().0)
         {
             *output = [input[1], input[0]];

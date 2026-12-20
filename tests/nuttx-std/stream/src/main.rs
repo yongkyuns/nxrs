@@ -322,7 +322,8 @@ pub(crate) mod device {
                     },
                     Policy::default(),
                     || {
-                        execution::configure_current(execution::Priority::Normal)
+                        // Match the product: synchronous inference runs below media delivery.
+                        execution::configure_current(execution::Priority::Background)
                             .map_err(|_| Error::Worker)?;
                         stage("detection_worker");
                         report_model_stack();
@@ -711,8 +712,8 @@ pub(crate) mod device {
                                 poll_interval: Duration::from_millis(2),
                             },
                             move || {
-                                // Keep model observations schedulable during encryption.
-                                execution::configure_current(execution::Priority::Background)
+                                // Match the product: TLS media delivery runs at normal priority.
+                                execution::configure_current(execution::Priority::Normal)
                                     .map_err(|_| home_cam::Error::Worker)?;
                                 super::console::initialize(stop)
                             },
