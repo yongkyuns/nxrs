@@ -10,6 +10,7 @@
 #include "dma_registers.h"
 #define IRAM_ATTR
 #define OK 0
+#define ESP_OK 0
 #define ESP32S3_CAM_DMA_ALIGN 64
 #define ESP32S3_CAM_DMA_BUFLEN 4096
 #define ESP32S3_CAM_RAW_NODE 3840
@@ -44,7 +45,7 @@ struct hw_s {
 struct esp32s3_cam_s {
   struct imgdata_s data;
   struct hw_s *hw;
-  bool irq_registered;
+  bool irq_registered, vsync_irq_registered, gpio_vsync;
   bool capturing, stop_pending;
   int cpuint, dma_channel, lock;
   int dma_irq_cpu, copy_channel, copy_irq_cpu;
@@ -67,7 +68,8 @@ static unsigned callbacks, enables, irq_teardowns, stop_commands;
 static int last_error;
 static unsigned cpu, irq_registrations;
 static int irq_cpu = -1;
-static bool stop_from_callback;
+static bool stop_from_callback, continue_from_callback;
+static unsigned gpio_disables;
 static uint32_t read_dma(uint32_t reg, int channel)
 {
   assert(channel == 2); assert(++reads <= 20);
@@ -123,6 +125,8 @@ static int esp_setup_irq(int source, int priority, int trigger,
   irq_registrations++;
   return 0;
 }
+static int gpio_intr_disable(int pin)
+{ assert(pin == CONFIG_ESP32S3_CAM_VSYNC_PIN); gpio_disables++; return ESP_OK; }
 static void up_enable_irq(int irq) { (void)irq; }
 static void up_disable_irq(int irq) { (void)irq; }
 static void esp_teardown_irq(int p, int irq)
@@ -145,7 +149,7 @@ static void capture_done(int error, uint32_t len, const struct timeval *ts, void
   callbacks++;
   last_error = error;
   if (stop_from_callback) assert(esp32s3_cam_stop_capture(&p->data) == 0);
-  else p->capturing = false;
+  else if (!continue_from_callback) p->capturing = false;
 }
 int main(int argc, char **argv)
 {
@@ -228,24 +232,53 @@ int main(int argc, char **argv)
     }
     case 7: /* A copy missing its next whole frame boundary is invalid. */
       park = DMA_INLINK_PARK_CH0;
-      p.staged = true;
+      p.staged = p.gpio_vsync = true;
       p.rx_done = true;
       p.vsync_cnt = 2;
       stop_from_callback = true;
-      assert(cam_interrupt(0, NULL, &p) == 0);
+      cam_gpio_interrupt(&p);
       assert(callbacks == 1 && last_error == EIO && !p.capturing);
       break;
     case 8: /* A stalled memory DMA must acknowledge stop before release. */
       park = DMA_INLINK_PARK_CH0;
-      p.staged = true;
+      p.staged = p.gpio_vsync = true;
       p.rx_done = true;
       p.copying = true;
       p.copy_channel = 3;
       p.vsync_cnt = 2;
-      assert(cam_interrupt(0, NULL, &p) == -EAGAIN);
+      cam_gpio_interrupt(&p);
       assert(callbacks == 0 && !p.capturing && !p.cb && p.copying);
       assert(esp32s3_cam_uninit(&p.data) == -EAGAIN);
       assert(p.dmadesc == &descriptor && p.fb == buffer && frees == 0);
+      break;
+    case 9: /* A high VSYNC level after the last copy is still the same frame. */
+      park = DMA_INLINK_PARK_CH0;
+      p.staged = p.rx_done = p.gpio_vsync = true;
+      p.raw_eof_bytes = ESP32S3_CAM_RAW_NODE;
+      p.raw_nodes = p.captured_nodes = p.copied_nodes = 1;
+      continue_from_callback = true;
+      assert(cam_stage_progress(&p) == 0);
+      assert(callbacks == 1 && last_error == 0 && enables == 0 && p.vsync_cnt == 0);
+      /* A controller-generated synthetic edge cannot arm staged capture. */
+      assert(cam_interrupt(0, NULL, &p) == 0 && enables == 0);
+      cam_gpio_interrupt(&p);
+      assert(callbacks == 1 && enables == 1 && p.vsync_cnt == 1);
+      break;
+    case 10: /* Retiring a staged stream masks the physical edge source. */
+      park = DMA_INLINK_PARK_CH0;
+      p.staged = p.vsync_irq_registered = p.gpio_vsync = true;
+      assert(esp32s3_cam_stop_capture(&p.data) == 0 && gpio_disables == 1);
+      cam_gpio_interrupt(&p);
+      assert(callbacks == 0 && enables == 0 && !p.capturing);
+      break;
+    case 11: /* A subsequent direct-DMA buffer keeps the same physical edge. */
+      park = DMA_INLINK_PARK_CH0;
+      p.gpio_vsync = true;
+      p.staged = false;
+      p.vsync_cnt = 0;
+      assert(cam_interrupt(0, NULL, &p) == 0 && enables == 0);
+      cam_gpio_interrupt(&p);
+      assert(enables == 1 && callbacks == 0 && p.vsync_cnt == 1);
       break;
 #endif
     default: return 2;

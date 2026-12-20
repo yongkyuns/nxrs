@@ -4,6 +4,8 @@ Based-on: nuttx 4268617f28ad0ed7e900a081ea1b33c9347458b3
 Observe staged raw VSYNC at its GPIO independently of CAM/AFIFO reset.
 A high VSYNC level may be the active image rather than vertical blanking.
 Use the boundary state, never its level alone, to admit the next frame.
+Keep the chosen edge source for the capture lifetime, even if a subsequently
+queued buffer uses another memory region or capacity.
 
 --- a/arch/xtensa/src/esp32s3/Kconfig
 +++ b/arch/xtensa/src/esp32s3/Kconfig
@@ -25,15 +27,16 @@ Use the boundary state, never its level alone, to admit the next frame.
  #include "soc/gpio_pins.h"
  
  #include "periph_ctrl.h"
-@@ -120,6 +121,7 @@
+@@ -120,6 +121,8 @@
    bool stop_pending;             /* DMA abort has not acknowledged idle */
  
    bool irq_registered;           /* Static peripheral IRQ */
 +  bool vsync_irq_registered;     /* Static physical GPIO edge callback */
++  bool gpio_vsync;               /* Frame-edge source for current capture */
    int32_t dma_channel;
    int dma_irq_cpu;                /* Owner of the raw EOF interrupt */
    uint32_t raw_eof_bytes;         /* 0 selects ordinary VSYNC completion */
-@@ -339,9 +341,9 @@
+@@ -339,9 +342,9 @@
    return OK;
  }
  
@@ -46,7 +49,7 @@ Use the boundary state, never its level alone, to admit the next frame.
   */
  
  static int IRAM_ATTR cam_prepare_frame(struct esp32s3_cam_s *priv,
-@@ -389,9 +391,9 @@
+@@ -389,9 +392,9 @@
        esp_gpio_matrix_in(CONFIG_ESP32S3_CAM_VSYNC_PIN, CAM_V_SYNC_IDX, false);
        up_udelay(10);
  
@@ -59,7 +62,7 @@ Use the boundary state, never its level alone, to admit the next frame.
         */
  
        esp32s3_dma_load(priv->dmadesc, priv->dma_channel, false);
-@@ -428,9 +430,13 @@
+@@ -428,9 +431,13 @@
        priv->vsync_cnt = 0;
      }
  
@@ -69,14 +72,14 @@ Use the boundary state, never its level alone, to admit the next frame.
 +  /* GPIO observes the staged path independently of CAM_START. Leave the
 +   * receiver stopped until the next physical rising edge. */
 +
-+  if (!priv->staged)
++  if (!priv->gpio_vsync)
 +    {
 +      cam_ll_start(priv->hw);
 +    }
    return OK;
  }
  
-@@ -649,8 +655,11 @@
+@@ -649,8 +656,11 @@
  
    if (priv->rx_done && !priv->copying)
      {
@@ -90,7 +93,7 @@ Use the boundary state, never its level alone, to admit the next frame.
        return cam_complete_frame(priv, boundary);
      }
  
-@@ -799,6 +808,83 @@
+@@ -799,6 +809,83 @@
    return ret;
  }
  
@@ -163,7 +166,7 @@ Use the boundary state, never its level alone, to admit the next frame.
 +  struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)arg;
 +  irqstate_t flags = rspin_lock_irqsave(&priv->lock);
 +
-+  if (priv->staged && priv->capturing)
++  if (priv->gpio_vsync && priv->capturing)
 +    {
 +      cam_frame_boundary(priv);
 +    }
@@ -174,7 +177,7 @@ Use the boundary state, never its level alone, to admit the next frame.
  static int IRAM_ATTR cam_interrupt(int irq, void *context, void *arg)
  {
    struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)arg;
-@@ -806,80 +892,20 @@
+@@ -806,80 +893,20 @@
    uint32_t status = cam_ll_get_interrupt_status(priv->hw);
    int ret = OK;
  
@@ -245,7 +248,7 @@ Use the boundary state, never its level alone, to admit the next frame.
 -
 -  /* Clear any CAM HS interrupt too */
 +      cam_ll_clear_interrupt_status(priv->hw, LCD_CAM_CAM_VSYNC_INT_CLR_M);
-+      if (!priv->staged)
++      if (!priv->gpio_vsync)
 +        {
 +          ret = cam_frame_boundary(priv);
 +        }
@@ -264,7 +267,7 @@ Use the boundary state, never its level alone, to admit the next frame.
    rspin_unlock_irqrestore(&priv->lock, flags);
    return ret;
  }
-@@ -950,7 +976,7 @@
+@@ -950,7 +977,7 @@
  
    /* VSYNC input */
  
@@ -273,16 +276,41 @@ Use the boundary state, never its level alone, to admit the next frame.
    esp_gpio_matrix_in(CONFIG_ESP32S3_CAM_VSYNC_PIN, CAM_V_SYNC_IDX, false);
  
    /* HREF (H_ENABLE) input */
-@@ -1586,6 +1612,31 @@
-       return ret;
-     }
+@@ -1363,7 +1390,9 @@
  
+   priv->staged = priv->staging != NULL && esp32s3_ptr_extram(priv->fb) &&
+                  priv->staging_size >= MIN(priv->fb_size, ESP32S3_CAM_STAGE_SIZE) &&
+-                 priv->pixfmt != IMGDATA_PIX_FMT_JPEG;
++                 priv->pixfmt != IMGDATA_PIX_FMT_JPEG &&
++                 priv->fb_size == (uint32_t)priv->width * priv->height * 2 &&
++                 priv->fb_size % ESP32S3_CAM_RAW_NODE == 0;
+   if (cam_raw_descriptors(priv))
+     {
+       return OK;
+@@ -1579,11 +1608,43 @@
+   struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)data;
+   irqstate_t flags;
+   int ret;
++  bool gpio_vsync;
+ 
+   ret = cam_prepare_staging(priv);
+   if (ret < 0)
+     {
+       return ret;
++    }
++
++  /* Keep the boundary source fixed from start to stop. A later QBUF may
++   * select direct DMA or staging depending on its storage and capacity. */
++
++  gpio_vsync = priv->staging != NULL &&
++               priv->pixfmt != IMGDATA_PIX_FMT_JPEG;
++
 +  /* The GPIO callback belongs to the static camera instance, just like
 +   * its LCD_CAM callback. Install it in task context once; mask the pin
 +   * between sessions and never free a callback while it may be running.
 +   */
 +
-+  if (priv->staged && !priv->vsync_irq_registered)
++  if (gpio_vsync && !priv->vsync_irq_registered)
 +    {
 +      /* Set the SDK's edge-clear policy as well as the pin's edge type.
 +       * The static callback needs no separately allocated adapter. */
@@ -300,12 +328,25 @@ Use the boundary state, never its level alone, to admit the next frame.
 +        {
 +          return -EIO;
 +        }
-+    }
-+
+     }
+ 
    /* Allocate the raw completion route in task context, only for
-    * raw capture into internal DMA storage. The device interrupt remains masked
+@@ -1591,7 +1652,7 @@
     * until the next frame has been armed.
-@@ -1645,10 +1696,22 @@
+    */
+ 
+-  if (priv->raw_eof_bytes != 0)
++  if (priv->raw_eof_bytes != 0 || gpio_vsync)
+     {
+       int source = ESP32S3_PERIPH_DMA_IN_CH0 + priv->dma_channel;
+       int irq = ESP32S3_IRQ_DMA_IN_CH0 + priv->dma_channel;
+@@ -1640,15 +1701,28 @@
+   priv->cb = callback;
+   priv->cb_arg = arg;
+   priv->vsync_cnt = 0;
++  priv->gpio_vsync = gpio_vsync;
+ 
+   ret = cam_prepare_frame(priv, false);
    priv->capturing = ret == OK;
    if (ret == OK)
      {
@@ -313,7 +354,7 @@ Use the boundary state, never its level alone, to admit the next frame.
 -    }
 -  else
 -    {
-+      if (priv->staged)
++      if (priv->gpio_vsync)
 +        {
 +          if (gpio_intr_enable(CONFIG_ESP32S3_CAM_VSYNC_PIN) != ESP_OK)
 +            {
@@ -332,7 +373,7 @@ Use the boundary state, never its level alone, to admit the next frame.
        priv->cb = NULL;
        priv->cb_arg = NULL;
      }
-@@ -1666,6 +1729,7 @@
+@@ -1666,6 +1740,7 @@
    struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)data;
    irqstate_t flags;
    int ret;
@@ -340,7 +381,7 @@ Use the boundary state, never its level alone, to admit the next frame.
  
    flags = rspin_lock_irqsave(&priv->lock);
  
-@@ -1674,6 +1738,11 @@
+@@ -1674,6 +1749,11 @@
     */
  
    priv->hw->lc_dma_int_ena.val = 0;
@@ -352,7 +393,7 @@ Use the boundary state, never its level alone, to admit the next frame.
  
    priv->capturing = false;
    priv->cb = NULL;
-@@ -1693,7 +1762,7 @@
+@@ -1693,7 +1773,7 @@
  
    rspin_unlock_irqrestore(&priv->lock, flags);
  

@@ -81,7 +81,8 @@ class CameraStopTests(unittest.TestCase):
                 if source == CAM and version == 'current':
                     names = ('cam_stop_dma', 'cam_prepare_frame', 'cam_complete_frame',
                              'cam_stop_copy', 'cam_copy_late', 'cam_copy_next',
-                             'cam_stage_progress', 'cam_stage_end_rx', 'cam_interrupt',
+                             'cam_stage_progress', 'cam_stage_end_rx', 'cam_frame_boundary',
+                             'cam_gpio_interrupt', 'cam_interrupt',
                              'esp32s3_cam_config', 'esp32s3_cam_stop_capture', 'esp32s3_cam_uninit')
                 selected = [function(actual, name) for name in names
                             if name != 'cam_stop_dma' or version != 'baseline']
@@ -120,6 +121,9 @@ class CameraStopTests(unittest.TestCase):
 
     def test_staging_reuse_and_stalled_copy(self):
         self.cases('esp32s3_camera_stop', (6, 7, 8))
+
+    def test_staged_capture_waits_for_physical_edge(self):
+        self.cases('esp32s3_camera_stop', (9, 10, 11))
 
     def test_async_stop_partial_start_and_queue_ownership(self):
         self.cases('v4l2_camera_stop', (0, 1, 4, 5, 6, 7), baseline_refuses=(0, 1, 4, 5, 6))
