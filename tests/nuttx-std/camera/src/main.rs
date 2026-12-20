@@ -24,7 +24,13 @@ fn capture(mut camera: impl Camera, format: Format, dump: bool) -> Result<(), De
                     let started = Instant::now();
                     let frame =
                         camera.poll_frame(origin.elapsed().as_millis() as u64, &mut buffer)?;
-                    if started.elapsed() > Duration::from_millis(50) {
+                    let poll_time = started.elapsed();
+                    if poll_time > Duration::from_millis(50) {
+                        println!(
+                            "NXRS_CAMERA_POLL us={} delivered={}",
+                            poll_time.as_micros(),
+                            frame.is_some()
+                        );
                         return Err(DeviceError::Timeout);
                     }
                     if let Some(frame) = frame {

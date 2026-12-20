@@ -3,12 +3,40 @@
  * ownership, allocation, validation and retry policy belong to Rust.
  */
 #include <nuttx/config.h>
+#include <nuttx/kmalloc.h>
+#include <string.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/videoio.h>
 #include "status.h"
 #include "v4l2.h"
+
+/* The profile selects internal DMA storage only on flat targets. The Rust
+ * owner retains the allocation until native stream-off has acknowledged.
+ */
+uint8_t *camera_dma_alloc_internal(size_t length)
+{
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_MM_KERNEL_HEAP)
+  uint8_t *buffer = kmm_memalign(64, length);
+  if (buffer != NULL)
+    {
+      memset(buffer, 0, length);
+    }
+  return buffer;
+#else
+  return NULL;
+#endif
+}
+
+void camera_dma_free_internal(uint8_t *buffer)
+{
+#if defined(CONFIG_BUILD_FLAT) && defined(CONFIG_MM_KERNEL_HEAP)
+  kmm_free(buffer);
+#else
+  (void)buffer;
+#endif
+}
 
 int camera_open_flags(void)
 {

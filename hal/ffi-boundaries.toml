@@ -132,7 +132,7 @@ reason = "Private target errno to scalar status translation for the video bindin
 [[bridge]]
 path = "hal/camera/src/platform/nuttx/ffi/v4l2.c"
 kind = "abi"
-reason = "Target-header video format, queue, stream and JPEG-control ABI translation; Rust owns buffers and lifecycle."
+reason = "Target-header video format, queue, stream and JPEG-control ABI translation and aligned internal DMA allocation; Rust owns buffers and lifecycle."
 
 [[bridge]]
 path = "hal/camera/src/platform/nuttx/ffi/v4l2.h"

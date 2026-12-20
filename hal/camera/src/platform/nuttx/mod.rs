@@ -10,11 +10,28 @@ use std::ptr::NonNull;
 
 mod ffi;
 use self::ffi::{
-    camera_buffers, camera_dequeue, camera_format, camera_open_flags, camera_quality, camera_queue,
+    camera_buffers, camera_dequeue, camera_dma_alloc_internal, camera_dma_free_internal,
+    camera_format, camera_open_flags, camera_quality, camera_queue,
     camera_stream, rc_nx_close,
 };
 
 const BUFFER_COUNT: usize = 2;
+#[cfg(not(test))]
+const DMA_INTERNAL: bool = match env!("CAMERA_DMA_MEMORY").as_bytes() {
+    b"internal" => true,
+    b"user" => false,
+    _ => panic!("invalid camera DMA memory setting"),
+};
+#[cfg(not(test))]
+const ACTIVE_BUFFERS: usize = match env!("CAMERA_DMA_BUFFER_COUNT").as_bytes() {
+    b"1" => 1,
+    b"2" => 2,
+    _ => panic!("invalid camera DMA buffer count"),
+};
+#[cfg(test)]
+const DMA_INTERNAL: bool = false;
+#[cfg(test)]
+const ACTIVE_BUFFERS: usize = BUFFER_COUNT;
 
 #[cfg(not(test))]
 const DEVICE_PATH: &str = env!("CAMERA_DEVICE");
@@ -67,7 +84,14 @@ impl Buffer {
     fn new(bytes: usize) -> Result<Self, DeviceError> {
         let layout = Layout::from_size_align(bytes, 64).map_err(|_| DeviceError::Full)?;
         // SAFETY: nonzero checked frame size, matching layout retained for Drop.
-        let pointer = NonNull::new(unsafe { alloc_zeroed(layout) }).ok_or(DeviceError::Full)?;
+        let pointer = NonNull::new(unsafe {
+            if DMA_INTERNAL {
+                camera_dma_alloc_internal(bytes)
+            } else {
+                alloc_zeroed(layout)
+            }
+        })
+        .ok_or(DeviceError::Full)?;
         Ok(Self { pointer, layout })
     }
 }
@@ -75,7 +99,13 @@ impl Buffer {
 impl Drop for Buffer {
     fn drop(&mut self) {
         // SAFETY: only released after capture is quiescent; exact allocation layout.
-        unsafe { dealloc(self.pointer.as_ptr(), self.layout) };
+        unsafe {
+            if DMA_INTERNAL {
+                camera_dma_free_internal(self.pointer.as_ptr());
+            } else {
+                dealloc(self.pointer.as_ptr(), self.layout);
+            }
+        };
     }
 }
 
@@ -188,11 +218,14 @@ impl LiveCamera {
             // SAFETY: synchronous scalar control; the shim uses target V4L2 headers.
             status(unsafe { camera_quality(fd, quality.get()) })?;
         }
-        self.buffers = [Some(Buffer::new(capacity)?), Some(Buffer::new(capacity)?)];
-        // SAFETY: owned descriptor, two retained FIFO allocations with stable addresses.
-        status(unsafe { camera_buffers(fd, BUFFER_COUNT as u32) })?;
-        self.queue_buffer(0)?;
-        self.queue_buffer(1)?;
+        for buffer in self.buffers.iter_mut().take(ACTIVE_BUFFERS) {
+            *buffer = Some(Buffer::new(capacity)?);
+        }
+        // SAFETY: owned descriptor and retained FIFO allocations with stable addresses.
+        status(unsafe { camera_buffers(fd, ACTIVE_BUFFERS as u32) })?;
+        for index in 0..ACTIVE_BUFFERS {
+            self.queue_buffer(index)?;
+        }
         self.stream_may_run = true;
         status(unsafe { camera_stream(fd, 1) })?;
         self.format = Some(requested);

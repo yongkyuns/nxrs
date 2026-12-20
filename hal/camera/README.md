@@ -79,13 +79,26 @@ ioctls; Rust uses ordinary `File` ownership. The legacy `tests/nuttx/c/camera.c`
 contract is used only by synthetic qualification. Camera-local `close.c` reports
 consumptive close status. No native ioctl struct or errno crosses the scalar ABI.
 
-The live adapter owns two 64-byte-aligned DMA buffers in a FIFO queue. It
-prequeues both so capture can continue while the owner consumes a frame. It
+The live adapter owns one or two 64-byte-aligned DMA buffers in a FIFO queue.
+It prequeues the selected number at startup. Two buffers allow capture to
+continue while the owner consumes a frame. It
 copies only after nonblocking dequeue, validates the returned buffer identity,
 and requeues only after the copy. It retains a ready frame if the caller's
 buffer is too small, and normalizes big-endian sensor RGB565 to the contract's
 little-endian RGB565. Stop must quiesce DMA before storage is released. Failed
 stream-off retains storage for retry; Drop fails closed if quiescence is unknown.
+
+NuttX profiles may select `camera.dma-buffer-memory = "internal"` and
+`camera.dma-buffer-count = 1`. The defaults retain two buffers in the user heap.
+Internal allocation uses the kernel heap on flat targets with a separate kernel
+heap in internal SRAM. Allocation failure is reported before capture starts.
+CoreS3 selects one 153,600-byte internal DMA buffer for QVGA RGB565 because
+raw frames captured into PSRAM lost bytes under concurrent Wi-Fi and software
+encoding load. The software encoder retains its separate raw frame in PSRAM.
+The physical 45-second HTTP streaming test with Wi-Fi and PICO inference
+completed 171 full-size native frames with zero discards, delivered 72 decoded
+JPEGs at 1.92 FPS and left 26,600 bytes of kernel heap free at the final report.
+The kernel and user heaps returned to their original post-stop usage.
 
 The ESP32-S3 NuttX lower half keeps the static camera's interrupt registered on
 its original CPU across opens. Stream-off masks VSYNC at the camera and

@@ -1545,7 +1545,10 @@ impl Profile {
                     "audio" => (&[field, "slot"], &[]),
                     "watchdog" => (&[field], &["mode"]),
                     "wifi" => (&[field], &["exclusive-station"]),
-                    "camera" => (&[field], &["jpeg-encoding"]),
+                    "camera" => (
+                        &[field],
+                        &["jpeg-encoding", "dma-buffer-memory", "dma-buffer-count"],
+                    ),
                     _ => (&[field], &[]),
                 };
                 if !keys(value, required, optional) || !valid {
@@ -1569,6 +1572,18 @@ impl Profile {
                     && !matches!(value["jpeg-encoding"].as_str(), Some("native" | "software"))
                 {
                     return Err("camera jpeg-encoding must be native or software".into());
+                }
+                if capability == "camera" {
+                    if value.get("dma-buffer-memory").is_some()
+                        && !matches!(value["dma-buffer-memory"].as_str(), Some("user" | "internal"))
+                    {
+                        return Err("camera dma-buffer-memory must be user or internal".into());
+                    }
+                    if value.get("dma-buffer-count").is_some()
+                        && !matches!(value["dma-buffer-count"].as_u64(), Some(1 | 2))
+                    {
+                        return Err("camera dma-buffer-count must be one or two".into());
+                    }
                 }
                 if capability == "watchdog"
                     && value.get("mode").is_some()
@@ -1795,6 +1810,22 @@ impl Profile {
                     format!("{}_DEVICE", capability.to_uppercase())
                 };
                 env(&variable, composition::native_path(&self.data, capability)?);
+                if capability == "camera" {
+                    env(
+                        "CAMERA_DMA_MEMORY",
+                        self.data["camera"]["dma-buffer-memory"]
+                            .as_str()
+                            .unwrap_or("user")
+                            .into(),
+                    );
+                    env(
+                        "CAMERA_DMA_BUFFER_COUNT",
+                        self.data["camera"]["dma-buffer-count"]
+                            .as_u64()
+                            .unwrap_or(2)
+                            .to_string(),
+                    );
+                }
                 if capability == "audio" {
                     env(
                         "AUDIO_SLOT",
@@ -2212,6 +2243,17 @@ mod tests {
         let root = root();
         let mut profile = Profile::resolve(&root, "m5stack-cores3-camera-hardware").unwrap();
         assert_eq!(profile.data["camera"]["jpeg-encoding"], "software");
+        assert_eq!(profile.data["camera"]["dma-buffer-memory"], "internal");
+        assert_eq!(profile.data["camera"]["dma-buffer-count"], 1);
+        let output = profile.cargo_output(&root, "camera", "nuttx").unwrap();
+        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_MEMORY=internal".to_owned()));
+        assert!(output.contains(&"cargo:rustc-env=CAMERA_DMA_BUFFER_COUNT=1".to_owned()));
+        profile.data["camera"]["dma-buffer-count"] = json!(0);
+        assert!(profile.validate_resources().is_err());
+        profile.data["camera"]["dma-buffer-count"] = json!(1);
+        profile.data["camera"]["dma-buffer-memory"] = json!("invalid");
+        assert!(profile.validate_resources().is_err());
+        profile.data["camera"]["dma-buffer-memory"] = json!("internal");
         profile.data["camera"]["jpeg-encoding"] = json!("native");
         assert!(profile.validate_resources().is_ok());
         profile.data["camera"]["jpeg-encoding"] = json!("invalid");
