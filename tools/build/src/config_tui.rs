@@ -1572,6 +1572,11 @@ impl Screen {
                                         self.focus_symbol(&name);
                                     }
                                 } else {
+                                    if let Some(alternatives) = self.draft.choices.remove(&name) {
+                                        for alternative in alternatives {
+                                            self.draft.symbols.remove(&alternative);
+                                        }
+                                    }
                                     self.draft.symbols.insert(name, None);
                                 }
                                 self.resolve()?;
@@ -3143,6 +3148,14 @@ mod tests {
             panic!("expected explicit choice after reset");
         };
         assert_eq!(draft.symbols["A"].as_deref(), Some("y"));
+        assert!(draft.symbols["B"].is_none());
+        screen.key(key(KeyCode::Char('d'))).unwrap();
+        let Work::Preview(4, reset, false) = requests.try_recv().unwrap() else {
+            panic!("expected reset after explicit choice");
+        };
+        assert!(reset.choices.is_empty());
+        assert!(!reset.symbols.contains_key("B"));
+        assert!(reset.symbols["A"].is_none());
     }
 
     #[test]

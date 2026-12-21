@@ -10,6 +10,9 @@ binding = "uart2"
 kconfig = { ESP32S3_UART2_TXPIN = 13, ESP32S3_UART2_RXPIN = 7 }
 baud = 115200
 
+[kconfig-add]
+require = ["CONFIG_NET_IPv4=y", "CONFIG_NET_UDP=y", "CONFIG_NET_TCP=y", "CONFIG_NETUTILS_NETLIB=y", "CONFIG_NET_SOCKOPTS=y"]
+
 [kconfig.values]
 # Let the shared BLE/TLS task enqueue TCP writes without waiting for ACKs.
 NET_TCP_WRITE_BUFFERS = true

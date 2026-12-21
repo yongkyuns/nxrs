@@ -170,8 +170,15 @@ impl Session {
         let mut authored = Vec::new();
         let mut native_edits = BTreeMap::<PathBuf, BTreeMap<String, Option<String>>>::new();
         for (name, value) in &draft.symbols {
-            let names = draft.choices.get(name).filter(|_| value.as_deref() == Some("y"))
-                .map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(name));
+            // Replace competing requests only in the layer receiving the new
+            // choice. Lower layers must retain their independent defaults.
+            let names = draft.choices.iter()
+                .find(|(selected, alternatives)| {
+                    draft.symbols.get(*selected).and_then(Option::as_deref) == Some("y")
+                        && alternatives.contains(name)
+                })
+                .map(|(_, alternatives)| alternatives.as_slice())
+                .unwrap_or_else(|| std::slice::from_ref(name));
             let source = self.native_destination(names);
             if draft.profile.contains_key(&FieldKey {
                 source: source.clone(),
@@ -759,19 +766,19 @@ mod tests {
         let (_temp, opening) = session(None);
         let lower = opening.root.join("lower.overlay.toml");
         let upper = opening.root.join("upper.overlay.toml");
-        for path in [&lower, &upper] {
-            fs::write(path, "[kconfig.values]\nFIRST = true\n").unwrap();
-        }
+        fs::write(&lower, "[kconfig.values]\nFIRST = true\n").unwrap();
+        fs::write(&upper, "[kconfig.values]\nSECOND = true\n").unwrap();
         let profile = Profile::resolve_with_overlays(&opening.root, "board", &[lower.clone(), upper.clone()]).unwrap();
         let session = opening.with_profile(profile, opening.out.clone()).unwrap();
         let draft = Draft {
-            symbols: BTreeMap::from([("FIRST".into(), None), ("SECOND".into(), Some("y".into()))]),
-            choices: BTreeMap::from([("SECOND".into(), vec!["FIRST".into(), "SECOND".into()])]),
+            symbols: BTreeMap::from([("FIRST".into(), None), ("SECOND".into(), None), ("THIRD".into(), Some("y".into()))]),
+            choices: BTreeMap::from([("THIRD".into(), vec!["FIRST".into(), "SECOND".into(), "THIRD".into()])]),
             ..Draft::default()
         };
         let preview = source_preview(&session, &draft);
         assert_eq!(preview.edits.len(), 1);
-        assert!(preview.edits[&upper].contains("SECOND = true"));
+        assert!(preview.edits[&upper].contains("THIRD = true"));
+        assert!(!preview.edits[&upper].contains("SECOND"));
         assert!(!preview.edits[&upper].contains("FIRST"));
         assert_eq!(fs::read_to_string(lower).unwrap(), "[kconfig.values]\nFIRST = true\n");
     }
