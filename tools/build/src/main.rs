@@ -77,14 +77,14 @@ Selection:
 
 Examples:
   cargo nxrs apps
-  cargo nxrs platforms
+  cargo nxrs targets
   cargo nxrs config event_demo-cores3
   cargo nxrs config check event_demo-cores3
   cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS event_demo-cores3
 
 Run from the Nxrs checkout, or pass --workspace-root <path> before config.
 In an app/ directory, config can infer the application. Scripts must provide
-any ambiguous app/platform selections. Selection paths are relative to the root.
+any ambiguous application/target selections. Selection paths are relative to the root.
 
 Inspection needs the NuttX host tools and pinned kconfiglib==14.1.0. On macOS,
 NXRS uses python3 and caches missing Kconfig tools under target/nxrs-config.
@@ -395,15 +395,16 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     if !matches!(operation, Operation::Build)
         && target.is_none() && platform.is_none() && profile.is_none()
     {
-        let choices: Vec<_> = targets::names(root)?
-            .into_iter()
-            .filter(|target| {
-                targets::resolve(root, &app, target, &overlays).is_ok_and(|profile| {
-                    profile.data.get("board").is_some()
-                        && nxrs_build::deployment::validate(root, &app.manifest, &profile, "nuttx").is_ok()
-                })
-            })
-            .collect();
+        let mut choices = Vec::new();
+        for name in targets::names(root)? {
+            let profile = targets::resolve(root, &app, &name, &overlays)
+                .map_err(|error| format!("cannot inspect target {name}: {error}"))?;
+            if profile.data.get("board").is_some()
+                && nxrs_build::deployment::validate(root, &app.manifest, &profile, "nuttx").is_ok()
+            {
+                choices.push(name);
+            }
+        }
         target = Some(config_tui::select(
             "target",
             "--target",
