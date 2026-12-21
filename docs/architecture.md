@@ -107,8 +107,9 @@ device boundary based on the path the test needs to exercise.
   exercises packet parsing, request/reply deadlines and recovery.
 
 Home Cam's [recorded-video PIL test](../tests/nuttx-std/camera-pil/README.md)
-emulates its native camera endpoint below the Rust HAL and JPEG encoder so the
-target performs the product's image processing, detection and network work.
+injects an immutable raw camera source through the camera borrowing contract so
+the target performs the product's JPEG encoding, detection and network work with
+no replay copy or worker.
 
 Replay uses one capture timeline, including gaps and sample order. A closed-loop
 simulation advances its model from the firmware's accepted output. Record

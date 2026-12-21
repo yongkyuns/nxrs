@@ -1,7 +1,7 @@
 //! Fixed product lifecycle; qualification controls stay in the stream fixture.
 #![forbid(unsafe_code)]
 use crate::{commissioning, failure::Failure};
-use camera::{Camera, Device, JpegQuality};
+use camera::{Camera, JpegQuality};
 use connectivity::Session as _;
 use home_cam::{update::Update, LiveCamera, StreamOutput, TlsOptions};
 
@@ -166,7 +166,10 @@ fn run_camera_sessions(
     }
 }
 
-pub(crate) fn run() -> Result<(), Failure> {
+/// Run the application with the selected camera acquisition factory.
+pub fn run<C: Camera>(
+    mut open_camera: impl FnMut() -> Result<C, camera::DeviceError>,
+) -> Result<(), Failure> {
     // Adoption precedes storage, first-time input and network initialization.
     let watchdog = watchdog::adopt().map_err(|e| Failure::Watchdog("watchdog adopt", e))?;
     let boot = boot::open().map_err(|e| Failure::Boot("boot open", e))?;
@@ -232,7 +235,7 @@ pub(crate) fn run() -> Result<(), Failure> {
                         remaining.min(Duration::from_millis(50))
                     });
                 }
-                let mut camera = match device::camera::primary_camera().open() {
+                let mut camera = match open_camera() {
                     Ok(camera) => camera,
                     Err(error) => return camera_failure("open", error),
                 };

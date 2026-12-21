@@ -28,13 +28,13 @@ def identify(frame):
     return sequence, annotation, image
 
 
-def luma_psnr(image, raw, sequence, count):
+def luma_psnr(image, raw, index):
     data_offset = HEADER.unpack_from(raw)[-1]
-    offset = data_offset + raw[HEADER.size + sequence % count] * FRAME_BYTES
+    offset = data_offset + index * FRAME_BYTES
     source = np.frombuffer(raw, dtype=np.uint8, count=FRAME_BYTES, offset=offset)
     source = source.reshape(HEIGHT, WIDTH * 2)[:, ::2]
-    # The recorded YUYV is limited-range; PyAV's gray converter is full-range.
-    reference = np.clip((source[8:].astype(float) - 16) * 255 / 219, 0, 255)
+    # Match the HAL's full-range YUYV contract and the decoded gray image.
+    reference = source[8:].astype(float)
     mse = float(np.mean((image[8:].astype(float) - reference) ** 2))
     return 99.0 if mse == 0 else 10 * math.log10(255 ** 2 / mse)
 
@@ -44,7 +44,7 @@ def percentile(values, p):
     return ordered[round((len(ordered) - 1) * p)]
 
 
-def summarize(rows, metrics, labels, clip_frames):
+def summarize(rows, metrics, labels, raw, clip_frames):
     if len(rows) < 2 or len(metrics) < 2:
         raise ValueError("insufficient video or device resource observations")
     start, end = rows[0]["host_us"], rows[-1]["host_us"]
@@ -64,6 +64,20 @@ def summarize(rows, metrics, labels, clip_frames):
     completed = last["delivered"] - first["delivered"]
     if elapsed <= 0 or completed <= 0:
         raise ValueError("replay source made no measured progress")
+    # Capture time determines the absolute sample on the virtual source clock.
+    # The independent immutable image marker must agree with the clip index.
+    epoch_ms = first["epoch_ms"]
+    if any(sample["epoch_ms"] != epoch_ms for sample in samples):
+        raise ValueError("camera clock changed during measurement")
+    marker_errors = 0
+    timestamp_errors = 0
+    for row in rows:
+        sequence = round((row["capture_ms"] - epoch_ms) * FPS / 1000)
+        row["sequence"] = sequence
+        if row["capture_ms"] != epoch_ms + sequence * 1000 // FPS:
+            timestamp_errors += 1
+        if sequence < 0 or raw[HEADER.size + sequence % clip_frames] != row["marker"]:
+            marker_errors += 1
     latency = [(row["host_us"] - offset - epoch - row["sequence"] * 1e6 / FPS) / 1000 for row in rows]
     # Exact decoded product frame IDs serve as keys. An observation may refer
     # to a source frame that was superseded before delivery, which is unscored.
@@ -98,12 +112,15 @@ def summarize(rows, metrics, labels, clip_frames):
                       for a, b in zip(rows, rows[1:])]
     return {
         "seconds": seconds, "decoded_frames": len(rows), "decoded_fps": (len(rows) - 1) / seconds,
-        "raw_delivery_fps": completed * 1e6 / elapsed,
+        "raw_scheduled_fps": completed * 1e6 / elapsed,
+        "raw_borrow_fps": (last["borrowed"] - first["borrowed"]) * 1e6 / elapsed,
+        "encoded_fps": (rows[-1]["frame_sequence"] - rows[0]["frame_sequence"]) / seconds,
         "raw_superseded": last["skipped"] - first["skipped"],
         "sequence_errors": bad_sequence,
+        "marker_errors": marker_errors,
         "capture_timeline_error_p95_ms": percentile(capture_errors, .95),
         "capture_timeline_error_max_ms": max(capture_errors),
-        "capture_timeline_errors": sum(error > 1000 / FPS for error in capture_errors),
+        "capture_timeline_errors": timestamp_errors,
         "luma_psnr_db_min": min(r["psnr"] for r in rows),
         "luma_psnr_db_median": statistics.median(r["psnr"] for r in rows),
         "latency_estimate_ms": {"median": statistics.median(latency), "p95": percentile(latency, .95), "max": max(latency)},
@@ -118,5 +135,6 @@ def summarize(rows, metrics, labels, clip_frames):
         "replay_copy_mean_us": (last["total_copy_us"] - first["total_copy_us"]) / completed,
         "fixture_cache_heap_bytes": first["cache_heap_bytes"],
         "user_heap_used_without_fixture_cache": last["user_used"] - first["cache_heap_bytes"],
+        "estimated_product_user_heap_used": last["user_used"] - first["cache_heap_bytes"] + 3 * FRAME_BYTES,
         "user_heap_free_without_fixture_cache": last["user_free"] + first["cache_heap_bytes"],
     }

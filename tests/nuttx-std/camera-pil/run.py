@@ -21,6 +21,7 @@ import av
 import serial
 
 from measure import identify, luma_psnr, summarize
+from prepare import HEADER
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "stream"))
 from commission import provision, RUN
@@ -122,7 +123,8 @@ def monitor(console, stopped, samples, events):
                 print(events[-1], flush=True)
 
 
-def capture(url, processes, raw, count, seconds):
+def capture(url, processes, raw, seconds):
+    unique = HEADER.unpack_from(raw)[-2]
     deadline = time.monotonic() + 180
     while True:
         if any(process.poll() is not None for process in processes):
@@ -144,16 +146,18 @@ def capture(url, processes, raw, count, seconds):
             if start is None:
                 start = now
             try:
-                sequence, annotation, pixels = identify(frame)
+                marker, annotation, pixels = identify(frame)
+                if marker >= unique:
+                    raise ValueError("picture marker outside recording cache")
             except ValueError:
                 invalid += 1
                 if invalid > 5:
                     raise RuntimeError("repeated invalid recorded-frame identities") from None
                 continue
-            rows.append(dict(host_us=now, sequence=sequence, epoch=annotation["epoch"],
+            rows.append(dict(host_us=now, marker=marker, epoch=annotation["epoch"],
                              frame_sequence=annotation["frame_sequence"], capture_ms=annotation["frame_capture_ms"],
                              latest=(annotation.get("source") or {}).get("latest"),
-                             psnr=luma_psnr(pixels, raw, sequence, count)))
+                             psnr=luma_psnr(pixels, raw, marker)))
             if now - start >= seconds * 1_000_000:
                 break
     return rows, invalid
@@ -205,7 +209,7 @@ def run(args):
         reader = threading.Thread(target=monitor, args=(console, stop, metrics, events))
         reader.start()
         try:
-            rows, invalid = capture(url, processes, raw, manifest["frames"], args.seconds)
+            rows, invalid = capture(url, processes, raw, args.seconds)
         finally:
             stop.set()
             reader.join(timeout=3)
@@ -215,17 +219,19 @@ def run(args):
             (args.output / "events.json").write_text(json.dumps(events, indent=2) + "\n")
             for name in ("control", "media", "ingest"):
                 shutil.copyfile(root / f"{name}.log", args.output / f"{name}.log")
-        data = summarize(rows, metrics, case["labels"], manifest["frames"])
+        data = summarize(rows, metrics, case["labels"], raw, manifest["frames"])
         data["invalid_images"] = invalid
         data["recording_sha256"] = manifest["sha256"]
         for name, value in (("report", data), ("frames", rows), ("metrics", metrics), ("events", events)):
             (args.output / f"{name}.json").write_text(json.dumps(value, indent=2) + "\n")
         print(json.dumps(data, indent=2), flush=True)
         classification = data["classification"]
-        if (data["decoded_fps"] < 10 or data["raw_delivery_fps"] < 16.5 or data["fresh_detection_hz"] < .8
+        required_classes = {label["person"] for label in case["labels"]}
+        if (data["decoded_fps"] < 10 or data["raw_scheduled_fps"] < 16.5 or data["fresh_detection_hz"] < .8
                 or data["luma_psnr_db_min"] < 20 or data["accuracy"] is None
-                or not (classification["tp"] + classification["fn"]) or not (classification["tn"] + classification["fp"])
-                or invalid or data["sequence_errors"] or data["capture_timeline_errors"]
+                or (True in required_classes and not (classification["tp"] + classification["fn"]))
+                or (False in required_classes and not (classification["tn"] + classification["fp"]))
+                or invalid or data["sequence_errors"] or data["marker_errors"] or data["capture_timeline_errors"]
                 or "Device reset or fatal diagnostic" in events):
             raise RuntimeError("camera PIL qualification did not meet its media/measurement requirements")
 

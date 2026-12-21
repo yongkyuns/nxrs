@@ -2,10 +2,7 @@
   "url": "https://raw.githubusercontent.com/opencv/opencv/dccfbceb94a896d0a78623850e31874bb040dcc6/samples/data/vtest.avi",
   "source_sha256": "45cddc9490be69345cbdab64ca583be65987e864ca408038e648db99e10516cf",
   "start_seconds": 50.5,
-  "crop": "320:240:224:336",
+  "crop": null,
   "frames": 50,
-  "labels": [
-    {"first": 0, "last": 19, "person": false},
-    {"first": 26, "last": 49, "person": true}
-  ]
+  "labels": [{"first": 0, "last": 49, "person": true}]
 }

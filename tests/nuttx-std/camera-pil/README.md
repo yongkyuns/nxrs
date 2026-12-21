@@ -1,55 +1,57 @@
 # Home Cam processor-in-the-loop test
 
-How does the real CoreS3 camera pipeline behave when it sees the same scene on
-every run? This test replaces the native camera endpoint with recorded packed
-YUYV frames. Build the ordinary signed `home-cam` executable and select the
-`cores3-camera-pil` qualification profile. The normal NuttX Rust camera
-provider, vector JPEG encoder, capture and detection services, PICO model,
-Wi-Fi, TLS enrollment and media writer run on the device. The ordinary Rust
-gateway ingest, FFmpeg encoder, RTSP publisher and host decoder receive it.
+How does Home Cam behave when it sees the same scene on every run? The signed
+CoreS3 qualification executable calls the production application's `run` entry
+with a recorded raw camera source. The normal vector JPEG encoder, capture and
+detection services, PICO model, Wi-Fi, TLS enrollment, media writer and gateway
+run through their ordinary paths. The real camera driver and its DMA are
+replaced at the raw-frame borrowing boundary. Physical camera timing has separate
+qualification.
 
-The fixture supplies a virtual V4L2 ring with three user buffers. The existing
-NuttX low-priority work queue fills the buffers on one 17 Hz monotonic timeline,
-using a memory-to-memory GDMA channel with fixed internal descriptors. It waits
-on a bounded completion deadline and retires the channel before releasing its
-buffers. Dequeue transfers completed ownership without copying or waiting for
-the next frame. Missing and overwritten frames advance the sequence and count
-as superseded. The small luma marker carries the actual replay sequence through
-JPEG and H.264. The physical GC0308, LCD_CAM interrupts, DMA rearm and native
-V4L2 upper-half queue remain covered by the separate physical camera test.
-The replay copy's mean and peak wall time include DMA completion and cache
-maintenance.
-The fixed recording cache belongs to the qualification device and has its own
-memory measurement. The production profile adds no fixture memory.
+The source loads a bounded immutable frame bank into PSRAM at board startup.
+The production camera codec borrows a slice directly from that bank on a 17 Hz
+monotonic timeline. There is no replay DMA channel, worker, frame copy or
+allocation in the acquisition path. If the consumer arrives late, the source
+advances to the latest scheduled sample and counts superseded images. The frame
+bank replaces the three ordinary camera DMA buffers and remains valid for the
+entire boot. Its measured allocation is reported separately. The firmware
+configuration uses the ordinary product settings, including the same PSRAM and
+CPU clocks.
 
-## Prepare the recording
+## Prepare the recordings
 
-Use FFmpeg to convert a local video, optionally cropping a scene that contains
-both clear and occupied time. The default public case is a three-second crop of
-OpenCV's pedestrian test video. Download the clip locally (do not commit it).
-The source SHA-256, crop and manually reviewed labels are in `public-case.json`.
-Frames 20–25 are excluded from classification because the person is entering
-the edge of the scene. The original recording is 10 FPS; conversion repeats
-frames to exercise the 17 FPS camera budget.
+Use FFmpeg to resize the full video to the camera's 320×240 full-range YUYV422
+format, preserving aspect ratio and padding if needed. The source cadence is
+resampled to 17 FPS. Both public recordings are originally 10 FPS, so the
+conversion repeats frames to exercise the target's camera budget. Download the
+recordings locally. Source SHA-256, time range and manually reviewed labels are
+in the two case manifests. The outdoor OpenCV clip contains people throughout
+the full image. The indoor Intel clip includes an empty scene and a person
+entering it. Frames 24–31 in the latter are excluded as transitions.
 
 ```sh
 curl -fL https://raw.githubusercontent.com/opencv/opencv/dccfbceb94a896d0a78623850e31874bb040dcc6/samples/data/vtest.avi -o /path/to/vtest.avi
 python3 tests/nuttx-std/camera-pil/prepare.py /path/to/vtest.avi \
-  --start 50.5 --frames 50 --crop 320:240:224:336 --output /path/to/recording.bin
+  --start 50.5 --frames 50 --output /path/to/recording.bin
+curl -fL https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/57978890822836f2b4743852f04f62fc511757e4/one-by-one-person-detection.mp4 -o /path/to/entry.mp4
+python3 tests/nuttx-std/camera-pil/prepare.py /path/to/entry.mp4 \
+  --start 4.5 --frames 50 --output /path/to/entry.bin
 ```
 
-The preparation tool writes a header, a frame-index table and the unique packed
-YUYV frames, bounded to a 5 MiB cache. Its manifest records source and output
-hashes. For a different video, supply its manifest's source hash, crop, start and
-frame count along with independently reviewed frame-index label ranges.
-The fixture loops the finite clip on a capture schedule independent of the
-host or gateway's performance. The file occupies the test-only flash
-range starting at `0x500000` and ending before `0xf00000`, above the standard
-camera slots, scratch and settings and below the maintenance volume. It is
-loaded one page at a time into a fixed, explicitly measured PSRAM cache during
-board startup. The 50-frame public clip uses 30 unique frames (4,608,000 bytes)
-and shifts the detector's one-second sampling phase on each loop. Caching the
-recording removes the otherwise substantial flash-read load from steady replay.
+The preparation tool writes a header, a frame-index table and unique packed
+YUYV frames, bounded to a 5 MiB cache. It embeds a small luma marker containing
+the unique image index once, before the recording is installed. The manifest
+records source and output hashes. For a different video, supply its manifest's
+source hash, crop (if used), start and frame count along with independently
+reviewed frame-index label ranges.
+
+The fixture loops the finite clip on a capture schedule independent of host or
+gateway performance. The recording occupies the test-only flash range starting
+at `0x500000` and ending before `0xf00000`, above the standard camera slots,
+scratch and settings and below the maintenance volume. It is loaded one page at
+a time into PSRAM at board startup. Each 50-frame clip uses 30 unique frames
+(4,608,000 bytes). The original frame storage remains immutable throughout the
+normal firmware path.
 
 ## Build and run on CoreS3
 
@@ -87,56 +89,66 @@ python3 tests/nuttx-std/camera-pil/run.py \
   --ffmpeg /path/to/ffmpeg --seconds 75 --output /path/to/results
 ```
 
-The runner measures completed raw frames and intentional supersedes, decoded
-FPS, the replay-to-host decode latency estimate, unique fresh PICO observations,
+The runner measures source schedule and actual borrowed-frame cadence, encoded
+and decoded FPS, the replay-to-host decode latency estimate, fresh PICO observations,
 classification counts for independently labelled frames, per-core CPU use and
-internal/user heap use, free space and largest blocks. It requires a decoded
-frame's own SEI identity and luma marker and scores observations whose exact
-observed image was also decoded. Unmatched observations and transition frames
+internal/user heap use, free space and largest blocks. It uses the decoded frame's SEI capture timestamp to select the scheduled sample
+and checks the independent immutable image marker and exact sample time. It
+scores observations whose exact observed application frame was also decoded.
+Unmatched observations and transition frames
 have their own counts. The latency estimate aligns the target monotonic
 clock with the host via periodic USB resource samples. Serial delivery lag makes
 the resulting age a lower-bound estimate, with the observed clock-offset spread
 reported. Physical exposure and phone display latency require separate measurements.
 
-The run fails on fewer than 10 decoded FPS, fewer than 16.5 source FPS, fewer
+The run fails on fewer than 10 decoded FPS, fewer than 16.5 scheduled source FPS, fewer
 than 0.8 fresh observations/s, luma PSNR below 20 dB,
-invalid/misordered picture identities, a capture timeline error exceeding one
-source frame interval, or missing accuracy/resource evidence. The confusion
+invalid/misordered picture identities, a capture-time/image-marker mismatch, or
+missing accuracy/resource evidence for the enrolled label classes. The confusion
 matrix describes presence classification on the labelled public clip. General
 detection and localization accuracy require broader datasets. Real sensor,
 driver and physical phone performance have separate qualification.
 
 ## CoreS3 qualification
 
-The 75.09-second physical run used the two-core product configuration (240 MHz
-CPU, 120 MHz PSRAM, 40 MHz flash), vector JPEG quality 81, 320×240 YUYV, PICO,
-WPA2, production mutual TLS and the Rust gateway's H.264 publication. Its
-recording SHA-256 was `e9f5e3e96521ca115317d9e04fb181ce6d0edbc9546ad300e63665e79b209d23`.
+Both 75-second runs used the signed two-core configuration at 240 MHz CPU,
+120 MHz PSRAM and 40 MHz flash, 320×240 vector JPEG quality 81, PICO, WPA2,
+production mutual TLS and the normal gateway's H.264 publication.
 
-| Measurement | Result |
-| --- | ---: |
-| Raw capture completion rate | 17.00 FPS |
-| Decoded video | 596 frames, 7.92 FPS |
-| Source supersedes in the resource window | 6 |
-| Fresh PICO observations | 76, 1.01 Hz |
-| Presence classification | 32 TP, 4 TN, 23 FP, 0 FN (61.0% of 59 scored) |
-| Unmatched / transition observations | 6 / 11 |
-| Replay-to-decoder latency estimate | 340 ms median, 426 ms p95 |
-| Capture timeline error | 5.5 ms p95, 11.2 ms maximum |
-| Decoded identities / minimum luma PSNR | zero invalid or misordered, 31.94 dB |
-| Per-core CPU use | 92.4% / 96.8% |
-| Replay GDMA wall time | 19.6 ms mean, 38.2 ms peak |
-| Fixture PSRAM allocation | 4,608,008 bytes |
-| User heap free including playback cache | 1,365,328 bytes at both endpoints |
-| Estimated product user heap use after subtracting cache | 2,415,272 bytes |
-| Kernel heap free at both endpoints | 150,088 bytes |
-| User / kernel largest free block | 1,363,336 / 147,928 bytes, constant |
+| Measurement | Resized outdoor scene | Resized indoor entry |
+| --- | ---: | ---: |
+| Scheduled source rate | 17.00 FPS | 17.00 FPS |
+| Borrowed raw frames | 13.04 FPS | 15.35 FPS |
+| Encoded video | 13.04 FPS | 15.39 FPS |
+| Decoded video | 477 frames, 6.34 FPS | 749 frames, 9.97 FPS |
+| Fresh PICO observations | 76, 1.01 Hz | 76, 1.01 Hz |
+| Presence (TP / TN / FP / FN) | 45 / 0 / 0 / 0 | 26 / 37 / 0 / 0 |
+| Unmatched / transition observations | 31 / 0 | 2 / 11 |
+| Replay-to-decoder latency estimate | 378 ms median, 474 ms p95 | 254 ms median, 336 ms p95 |
+| Invalid images, wrong identities, wrong sample times | 0 | 0 |
+| Minimum luma PSNR | 36.17 dB | 41.59 dB |
+| CPU 0 / CPU 1 busy | 92.8% / 96.8% | 91.3% / 95.5% |
+| Fixed fixture cache | 4,608,008 B | 4,608,008 B |
+| User heap free, including cache | 1,826,504 B | 1,826,424–1,826,520 B |
+| Estimated product user heap use | 2,414,896 B | 2,414,880 B |
+| Kernel heap free | 152,320 B | 152,320 B |
+| User / kernel largest free block | 1,823,848 / 150,128 B | 1,823,752 / 150,128 B |
 
-Full-rate source delivery, fresh detection, frame identity and memory stability
-were verified. The run fails the 10 FPS decoded-video criterion. CPU use includes
-the replay DMA preparation and cache maintenance. The physical sensor path
-does its own DMA. The test exposes a throughput bottleneck on this high-texture
-scene and a PICO false-positive problem. The USB clock-offset sample spread was
-50.5 ms, so the reported latency is approximate. The fixed test cache changes
-heap occupancy. The adjusted product figures remove its measured allocation
-only.
+The estimates of product user heap use subtract the fixture cache and add back
+three 153,600-byte production DMA buffers. Both heaps returned to their starting
+free space and largest blocks stayed constant. USB clock-offset spreads were
+16.1 and 20.4 ms. The indoor case was accurate on all 63 scored observations,
+and the outdoor case detected all 45 scored positive observations. Broader
+classification and localization accuracy require a larger labelled corpus.
+
+Both runs fall below the strict 10 FPS decoded-video criterion. The same JPEG
+encoder on the host produced average payloads of approximately 17.97 kB for the
+outdoor clip and 10.37 kB for the indoor clip. The target decoded rate corresponds
+to estimated JPEG payload delivery of 114 and 103 kB/s respectively. The larger
+outdoor images increase encoder and streaming work. The stage counts show that
+more samples are superseded during delivery than during encoding.
+
+The actual signed product was also rebuilt with the original camera and profile.
+Its 1,842,792-byte image is 63 bytes smaller than the previous signed product.
+Static RAM and instruction SRAM text are unchanged, and flash text grew by 372
+bytes. The physical PIL setup uses the same effective native product configuration.

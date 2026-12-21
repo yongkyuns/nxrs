@@ -13,6 +13,10 @@ use self::ffi::{
     camera_buffers, camera_dequeue, camera_dma_alloc_internal, camera_dma_free_internal,
     camera_format, camera_open_flags, camera_quality, camera_queue, camera_stream, rc_nx_close,
 };
+#[cfg(feature = "vector-jpeg")]
+pub(crate) use ffi::vector::VectorOperations as JpegOperations;
+#[cfg(all(feature = "software-jpeg", not(feature = "vector-jpeg")))]
+pub(crate) use jpeg_encoder::DefaultOperations as JpegOperations;
 
 #[cfg(not(test))]
 const DMA_INTERNAL: bool = match env!("CAMERA_DMA_MEMORY").as_bytes() {
@@ -568,10 +572,8 @@ impl Drop for LiveCamera {
 pub fn open() -> Result<impl crate::Camera, crate::DeviceError> {
     let camera = LiveCamera::acquire()?;
     cfg_if::cfg_if! {
-        if #[cfg(feature = "vector-jpeg")] {
-            Ok(crate::software_jpeg::SoftwareJpeg::<_, ffi::vector::VectorOperations>::with_operations(camera))
-        } else if #[cfg(feature = "software-jpeg")] {
-            Ok(crate::software_jpeg::SoftwareJpeg::<_>::with_operations(camera))
+        if #[cfg(feature = "software-jpeg")] {
+            Ok(crate::encode_jpeg(camera))
         } else {
             Ok(camera)
         }

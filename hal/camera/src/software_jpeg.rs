@@ -14,6 +14,12 @@ pub(crate) trait CameraOperations: Operations {
 
 impl CameraOperations for DefaultOperations {}
 
+/// Adapt a borrowed raw-camera source to JPEG using the target's selected codec.
+/// The original pixels remain available through `Camera::source_frame`.
+pub fn encode_jpeg(source: impl Camera) -> impl Camera {
+    SoftwareJpeg::<_, crate::platform::JpegOperations>::with_operations(source)
+}
+
 pub(crate) struct SoftwareJpeg<C, O = DefaultOperations> {
     camera: C,
     quality: u8,

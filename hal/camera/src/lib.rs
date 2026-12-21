@@ -11,8 +11,10 @@ extern crate alloc;
 extern crate std;
 
 mod api;
-#[cfg(all(feature = "software-jpeg", any(platform = "nuttx", test)))]
+#[cfg(feature = "software-jpeg")]
 mod software_jpeg;
+#[cfg(feature = "software-jpeg")]
+pub use software_jpeg::encode_jpeg;
 pub mod capture;
 mod platform;
 pub use api::{Camera, Capture, DeviceError, Format, Frame, FrameSelection, JpegQuality, PixelFormat};

@@ -15,15 +15,28 @@ FRAME_BYTES = WIDTH * HEIGHT * 2
 FLASH_OFFSET = 0x500000
 FLASH_LIMIT = 0xF00000
 HEADER = struct.Struct("<8sIIIIII")
-MAGIC = b"NXRSCAM2"
+MAGIC = b"NXRSCAM3"
 MAX_FRAMES = 68
 CACHE_LIMIT = 5 * 1024 * 1024
+
+
+def marked(frame, index):
+    """Embed the immutable unique-image ID before installing the clip."""
+    data = bytearray(frame)
+    bits = [1, 0] + [(index >> bit) & 1 for bit in range(24)]
+    bits.append(sum(bits[2:]) % 2)
+    for cell, bit in enumerate(bits):
+        for y in range(8):
+            offset = (y * WIDTH + cell * 8) * 2
+            data[offset:offset + 16] = bytes([235 if bit else 16, 128]) * 8
+    return data
 
 
 def prepare(video, output, start, frames, crop=None, ffmpeg="ffmpeg"):
     if not 1 <= frames <= MAX_FRAMES or start < 0:
         raise ValueError(f"Demand 1–{MAX_FRAMES} frames and a nonnegative start")
-    filters = ([f"crop={crop}"] if crop else []) + [f"scale={WIDTH}:{HEIGHT}", f"fps={FPS}"]
+    filters = ([f"crop={crop}"] if crop else []) + [f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=full",
+            f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2", f"fps={FPS}"]
     command = [ffmpeg, "-nostdin", "-v", "error", "-ss", str(start), "-i", str(video),
                "-an", "-vf", ",".join(filters), "-frames:v", str(frames),
                "-pix_fmt", "yuyv422", "-f", "rawvideo", "pipe:1"]
@@ -44,14 +57,14 @@ def prepare(video, output, start, frames, crop=None, ffmpeg="ffmpeg"):
         file.write(HEADER.pack(MAGIC, WIDTH, HEIGHT, FPS, frames, len(unique), data_offset))
         file.write(bytes(indices))
         file.write(b"\0" * (data_offset - HEADER.size - len(indices)))
-        for frame in unique:
-            file.write(frame)
+        for frame, index in unique.items():
+            file.write(marked(frame, index))
     manifest = {
-        "version": 2, "source": video.name, "source_sha256": hashlib.sha256(video.read_bytes()).hexdigest(),
+        "version": 3, "source": video.name, "source_sha256": hashlib.sha256(video.read_bytes()).hexdigest(),
         "sha256": hashlib.sha256(output.read_bytes()).hexdigest(), "start_seconds": start,
         "crop": crop, "width": WIDTH, "height": HEIGHT, "fps": FPS,
         "frames": frames, "unique_frames": len(unique), "cache_bytes": cache_bytes,
-        "data_offset": data_offset, "format": "yuyv422", "frame_bytes": FRAME_BYTES,
+        "data_offset": data_offset, "format": "yuyv422", "range": "full", "frame_bytes": FRAME_BYTES,
         "flash_offset": FLASH_OFFSET, "bytes": output.stat().st_size,
     }
     output.with_suffix(".json").write_text(json.dumps(manifest, indent=2) + "\n")

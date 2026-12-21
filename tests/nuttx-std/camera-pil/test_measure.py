@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 import av
 
-from measure import identify, UUID
-from prepare import prepare, FRAME_BYTES, HEADER, MAGIC
+from measure import identify, summarize, UUID
+from prepare import prepare, marked, FRAME_BYTES, HEADER, MAGIC
 
 
 class DecodeTest(unittest.TestCase):
@@ -28,8 +28,24 @@ class DecodeTest(unittest.TestCase):
             magic, _, _, _, frames, unique, data_offset = HEADER.unpack_from(raw)
             self.assertEqual((magic, frames, unique), (MAGIC, 3, 2))
             self.assertEqual(raw[HEADER.size:HEADER.size + frames], bytes([0, 1, 0]))
-            self.assertEqual(raw[data_offset:], first + second)
+            self.assertEqual(raw[data_offset:], marked(first, 0) + marked(second, 1))
             self.assertEqual(result["cache_bytes"], 2 * FRAME_BYTES)
+
+    def test_timestamp_and_image_index_are_independently_checked(self):
+        raw = bytes(HEADER.size) + bytes([0, 1])
+        common = dict(epoch_us=1000000, epoch_ms=100, idle0_us=0, idle1_us=0,
+                      skipped=0, max_copy_us=0, total_copy_us=0, cache_heap_bytes=0,
+                      user_free=100, user_largest=100, kernel_free=100, kernel_largest=100,
+                      user_used=100, kernel_used=100)
+        metrics = [dict(common, host_us=2000000, wall_us=1000000, delivered=1, borrowed=1),
+                   dict(common, host_us=3000000, wall_us=2000000, delivered=18, borrowed=18)]
+        rows = [dict(host_us=2000000, capture_ms=100, epoch="test", frame_sequence=1, marker=0, psnr=30),
+                dict(host_us=3000000, capture_ms=1100, epoch="test", frame_sequence=18, marker=1, psnr=30)]
+        result = summarize(rows, metrics, [], raw, 2)
+        self.assertEqual((result["marker_errors"], result["capture_timeline_errors"]), (0, 0))
+        rows[1].update(capture_ms=1101, marker=0)
+        result = summarize(rows, metrics, [], raw, 2)
+        self.assertEqual((result["marker_errors"], result["capture_timeline_errors"]), (1, 1))
 
     def test_marker_and_in_band_identity(self):
         sequence = 12345
