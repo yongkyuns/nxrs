@@ -1,20 +1,38 @@
 # Zed platform setup
 
-An editor needs the same target choices as the build to show the right device bindings and compiler errors. For host code, select the desktop OS. For NuttX, prepare a real firmware build so rust-analyzer can use its resolved configuration.
+An editor needs the same target choices as the build to show the right device bindings and compiler errors. For host code, select the desktop OS. For NuttX, the editor needs the resolved firmware configuration and target build inputs.
 
-In Zed, run **task: spawn** and search for **Nxrs editor**. Choose **Host** for the current desktop OS or select the board you are editing for. The task updates this checkout’s local settings and Zed reloads rust-analyzer. The terminal equivalent for the host is `cargo nxrs editor host`. **Nxrs editor: Show active profile** and `cargo nxrs editor status` report the selected profile and target.
+In Zed, run **task: spawn** and choose **Nxrs editor: Select app and target**.
+Choose an application, then a compatible target. The task resolves the same
+configuration as `cargo nxrs build <app-target>`, checks Cargo metadata and build
+scripts, and activates it while you continue editing. Prepared NuttX inputs are
+cached under `target/editor/<app-target>/`.
 
-NuttX needs a prepared build. Run your usual `cargo nxrs build` with
-`--out target/editor/wroom`, `target/editor/cores3`, or `target/editor/pico2w`
-to use the corresponding task. For any other output directory, use
-`cargo nxrs editor --build-dir <path>`. It uses that build's resolved profile,
-target, derived driver features, generated device configuration, compiler,
-native headers and prepared resource archives, and checks the selected package. Zed invokes Cargo with these validated
-inputs; no manual chip-feature selection is needed. Rebuild
-if the resolved profile is stale or if an older output predates editor support
-and used custom Cargo options. The application must be in the Nxrs workspace.
-The task reads and writes standard JSON project settings. It only changes
-rust-analyzer configuration.
+The terminal equivalent is `cargo nxrs editor select`, or select directly with
+`cargo nxrs editor select motion_tracker-cores3`. Host targets are available on
+the matching host OS. NuttX targets use the installed cross tools. Browser editor
+preparation is not supported.
+
+The preparation uses the same installed target tools as ordinary Nxrs builds.
+Configure any target-specific tool environment in the ignored
+`target/editor/<rust-target>.env.json` file as a JSON object of environment
+variable names and string values. For example, an ESP32-S3 native SDK setup
+can supply `PATH`, `RUSTC`, `NXRS_ESP32S3_NATIVE_TOOLS` and
+`NXRS_QEMU_TOOLS_DIR` there. See [Build system](build-system.md#inputs-and-outputs)
+for SDK requirements. SDK installation is a prerequisite.
+
+**Nxrs editor: Show active selection** reports the current app-target.
+**Nxrs editor: Check active selection** (or `cargo nxrs editor check`) verifies
+Cargo metadata and the build-script command after a checkout or configuration
+change. The CoreS3 CI build runs the same checks against its prepared inputs.
+If the selected inputs are stale, use **Select app and target** to prepare them again.
+
+For qualification or an explicit configuration, use **Nxrs editor: Select explicit profile**
+or `cargo nxrs editor --build-dir <path>` to activate a prepared NuttX build.
+Existing prepared directories such as `target/editor/cores3` are available through
+the explicit-profile task. The chosen build supplies its
+resolved profile, derived features, configuration, compiler, native headers and
+prepared resources. The application must belong to the NXRS workspace.
 
 The editor command defaults to Zed's managed rust-analyzer for inactive
 `cfg_if::cfg_if!` branch dimming. Rust 1.90's rust-analyzer misses macro
@@ -24,13 +42,9 @@ in the HAL's `src/platform/mod.rs`. Run the editor command for your profile
 again to apply the default to an existing checkout.
 See [Zed's Rust language server settings](https://zed.dev/docs/languages/rust#binary).
 
-The WROOM camera profiles leave IMU unbound. For the NuttX IMU provider, choose
-**WROOM IMU (DevKit qualification)** after preparing its editor build:
-
-```sh
-cargo nxrs build --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
-  --profile esp32s3-devkit-imu-qualification --out target/editor/wroom-imu
-```
+The WROOM camera profiles leave IMU unbound. To navigate the NuttX IMU provider,
+select `esp32s3-devkit-imu-qualification` from **Nxrs editor: Select explicit profile**,
+then choose `tests/nuttx-std/imu-qualification/Cargo.toml`.
 
 ## C and Objective-C
 

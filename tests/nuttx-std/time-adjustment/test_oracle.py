@@ -15,6 +15,8 @@ ROOT = HERE.parents[2]
 RESULTS = HERE / "results"
 # tests/nuttx-std/run.py at 7d8c28b56d16ad9845c74db30eba3f5ceb3e2a2d.
 RECORDED_HARNESS_SHA256 = "1bcb982dcba2b747661c20d278a8d2f96e6bb240fa16f8899d4f30e16655c8eb"
+# workflow.py captured in public-100us/build.json, verified against de48a89f.
+RECORDED_WORKFLOW_SHA256 = "a5b837d753784dfb64d196a6b8e22c2a6fe3be1517e40fc011edf278f692b45d"
 
 
 def sha(path):
@@ -154,7 +156,7 @@ class RetainedEvidenceTests(unittest.TestCase):
                 self.assertEqual(sha(ROOT / source), digest)
         self.assertEqual(analysis["build_sha256"], sha(directory / "build.json"))
         self.assertEqual(analysis["oracle_sha256"], sha(HERE / "oracle.py"))
-        self.assertEqual(analysis["workflow_sha256"], sha(HERE / "workflow.py"))
+        self.assertEqual(analysis["workflow_sha256"], RECORDED_WORKFLOW_SHA256)
         self.assertEqual(build["workflow_sha256"], analysis["workflow_sha256"])
         self.assertEqual(analysis["harness_sha256"], RECORDED_HARNESS_SHA256)
         self.assertEqual(analysis["artifacts"], build["artifacts"])

@@ -214,7 +214,7 @@ jobs:
           set -euo pipefail
           cargo +1.100.0 test --locked -p nxrs-simulation
           NXRS_PLATFORM=simulation cargo +1.100.0 test --locked -p nxrs-device --features imu
-          cargo +1.100.0 nxrs build --app event-demo --profile simulation \
+          cargo +1.100.0 nxrs build event_demo-simulation \
             --out target/event-demo/simulation
           target/event-demo/simulation/cargo/release/event-demo --duration-ms 1200 \
             | tee target/event-demo/simulation.log
@@ -280,7 +280,7 @@ jobs:
           set -euo pipefail
           bash -n tools/build-nuttx-std-app.sh
           mkdir -p target/firmware/event-demo/esp32s3-qemu-mock
-          cargo +1.100.0 nxrs build --app event-demo --profile esp32s3-qemu-mock --out target/firmware/event-demo/esp32s3-qemu-mock 2>&1 \
+          cargo +1.100.0 nxrs build event_demo-esp32s3_qemu_mock --out target/firmware/event-demo/esp32s3-qemu-mock 2>&1 \
             | tee target/firmware/event-demo/esp32s3-qemu-mock/build-wrapper.log
 
       - name: Execute actual app in ESP32-S3 QEMU
@@ -328,7 +328,7 @@ jobs:
         run: |
           cargo +1.100.0 nxrs build \
             --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \
-            --profile cores3-protected-qualification \
+            --target cores3_protected_qualification \
             --out target/firmware/event-demo/rust-protected
           python3 - <<'PY'
           import json
@@ -345,7 +345,7 @@ jobs:
         run: >-
           cargo +1.100.0 nxrs build
           --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml
-          --profile esp32s3-devkit-imu-protected-sensor-reference
+          --target esp32s3_devkit_imu_protected_sensor_reference
           --features probe
           --kconfig-enable ARCH_PERF_EVENTS
           --kconfig-enable PERF_OVERFLOW_CORRECTION
@@ -475,7 +475,7 @@ jobs:
         run: >-
           cargo +1.100.0 nxrs build
           --manifest-path tests/nuttx-std/device-composition/imu/Cargo.toml
-          --platform cores3
+          --target cores3
           --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml
           --out target/firmware/device-composition/two-bmi270
 
@@ -483,7 +483,7 @@ jobs:
         run: >-
           cargo +1.100.0 nxrs build
           --manifest-path tests/nuttx-std/device-composition/imu/Cargo.toml
-          --platform cores3
+          --target cores3
           --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml
           --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml
           --out target/firmware/device-composition/mixed-imu
@@ -492,7 +492,7 @@ jobs:
         run: >-
           cargo +1.100.0 nxrs build
           --manifest-path tests/nuttx-std/device-composition/gnss/Cargo.toml
-          --platform cores3
+          --target cores3
           --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml
           --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml
           --out target/firmware/device-composition/gnss-only
@@ -585,8 +585,8 @@ jobs:
             tests/nuttx-std/build.sh
           cargo +1.100.0 nxrs apps
           cargo +1.100.0 nxrs platforms
-          cargo +1.100.0 nxrs build --app event-demo --profile mps2-an521-mock --out target/firmware/event-demo/mps2-an521-mock --dry-run
-          cargo +1.100.0 nxrs build --app event-demo --profile pico2-mock --out target/firmware/event-demo/pico2-mock --dry-run
+          cargo +1.100.0 nxrs build event_demo-mps2_an521_mock --out target/firmware/event-demo/mps2-an521-mock --dry-run
+          cargo +1.100.0 nxrs build event_demo-pico2_mock --out target/firmware/event-demo/pico2-mock --dry-run
           python3 -m py_compile tests/host/test-event-demo-nuttx.py tests/nuttx-std/run.py
           python3 tests/nuttx-std/run.py --self-test
           python3 tests/nuttx-std/check-abi.py --self-test
@@ -597,7 +597,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/firmware/event-demo/mps2-an521-mock
-          cargo +1.100.0 nxrs build --app event-demo --profile mps2-an521-mock --out target/firmware/event-demo/mps2-an521-mock 2>&1 \
+          cargo +1.100.0 nxrs build event_demo-mps2_an521_mock --out target/firmware/event-demo/mps2-an521-mock 2>&1 \
             | tee target/firmware/event-demo/mps2-an521-mock/build-wrapper.log
 
       - name: Build actual Pico 2 firmware through Cargo
@@ -605,7 +605,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p target/firmware/event-demo/pico2-mock
-          cargo +1.100.0 nxrs build --app event-demo --profile pico2-mock --out target/firmware/event-demo/pico2-mock 2>&1 \
+          cargo +1.100.0 nxrs build event_demo-pico2_mock --out target/firmware/event-demo/pico2-mock 2>&1 \
             | tee target/firmware/event-demo/pico2-mock/build-wrapper.log
 
       - name: Execute Cargo-built Cortex-M33 firmware

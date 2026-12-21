@@ -286,13 +286,13 @@ class FirmwareFrontendTests(unittest.TestCase):
         for profile in ("wroom-pulse", "pico2w-pulse", "esp32s3-qemu-pulse-mock"):
             with self.subTest(profile=profile):
                 output = self.cargo_firmware("build", "--manifest-path", manifest,
-                                             "--profile", profile, "--dry-run")
+                                             "--target", profile.replace("-", "_"), "--dry-run")
                 self.assertEqual(json.loads(output.stdout)["command"], "controller")
         for profile in ("esp32s3-peripherals", "pico2w-peripherals"):
             with self.subTest(profile=profile):
                 result = subprocess.run(
                     ["cargo", "+1.100.0", "firmware", "build", "--manifest-path", manifest,
-                     "--profile", profile, "--dry-run"], cwd=ROOT, text=True,
+                     "--target", profile.replace("-", "_"), "--dry-run"], cwd=ROOT, text=True,
                     capture_output=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
@@ -398,7 +398,7 @@ class FirmwareFrontendTests(unittest.TestCase):
 
     def test_cargo_frontend_help_is_successful(self):
         output = self.cargo_firmware("--help").stdout
-        self.assertIn("cargo nxrs build --app <app> --platform <platform>", output)
+        self.assertIn("cargo nxrs build <app-target>", output)
 
     def test_radio_profiles_keep_both_transports_and_station_requirements(self):
         for board in ("esp32s3", "pico2w"):
@@ -631,18 +631,18 @@ class FirmwareFrontendTests(unittest.TestCase):
         }
         for app,(package,binary,command) in FIRMWARE_APPS.items():
             output = json.loads(self.cargo_firmware(
-                "build", "--app", app, "--profile", profiles.get(app, "pico2-mock"), "--dry-run",
+                "build", app.replace("-", "_") + "-" + profiles.get(app, "pico2-mock").replace("-", "_"), "--dry-run",
             ).stdout)
             self.assertEqual(output["deployment"]["app_package"],package)
             self.assertEqual(output["bin"],binary)
             self.assertEqual(output["command"],command)
             self.assertEqual(output["backend"],"nuttx")
-        for target in ("wroom","cores3","pico2w"):
-            output=json.loads(self.cargo_firmware("build","--app","std-demo","--platform",target,"--dry-run").stdout)
+        for target in ("freenove_wroom","cores3","pico2w"):
+            output=json.loads(self.cargo_firmware("build", "std_demo-" + target, "--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")
         fixture = json.loads(self.cargo_firmware(
             "build", "--manifest-path", "tests/microduck-pil/Cargo.toml",
-            "--profile", "m5stack-cores3-microduck",
+            "--target", "m5stack_cores3_microduck",
             "--overlay", "tests/profiles/microduck-pil.overlay.toml", "--dry-run",
         ).stdout)
         self.assertEqual(fixture["deployment"]["app_package"], "nxrs-microduck-pil")

@@ -84,7 +84,7 @@ that is a separate runtime resource, not part of the 1 MB flash figure.
 
 The fixture-only `entropy-probe` executable observes nonblocking `/dev/random`
 reads without printing samples or enabling TLS. In the existing build recipe,
-use `--app-manifest tests/nuttx-std/wifi/Cargo.toml --app-package nxrs-std-wifi
+use `--manifest-path tests/nuttx-std/wifi/Cargo.toml --app-package nxrs-std-wifi
 --bin entropy-probe --command entropy_probe --stack-size 8192` and add both
 `--target-c-source tests/nuttx-std/wifi/ffi/entropy-flags.c` and
 `--target-c-source tests/nuttx-std/wifi/ffi/credentials.c`.

@@ -239,7 +239,7 @@ class Witness:
         self.binary_paths[case] += [source / "app/event-demo/Cargo.toml", *(Path(name) for name in profiles)]
         self.rehash_binaries(case)
         log = write(self.parent / f"{case}.log", "fixture normal build log\n")
-        argv = [self.report["frontend"]["path"], "--workspace-root", str(source), "build", "--app", "event-demo", "--platform", "cores3"]
+        argv = [self.report["frontend"]["path"], "--workspace-root", str(source), "build", "event_demo-cores3"]
         if alternate:
             argv += ["--overlay", "tests/host/fixtures/lsm6dso-overlay.toml"]
         self.report["cases"][case] = {"output": str(out), "pid": pid, "argv": [*argv, "--out", str(out)],

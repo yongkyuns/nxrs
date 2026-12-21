@@ -97,7 +97,7 @@ BASE=target/ram-nuttx-prepared
 READELF="$PWD/target/ram-tools/packages/gcc/xtensa-esp-elf/bin/xtensa-esp32s3-elf-readelf"
 ESPTOOL="$PWD/target/ram-tools/venv/bin/esptool"
 cargo nxrs build --manifest-path tests/ram-footprint-std/Cargo.toml \
-  --profile esp32s3-ram-native-baseline --bin ram-threads \
+  --target esp32s3_ram_native_baseline --bin ram-threads \
   --command ramprobe --stack-size 16384 --abi-profile minimal \
   --target-c-source tests/ram-footprint-std/ffi/observe.c --out "$BASE"
 ```

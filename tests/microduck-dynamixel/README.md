@@ -11,7 +11,7 @@ test. [CoreS3 pinout](https://docs.m5stack.com/en/core/CoreS3#hy20-4p) ·
 
 ```sh
 cargo nxrs build --manifest-path tests/microduck-dynamixel/Cargo.toml \
-  --profile m5stack-cores3-microduck-dynamixel --out target/microduck-dxl
+  --target m5stack_cores3_microduck_dynamixel --out target/microduck-dxl
 ```
 
 Install the fixture using the [CoreS3 flash procedure](../../app/microduck/README.md#run-it).
@@ -47,7 +47,7 @@ and same-boot quarantine.
 
 ```sh
 cargo nxrs build --manifest-path tests/microduck-dynamixel/Cargo.toml \
-  --profile esp32s3-qemu-microduck-dynamixel --out target/microduck-dxl-qemu
+  --target esp32s3_qemu_microduck_dynamixel --out target/microduck-dxl-qemu
 python3 tests/microduck-dynamixel/emulate.py \
   target/microduck-dxl-qemu/nuttx/nuttx.merged.bin \
   --log-dir target/microduck-dxl-qemu/logs
@@ -77,7 +77,7 @@ cargo build --locked --release -p nxrs-microduck-pil
 curl --fail --location --output target/microduck-velstand.onnx \
   https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/velstand.onnx
 cargo nxrs build --manifest-path tests/microduck-dynamixel/Cargo.toml \
-  --profile esp32s3-qemu-microduck-dynamixel --features mujoco --stack-size 16384 \
+  --target esp32s3_qemu_microduck_dynamixel --features mujoco --stack-size 16384 \
   --out target/microduck-dxl-qemu
 target/microduck-pil-venv/bin/python tests/microduck-dynamixel/mujoco_peer.py \
   target/microduck-dxl-qemu/nuttx/nuttx.merged.bin --upstream target/microduck-rl \

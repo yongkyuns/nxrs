@@ -14,7 +14,7 @@ git submodule update --init
 bash tools/install-qemu-tools.sh
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-qemu/Cargo.toml \
-  --profile esp32s3-devkit-imu-qemu \
+  --target esp32s3_devkit_imu_qemu \
   --target-c-source tests/nuttx-std/imu-qemu/bmi270_lower.c \
   --out target/imu-qemu
 source target/qemu-tools/environment.sh

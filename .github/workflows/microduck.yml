@@ -110,7 +110,7 @@ jobs:
       - name: Install pinned Xtensa tools
         run: bash tools/install-qemu-tools.sh
       - name: Build the actual CoreS3 profile
-        run: cargo nxrs build --manifest-path ${{ matrix.manifest }} --profile ${{ matrix.profile }} ${{ matrix.flags }} --out target/microduck-cores3
+        run: cargo nxrs build --manifest-path ${{ matrix.manifest }} --target "profile_${{ matrix.profile }}" ${{ matrix.flags }} --out target/microduck-cores3
       - name: Retain firmware and build records
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

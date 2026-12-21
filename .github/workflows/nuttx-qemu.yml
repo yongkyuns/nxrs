@@ -63,7 +63,7 @@ jobs:
           set -o pipefail
           source target/qemu-tools/environment.sh
           cargo nxrs fetch tls
-          cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu \
+          cargo nxrs build motion_tracker-m5stack_cores3_dual_imu \
             --overlay target/playback/covered-parking-urban-drive-gnss-outage-001.toml \
             --out target/cores3-playback 2>&1 | tee target/cores3-playback-build.log
           python3 - <<'PY' | tee -a target/cores3-playback-build.log
@@ -94,6 +94,11 @@ jobs:
           PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/cores3-playback \
             --report target/cores3-playback/footprint.json \
             --linked-flash 15728640 --image 15728640 --static-ram 327680
+      - name: Verify Zed Cargo metadata and build scripts
+        run: |
+          source target/qemu-tools/environment.sh
+          cargo nxrs editor --build-dir target/cores3-playback
+          cargo nxrs editor check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -160,7 +165,7 @@ jobs:
           out=target/imu-qemu
           mkdir -p "$out"
           cargo nxrs build --manifest-path tests/nuttx-std/imu-qemu/Cargo.toml \
-            --profile esp32s3-devkit-imu-qemu \
+            --target esp32s3_devkit_imu_qemu \
             --target-c-source tests/nuttx-std/imu-qemu/bmi270_lower.c \
             --out "$out" 2>&1 | tee "$out/build-wrapper.log"
           source target/qemu-tools/environment.sh
@@ -170,7 +175,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
-            --profile esp32s3-qemu-tracker-devices \
+            --target esp32s3_qemu_tracker_devices \
             --overlay tests/nuttx-std/display/init.conf \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
@@ -189,7 +194,7 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/logging/Cargo.toml \
-            --profile esp32s3-qemu-tracker-logging \
+            --target esp32s3_qemu_tracker_logging \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/logging/init.c \
             --out target/nuttx-qemu/tracker
@@ -204,7 +209,7 @@ jobs:
           set -euo pipefail
           source target/qemu-tools/environment.sh
           cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/Cargo.toml \
-            --profile esp32s3-qemu-tracker \
+            --target esp32s3_qemu_tracker \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/gnss_readiness.c \
             --out target/tracker-devices
@@ -224,7 +229,7 @@ jobs:
           out="$PWD/target/esp32s3-time-contract"
           sdk="$out/nuttx/arch/xtensa/src/chip/esp-hal-3rdparty/components"
           NXRS_TARGET_C_FLAGS="-I$sdk/esp_hw_support/include -I$sdk/esp_common/include -I$sdk/soc/esp32s3/include -I$sdk/soc/esp32s3/register" \
-            cargo nxrs build --manifest-path "$fixture/Cargo.toml" --profile esp32s3-time-sync \
+            cargo nxrs build --manifest-path "$fixture/Cargo.toml" --target esp32s3_time_sync \
               --overlay "$fixture/slew.conf" --target-c-source "$fixture/reference.c" \
               --size-optimized --out "$out"
           python3 "$fixture/run.py" --image "$out/nuttx/nuttx" --qemu-dir target/tracker-qemu \
@@ -233,7 +238,7 @@ jobs:
         shell: bash
         run: |
           cargo nxrs fetch tls
-          cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-upload \
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_upload \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
             --out target/tracker-upload-sim 2>&1 | tee target/tracker-upload-build.log
@@ -267,7 +272,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_ram_syslog.py -v
-          cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-ram-syslog \
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_ram_syslog \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
             --out target/tracker-ram-syslog 2>&1 | tee target/tracker-ram-syslog-build.log
@@ -282,7 +287,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
             --features probe \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
@@ -301,7 +306,7 @@ jobs:
           set -o pipefail
           # The aiding scenario needs the pairing QR from the virtual LCD.
           NXRS_TARGET_C_FLAGS=-DTRACKER_PAIRING_PANEL \
-            cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+            cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
               --features probe \
               --target-c-source tests/nuttx-std/tracker-sim/devices.c \
               --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
@@ -345,7 +350,7 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/target/qemu-venv/bin:$PATH"
           python3 tools/prepare-sensor-playback.py --source target/playback-source \
             --window 1330 1570 --output target/tracker-fusion-input/outage.bin
-          cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
             --overlay target/tracker-fusion-input/outage.toml --features probe \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \

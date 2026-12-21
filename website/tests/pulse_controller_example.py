@@ -22,13 +22,13 @@ from check_examples import ROOT, block, environment
 PAGE = 'pulse-controller.md'
 PROJECT = ROOT / 'website/examples/pulse-controller'
 PROFILE = ROOT / 'tests/profiles/esp32s3-qemu-pulse-mock.toml'
-IMAGE = ROOT / 'target/build/controller/esp32s3-qemu-pulse-mock/nuttx/nuttx.merged.bin'
+IMAGE = ROOT / 'target/build/controller-esp32s3_qemu_pulse_mock/nuttx/nuttx.merged.bin'
 REPORT = ROOT / 'target/pulse-controller-tutorial'
 MANIFEST = 'website/examples/pulse-controller/Cargo.toml'
 HOST = ['cargo', 'run', '--locked', '--manifest-path', MANIFEST, '--bin', 'controller']
 TEST = ['cargo', 'test', '--locked', '--manifest-path', MANIFEST]
 BUILD = ['cargo', 'nxrs', 'build', '--manifest-path', MANIFEST,
-         '--profile', 'esp32s3-qemu-pulse-mock']
+         '--target', 'esp32s3_qemu_pulse_mock']
 DEFAULT_OUTPUT = ['ready: off', 'on: on (25 Hz, 25%)', 'status: on (25 Hz, 25%)',
                   'off: off', 'stopped: off']
 STOP_OUTPUT = DEFAULT_OUTPUT[:3] + ['stopped: off']

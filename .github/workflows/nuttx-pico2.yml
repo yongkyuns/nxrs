@@ -76,10 +76,10 @@ jobs:
           mkdir -p target/nuttx-pico2
           python3 upstream/mbedtls/fetch.py
           bash tools/build-nuttx-std-app.sh \
-            --app-manifest tests/nuttx-std/tls-identity/Cargo.toml \
+            --manifest-path tests/nuttx-std/tls-identity/Cargo.toml \
             --app-package nxrs-std-tls-identity --bin tls-endpoint \
             --command tls_endpoint --priority 100 --stack-size 65536 \
-            --platform pico2-tls --out target/nuttx-pico2 --abi-profile minimal \
+            --target pico2_tls --out target/nuttx-pico2 --abi-profile minimal \
             2>&1 | tee target/nuttx-pico2/build.log
           for symbol in tls_endpoint_main psa_generate_key mbedtls_x509write_csr_pem mbedtls_platform_get_entropy rp23xx_rng_read mbedtls_ssl_handshake_step mbedtls_ssl_read mbedtls_ssl_write tls_platform_time; do
             grep -Eq " [TtWw] $symbol$" target/nuttx-pico2/symbols.txt
@@ -87,7 +87,7 @@ jobs:
       - name: Cross-build the canonical controller for Pico 2 W peripherals
         run: |
           cargo +1.100.0 nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml \
-            --profile pico2w-pulse --out target/controller-pico2w
+            --target pico2w_pulse --out target/controller-pico2w
       - name: Retain build evidence, not a hardware execution claim
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

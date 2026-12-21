@@ -28,7 +28,7 @@ tools. Activate the virtual environment and set `BENCH` in each host terminal.
 
 ```bash
 cargo nxrs fetch tls
-cargo nxrs build --app motion-tracker --profile m5stack-cores3-stamp-catm --out target/cores3-stamp
+cargo nxrs build motion_tracker-m5stack_cores3_stamp_catm --out target/cores3-stamp
 
 umask 077
 BENCH=tests/nuttx-std/tracker-hardware

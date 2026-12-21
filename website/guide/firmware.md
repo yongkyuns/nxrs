@@ -33,7 +33,7 @@ The build frontend discovers this local tool bundle. Do not source its `environm
 
 <!-- tutorial:build -->
 ```sh
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock
 ```
 
 This compiles the `hello` binary, Rust standard-library integration, and NuttX. The profile supplies the board and operating-system configuration; it does not add hardware dependencies to this standard-library-only application.
@@ -41,7 +41,7 @@ This compiles the `hello` binary, Rust standard-library integration, and NuttX. 
 The output directory is:
 
 ```text
-target/build/hello/esp32s3-qemu-mock/
+target/build/hello-esp32s3_qemu_mock/
 ```
 
 Its `nuttx/nuttx` file is the target ELF. `nuttx/nuttx.merged.bin` is the flash image QEMU will boot. These are local build outputs, not files to copy into your application directory.
@@ -55,7 +55,7 @@ The directory also records the resolved profile, effective NuttX configuration, 
 (
   source target/qemu-tools/environment.sh
   qemu-system-xtensa -nographic -machine esp32s3 -nic none -no-reboot -snapshot \
-    -drive file=target/build/hello/esp32s3-qemu-mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
+    -drive file=target/build/hello-esp32s3_qemu_mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
 )
 ```
 

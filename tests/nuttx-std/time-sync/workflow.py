@@ -98,7 +98,7 @@ def build(args):
     before = sources()
     out.mkdir(parents=True, exist_ok=False)
     command = ["cargo", "nxrs", "build", "--manifest-path", str(HERE / "Cargo.toml"),
-               "--profile", PROFILE, "--out", str(out / "firmware"),
+               "--target", PROFILE.replace("-", "_"), "--out", str(out / "firmware"),
                "--kconfig-enable", "CLOCK_TIMEKEEPING", "--kconfig-enable", "CLOCK_ADJTIME",
                "--kconfig-set", "USEC_PER_TICK=100"]
     if args.variant == "controller":

@@ -1,24 +1,24 @@
 # Build and platform selection
 
-A firmware build has two main inputs. The Cargo application determines what code runs. The selected profile determines which target and resources that code can use. When a build chooses the wrong device or stops early, knowing which input owns the decision narrows the search.
+For ordinary builds, choose an application and a target. The application determines what runs. The target identifies the hardware, operating system and toolchain. NXRS resolves the configuration from those inputs and validates the application's requirements before preparation.
 
-`cargo nxrs` is a host tool in `tools/build`. It resolves the profile, prepares the SDK, invokes Cargo and NuttX, and checks the resulting artifacts. It can also sign and package images. Its own dependencies stay on the host. For a first build and boot, use the [firmware walkthrough](../website/guide/firmware.md).
+`cargo nxrs` is a host tool in `tools/build`. It prepares the SDK, invokes Cargo and NuttX, and checks the resulting artifacts. It can also sign and package images. Its own dependencies stay on the host. For a first build and boot, use the [firmware walkthrough](../website/guide/firmware.md).
 
 ```sh
-cargo nxrs platforms
+cargo nxrs targets
 cargo nxrs apps
-cargo nxrs build --app home-cam --platform wroom
-cargo nxrs build --app event-demo --platform cores3
-cargo nxrs build --app std-demo --platform macos
-cargo nxrs build --app event-demo --profile pico2-mock --dry-run
+cargo nxrs build home_cam-freenove_wroom
+cargo nxrs build event_demo-cores3
+cargo nxrs build motion_tracker-cores3 --dry-run
+cargo nxrs build std_demo-macos
 cargo nxrs build --help
 ```
 
-The seven platform families are:
+The build identifier has two fields, `app-target`. Use underscores for words within a field. Existing Cargo package and application directory names keep their hyphens. The equivalent named options are `--app motion-tracker --target cores3`.
 
-| Platform | Hardware / environment | Default profile |
+| Target | Hardware / environment | Default configuration |
 | --- | --- | --- |
-| `wroom` | ESP32-S3 WROOM / Freenove N16R8, NuttX | `esp32s3-camera-stream-startup` |
+| `freenove_wroom` | ESP32-S3 WROOM / Freenove N16R8, NuttX | `esp32s3-camera-stream-startup` |
 | `cores3` | M5Stack CoreS3, NuttX | `m5stack-cores3-gnss` |
 | `pico2w` | Raspberry Pi Pico 2 W / RP2350, NuttX | `pico2w-radio` |
 | `linux` | Native Linux | `linux` |
@@ -26,21 +26,15 @@ The seven platform families are:
 | `windows` | Native Windows | `windows` |
 | `web` | Browser, `wasm32-unknown-emscripten` | `web` |
 
-`--platform` selects `platform/<platform>/profile.toml`. The file's `name`
-preserves its explicit `--profile` identifier.
-`cargo nxrs profile --platform wroom` shows the resolved WROOM default.
-`--profile` selects an explicit product or qualification configuration, which
-can inherit settings using `extends`. When you supply both options, the explicit
-profile must belong to the same board and target family. Native builds target
-the current host OS.
+Each target has an existing platform default under `platform/`. An application can declare a different default for a target in `app/<app>/targets.toml`. For example, Motion Tracker selects the dual-IMU CoreS3 configuration, while Event Demo uses the board default. These files name existing validated profiles and contain no duplicated wiring or Kconfig settings. If the selected configuration lacks an application's required capability, NXRS reports it before preparation.
 
-Start with the platform default for ordinary builds. The seven defaults live
-in each platform directory. Named product variants live in its `profiles/` subdirectory.
-The configurations in `tests/profiles/` are explicit test inputs, such as
-`pico2-mock` for a sensor-free Pico 2 build. They do not add platform defaults.
-On a desktop, use `mock` for scripted providers and the navigation demo, or
-`simulation` for coordinated IMU/GNSS data. A build without a profile checks
-portable HAL contracts with hardware acquisition unbound.
+Use `--dry-run` to inspect the resolved configuration before building. The profile files continue to own the exact board resources, bindings and native settings. Qualification and hardware variants can be selected as explicit targets using the existing configuration name with underscores. List them with `cargo nxrs targets --all`. For example, `event_demo-esp32s3_qemu_mock` selects the exact QEMU configuration. Use the `profile_` prefix when a configuration name also matches a normal target, or when a script needs to pin the exact configuration irrespective of application defaults. Legacy `--platform` and `--profile` flags remain available for compatibility.
+
+```sh
+cargo nxrs build event_demo-pico2_mock --dry-run
+```
+
+The configurations in `tests/profiles/` are explicit test inputs. On a desktop, `mock` provides scripted test providers and `simulation` provides coordinated IMU/GNSS data. A build without a profile checks portable HAL contracts with hardware acquisition unbound.
 
 Use `--overlay` to adjust devices, resources, or aliases on a profile with
 [peripheral composition](peripheral-composition.md#bindings-and-overlays), or to
@@ -215,7 +209,7 @@ Signed profiles retain the existing required inputs:
 against the independently supplied public root before publishing an image.
 Build/package commands do not flash, provision or program eFuses.
 
-Default output is `target/build/<binary>/<profile>/`; `--out` overrides it.
+App-target builds, including qualification targets, use `target/build/<app-target>/` by default. The legacy explicit-profile form retains `target/build/<binary>/<profile>/`; `--out` overrides either.
 An ownership marker prevents reuse of unrelated output directories. Empty
 folders and regular log-only folders can be adopted for qualification drivers.
 Rebuilds clear old success evidence. Provider/profile hashes, SDK patch records,
@@ -258,7 +252,7 @@ selection, or the default rule that supplied it. The policy resolver is shared
 with the real build. A `[build]` table in a child profile replaces the inherited
 table as a unit; omitted settings then use the frontend defaults.
 
-Use `cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu
+Use `cargo nxrs build motion_tracker-cores3
 --dry-run` with the actual build flags to include the registered command's
 stack and priority and any diagnostic override. If `[init]` selects an application
 startup entry, `resource-budgets.startup-entry` separately reports the stack and
@@ -279,7 +273,7 @@ the configuration report does not infer that budget by parsing Rust source.
 
 ## NuttX configuration
 
-Use `cargo nxrs config --app event-demo --platform cores3` to edit the native
+Use `cargo nxrs config event_demo-cores3` to edit the native
 configuration for a selected build. The [configuration guide](../website/guide/profiles.md#configure-nuttx)
 documents prerequisites, native group browsing, search and dependency navigation,
 review, source ownership, repeat saves, and failure recovery. `config check`,
@@ -709,7 +703,7 @@ Dry runs do not claim compiler, SDK, binary-target or physical-resource qualific
 The IMU catalogue's `bmi270` and `lsm6dso` features and the GNSS catalogue's
 `ubx` feature enable optional NuttX drivers. `cargo nxrs build` requests the
 features for the configured devices in each consumed catalogue. For example,
-`cargo nxrs build --app event-demo --platform cores3` selects BMI270 and UBX.
+`cargo nxrs build event_demo-cores3` selects BMI270 and UBX.
 These are internal dependency switches; use `cargo nxrs build` for NuttX profile
 builds rather than setting chip features manually. Mixed IMU profiles select both
 drivers. Host driver tests compile the implementations through dev-dependencies.

@@ -98,7 +98,7 @@ timings; CoreS3 heap, stack and CPU counters report unavailable on a host.
 After the [target tool setup](../../website/guide/firmware.md#prepare-ubuntu):
 
 ```sh
-cargo nxrs build --app microduck --profile m5stack-cores3-microduck --out target/microduck-cores3
+cargo nxrs build microduck-cores3 --out target/microduck-cores3
 ```
 
 This is a separate Simple Boot firmware image. To install it, enter the CoreS3's

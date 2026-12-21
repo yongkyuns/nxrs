@@ -10,7 +10,7 @@ Check the board’s hardware revision and the tracker’s flash layout before
 loading firmware.
 
 ```sh
-cargo nxrs build --app event-demo --platform cores3
+cargo nxrs build event_demo-cores3
 ```
 
 The board registers the buses and the profile binds devices to them. The GNSS
@@ -129,7 +129,7 @@ caller's task. Run `motion_tracker --battery` for a console snapshot.
 
 ~~~sh
 cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
-  --platform cores3 --profile m5stack-cores3-display \
+  --target m5stack_cores3_display \
   --out target/cores3-display
 ~~~
 
@@ -153,7 +153,7 @@ configuration at compile time.
 
 ~~~sh
 cargo nxrs build --manifest-path tests/nuttx-std/display/lvgl/Cargo.toml \
-  --platform cores3 --profile m5stack-cores3-display \
+  --target m5stack_cores3_display \
   --kconfig-enable GRAPHICS_LVGL --kconfig-enable LV_CONF_MINIMAL \
   --kconfig-enable LV_USE_LABEL --kconfig-set LV_MEM_SIZE_KILOBYTES=16 \
   --target-c-source tests/nuttx-std/display/lvgl/abi.c \

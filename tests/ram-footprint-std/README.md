@@ -145,7 +145,7 @@ to compile.
 
 ```sh
 cargo nxrs build --manifest-path tests/ram-footprint-std/Cargo.toml \
-  --profile esp32s3-ram-footprint --bin ram-std-inbox \
+  --target esp32s3_ram_footprint --bin ram-std-inbox \
   --command ramprobe --stack-size 16384 --abi-profile minimal \
   --target-c-source tests/ram-footprint-std/ffi/observe.c \
   --out target/ram-footprint-std-nuttx-inbox

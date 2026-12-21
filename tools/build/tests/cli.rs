@@ -100,6 +100,261 @@ fn editor_switch_preserves_project_settings_on_invalid_build() {
     assert_eq!(fs::read(path).unwrap(), before);
 }
 
+#[test]
+fn editor_check_rejects_stale_metadata_features_and_can_select_host() {
+    use std::{io::Write, process::Stdio};
+
+    let root = fixture();
+    fs::write(
+        root.0.join("Cargo.toml"),
+        "[package]\nname = \"editor-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n[features]\ncurrent = []\n",
+    ).unwrap();
+    fs::create_dir(root.0.join("src")).unwrap();
+    fs::write(root.0.join("src/lib.rs"), "").unwrap();
+    fs::write(
+        root.0.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname = \"editor-probe\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+
+    let editor = |action: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nxrs-build"));
+        command.current_dir(&root.0).args(["editor", action]);
+        command
+    };
+    let board = root.0.join("platform/unprepared");
+    fs::create_dir_all(&board).unwrap();
+    fs::write(
+        board.join("profile.toml"),
+        "name = \"unprepared\"\nboard = \"fixture:nsh\"\ntarget = \"xtensa-esp32s3-nuttx\"\n[hal]\n",
+    ).unwrap();
+    let mut choose = editor("select-profile")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    choose.stdin.take().unwrap().write_all(b"1\n").unwrap();
+    let selection = success(choose.wait_with_output().unwrap());
+    assert!(selection.contains("unprepared (fixture:nsh, prepare on selection)"));
+    assert!(selection.contains("Zed Rust profile: host"));
+
+    let settings_path = root.0.join(".zed/settings.json");
+    let mut settings: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    let features = "/lsp/rust-analyzer/initialization_options/cargo";
+    settings.pointer_mut(features).unwrap()["features"] = json!(["editor-probe/current"]);
+    fs::write(&settings_path, serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert!(success(editor("check").output().unwrap()).contains("PASS: editor Cargo metadata"));
+
+    settings.pointer_mut(features).unwrap()["features"] = json!(["obsolete-package/current"]);
+    fs::write(&settings_path, serde_json::to_vec(&settings).unwrap()).unwrap();
+    let failure = editor("check").output().unwrap();
+    assert!(!failure.status.success());
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("obsolete-package/current"));
+}
+
+#[test]
+fn app_target_resolves_the_application_default_and_preserves_explicit_profiles() {
+    let root = fixture();
+    let os = env::consts::OS;
+    let directory = host_profile(&root.0).parent().unwrap().join("profiles");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("host-alternate.toml"), "extends = 'host'\n").unwrap();
+    fs::write(
+        root.0.join("app/probe/targets.toml"),
+        format!("{os} = 'host-alternate'\n"),
+    )
+    .unwrap();
+    let identity = format!("probe-{os}");
+    let run = |args: &[&str]| frontend(&root.0, &root.0, args);
+    let report: Value =
+        serde_json::from_str(&success(run(&["build", &identity, "--dry-run"]))).unwrap();
+    assert_eq!(report["app_target"], identity);
+    assert_eq!(report["deployment"]["platform"], "host-alternate");
+    assert_eq!(
+        report["output"],
+        json!(root
+            .0
+            .canonicalize()
+            .unwrap()
+            .join("target/build")
+            .join(&identity))
+    );
+    let flags: Value = serde_json::from_str(&success(run(&[
+        "build",
+        "--app",
+        "probe",
+        "--target",
+        os,
+        "--dry-run",
+    ])))
+    .unwrap();
+    assert_eq!(flags, report);
+    let explicit: Value = serde_json::from_str(&success(run(&[
+        "build",
+        "--app",
+        "probe",
+        "--platform",
+        os,
+        "--dry-run",
+    ])))
+    .unwrap();
+    assert_eq!(explicit["deployment"]["platform"], "host");
+    let exact: Value = serde_json::from_str(&success(run(&[
+        "build",
+        "probe-host_alternate",
+        "--dry-run",
+    ])))
+    .unwrap();
+    assert_eq!(exact["deployment"]["platform"], "host-alternate");
+    let pinned: Value =
+        serde_json::from_str(&success(run(&["build", "probe-profile_host", "--dry-run"]))).unwrap();
+    assert_eq!(pinned["deployment"]["platform"], "host");
+    assert!(success(run(&["targets", "--all"]))
+        .lines()
+        .any(|name| name == "host_alternate"));
+    assert!(!run(&["build", "probe-unknown", "--dry-run"])
+        .status
+        .success());
+    assert!(
+        !run(&["build", &identity, "--profile", "host", "--dry-run"])
+            .status
+            .success()
+    );
+    assert!(!root.0.join("target").exists());
+    fs::write(
+        root.0.join("Cargo.toml"),
+        "[workspace]\nresolver = '2'\nmembers = ['app/probe']\n",
+    )
+    .unwrap();
+    let app_manifest = root.0.join("app/probe/Cargo.toml");
+    fs::write(
+        &app_manifest,
+        fs::read_to_string(&app_manifest)
+            .unwrap()
+            .replace("[workspace]\n", ""),
+    )
+    .unwrap();
+    fs::copy(
+        root.0.join("app/probe/Cargo.lock"),
+        root.0.join("Cargo.lock"),
+    )
+    .unwrap();
+    assert!(success(run(&["editor", "select", &identity]))
+        .contains(&format!("Zed Rust selection: {identity}")));
+    assert!(success(run(&["editor", "check"])).contains("PASS: editor Cargo build scripts"));
+    fs::write(
+        root.0.join("app/probe/targets.toml"),
+        format!("{os} = 'host'\n"),
+    )
+    .unwrap();
+    let stale = run(&["editor", "check"]);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("has changed; select it again"));
+}
+
+#[test]
+fn editor_prompts_for_compatible_workspace_entries_even_with_cached_builds() {
+    use std::{io::Write, process::Stdio};
+
+    let root = fixture();
+    fs::write(root.0.join("Cargo.toml"), "[workspace]\nresolver = '2'\nmembers = ['app/aaa-basic', 'app/aaa-incompatible', 'app/compatible', 'tests/qualification']\n").unwrap();
+    fs::create_dir_all(root.0.join("hal/wifi")).unwrap();
+    fs::write(root.0.join("hal/wifi/Cargo.toml"), "[package]\nname = 'nxrs-wifi'\nversion = '0.1.0'\n[package.metadata.nxrs]\nplatforms = ['nuttx']\n").unwrap();
+    for (path, package, requirements) in [
+        ("app/aaa-basic", "basic", "[]"),
+        ("app/aaa-incompatible", "incompatible", "['wifi', 'gnss']"),
+        ("app/compatible", "compatible", "['wifi']"),
+        ("tests/qualification", "qualification", "['wifi']"),
+    ] {
+        let directory = root.0.join(path);
+        fs::create_dir_all(directory.join("src")).unwrap();
+        fs::write(directory.join("src/main.rs"), "fn main() {}\n").unwrap();
+        fs::write(directory.join("Cargo.toml"), format!("[package]\nname = '{package}'\nversion = '0.1.0'\nedition = '2021'\n[package.metadata.nxrs]\nrequired-capabilities = {requirements}\n")).unwrap();
+    }
+    let profile = root.0.join("platform/unprepared");
+    fs::create_dir_all(&profile).unwrap();
+    fs::write(profile.join("profile.toml"), "name = 'unprepared'\nboard = 'fixture:nsh'\ntarget = 'xtensa-esp32s3-nuttx'\n[hal]\nwifi = 'nuttx'\n[wifi]\ninterface = 'wlan0'\n").unwrap();
+    fs::write(
+        root.0.join("tests/profiles/unprepared-test.toml"),
+        "extends = 'unprepared'\n",
+    )
+    .unwrap();
+    let cached = root.0.join("target/editor/basic");
+    fs::create_dir_all(&cached).unwrap();
+    fs::write(
+        cached.join("resolved-profile.json"),
+        r#"{"profile":"unprepared","cli_overlays":[]}"#,
+    )
+    .unwrap();
+    fs::write(
+        cached.join("provider-selection.json"),
+        serde_json::to_vec(&json!({
+            "app_manifest": root.0.join("app/aaa-basic/Cargo.toml").canonicalize().unwrap()
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (profile, choice, package) in [
+        ("unprepared", "app/compatible/Cargo.toml", "compatible"),
+        ("unprepared-test", "3", "qualification"),
+        ("unprepared", "", ""),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+            .current_dir(&root.0)
+            .args(["editor", "select-profile"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(command.stdin.take().unwrap(), "{profile}\n{choice}").unwrap();
+        let result = command.wait_with_output().unwrap();
+        let output = String::from_utf8_lossy(&result.stdout);
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(output.contains("Application number"), "{output}\n{errors}");
+        assert!(!output.contains("aaa-incompatible"));
+        if choice.is_empty() {
+            assert!(result.status.success());
+            assert!(!output.contains("Preparing unprepared for"));
+        } else {
+            // The fixture intentionally lacks the native SDK and math configuration.
+            assert!(!result.status.success());
+            assert!(
+                output.contains(&format!("Preparing {profile} for {package}")),
+                "{output}\n{errors}"
+            );
+        }
+        assert!(!errors.contains("Cached profile"), "{errors}");
+        assert!(!root.0.join(".zed/settings.json").exists());
+    }
+    let mut normal = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+        .current_dir(&root.0)
+        .args(["editor", "select"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    normal
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"compatible\nunprepared\n")
+        .unwrap();
+    let result = normal.wait_with_output().unwrap();
+    let output = String::from_utf8_lossy(&result.stdout);
+    assert!(!result.status.success());
+    assert!(output.contains("Choose an application:"));
+    assert!(output.contains("Choose a target for compatible:"));
+    assert!(
+        output.contains("Preparing compatible-unprepared"),
+        "{output}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!output.contains("Select a number, profile name"));
+    assert!(!root.0.join(".zed/settings.json").exists());
+}
+
 fn write_imu_fixture(root: &Path) {
     use std::io::Write;
     writeln!(
