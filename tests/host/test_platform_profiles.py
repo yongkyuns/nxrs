@@ -544,14 +544,9 @@ class FirmwareFrontendTests(unittest.TestCase):
         for name, _ in firmware_profiles():
             config = native_settings(PLATFORM_CONFIG.resolve(name))
             enabled = name in ("pico2w-wifi", "pico2w-ble", "pico2w-radio", "pico2w-mpsc",
-<<<<<<< HEAD
-                               "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse")
-            self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
-=======
                                "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse",
                                "pico2w-camera-loopback", "pico2w-camera-pil")
-            self.assertEqual("CDCACM_1200BPS_BOOTLOADER" in config["enable"], enabled)
->>>>>>> e7d1ba50 (Fix Pico Home Cam boot stack and preserve fast XIP across settings writes)
+            self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
             if enabled:
                 for symbol in ("BOARD_USBDEV_BOOTLOADER", "CDCACM_1200BPS_BOOTLOADER"):
                     self.assert_native(config, f"CONFIG_{symbol}=y")

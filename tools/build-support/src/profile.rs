@@ -1608,8 +1608,7 @@ impl Profile {
                 || !matches!(value["write-quiescence"].as_str(), Some("radio" | "none")) {
                 return Err("invalid persistent settings write policy".into());
             }
-            if value["write-quiescence"] == "none" && !self.data["kconfig"]["require"].as_array()
-                .is_some_and(|v| v.iter().any(|s| s == "CONFIG_RP23XX_FLASH_MTD_SAFE_XIP=y")) {
+            if value["write-quiescence"] == "none" && self.data["kconfig"]["require"]["RP23XX_FLASH_MTD_SAFE_XIP"] != "y" {
                 return Err("settings without radio quiescence require qualified native safe-XIP flash writes".into());
             }
         }
