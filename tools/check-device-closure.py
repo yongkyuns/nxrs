@@ -28,7 +28,8 @@ OVERLAY = "tests/host/fixtures/lsm6dso-overlay.toml"
 BSP = "platform/nuttx/resources/esp32s3-m5-cores3.toml"
 BOARD_SOURCES = tuple("platform/cores3/board/" + name for name in (
     "Kconfig", "configs/nsh/defconfig", "include/board.h", "include/board_memorymap.h",
-    "scripts/Make.defs", "src/Make.defs", "src/esp32s3_boot.c", "src/esp32s3_lcd_bus.c",
+    "scripts/Make.defs", "src/Make.defs", "src/cores3_i2c.h", "src/esp32s3_boot.c",
+    "src/esp32s3_camera.c", "src/esp32s3_lcd_bus.c",
 ))
 MATRIX_ROOT = "tests/nuttx-std/device-composition"
 TWO_IMUS = MATRIX_ROOT + "/overlays/two-bmi270.toml"
