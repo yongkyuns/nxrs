@@ -95,12 +95,10 @@ with the actual build flags to include command settings and startup overrides.
 `config show` also includes the resulting native stack settings. Runtime tests
 are still needed to measure actual stack use and workers configured in code.
 
-Unknown top-level profile fields and unknown or mistyped `[build]`, `[kconfig]`,
-and `[kconfig-add]` settings fail early. Product annotations belong in
-`[metadata]` and do not configure the firmware. Most top-level tables, such as
-`[build]` and `[kconfig]`, replace the corresponding inherited table;
-`[kconfig-add]` explicitly appends to it. Device and resource records follow the
-merge rules below.
+Unknown top-level profile fields and unknown or mistyped `[build]` and Kconfig
+settings fail early. Product annotations belong in `[metadata]`. Most
+top-level tables, including `[build]`, replace the corresponding inherited
+table. Native settings, devices and resource records follow the merge rules below.
 
 Read the output in this order:
 
@@ -130,7 +128,7 @@ Resolution applies inherited profile values, the child profile, declared overlay
 | Change | Merge behavior |
 | --- | --- |
 | Select explicit native values | `[kconfig.values]` merges by symbol; later requests take precedence |
-| Extend native defaults and requirements | `[kconfig-add]` appends each of its `enable`, `disable`, `set`, and `require` lists to the inherited or replaced `[kconfig]`; its `forbid-regex` pattern is combined with the existing alternatives |
+| Assert the effective value of a native symbol | `[kconfig.require]` merges by symbol; later assertions take precedence |
 | Bind a capability left unbound by the base | Add its `[hal]` binding; an overlay cannot replace an existing binding |
 | Set the console device | Supply the complete `[console]` table; it replaces the inherited table |
 | Select optional Cargo features | `[cargo.features]` merges by feature name; `[cargo] default-features` replaces the inherited value |
@@ -142,8 +140,8 @@ Resolution applies inherited profile values, the child profile, declared overlay
 
 Overlays cannot change the execution OS, target, BSP, or composition mode, and
 cannot include further overlays. A TOML overlay can use `[kconfig.values]`
-or `[kconfig-add]`. Use a named profile to replace an existing HAL binding or
-the inherited legacy Kconfig defaults table. The resolver checks the final
+or `[kconfig.require]`. Use `"default"` in either table to release an inherited
+entry. Use a named profile to replace an existing HAL binding. The resolver checks the final
 graph for missing references, unsupported combinations, duplicate physical
 claims, and conflicting declared native settings.
 
@@ -270,8 +268,9 @@ RAMLOG_BUFSIZE = 4096
 Use the symbol name without `CONFIG_`. A boolean maps to `y` or `n`, and an
 integer maps to the native decimal literal. Use a string for other native
 literals such as `"0x03"`, `"m"`, or `'"/dev/kmsg"'`. These explicit requests
-must take effect in NuttX. Existing default lists and mandatory build and
-BSP requirements continue to apply.
+must take effect in NuttX. Use `[kconfig.require]` to check an independently
+derived value such as `ESP32S3_SPIRAM_SIZE = 8388608`. Mandatory build and
+BSP settings remain checked by their owners.
 
 The editor saves an ordinary change in the selected profile, or in the active
 overlay that already supplies the setting. Review shows the exact destination.
@@ -579,8 +578,8 @@ the Rust devices.
    before applying the registered patches.
 2. Create `platform/<family>/profile.toml`. Give it a unique `name`, select
    `board = "<board>:<defconfig>"`, and set `target`, `crossdev`, `machine`,
-   and `image`. Set the capability bindings in `hal` and BSP defaults in
-   `[kconfig]`. Use the [configuration editor](#configure-nuttx) for explicit
+   and `image`. Set the capability bindings in `hal` and native product settings in
+   `[kconfig.values]`. Use the [configuration editor](#configure-nuttx) for explicit
    product settings. Use a checked-in profile for the same supported target as a
    reference. A new target or OS needs build support and the providers for the
    capabilities you intend to use.

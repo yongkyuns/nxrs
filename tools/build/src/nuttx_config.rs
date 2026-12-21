@@ -4,7 +4,7 @@ use crate::{
     build::{kconfig_value, App, Options},
     hash, hash_bytes,
     mutex_policy::MutexPolicy,
-    profile::{NativeAssignments, Profile},
+    profile::{NativeAssignments, Profile, KCONFIG_DEFAULT},
     read, reuse, Result,
 };
 use serde_json::{json, Value};
@@ -23,22 +23,6 @@ pub(crate) use live::LiveModel;
 const EXCLUSIVE_WIFI_CONFLICTS: &[&str] = &["NETINIT_DHCPC", "WIRELESS_WAPI", "SYSTEM_DHCPC_RENEW"];
 const EXCLUSIVE_WIFI_NSH_DISABLE: &[&str] = &["NSH_DISABLE_IFCONFIG", "NSH_DISABLE_IFUPDOWN"];
 
-fn array(value: &Value, key: &str) -> Result<Vec<String>> {
-    match value.get(key) {
-        None => Ok(vec![]),
-        Some(v) => v
-            .as_array()
-            .ok_or_else(|| format!("{key} must be an array"))?
-            .iter()
-            .map(|v| {
-                v.as_str()
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| format!("{key} requires nonempty strings"))
-            })
-            .collect(),
-    }
-}
 pub(crate) fn line(key: &str, value: &str) -> String {
     if value == "n" {
         format!("# CONFIG_{key} is not set")
@@ -100,6 +84,10 @@ fn explicit_requests(
         let contents = match &layer.assignments {
             NativeAssignments::Values(values) => {
                 for (key, value) in values {
+                    if value == KCONFIG_DEFAULT {
+                        history.remove(key);
+                        continue;
+                    }
                     history.entry(key.clone()).or_default().push(Request {
                         value: value.clone(),
                         source: format!("{}:kconfig.values.{key}", path.display()),
@@ -204,23 +192,42 @@ fn configure_in_order(
     }
     fs::write(path, result).map_err(|e| e.to_string())
 }
-pub fn required(config: &str, requirements: &[String], forbid: &str) -> Result<()> {
-    for value in requirements {
-        if !config.lines().any(|line| line == value) {
-            return Err(format!("unresolved NuttX requirement: {value}"));
-        }
+fn equivalent(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
     }
-    if !forbid.is_empty() {
-        let regex = regex::RegexBuilder::new(forbid)
-            .multi_line(true)
-            .build()
-            .map_err(|e| e.to_string())?;
-        if regex.is_match(config) {
-            return Err("forbidden NuttX option enabled".into());
+    let hex = |value: &str| value.starts_with("0x") || value.starts_with("0X");
+    if hex(left) || hex(right) {
+        let parse = |value: &str| {
+            let digits = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")).unwrap_or(value);
+            u64::from_str_radix(digits, 16).ok()
+        };
+        parse(left)
+            .zip(parse(right))
+            .is_some_and(|(left, right)| left == right)
+    } else {
+        left.parse::<i64>()
+            .ok()
+            .zip(right.parse::<i64>().ok())
+            .is_some_and(|(left, right)| left == right)
+    }
+}
+
+pub fn required(config: &str, requirements: &[String]) -> Result<()> {
+    let actual: BTreeMap<_, _> = config.lines().filter_map(assignment).collect();
+    for value in requirements {
+        let satisfied = if let Some((key, expected)) = assignment(value) {
+            equivalent(actual.get(key).copied().unwrap_or("n"), expected)
+        } else {
+            config.lines().any(|line| line == value)
+        };
+        if !satisfied {
+            return Err(format!("unresolved NuttX requirement: {value}"));
         }
     }
     Ok(())
 }
+
 pub(crate) const ESP32S3_KERNEL_OFFSET: u64 = 0x10000;
 pub(crate) const ESP32S3_KERNEL_SIZE: u64 = 0x80000;
 // Match the pinned ESP32-S3 PREBUILD formula before compiling Rust helpers.
@@ -369,6 +376,32 @@ pub fn validate_overrides(profile: &Profile, app: &App, options: &Options) -> Re
     )
 }
 
+fn cpu_values(profile: &Profile) -> Result<BTreeMap<String, String>> {
+    let Some(cpus) = profile.cpu_count()? else {
+        return Ok(BTreeMap::new());
+    };
+    let mut values = BTreeMap::from([("SMP".into(), if cpus == 2 { "y" } else { "n" }.into())]);
+    if cpus == 2 {
+        values.extend([
+            ("SMP_NCPUS".into(), "2".into()),
+            ("ARCH_PERF_EVENTS".into(), "n".into()),
+            ("PERF_OVERFLOW_CORRECTION".into(), "n".into()),
+        ]);
+    }
+    Ok(values)
+}
+
+fn cpu_requirements(profile: &Profile) -> Result<BTreeMap<String, String>> {
+    let mut requirements = cpu_values(profile)?;
+    if profile.cpu_count()? == Some(2) {
+        requirements.extend([
+            ("TIMER_ARCH".into(), "n".into()),
+            ("ALARM_ARCH".into(), "n".into()),
+        ]);
+    }
+    Ok(requirements)
+}
+
 fn check_ownership(
     profile: &Profile,
     app: &App,
@@ -377,9 +410,8 @@ fn check_ownership(
 ) -> Result<()> {
     policy.check_profile(profile)?;
     for (key, entries) in requested {
-        for request in entries {
-            policy.check_request(key, &request.value, &request.source)?;
-        }
+        let request = entries.last().unwrap();
+        policy.check_request(key, &request.value, &request.source)?;
     }
     let diagnostic_settings = diagnostics(profile)?;
     if requested.is_empty() {
@@ -388,9 +420,8 @@ fn check_ownership(
     let check = |key: &str, expected: &str, owner: &str| -> Result<()> {
         if let Some(request) = requested
             .get(key)
-            .into_iter()
-            .flatten()
-            .find(|request| request.value != expected)
+            .and_then(|entries| entries.last())
+            .filter(|request| !equivalent(&request.value, expected))
         {
             return Err(format!(
                 "Kconfig override for {key} conflicts with {owner} requirement {}",
@@ -466,40 +497,11 @@ fn check_ownership(
             )?;
         }
     }
-    let config = profile.data.get("kconfig").unwrap_or(&Value::Null);
-    for requirement in array(config, "require")? {
-        let (key, value) = if let Some(key) = requirement
-            .strip_prefix("# CONFIG_")
-            .and_then(|s| s.strip_suffix(" is not set"))
-        {
-            (key, "n")
-        } else {
-            requirement
-                .strip_prefix("CONFIG_")
-                .and_then(|s| s.split_once('='))
-                .ok_or("invalid profile Kconfig requirement")?
-        };
-        check(key, value, "profile")?;
+    for (key, value) in cpu_requirements(profile)? {
+        check(&key, &value, "cpus")?;
     }
-    if let Some(forbid) = config.get("forbid-regex") {
-        let forbid = forbid.as_str().ok_or("forbid-regex must be a string")?;
-        if !forbid.is_empty() {
-            let regex = regex::RegexBuilder::new(forbid)
-                .multi_line(true)
-                .build()
-                .map_err(|e| e.to_string())?;
-            for (key, request) in requested
-                .iter()
-                .flat_map(|(key, entries)| entries.iter().map(move |request| (key, request)))
-            {
-                if regex.is_match(&line(key, &request.value)) {
-                    return Err(format!(
-                        "Kconfig override for {key} is forbidden by the profile ({})",
-                        request.source
-                    ));
-                }
-            }
-        }
+    for (key, value) in profile.data["kconfig"]["require"].as_object().into_iter().flatten() {
+        check(key, value.as_str().ok_or("invalid Kconfig requirement")?, "profile")?;
     }
     Ok(())
 }
@@ -508,7 +510,7 @@ pub(crate) struct Configuration {
     pub values: BTreeMap<String, String>,
     requests: BTreeMap<String, Vec<Request>>,
     requirements: Vec<String>,
-    forbid: String,
+    profile_requirements: BTreeMap<String, String>,
     protected: bool,
     pub mutex_policy: MutexPolicy,
 }
@@ -528,22 +530,21 @@ impl Configuration {
         ] {
             values.insert(key.into(), "n".into());
         }
-        let k = p.data.get("kconfig").unwrap_or(&Value::Null);
-        if !k.is_null() && !k.is_object() {
-            return Err("invalid kconfig table".into());
-        }
-        for (key, value) in [("enable", "y"), ("disable", "n")] {
-            for symbol in array(k, key)? {
-                values.insert(symbol, value.into());
+        let profile_requirements = p.data["kconfig"]["require"].as_object()
+            .into_iter()
+            .flatten()
+            .map(|(key, value)| {
+                let literal = value.as_str().ok_or("invalid Kconfig requirement")?;
+                Ok((key.clone(), literal.to_owned()))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        let mut requirements: Vec<_> = profile_requirements.iter().map(|(key, value)| line(key, value)).collect();
+        if let Some(settings) = p.data.pointer("/resolved-nuttx-resources/kconfig").and_then(Value::as_object) {
+            for (key, value) in settings {
+                values.insert(key.clone(), value.as_str().ok_or("invalid BSP setting")?.into());
             }
         }
-        for item in array(k, "set")? {
-            let (key, value) = item
-                .split_once('=')
-                .ok_or("invalid Kconfig set assignment")?;
-            values.insert(key.into(), value.into());
-        }
-        let mut requirements = array(k, "require")?;
+        values.extend(cpu_values(p)?);
         if p.wifi_exclusive_station() {
             // Keep network bring-up, but remove the shell's station controls.
             for &key in EXCLUSIVE_WIFI_NSH_DISABLE {
@@ -578,6 +579,7 @@ impl Configuration {
             // never turn off a product's requested SMP configuration here.
             requirements.push("# CONFIG_SMP is not set".into());
         }
+        requirements.extend(cpu_requirements(p)?.iter().map(|(key, value)| line(key, value)));
         for (key, value) in diagnostic_settings {
             requirements.push(line(key, &value));
             values.insert(key.into(), value);
@@ -599,18 +601,11 @@ impl Configuration {
             .map(|(key, value)| line(key, value)));
         values.extend(math);
         values.extend(mutex_policy.values());
-        let forbid = match k.get("forbid-regex") {
-            None => String::new(),
-            Some(v) => v.as_str().ok_or("forbid-regex must be a string")?.into(),
-        };
-        if !forbid.is_empty() {
-            regex::Regex::new(&forbid).map_err(|e| e.to_string())?;
-        }
         Ok(Self {
             values,
             requests,
             requirements,
-            forbid,
+            profile_requirements,
             protected,
             mutex_policy,
         })
@@ -619,13 +614,12 @@ impl Configuration {
     pub fn add_provenance(&self, profile: &Profile, report: &mut Value) -> Result<()> {
         report["mutex_policy"] = self.mutex_policy.evidence();
         let policy_values = self.mutex_policy.values();
+        let cpu = cpu_requirements(profile)?;
         let symbols = report["symbols"]
             .as_object_mut()
             .ok_or("missing Kconfig catalog")?;
         let bsp = profile.data.pointer("/resolved-nuttx-resources/kconfig");
         let selections = profile.data.pointer("/resolved-nuttx-resources/selections");
-        let exists = |field: &str| profile.data["kconfig"][field].as_array();
-        let declared = |field| exists(field).into_iter().flatten().filter_map(Value::as_str);
         // Most NuttX symbols have no NXRS input. Index the names we can annotate
         // instead of searching the request lists for every entry in the catalog.
         let mut relevant = BTreeSet::from(["SIG_DEFAULT", "TLS_GLOBAL_KEYS"]);
@@ -642,29 +636,12 @@ impl Configuration {
                 .iter()
                 .filter_map(|line| assignment(line).map(|(key, _)| key)),
         );
-        relevant.extend(declared("enable").chain(declared("disable")));
-        relevant.extend(declared("set").filter_map(|line| line.split_once('=').map(|(key, _)| key)));
         for name in relevant {
             let Some(symbol) = symbols.get_mut(name) else {
                 continue;
             };
             let mut provenance = Vec::new();
             let bsp_owned = bsp.is_some_and(|settings| settings.get(name).is_some());
-            for (field, value) in [("enable", "y"), ("disable", "n")] {
-                if !bsp_owned
-                    && exists(field)
-                        .is_some_and(|items| items.iter().any(|item| item == name))
-                {
-                    provenance.push(json!({"kind":"profile default", "source":profile.source_of("kconfig"), "value":value}));
-                }
-            }
-            for item in exists("set").into_iter().flatten() {
-                if let Some((key, value)) = item.as_str().and_then(|s| s.split_once('=')) {
-                    if !bsp_owned && key == name {
-                        provenance.push(json!({"kind":"profile default", "source":profile.source_of("kconfig"), "value":value}));
-                    }
-                }
-            }
             for request in self.requests.get(name).into_iter().flatten() {
                 provenance.push(json!({"kind":"explicit request","source":request.source,"value":request.value}));
             }
@@ -688,6 +665,8 @@ impl Configuration {
                 }));
             } else if preparation_owned(name) {
                 symbol["ownership"] = json!({"owner":"NuttX board preparation"});
+            } else if let Some(value) = cpu.get(name) {
+                symbol["ownership"] = json!({"owner":"cpus", "source":profile.source_of("cpus"), "value":value});
             } else if bsp_owned {
                 let resource = selections
                     .and_then(Value::as_object)
@@ -710,14 +689,7 @@ impl Configuration {
                 || name == "SIG_DEFAULT"
                 || (self.protected && name == "TLS_GLOBAL_KEYS")
             {
-                let source = exists("require")
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .filter_map(assignment)
-                    .any(|(key, _)| key == name)
-                    .then(|| profile.source_of("kconfig"))
-                    .flatten();
+                let source = profile.source_of(&format!("kconfig.require.{name}"));
                 symbol["ownership"] = json!({
                     "owner":if source.is_some() {"profile requirement"} else {"build contract"},
                     "source":source, "value":requirement
@@ -732,7 +704,7 @@ impl Configuration {
 
     pub fn validate(&self, profile: &Profile, config: &str) -> Result<()> {
         self.mutex_policy.validate_config(config)?;
-        required(config, &self.requirements, &self.forbid)?;
+        required(config, &self.requirements)?;
         let association_wait = line(WIFI_ASSOCIATION_WAIT, "y");
         if !wifi_association_wait(profile) && config.lines().any(|entry| entry == association_wait) {
             return Err(format!(
@@ -872,7 +844,7 @@ fn write_request(
             (name.clone(), json!(history))
         })
         .collect::<serde_json::Map<_, _>>();
-    crate::write_json(query, &json!({"requests": requests, "catalog": catalog}))?;
+    crate::write_json(query, &json!({"requests": requests, "requirements": configuration.profile_requirements, "catalog": catalog}))?;
     let config = nuttx.join(".config");
     reuse::write_if_changed(&config, seed.as_bytes())?;
     configure_in_order(&config, &configuration.values, &configuration.requests)
@@ -1148,7 +1120,7 @@ mod tests {
             "board='test:nsh'\nnuttx-config='base.conf'\noverlays=['declared.conf', 'declared.overlay.toml']\n[kconfig.values]\nMODE=10\nW_PROFILE=true\n",
         )
         .unwrap();
-        fs::write(profile_dir.join("child.toml"), "extends='base'\n[kconfig]\nenable=['DEFAULT']\n[kconfig.values]\nMODE=11\n").unwrap();
+        fs::write(profile_dir.join("child.toml"), "extends='base'\n[kconfig.values]\nMODE=11\nDEFAULT=true\n").unwrap();
         fs::write(profile_dir.join("declared.overlay.toml"), "[kconfig.values]\nMODE=20\nV_TOML=true\n").unwrap();
         for (path, contents) in [
             (
@@ -1182,7 +1154,7 @@ mod tests {
         assert!(requests["MODE"][4].source.ends_with("declared.overlay.toml:kconfig.values.MODE"));
         assert!(requests["MODE"][5].source.ends_with("extra.conf:1"));
         assert_eq!(profile.data["kconfig"]["values"]["W_PROFILE"], "y");
-        assert_eq!(profile.data["kconfig"]["enable"], json!(["DEFAULT"]));
+        assert_eq!(profile.data["kconfig"]["values"]["DEFAULT"], "y");
         let values = requests
             .iter()
             .map(|(name, history)| (name.clone(), history.last().unwrap().value.clone()))
@@ -1192,7 +1164,7 @@ mod tests {
         configure_in_order(&config, &values, &requests).unwrap();
         assert_eq!(
             read(&config).unwrap(),
-            "CONFIG_Z_BASE=y\nCONFIG_W_PROFILE=y\nCONFIG_Y_DECLARED=y\nCONFIG_V_TOML=y\nCONFIG_X_EXTRA=y\nCONFIG_MODE=4\n"
+            "CONFIG_Z_BASE=y\nCONFIG_W_PROFILE=y\nCONFIG_DEFAULT=y\nCONFIG_Y_DECLARED=y\nCONFIG_V_TOML=y\nCONFIG_X_EXTRA=y\nCONFIG_MODE=4\n"
         );
 
         // An imported fragment named by a child replaces the parent's legacy
@@ -1203,6 +1175,11 @@ mod tests {
         let history: Vec<_> = requests["MODE"].iter().map(|request| request.value.as_str()).collect();
         assert_eq!(history, ["10", "12", "13", "2", "20", "3"]);
         assert!(requests["MODE"][1].source.ends_with("child.config:1"));
+
+        fs::write(profile_dir.join("child.toml"), "extends='base'\n[kconfig.values]\nW_PROFILE='default'\nMODE='default'\n").unwrap();
+        let requests = explicit_requests(&resolve(), &Options::default()).unwrap();
+        assert!(!requests.contains_key("W_PROFILE"));
+        assert_eq!(requests["MODE"].iter().map(|request| request.value.as_str()).collect::<Vec<_>>(), ["2", "20", "3"]);
 
         fs::write(root.join("extra.conf"), "CONFIG_MODE=3\nCONFIG_MODE=4\n").unwrap();
         let error = explicit_requests(&resolve(), &Options::default()).unwrap_err();
@@ -1287,7 +1264,7 @@ mod tests {
                     "target": target,
                     "build": { "diagnostics": diagnostics },
                     "math":{"library":"toolchain","f32":if target.starts_with("thumb") {"software"} else {"hardware"},"f64":"software","software-reason":"test input"},
-                    "kconfig": { "enable": ["SMP"] }
+                    "board":"test:nsh", "cpus":2
                 }),
                 vec![],
             );
@@ -1308,9 +1285,9 @@ mod tests {
             } else {
                 configuration.validate(&profile, &smp).unwrap();
             }
-            configuration.validate(
+            assert!(configuration.validate(
                 &profile, &format!("{other_requirements}\n# CONFIG_SMP is not set\n")
-            ).unwrap();
+            ).is_err());
         }
     }
 
@@ -1318,6 +1295,7 @@ mod tests {
     fn direct_application_init_does_not_require_a_shell() {
         let mut profile = Profile::from_data(json!({}), vec![]);
         assert_eq!(standard(&profile, false)["NSH_ARGCAT"], "y");
+        assert_eq!(standard(&profile, false)["RR_INTERVAL"], "10");
         profile.data["init"] = json!({});
         let settings = standard(&profile, false);
         assert!(!settings.contains_key("NSH_ARGCAT"));

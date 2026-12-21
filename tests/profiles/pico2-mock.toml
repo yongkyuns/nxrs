@@ -11,16 +11,19 @@ f32 = "hardware"
 f64 = "software"
 software-reason = "Cortex-M33 has no f64 FPU. RP2350 DCP helpers are not integrated; software f64 is explicit."
 
-[kconfig]
-enable = ["RAW_BINARY"]
-disable = ["RP23XX_UF2_BINARY", "SMP", "NET", "DISABLE_PTHREAD"]
-set = ["PTHREAD_STACK_DEFAULT=65536"]
-require = [
-  "CONFIG_ARCH_ARM=y",
-  "CONFIG_ARCH_BOARD_RASPBERRYPI_PICO_2=y",
-  "CONFIG_ARCH_CHIP_RP23XX=y",
-  "CONFIG_RAM_SIZE=532480",
-  "CONFIG_RAW_BINARY=y",
-  "CONFIG_PTHREAD_STACK_DEFAULT=65536",
-]
-forbid-regex = "^CONFIG_(SMP|NET|DISABLE_PTHREAD)=y$"
+[kconfig.values]
+RAW_BINARY = true
+RP23XX_UF2_BINARY = false
+SMP = false
+NET = false
+DISABLE_PTHREAD = false
+PTHREAD_STACK_DEFAULT = 65536
+
+[kconfig.require]
+ARCH_ARM = true
+ARCH_BOARD_RASPBERRYPI_PICO_2 = true
+ARCH_CHIP_RP23XX = true
+RAM_SIZE = 532480
+SMP = false
+NET = false
+DISABLE_PTHREAD = false

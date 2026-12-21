@@ -22,8 +22,44 @@ wake = { kind = "interrupt", resource = "imu_irq" }
 [imu]
 stack-bytes = 16384
 
-[kconfig]
-enable = ["PIPES"]
-disable = ["ESPRESSIF_WIFI", "ESPRESSIF_BLE", "ESP32S3_I2C0", "ESP32S3_I2C1", "NSH_PIPELINE"]
-require = ["CONFIG_PIPES=y", "# CONFIG_NSH_PIPELINE is not set"]
-forbid-regex = "^CONFIG_(NET|SMP|DISABLE_PTHREAD|ESPRESSIF_WIFI|ESPRESSIF_BLE|ESP32S3_SPIRAM|ESP32S3_I2C[01]|NSH_PIPELINE)=y$"
+[kconfig.values]
+PIPES = true
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+ESP32S3_I2C0 = false
+ESP32S3_I2C1 = false
+NSH_PIPELINE = false
+
+# Clear inherited settings that do not apply to this product.
+ARCH_INTERRUPTSTACK = "default"
+DEBUG_ASSERTIONS = "default"
+DEBUG_FEATURES = "default"
+DEBUG_SYMBOLS = "default"
+DISABLE_PTHREAD = "default"
+ESP32S3_QEMU_IMAGE = "default"
+ESP32S3_SPIRAM = "default"
+NET = "default"
+NETUTILS_NETINIT = "default"
+NET_ETHERNET = "default"
+NET_USRSOCK = "default"
+NSH_NETINIT = "default"
+PTHREAD_STACK_DEFAULT = "default"
+SMP = "default"
+STACK_COLORATION = "default"
+
+[kconfig.require]
+PIPES = true
+NSH_PIPELINE = false
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+ESP32S3_I2C0 = false
+ESP32S3_I2C1 = false
+
+# Clear inherited settings that do not apply to this product.
+ARCH_CHIP_ESP32S3 = "default"
+ARCH_XTENSA = "default"
+ESPRESSIF_SIMPLE_BOOT = "default"
+NETUTILS_NETINIT = "default"
+NET_ETHERNET = "default"
+NET_USRSOCK = "default"
+NSH_NETINIT = "default"

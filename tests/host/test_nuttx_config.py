@@ -14,13 +14,14 @@ ADAPTER = ROOT / "tools/build/nuttx/kconfig.py"
 
 
 class NativeModelTest(unittest.TestCase):
-    def resolve(self, seed, requests, cli=(), fragment_order=None):
+    def resolve(self, seed, requests, cli=(), fragment_order=None, requirements=None):
         with tempfile.TemporaryDirectory() as name:
             stage = Path(name)
             shutil.copyfile(FIXTURE, stage / "Kconfig")
             (stage / ".config").write_text(seed)
             (stage / "requests.json").write_text(json.dumps({
                 "catalog": True,
+                "requirements": requirements or {},
                 "requests": {name: [{"value": value, "source": "fixture:1",
                                     "command_line": name in cli,
                                     "fragment_order": (fragment_order or {}).get(name, 1)}]
@@ -30,6 +31,17 @@ class NativeModelTest(unittest.TestCase):
                            env={**os.environ, "NXRS_KCONFIG_REPORT": str(stage / "report.json"),
                                 "NXRS_KCONFIG_REQUESTS": str(stage / "requests.json")})
             return json.loads((stage / "report.json").read_text()), (stage / ".config").read_text()
+
+    def test_assertions_check_types_and_effective_values_without_assigning(self):
+        report, native = self.resolve("", {}, requirements={"ADDRESS": "0x010", "SELECTED": "n"})
+        self.assertFalse(report["problems"])
+        report, changed = self.resolve("", {}, requirements={
+            "ADDRESS": "0x11", "NONEXISTENT": "n", "LIMIT": '"bad"',
+        })
+        self.assertEqual(changed, native)
+        self.assertIn("kconfig.require.ADDRESS: expected '0x11', effective '0x10'", report["problems"])
+        self.assertIn("kconfig.require.NONEXISTENT: unknown symbol", report["problems"])
+        self.assertIn("kconfig.require.LIMIT: invalid int value", report["problems"])
 
     def test_conditions_choices_and_reverse_dependencies(self):
         report, native = self.resolve(
@@ -121,9 +133,10 @@ class NativeModelTest(unittest.TestCase):
                      "NXRS_KCONFIG_REQUESTS": str(query)},
             ) as worker:
                 for requests in edits:
+                    requirements = {"ADDRESS": "0x010", "FEATURE": "n"}
                     seed = "".join(f"CONFIG_{key}={value}\n" for key, value in requests.items())
                     (stage / ".config").write_text(seed)
-                    query.write_text(json.dumps({"requests": {
+                    query.write_text(json.dumps({"requirements": requirements, "requests": {
                         key: [{"source": "fixture:1", "value": value, "fragment_order": 1}]
                         for key, value in requests.items()
                     }}))
@@ -132,7 +145,7 @@ class NativeModelTest(unittest.TestCase):
                     self.assertEqual(worker.stdout.readline().strip(), "nxrs-kconfig-report")
                     resolved = json.loads(report.read_text())
                     catalog.update(resolved["symbols"])
-                    expected, config = self.resolve(seed, requests)
+                    expected, config = self.resolve(seed, requests, requirements=requirements)
                     self.assertEqual(catalog, expected["symbols"])
                     self.assertEqual(resolved["problems"], expected["problems"])
                     self.assertEqual((stage / ".config").read_text(), config)

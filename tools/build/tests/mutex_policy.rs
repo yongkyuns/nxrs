@@ -165,9 +165,8 @@ fn all_frontend_operations_reject_conflicting_native_requests_before_sdk_access(
 fn profile_defaults_fragments_and_overlays_cannot_disable_policy() {
     let root = fixture(false);
     for config in [
-        "[kconfig]\ndisable=['PRIORITY_INHERITANCE']\n",
-        "[kconfig]\nrequire=['# CONFIG_PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT is not set']\n",
-        "[kconfig]\nforbid-regex='^CONFIG_PRIORITY_INHERITANCE=y$'\n",
+                "[kconfig.require]\nPTHREAD_MUTEX_DEFAULT_PRIO_INHERIT=false\n",
+        "[kconfig.require]\nPRIORITY_INHERITANCE=false\n",
         "nuttx-config='native.conf'\n",
         "[kconfig.values]\nPRIORITY_INHERITANCE=false\n",
     ] {

@@ -179,6 +179,23 @@ def check_requests(model, requests):
     return problems
 
 
+def check_requirements(model, requirements):
+    problems = []
+    for name, value in requirements.items():
+        symbol = model.syms.get(name)
+        if not symbol or not symbol.nodes:
+            problems.append(f"kconfig.require.{name}: unknown symbol")
+        elif decode(symbol, value) is None:
+            problems.append(f"kconfig.require.{name}: invalid {kc.TYPE_TO_STR[symbol.type]} value")
+        else:
+            current = symbol.str_value
+            if symbol.orig_type == kc.STRING:
+                current = '"' + kc.escape(current) + '"'
+            if decode(symbol, value) != decode(symbol, current):
+                problems.append(f"kconfig.require.{name}: expected {value!r}, effective {current!r}")
+    return problems
+
+
 def report(descriptions, problems):
     Path(os.environ["NXRS_KCONFIG_REPORT"]).write_text(json.dumps({
         "backend": "kconfiglib 14.1.0",
@@ -225,6 +242,7 @@ def one_shot(request_path):
     warnings = [line for line in native.stderr.splitlines()
                 if line and "set more than once" not in line]
     warnings.extend(check_requests(model, requests))
+    warnings.extend(check_requirements(model, query.get("requirements", {})))
     report(descriptions, warnings)
 
 
@@ -272,7 +290,7 @@ class LiveCatalog:
             return entry.tri_value, entry.selection
         return entry.str_value, entry.type, entry.visibility, entry.assignable
 
-    def resolve(self, requests):
+    def resolve(self, requests, requirements=None):
         # Pinned Kconfiglib keeps choice assignments and caches warning-producing
         # defaults. Reset both to get the behavior of a fresh olddefconfig.
         self.model.unset_values()
@@ -290,7 +308,8 @@ class LiveCatalog:
         descriptions = {symbol.name: describe(symbol, self.selectors, self.implications)
                         for symbol in changed}
         self.model.warnings.clear()
-        report(descriptions, warnings + check_requests(self.model, requests))
+        report(descriptions, warnings + check_requests(self.model, requests)
+               + check_requirements(self.model, requirements or {}))
 
 
 def main():
@@ -302,7 +321,8 @@ def main():
         return
     live = LiveCatalog(new_model())
     for _ in sys.stdin:
-        live.resolve(json.loads(request_path.read_text())["requests"])
+        query = json.loads(request_path.read_text())
+        live.resolve(query["requests"], query.get("requirements", {}))
         # Make may print progress on stdout before the first response.
         print("nxrs-kconfig-report", flush=True)
 

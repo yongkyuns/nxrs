@@ -2,3 +2,7 @@ extends = "esp32s3-qemu-tracker-coexist"
 
 [build]
 diagnostics = true
+
+[kconfig.values]
+# Clear inherited settings that do not apply to this product.
+STACK_COLORATION = "default"

@@ -30,3 +30,7 @@ device = "/dev/watchdog2"
 [wifi]
 interface = "wlan0"
 exclusive-station = true
+
+[kconfig.require]
+# Clear inherited settings that do not apply to this product.
+ESP32S3_FLASH_16M = "default"

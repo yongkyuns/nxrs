@@ -118,55 +118,15 @@ impl MutexPolicy {
         Ok(())
     }
 
-    /// Legacy profile defaults must not silently hide a contradictory policy.
-    /// Fragments and CLI history are checked separately by Configuration.
+    /// Authored values and requirements cannot contradict the native policy.
     pub fn check_profile(&self, profile: &Profile) -> Result<()> {
-        let config = &profile.data["kconfig"];
-        let items = |field: &str| -> Result<Vec<&str>> {
-            match config.get(field) {
-                None => Ok(Vec::new()),
-                Some(value) => value
-                    .as_array()
-                    .ok_or_else(|| format!("kconfig.{field} must be an array"))?
-                    .iter()
-                    .map(|value| {
-                        value
-                            .as_str()
-                            .ok_or_else(|| format!("kconfig.{field} requires strings"))
-                    })
-                    .collect(),
-            }
-        };
-        for (field, value) in [("enable", "y"), ("disable", "n")] {
-            for key in items(field)? {
-                self.check_request(key, value, &format!("profile kconfig.{field}"))?;
-            }
-        }
-        for item in items("set")? {
-            let (key, value) = item
-                .split_once('=')
-                .ok_or("invalid Kconfig set assignment")?;
-            self.check_request(key, value, "profile kconfig.set")?;
-        }
-        for item in items("require")? {
-            let (key, value) = assignment(item).ok_or("invalid profile Kconfig requirement")?;
-            self.check_request(key, value, "profile kconfig.require")?;
-        }
-        if let Some(value) = config.get("forbid-regex") {
-            let pattern = value.as_str().ok_or("forbid-regex must be a string")?;
-            if !pattern.is_empty() {
-                let regex = regex::RegexBuilder::new(pattern)
-                    .multi_line(true)
-                    .build()
-                    .map_err(|e| e.to_string())?;
-                let expected = self
-                    .values()
-                    .iter()
-                    .map(|(key, value)| line(key, value) + "\n")
-                    .collect::<String>();
-                if regex.is_match(&expected) {
-                    return Err(format!("profile kconfig.forbid-regex conflicts with the NXRS resource-mutex policy {}", self.name()));
-                }
+        for field in ["values", "require"] {
+            for (key, value) in profile.data["kconfig"][field].as_object().into_iter().flatten() {
+                self.check_request(
+                    key,
+                    value.as_str().ok_or("invalid Kconfig literal")?,
+                    &format!("profile kconfig.{field}.{key}"),
+                )?;
             }
         }
         Ok(())
@@ -314,15 +274,15 @@ mod tests {
     }
 
     #[test]
-    fn legacy_defaults_requirements_and_forbidden_patterns_cannot_hide_a_conflict() {
+    fn typed_values_and_requirements_cannot_hide_a_conflict() {
         let (_temp, app) = entry(false);
         let policy = MutexPolicy::resolve(&app, &Options::default()).unwrap();
         for settings in [
-            json!({"disable":["PRIORITY_INHERITANCE"]}),
-            json!({"enable":["PTHREAD_MUTEX_DEFAULT_PRIO_NONE"]}),
-            json!({"set":["SEM_PREALLOCHOLDERS=8"]}),
-            json!({"require":["# CONFIG_PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT is not set"]}),
-            json!({"forbid-regex":"^CONFIG_PRIORITY_INHERITANCE=y$"}),
+            json!({"values":{"PRIORITY_INHERITANCE":"n"}}),
+            json!({"values":{"PTHREAD_MUTEX_DEFAULT_PRIO_NONE":"y"}}),
+            json!({"values":{"SEM_PREALLOCHOLDERS":"8"}}),
+            json!({"require":{"PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT":"n"}}),
+            json!({"require":{"PRIORITY_INHERITANCE":"n"}}),
         ] {
             let profile = Profile::from_data(json!({"kconfig":settings}), vec![]);
             assert!(policy
@@ -332,9 +292,8 @@ mod tests {
         }
         let profile = Profile::from_data(
             json!({"kconfig":{
-                "enable":["PRIORITY_INHERITANCE"], "set":["SEM_PREALLOCHOLDERS=0"],
-                "require":["CONFIG_PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT=y"],
-                "forbid-regex":"^CONFIG_SMP=y$"
+                "values":{"PRIORITY_INHERITANCE":"y","SEM_PREALLOCHOLDERS":"0"},
+                "require":{"PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT":"y", "SMP":"n"}
             }}),
             vec![],
         );

@@ -13,45 +13,38 @@ f32 = "software"
 f64 = "software"
 software-reason = "Explicit software-float test baseline; not a hardware-accelerated product profile."
 
-[kconfig]
-enable = [
-  "DEBUG_FEATURES",
-  "DEBUG_ASSERTIONS",
-  "DEBUG_SYMBOLS",
-  "DEBUG_LINK_MAP",
-  "SCHED_BACKTRACE",
-  "UNWINDER_ARM",
-  "STACK_COLORATION",
-  "FS_PROCFS",
-]
+[kconfig.values]
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+DEBUG_SYMBOLS = true
+SCHED_BACKTRACE = true
+UNWINDER_ARM = true
+STACK_COLORATION = true
+FS_PROCFS = true
+SMP = false
+NET = false
+DISABLE_PTHREAD = false
 # MPS2 nsh defaults DEBUG_SCHED on. With the 64-bit clock that deliberately
 # seeds the scheduler clock immediately before a 32-bit wrap; disable that
 # debug stress fixture for the ordinary ARMv8-M runtime proxy.
-disable = [
-  "ARCH_FPU",
-  "SMP",
-  "NET",
-  "DISABLE_PTHREAD",
-  "DEBUG_SCHED",
-  "DEBUG_SCHED_ERROR",
-  "FS_PROCFS_EXCLUDE_PROCESS",
-  "FS_PROCFS_EXCLUDE_MEMINFO",
-]
-set = ["PTHREAD_STACK_DEFAULT=65536", "MM_BACKTRACE=8", "MM_BACKTRACE_DEFAULT=y"]
-require = [
-  "CONFIG_ARCH_ARM=y",
-  "CONFIG_ARCH_BOARD_MPS2_AN521=y",
-  "CONFIG_ARCH_CHIP_MPS2_AN521=y",
-  "CONFIG_RAM_SIZE=2097152",
-  "CONFIG_PTHREAD_STACK_DEFAULT=65536",
-  "CONFIG_MM_BACKTRACE=8",
-  "CONFIG_MM_BACKTRACE_DEFAULT=y",
-  "CONFIG_SCHED_BACKTRACE=y",
-  "CONFIG_UNWINDER_ARM=y",
-  "# CONFIG_UNWINDER_FRAME_POINTER is not set",
-  "CONFIG_FS_PROCFS=y",
-  "CONFIG_STACK_COLORATION=y",
-  "# CONFIG_FS_PROCFS_EXCLUDE_PROCESS is not set",
-  "# CONFIG_FS_PROCFS_EXCLUDE_MEMINFO is not set",
-]
-forbid-regex = "^CONFIG_(ARCH_FPU|SMP|NET|DISABLE_PTHREAD|DEBUG_SCHED|DEBUG_SCHED_ERROR)=y$"
+DEBUG_SCHED = false
+DEBUG_SCHED_ERROR = false
+FS_PROCFS_EXCLUDE_PROCESS = false
+FS_PROCFS_EXCLUDE_MEMINFO = false
+PTHREAD_STACK_DEFAULT = 65536
+MM_BACKTRACE = 8
+MM_BACKTRACE_DEFAULT = true
+
+[kconfig.require]
+ARCH_ARM = true
+ARCH_BOARD_MPS2_AN521 = true
+ARCH_CHIP_MPS2_AN521 = true
+RAM_SIZE = 2097152
+UNWINDER_FRAME_POINTER = false
+FS_PROCFS_EXCLUDE_PROCESS = false
+FS_PROCFS_EXCLUDE_MEMINFO = false
+SMP = false
+NET = false
+DISABLE_PTHREAD = false
+DEBUG_SCHED = false
+DEBUG_SCHED_ERROR = false
