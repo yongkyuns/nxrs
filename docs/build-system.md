@@ -671,10 +671,20 @@ enabled forwarding route fails with a diagnostic rather than silently omitting
 its requested probes. Completed build and editor receipts record the selected
 `diagnostic_features` alongside the driver and model features.
 
+Keep optional product feature requests in the profile or its overlays. For
+example, `[cargo.features]` with `probe = true` requests the existing app
+feature. Each feature merges by name in inheritance and overlay order. A
+later `false` removes the earlier request. `[cargo] default-features = false`
+disables the entry package's default features. Required software dependencies
+and their features stay in Cargo manifests. Cargo features are additive, so a
+profile cannot disable a feature required by a dependency. HAL bindings and
+detector models continue to select their own implementation features.
+
 `build` accepts repeated `--features` (or the compatible `--feature` spelling)
-with comma- or space-separated values, plus `--no-default-features`. The same
-feature arguments reach the native, NuttX and Web Cargo invocations. Cargo owns
-the dependency and feature semantics, including dependencies' own defaults.
+with comma- or space-separated values, plus `--no-default-features`, for
+explicit experiments. These add to the resolved profile requests. Native,
+NuttX and Web builds use the same feature selection. Cargo owns dependency
+and feature semantics, including dependencies' own defaults.
 The controller queries Cargo's production graph using that complete build command,
 including the real target/compiler and any Cargo configuration. Cargo resolves
 optional and target dependencies, aliases and workspace inheritance. A profile's
@@ -686,8 +696,12 @@ with a direct-dependency diagnostic.
 Dry runs reject backend-incompatible switches before any build starts. Their
 `dependency_resolution` is `pending`, with null `model_features`, `driver_features` and `capability_features`.
 Resolving a NuttX custom target waits for its actual compiler and target spec.
-Completed builds record the Cargo-selected packages and the model and driver
-feature requests added by the frontend. The `capability_features` report records
+Completed builds record the selected production packages and their effective
+features in `dependency_resolution.package_features`, along with the model and
+driver feature requests added by the frontend. `config show` and the editor's
+F4 view resolve the same graph using the target compiler and effective NuttX
+configuration. If the compiler environment is unavailable, component resolution
+is marked pending. The `capability_features` report records
 optional adapters added from a consumed package's
 `package.metadata.nxrs.profile-features` table. Each key names a HAL capability
 and each value is a table with `feature` and `consumer-feature`. Both

@@ -1033,7 +1033,7 @@ capture and pooled messaging instrumentation hooks used by qualification:
 
 ```sh
 cargo nxrs build motion_tracker-cores3 \
-  --features probe --out target/tracker-probe
+  --overlay tests/profiles/motion-tracker-probe.overlay.toml --out target/tracker-probe
 ```
 
 A profile with `diagnostics = true` also selects these hooks through the

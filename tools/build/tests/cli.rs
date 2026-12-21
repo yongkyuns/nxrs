@@ -1749,4 +1749,17 @@ fn main() {}
     assert_eq!(receipt["profile"], "host");
     assert_eq!(receipt["os"], env::consts::OS);
     assert!(!outside.0.join("artifacts").exists());
+
+    let profile = host_profile(&root.0);
+    let original = fs::read_to_string(&profile).unwrap();
+    fs::write(&profile, format!("{original}\n[cargo]\ndefault-features=false\n[cargo.features]\nfirst=true\ndefault-marker=true\nthird=true\n")).unwrap();
+    let overlay = root.0.join("tests/profiles/features.overlay.toml");
+    fs::write(&overlay, "[cargo.features]\ndefault-marker=false\nsecond=true\n").unwrap();
+    success(frontend(&root.0, &outside.0, &[
+        "build", "--app", "probe", "--profile", "host", "--overlay", "tests/profiles/features.overlay.toml",
+        "--features", "fourth", "--out", "artifacts",
+    ]));
+    let receipt: Value = serde_json::from_slice(&fs::read(root.0.join("artifacts/provider-selection.json")).unwrap()).unwrap();
+    assert_eq!(receipt["cargo"]["default-features"], false);
+    assert_eq!(receipt["dependency_resolution"]["package_features"].as_object().unwrap().values().next().unwrap(), &json!(["first", "fourth", "second", "third"]));
 }

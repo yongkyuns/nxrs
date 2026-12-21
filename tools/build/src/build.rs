@@ -170,6 +170,27 @@ pub struct Options {
     pub panic_diagnostics: bool,
 }
 impl Options {
+    /// Resolve product requests before forwarding ordinary Cargo options.
+    pub fn for_profile(&self, profile: &Profile) -> Result<Self> {
+        let mut options = self.clone();
+        if let Some(features) = profile.data["cargo"]["features"].as_object() {
+            for (feature, enabled) in features {
+                if enabled == true && !options.features.contains(feature) {
+                    options.features.push(feature.clone());
+                }
+            }
+        }
+        options.no_default_features |= profile.data["cargo"]["default-features"] == false;
+        options.validate()?;
+        Ok(options)
+    }
+
+    pub fn cargo_report(&self, profile: &Profile) -> Result<Value> {
+        let effective = self.for_profile(profile)?;
+        Ok(json!({"features": effective.features, "default-features": !effective.no_default_features,
+            "command-line-features": self.features, "command-line-no-default-features": self.no_default_features}))
+    }
+
     /// Literal native Kconfig requests, shared by planning and the target build.
     pub fn kconfig(&self) -> Result<BTreeMap<String, String>> {
         let mut requested = BTreeMap::new();
@@ -217,25 +238,7 @@ impl Options {
         self.kconfig()?;
         crate::mutex_policy::validate_control(self)?;
         for feature in &self.features {
-            if feature
-                .split('/')
-                .next_back()
-                .is_some_and(|s| ["person-model", "pico-model"].contains(&s))
-            {
-                return Err(
-                    "model dependencies follow the profile; remove manual model features".into(),
-                );
-            }
-            // Cargo owns feature-name validation. Only reject malformed CLI values
-            // here; valid additive features include '+' and Unicode identifiers.
-            if feature.is_empty()
-                || feature.starts_with('-')
-                || feature
-                    .chars()
-                    .any(|c| c.is_whitespace() || c == ',' || c == '\0')
-            {
-                return Err("invalid Cargo feature".into());
-            }
+            crate::profile::validate_cargo_feature(feature)?;
         }
         if self
             .abi
@@ -517,6 +520,8 @@ pub fn prepare_host(
 ) -> Result<Command> {
     let os = std::env::consts::OS;
     let mut evidence = deployment::validate(root, &app.manifest, profile, os)?;
+    evidence["cargo"] = options.cargo_report(profile)?;
+    let options = &options.for_profile(profile)?;
     options.validate_for_backend(os)?;
     let out = prepare_output(root, out)?;
     if options.clean {

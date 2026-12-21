@@ -31,7 +31,7 @@ An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `r
 | --- | --- |
 | Cargo manifest | Packages, dependencies, and optional features |
 | Application firmware metadata | Binary, NuttX command, entry priority, and stack |
-| Platform profile | OS, board, devices, resources, and implementation bindings |
+| Platform profile | OS, board, devices, resources, implementation bindings, and product feature requests |
 | Overlay | An ordered change to a base profile |
 | Profile's `nuttx-config` fragment | Explicit native settings checked by NuttX |
 | NuttX BSP and Kconfig | Native pin/controller configuration and device registration |
@@ -134,6 +134,7 @@ Resolution applies inherited profile values, the child profile, declared overlay
 | Add native Kconfig values | `[kconfig-add]` appends each of its `enable`, `disable`, `set`, and `require` lists to the inherited or replaced `[kconfig]`; its `forbid-regex` pattern is combined with the existing alternatives |
 | Bind a capability left unbound by the base | Add its `[hal]` binding; an overlay cannot replace an existing binding |
 | Set the console device | Supply the complete `[console]` table; it replaces the inherited table |
+| Select optional Cargo features | `[cargo.features]` merges by feature name; `[cargo] default-features` replaces the inherited value |
 | Update a named resource or device | Merge the supplied properties; later scalar and array values replace earlier values |
 | Change a device's `compatible` or a resource's `binding` | Replace the whole record and supply its required fields again |
 | Change `wake` or a resource's `kconfig` | Replace that table as a unit |
@@ -151,6 +152,29 @@ claims, and conflicting declared native settings.
 For example, two revisions of an IoT device may use different supported peripheral parts while keeping the same application-level capability. Their profiles describe that difference. The application should not need to inspect a board name to choose its behavior.
 
 The [second-device example](examples.md#add-a-second-sensor-on-cores3) contains a complete overlay plus matching inspection, build, and board checks. When adapting it, keep the same overlay arguments on the inspection and real build commands. An overlay can select an implemented device; it cannot add the driver, BSP registration, or electrical support for a new part.
+
+### Select optional software features
+
+Use the profile or an overlay to enable an existing Cargo feature for a product
+variant. The Motion Tracker probe overlay, for example, enables the application's
+capture and messaging instrumentation hooks without changing native settings.
+
+```toml
+[cargo.features]
+probe = true
+```
+
+```sh
+cargo nxrs config motion_tracker-cores3 \
+  --overlay tests/profiles/motion-tracker-probe.overlay.toml
+```
+
+Set a feature to `false` in a later overlay to remove an earlier profile
+request. Feature names can include a direct dependency alias, such as
+`"dependency/feature"`. Under `[cargo]`, `default-features = false` disables
+the application's Cargo defaults. Required dependency features and features
+derived from hardware bindings still follow their Cargo and profile contracts.
+Use the same selection when building the product.
 
 ## Configure NuttX
 
@@ -190,6 +214,15 @@ Press **F2** to list the TOML profile and overlay files in the order NXRS applie
 Press **/** to search all loaded layers or **f** to filter one layer. Match field names, values, source paths, or direct `CONFIG_*` symbols. Results update as you type. Enter keeps the results so you can edit a match. Escape cancels typing or clears the results. The selected result shows its source file.
 
 Fields that directly name a native symbol show its `CONFIG_*` name. After editing a field, press **i** to compare the current draft with the same draft without that edit. A later overlay can override the field, and settings used only by the Rust build can leave the Kconfig values unchanged. Use **d** to discard an individual field edit. Review shows the combined effects of the full draft. Press F2 to return to the native menu.
+
+Press **F4** to inspect the resolved configuration, including inherited profile
+values, HAL bindings, build and resource budgets, and Cargo's selected production
+packages and effective features. Open a section or search with `/`. The worker
+resolves Cargo on demand using the selected target compiler. If the SDK is
+unavailable, the view shows the feature requests and explains why component
+resolution is pending. F2 opens the authored settings for editing. The NuttX
+menu continues to show effective native settings. `cargo nxrs config show`
+provides the same combined report as JSON.
 
 ### Resource mutex defaults
 

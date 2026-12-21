@@ -337,7 +337,11 @@ impl Browser {
         let items: Vec<_>;
         let title;
         if self.can_open() && self.file.is_none() {
-            title = "Profile layers · inheritance and overlay order".to_owned();
+            title = if self.layers.iter().all(|layer| layer.kind == "Resolved") {
+                "Resolved configuration".into()
+            } else {
+                "Profile layers · inheritance and overlay order".into()
+            };
             widths = [
                 table::MARK,
                 Constraint::Length(20),

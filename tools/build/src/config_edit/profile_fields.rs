@@ -60,6 +60,78 @@ pub struct Layer {
     pub fields: Vec<Field>,
 }
 
+/// Read-only rows from the same report used by `config show`. Keep native
+/// symbols in their existing Kconfig browser.
+pub fn resolved_layers(report: &serde_json::Value) -> Vec<Layer> {
+    use serde_json::{json, Value as Json};
+
+    fn collect_json(
+        value: &Json,
+        path: &mut Vec<String>,
+        sources: &Json,
+        fallback: &Path,
+        fields: &mut Vec<Field>,
+    ) {
+        if let Some(table) = value.as_object() {
+            for (name, child) in table {
+                path.push(name.clone());
+                collect_json(child, path, sources, fallback, fields);
+                path.pop();
+            }
+        } else {
+            let source = sources[path.join(".")]
+                .as_str()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| fallback.to_path_buf());
+            fields.push(Field {
+                key: FieldKey {
+                    source,
+                    path: path.clone(),
+                    index: None,
+                },
+                value: value.to_string(),
+                editable: false,
+            });
+        }
+    }
+
+    let mut profile = report["resolved-profile"].clone();
+    let sources = profile
+        .as_object_mut()
+        .and_then(|p| p.remove("setting-sources"))
+        .unwrap_or_default();
+    let resolution = &report["dependency_resolution"];
+    let cargo = json!({
+        "Requests": report["cargo"],
+        "Resolution": {
+            "status": resolution["status"], "reason": resolution["reason"],
+            "driver features": resolution["driver_features"],
+            "model features": resolution["model_features"],
+            "capability features": resolution["capability_features"],
+            "diagnostic features": resolution["diagnostic_features"]
+        },
+        "Packages": resolution["package_features"]
+    });
+    let mut budgets = report["resource-budgets"].clone();
+    if let Some(fields) = budgets.as_object_mut() {
+        fields.remove("native");
+    }
+    let policy = json!({"Build policy":report["build-policy"], "Resource budgets":budgets});
+    [
+        ("Effective profile", profile, sources),
+        ("Cargo components", cargo, Json::Null),
+        ("Build and budgets", policy, Json::Null),
+    ]
+    .into_iter()
+    .map(|(name, value, sources)| {
+        let path = PathBuf::from(name);
+        let mut fields = Vec::new();
+        collect_json(&value, &mut Vec::new(), &sources, &path, &mut fields);
+        Layer { path, kind: "Resolved", fields }
+    })
+    .collect()
+}
+
 impl Session {
     pub fn profile_layers(&self) -> Result<Vec<Layer>> {
         self.profile
