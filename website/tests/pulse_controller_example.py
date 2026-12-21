@@ -475,10 +475,26 @@ def validate_device_build(build_dir: Path, installed_image_sha256: str | None = 
                 check.get('name') == 'SIG_IGN' and check.get('status') == 'known-unsupported-SIG_IGN'):
             raise ValueError('candidate ABI check disagrees with the reported gate results')
     config = (build_dir / 'resolved.config').read_text()
-    required = data.get('kconfig', {}).get('require', [])
-    forbidden = data.get('kconfig', {}).get('forbid-regex')
-    if not required or any(line not in config.splitlines() for line in required) \
-            or (forbidden and re.search(forbidden, config, re.M)):
+    required = data.get('kconfig', {}).get('require', {})
+    if isinstance(required, dict):
+        actual = dict(re.findall(r'^CONFIG_([A-Za-z0-9_]+)=(.*)$', config, re.M))
+        expected = {**required, **data.get('resolved-nuttx-resources', {}).get('kconfig', {})}
+        def matches(key, value):
+            current = actual.get(key, 'n')
+            if current == value:
+                return True
+            base = 16 if current.lower().startswith('0x') or value.lower().startswith('0x') else 10
+            try:
+                return int(current, base) == int(value, base)
+            except ValueError:
+                return False
+        valid = bool(expected) and all(matches(key, value) for key, value in expected.items())
+    else:
+        # Previously retained CI artifacts use the old profile receipt schema.
+        forbidden = data.get('kconfig', {}).get('forbid-regex')
+        valid = bool(required) and all(line in config.splitlines() for line in required) \
+            and not (forbidden and re.search(forbidden, config, re.M))
+    if not valid:
         raise ValueError('candidate effective configuration violates its profile gates')
     arguments = re.findall(r'^CONFIG_NSH_MAXARGUMENTS=([0-9]+)$', config, re.M)
     if len(arguments) != 1 or int(arguments[0]) < 7:

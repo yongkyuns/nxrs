@@ -1269,7 +1269,6 @@ fn build_or_prepare(
         required(
             &read(&nuttx.join("include/nuttx/config.h"))?,
             &[format!("#define CONFIG_NUTTX_USERSPACE {ESP32S3_USERSPACE:#x}")],
-            "",
         )?;
     }
     reuse::write_if_changed(&out.join("resolved.config"), finalized.config.as_bytes())?;
@@ -2477,9 +2476,9 @@ mod tests {
         let config = read(&p).unwrap();
         assert!(config.contains(&format!("CONFIG_INIT_ARGS={}\n", values["INIT_ARGS"])));
         assert!(config.contains("CONFIG_KEEP=y"));
-        required(&config, &["CONFIG_FOO=y".into()], "^CONFIG_UNSAFE=y$").unwrap();
-        assert!(required(&config, &[], "^CONFIG_FOO=y$").is_err());
-        assert!(required(&config, &["CONFIG_MISSING=y".into()], "").is_err());
+        required(&config, &["CONFIG_FOO=y".into(), "# CONFIG_UNSAFE is not set".into()]).unwrap();
+        assert!(required(&config, &["# CONFIG_FOO is not set".into()]).is_err());
+        assert!(required(&config, &["CONFIG_MISSING=y".into()]).is_err());
     }
 
     #[test]
@@ -2500,7 +2499,8 @@ mod tests {
         configure(&path, &values).unwrap();
         let config = read(&path).unwrap();
         let requirements: Vec<_> = values.iter().map(|(key, value)| line(key, value)).collect();
-        required(&config, &requirements, "").unwrap();
+        required(&config, &requirements).unwrap();
+        required(&config, &["CONFIG_OFFSET=0x020000".into(), "CONFIG_PORT=02222".into()]).unwrap();
         assert!(config.contains("CONFIG_KEEP=y\n"));
         assert!(config.contains("# CONFIG_NET is not set\n"));
         assert!(!config.contains("CONFIG_PORT=22\n"));
@@ -2508,7 +2508,7 @@ mod tests {
             config.replace("CONFIG_PORT=2222\n", "CONFIG_PORT=22\n"),
             config.replace("CONFIG_OFFSET=0x20000\n", ""),
         ] {
-            assert!(required(&changed, &requirements, "").is_err());
+            assert!(required(&changed, &requirements).is_err());
         }
     }
 

@@ -5,12 +5,9 @@ hal = { tls = "nuttx" }
 [build]
 trace-only-backtrace = true
 
-[kconfig-add]
-# The startup routing control opens two emulated IPv4 interfaces at once.
-set = ["TUN_NINTERFACES=2"]
-require = ["CONFIG_TUN_NINTERFACES=2"]
-
 [kconfig.values]
+# The startup routing control opens two emulated IPv4 interfaces at once.
+TUN_NINTERFACES = 2
 ESP32S3_RNG = true
 DEV_RANDOM = true
 INIT_ENTRYPOINT = '"tracker_sim_init"'

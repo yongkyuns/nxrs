@@ -3,3 +3,6 @@ extends = "m5stack-cores3-dual-imu"
 
 [init]
 network = "on-acquire"
+
+[kconfig.values]
+NSH_DISABLEBG = false

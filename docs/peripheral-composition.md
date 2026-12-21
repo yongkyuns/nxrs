@@ -355,7 +355,7 @@ Resolution merges ancestor profiles, the child profile, the declared overlays
 from ancestor to child, and then command-line overlays in argument order.
 TOML overlays contain changes only and cannot recursively include overlays or
 change the target, BSP, execution OS or composition mode. A TOML overlay can
-also add `[kconfig.values]` requests or `[kconfig-add]` defaults, an initially
+also add `[kconfig.values]` requests or `[kconfig.require]` assertions, an initially
 unbound `[hal]` binding, or `[console]` settings without a composition. See
 [Profiles and overlays](../website/guide/profiles.md#apply-an-overlay). Other
 profile field changes require a named profile. Declared paths resolve

@@ -14,12 +14,20 @@ f32 = "software"
 f64 = "software"
 software-reason = "Explicit software-float test baseline; not a hardware-accelerated product profile."
 
-[kconfig]
-enable = ["DEBUG_CUSTOMOPT", "DEBUG_LINK_MAP", "FS_TMPFS"]
-disable = ["ARCH_FPU", "SMP", "DEBUG_SCHED", "DEBUG_SCHED_ERROR", "DISABLE_PTHREAD"]
-set = ['DEBUG_OPTLEVEL="-Os"', "PTHREAD_STACK_DEFAULT=4096"]
-require = [
-  "CONFIG_BUILD_FLAT=y", "CONFIG_ARCH_BOARD_MPS2_AN521=y", "CONFIG_FS_TMPFS=y",
-  "CONFIG_DEBUG_OPTLEVEL=\"-Os\"", "CONFIG_PTHREAD_STACK_DEFAULT=4096",
-]
-forbid-regex = "^CONFIG_(ARCH_FPU|SMP|DEBUG_SCHED|DEBUG_SCHED_ERROR|DISABLE_PTHREAD)=y$"
+[kconfig.values]
+DEBUG_CUSTOMOPT = true
+FS_TMPFS = true
+SMP = false
+DEBUG_SCHED = false
+DEBUG_SCHED_ERROR = false
+DISABLE_PTHREAD = false
+DEBUG_OPTLEVEL = '"-Os"'
+PTHREAD_STACK_DEFAULT = 4096
+
+[kconfig.require]
+BUILD_FLAT = true
+ARCH_BOARD_MPS2_AN521 = true
+SMP = false
+DEBUG_SCHED = false
+DEBUG_SCHED_ERROR = false
+DISABLE_PTHREAD = false

@@ -57,19 +57,10 @@ impl Policy {
         }
         let policy = Self { f32_hardware, arm: target.starts_with("thumb"), settings: settings.clone() };
         for (name, expected) in policy.native_settings() {
-            for (field, value) in [("enable", "y"), ("disable", "n")] {
-                if value != expected && profile.data["kconfig"][field].as_array()
-                    .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(&name)))
-                {
-                    return Err(format!("kconfig.{field} {name} contradicts the explicit math requirements"));
-                }
-            }
-            if let Some(items) = profile.data["kconfig"]["set"].as_array() {
-                for item in items {
-                    if let Some((key, value)) = item.as_str().and_then(|item| item.split_once('=')) {
-                        if key == name && value != expected {
-                            return Err(format!("kconfig.set {key}={value} contradicts the explicit math requirements"));
-                        }
+            for field in ["values", "require"] {
+                if let Some(value) = profile.data["kconfig"][field].get(&name) {
+                    if value.as_str() != Some(&expected) {
+                        return Err(format!("kconfig.{field}.{name} contradicts the explicit math requirements"));
                     }
                 }
             }
@@ -130,7 +121,7 @@ mod tests {
         assert!(Policy::resolve(&p).is_err());
         let policy = Policy::resolve(&profile("thumbv8m.main-nuttx-eabihf", "hardware", "software")).unwrap();
         let mut conflicting = profile("thumbv8m.main-nuttx-eabihf", "hardware", "software");
-        conflicting.data["kconfig"] = json!({"set":["ARCH_FPU=n"]});
+        conflicting.data["kconfig"] = json!({"values":{"ARCH_FPU":"n"}});
         assert!(Policy::resolve(&conflicting).is_err());
         assert!(policy.validate_config("CONFIG_LIBM_TOOLCHAIN=y\nCONFIG_DEBUG_LINK_MAP=y\n").is_err());
         assert!(policy.validate_config("CONFIG_LIBM_TOOLCHAIN=y\nCONFIG_DEBUG_LINK_MAP=y\nCONFIG_ARCH_FPU=y\nCONFIG_ARM_FPU_ABI_SOFT=y\n").is_err());

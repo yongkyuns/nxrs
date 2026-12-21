@@ -5,28 +5,20 @@ hal = { ble = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx" }
 [build]
 size-optimized = true
 
-[kconfig-add]
-# Match the product's separate PSRAM user heap for concurrent fusion and TLS.
-enable = ["ESP32S3_SPIRAM", "ESP32S3_SPIRAM_MODE_QUAD", "ESP32S3_SPIRAM_TYPE_ESPPSRAM64",
-  "ESP32S3_SPIRAM_SPEED_40M", "ESP32S3_SPIRAM_USER_HEAP", "ESP32S3_PSRAM_8M"]
-disable = ["ESP32S3_SPIRAM_COMMON_HEAP"]
-# The full-rate export test measures these task stacks and the ESP32-S3 heap.
-set = ["INIT_STACKSIZE=6144"]
-require = ["CONFIG_ESP32S3_SPIRAM=y", "CONFIG_ESP32S3_SPIRAM_USER_HEAP=y", "CONFIG_INIT_STACKSIZE=6144", "CONFIG_BLUETOOTH_TXCMD_STACKSIZE=2560", "CONFIG_BLUETOOTH_TXCONN_STACKSIZE=3072",
-  "CONFIG_DEBUG_FEATURES=y", "CONFIG_DEBUG_ASSERTIONS=y"]
-
-[watchdog]
-device = "/dev/watchdog0"
-mode = "runtime"
-
-[scheduling]
-background = 90
-normal = 100
-
-[devices.navigation]
-navigation-period-ms = 500
-
 [kconfig.values]
+# Match the product's separate PSRAM user heap for concurrent fusion and TLS.
+ESP32S3_SPIRAM = true
+ESP32S3_SPIRAM_MODE_QUAD = true
+ESP32S3_SPIRAM_TYPE_ESPPSRAM64 = true
+ESP32S3_SPIRAM_SPEED_40M = true
+ESP32S3_SPIRAM_USER_HEAP = true
+ESP32S3_PSRAM_8M = true
+ESP32S3_SPIRAM_COMMON_HEAP = false
+# The full-rate export test measures these task stacks and the ESP32-S3 heap.
+INIT_STACKSIZE = 6144
+# The three-TLS time-aiding launch uses 328 bytes and 19 argv entries.
+LINE_MAX = 384
+NSH_MAXARGUMENTS = 23
 WATCHDOG = true
 ESP32S3_MWDT0 = true
 BOARDCTL = true
@@ -37,9 +29,6 @@ DEBUG_ASSERTIONS_FILENAME = false
 STACK_COLORATION = true
 STACKCHECK_MARGIN = 256
 SYSTEM_STACKMONITOR = true
-# The three-TLS time-aiding launch uses 328 bytes and 19 argv entries.
-LINE_MAX = 384
-NSH_MAXARGUMENTS = 23
 # Explicit temporary storage for the predicted-aiding reload witness.
 FS_TMPFS = true
 # Keep the qualification console and omit commands unrelated to this fixture.
@@ -71,3 +60,20 @@ IOB_BUFSIZE = 256
 RAM_UART = true
 RAM_UART_BUFSIZE = 2048
 RAM_UART_POLLING_INTERVAL = 1000
+
+[kconfig.require]
+ESP32S3_SPIRAM = true
+ESP32S3_SPIRAM_USER_HEAP = true
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+
+[watchdog]
+device = "/dev/watchdog0"
+mode = "runtime"
+
+[scheduling]
+background = 90
+normal = 100
+
+[devices.navigation]
+navigation-period-ms = 500

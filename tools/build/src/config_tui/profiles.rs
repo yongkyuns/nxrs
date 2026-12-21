@@ -78,7 +78,7 @@ impl Browser {
                             "{} {} {} {}",
                             field.key.label(),
                             field.value,
-                            field.key.native_symbol(&field.value).unwrap_or_default(),
+                            field.key.native_symbol().unwrap_or_default(),
                             layer.path.display(),
                         )
                         .to_lowercase()
@@ -225,7 +225,7 @@ impl Browser {
                 let pending = draft.profile.get(&field.key).map(|value| {
                     format!(
                         "{value} {}",
-                        field.key.native_symbol(value).unwrap_or_default()
+                        field.key.native_symbol().unwrap_or_default()
                     )
                     .to_lowercase()
                 });
@@ -257,8 +257,12 @@ impl Browser {
                 "\nSource: {}",
                 source_path(root, &field.key.source)
             ));
-            if let Some(symbol) = field.key.native_symbol(value.unwrap_or(&field.value)) {
-                lines.push(format!("Native request · {symbol}"));
+            if let Some(symbol) = field.key.native_symbol() {
+                let kind = match field.key.path.as_slice() {
+                    [section, table, _] if section == "kconfig" && table == "require" => "requirement",
+                    _ => "request",
+                };
+                lines.push(format!("Native {kind} · {symbol}"));
             }
             lines.push(if field.editable {
                 "Space Edit · i Compare its NuttX effect".into()

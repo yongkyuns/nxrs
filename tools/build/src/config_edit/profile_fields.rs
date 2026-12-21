@@ -26,22 +26,10 @@ impl FieldKey {
 
     /// A symbol explicitly named by this field. Derived effects are obtained
     /// by comparing the resolved Kconfig values, not by maintaining a mapping.
-    pub fn native_symbol(&self, value: &str) -> Option<String> {
+    pub fn native_symbol(&self) -> Option<String> {
         let path: Vec<_> = self.path.iter().map(String::as_str).collect();
         let symbol = match path.as_slice() {
-            ["kconfig" | "kconfig-add", operation] => {
-                let value = value.parse::<Value>().ok()?;
-                let text = value.as_str()?;
-                return match *operation {
-                    "enable" | "disable" => Some(format!("CONFIG_{text}")),
-                    "set" => text
-                        .split_once('=')
-                        .map(|(name, _)| format!("CONFIG_{name}")),
-                    "require" => super::assignment(text).map(|(name, _)| format!("CONFIG_{name}")),
-                    _ => None,
-                };
-            }
-            ["kconfig", "values", name] => name,
+            ["kconfig", "values" | "require", name] => name,
             ["resources", _, "kconfig", name] => name,
             _ => return None,
         };

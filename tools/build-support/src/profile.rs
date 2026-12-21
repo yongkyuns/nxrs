@@ -203,7 +203,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "crossdev" | "machine" | "image" | "requires-qemu" | "hal" | "hal-features"
             | "composition" | "resources" | "devices" | "aliases" | "simulation" | "playback" | "overlays"
             | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
-            | "build" | "kconfig" | "kconfig-add" | "nuttx-config" | "cpus" | "scheduling" | "init"
+            | "build" | "kconfig" | "nuttx-config" | "cpus" | "scheduling" | "init"
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
             | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular" | "tls"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
@@ -229,10 +229,12 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
         }
     }
     if let Some(config) = data.get("kconfig") {
-        validate_kconfig_settings(config, "kconfig")?;
+        validate_kconfig_settings(config)?;
     }
-    if let Some(config) = data.get("kconfig-add") {
-        validate_kconfig_settings(config, "kconfig-add")?;
+    if let Some(cpus) = data.get("cpus") {
+        if !integer(cpus, 1, 2) {
+            return Err("cpus must be one or two CPUs".into());
+        }
     }
     validate_build_settings(data.get("build").unwrap_or(&Value::Null))
 }
@@ -266,7 +268,7 @@ pub fn kconfig_value(value: &str) -> bool {
     true
 }
 
-fn kconfig_literal(value: &Value) -> Option<String> {
+pub(crate) fn kconfig_literal(value: &Value) -> Option<String> {
     if let Some(enabled) = value.as_bool() {
         return Some(if enabled { "y" } else { "n" }.into());
     }
@@ -276,51 +278,38 @@ fn kconfig_literal(value: &Value) -> Option<String> {
     value.as_str().filter(|value| kconfig_value(value)).map(str::to_owned)
 }
 
-fn validate_kconfig_settings(config: &Value, field: &str) -> Result<()> {
-    for (key, value) in config
-        .as_object()
-        .ok_or_else(|| format!("{field} must be a table"))?
-    {
-        let valid = match key.as_str() {
-            "enable" | "disable" | "set" | "require" => value
-                .as_array()
-                .is_some_and(|items| items.iter().all(Value::is_string)),
-            "forbid-regex" => value.is_string(),
-            "values" if field == "kconfig" => {
-                for (name, value) in value.as_object().ok_or("kconfig.values must be a table")? {
-                    if !name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
-                        || name.starts_with("CONFIG_")
-                        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                        || kconfig_literal(value).is_none()
-                    {
-                        return Err(format!("invalid kconfig.values.{name}: expected a native symbol and literal"));
-                    }
-                }
-                true
+fn validate_kconfig_settings(config: &Value) -> Result<()> {
+    for (field, table) in config.as_object().ok_or("kconfig must be a table")? {
+        if !matches!(field.as_str(), "values" | "require") {
+            return Err(format!("unknown profile field kconfig.{field}"));
+        }
+        for (name, value) in table.as_object().ok_or_else(|| format!("kconfig.{field} must be a table"))? {
+            if !name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                || name.starts_with("CONFIG_")
+                || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || (value.as_str() != Some(KCONFIG_DEFAULT) && kconfig_literal(value).is_none())
+            {
+                return Err(format!(
+                    "invalid kconfig.{field}.{name}: expected a native symbol and literal"
+                ));
             }
-            _ => return Err(format!("unknown profile field {field}.{key}")),
-        };
-        if !valid {
-            return Err(format!("invalid {field}.{key} value"));
         }
     }
     Ok(())
 }
 
-/// Take strict native requests out of the legacy defaults table before that
-/// table is inherited or replaced. Normalize them to the same literal input
-/// accepted by the native resolver, retaining the layer's file and order.
-fn take_kconfig_values(data: &mut Value) -> Result<Option<BTreeMap<String, String>>> {
-    let Some(config) = data.get_mut("kconfig") else { return Ok(None) };
-    validate_kconfig_settings(config, "kconfig")?;
-    let config = config.as_object_mut().unwrap();
-    let Some(values) = config.remove("values") else { return Ok(None) };
-    if config.is_empty() {
-        data.as_object_mut().unwrap().remove("kconfig");
-    }
-    Ok(Some(values.as_object().unwrap().iter()
-        .map(|(name, value)| (name.clone(), kconfig_literal(value).unwrap()))
-        .collect()))
+/// A later layer may release an inherited request and let Kconfig resolve it.
+pub const KCONFIG_DEFAULT: &str = "default";
+
+fn kconfig_entries(table: &Value) -> BTreeMap<String, String> {
+    table.as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| {
+            let literal = kconfig_literal(value).unwrap_or_else(|| KCONFIG_DEFAULT.into());
+            (name.clone(), literal)
+        })
+        .collect()
 }
 
 /// Cargo validates feature names against the selected dependency graph. The
@@ -365,67 +354,6 @@ fn merge_cargo(
             _ => return Err(format!("invalid or unknown cargo.{key} setting")),
         }
     }
-    Ok(())
-}
-
-fn merge_kconfig_add(
-    data: &mut Value,
-    additions: &Value,
-    source: &Path,
-    origins: &mut overlay::Origins,
-) -> Result<()> {
-    validate_kconfig_settings(additions, "kconfig-add")?;
-    let additions = additions
-        .as_object()
-        .ok_or("kconfig-add must be a table")?;
-    let had_kconfig = data.get("kconfig").is_some();
-    {
-        let config = data
-            .as_object_mut()
-            .ok_or("profile must be a table")?
-            .entry("kconfig")
-            .or_insert_with(|| json!({}))
-            .as_object_mut()
-            .ok_or("kconfig must be a table")?;
-        for field in ["enable", "disable", "set", "require"] {
-            let Some(incoming) = additions.get(field) else {
-                continue;
-            };
-            config
-                .entry(field)
-                .or_insert_with(|| json!([]))
-                .as_array_mut()
-                .ok_or_else(|| {
-                    format!("{}: kconfig.{field} must be a list", source.display())
-                })?
-                .extend(incoming.as_array().ok_or("invalid kconfig-add value")?.iter().cloned());
-        }
-        if let Some(incoming) = additions.get("forbid-regex") {
-            let incoming = incoming
-                .as_str()
-                .ok_or("invalid kconfig-add.forbid-regex value")?;
-            let previous = config
-                .entry("forbid-regex")
-                .or_insert_with(|| json!(""))
-                .as_str()
-                .ok_or_else(|| {
-                    format!("{}: kconfig.forbid-regex must be a string", source.display())
-                })?
-                .to_owned();
-            if !incoming.is_empty() && previous != incoming {
-                *config.get_mut("forbid-regex").unwrap() = if previous.is_empty() {
-                    json!(incoming)
-                } else {
-                    json!(format!("(?:{previous})|(?:{incoming})"))
-                };
-            }
-        }
-    }
-    if !had_kconfig {
-        overlay::replace_origin(origins, "kconfig", &data["kconfig"], source);
-    }
-    overlay::replace_origin(origins, "kconfig-add", &Value::Object(additions.clone()), source);
-    data.as_object_mut().unwrap().remove("kconfig-add");
     Ok(())
 }
 
@@ -892,10 +820,19 @@ impl Profile {
                 profile.data["kconfig"]["values"] = json!({});
             }
             for (name, value) in values {
-                profile.data["kconfig"]["values"][name] = json!(value);
-                profile.origins.insert(format!("kconfig.values.{name}"), layer.path.clone());
+                if value == KCONFIG_DEFAULT {
+                    profile.data["kconfig"]["values"].as_object_mut().unwrap().remove(name);
+                    profile.origins.remove(&format!("kconfig.values.{name}"));
+                } else {
+                    profile.data["kconfig"]["values"][name] = json!(value);
+                    profile.origins.insert(format!("kconfig.values.{name}"), layer.path.clone());
+                }
             }
         }
+        if profile.data.get("kconfig").is_some() && profile.data.get("board").is_none() {
+            return Err("kconfig requires a NuttX board".into());
+        }
+        profile.cpu_count()?;
         profile.validate_hal_bindings(root)?;
         profile.load_catalogs(root)?;
         profile.resolve_nuttx_resources(root)?;
@@ -938,25 +875,44 @@ impl Profile {
         self.playback.as_ref()
     }
 
-    fn apply_overlay_settings(&mut self, patch: &mut Value, path: &Path) -> Result<()> {
-        if let Some(values) = take_kconfig_values(patch)? {
+    fn apply_kconfig(&mut self, input: &mut Value, path: &Path) -> Result<()> {
+        let Some(config) = input.as_object_mut().ok_or("expected a profile table")?.remove("kconfig") else {
+            return Ok(());
+        };
+        validate_kconfig_settings(&config)?;
+        if let Some(values) = config.get("values") {
             self.native_layers.push(NativeConfig {
                 declared_in: path.to_path_buf(),
                 path: path.to_path_buf(),
-                assignments: NativeAssignments::Values(values),
+                assignments: NativeAssignments::Values(kconfig_entries(values)),
             });
         }
+        for (name, value) in kconfig_entries(&config["require"]) {
+            if value == KCONFIG_DEFAULT {
+                if let Some(requirements) = self.data.get_mut("kconfig")
+                    .and_then(|config| config.get_mut("require"))
+                    .and_then(Value::as_object_mut)
+                {
+                    requirements.remove(&name);
+                }
+                self.origins.remove(&format!("kconfig.require.{name}"));
+            } else {
+                self.data["kconfig"]["require"][&name] = json!(value);
+                self.origins.insert(format!("kconfig.require.{name}"), path.to_path_buf());
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_overlay_settings(&mut self, patch: &mut Value, path: &Path) -> Result<()> {
+        self.apply_kconfig(patch, path)?;
         let fields = patch
             .as_object_mut()
             .ok_or_else(|| format!("{}: expected a table", path.display()))?;
-        let kconfig_add = fields.remove("kconfig-add");
         let hal = fields.remove("hal");
         let console = fields.remove("console");
         if let Some(cargo) = fields.remove("cargo") {
             merge_cargo(&mut self.data, &cargo, path, &mut self.origins)?;
-        }
-        if let Some(additions) = kconfig_add {
-            merge_kconfig_add(&mut self.data, &additions, path, &mut self.origins)?;
         }
         if let Some(bindings) = hal {
             let bindings = bindings
@@ -1238,13 +1194,7 @@ impl Profile {
         } else {
             Self::from_data(json!({"hal":{}}), Vec::new())
         };
-        if let Some(values) = take_kconfig_values(&mut child)? {
-            resolved.native_layers.push(NativeConfig {
-                declared_in: path.clone(),
-                path: path.clone(),
-                assignments: NativeAssignments::Values(values),
-            });
-        }
+        resolved.apply_kconfig(&mut child, &path)?;
         if let Some(overlays) = child.as_object_mut().unwrap().remove("overlays") {
             let names = overlays
                 .as_array()
@@ -1302,16 +1252,7 @@ impl Profile {
         resolved.origins.insert(String::new(), path.clone());
         resolved.sources.push(path.clone());
         resolved.inputs.push(input);
-        if let Some(additions) = resolved.data.get("kconfig-add").cloned() {
-            merge_kconfig_add(
-                &mut resolved.data,
-                &additions,
-                &path,
-                &mut resolved.origins,
-            )?;
-        }
         resolved.validate_hal_bindings(root)?;
-        resolved.configure_cpus()?;
         Ok(resolved)
     }
 
@@ -1643,17 +1584,13 @@ impl Profile {
         self.tls_record_bytes()?;
         self.cellular_uart()?;
         if let Some(memory) = self.data.get("memory") {
-            let requires = |setting: &str| {
-                self.data["kconfig"]["require"]
-                    .as_array()
-                    .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(setting)))
-            };
+            let requires = |setting: &str| self.data["kconfig"]["require"][setting] == "y";
             if self.binding("execution") != "nuttx"
                 || !keys(memory, &["kernel", "user"], &[])
                 || memory["kernel"] != "internal"
                 || memory["user"] != "external"
-                || !requires("CONFIG_BUILD_FLAT=y")
-                || !requires("CONFIG_MM_KERNEL_HEAP=y")
+                || !requires("BUILD_FLAT")
+                || !requires("MM_KERNEL_HEAP")
             {
                 return Err("memory placement requires flat NuttX execution, a separate kernel heap, and the internal-kernel/external-user layout".into());
             }
@@ -1867,83 +1804,14 @@ impl Profile {
     pub fn wifi_exclusive_station(&self) -> bool {
         self.data["wifi"]["exclusive-station"] == true
     }
-    fn configure_cpus(&mut self) -> Result<()> {
-        let Some(c) = self.data.get("cpus") else {
-            return Ok(());
+    pub fn cpu_count(&self) -> Result<Option<u64>> {
+        let Some(cpus) = self.data.get("cpus") else {
+            return Ok(None);
         };
-        if !integer(c, 1, 2) || self.data.get("board").is_none() {
+        if !integer(cpus, 1, 2) || self.data.get("board").is_none() {
             return Err("cpus requires a NuttX profile and one or two CPUs".into());
         }
-        let cpus = c.as_u64().unwrap();
-        let config = self.data.as_object_mut().unwrap().entry("kconfig").or_insert(json!({}));
-        let fields = config.as_object_mut().ok_or("invalid Kconfig table")?;
-        for name in ["enable", "disable", "set", "require"] {
-            fields.entry(name).or_insert(json!([]));
-        }
-        let config = &mut self.data["kconfig"];
-        for key in ["enable", "disable"] {
-            let a = config[key].as_array_mut().ok_or("invalid Kconfig table")?;
-            a.retain(|v| v != "SMP");
-        }
-        for key in ["set", "require"] {
-            let a = config[key].as_array_mut().ok_or("invalid Kconfig table")?;
-            a.retain(|v| {
-                !v.as_str().is_some_and(|s| {
-                    s.starts_with("SMP_NCPUS=")
-                        || s.starts_with("CONFIG_SMP_NCPUS=")
-                        || ["CONFIG_SMP=y", "# CONFIG_SMP is not set"].contains(&s)
-                })
-            });
-        }
-        config[if cpus == 2 { "enable" } else { "disable" }]
-            .as_array_mut()
-            .unwrap()
-            .push(json!("SMP"));
-        config["require"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!(if cpus == 2 {
-                "CONFIG_SMP=y"
-            } else {
-                "# CONFIG_SMP is not set"
-            }));
-        if cpus == 2 {
-            config["set"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!("SMP_NCPUS=2"));
-            config["require"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!("CONFIG_SMP_NCPUS=2"));
-            for counter in ["ARCH_PERF_EVENTS", "PERF_OVERFLOW_CORRECTION"] {
-                config["enable"]
-                    .as_array_mut()
-                    .unwrap()
-                    .retain(|v| v != counter);
-                let disabled = config["disable"].as_array_mut().unwrap();
-                disabled.retain(|v| v != counter);
-                disabled.push(json!(counter));
-                config["require"]
-                    .as_array_mut()
-                    .unwrap()
-                    .retain(|v| v != &format!("CONFIG_{counter}=y"));
-            }
-            const SMP_FORBIDDEN: &str =
-                "^CONFIG_(ARCH_PERF_EVENTS|PERF_OVERFLOW_CORRECTION|TIMER_ARCH|ALARM_ARCH)=y$";
-            let previous = config.get("forbid-regex").map(|value| {
-                value.as_str().ok_or("invalid Kconfig forbid-regex")
-            }).transpose()?;
-            // Re-resolving inheritance must not accumulate the derived suffix.
-            match previous {
-                None => config["forbid-regex"] = json!(SMP_FORBIDDEN),
-                Some(previous) if !previous.contains(SMP_FORBIDDEN) => {
-                    config["forbid-regex"] = json!(format!("(?:{previous})|{SMP_FORBIDDEN}"));
-                }
-                Some(_) => {}
-            }
-        }
-        Ok(())
+        Ok(cpus.as_u64())
     }
     pub fn cargo_output(&self, root: &Path, capability: &str, os: &str) -> Result<Vec<String>> {
         if !CAPABILITIES.contains(&capability) {
@@ -2114,7 +1982,7 @@ mod tests {
         assert!(wrong_region.validate_resources().unwrap_err().contains("memory placement"));
 
         let mut shared_heap = profile;
-        shared_heap.data["kconfig"]["require"] = json!(["CONFIG_BUILD_FLAT=y"]);
+        shared_heap.data["kconfig"]["require"] = json!({"BUILD_FLAT":"y"});
         assert!(shared_heap.validate_resources().unwrap_err().contains("memory placement"));
     }
 
@@ -2132,7 +2000,7 @@ mod tests {
             ("[build]\nsize_optimized=true\n", "build.size_optimized"),
             ("[build]\nsize-optimized='true'\n", "build.size-optimized"),
             ("[kconfig]\nenabel=['NET']\n", "kconfig.enabel"),
-            ("[kconfig-add]\nenabel=['NET']\n", "kconfig-add.enabel"),
+            ("[kconfig-add]\nenabel=['NET']\n", "kconfig-add"),
             ("[kconfig.values]\nCONFIG_NET=true\n", "kconfig.values.CONFIG_NET"),
             ("[kconfig.values]\nNET=['y']\n", "kconfig.values.NET"),
         ] {
@@ -2147,14 +2015,14 @@ mod tests {
     }
 
     #[test]
-    fn cpu_selection_does_not_need_a_legacy_kconfig_table() {
+    fn cpu_selection_does_not_need_native_assignments() {
         let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
         let root = &temp.0;
         fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
         fs::create_dir_all(root.join("tests/profiles")).unwrap();
         fs::write(root.join("tests/profiles/board.toml"), "board='test:nsh'\ncpus=2\n[kconfig.values]\nPORT=1234\n").unwrap();
         let profile = Profile::resolve(root, "board").unwrap();
-        assert!(profile.data["kconfig"]["enable"].as_array().unwrap().contains(&json!("SMP")));
+        assert_eq!(profile.cpu_count().unwrap(), Some(2));
         assert_eq!(profile.data["kconfig"]["values"]["PORT"], "1234");
     }
 
@@ -2199,72 +2067,26 @@ mod tests {
     }
 
     #[test]
-    fn kconfig_add_keeps_inherited_settings_and_their_sources() {
+    fn kconfig_maps_merge_by_symbol_and_can_release_inherited_entries() {
         let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
         let root = temporary.0.canonicalize().unwrap();
         fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
-        fs::create_dir_all(root.join("tests/profiles")).unwrap();
-        let base = root.join("tests/profiles/base.toml");
-        let child = root.join("tests/profiles/child.toml");
-        fs::write(
-            &base,
-            "[kconfig]\nenable=['RAW_BINARY']\ndisable=['SMP']\nset=['USEC_PER_TICK=1000']\nrequire=['CONFIG_BUILD_FLAT=y']\nforbid-regex='^CONFIG_SMP=y$'\n",
-        )
-        .unwrap();
-        fs::write(
-            &child,
-            "extends='base'\n[kconfig-add]\nenable=['SYSLOG']\ndisable=['SYSLOG_CONSOLE']\nset=['RAMLOG_BUFSIZE=1032']\nrequire=['CONFIG_SYSLOG=y']\nforbid-regex='^CONFIG_SYSLOG_CONSOLE=y$'\n",
-        )
-        .unwrap();
-        let base = base.canonicalize().unwrap();
-        let child = child.canonicalize().unwrap();
-        let profile = Profile::resolve(&root, "child").unwrap();
-        assert_eq!(
-            profile.data["kconfig"]["enable"],
-            json!(["RAW_BINARY", "SYSLOG"])
-        );
-        assert_eq!(
-            profile.data["kconfig"]["disable"],
-            json!(["SMP", "SYSLOG_CONSOLE"])
-        );
-        assert_eq!(
-            profile.data["kconfig"]["set"],
-            json!(["USEC_PER_TICK=1000", "RAMLOG_BUFSIZE=1032"])
-        );
-        assert_eq!(
-            profile.data["kconfig"]["require"],
-            json!(["CONFIG_BUILD_FLAT=y", "CONFIG_SYSLOG=y"])
-        );
-        assert_eq!(
-            profile.data["kconfig"]["forbid-regex"],
-            json!("(?:^CONFIG_SMP=y$)|(?:^CONFIG_SYSLOG_CONSOLE=y$)")
-        );
-        assert!(profile.data.get("kconfig-add").is_none());
-        assert_eq!(profile.source_of("kconfig"), Some(base.as_path()));
-        assert_eq!(profile.source_of("kconfig-add"), Some(child.as_path()));
-    }
-
-    #[test]
-    fn kconfig_add_uses_a_replaced_table_as_its_base() {
-        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
-        let root = temporary.0.canonicalize().unwrap();
-        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
-        fs::create_dir_all(root.join("tests/profiles")).unwrap();
-        fs::write(
-            root.join("tests/profiles/base.toml"),
-            "[kconfig]\nenable=['PARENT_ONLY']\n",
-        )
-        .unwrap();
-        fs::write(
-            root.join("tests/profiles/child.toml"),
-            "extends='base'\n[kconfig]\nenable=['CHILD_ONLY']\n[kconfig-add]\nenable=['ADDED']\n",
-        )
-        .unwrap();
-        let profile = Profile::resolve(&root, "child").unwrap();
-        assert_eq!(
-            profile.data["kconfig"]["enable"],
-            json!(["CHILD_ONLY", "ADDED"])
-        );
+        let profiles = root.join("tests/profiles");
+        fs::create_dir_all(&profiles).unwrap();
+        let base = profiles.join("base.toml");
+        let child = profiles.join("child.toml");
+        let overlay = profiles.join("radio.overlay.toml");
+        fs::write(&base, "board='test:nsh'\n[kconfig.values]\nRAW_BINARY=true\nPORT=12\nOLD=true\n[kconfig.require]\nBUILD_FLAT=true\nSMP=false\n").unwrap();
+        fs::write(&child, "extends='base'\n[kconfig.values]\nPORT=13\nOLD='default'\n[kconfig.require]\nSMP='default'\n").unwrap();
+        fs::write(&overlay, "[kconfig.values]\nPORT=14\nSYSLOG=true\n[kconfig.require]\nRAMLOG=true\n").unwrap();
+        let profile = Profile::resolve_with_overlays(&root, "child", std::slice::from_ref(&overlay)).unwrap();
+        assert_eq!(profile.data["kconfig"]["values"], json!({"RAW_BINARY":"y", "PORT":"14", "SYSLOG":"y"}));
+        assert_eq!(profile.data["kconfig"]["require"], json!({"BUILD_FLAT":"y", "RAMLOG":"y"}));
+        assert_eq!(profile.source_of("kconfig.values.RAW_BINARY"), Some(base.as_path()));
+        assert_eq!(profile.source_of("kconfig.values.PORT"), Some(overlay.as_path()));
+        assert_eq!(profile.source_of("kconfig.require.RAMLOG"), Some(overlay.as_path()));
+        assert_eq!(profile.source_of("kconfig.values.OLD"), None);
+        assert_eq!(profile.source_of("kconfig.require.SMP"), None);
     }
 
     #[test]
@@ -2282,13 +2104,13 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("tests/profiles/base.toml"),
-            "[kconfig]\nenable=['RAW_BINARY']\n",
+            "board='test:nsh'\n[kconfig.values]\nRAW_BINARY=true\n",
         )
         .unwrap();
         let overlay = root.join("tests/profiles/pil.overlay.toml");
         fs::write(
             &overlay,
-            "hal={console='nuttx'}\n[console]\ndevice='/dev/console'\n[kconfig-add]\nenable=['SYSLOG']\n",
+            "hal={console='nuttx'}\n[console]\ndevice='/dev/console'\n[kconfig.values]\nSYSLOG=true\n",
         )
         .unwrap();
         let overlay = overlay.canonicalize().unwrap();
@@ -2301,14 +2123,14 @@ mod tests {
         assert_eq!(profile.binding("console"), "nuttx");
         assert_eq!(profile.data["console"]["device"], json!("/dev/console"));
         assert_eq!(
-            profile.data["kconfig"]["enable"],
-            json!(["RAW_BINARY", "SYSLOG"])
+            profile.data["kconfig"]["values"],
+            json!({"RAW_BINARY":"y", "SYSLOG":"y"})
         );
         assert_eq!(profile.source_of("hal.console"), Some(overlay.as_path()));
         assert_eq!(profile.source_of("console.device"), Some(overlay.as_path()));
-        assert_eq!(profile.source_of("kconfig-add"), Some(overlay.as_path()));
+        assert_eq!(profile.source_of("kconfig.values.SYSLOG"), Some(overlay.as_path()));
         let report = profile.json().unwrap();
-        assert_eq!(report["setting-sources"]["kconfig-add"], json!(overlay));
+        assert_eq!(report["setting-sources"]["kconfig.values.SYSLOG"], json!(overlay));
 
         fs::write(&overlay, "hal={execution='linux'}\n").unwrap();
         let error = Profile::resolve_with_overlays(
@@ -2346,7 +2168,7 @@ mod tests {
         let parent_fragment = platform.join("native.conf");
         let child = variants.join("variant.toml");
         let child_fragment = variants.join("native.conf");
-        fs::write(&parent, "name='board'\nboard='test:nsh'\nnuttx-config='native.conf'\n[kconfig]\nenable=['DEBUG_FEATURES']\n").unwrap();
+        fs::write(&parent, "name='board'\nboard='test:nsh'\nnuttx-config='native.conf'\n[kconfig.values]\nDEBUG_FEATURES=true\n").unwrap();
         fs::write(&parent_fragment, "CONFIG_DEBUG_ASSERTIONS=y\n").unwrap();
         fs::write(&child, "extends='board'\n").unwrap();
         let inherited = Profile::resolve(&root, "variant").unwrap();

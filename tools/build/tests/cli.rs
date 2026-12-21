@@ -1552,8 +1552,7 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
     fs::write(
         root.0.join("tests/profiles/native-test.toml"),
         "execution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\n\
-         [math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[kconfig]\nrequire = [\"CONFIG_REQUIRED_SIZE=4096\"]\n\
-         forbid-regex = \"^CONFIG_FORBIDDEN=y$\"\n",
+         [math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[kconfig.require]\nREQUIRED_SIZE = 4096\nFORBIDDEN = false\n",
     )
     .unwrap();
     let base = [
@@ -1619,7 +1618,7 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
         ("--kconfig-disable", "DEV_URANDOM", "builder requirement"),
         ("--kconfig-set", "SIG_DEFAULT=y", "builder requirement"),
         ("--kconfig-set", "REQUIRED_SIZE=8192", "profile requirement"),
-        ("--kconfig-set", "FORBIDDEN=y", "forbidden by the profile"),
+        ("--kconfig-set", "FORBIDDEN=y", "profile requirement"),
     ] {
         let args: Vec<_> = base.into_iter().chain([option, assignment]).collect();
         let output = frontend(&root.0, &root.0, &args);

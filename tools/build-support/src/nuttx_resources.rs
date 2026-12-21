@@ -148,12 +148,11 @@ pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
             json!({"binding": name, "device": binding.device, "kconfig": pins}),
         );
     }
-    let config = data
-        .as_object_mut()
-        .ok_or("profile must be a table")?
-        .entry("kconfig")
-        .or_insert(json!({}));
-    merge_config(config, &settings)?;
+    for field in ["values", "require"] {
+        for (key, value) in data["kconfig"][field].as_object().into_iter().flatten() {
+            check(&settings, key, &crate::profile::kconfig_literal(value).ok_or("invalid Kconfig literal")?)?;
+        }
+    }
     data["resolved-nuttx-resources"] = json!({"selections": selections, "kconfig": settings, "pin-namespace": board.pin_namespace});
     Ok(())
 }
@@ -201,44 +200,6 @@ fn check(settings: &BTreeMap<String, String>, key: &str, value: &str) -> Result<
     if let Some(required) = settings.get(key) {
         if required != value {
             return Err(format!("Kconfig {key}={value} conflicts with BSP resource requirement {key}={required}; change the resource selection"));
-        }
-    }
-    Ok(())
-}
-
-fn merge_config(config: &mut Value, settings: &BTreeMap<String, String>) -> Result<()> {
-    let config = config.as_object_mut().ok_or("kconfig must be a table")?;
-    for field in ["enable", "disable", "set", "require"] {
-        let list = config
-            .entry(field)
-            .or_insert(json!([]))
-            .as_array_mut()
-            .ok_or("invalid Kconfig list")?;
-        for entry in list.iter() {
-            let entry = entry.as_str().ok_or("Kconfig entries must be strings")?;
-            let (key, value) = match field {
-                "enable" => (entry, "y"),
-                "disable" => (entry, "n"),
-                _ => assignment(entry).ok_or("invalid Kconfig assignment")?,
-            };
-            check(settings, key, value)?;
-        }
-        for (key, value) in settings {
-            let entry = match (field, value.as_str()) {
-                ("enable", "y") | ("disable", "n") => Some(key.clone()),
-                // Kconfig omits disabled symbols with unmet dependencies.
-                // validate_config checks these as absent or explicitly disabled.
-                ("require", "n") => None,
-                ("require", _) => Some(format!("CONFIG_{key}={value}")),
-                ("set", value) if !["y", "n"].contains(&value) => Some(format!("{key}={value}")),
-                _ => None,
-            };
-            if let Some(entry) = entry {
-                let entry = json!(entry);
-                if !list.contains(&entry) {
-                    list.push(entry);
-                }
-            }
         }
     }
     Ok(())
@@ -349,10 +310,7 @@ mod tests {
         assert_eq!(config["ESP32S3_I2C1_SCLPIN"], "39");
         assert!(config.get("ESP32S3_I2C0").is_none());
         assert!(config.get("DEV_GPIO").is_none());
-        assert!(p.data["kconfig"]["require"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("CONFIG_ESP32S3_I2C1_SDAPIN=38")));
+        assert!(p.data["kconfig"]["values"].get("ESP32S3_I2C1_SDAPIN").is_none());
         assert!(p
             .source_paths()
             .any(|p| p.ends_with("resources/esp32s3-devkit.toml")));
@@ -417,18 +375,18 @@ mod tests {
                 "BSP binding requires",
             ),
             (
-                "/kconfig/disable",
-                json!(["I2C_DRIVER"]),
+                "/kconfig/values",
+                json!({"I2C_DRIVER":false}),
                 "conflicts with BSP",
             ),
             (
-                "/kconfig/set",
-                json!(["ESP32S3_I2C0_SDAPIN=7"]),
+                "/kconfig/values",
+                json!({"ESP32S3_I2C0_SDAPIN":7}),
                 "conflicts with BSP",
             ),
             (
                 "/kconfig/require",
-                json!(["CONFIG_ESP32S3_I2C0=n"]),
+                json!({"ESP32S3_I2C0":false}),
                 "conflicts with BSP",
             ),
         ] {

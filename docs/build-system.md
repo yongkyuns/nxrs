@@ -43,7 +43,7 @@ add profile settings such as a console binding and `[kconfig.values]` requests. 
 fields a TOML overlay can add.
 
 Profile resolution rejects unknown top-level fields and unknown or mistyped
-`[build]`, `[kconfig]`, and `[kconfig-add]` fields before inheritance or SDK
+`[build]`, `[kconfig.values]`, and `[kconfig.require]` fields before inheritance or SDK
 preparation. Keep product-owned annotations under `[metadata]`; NXRS retains
 them as source data but they do not select firmware behavior. This catches a
 misspelled `[build]` table in the same way for profile inspection, dry runs,
@@ -310,13 +310,19 @@ command-line overlays in order. Direct `--kconfig-*` requests apply last.
 The editor saves native changes in the selected profile, or in the active
 overlay that supplies the symbol. Review identifies the destination.
 
-Existing `[kconfig]` `enable`, `disable`, and `set` lists supply defaults.
-Explicit `[kconfig.values]` requests override those defaults and must resolve
-successfully in native Kconfig. Mandatory `require`, `forbid-regex`, and BSP
-constraints continue to apply. A child profile replaces the legacy defaults
-table when it supplies one. `[kconfig-add]` appends default and requirement
-lists. `[kconfig.values]` inherits independently by symbol, and an overlay
-can contain this table without a device composition.
+`[kconfig.require]` asserts the effective value of an independently derived
+or mandatory setting without assigning it. Use the same symbol and literal
+syntax as `[kconfig.values]`. Native Kconfig verifies both tables. The build
+and BSP still enforce settings they own, including those selected by `cpus`
+and resource bindings. A later profile or overlay can replace an individual
+entry in either table. Use the reserved string `"default"` to release an
+inherited assignment or assertion when the selected variant no longer needs it.
+The editor's reset removes a local assignment, revealing the inherited value.
+
+Existing profiles using `enable`, `disable`, or `set` lists should migrate to
+`[kconfig.values]`. Convert independent `require` and `forbid-regex` checks to
+`[kconfig.require]`, using `false` to assert a disabled symbol. Profiles and
+overlays use the same merge rule, so `kconfig-add` is retired.
 
 Existing `nuttx-config` references and native `.conf` overlays remain supported
 for importing Kconfig fragments. The referenced fragment is applied at its
@@ -479,7 +485,7 @@ the resulting static and dynamic memory in each product; removing the global
 pool does not make inheritance or its bookkeeping free.
 
 The [policy implementation](../tools/build/src/mutex_policy.rs) rejects
-conflicting profile defaults, native fragments, overlays and raw `--kconfig-*`
+conflicting profile values, native fragments, overlays and raw `--kconfig-*`
 requests. The configuration editor shows the values as owned by the NXRS
 resource-mutex policy. Configuration checks and real builds verify the effective
 values after native resolution; a dry run checks requests without establishing
@@ -590,8 +596,8 @@ strings. Preserve the double quotes in a string value by quoting the complete
 assignment for your shell. These inputs are recorded in build evidence, so keep
 credentials and private keys out of them.
 
-Explicit settings override profile defaults, but cannot contradict a profile's
-required/forbidden settings, BSP resource wiring, generated init settings, or
+Command-line settings override profile values, subject to the profile's
+assertions, BSP resource wiring, generated init settings, and
 the builder's required ABI/runtime configuration, including the
 [resource mutex policy](#resource-mutex-policy). Conflicting repeated requests
 are rejected; repeating the same value is allowed. `--dry-run` reports the

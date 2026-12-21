@@ -4,3 +4,9 @@ extends = "cores3-imu-qualification"
 [build]
 size-optimized = true
 protected-runtime = true
+
+[kconfig.values]
+ESP32S3_SPIRAM_COMMON_HEAP = false
+
+# Clear inherited settings that do not apply to this product.
+RAW_BINARY = "default"

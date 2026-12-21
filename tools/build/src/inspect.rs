@@ -139,7 +139,7 @@ pub fn query(request: Value) -> Result<Value> {
                         .ok_or("invalid requirement".into())
                 })
                 .collect::<Result<Vec<_>>>()?;
-            crate::nuttx_config::required(&crate::read(path)?, &required, "")?;
+            crate::nuttx_config::required(&crate::read(path)?, &required)?;
             Ok(Value::Null)
         }
         "release-version" => Ok(json!(crate::source::release_version(

@@ -3342,8 +3342,8 @@ mod tests {
         ));
         let field = FieldKey {
             source: screen.session.root.join("board.overlay.toml"),
-            path: vec!["kconfig-add".into(), "set".into()],
-            index: Some(0),
+            path: vec!["kconfig".into(), "values".into(), "DEBUG".into()],
+            index: None,
         };
         screen.profiles = Some(profiles::Browser::new(vec![
             nxrs_build::config_edit::Layer {
@@ -3358,7 +3358,7 @@ mod tests {
                     },
                     nxrs_build::config_edit::Field {
                         key: field.clone(),
-                        value: "\"DEBUG=n\"".into(),
+                        value: "false".into(),
                         editable: true,
                     },
                 ],
@@ -3371,20 +3371,20 @@ mod tests {
         screen.key(key(KeyCode::Enter)).unwrap();
         let inspected = render(&mut screen, 80, 25);
         assert!(inspected.contains("Native request · CONFIG_DEBUG"));
-        assert!(inspected.contains("kconfig-add.set[0]"));
+        assert!(inspected.contains("kconfig.values.DEBUG"));
         screen.key(key(KeyCode::Char(' '))).unwrap();
-        screen.input = "\"DEBUG=y\"".into();
+        screen.input = "true".into();
         screen.key(key(KeyCode::Enter)).unwrap();
         let Work::Preview(2, draft, false) = requests.try_recv().unwrap() else {
             panic!("profile edit must resolve with the other draft edits");
         };
-        assert_eq!(draft.profile[&field], "\"DEBUG=y\"");
+        assert_eq!(draft.profile[&field], "true");
         screen.key(key(KeyCode::Char('i'))).unwrap();
         let Work::Compare(2, compared, draft) = requests.try_recv().unwrap() else {
             panic!("comparison must resolve the selected field on the worker");
         };
         assert_eq!(compared, field);
-        assert_eq!(draft.profile[&field], "\"DEBUG=y\"");
+        assert_eq!(draft.profile[&field], "true");
         screen.accept(Resolved::Compared(2, field, "CONFIG_DEBUG: n → y".into()));
         assert!(render(&mut screen, 100, 25).contains("CONFIG_DEBUG: n → y"));
         assert!(screen.pending, "isolated comparison must not admit saving");
@@ -3397,7 +3397,7 @@ mod tests {
             1,
             preview(json!({"BLUETOOTH_STACK":symbol("Bluetooth stack","2048","y")})),
         ));
-        let make_layer = |name, kind, value| {
+        let make_layer = |name, kind, value: &str| {
             let path = screen.session.root.join(name);
             nxrs_build::config_edit::Layer {
                 path: path.clone(),
@@ -3405,10 +3405,10 @@ mod tests {
                 fields: vec![nxrs_build::config_edit::Field {
                     key: FieldKey {
                         source: path,
-                        path: vec!["kconfig".into(), "set".into()],
-                        index: Some(0),
+                        path: vec!["kconfig".into(), "values".into(), "BLUETOOTH_STACK".into()],
+                        index: None,
                     },
-                    value: format!("\"BLUETOOTH_STACK={value}\""),
+                    value: value.to_owned(),
                     editable: true,
                 }],
             }
@@ -3443,20 +3443,20 @@ mod tests {
         screen.key(key(KeyCode::Char('/'))).unwrap();
         screen.key(key(KeyCode::Enter)).unwrap();
         screen.key(key(KeyCode::Char(' '))).unwrap();
-        screen.input = "\"DEBUG_ASSERTIONS=y\"".into();
+        screen.input = "4096".into();
         screen.key(key(KeyCode::Enter)).unwrap();
         let Work::Preview(2, draft, false) = requests.try_recv().unwrap() else {
             panic!("editing a search result must resolve the draft");
         };
         assert_eq!(draft.profile.len(), 1);
-        assert_eq!(draft.profile[&field], "\"DEBUG_ASSERTIONS=y\"");
+        assert_eq!(draft.profile[&field], "4096");
         assert_eq!(
             screen.profiles.as_ref().unwrap().field().unwrap().key,
             field
         );
         let draft_result = render(&mut screen, 100, 25);
         assert!(
-            draft_result.contains("DEBUG_ASSERTIONS=y")
+            draft_result.contains("4096")
                 && draft_result.contains("radio.overlay.toml")
         );
         screen.key(key(KeyCode::Esc)).unwrap();

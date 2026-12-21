@@ -560,9 +560,9 @@ core or platform knowledge.
 
 Bindings merge by capability; a TOML overlay may add a capability the base
 leaves unbound, while `"none"` explicitly removes an inherited binding in a
-named child. Other fields/tables replace the parent's value. In particular,
-Kconfig lists are not silently concatenated: `[kconfig-add]` is the explicit
-opt-in, appending its lists and combining its `forbid-regex` alternatives. Git
+named child. Other fields and tables replace the parent's value except for
+explicitly documented merge rules. `[kconfig.values]` and `[kconfig.require]`
+merge by native symbol, with `"default"` releasing an inherited entry. Git
 records platform history; named variants represent actual board/product/test
 differences.
 

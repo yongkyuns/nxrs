@@ -350,8 +350,7 @@ def candidate_fixture(directory, profile='wroom-pulse'):
         'data': {'name': profile, 'target': target, 'board': board, 'image': 'nuttx.bin',
                  'requires-qemu': False, 'composition': {'mode': 'hardware', 'version': 1},
                  'hal': {name: 'nuttx' for name in ('pulse', 'boot', 'watchdog')},
-                 'kconfig': {'require': ['CONFIG_DEV_GPIO=y'],
-                             'forbid-regex': '^CONFIG_SMP=y$'}},
+                 'kconfig': {'require': {'DEV_GPIO': 'y', 'SMP': 'n'}}},
     }
     provider = {
         'app_manifest': manifest, 'app_package': 'nxrs-pulse-controller', 'platform': profile,
@@ -434,7 +433,7 @@ class SerialBuildTests(unittest.TestCase):
             ('resolved-profile.json', lambda x: x['data']['composition'].update(mode='qualification')),
             ('resolved-profile.json', lambda x: x['data'].update(target='other-target')),
             ('resolved-profile.json', lambda x: x.update(semantic_digest='f' * 64)),
-            ('resolved-profile.json', lambda x: x['data']['kconfig'].update(require=['CONFIG_ABSENT=y'])),
+            ('resolved-profile.json', lambda x: x['data']['kconfig'].update(require={'ABSENT': 'y'})),
             ('provider-selection.json', lambda x: x.update(app_package='nxrs-another-app')),
             ('provider-selection.json', lambda x: x['providers'][0].update(implementation='mock')),
             ('provider-selection.json', lambda x: x['resolved-composition']['graph'].update(mode='mock')),

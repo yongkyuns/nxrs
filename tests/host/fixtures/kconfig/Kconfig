@@ -11,6 +11,10 @@ config LIMIT
     range 1 10
     default 5
 
+config ADDRESS
+    hex
+    default 0x10
+
 config ALT
     bool "Alternate prerequisite"
 

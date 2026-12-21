@@ -595,7 +595,7 @@ mod tests {
         fs::write(
             &profile,
             format!(
-                "{}\n[kconfig]\nset = [\n  \"DEBUG_ASSERTIONS=n\", # keep the explanation\n]\n",
+                "{}\n[kconfig.values]\nDEBUG_ASSERTIONS = false # keep the explanation\n",
                 fs::read_to_string(&profile).unwrap(),
             ),
         )
@@ -603,7 +603,7 @@ mod tests {
         let overlay = opening.root.join("local.overlay.toml");
         fs::write(
             &overlay,
-            "[kconfig-add]\nset = [\"DEBUG_SYMBOLS=n\"] # keep overlay notes\n",
+            "[kconfig.values]\nDEBUG_SYMBOLS = false # keep overlay notes\n",
         )
         .unwrap();
         let selected =
@@ -624,34 +624,28 @@ mod tests {
         let setting = layers[0]
             .fields
             .iter()
-            .find(|field| field.key.label() == "kconfig.set[0]")
+            .find(|field| field.key.label() == "kconfig.values.DEBUG_ASSERTIONS")
             .unwrap();
         assert_eq!(
-            setting.key.native_symbol(&setting.value).as_deref(),
+            setting.key.native_symbol().as_deref(),
             Some("CONFIG_DEBUG_ASSERTIONS")
         );
         let overlay_setting = &layers[1].fields[0];
         let draft = Draft {
             profile: BTreeMap::from([
-                (setting.key.clone(), "\"DEBUG_ASSERTIONS=y\"".into()),
-                (overlay_setting.key.clone(), "\"DEBUG_SYMBOLS=y\"".into()),
+                (setting.key.clone(), "true".into()),
+                (overlay_setting.key.clone(), "true".into()),
             ]),
             ..Draft::default()
         };
         let preview = source_preview(&editing, &draft);
-        assert!(preview.edits[&profile].contains("\"DEBUG_ASSERTIONS=y\", # keep the explanation"));
-        assert!(preview.edits[&overlay].contains("\"DEBUG_SYMBOLS=y\"] # keep overlay notes"));
+        assert!(preview.edits[&profile].contains("DEBUG_ASSERTIONS = true # keep the explanation"));
+        assert!(preview.edits[&overlay].contains("DEBUG_SYMBOLS = true # keep overlay notes"));
         assert!(fs::read_to_string(&overlay)
             .unwrap()
-            .contains("DEBUG_SYMBOLS=n"));
+            .contains("DEBUG_SYMBOLS = false"));
         assert!(editing.publish(&preview).unwrap());
-        assert!(
-            editing.refresh(&preview).unwrap().profile.data["kconfig"]["set"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|item| item == "DEBUG_SYMBOLS=y")
-        );
+        assert_eq!(editing.refresh(&preview).unwrap().profile.data["kconfig"]["values"]["DEBUG_SYMBOLS"], "y");
     }
 
     #[test]
