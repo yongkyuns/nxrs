@@ -58,9 +58,9 @@ pub struct Profile {
     catalogs: Catalogs,
     sdk_root: Option<PathBuf>,
     origins: overlay::Origins,
-    native_config: Option<NativeConfig>,
+    native_config: Option<usize>,
     native_board: Option<NativeBoard>,
-    native_overlays: Vec<(PathBuf, String)>,
+    native_layers: Vec<NativeConfig>,
     playback: Option<crate::playback::Playback>,
     pub(crate) cli_overlays: Vec<PathBuf>,
     pub(crate) product_manifest: Option<PathBuf>,
@@ -70,7 +70,13 @@ pub struct Profile {
 pub struct NativeConfig {
     pub declared_in: PathBuf,
     pub path: PathBuf,
-    pub contents: String,
+    pub assignments: NativeAssignments,
+}
+
+#[derive(Debug, Clone)]
+pub enum NativeAssignments {
+    Fragment(String),
+    Values(BTreeMap<String, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -231,6 +237,45 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
     validate_build_settings(data.get("build").unwrap_or(&Value::Null))
 }
 
+pub fn kconfig_value(value: &str) -> bool {
+    if matches!(value, "y" | "m" | "n") {
+        return true;
+    }
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    if let Some(hex) = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+    {
+        return !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    let Some(quoted) = value.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+        return false;
+    };
+    let mut chars = quoted.chars();
+    while let Some(c) = chars.next() {
+        if c.is_control() || c == '"' {
+            return false;
+        }
+        if c == '\\' && !matches!(chars.next(), Some('"' | '\\')) {
+            return false;
+        }
+    }
+    true
+}
+
+fn kconfig_literal(value: &Value) -> Option<String> {
+    if let Some(enabled) = value.as_bool() {
+        return Some(if enabled { "y" } else { "n" }.into());
+    }
+    if let Some(integer) = value.as_i64() {
+        return Some(integer.to_string());
+    }
+    value.as_str().filter(|value| kconfig_value(value)).map(str::to_owned)
+}
+
 fn validate_kconfig_settings(config: &Value, field: &str) -> Result<()> {
     for (key, value) in config
         .as_object()
@@ -241,6 +286,18 @@ fn validate_kconfig_settings(config: &Value, field: &str) -> Result<()> {
                 .as_array()
                 .is_some_and(|items| items.iter().all(Value::is_string)),
             "forbid-regex" => value.is_string(),
+            "values" if field == "kconfig" => {
+                for (name, value) in value.as_object().ok_or("kconfig.values must be a table")? {
+                    if !name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                        || name.starts_with("CONFIG_")
+                        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                        || kconfig_literal(value).is_none()
+                    {
+                        return Err(format!("invalid kconfig.values.{name}: expected a native symbol and literal"));
+                    }
+                }
+                true
+            }
             _ => return Err(format!("unknown profile field {field}.{key}")),
         };
         if !valid {
@@ -248,6 +305,22 @@ fn validate_kconfig_settings(config: &Value, field: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Take strict native requests out of the legacy defaults table before that
+/// table is inherited or replaced. Normalize them to the same literal input
+/// accepted by the native resolver, retaining the layer's file and order.
+fn take_kconfig_values(data: &mut Value) -> Result<Option<BTreeMap<String, String>>> {
+    let Some(config) = data.get_mut("kconfig") else { return Ok(None) };
+    validate_kconfig_settings(config, "kconfig")?;
+    let config = config.as_object_mut().unwrap();
+    let Some(values) = config.remove("values") else { return Ok(None) };
+    if config.is_empty() {
+        data.as_object_mut().unwrap().remove("kconfig");
+    }
+    Ok(Some(values.as_object().unwrap().iter()
+        .map(|(name, value)| (name.clone(), kconfig_literal(value).unwrap()))
+        .collect()))
 }
 
 /// Cargo validates feature names against the selected dependency graph. The
@@ -604,7 +677,7 @@ impl Profile {
             origins,
             native_config: None,
             native_board: None,
-            native_overlays: Vec::new(),
+            native_layers: Vec::new(),
             playback: None,
             cli_overlays: Vec::new(),
             product_manifest: None,
@@ -783,7 +856,11 @@ impl Profile {
                 .map_err(|error| format!("overlay {}: {error}", path.display()))?;
             let input = if native {
                 let (contents, input) = read_source(canonical, kind, edits)?;
-                profile.native_overlays.push((input.path.clone(), contents));
+                profile.native_layers.push(NativeConfig {
+                    declared_in: input.path.clone(),
+                    path: input.path.clone(),
+                    assignments: NativeAssignments::Fragment(contents),
+                });
                 input
             } else {
                 let (mut patch, input) = read_input(canonical, kind, edits)?;
@@ -803,6 +880,21 @@ impl Profile {
                 input
             };
             profile.inputs.push(input);
+        }
+        // Report the merged TOML requests with their last authored source.
+        // The ordered layers retain earlier requests for native validation.
+        for layer in &profile.native_layers {
+            let NativeAssignments::Values(values) = &layer.assignments else { continue };
+            if profile.data.get("board").is_none() {
+                return Err(format!("{}: kconfig.values requires a NuttX board", layer.path.display()));
+            }
+            if profile.data["kconfig"].get("values").is_none() {
+                profile.data["kconfig"]["values"] = json!({});
+            }
+            for (name, value) in values {
+                profile.data["kconfig"]["values"][name] = json!(value);
+                profile.origins.insert(format!("kconfig.values.{name}"), layer.path.clone());
+            }
         }
         profile.validate_hal_bindings(root)?;
         profile.load_catalogs(root)?;
@@ -847,6 +939,13 @@ impl Profile {
     }
 
     fn apply_overlay_settings(&mut self, patch: &mut Value, path: &Path) -> Result<()> {
+        if let Some(values) = take_kconfig_values(patch)? {
+            self.native_layers.push(NativeConfig {
+                declared_in: path.to_path_buf(),
+                path: path.to_path_buf(),
+                assignments: NativeAssignments::Values(values),
+            });
+        }
         let fields = patch
             .as_object_mut()
             .ok_or_else(|| format!("{}: expected a table", path.display()))?;
@@ -921,17 +1020,25 @@ impl Profile {
             path.canonicalize().map_err(|error| format!("{}: {error}", path.display()))?
         };
         let (contents, input) = read_source(path, InputKind::NativeConfig, edits)?;
-        self.native_config = Some(NativeConfig {
+        // A replacement legacy fragment belongs to the profile declaring it,
+        // so a child's import follows the ancestor's TOML requests.
+        let order = self.sources.iter().position(|source| source == declared_in)
+            .ok_or("missing native configuration declaring profile")?;
+        let index = self.native_layers.iter().position(|layer| {
+            self.sources.iter().skip(order).any(|source| source == &layer.declared_in)
+        }).unwrap_or(self.native_layers.len());
+        self.native_layers.insert(index, NativeConfig {
             declared_in: declared_in.clone(),
             path: input.path.clone(),
-            contents,
+            assignments: NativeAssignments::Fragment(contents),
         });
+        self.native_config = Some(index);
         self.inputs.push(input);
         Ok(())
     }
 
     pub fn native_config(&self) -> Option<&NativeConfig> {
-        self.native_config.as_ref()
+        self.native_config.map(|index| &self.native_layers[index])
     }
 
     fn load_native_board(&mut self, root: &Path) -> Result<()> {
@@ -1008,16 +1115,9 @@ impl Profile {
         self.native_board.as_ref()
     }
 
-    /// The profile's native config followed by declared and CLI Kconfig overlays.
-    pub fn native_config_fragments(&self) -> impl Iterator<Item = (&Path, &str)> {
-        self.native_config
-            .iter()
-            .map(|config| (config.path.as_path(), config.contents.as_str()))
-            .chain(
-                self.native_overlays
-                    .iter()
-                    .map(|(path, contents)| (path.as_path(), contents.as_str())),
-            )
+    /// Explicit native inputs in profile, declared overlay and CLI overlay order.
+    pub fn native_layers(&self) -> impl Iterator<Item = &NativeConfig> {
+        self.native_layers.iter()
     }
 
     /// Authored TOML layers in resolution order. Generated BSP inputs and
@@ -1138,6 +1238,13 @@ impl Profile {
         } else {
             Self::from_data(json!({"hal":{}}), Vec::new())
         };
+        if let Some(values) = take_kconfig_values(&mut child)? {
+            resolved.native_layers.push(NativeConfig {
+                declared_in: path.clone(),
+                path: path.clone(),
+                assignments: NativeAssignments::Values(values),
+            });
+        }
         if let Some(overlays) = child.as_object_mut().unwrap().remove("overlays") {
             let names = overlays
                 .as_array()
@@ -1764,10 +1871,15 @@ impl Profile {
         let Some(c) = self.data.get("cpus") else {
             return Ok(());
         };
-        if !integer(c, 1, 2) || !self.data["kconfig"].is_object() {
+        if !integer(c, 1, 2) || self.data.get("board").is_none() {
             return Err("cpus requires a NuttX profile and one or two CPUs".into());
         }
         let cpus = c.as_u64().unwrap();
+        let config = self.data.as_object_mut().unwrap().entry("kconfig").or_insert(json!({}));
+        let fields = config.as_object_mut().ok_or("invalid Kconfig table")?;
+        for name in ["enable", "disable", "set", "require"] {
+            fields.entry(name).or_insert(json!([]));
+        }
         let config = &mut self.data["kconfig"];
         for key in ["enable", "disable"] {
             let a = config[key].as_array_mut().ok_or("invalid Kconfig table")?;
@@ -1817,15 +1929,18 @@ impl Profile {
                     .unwrap()
                     .retain(|v| v != &format!("CONFIG_{counter}=y"));
             }
-            let previous = config["forbid-regex"]
-                .as_str()
-                .ok_or("invalid Kconfig forbid-regex")?;
+            const SMP_FORBIDDEN: &str =
+                "^CONFIG_(ARCH_PERF_EVENTS|PERF_OVERFLOW_CORRECTION|TIMER_ARCH|ALARM_ARCH)=y$";
+            let previous = config.get("forbid-regex").map(|value| {
+                value.as_str().ok_or("invalid Kconfig forbid-regex")
+            }).transpose()?;
             // Re-resolving inheritance must not accumulate the derived suffix.
-            if !previous.contains("ARCH_PERF_EVENTS|PERF_OVERFLOW_CORRECTION|TIMER_ARCH|ALARM_ARCH")
-            {
-                config["forbid-regex"] = json!(format!(
-                    "(?:{previous})|^CONFIG_(ARCH_PERF_EVENTS|PERF_OVERFLOW_CORRECTION|TIMER_ARCH|ALARM_ARCH)=y$"
-                ));
+            match previous {
+                None => config["forbid-regex"] = json!(SMP_FORBIDDEN),
+                Some(previous) if !previous.contains(SMP_FORBIDDEN) => {
+                    config["forbid-regex"] = json!(format!("(?:{previous})|{SMP_FORBIDDEN}"));
+                }
+                Some(_) => {}
             }
         }
         Ok(())
@@ -2018,6 +2133,8 @@ mod tests {
             ("[build]\nsize-optimized='true'\n", "build.size-optimized"),
             ("[kconfig]\nenabel=['NET']\n", "kconfig.enabel"),
             ("[kconfig-add]\nenabel=['NET']\n", "kconfig-add.enabel"),
+            ("[kconfig.values]\nCONFIG_NET=true\n", "kconfig.values.CONFIG_NET"),
+            ("[kconfig.values]\nNET=['y']\n", "kconfig.values.NET"),
         ] {
             fs::write(&base, source).unwrap();
             let error = Profile::resolve(root, "child").unwrap_err();
@@ -2027,6 +2144,18 @@ mod tests {
         let profile = Profile::resolve(root, "child").unwrap();
         assert_eq!(profile.data["metadata"]["product"]["revision"], "A");
         assert_eq!(profile.data["build"]["size-optimized"], true);
+    }
+
+    #[test]
+    fn cpu_selection_does_not_need_a_legacy_kconfig_table() {
+        let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = &temp.0;
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::create_dir_all(root.join("tests/profiles")).unwrap();
+        fs::write(root.join("tests/profiles/board.toml"), "board='test:nsh'\ncpus=2\n[kconfig.values]\nPORT=1234\n").unwrap();
+        let profile = Profile::resolve(root, "board").unwrap();
+        assert!(profile.data["kconfig"]["enable"].as_array().unwrap().contains(&json!("SMP")));
+        assert_eq!(profile.data["kconfig"]["values"]["PORT"], "1234");
     }
 
     #[test]

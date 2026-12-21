@@ -70,7 +70,7 @@ Selection:
   --target <target>         Resolve the application configuration for this target
   --platform <platform>     Select an existing platform default
   --profile <profile>       Select a specific product or qualification profile
-  --overlay <path>          Apply a device overlay or NuttX .conf; repeat as needed
+  --overlay <path>          Apply a TOML overlay; native .conf imports are supported
   --out <path>              Choose the build directory to prepare on Save & sync
   --features <features>     Add Cargo features to the profile requests; repeat as needed
   --no-default-features     Disable the application's default Cargo features
@@ -89,7 +89,7 @@ any ambiguous application/target selections. Selection paths are relative to the
 Inspection needs the NuttX host tools and pinned kconfiglib==14.1.0. On macOS,
 NXRS uses python3 and caches missing Kconfig tools under target/nxrs-config.
 The first download needs network access. Save & sync needs the target compiler/SDK.
-It writes the owning fragment or resource profile and refreshes
+It writes the owning profile or overlay and refreshes
 prepared build inputs. Firmware compilation is separate.
 Use the same selection with cargo nxrs build to build the saved configuration.
 See website/guide/profiles.md#configure-nuttx for editing and source ownership.
@@ -108,7 +108,7 @@ Selection:
   --target <target>           Resolve the application configuration for this target
   --platform <platform>       Select an existing platform default
   --profile <profile>         Select an explicit configuration (compatibility)
-  --overlay <path>            Apply a device overlay or NuttX .conf; repeat as needed
+  --overlay <path>            Apply a TOML overlay; native .conf imports are supported
   --features <features>       Enable Cargo features, separated by commas or spaces;
                               repeat as needed; --feature is an alias
   --no-default-features       Disable the application's default Cargo features

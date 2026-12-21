@@ -1,8 +1,27 @@
 # Off-device build and explicit capture qualification on Freenove FNK0085.
 extends = "esp32s3-camera-stream-startup"
 hal = { audio = "nuttx" }
-nuttx-config = "esp32s3-camera-microphone.conf"
 
 [audio]
 device = "/dev/audio/pcm_in0"
 slot = "left"
+
+[kconfig.values]
+# Receive-only Philips I²S on Freenove FNK0085. Preserve inherited camera settings.
+AUDIO = true
+DRIVERS_AUDIO = true
+AUDIO_I2S = true
+ESPRESSIF_I2S0 = true
+ESPRESSIF_I2S0_RX = true
+ESPRESSIF_I2S0_ROLE_MASTER = true
+ESPRESSIF_I2S0_DATA_BIT_WIDTH_32BIT = true
+ESPRESSIF_I2S0_TX = false
+ESPRESSIF_I2S0_MCLK = false
+AUDIO_I2SCHAR = false
+AUDIO_MULTI_SESSION = false
+AUDIO_EXCLUDE_STOP = false
+ESPRESSIF_I2S0_SAMPLE_RATE = 16000
+ESPRESSIF_I2S0_BCLKPIN = 14
+ESPRESSIF_I2S0_WSPIN = 21
+ESPRESSIF_I2S0_DINPIN = 1
+PIPES = true

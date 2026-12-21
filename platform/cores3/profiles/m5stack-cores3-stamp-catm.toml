@@ -1,6 +1,5 @@
 # CoreS3 with M135 and the S003 Stamp CatM on M135 pads JP2 (TX) and JP4 (RX).
 extends = "m5stack-cores3-dual-imu"
-nuttx-config = "stamp-catm.conf"
 hal = { cellular = "nuttx" }
 
 [cellular]
@@ -10,3 +9,25 @@ uart = "modem_uart"
 binding = "uart2"
 kconfig = { ESP32S3_UART2_TXPIN = 13, ESP32S3_UART2_RXPIN = 7 }
 baud = 115200
+
+[kconfig-add]
+require = ["CONFIG_NET_IPv4=y", "CONFIG_NET_UDP=y", "CONFIG_NET_TCP=y", "CONFIG_NETUTILS_NETLIB=y", "CONFIG_NET_SOCKOPTS=y"]
+
+[kconfig.values]
+# Let the shared BLE/TLS task enqueue TCP writes without waiting for ACKs.
+NET_TCP_WRITE_BUFFERS = true
+NET_TCP_NWRBCHAINS = 8
+NET_TCP_ALLOC_WRBCHAINS = 0
+NET_SEND_BUFSIZE = 4096
+NET_MAX_SEND_BUFSIZE = 4096
+NET_TUN = true
+NET_TUN_PKTSIZE = 1500
+# Retain the larger pool for concurrent BLE, PPP and TCP buffering.
+IOB_NBUFFERS = 100
+LIBC_NETDB = true
+# Keep the GNSS receive budget for concurrent modem and BLE activity.
+UART1_RXBUFSIZE = 2048
+UART2_RXBUFSIZE = 4096
+UART2_TXBUFSIZE = 1024
+LINE_MAX = 256
+NSH_MAXARGUMENTS = 14

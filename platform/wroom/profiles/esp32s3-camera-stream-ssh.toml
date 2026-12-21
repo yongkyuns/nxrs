@@ -2,7 +2,6 @@
 extends = "esp32s3-camera-stream-startup"
 hal = { ssh = "nuttx" }
 image-class = "c1009de2-e636-4382-91c4-049e8e43eb24"
-nuttx-config = "camera-ssh.conf"
 
 [wifi]
 interface = "wlan0"
@@ -12,3 +11,45 @@ model = "pico"
 stack-bytes = 131072
 sample-ms = 750
 compute-core = 1
+
+[kconfig.values]
+# Native Dropbear, one password-authenticated interactive session.
+ESP32S3_MAINTENANCE_VOLUME = true
+NSH_LIBRARY = true
+NSH_DISABLEBG = true
+NSH_BUILTIN_APPS = true
+BUILTIN = true
+PSEUDOTERM = true
+PIPES = true
+ARCH_SETJMP_H = true
+TTY_SIGINT = true
+TTY_SIGINT_CHAR = "0x03"
+LIBC_NETDB = true
+LIBC_GAISTRERROR = true
+CRYPTO = true
+CRYPTO_SW_AES = true
+ALLOW_BSD_COMPONENTS = true
+CRYPTO_CRYPTODEV = true
+CRYPTO_CRYPTODEV_SOFTWARE_CRYPTO = true
+NETUTILS_CODECS = true
+CODECS_BASE64 = true
+FSUTILS_PASSWD = true
+FSUTILS_PASSWD_READONLY = true
+FSUTILS_PASSWD_PATH = '"/mnt/ssh/passwd"'
+NETUTILS_DROPBEAR = true
+NETUTILS_DROPBEAR_SYSLOG = true
+NETUTILS_DROPBEAR_HOSTKEY_PATH = '"/mnt/ssh/dropbear_ecdsa_host_key"'
+# Override with the board's reserved IPv4 for LAN use.
+NETUTILS_DROPBEAR_BIND_ADDRESS = '"127.0.0.1"'
+NETUTILS_DROPBEAR_PORT = 2222
+# Keep the SSH transport and shell below the camera TLS worker.
+NETUTILS_DROPBEAR_PRIORITY = 85
+NETUTILS_DROPBEAR_SHELL_PRIORITY = 85
+NETUTILS_DROPBEAR_LISTEN_RETRIES = 2
+NETUTILS_DROPBEAR_LISTEN_RETRY_MAX = 2
+ESP32S3_RNG = true
+DEV_RANDOM = true
+DEV_URANDOM_ARCH = true
+NSH_PIPELINE = false
+NETUTILS_DROPBEAR_SCP = false
+NETUTILS_DROPBEAR_GENERATE_HOSTKEY = false

@@ -3,7 +3,7 @@ use crate::{
     build::{App, Options},
     hash_bytes, nuttx,
     nuttx_config::{assignment, check_report, line, verify_preview},
-    profile::{Profile, SourceEdits},
+    profile::{NativeAssignments, Profile, SourceEdits},
     read, Result,
 };
 use nxrs_build_support::source_transaction;
@@ -12,7 +12,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
-use toml_edit::{DocumentMut, Item};
+use toml_edit::{DocumentMut, Item, Table, TableLike};
 
 mod profile_fields;
 pub use profile_fields::{resolved_layers, Field, FieldKey, Layer};
@@ -20,6 +20,7 @@ pub use profile_fields::{resolved_layers, Field, FieldKey, Layer};
 #[derive(Clone, Default)]
 pub struct Draft {
     pub symbols: BTreeMap<String, Option<String>>,
+    pub choices: BTreeMap<String, Vec<String>>,
     pub pins: BTreeMap<String, u64>,
     pub profile: BTreeMap<FieldKey, String>,
 }
@@ -38,8 +39,7 @@ pub struct Session {
     pub options: Options,
     opening_output: (String, PathBuf),
     observations: BTreeMap<PathBuf, Option<String>>,
-    fragment: PathBuf,
-    reference: Option<(PathBuf, String)>,
+    native_target: PathBuf,
 }
 
 pub struct Preview {
@@ -76,24 +76,13 @@ impl Session {
             app.manifest.clone(),
             Some(hash_bytes(read(&app.manifest)?.as_bytes())),
         );
-        let (fragment, reference) = if let Some(fragment) = profile.native_config() {
-            (fragment.path.clone(), None)
-        } else {
-            let selected = profile
-                .sources
-                .last()
-                .ok_or("missing selected profile file")?;
-            let name = format!("{}.conf", profile.name());
-            let candidate = selected.with_file_name(&name);
-            if candidate.try_exists().map_err(|e| e.to_string())? {
-                return Err(format!(
-                    "{} already exists; declare it with nuttx-config before editing",
-                    candidate.display()
-                ));
-            }
-            observations.insert(candidate.clone(), None);
-            (candidate, Some((selected.clone(), name)))
-        };
+        // Existing imported fragments remain editable. New requests are stored
+        // directly in the selected profile's TOML.
+        let native_target = profile.native_config()
+            .map(|fragment| &fragment.path)
+            .or_else(|| profile.sources.last())
+            .ok_or("missing selected profile file")?
+            .clone();
         let opening_output = (profile.name().to_owned(), out.clone());
         Ok(Self {
             root,
@@ -103,8 +92,7 @@ impl Session {
             options,
             opening_output,
             observations,
-            fragment,
-            reference,
+            native_target,
         })
     }
 
@@ -135,7 +123,15 @@ impl Session {
             .profile
             .with_source_edits(&self.root, &edits)
             .and_then(|profile| {
-                let report = inspection.inspect(&self.root, &self.app, &profile, &self.options)?;
+                let mut report = inspection.inspect(&self.root, &self.app, &profile, &self.options)?;
+                for name in draft.choices.keys() {
+                    if draft.symbols.get(name).and_then(Option::as_deref) == Some("y")
+                        && report["symbols"][name]["effective"] != "y"
+                    {
+                        report["problems"].as_array_mut().ok_or("missing configuration diagnostics")?
+                            .push(json!(format!("CONFIG_{name} was not selected; check higher-priority choice requests")));
+                    }
+                }
                 Ok((report, profile.input_fingerprint()))
             });
         self.observed_source(&self.app.manifest)?;
@@ -149,44 +145,69 @@ impl Session {
         })
     }
 
+    fn native_destination(&self, names: &[String]) -> PathBuf {
+        // An active overlay has precedence over the selected profile. Edit its
+        // own request when present, and otherwise add an override to the profile.
+        let winner = self.profile.native_layers().filter(|layer| match &layer.assignments {
+            NativeAssignments::Values(values) => names.iter().any(|name| values.contains_key(name)),
+            NativeAssignments::Fragment(text) => text.lines().filter_map(|line| assignment(line.trim()))
+                .any(|(key, _)| names.iter().any(|name| name == key)),
+        }).last();
+        if let Some(layer) = winner {
+            if matches!(&layer.assignments, NativeAssignments::Fragment(_))
+                || self.profile.toml_layers().any(|(source, kind)| source == layer.path && kind == "Overlay")
+            {
+                return layer.path.clone();
+            }
+            // Profile requests take precedence over a legacy base fragment.
+            return self.profile.sources.last().unwrap().clone();
+        }
+        self.native_target.clone()
+    }
+
     fn source_edits(&self, draft: &Draft) -> Result<(SourceEdits, Vec<String>)> {
         let mut changes = SourceEdits::new();
         let mut authored = Vec::new();
-        if !draft.symbols.is_empty() {
-            source_transaction::validate_edit_path(&self.root, &self.fragment)?;
-            let old = self
-                .profile
-                .native_config()
-                .map(|fragment| fragment.contents.as_str())
-                .unwrap_or("");
-            let edited = edit_fragment(old, &draft.symbols);
-            if edited != old {
-                if let Some((profile, name)) = &self.reference {
-                    let source = self.observed_source(profile)?;
-                    authored.push(format!(
-                        "{}\n  + nuttx-config = {name:?}",
-                        profile.display()
-                    ));
-                    changes.insert(
-                        profile.clone(),
-                        format!("nuttx-config = {name:?}\n{source}"),
-                    );
-                }
-                for (name, value) in &draft.symbols {
-                    let previous = old
-                        .lines()
-                        .filter_map(|source| assignment(source.trim()))
+        let mut native_edits = BTreeMap::<PathBuf, BTreeMap<String, Option<String>>>::new();
+        for (name, value) in &draft.symbols {
+            // Replace competing requests only in the layer receiving the new
+            // choice. Lower layers must retain their independent defaults.
+            let names = draft.choices.iter()
+                .find(|(selected, alternatives)| {
+                    draft.symbols.get(*selected).and_then(Option::as_deref) == Some("y")
+                        && alternatives.contains(name)
+                })
+                .map(|(_, alternatives)| alternatives.as_slice())
+                .unwrap_or_else(|| std::slice::from_ref(name));
+            let source = self.native_destination(names);
+            if draft.profile.contains_key(&FieldKey {
+                source: source.clone(),
+                path: vec!["kconfig".into(), "values".into(), name.clone()],
+                index: None,
+            }) {
+                return Err(format!("CONFIG_{name} has edits in both configuration views"));
+            }
+            native_edits.entry(source).or_default().insert(name.clone(), value.clone());
+        }
+        for (source, edits) in native_edits {
+            source_transaction::validate_edit_path(&self.root, &source)?;
+            let original = self.observed_source(&source)?;
+            let imported = self.profile.native_layers().any(|layer| {
+                layer.path == source && matches!(&layer.assignments, NativeAssignments::Fragment(_))
+            });
+            let edited = if imported {
+                let edited = edit_fragment(&original, &edits);
+                for (name, value) in &edits {
+                    let previous = original.lines().filter_map(|line| assignment(line.trim()))
                         .find_map(|(key, value)| (key == name).then_some(value));
-                    if previous != value.as_deref() {
-                        authored.push(format!(
-                            "{}\n  CONFIG_{name}: {} → {}",
-                            self.fragment.display(),
-                            previous.unwrap_or("(inherited)"),
-                            value.as_deref().unwrap_or("(inherited)")
-                        ));
-                    }
+                    record_native_edit(&mut authored, &source, name, previous, value.as_deref());
                 }
-                changes.insert(self.fragment.clone(), edited);
+                edited
+            } else {
+                edit_toml_values(&original, &source, &edits, &mut authored)?
+            };
+            if edited != original {
+                changes.insert(source, edited);
             }
         }
         self.apply_profile_fields(&draft.profile, &mut changes, &mut authored)?;
@@ -403,6 +424,66 @@ pub fn native_differences(before: &str, after: &str) -> Vec<String> {
         .collect()
 }
 
+fn record_native_edit(authored: &mut Vec<String>, source: &Path, name: &str,
+    previous: Option<&str>, requested: Option<&str>) {
+    if previous != requested {
+        authored.push(format!("{}\n  CONFIG_{name}: {} → {}", source.display(),
+            previous.unwrap_or("(inherited)"), requested.unwrap_or("(inherited)")));
+    }
+}
+
+fn native_literal(item: &Item) -> Option<String> {
+    if let Some(enabled) = item.as_bool() {
+        return Some(if enabled { "y" } else { "n" }.into());
+    }
+    if let Some(integer) = item.as_integer() {
+        return Some(integer.to_string());
+    }
+    item.as_str().map(str::to_owned)
+}
+
+fn child_table<'a>(table: &'a mut dyn TableLike, name: &str, implicit: bool) -> Result<&'a mut dyn TableLike> {
+    if !table.contains_key(name) {
+        let mut child = Table::new();
+        child.set_implicit(implicit);
+        table.insert(name, Item::Table(child));
+    }
+    table.get_mut(name).and_then(Item::as_table_like_mut)
+        .ok_or_else(|| format!("{name} must be a table"))
+}
+
+fn edit_toml_values(original: &str, source: &Path, edits: &BTreeMap<String, Option<String>>,
+    authored: &mut Vec<String>) -> Result<String> {
+    let mut doc = original.parse::<DocumentMut>().map_err(|e| e.to_string())?;
+    for (name, requested) in edits {
+        let previous = doc.get("kconfig").and_then(|table| table.get("values"))
+            .and_then(|table| table.get(name)).and_then(native_literal);
+        if previous.as_deref() == requested.as_deref() {
+            continue;
+        }
+        let config = child_table(doc.as_table_mut(), "kconfig", true)?;
+        let values = child_table(config, "values", false)?;
+        if let Some(value) = requested {
+            let mut item = match value.as_str() {
+                "y" => toml_edit::value(true),
+                "n" => toml_edit::value(false),
+                text => match text.parse::<i64>() {
+                    Ok(integer) if integer.to_string() == text => toml_edit::value(integer),
+                    _ => toml_edit::value(text),
+                },
+            };
+            if let Some(old) = values.get(name).and_then(Item::as_value) {
+                *item.as_value_mut().unwrap().decor_mut() = old.decor().clone();
+            }
+            values.insert(name, item);
+        } else {
+            values.remove(name);
+        }
+        record_native_edit(authored, source, name, previous.as_deref(), requested.as_deref());
+    }
+    Ok(doc.to_string())
+}
+
 fn edit_fragment(original: &str, edits: &BTreeMap<String, Option<String>>) -> String {
     let mut pending = edits.clone();
     let mut result = String::new();
@@ -601,19 +682,14 @@ mod tests {
         let profile_path = original.profile.sources.last().unwrap().clone();
         let profile_source = read(&profile_path).unwrap();
         let first = source_preview(&original, &symbol("FIRST", Some("y")));
-        assert_eq!(first.edits.len(), 2);
+        assert_eq!(first.edits.len(), 1);
         assert!(original.publish(&first).unwrap());
 
         let refreshed = original.refresh(&first).unwrap();
-        assert!(refreshed.reference.is_none());
-        assert_eq!(
-            refreshed.profile.native_config().unwrap().contents,
-            "CONFIG_FIRST=y\n"
-        );
-        assert_eq!(
-            read(&profile_path).unwrap(),
-            format!("nuttx-config = \"board.conf\"\n{profile_source}")
-        );
+        assert!(refreshed.profile.native_config().is_none());
+        assert_eq!(refreshed.profile.data["kconfig"]["values"]["FIRST"], "y");
+        assert!(read(&profile_path).unwrap().starts_with(&profile_source));
+        assert!(!profile_path.with_file_name("board.conf").exists());
         assert_eq!(refreshed.app.manifest, original.app.manifest);
         assert_eq!(refreshed.app.bin, "selected-bin");
         assert_eq!(refreshed.app.command, "cli_command");
@@ -630,16 +706,13 @@ mod tests {
 
         let second = source_preview(&refreshed, &symbol("FIRST", Some("n")));
         assert_eq!(second.edits.len(), 1);
-        assert!(second.edits.contains_key(&refreshed.fragment));
+        assert!(second.edits.contains_key(&refreshed.native_target));
         assert!(refreshed.publish(&second).unwrap());
         let refreshed = refreshed.refresh(&second).unwrap();
+        assert_eq!(refreshed.profile.data["kconfig"]["values"]["FIRST"], "n");
         assert_eq!(
-            refreshed.profile.native_config().unwrap().contents,
-            "# CONFIG_FIRST is not set\n"
-        );
-        assert_eq!(
-            refreshed.observations[&refreshed.fragment],
-            Some(hash_bytes(read(&refreshed.fragment).unwrap().as_bytes()))
+            refreshed.observations[&refreshed.native_target],
+            Some(hash_bytes(read(&refreshed.native_target).unwrap().as_bytes()))
         );
     }
 
@@ -659,7 +732,7 @@ mod tests {
             original.profile.input_fingerprint()
         );
         assert_eq!(read(profile_path).unwrap(), profile_source);
-        assert_eq!(read(&refreshed.fragment).unwrap(), contents);
+        assert_eq!(read(&refreshed.native_target).unwrap(), contents);
         assert!(!refreshed.root.join(".nxrs-config").exists());
         assert!(!refreshed.out.exists());
 
@@ -667,9 +740,47 @@ mod tests {
         assert!(refreshed.publish(&reset).unwrap());
         let refreshed = refreshed.refresh(&reset).unwrap();
         assert_eq!(
-            read(&refreshed.fragment).unwrap(),
+            read(&refreshed.native_target).unwrap(),
             "# owner notes\r\n# CONFIG_SECOND is not set\r\n"
         );
+    }
+
+    #[test]
+    fn native_editor_updates_the_active_toml_overlay_and_resets_its_request() {
+        let (_temp, opening) = session(None);
+        let overlay = opening.root.join("local.overlay.toml");
+        fs::write(&overlay, "[kconfig.values]\nFIRST = true # keep notes\n").unwrap();
+        let profile = Profile::resolve_with_overlays(&opening.root, "board", std::slice::from_ref(&overlay)).unwrap();
+        let session = opening.with_profile(profile, opening.out.clone()).unwrap();
+        let preview = source_preview(&session, &symbol("FIRST", Some("n")));
+        assert_eq!(preview.edits.len(), 1);
+        assert!(preview.edits[&overlay].contains("FIRST = false # keep notes"));
+        assert!(session.publish(&preview).unwrap());
+        let refreshed = session.refresh(&preview).unwrap();
+        let reset = source_preview(&refreshed, &symbol("FIRST", None));
+        assert!(!reset.edits[&overlay].contains("FIRST"));
+    }
+
+    #[test]
+    fn native_choice_edit_uses_the_highest_overlay_containing_an_alternative() {
+        let (_temp, opening) = session(None);
+        let lower = opening.root.join("lower.overlay.toml");
+        let upper = opening.root.join("upper.overlay.toml");
+        fs::write(&lower, "[kconfig.values]\nFIRST = true\n").unwrap();
+        fs::write(&upper, "[kconfig.values]\nSECOND = true\n").unwrap();
+        let profile = Profile::resolve_with_overlays(&opening.root, "board", &[lower.clone(), upper.clone()]).unwrap();
+        let session = opening.with_profile(profile, opening.out.clone()).unwrap();
+        let draft = Draft {
+            symbols: BTreeMap::from([("FIRST".into(), None), ("SECOND".into(), None), ("THIRD".into(), Some("y".into()))]),
+            choices: BTreeMap::from([("THIRD".into(), vec!["FIRST".into(), "SECOND".into(), "THIRD".into()])]),
+            ..Draft::default()
+        };
+        let preview = source_preview(&session, &draft);
+        assert_eq!(preview.edits.len(), 1);
+        assert!(preview.edits[&upper].contains("THIRD = true"));
+        assert!(!preview.edits[&upper].contains("SECOND"));
+        assert!(!preview.edits[&upper].contains("FIRST"));
+        assert_eq!(fs::read_to_string(lower).unwrap(), "[kconfig.values]\nFIRST = true\n");
     }
 
     #[test]
@@ -683,7 +794,7 @@ mod tests {
             .contains("differ from the reviewed draft"));
         assert!(original.publish(&preview).unwrap());
         fs::write(
-            &original.fragment,
+            &original.native_target,
             "# externally added comment\n# CONFIG_FIRST is not set\n",
         )
         .unwrap();
@@ -723,7 +834,7 @@ mod tests {
                 "{error}"
             );
         }
-        assert_eq!(read(&original.fragment).unwrap(), "CONFIG_FIRST=y\n");
+        assert_eq!(read(&original.native_target).unwrap(), "CONFIG_FIRST=y\n");
         assert!(!original.root.join(".nxrs-config").exists());
         assert!(!original.out.exists());
     }

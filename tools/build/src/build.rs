@@ -289,34 +289,7 @@ impl Options {
     }
 }
 
-pub(crate) fn kconfig_value(value: &str) -> bool {
-    if matches!(value, "y" | "m" | "n") {
-        return true;
-    }
-    let digits = value.strip_prefix('-').unwrap_or(value);
-    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    if let Some(hex) = value
-        .strip_prefix("0x")
-        .or_else(|| value.strip_prefix("0X"))
-    {
-        return !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit());
-    }
-    let Some(quoted) = value.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
-        return false;
-    };
-    let mut chars = quoted.chars();
-    while let Some(c) = chars.next() {
-        if c.is_control() || c == '"' {
-            return false;
-        }
-        if c == '\\' && !matches!(chars.next(), Some('"' | '\\')) {
-            return false;
-        }
-    }
-    true
-}
+pub(crate) use crate::profile::kconfig_value;
 
 pub fn selection(
     root: &Path,

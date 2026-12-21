@@ -1,6 +1,5 @@
 # Keep the modem on UART2 and connect the virtual H4 controller through NuttX RAM UART.
 extends = "esp32s3-qemu-tracker-upload"
-nuttx-config = "esp32s3-qemu-tracker-coexist.conf"
 hal = { ble = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx" }
 
 [build]
@@ -13,7 +12,8 @@ enable = ["ESP32S3_SPIRAM", "ESP32S3_SPIRAM_MODE_QUAD", "ESP32S3_SPIRAM_TYPE_ESP
 disable = ["ESP32S3_SPIRAM_COMMON_HEAP"]
 # The full-rate export test measures these task stacks and the ESP32-S3 heap.
 set = ["INIT_STACKSIZE=6144"]
-require = ["CONFIG_ESP32S3_SPIRAM=y", "CONFIG_ESP32S3_SPIRAM_USER_HEAP=y", "CONFIG_INIT_STACKSIZE=6144", "CONFIG_BLUETOOTH_TXCMD_STACKSIZE=2560", "CONFIG_BLUETOOTH_TXCONN_STACKSIZE=3072"]
+require = ["CONFIG_ESP32S3_SPIRAM=y", "CONFIG_ESP32S3_SPIRAM_USER_HEAP=y", "CONFIG_INIT_STACKSIZE=6144", "CONFIG_BLUETOOTH_TXCMD_STACKSIZE=2560", "CONFIG_BLUETOOTH_TXCONN_STACKSIZE=3072",
+  "CONFIG_DEBUG_FEATURES=y", "CONFIG_DEBUG_ASSERTIONS=y"]
 
 [watchdog]
 device = "/dev/watchdog0"
@@ -25,3 +25,49 @@ normal = 100
 
 [devices.navigation]
 navigation-period-ms = 500
+
+[kconfig.values]
+WATCHDOG = true
+ESP32S3_MWDT0 = true
+BOARDCTL = true
+BOARDCTL_RESET_CAUSE = true
+WATCHDOG_AUTOMONITOR = false
+WATCHDOG_PANIC_NOTIFIER = false
+DEBUG_ASSERTIONS_FILENAME = false
+STACK_COLORATION = true
+STACKCHECK_MARGIN = 256
+SYSTEM_STACKMONITOR = true
+# The three-TLS time-aiding launch uses 328 bytes and 19 argv entries.
+LINE_MAX = 384
+NSH_MAXARGUMENTS = 23
+# Explicit temporary storage for the predicted-aiding reload witness.
+FS_TMPFS = true
+# Keep the qualification console and omit commands unrelated to this fixture.
+NSH_DISABLE_ARP = true
+NSH_DISABLE_CMP = true
+NSH_DISABLE_DU = true
+NSH_DISABLE_HELP = true
+NSH_DISABLE_HEXDUMP = true
+NSH_DISABLE_LS = true
+NSH_DISABLE_TIME = true
+NSH_DISABLE_TRUNCATE = true
+NSH_DISABLE_UPTIME = true
+NSH_DISABLE_XD = true
+NET_BLUETOOTH = true
+NETDEV_IOCTL = true
+DRIVERS_WIRELESS = true
+DRIVERS_BLUETOOTH = true
+WIRELESS = true
+WIRELESS_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+BLUETOOTH_UART = true
+BLUETOOTH_UART_SHIM = true
+BLUETOOTH_UART_OTHER = true
+BLUETOOTH_TXCMD_STACKSIZE = 2560
+BLUETOOTH_TXCONN_STACKSIZE = 3072
+SCHED_LPWORKSTACKSIZE = 4096
+IOB_NBUFFERS = 32
+IOB_BUFSIZE = 256
+RAM_UART = true
+RAM_UART_BUFSIZE = 2048
+RAM_UART_POLLING_INTERVAL = 1000

@@ -1,5 +1,5 @@
 extends = "m5stack-cores3-microduck"
-nuttx-config = "microduck-dynamixel.conf"
+overlays = ["microduck-dynamixel.overlay.toml"]
 
 [composition]
 version = 1

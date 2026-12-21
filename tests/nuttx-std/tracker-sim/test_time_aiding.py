@@ -9,6 +9,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -232,14 +233,13 @@ class TimeFixtureTests(unittest.TestCase):
             source['utc_ms'] = None
 
     def test_complete_launch_fits_the_qualification_console(self):
-        config = Path(__file__).resolve().parents[2] / 'profiles/esp32s3-qemu-tracker-coexist.conf'
-        limits = dict(line.split('=', 1) for line in config.read_text().splitlines()
-                      if line.startswith('CONFIG_'))
+        config = Path(__file__).resolve().parents[2] / 'profiles/esp32s3-qemu-tracker-coexist.toml'
+        limits = tomllib.loads(config.read_text())['kconfig']['values']
         # NSH counts argv[0] too; the input also needs newline and NUL space.
         for product, cache in ((None, None), ('live', None), ('predicted', CACHE_PATH)):
             command = tracker_command(180, 65535, '0' * 64, '1' * 64, product, cache)
-            self.assertLessEqual(len(command.split()), int(limits['CONFIG_NSH_MAXARGUMENTS']))
-            self.assertLessEqual(len(command.encode()) + 2, int(limits['CONFIG_LINE_MAX']))
+            self.assertLessEqual(len(command.split()), limits['NSH_MAXARGUMENTS'])
+            self.assertLessEqual(len(command.encode()) + 2, limits['LINE_MAX'])
 
     def test_reply_modes_use_one_fixed_packet_and_a_controlled_clock(self):
         for case, length, status in [('valid', 17, 0), ('unavailable', 17, 1), ('truncated', 9, 0)]:

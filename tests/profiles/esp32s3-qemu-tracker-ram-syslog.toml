@@ -2,4 +2,27 @@
 # Keep the legacy console-observed PPP timing fixture unchanged.
 extends = "esp32s3-qemu-tracker-upload"
 hal = { syslog = "nuttx" }
-overlays = ["esp32s3-qemu-tracker-ram-syslog.conf"]
+
+[kconfig.values]
+SYSLOG = true
+RAMLOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+SYSLOG_BUFFER = true
+SYSLOG_CONSOLE = false
+SYSLOG_DEFAULT = false
+SYSLOG_CHAR = false
+SYSLOG_STREAM = false
+SYSLOG_RPMSG = false
+SYSLOG_RTT = false
+SYSLOG_CDCACM = false
+SYSLOG_INTBUFFER = false
+SYSLOG_REGISTER = false
+SYSLOG_IOCTL = false
+SYSLOG_CRLF = false
+SYSLOG_CHARDEV = false
+CONSOLE_SYSLOG = false
+RAMLOG_BUFSIZE = 4104
+SYSLOG_MAX_CHANNELS = 1
+SYSLOG_BUFSIZE = 64
+SYSLOG_DEVPATH = '"/dev/kmsg"'

@@ -1,6 +1,5 @@
 # Full tracker with the simulated Stamp on UART2 and real NuttX TCP/TLS.
 extends = "esp32s3-qemu-tracker"
-nuttx-config = "esp32s3-qemu-tracker-upload.conf"
 hal = { tls = "nuttx" }
 
 [build]
@@ -10,3 +9,13 @@ trace-only-backtrace = true
 # The startup routing control opens two emulated IPv4 interfaces at once.
 set = ["TUN_NINTERFACES=2"]
 require = ["CONFIG_TUN_NINTERFACES=2"]
+
+[kconfig.values]
+ESP32S3_RNG = true
+DEV_RANDOM = true
+INIT_ENTRYPOINT = '"tracker_sim_init"'
+INIT_ENTRYNAME = '"tracker_sim_init"'
+ESP32S3_RX_FIFO_THRD = 1
+FT5X06_POLL_IDLE_MS = 40
+LINE_MAX = 256
+NSH_MAXARGUMENTS = 14

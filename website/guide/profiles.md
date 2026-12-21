@@ -21,7 +21,7 @@ The same application can be built with a different profile without adding board 
 | Platform family | A supported host or board family with a default configuration | `platform/<family>/profile.toml` |
 | Named product profile | A specific board/product configuration, optionally inheriting another profile | `platform/<family>/profiles/` |
 | Qualification profile | A deliberate input for a particular test or emulator setup | `tests/profiles/` |
-| Overlay | An ordered addition to profile settings or device composition | A TOML or `.conf` file selected by the profile or command |
+| Overlay | An ordered addition to profile settings or device composition | A TOML overlay selected by the profile or command |
 
 An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
 
@@ -33,7 +33,7 @@ An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `r
 | Application firmware metadata | Binary, NuttX command, entry priority, and stack |
 | Platform profile | OS, board, devices, resources, implementation bindings, and product feature requests |
 | Overlay | An ordered change to a base profile |
-| Profile's `nuttx-config` fragment | Explicit native settings checked by NuttX |
+| Profile or overlay `[kconfig.values]` | Explicit native settings checked by NuttX |
 | NuttX BSP and Kconfig | Native pin/controller configuration and device registration |
 
 A reusable driver implements a device protocol. The profile selects its physical instance and resource bindings. A service receives the resulting capability, while the application chooses how that service participates in the firmware.
@@ -119,19 +119,18 @@ needs to change. An overlay records that difference as a separate input you
 can inspect alongside the base.
 
 A TOML overlay can change devices, resources, or aliases in a base composition.
-It can also add profile settings: `[kconfig-add]` appends native settings,
+It can also add profile settings. `[kconfig.values]` selects native settings,
 `[hal]` can bind a capability the base leaves unbound, and `[console]` can set
-the console device. These settings do not require a composition. A `.conf`
-overlay adds native Kconfig settings to a NuttX build after the profile's
-`nuttx-config` fragment. Use either file type with `--overlay` or the profile's
-`overlays` list. Run `cargo nxrs config check` with the same overlay arguments
+the console device. These settings do not require a composition. Use
+`--overlay` or the profile's `overlays` list. Run `cargo nxrs config check` with the same overlay arguments
 to validate the effective Kconfig.
 
 Resolution applies inherited profile values, the child profile, declared overlays from ancestor to child, and finally command-line overlays in their supplied order. Declared overlay paths are relative to the declaring profile; command-line overlay paths are relative to the selected NXRS root.
 
 | Change | Merge behavior |
 | --- | --- |
-| Add native Kconfig values | `[kconfig-add]` appends each of its `enable`, `disable`, `set`, and `require` lists to the inherited or replaced `[kconfig]`; its `forbid-regex` pattern is combined with the existing alternatives |
+| Select explicit native values | `[kconfig.values]` merges by symbol; later requests take precedence |
+| Extend native defaults and requirements | `[kconfig-add]` appends each of its `enable`, `disable`, `set`, and `require` lists to the inherited or replaced `[kconfig]`; its `forbid-regex` pattern is combined with the existing alternatives |
 | Bind a capability left unbound by the base | Add its `[hal]` binding; an overlay cannot replace an existing binding |
 | Set the console device | Supply the complete `[console]` table; it replaces the inherited table |
 | Select optional Cargo features | `[cargo.features]` merges by feature name; `[cargo] default-features` replaces the inherited value |
@@ -142,10 +141,9 @@ Resolution applies inherited profile values, the child profile, declared overlay
 | Remove a device, resource, or alias | Use the explicit removal list and repair references that would become invalid |
 
 Overlays cannot change the execution OS, target, BSP, or composition mode, and
-cannot include further overlays. A TOML overlay cannot use `[kconfig]` or
-replace an existing binding. Use a named profile for those changes. A normal
-`[kconfig]` table in a named profile still replaces the inherited table;
-`[kconfig-add]` is the explicit additive table. The resolver checks the final
+cannot include further overlays. A TOML overlay can use `[kconfig.values]`
+or `[kconfig-add]`. Use a named profile to replace an existing HAL binding or
+the inherited legacy Kconfig defaults table. The resolver checks the final
 graph for missing references, unsupported combinations, duplicate physical
 claims, and conflicting declared native settings.
 
@@ -201,7 +199,7 @@ Save & sync uses the selected profile's usual output directory under `target/bui
 
 **Location** shows where NuttX organizes a setting. **Requires** shows the condition that restricts it. **Enabled by** lists other settings currently selecting its value. A link in the map can be conditional, including alternatives and negated inputs. Use the chart and value changes in Review to see what actually changed in the draft. **Owned by** identifies read-only values supplied by build requirements or resources. Supported I2C and UART pin edits update their owning resource field in the profile or overlay.
 
-Tab switches between Settings and Detail; the active pane is emphasized. Escape closes a popup, returns from a detail or prerequisite, or clears a list filter. It never quits the editor. Use `d` to remove an ordinary fragment override; for a resource pin, it discards that pin's unsaved edit. Press `q` or Ctrl-C to quit; unsaved edits require confirmation before being discarded. Previously saved edits remain.
+Tab switches between Settings and Detail; the active pane is emphasized. Escape closes a popup, returns from a detail or prerequisite, or clears a list filter. It never quits the editor. Use `d` to remove an ordinary native override; for a resource pin, it discards that pin's unsaved edit. Press `q` or Ctrl-C to quit; unsaved edits require confirmation before being discarded. Previously saved edits remain.
 
 The Changed view tracks your draft requests. Pending values appear immediately while NuttX resolves the latest draft in the background. You can navigate and edit settings that were available in the last resolved configuration. Newly enabled settings become editable when their native conditions resolve. Review may show additional effective changes. Save & sync becomes available after the latest draft resolves.
 
@@ -259,22 +257,27 @@ own design and qualification.
 
 ### Where settings are saved
 
-Ordinary settings go into a native `.conf` fragment referenced by the profile:
+The native board `defconfig` supplies the board defaults. Additional product
+settings go directly into the profile or overlay:
 
 ```toml
-nuttx-config = "nuttx.conf"
+[kconfig.values]
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+RAMLOG_BUFSIZE = 4096
 ```
 
-The path is relative to the profile that declares it. The fragment contains ordinary NuttX assignments:
+Use the symbol name without `CONFIG_`. A boolean maps to `y` or `n`, and an
+integer maps to the native decimal literal. Use a string for other native
+literals such as `"0x03"`, `"m"`, or `'"/dev/kmsg"'`. These explicit requests
+must take effect in NuttX. Existing default lists and mandatory build and
+BSP requirements continue to apply.
 
-```text
-CONFIG_DEBUG_FEATURES=y
-CONFIG_DEBUG_ASSERTIONS=y
-```
-
-Disabled boolean settings use `# CONFIG_SYMBOL is not set`. Existing `[kconfig]` settings supply defaults; the fragment stores explicit choices. Mandatory build requirements and BSP resource settings retain their ownership.
-
-An inherited fragment keeps its original owner, so editing it affects every profile that uses it. Review the destination before saving. To give a variant its own settings, copy the shared fragment and declare the new path in that variant first. A child `nuttx-config` **replaces** the inherited reference. Use a `.conf` overlay to add settings on top. When no fragment exists, review shows the new fragment and reference to be added to the selected profile.
+The editor saves an ordinary change in the selected profile, or in the active
+overlay that already supplies the setting. Review shows the exact destination.
+Removing an override reveals the inherited value. Existing `.conf` inputs
+remain supported for imported native fragments. NuttX still produces its own
+`.config` during resolution.
 
 ### Check, build, and recover
 
@@ -287,7 +290,7 @@ cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS event_demo-cores3
 cargo nxrs build event_demo-cores3
 ```
 
-`check` reports configuration problems; `show` prints JSON; `explain` describes one setting's dependencies and ownership. The ordinary build consumes the saved fragment and resource inputs. Save & sync refreshes prepared inputs and any [Zed context](../../docs/editor-setup.md) already bound to that output directory; select that context once with `cargo nxrs editor --build-dir <path>`.
+`check` reports configuration problems; `show` prints JSON; `explain` describes one setting's dependencies and ownership. The ordinary build consumes the saved profile, overlay, and resource inputs. Save & sync refreshes prepared inputs and any [Zed context](../../docs/editor-setup.md) already bound to that output directory; select that context once with `cargo nxrs editor --build-dir <path>`.
 
 **Saved; sync failed** means the source edits are already present. Fix the reported compiler, SDK, or preparation problem, then press `S` again in review to retry. External source edits require reopening the selection before publishing another draft. If a source publication was interrupted, run `cargo nxrs config recover` before reopening. A save with no changes leaves sources and the existing build cache untouched.
 

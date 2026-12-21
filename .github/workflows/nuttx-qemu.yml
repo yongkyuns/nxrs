@@ -176,7 +176,7 @@ jobs:
           set -euo pipefail
           cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
             --target esp32s3_qemu_tracker_devices \
-            --overlay tests/nuttx-std/display/init.conf \
+            --overlay tests/nuttx-std/display/init.overlay.toml \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
             --out target/display-qualification
@@ -230,7 +230,7 @@ jobs:
           sdk="$out/nuttx/arch/xtensa/src/chip/esp-hal-3rdparty/components"
           NXRS_TARGET_C_FLAGS="-I$sdk/esp_hw_support/include -I$sdk/esp_common/include -I$sdk/soc/esp32s3/include -I$sdk/soc/esp32s3/register" \
             cargo nxrs build --manifest-path "$fixture/Cargo.toml" --target esp32s3_time_sync \
-              --overlay "$fixture/slew.conf" --target-c-source "$fixture/reference.c" \
+              --overlay "$fixture/slew.overlay.toml" --target-c-source "$fixture/reference.c" \
               --size-optimized --out "$out"
           python3 "$fixture/run.py" --image "$out/nuttx/nuttx" --qemu-dir target/tracker-qemu \
             --output "$out/captures" --repeat 1

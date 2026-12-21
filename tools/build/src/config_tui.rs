@@ -1183,18 +1183,20 @@ impl Screen {
                     return Ok(());
                 }
                 let previous = self.selected_name();
-                for alternative in self.catalog()[name]["choice"]["alternatives"]
+                let alternatives = self.catalog()[name]["choice"]["alternatives"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
-                    .collect::<Vec<_>>()
-                {
-                    if alternative != *name {
-                        self.draft.symbols.insert(alternative, None);
+                    .collect::<Vec<_>>();
+                for alternative in &alternatives {
+                    self.draft.choices.remove(alternative);
+                    if alternative != name {
+                        self.draft.symbols.insert(alternative.clone(), None);
                     }
                 }
+                self.draft.choices.insert(name.clone(), alternatives);
                 self.draft.symbols.insert(name.clone(), Some("y".into()));
                 // Changed gains the other alternatives immediately, so restore focus by name.
                 self.selected = self
@@ -1570,6 +1572,11 @@ impl Screen {
                                         self.focus_symbol(&name);
                                     }
                                 } else {
+                                    if let Some(alternatives) = self.draft.choices.remove(&name) {
+                                        for alternative in alternatives {
+                                            self.draft.symbols.remove(&alternative);
+                                        }
+                                    }
                                     self.draft.symbols.insert(name, None);
                                 }
                                 self.resolve()?;
@@ -3141,6 +3148,14 @@ mod tests {
             panic!("expected explicit choice after reset");
         };
         assert_eq!(draft.symbols["A"].as_deref(), Some("y"));
+        assert!(draft.symbols["B"].is_none());
+        screen.key(key(KeyCode::Char('d'))).unwrap();
+        let Work::Preview(4, reset, false) = requests.try_recv().unwrap() else {
+            panic!("expected reset after explicit choice");
+        };
+        assert!(reset.choices.is_empty());
+        assert!(!reset.symbols.contains_key("B"));
+        assert!(reset.symbols["A"].is_none());
     }
 
     #[test]

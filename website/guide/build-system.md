@@ -31,7 +31,7 @@ The `profile` inspection command uses `--platform` for either a platform family 
 | Required capabilities | `[package.metadata.nxrs]` | Reject configurations that cannot provide a required capability |
 | OS, board, resources, devices, and product budgets | Named platform profile | Choose a board and its supported resource bindings |
 | A reusable wiring or device variation | Ordered composition overlay | Replace a supported peripheral while preserving its application alias |
-| Explicit native settings | Profile's `nuttx-config` fragment | Set diagnostic or OS options using native Kconfig assignments |
+| Explicit native settings | Profile or overlay `[kconfig.values]` | Set diagnostic or OS options using native Kconfig assignments |
 | Native controller setup and endpoint registration | NuttX BSP, Kconfig, and checked resource mapping | Register the bus endpoint selected by the profile |
 
 Changing a profile does not add an arbitrary crate to your application. Cargo resolves the declared dependency graph. The frontend requests the driver, resource, and model features needed by consumed, configured components through those existing dependency edges. [Profiles and overlays](profiles.md) explains the configuration side; [Drivers and HALs](hardware.md) explains runtime ownership.
@@ -65,7 +65,7 @@ The first command prints the resolved profile, including source paths and any co
 
 A dry run catches selection and profile errors without compiling. Its dependency resolution remains `pending`; driver, resource, and model feature requests are not yet a completed Cargo result. It does not resolve native Kconfig, check that the target compiler is installed, prove that an image links, or verify attached hardware. Use `cargo nxrs config check` with the same application/profile selections to check effective native settings before the real build and target execution.
 
-Use `cargo nxrs config --help` for native editing and inspection, and `cargo nxrs build --help` for build switches. [Configure NuttX](profiles.md#configure-nuttx) explains prerequisites, the editing cycle, and where settings are saved. Persistent product settings belong in the profile and its referenced native fragment; inspection and subsequent builds consume those same inputs. Diagnostic Kconfig and ABI command-line overrides remain qualification tools.
+Use `cargo nxrs config --help` for native editing and inspection, and `cargo nxrs build --help` for build switches. [Configure NuttX](profiles.md#configure-nuttx) explains prerequisites, the editing cycle, and where settings are saved. Persistent product settings belong in the profile and its overlays; inspection and subsequent builds consume those same inputs. Diagnostic Kconfig and ABI command-line overrides remain qualification tools.
 
 ## Read the build output
 
