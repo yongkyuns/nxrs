@@ -96,6 +96,14 @@ and `--kconfig-enable SCHED_INSTRUMENTATION_IRQHANDLER`. GPIO16 must be the
 only active GPIO interrupt on the board. The collector filters IRQ notes to
 the GPIO controller vector. Omit those two flags for periodic wake.
 
+For the DevKit profiles, add these note settings when enabling the note drivers.
+
+```sh
+--kconfig-set DRIVERS_NOTERAM_BUFSIZE=32768 \
+--kconfig-set DRIVERS_NOTE_TASKNAME_BUFSIZE=512 \
+--kconfig-set SCHED_INSTRUMENTATION_FILTER_DEFAULT_MODE=0x0
+```
+
 Check the effective config for a single core, a 32 KiB note ring, and
 pseudo-filesystem operations enabled. The fixture disables tracing during setup,
 clears the ring, and records a 200 ms window starting at the first accepted

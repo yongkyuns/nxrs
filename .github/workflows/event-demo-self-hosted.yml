@@ -362,6 +362,9 @@ jobs:
           --kconfig-enable DRIVERS_NOTECTL
           --kconfig-enable DRIVERS_NOTERAM
           --kconfig-enable DRIVERS_NOTERAM_DEFAULT_NOOVERWRITE
+          --kconfig-set DRIVERS_NOTERAM_BUFSIZE=32768
+          --kconfig-set DRIVERS_NOTE_TASKNAME_BUFSIZE=512
+          --kconfig-set SCHED_INSTRUMENTATION_FILTER_DEFAULT_MODE=0x0
           --out target/firmware/event-demo/imu-wired-protected
 
       - name: Retain concurrent-profile evidence
