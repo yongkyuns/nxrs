@@ -124,3 +124,12 @@ The [recorded-video PIL test](../../tests/nuttx-std/camera-pil/README.md) runs t
 signed production application runtime on CoreS3 with a borrowed raw camera source
 beneath the production JPEG encoder. It measures decoded video, fresh detection, per-core CPU and heap
 usage using the normal authenticated network and gateway delivery path.
+
+The application obtains its dimensions and JPEG capacity from the camera
+profile (`width`, `height`, `jpeg-buffer-bytes`). The raw detector input
+budget is independent of the compressed JPEG buffers. The TLS profile supplies
+its worker stack reservation (`worker-stack-bytes`). Boot-update and inherited
+watchdog capabilities are admitted together when provided. Settings writes
+follow the selected native flash quiescence policy after network retirement.
+See the PIL guide for the compact Pico 2 W qualification profile and remaining
+physical checks.

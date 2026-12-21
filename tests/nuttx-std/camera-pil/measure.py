@@ -11,12 +11,14 @@ from prepare import FPS, FRAME_BYTES, HEADER, HEIGHT, WIDTH
 UUID = b"nxrs-video-v1\0\0\0"
 
 
-def identify(frame):
+def identify(frame, width=WIDTH, height=HEIGHT):
     # The luma plane is already available on decoded H.264 frames.
     image = frame.to_ndarray(format="gray")
-    if image.shape != (HEIGHT, WIDTH):
+    if image.shape != (height, width):
         raise ValueError("unexpected decoded picture size")
-    cells = [float(image[2:6, i * 8 + 2:i * 8 + 6].mean()) for i in range(27)]
+    cell_width = min(8, width // 27)
+    margin = cell_width // 4
+    cells = [float(image[2:6, i * cell_width + margin:(i + 1) * cell_width - margin].mean()) for i in range(27)]
     bits = [int(cell >= 128) for cell in cells]
     if bits[:2] != [1, 0] or sum(bits[2:26]) % 2 != bits[26]:
         raise ValueError("invalid replay picture marker")
@@ -29,10 +31,11 @@ def identify(frame):
 
 
 def luma_psnr(image, raw, index):
-    data_offset = HEADER.unpack_from(raw)[-1]
-    offset = data_offset + index * FRAME_BYTES
-    source = np.frombuffer(raw, dtype=np.uint8, count=FRAME_BYTES, offset=offset)
-    source = source.reshape(HEIGHT, WIDTH * 2)[:, ::2]
+    _, width, height, _, _, _, data_offset = HEADER.unpack_from(raw)
+    frame_bytes = width * height * 2
+    offset = data_offset + index * frame_bytes
+    source = np.frombuffer(raw, dtype=np.uint8, count=frame_bytes, offset=offset)
+    source = source.reshape(height, width * 2)[:, ::2]
     # Match the HAL's full-range YUYV contract and the decoded gray image.
     reference = source[8:].astype(float)
     mse = float(np.mean((image[8:].astype(float) - reference) ** 2))
@@ -44,7 +47,7 @@ def percentile(values, p):
     return ordered[round((len(ordered) - 1) * p)]
 
 
-def summarize(rows, metrics, labels, raw, clip_frames):
+def summarize(rows, metrics, labels, raw, clip_frames, dma_buffers=3):
     if len(rows) < 2 or len(metrics) < 2:
         raise ValueError("insufficient video or device resource observations")
     start, end = rows[0]["host_us"], rows[-1]["host_us"]
@@ -127,7 +130,7 @@ def summarize(rows, metrics, labels, raw, clip_frames):
         "serial_clock_offset_spread_ms": (max(offsets) - min(offsets)) / 1000,
         "fresh_detections": len(observations), "fresh_detection_hz": len(observations) / seconds,
         "classification": confusion, "accuracy": (confusion["tp"] + confusion["tn"]) / scored if scored else None,
-        "cpu_percent": [100 * (1 - (last[f"idle{i}_us"] - first[f"idle{i}_us"]) / elapsed) for i in range(2)],
+        "cpu_percent": [100 * (1 - (last[f"idle{i}_us"] - first[f"idle{i}_us"]) / elapsed) for i in range(first.get("cpu_count", 2))],
         "memory": {key: {"first": first[key], "last": last[key], "min": min(m[key] for m in samples),
                           "max": max(m[key] for m in samples)}
                    for key in ("user_free", "user_largest", "kernel_free", "kernel_largest", "user_used", "kernel_used")},
@@ -135,6 +138,7 @@ def summarize(rows, metrics, labels, raw, clip_frames):
         "replay_copy_mean_us": (last["total_copy_us"] - first["total_copy_us"]) / completed,
         "fixture_cache_heap_bytes": first["cache_heap_bytes"],
         "user_heap_used_without_fixture_cache": last["user_used"] - first["cache_heap_bytes"],
-        "estimated_product_user_heap_used": last["user_used"] - first["cache_heap_bytes"] + 3 * FRAME_BYTES,
+        "estimated_product_user_heap_used": (last["user_used"] - first["cache_heap_bytes"] + dma_buffers * HEADER.unpack_from(raw)[1] * HEADER.unpack_from(raw)[2] * 2
+            if dma_buffers is not None else None),
         "user_heap_free_without_fixture_cache": last["user_free"] + first["cache_heap_bytes"],
     }

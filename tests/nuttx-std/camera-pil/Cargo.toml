@@ -11,7 +11,7 @@ nxrs-detector = { path = "../../../hal/detector" }
 nxrs-camera = { path = "../../../hal/camera", features = ["software-jpeg"] }
 
 [package.metadata.nxrs]
-required-capabilities = ["camera", "wifi", "tls", "settings", "boot", "watchdog", "console", "execution"]
+required-capabilities = ["camera", "wifi", "tls", "settings", "console", "execution"]
 
 [package.metadata.nxrs.firmware]
 bin = "nxrs-camera-pil"

@@ -47,18 +47,19 @@ class DecodeTest(unittest.TestCase):
         result = summarize(rows, metrics, [], raw, 2)
         self.assertEqual((result["marker_errors"], result["capture_timeline_errors"]), (1, 1))
 
-    def test_marker_and_in_band_identity(self):
+    def check_marker_and_in_band_identity(self, width, height):
         sequence = 12345
-        raw = bytearray([128, 128] * (320 * 240))
+        raw = bytearray([128, 128] * (width * height))
         bits = [1, 0] + [(sequence >> i) & 1 for i in range(24)]
         bits.append(sum(bits[2:]) % 2)
+        cell_width = min(8, width // 27)
         for i, bit in enumerate(bits):
             for y in range(8):
-                offset = (y * 320 + i * 8) * 2
-                raw[offset:offset+16] = bytes([235 if bit else 16, 128]) * 8
+                offset = (y * width + i * cell_width) * 2
+                raw[offset:offset + cell_width * 2] = bytes([235 if bit else 16, 128]) * cell_width
         data = subprocess.check_output([
             os.environ.get("FFMPEG", "ffmpeg"), "-v", "error", "-f", "rawvideo",
-            "-pix_fmt", "yuyv422", "-s", "320x240", "-i", "pipe:0", "-c:v", "libx264",
+            "-pix_fmt", "yuyv422", "-s", f"{width}x{height}", "-i", "pipe:0", "-c:v", "libx264",
             "-pix_fmt", "yuv420p", "-frames:v", "1", "-f", "h264", "pipe:1"], input=raw)
         payload = UUID + b'{"epoch":"test","frame_sequence":1,"frame_capture_ms":0}'
         rbsp = bytes([5, len(payload)]) + payload + b"\x80"
@@ -75,12 +76,17 @@ class DecodeTest(unittest.TestCase):
         annotated = data[:start] + b"\x00\x00\x01\x06" + escaped + data[start:]
         with av.open(io.BytesIO(annotated), format="h264") as clip:
             frame = next(clip.decode(video=0))
-            marker, metadata, _ = identify(frame)
+            marker, metadata, _ = identify(frame, width, height)
             self.assertEqual(marker, sequence)
             self.assertEqual(metadata["frame_sequence"], 1)
         with av.open(io.BytesIO(data), format="h264") as clip:
             with self.assertRaises(ValueError):
-                identify(next(clip.decode(video=0)))
+                identify(next(clip.decode(video=0)), width, height)
+
+    def test_marker_and_in_band_identity(self):
+        for width, height in ((320, 240), (160, 120)):
+            with self.subTest(width=width, height=height):
+                self.check_marker_and_in_band_identity(width, height)
 
 
 if __name__ == "__main__":

@@ -152,3 +152,35 @@ The actual signed product was also rebuilt with the original camera and profile.
 Its 1,842,792-byte image is 63 bytes smaller than the previous signed product.
 Static RAM and instruction SRAM text are unchanged, and flash text grew by 372
 bytes. The physical PIL setup uses the same effective native product configuration.
+
+## Pico 2 W qualification
+
+The `pico2w-camera-pil` profile uses the same Home Cam runtime with 160×120
+raw replay, 16 KiB JPEG buffers, a 32 KiB TLS worker stack and persistent NuttX
+NVS settings. The four encoded-frame buffers therefore reserve 64 KiB. The raw
+recording is borrowed from the RP2350's execute-in-place flash mapping and adds
+no frame-bank allocation to SRAM. The profile selects software JPEG, WPA2 and
+mutual TLS. It uses the existing single-core Pico radio configuration. The
+current Pico profile has no detector or signed firmware update controller.
+A physical camera also requires a supported sensor binding and driver.
+
+```sh
+bash tests/nuttx-std/camera-pil/build.sh --profile pico2w-camera-pil --out /path/to/pico-build
+python3 tests/nuttx-std/camera-pil/prepare.py /path/to/entry.mp4 \
+  --start 4.5 --frames 50 --width 160 --height 120 --flash-offset 0x200000 \
+  --output /path/to/pico-recording.bin
+```
+
+Use an ARM GNU toolchain with the matching hard-float `libm.a` and the normal
+NXRS Pico build prerequisites. Check that the firmware ends before flash offset
+`0x200000` and that the recording ends before `0x3f0000`. The final 64 KiB is
+reserved for settings. Back up and verify the complete 4 MiB flash in BOOTSEL
+before installing a test image. Use `run.py --nsh-start` with
+`--labels tests/nuttx-std/camera-pil/pico2w-case.json` and the same gateway options
+shown above. Restore and verify the original entire flash on completion.
+
+The target build passes the ARM ABI and provider checks. The first automatic
+startup image did not expose its USB console after flashing. A second build
+starts from NuttShell and defers the XIP recording lookup until application
+acquisition. Physical streaming and runtime memory qualification on Pico 2 W are pending
+board recovery. The verified flash backup is retained.

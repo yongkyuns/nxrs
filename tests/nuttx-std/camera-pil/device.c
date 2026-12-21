@@ -9,7 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef CONFIG_ARCH_CHIP_RP23XX
 #include "arch/xtensa/src/esp32s3/esp32s3_spiflash.h"
+#endif
 
 #define WIDTH 320u
 #define HEIGHT 240u
@@ -29,15 +31,27 @@ struct clip_header
 
 static uint32_t frame_count, unique_count;
 static uint8_t frame_indices[MAX_FRAMES];
-static uint8_t *cache;
+static const uint8_t *cache;
+static uint32_t clip_width, clip_height;
 static uint32_t cache_heap_bytes;
 
+static int load_clip(void);
+#ifndef CONFIG_ARCH_CHIP_RP23XX
 void __real_board_late_initialize(void);
+#endif
 int nxrs_stream_metrics_cores(uint32_t values[6], uint64_t times[3], uint64_t cores[3]);
 
 int pil_clip(const uint8_t **frames, const uint8_t **indices,
-             uint32_t *count, uint32_t *unique)
+             uint32_t *count, uint32_t *unique, uint32_t width, uint32_t height)
 {
+#ifdef CONFIG_ARCH_CHIP_RP23XX
+  if (cache == NULL)
+    {
+      int ret = load_clip();
+      if (ret < 0) return ret;
+    }
+#endif
+  if (width != clip_width || height != clip_height) return -EINVAL;
   if (cache == NULL || !frame_count) return -EIO;
   *frames = cache;
   *indices = frame_indices;
@@ -64,17 +78,45 @@ void pil_metrics(uint64_t epoch_us, uint64_t epoch_ms, uint64_t scheduled,
   if (nxrs_stream_metrics_cores(heap, times, cores) == 0)
     {
       printf("PIL_METRICS epoch_us=%" PRIu64 " epoch_ms=%" PRIu64
-             " wall_us=%" PRIu64 " idle0_us=%" PRIu64 " idle1_us=%" PRIu64
+             " wall_us=%" PRIu64 " cpu_count=%" PRIu64 " idle0_us=%" PRIu64 " idle1_us=%" PRIu64
              " user_used=%" PRIu32 " kernel_used=%" PRIu32
              " user_free=%" PRIu32 " user_largest=%" PRIu32
              " kernel_free=%" PRIu32 " kernel_largest=%" PRIu32
              " delivered=%" PRIu64 " skipped=%" PRIu64 " borrowed=%" PRIu64
              " max_copy_us=0 total_copy_us=0 cache_heap_bytes=%" PRIu32 "\n",
-             epoch_us, epoch_ms, times[0], cores[1], cores[2], heap[0], heap[1], heap[2], heap[3],
+             epoch_us, epoch_ms, times[0], cores[0], cores[1], cores[2], heap[0], heap[1], heap[2], heap[3],
              heap[4], heap[5], scheduled, skipped, borrowed, cache_heap_bytes);
     }
 }
 
+#ifdef CONFIG_ARCH_CHIP_RP23XX
+/* Reserve 0x200000..0x3effff in the qualification flash image. Settings
+ * occupy the final 64 KiB. The host verifies image and recording extents.
+ * XIP is read-only while replaying; NuttX owns safe flash maintenance. */
+static int load_clip(void)
+{
+  const uint8_t *base = (const uint8_t *)(0x10000000u + 0x200000u);
+  struct clip_header header;
+  memcpy(&header, base, sizeof(header));
+  if (memcmp(header.magic, "NXRSCAM3", 8) || !header.width || header.width > 640 ||
+      (header.width & 1) || !header.height || header.height > 480 ||
+      header.fps != FPS || !header.frames || header.frames > MAX_FRAMES ||
+      !header.unique_frames || header.unique_frames > MAX_FRAMES ||
+      header.data_offset < sizeof(header) + header.frames || header.data_offset >= FLASH_PAGE_BYTES)
+    return -EINVAL;
+  size_t bytes = (size_t)header.width * header.height * 2 * header.unique_frames;
+  if (bytes > 0x1f0000u - header.data_offset) return -EINVAL;
+  memcpy(frame_indices, base + sizeof(header), header.frames);
+  for (unsigned i = 0; i < header.frames; ++i)
+    if (frame_indices[i] >= header.unique_frames) return -EINVAL;
+  cache = base + header.data_offset;
+  frame_count = header.frames;
+  unique_count = header.unique_frames;
+  clip_width = header.width;
+  clip_height = header.height;
+  return OK;
+}
+#else
 static int load_clip(void)
 {
   /* The native mapper finds the first free MMU entry. Load and retire one
@@ -107,7 +149,7 @@ static int load_clip(void)
   struct mallinfo after = mallinfo();
   cache_heap_bytes = before.fordblks - after.fordblks;
   size_t offset = header.data_offset;
-  uint8_t *destination = cache;
+  uint8_t *destination = (uint8_t *)cache;
   size_t remaining = bytes;
   while (remaining != 0)
     {
@@ -125,14 +167,19 @@ static int load_clip(void)
     }
   frame_count = header.frames;
   unique_count = header.unique_frames;
+  clip_width = header.width;
+  clip_height = header.height;
   return OK;
 error:
-  free(cache);
+  free((void *)cache);
   cache = NULL;
   cache_heap_bytes = 0;
   return ret;
 }
 
+#endif
+
+#ifndef CONFIG_ARCH_CHIP_RP23XX
 void __wrap_board_late_initialize(void)
 {
   __real_board_late_initialize();
@@ -141,3 +188,4 @@ void __wrap_board_late_initialize(void)
   printf("PIL_LOAD status=%d frames=%" PRIu32 " cache_heap_bytes=%" PRIu32 "\n",
          ret, frame_count, cache_heap_bytes);
 }
+#endif

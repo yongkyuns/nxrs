@@ -20,6 +20,11 @@ pub enum Error {
 /// Keys contain 1–31 ASCII letters, digits, '.', '_' or '-'. Values are
 /// nonempty. Persistence does not imply encryption or secure deletion.
 pub trait Store {
+    /// Whether the board requires a quiet radio before updating persistent settings.
+    /// A caller must retire its network session before requesting this transition.
+    fn requires_radio_quiescence(&self) -> bool {
+        true
+    }
     /// Only a missing key returns None. On error, discard the output buffer.
     fn get(&mut self, key: &str, output: &mut [u8]) -> Result<Option<usize>, Error>;
     fn set(&mut self, key: &str, value: &[u8]) -> Result<(), Error>;

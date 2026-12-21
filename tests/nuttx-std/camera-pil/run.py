@@ -48,7 +48,7 @@ def retire(process):
             process.wait(timeout=5)
 
 
-def gateway(args, root, stack):
+def gateway(args, root, stack, manifest):
     ports = set()
     while len(ports) < 3:
         ports.add(port())
@@ -82,7 +82,7 @@ def gateway(args, root, stack):
                           site_id="test", camera_id="pil", gateway_id="gateway"),
         "rtsp": f"127.0.0.1:{rtsp}", "stream_path": "pil", "publisher_user": "publisher",
         "publisher_token_file": str(root / "publisher.token"), "ffmpeg": str(args.ffmpeg),
-        "publisher": str(args.publisher), "width": 320, "height": 240, "frame_timeout_ms": 3000,
+        "publisher": str(args.publisher), "width": manifest["width"], "height": manifest["height"], "frame_timeout_ms": 3000,
         "detections": dict(control=f"127.0.0.1:{auth}", camera_id="pil"),
     })
     subprocess.run([args.ingest, root / "ingest.json", "--init-bootstrap"], check=True, timeout=20)
@@ -124,7 +124,7 @@ def monitor(console, stopped, samples, events):
 
 
 def capture(url, processes, raw, seconds):
-    unique = HEADER.unpack_from(raw)[-2]
+    _, width, height, _, _, unique, _ = HEADER.unpack_from(raw)
     deadline = time.monotonic() + 180
     while True:
         if any(process.poll() is not None for process in processes):
@@ -146,7 +146,7 @@ def capture(url, processes, raw, seconds):
             if start is None:
                 start = now
             try:
-                marker, annotation, pixels = identify(frame)
+                marker, annotation, pixels = identify(frame, width, height)
                 if marker >= unique:
                     raise ValueError("picture marker outside recording cache")
             except ValueError:
@@ -171,7 +171,7 @@ def run(args):
     if hashlib.sha256(raw).hexdigest() != manifest["sha256"]:
         raise ValueError("raw recording digest differs from manifest")
     case = json.loads(args.labels.read_text())
-    if any(manifest[k] != case[k] for k in ("source_sha256", "start_seconds", "crop", "frames")):
+    if any(manifest[k] != case[k] for k in ("source_sha256", "start_seconds", "crop", "frames", "width", "height") if k in case):
         raise ValueError("labels do not describe the selected recording")
     metrics, events = [], []
     with tempfile.TemporaryDirectory(prefix="nxrs-camera-pil-") as temporary, ExitStack() as stack:
@@ -181,7 +181,7 @@ def run(args):
         shutil.copyfile(args.wifi_file, wifi)
         credentials = RUN.read_wifi_file(wifi)
         wifi.unlink()
-        url, processes = gateway(args, root, stack)
+        url, processes = gateway(args, root, stack, manifest)
         console = serial.Serial(port=None, baudrate=115200, timeout=.1, write_timeout=5)
         console.port, console.dtr, console.rts, console.exclusive = args.port, False, False, True
         console.open()
@@ -191,6 +191,18 @@ def run(args):
             console.rts = True
             time.sleep(.2)
             console.rts = False
+        if args.nsh_start:
+            deadline = time.monotonic() + 15
+            received = bytearray()
+            while time.monotonic() < deadline:
+                console.write(b"\n\n\n")
+                received.extend(console.read(1024))
+                if b"nsh>" in received:
+                    break
+            else:
+                raise RuntimeError("NuttShell did not become ready")
+            console.write(b"home_cam\n")
+            console.flush()
         boot_log = stack.enter_context((args.output / "boot.log").open("w"))
         def boot_observation(line):
             # The commissioning helper runs before network traffic. Retain only
@@ -219,7 +231,7 @@ def run(args):
             (args.output / "events.json").write_text(json.dumps(events, indent=2) + "\n")
             for name in ("control", "media", "ingest"):
                 shutil.copyfile(root / f"{name}.log", args.output / f"{name}.log")
-        data = summarize(rows, metrics, case["labels"], raw, manifest["frames"])
+        data = summarize(rows, metrics, case["labels"], raw, manifest["frames"], case.get("dma_buffers", 3))
         data["invalid_images"] = invalid
         data["recording_sha256"] = manifest["sha256"]
         for name, value in (("report", data), ("frames", rows), ("metrics", metrics), ("events", events)):
@@ -227,8 +239,9 @@ def run(args):
         print(json.dumps(data, indent=2), flush=True)
         classification = data["classification"]
         required_classes = {label["person"] for label in case["labels"]}
-        if (data["decoded_fps"] < 10 or data["raw_scheduled_fps"] < 16.5 or data["fresh_detection_hz"] < .8
-                or data["luma_psnr_db_min"] < 20 or data["accuracy"] is None
+        if (data["decoded_fps"] < 10 or data["raw_scheduled_fps"] < 16.5 or (required_classes and (data["fresh_detection_hz"] < .8 or data["accuracy"] is None))
+                or (not required_classes and data["fresh_detections"] != 0)
+                or data["luma_psnr_db_min"] < 20
                 or (True in required_classes and not (classification["tp"] + classification["fn"]))
                 or (False in required_classes and not (classification["tn"] + classification["fp"]))
                 or invalid or data["sequence_errors"] or data["marker_errors"] or data["capture_timeline_errors"]
@@ -242,6 +255,7 @@ if __name__ == "__main__":
         parser.add_argument(f"--{name}", type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument("--port", required=True)
     parser.add_argument("--host-ip", required=True, help="Private LAN IPv4 address reached by the board")
+    parser.add_argument("--nsh-start", action="store_true", help="Start Home Cam from the NuttShell qualification prompt")
     parser.add_argument("--reset", action="store_true", help="Reset a connected CoreS3 after opening its USB console")
     parser.add_argument("--seconds", type=int, default=75)
     args = parser.parse_args()

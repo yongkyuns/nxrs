@@ -1,0 +1,47 @@
+# Recorded input on the Cortex-M33 Pico 2 W, with XIP-backed fixture frames.
+extends = "pico2w-wifi"
+hal = { camera = "mock", tls = "nuttx", settings = "nuttx", console = "nuttx", execution = "nuttx" }
+
+[camera]
+jpeg-encoding = "software"
+width = 160
+height = 120
+jpeg-buffer-bytes = 16384
+
+[tls]
+record-bytes = 4096
+worker-stack-bytes = 32768
+
+[settings]
+write-quiescence = "none"
+
+[console]
+device = "/dev/ttyACM0"
+
+[build]
+abi-profile = "minimal"
+size-optimized = true
+
+[kconfig-add]
+enable = [
+  "BOOT_RUNFROMFLASH", "RP23XX_RNG", "DEV_RANDOM", "DEV_URANDOM", "DEV_URANDOM_ARCH", "NET_TCP",
+  "NET_TCPPROTO_OPTIONS", "NET_TCP_WRITE_BUFFERS", "SCHED_HPWORK", "MTD", "MTD_PARTITION",
+  "RP23XX_FLASH_MTD", "RP23XX_FLASH_MTD_SAFE_XIP", "MTD_CONFIG_NVS", "MTD_CONFIG_NAMED",
+  "SCHED_CRITMONITOR",
+]
+disable = ["BOOT_COPYTORAM", "MTD_CONFIG_NONE", "FS_XIPFS"]
+set = [
+  "RP23XX_FLASH_MTD_OFFSET=0x3f0000", "RP23XX_FLASH_MTD_SIZE=0x10000", "MTD_CONFIG_NAME_LEN=32",
+  "RP23XX_RNG_POLL_TIMEOUT=100000", "SCHED_CRITMONITOR_MAXTIME_THREAD=0",
+  "NET_SEND_BUFSIZE=8192", "NET_MAX_SEND_BUFSIZE=8192", "SCHED_HPWORKSTACKSIZE=8192",
+]
+require = [
+  "CONFIG_BOOT_RUNFROMFLASH=y", "CONFIG_RAM_SIZE=532480", "CONFIG_NET_TCP=y",
+  "CONFIG_RP23XX_RNG=y", "CONFIG_DEV_URANDOM_ARCH=y", "CONFIG_MTD_CONFIG_NVS=y",
+  "CONFIG_MTD_CONFIG_NAMED=y", "CONFIG_RP23XX_FLASH_MTD_OFFSET=0x3f0000",
+  "CONFIG_RP23XX_FLASH_MTD_SIZE=0x10000", "CONFIG_RP23XX_FLASH_MTD_SAFE_XIP=y",
+]
+
+[scheduling]
+background = 80
+normal = 100

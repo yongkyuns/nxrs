@@ -164,7 +164,8 @@
       "0193-esp32s3-camera-arm-in-vertical-blanking.patch",
       "0194-camera-monotonic-frame-timestamp.patch",
       "0195-camera-start-failure-details.patch",
-      "0196-camera-completion-sequence.patch"
+      "0196-camera-completion-sequence.patch",
+      "0197-rp23xx-config-storage.patch"
     ]
   },
   "mcuboot": {

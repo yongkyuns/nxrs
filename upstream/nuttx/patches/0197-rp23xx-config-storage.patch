@@ -1,0 +1,32 @@
+diff --git a/boards/arm/rp23xx/common/src/rp23xx_common_bringup.c b/boards/arm/rp23xx/common/src/rp23xx_common_bringup.c
+--- a/boards/arm/rp23xx/common/src/rp23xx_common_bringup.c
++++ b/boards/arm/rp23xx/common/src/rp23xx_common_bringup.c
+@@ -55,6 +55,9 @@
+ 
+ #ifdef CONFIG_RP23XX_FLASH_MTD
+ #  include <nuttx/mtd/mtd.h>
++#  if defined(CONFIG_MTD_CONFIG_NVS)
++#    include <nuttx/mtd/configdata.h>
++#  endif
+ #  include "rp23xx_flash_mtd.h"
+ #endif
+ 
+@@ -433,12 +436,16 @@
+         }
+       else
+         {
++#ifdef CONFIG_MTD_CONFIG_NVS
++          ret = mtdconfig_register(mtd);
++#else
+           ret = register_mtddriver("/dev/rpflash", mtd, 0755, NULL);
++#endif
+           if (ret < 0)
+             {
+-              serr("ERROR: Failed to register /dev/rpflash: %d\n", ret);
++              serr("ERROR: Failed to register flash storage: %d\n", ret);
+             }
+-#ifdef CONFIG_FS_XIPFS
++#if defined(CONFIG_FS_XIPFS) && !defined(CONFIG_MTD_CONFIG_NVS)
+           else
+             {
+               ret = nx_mount("/dev/rpflash", "/mnt/xipfs", "xipfs", 0,

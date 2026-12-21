@@ -40,6 +40,10 @@ fn result(status: i32) -> Result<(), Error> {
 
 #[allow(unsafe_code)]
 impl Store for Nvs {
+    fn requires_radio_quiescence(&self) -> bool {
+        option_env!("SETTINGS_WRITE_QUIESCENCE") != Some("none")
+    }
+
     fn get(&mut self, name: &str, output: &mut [u8]) -> Result<Option<usize>, Error> {
         let name = key(name)?;
         let mut length = output.len();

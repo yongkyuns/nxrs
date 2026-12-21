@@ -2,11 +2,11 @@
 use camera::{Camera, Capture, DeviceError, Format, FrameSelection, PixelFormat};
 
 const FORMAT: Format = Format {
-    width: 320,
-    height: 240,
+    width: camera::STREAM_BUDGET.width,
+    height: camera::STREAM_BUDGET.height,
     pixels: PixelFormat::Yuyv,
 };
-const FRAME_BYTES: usize = 320 * 240 * 2;
+const FRAME_BYTES: usize = camera::STREAM_BUDGET.raw_bytes();
 const FPS: u64 = 17;
 const MAX_CACHE: usize = 5 * 1024 * 1024;
 const MAX_FRAMES: usize = 68;
@@ -17,6 +17,8 @@ unsafe extern "C" {
         indices: *mut *const u8,
         count: *mut u32,
         unique: *mut u32,
+        width: u32,
+        height: u32,
     ) -> i32;
     fn pil_epoch(epoch_ms: u64) -> u64;
     fn pil_metrics(epoch_us: u64, epoch_ms: u64, scheduled: u64, skipped: u64, borrowed: u64);
@@ -34,7 +36,7 @@ impl Clip<'static> {
         let (mut count, mut unique) = (0, 0);
         // SAFETY: the native startup loader writes these outputs synchronously
         // and keeps its validated cache and index table immutable until reboot.
-        let result = unsafe { pil_clip(&mut pixels, &mut indices, &mut count, &mut unique) };
+        let result = unsafe { pil_clip(&mut pixels, &mut indices, &mut count, &mut unique, FORMAT.width.into(), FORMAT.height.into()) };
         if result != 0 {
             return Err(DeviceError::Io);
         }
