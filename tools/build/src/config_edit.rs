@@ -354,8 +354,13 @@ impl Session {
 
     pub fn sync(&self, preview: &Preview, inspection: &mut nuttx::Inspection) -> Result<()> {
         let resolved = self.saved_profile(preview)?;
+        let components = preview.report["dependency_resolution"]["status"] == "resolved";
+        inspection.include_components(components);
         let saved = inspection.inspect(&self.root, &self.app, &resolved, &self.options)?;
         check_report(&saved)?;
+        if components && saved["dependency_resolution"] != preview.report["dependency_resolution"] {
+            return Err("Cargo components changed since the draft was reviewed; reopen to sync current sources".into());
+        }
         let config = effective_config(&saved)?;
         verify_preview(effective_config(&preview.report)?, config)?;
         nuttx::prepare_config(

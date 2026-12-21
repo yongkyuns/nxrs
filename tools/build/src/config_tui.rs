@@ -1400,7 +1400,7 @@ impl Screen {
             self.pane = Pane::List;
             self.scroll = 0;
             self.message.clear();
-            if self.resolved_mode {
+            if self.resolved_mode && !self.retry {
                 self.resolve()?;
             } else if self.profile_mode {
                 self.load_profiles();
@@ -1697,7 +1697,7 @@ impl Screen {
                     }
                 }
             }
-            KeyCode::Char('i') if !browser.show_effect => {
+            KeyCode::Char('i') if !browser.show_effect && !self.resolved_mode => {
                 if let Some(field) = browser.field().map(|field| field.key.clone()) {
                     if self.draft.profile.contains_key(&field) {
                         browser.show_effect = true;
@@ -1718,7 +1718,7 @@ impl Screen {
                     }
                 }
             }
-            KeyCode::Char('d') if !browser.show_effect && !self.retry => {
+            KeyCode::Char('d') if !browser.show_effect && !self.retry && !self.resolved_mode => {
                 if let Some(field) = browser.field() {
                     if self.draft.profile.remove(&field.key).is_some() {
                         self.resolve()?;
@@ -2730,13 +2730,27 @@ mod tests {
     fn resolved_view_browses_effective_packages_without_editing_them() {
         let (mut screen, requests, _) = screen();
         screen.accept(Resolved::Preview(1, preview(json!({"NET": symbol("Network", "y", "y")}))));
+        let authored = FieldKey {
+            source: screen.session.profile.sources.last().unwrap().clone(),
+            path: vec!["hal".into(), "ble".into()],
+            index: None,
+        };
+        screen.draft.profile.insert(authored.clone(), "\"nuttx\"".into());
         screen.key(key(KeyCode::F(4))).unwrap();
         assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, true)));
         let mut resolved = preview(json!({"NET": symbol("Network", "y", "y")}));
-        resolved.report["resolved-profile"] = json!({"hal":{"ble":"nuttx"}});
+        resolved.report["resolved-profile"] = json!({"hal":{"ble":"nuttx"}, "setting-sources":{"hal.ble": authored.source}});
         resolved.report["dependency_resolution"] = json!({"status":"resolved","package_features":{"fixture v0.1.0":["probe"]}});
         screen.accept(Resolved::Preview(2, resolved));
         assert!(render(&mut screen, 120, 30).contains("Cargo components"));
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.key(key(KeyCode::Char('d'))).unwrap();
+        screen.key(key(KeyCode::Char('i'))).unwrap();
+        assert!(screen.draft.profile.contains_key(&authored));
+        assert!(requests.try_recv().is_err());
+        screen.key(key(KeyCode::Esc)).unwrap();
+        screen.key(key(KeyCode::Esc)).unwrap();
         screen.key(key(KeyCode::Down)).unwrap();
         screen.key(key(KeyCode::Enter)).unwrap();
         screen.key(key(KeyCode::Enter)).unwrap();
@@ -3043,7 +3057,7 @@ mod tests {
 
     #[test]
     fn sync_failure_preserves_the_reviewed_draft_and_session_for_retry() {
-        let (mut screen, _requests, _temp) = screen();
+        let (mut screen, requests, _temp) = screen();
         screen.accept(Resolved::Preview(
             1,
             preview(json!({"B":symbol("Parent B","n","y")})),
@@ -3067,6 +3081,14 @@ mod tests {
         assert!(screen.review().contains("preparation failed"));
         screen.edit("B".into(), false).unwrap();
         assert_eq!(screen.draft.symbols["B"].as_deref(), Some("n"));
+        screen.key(key(KeyCode::F(4))).unwrap();
+        assert!(requests.try_recv().is_err());
+        screen.pane = Pane::Review;
+        screen.save().unwrap();
+        let Work::Save(_, preview, true) = requests.try_recv().unwrap() else {
+            panic!("retry must preserve the reviewed preview");
+        };
+        assert_eq!(preview.authored, ["reviewed source edit"]);
     }
 
     #[test]
