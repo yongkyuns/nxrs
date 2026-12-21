@@ -1,0 +1,35 @@
+# Cortex-M33 numerical and stack proxy for the Pico 2 W recorded navigation path.
+extends = "mps2-an521-mock"
+
+[composition]
+version = 1
+mode = "qualification"
+
+[resources]
+[devices]
+
+[build]
+abi-profile = "minimal"
+size-optimized = true
+
+[kconfig.values]
+ARCH_FPU = false
+ARMV8M_STACKCHECK_HARDWARE = true
+RAM_SIZE = 532480
+USEC_PER_TICK = 10000
+SCHED_CRITMONITOR = true
+SCHED_CRITMONITOR_MAXTIME_THREAD = 0
+SYSTEM_STACKMONITOR = true
+SYSTEM_STACKMONITOR_INTERVAL = 1
+PTHREAD_STACK_DEFAULT = 8192
+INIT_STACKSIZE = 8192
+SCHED_BACKTRACE = false
+MM_BACKTRACE = "default"
+MM_BACKTRACE_DEFAULT = "default"
+UNWINDER_ARM = "default"
+
+[kconfig.require]
+ARCH_FPU = false
+ARMV8M_STACKCHECK_HARDWARE = true
+RAM_SIZE = 532480
+USEC_PER_TICK = 10000

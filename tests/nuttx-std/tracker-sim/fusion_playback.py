@@ -33,6 +33,23 @@ LOG_INTERVAL_US = 1_000_000
 
 
 def validate(metadata, text, receipt):
+    assert receipt['version'] == 1, 'unsupported build receipt'
+    aliases = receipt['graph']['aliases']
+    configured = [aliases['imu']]
+    if 'imu_secondary' in aliases:
+        configured.append(aliases['imu_secondary'])
+    devices = set(configured)
+    assert len(devices) == len(configured), 'build does not configure distinct IMU devices'
+    recording_name = Path(receipt['data']['playback']['dataset']).name
+    assert recording_name == metadata['output']['path'], 'build selects a different recording file'
+    matching_inputs = [row for row in receipt['dependencies']
+                       if Path(row['path']).name == recording_name
+                       and row['sha256'] == metadata['output']['sha256']]
+    assert len(matching_inputs) == 1, 'recording digest does not match the build receipt'
+    return validate_recorded(metadata, text, devices)
+
+
+def validate_recorded(metadata, text, devices):
     text = text.replace('\r', '')
     assert not FATAL.search(text), 'fatal diagnostic in playback transcript'
     assert metadata['schema'] == 'nxrs-sensor-playback-v1', 'wrong playback metadata schema'
@@ -40,18 +57,10 @@ def validate(metadata, text, receipt):
     duration = metadata['time']['duration_us']
     imu_records = metadata['streams']['imu']['rows']
     gnss_records = metadata['streams']['gnss']['rows']
-    assert receipt['version'] == 1, 'unsupported build receipt'
-    aliases = receipt['graph']['aliases']
-    devices = {aliases['imu'], aliases['imu_secondary']}
-    assert len(devices) == 2, 'build does not configure two distinct IMU devices'
-    recording_name = Path(receipt['data']['playback']['dataset']).name
-    assert recording_name == metadata['output']['path'], 'build selects a different recording file'
-    matching_inputs = [row for row in receipt['dependencies']
-                       if Path(row['path']).name == recording_name
-                       and row['sha256'] == metadata['output']['sha256']]
-    assert len(matching_inputs) == 1, 'recording digest does not match the build receipt'
+    imu_count = len(devices)
+    assert imu_count in (1, 2), 'invalid configured estimator count'
     starts = START.findall(text)
-    assert len(starts) == 2 and {row[0] for row in starts} == devices, (
+    assert len(starts) == imu_count and {row[0] for row in starts} == devices, (
         'missing startup report from a configured IMU device')
     assert len({row[1:] for row in starts}) == 1, 'conflicting playback capture clocks'
     _, capture, logged_duration, logged_imu, logged_gnss = starts[0]
@@ -62,7 +71,7 @@ def validate(metadata, text, receipt):
     stops = STOP.findall(text)
     assert len(stops) == 1, 'need exactly one joined fusion shutdown summary'
     inputs, outputs, resets = map(int, stops[0])
-    assert inputs == 2 * imu_records + gnss_records, 'incomplete playback input delivery'
+    assert inputs == imu_count * imu_records + gnss_records, 'incomplete playback input delivery'
     assert outputs > 0, 'fusion produced no snapshots'
     assert resets == 0, 'fusion input continuity reset'
 
@@ -72,11 +81,12 @@ def validate(metadata, text, receipt):
     outage_start = capture + gap['previous_relative_us']
     outage_end = capture + gap['next_relative_us']
     assert outage_end - outage_start > 3 * LOG_INTERVAL_US, 'GNSS outage is too short for reporting'
-    by_lane = {1: [], 2: []}
+    by_lane = {lane: [] for lane in range(1, imu_count + 1)}
     terminal = {}
     for row in LANE.findall(text):
         lane, state, fresh, usable, tilt, yaw, stamp, imu_seq, gnss_seq, lost, bad_imu, bad_gnss, issue = row
         lane, imu_seq, gnss_seq = int(lane), int(imu_seq), int(gnss_seq)
+        assert lane in by_lane, f'IMU {lane}: unexpected estimator report'
         assert int(bad_imu) == int(bad_gnss) == 0, f'IMU {lane}: rejected input'
         assert issue in ('None', 'Some(SourceFailed)'), f'IMU {lane}: estimator issue {issue}'
         if issue == 'Some(SourceFailed)':
@@ -132,12 +142,12 @@ def validate(metadata, text, receipt):
             'outage_relative_us': [gap['previous_relative_us'], gap['next_relative_us']]}
 
 
-def resources(console):
+def resources(console, imu_count=2, owner="motion_tracker"):
     """Retain target stack peaks and heap observations; no CPU or leak claim."""
     console = console.replace('\r', '')
     assert not FATAL.search(console), 'fatal diagnostic in console transcript'
     stacks = check_stack_headroom(console.encode(), {
-        'motion_tracker': 1, 'fusion-service': 1, 'imu-acquire': 2, 'gnss-acquire': 1,
+        owner: 1, 'fusion-service': 1, 'imu-acquire': imu_count, 'gnss-acquire': 1,
     })
     markers = list(RESOURCE_MARKER.finditer(console))
     heaps = {}
@@ -158,7 +168,7 @@ def main():
     parser.add_argument('--metadata', type=Path, required=True, help='exporter JSON sidecar')
     parser.add_argument('--receipt', type=Path, required=True, help='build resolved-profile.json')
     parser.add_argument('--log', type=Path, required=True, help='decoded production RAM-log text')
-    parser.add_argument('--target', choices=['host', 'nuttx-qemu', 'cores3'], required=True)
+    parser.add_argument('--target', choices=['host', 'nuttx-qemu', 'cores3', 'pico2w'], required=True)
     parser.add_argument('--console', type=Path, help='NuttX stack-monitor and marked heap transcript')
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
@@ -172,11 +182,11 @@ def main():
         result['runtime_log_sha256'] = hashlib.sha256(args.log.read_bytes()).hexdigest()
         if args.target != 'host':
             assert args.console is not None, 'NuttX qualification needs --console resource observations'
-        result['resources'] = resources(args.console.read_text()) if args.console else None
+        result['resources'] = resources(args.console.read_text(), len(result['lanes'])) if args.console else None
         args.report.write_text(json.dumps(result, indent=2) + '\n')
     except (AssertionError, KeyError, ValueError, OSError) as error:
         parser.exit(1, f'FAIL: {error}\n')
-    print(f'PASS: {args.target} dual-worker playback progress and GNSS outage/recovery')
+    print(f'PASS: {args.target} recorded estimator progress and GNSS outage/recovery')
     print('CPU timing, repeated restart reclamation and navigation accuracy require separate evidence.')
 
 

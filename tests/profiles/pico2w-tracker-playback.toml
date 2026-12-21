@@ -1,0 +1,70 @@
+# Recorded single-IMU/GNSS qualification on the Pico 2 W's existing radio profile.
+# The playback overlay replaces both device sources below their HAL boundaries.
+extends = "pico2w-radio"
+hal = { imu = "nuttx", gnss = "nuttx", tls = "nuttx", console = "nuttx", execution = "nuttx", syslog = "nuttx" }
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.motion_bus]
+binding = "i2c0"
+kconfig = { RP23XX_I2C0_SDA_GPIO = 4, RP23XX_I2C0_SCL_GPIO = 5 }
+frequency = 400000
+
+[resources.receiver_uart]
+binding = "uart0"
+kconfig = { RP23XX_UART0_TX_GPIO = 0, RP23XX_UART0_RX_GPIO = 1 }
+baud = 38400
+
+[devices.motion]
+compatible = "bosch,bmi270"
+bus = "motion_bus"
+address = 0x68
+wake = { kind = "periodic" }
+
+[devices.navigation]
+compatible = "u-blox,neo-m9n"
+bus = "receiver_uart"
+
+[imu]
+stack-bytes = 4096
+
+[gnss]
+stack-bytes = 5376
+
+[console]
+device = "/dev/console"
+
+[build]
+abi-profile = "minimal"
+size-optimized = true
+diagnostics = true
+diagnostics-trace-bytes = 4096
+diagnostics-heap-backtrace-depth = 0
+
+[scheduling]
+background = 98
+normal = 99
+
+[kconfig.values]
+PIPES = true
+DEV_RANDOM = true
+DEV_URANDOM = true
+DEV_URANDOM_ARCH = true
+RP23XX_RNG = true
+RP23XX_RNG_POLL_TIMEOUT = 1000000
+NET_TCP_WRITE_BUFFERS = true
+NET_SEND_BUFSIZE = 8192
+NET_MAX_SEND_BUFSIZE = 8192
+SCHED_CRITMONITOR = true
+SCHED_CRITMONITOR_MAXTIME_THREAD = 0
+SYSTEM_STACKMONITOR = true
+ARMV8M_STACKCHECK_HARDWARE = true
+NSH_MAXARGUMENTS = 16
+RAMLOG_BUFSIZE = 4104
+SYSLOG_DEVPATH = '"/dev/kmsg"'
+SYSLOG_CRLF = false
+
+[kconfig.require]
+ARMV8M_STACKCHECK_HARDWARE = true

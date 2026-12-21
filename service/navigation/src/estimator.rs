@@ -317,6 +317,8 @@ impl Estimator {
         })
     }
 
+    // Keep the replacement filter temporary out of the steady-state worker frame.
+    #[inline(never)]
     fn clear_filter(&mut self) {
         self.fusion = SensorFusion::with_config(*self.fusion.config())
             .expect("an estimator retains its validated immutable configuration");

@@ -669,13 +669,14 @@ python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stack_headro
 
 Use `--target nuttx-qemu` for an emulator capture or `--target host` for a native
 host run; host mode does not require the NuttX console file. The check requires
-advancing initialized poses from both estimators, usable solutions before and
-after the recording's longest GNSS outage, advancing IMU poses during the outage
+advancing initialized poses from every configured estimator, usable solutions
+before and after the recording's longest GNSS outage, advancing IMU poses during
+the outage
 while GNSS sequences pause, and final poses close to the recording's end. Health
 may withhold selection during a long outage without stopping the nominal pose.
-The two startup IDs identify configured IMU devices, such as `onboard` and `imu`;
-their shared clock and counts must agree. The separate dataset identity is bound
-to the exporter metadata and the recording digest in the build receipt.
+The startup IDs identify configured IMU devices, such as `onboard` and `imu`.
+When two devices are configured, their shared clock and counts must agree. The
+separate dataset identity is bound to the exporter metadata and the recording digest in the build receipt.
 The result retains actual heap rows and task stack peaks. These are observations
 from that run, not worst-case bounds.
 
@@ -692,3 +693,69 @@ largest free block. If the selected target uses separate internal and PSRAM
 heaps, retain both `Kmem` and `Umem`; a large external heap cannot establish
 internal capacity. Physical CoreS3 startup, full replay, CPU and heap/stack
 qualification are pending until an exact image has completed these checks.
+
+### Pico 2 W recorded navigation
+
+The `pico2w-tracker-playback` profile selects one IMU, GNSS and the existing
+Pico radio configuration. Use the same 240-second outage window described
+above. Its 692,028-byte recording fits in the 4 MiB flash. The production
+Motion Tracker entry point and playback overlay run on the RP2350; the
+physical sensor bus is outside this qualification.
+
+```sh
+cargo nxrs build --manifest-path app/motion-tracker/Cargo.toml \
+  --profile pico2w-tracker-playback --features probe \
+  --overlay target/tracker-fusion-input/outage.toml \
+  --out target/pico2w-tracker
+```
+
+Back up and verify the board's full flash before installation. Start
+`motion_tracker --interval-ms 200 --frames 1220` in NuttShell and use
+`fusion_playback.py --target pico2w` with the same recording manifest,
+profile receipt, deduplicated RAM-log lines and resource transcript.
+The verifier checks the one configured estimator, including all 23,881
+IMU samples and 364 GNSS fixes and the 59-second GNSS outage.
+
+The first physical trial reached filter alignment with zero reported input
+loss, then failed before the recording's outage. The navigation worker's
+ARM prologue reserved 21,556 bytes for local storage, including temporaries
+from the inlined filter replacement path. Isolating that operation reduces
+the reservation to 4,436 bytes. The corrected target builds with the
+Cortex-M33 hardware stack limit enabled. Complete physical playback and
+radio export still require a passing run of this firmware.
+
+### Cortex-M33 stack and navigation regression
+
+The existing Pico CI job also runs the production navigation worker and
+recorded IMU/GNSS HAL and service path on the MPS2 AN521 QEMU machine. The
+fixture uses the same single-estimator release configuration and enforces a
+520 KiB SRAM extent, a 60 KiB requested fusion stack, and the native ARMv8-M
+hardware stack limit. The model lacks the optional FPU and uses software
+floating point. Its scheduler occupancy describes the virtual CPU.
+
+```sh
+bash tests/nuttx-std/tracker-sim/cortex-m33/build.sh \
+  target/tracker-fusion-input/outage.bin --out target/tracker-cortex-m33
+python3 tests/nuttx-std/tracker-sim/cortex-m33/run.py \
+  --image target/tracker-cortex-m33/nuttx/nuttx \
+  --recording target/tracker-fusion-input/outage.bin \
+  --metadata target/tracker-fusion-input/outage.json \
+  --output target/tracker-cortex-m33/results
+```
+
+The test checks all input counts and initialized navigation before, during and
+after the 59-second outage, the existing stack headroom floor, and native
+faults. After the full-rate window, an explicit terminal IMU failure checks
+filter replacement and estimate retirement on the same worker stack. It measures guest idle and fusion task time at scheduler switches
+using the monotonic timer, because the model's performance clock returned
+zero. The corrected run completed all 24,245 inputs without reset or loss.
+The fusion worker used 37,856 of 61,216 usable stack bytes, leaving 38.2%.
+Over the full window the guest CPU was 13.25% busy, of which 11.41% was fusion;
+its highest ten-second occupancy was 20.41%. The original binary failed at
+full filter initialization around 86 seconds into replay. The fault status
+register was `0x00100000` (`STKOF`), and GDB identified the active covariance
+conditioning call. The fix reduced the persistent worker frame from 21,556
+to 4,444 bytes for the software-float build. Existing heap analysis and
+ESP32-S3 replay checks did not exercise this ARM compilation and execution
+path. The Cortex-M33 regression adds that runtime check to the existing Pico CI job.
+Physical Pico qualification still requires the corrected hardware run.

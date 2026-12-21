@@ -260,6 +260,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                     "camera": "mock",
                     **dict.fromkeys(("console", "execution", "settings", "tls", "wifi"), "nuttx"),
                 }
+                expected["pico2w-tracker-playback"] = dict.fromkeys(
+                    ("imu", "gnss", "wifi", "ble", "tls", "console", "execution", "syslog"), "nuttx",
+                )
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
@@ -545,7 +548,7 @@ class FirmwareFrontendTests(unittest.TestCase):
             config = native_settings(PLATFORM_CONFIG.resolve(name))
             enabled = name in ("pico2w-wifi", "pico2w-ble", "pico2w-radio", "pico2w-mpsc",
                                "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse",
-                               "pico2w-camera-loopback", "pico2w-camera-pil")
+                               "pico2w-camera-loopback", "pico2w-camera-pil", "pico2w-tracker-playback")
             self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
             if enabled:
                 for symbol in ("BOARD_USBDEV_BOOTLOADER", "CDCACM_1200BPS_BOOTLOADER"):
