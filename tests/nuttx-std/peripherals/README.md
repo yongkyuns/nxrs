@@ -2,9 +2,9 @@
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/peripherals/Cargo.toml \
-  --profile esp32s3-peripherals
+  --target esp32s3_peripherals
 cargo nxrs build --manifest-path tests/nuttx-std/peripherals/Cargo.toml \
-  --profile pico2w-peripherals
+  --target pico2w_peripherals
 ```
 
 Use the dedicated qualification image for the board under test. The WROOM

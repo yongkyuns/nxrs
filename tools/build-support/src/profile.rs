@@ -485,6 +485,11 @@ pub fn profile_path(root: &Path, name: &str) -> Result<PathBuf> {
 
 /// List selectable NuttX products without resolving overlays or native settings.
 pub fn nuttx_product_profiles(root: &Path) -> Result<Vec<(String, String)>> {
+    nuttx_profiles(root, false)
+}
+
+/// List NuttX profiles, optionally including qualification profiles.
+pub fn nuttx_profiles(root: &Path, include_qualification: bool) -> Result<Vec<(String, String)>> {
     let files = ProfileFiles::read(root)?;
     let platform = root.join("platform");
     let edits = SourceEdits::new();
@@ -495,12 +500,21 @@ pub fn nuttx_product_profiles(root: &Path) -> Result<Vec<(String, String)>> {
             let [path] = paths.as_slice() else {
                 return None;
             };
-            if !path.starts_with(&platform) {
+            if !include_qualification && !path.starts_with(&platform) {
                 return None;
             }
             let profile = Profile::inherit(root, &files, name, &[], &mut Vec::new(), &edits).ok()?;
             Some((name.clone(), profile.data["board"].as_str()?.to_owned()))
         })
+        .collect())
+}
+
+/// List unambiguous named configurations for explicit build targets.
+pub fn profile_names(root: &Path) -> Result<Vec<String>> {
+    Ok(ProfileFiles::read(root)?
+        .paths
+        .into_iter()
+        .filter_map(|(name, paths)| (paths.len() == 1).then_some(name))
         .collect())
 }
 

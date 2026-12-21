@@ -54,7 +54,7 @@ class SourceWorkflowTests(unittest.TestCase):
         project = Path(tempfile.gettempdir()).resolve() / 'my-firmware'
         args = command('firmware.md', 'build', project)
         self.assertEqual(args, ['cargo', 'nxrs', 'build', '--manifest-path',
-                               str(project / 'Cargo.toml'), '--profile', 'esp32s3-qemu-mock'])
+                               str(project / 'Cargo.toml'), '--target', 'esp32s3_qemu_mock'])
         self.assertNotIn('--dry-run', args)
         self.assertIn('cargo generate-lockfile', block('first-application.md', 'lock', 'sh'))
 
@@ -63,7 +63,7 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(shlex.split(packages[1])[:4], ['sudo', 'apt-get', 'install', '-y'])
         launch = block('firmware.md', 'qemu', 'sh')
         self.assertTrue(launch.startswith('(\n'))
-        for item in ('-machine esp32s3', '-nic none', '-snapshot', 'target/build/hello/', 'if=mtd,format=raw'):
+        for item in ('-machine esp32s3', '-nic none', '-snapshot', 'target/build/hello-esp32s3_qemu_mock/', 'if=mtd,format=raw'):
             self.assertIn(item, launch)
         subprocess.run(['bash', '-n'], input=launch, text=True, check=True)
 

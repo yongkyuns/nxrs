@@ -71,10 +71,10 @@ the expected arithmetic results; target cross-linking checks the providers.
 ```sh
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \
-  --profile esp32s3-devkit-imu-qualification --out target/s8-runtime-flat
+  --target esp32s3_devkit_imu_qualification --out target/s8-runtime-flat
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \
-  --profile esp32s3-devkit-imu-protected-qualification --out target/s8-runtime-protected
+  --target esp32s3_devkit_imu_protected_qualification --out target/s8-runtime-protected
 ```
 
 On the DevKit, the flat simple-boot image starts at `0x0`. The protected C

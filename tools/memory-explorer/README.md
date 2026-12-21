@@ -42,8 +42,8 @@ the normal [NuttX build](../../docs/build-system.md) for `std-demo`:
 
 ```sh
 cargo run --locked -p nxrs-memory-explorer --features gui -- \
-  --elf target/build/std-demo/mps2-an521-mock/nuttx/nuttx \
-  --map target/build/std-demo/mps2-an521-mock/nuttx/nuttx.map
+  --elf target/build/std_demo-mps2_an521_mock/nuttx/nuttx \
+  --map target/build/std_demo-mps2_an521_mock/nuttx/nuttx.map
 ```
 
 The ELF alone is enough to see linked sections and symbol labels. The map adds
@@ -415,8 +415,8 @@ Open the captures with their ELF:
 
 ```sh
 cargo run --locked -p nxrs-memory-explorer --features gui -- \
-  --elf target/build/std-demo/mps2-an521-mock/nuttx/nuttx \
-  --map target/build/std-demo/mps2-an521-mock/nuttx/nuttx.map \
+  --elf target/build/std_demo-mps2_an521_mock/nuttx/nuttx \
+  --map target/build/std_demo-mps2_an521_mock/nuttx/nuttx.map \
   --snapshot /tmp/ready.json \
   --snapshot /tmp/after-session.json
 ```
@@ -493,11 +493,11 @@ Use a POSIX host, host `readelf`, and QEMU with the corrected MPS2 UART wiring
 it through the normal frontend. Run these commands from the repository root:
 
 ```sh
-firmware="$PWD/target/build/std-demo/mps2-an521-mock"
+firmware="$PWD/target/build/std_demo-mps2_an521_mock"
 capture="$PWD/target/memory-explorer-qemu/qualification-001"
 
-NXRS_NUTTX_DIAGNOSTIC_UNWIND=1 cargo +1.100.0 nxrs build \
-  --app std-demo --profile mps2-an521-mock --out "$firmware"
+NXRS_NUTTX_DIAGNOSTIC_UNWIND=1 cargo +1.100.0 nxrs build std_demo-mps2_an521_mock \
+  --out "$firmware"
 
 python3 tools/memory-explorer/tests/qualify_qemu.py \
   --qemu "$(command -v qemu-system-arm)" \

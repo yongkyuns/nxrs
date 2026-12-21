@@ -160,7 +160,7 @@ jobs:
           export NXRS_FIRMWARE_VERSION="1.0.0"
           export NXRS_FIRMWARE_SECURITY_COUNTER="0"
           cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
-            --profile esp32s3-camera-microphone --bin audio-capture \
+            --target esp32s3_camera_microphone --bin audio-capture \
             --command audio_capture --priority 100 --stack-size 8192 \
             --out target/audio-device 2>&1 | tee target/audio-device-build.log
       - name: Execute three fresh kernels and deliberate failure

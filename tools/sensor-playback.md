@@ -22,7 +22,7 @@ the hosted dataset. The tool uses only the Python standard library:
 
 ```sh
 python3 tools/prepare-sensor-playback.py --source /path/to/imu_gnss_fusion
-cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu \
+cargo nxrs build motion_tracker-m5stack_cores3_dual_imu \
   --overlay target/playback/covered-parking-urban-drive-gnss-outage-001.toml
 ```
 

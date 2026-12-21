@@ -182,7 +182,7 @@ jobs:
           grep -x ao-stress /tmp/nxrs-std-apps.txt
           for app in std-demo ao-stress; do
             for platform in pico2-mock mps2-an521-mock esp32s3-qemu-mock; do
-              cargo +1.100.0 nxrs build --app "$app" --profile "$platform" --dry-run
+              cargo +1.100.0 nxrs build "${app//-/_}-profile_${platform//-/_}" --dry-run
             done
             cargo +1.100.0 tree --locked -p "nxrs-$app" > "/tmp/$app-tree.txt"
             ! grep -E 'nxrs-(imu|gnss|camera|storage)' "/tmp/$app-tree.txt"
@@ -323,7 +323,7 @@ jobs:
             features=()
             if test "$variant" = controller; then features=(--features controller); fi
             cargo +1.100.0 nxrs build --manifest-path "$fixture/footprint/Cargo.toml" \
-              --profile mps2-an521-time-size --size-optimized "${features[@]}" \
+              --target mps2_an521_time_size --size-optimized "${features[@]}" \
               --target-c-source tests/nuttx-std/clock-control/qemu_systick_clock.c \
               --out "$output/$variant/firmware"
           done
@@ -369,13 +369,13 @@ jobs:
                 unset NXRS_NUTTX_DIAGNOSTIC_UNWIND
               fi
               bash tools/build-nuttx-std-app.sh \
-                --app-manifest tests/nuttx-std/resources/Cargo.toml --app-package nxrs-std-resources \
+                --manifest-path tests/nuttx-std/resources/Cargo.toml --app-package nxrs-std-resources \
                 --bin ao-stack-stress --command ao_stress --priority 100 --stack-size 65536 \
-                --platform "$platform" --out "target/firmware/$APP/$platform"
+                --target "profile_$platform" --out "target/firmware/$APP/$platform"
             elif test "$platform" = mps2-an521-mock; then
-              NXRS_NUTTX_DIAGNOSTIC_UNWIND=1 cargo +1.100.0 nxrs build --app "$APP" --profile "$platform" --out "target/firmware/$APP/$platform" 2>&1 | tee "target/firmware/$APP/$platform/build.log"
+              NXRS_NUTTX_DIAGNOSTIC_UNWIND=1 cargo +1.100.0 nxrs build "${APP//-/_}-profile_${platform//-/_}" --out "target/firmware/$APP/$platform" 2>&1 | tee "target/firmware/$APP/$platform/build.log"
             else
-              cargo +1.100.0 nxrs build --app "$APP" --profile "$platform" --out "target/firmware/$APP/$platform" 2>&1 | tee "target/firmware/$APP/$platform/build.log"
+              cargo +1.100.0 nxrs build "${APP//-/_}-profile_${platform//-/_}" --out "target/firmware/$APP/$platform" 2>&1 | tee "target/firmware/$APP/$platform/build.log"
             fi
           done
       - name: Inspect compiled ARMv8-M startup stack handover

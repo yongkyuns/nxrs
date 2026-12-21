@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod config_tui;
 mod editor;
+mod targets;
 
 use nxrs_build::{
     build::{self, App, Options},
@@ -30,16 +31,18 @@ fn workspace_root() -> Result<PathBuf> {
 }
 fn usage() -> &'static str {
     "usage:
-  cargo nxrs build --app <app> --platform <platform> [--profile <profile>] [--out <path>] [--dry-run]
-  cargo nxrs build --manifest-path <path> --profile <qualification-profile> [--bin <bin>]
+  cargo nxrs build <app-target> [--out <path>] [--dry-run]
+  cargo nxrs build --app <app> --target <target> [options]
+  cargo nxrs build --manifest-path <path> --target <target> [--bin <bin>]
   cargo nxrs config [check | show | explain CONFIG_SYMBOL | recover] [selection flags]
-  cargo nxrs platforms
+  cargo nxrs targets [--all]
   cargo nxrs apps
   cargo nxrs profile --platform <profile> [--target-os <os>]
-  cargo nxrs editor <host | --build-dir path | status>
+  cargo nxrs editor <select [app-target] | select-profile | host | --build-dir path | status | check>
+  cargo nxrs editor prepare <profile> <manifest-path> <build-dir>
   cargo nxrs fetch <tls|detector>
 
-Run cargo nxrs platforms to list platform defaults.
+Run cargo nxrs targets to list ordinary targets or cargo nxrs targets --all for explicit configurations.
 Use --workspace-root <path> before a command to select an Nxrs checkout.
 Run cargo nxrs build --help for build options.
 Run cargo nxrs config --help to edit and check NuttX settings.
@@ -64,7 +67,8 @@ Selection:
   --app <app>                Select an application under app/
   --manifest-path <path>     Select an external or qualification Cargo manifest
   --bin <bin>                Select a binary target in that manifest
-  --platform <platform>     Select a platform family and its default profile
+  --target <target>         Resolve the application configuration for this target
+  --platform <platform>     Select an existing platform default
   --profile <profile>       Select a specific product or qualification profile
   --overlay <path>          Apply a device overlay or NuttX .conf; repeat as needed
   --out <path>              Choose the build directory to prepare on Save & sync
@@ -74,9 +78,9 @@ Selection:
 Examples:
   cargo nxrs apps
   cargo nxrs platforms
-  cargo nxrs config --app APP --platform PLATFORM
-  cargo nxrs config check --app APP --platform PLATFORM
-  cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS --app APP --platform PLATFORM
+  cargo nxrs config event_demo-cores3
+  cargo nxrs config check event_demo-cores3
+  cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS event_demo-cores3
 
 Run from the Nxrs checkout, or pass --workspace-root <path> before config.
 In an app/ directory, config can infer the application. Scripts must provide
@@ -93,15 +97,17 @@ Use cargo nxrs build --help for additional build and qualification options."
 }
 fn build_usage() -> &'static str {
     "usage:
-  cargo nxrs build --app <app> --platform <platform> [options]
-  cargo nxrs build --manifest-path <path> --profile <profile> [options]
+  cargo nxrs build <app-target> [options]
+  cargo nxrs build --app <app> --target <target> [options]
+  cargo nxrs build --manifest-path <path> --target <target> [options]
 
 Selection:
   --app <app>                 Select an application under app/
   --manifest-path <path>      Select a Cargo manifest; --app-manifest is an alias
   --bin <bin>                 Select a binary target
-  --platform <platform>       Select a platform family and its default profile
-  --profile <profile>         Select a product or qualification profile
+  --target <target>           Resolve the application configuration for this target
+  --platform <platform>       Select an existing platform default
+  --profile <profile>         Select an explicit configuration (compatibility)
   --overlay <path>            Apply a device overlay or NuttX .conf; repeat as needed
   --features <features>       Enable Cargo features, separated by commas or spaces;
                               repeat as needed; --feature is an alias
@@ -144,7 +150,7 @@ fn profile_usage() -> &'static str {
 
 Manifest paths are relative to the selected Nxrs workspace unless absolute."
 }
-fn applications(root: &Path) -> Result<()> {
+fn application_names(root: &Path) -> Result<Vec<String>> {
     let mut names = vec![];
     for entry in fs::read_dir(root.join("app")).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -162,12 +168,15 @@ fn applications(root: &Path) -> Result<()> {
         {
             App::load(&manifest, None)
                 .map_err(|e| format!("invalid application {}: {e}", manifest.display()))?;
-            names.push(entry.file_name());
+            names.push(entry.file_name().into_string().map_err(|_| "invalid application name")?);
         }
     }
     names.sort();
-    for name in names {
-        println!("{}", name.to_string_lossy());
+    Ok(names)
+}
+fn applications(root: &Path) -> Result<()> {
+    for name in application_names(root)? {
+        println!("{name}");
     }
     Ok(())
 }
@@ -203,21 +212,18 @@ fn config_command(root: &Path, args: &[String]) -> Result<ExitCode> {
     project_command(root, flags, operation)
 }
 
-fn nuttx_platforms(root: &Path) -> Result<Vec<String>> {
-    let mut choices = Vec::new();
-    for (platform, name) in platform_defaults(root)? {
-        let profile = Profile::resolve(root, &name)
-            .map_err(|error| format!("cannot inspect platform {platform}: {error}"))?;
-        if profile.data.get("board").is_some() {
-            choices.push(platform);
-        }
-    }
-    Ok(choices)
-}
-
 fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Result<ExitCode> {
     let (mut app, mut manifest, mut platform, mut profile, mut out, mut bin) =
         (None, None, None, None, None, None);
+    let mut target = None;
+    let args = if let Some(identity) = args.first().filter(|arg| !arg.starts_with('-')) {
+        let (name, selected_target) = targets::split(identity)?;
+        app = Some(name.to_owned());
+        target = Some(selected_target.to_owned());
+        &args[1..]
+    } else {
+        args
+    };
     let mut options = Options::default();
     let mut overlays = Vec::new();
     let mut html = None;
@@ -238,9 +244,20 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             "--trace-only-backtrace" => options.trace = true,
             "--panic-immediate-abort" => options.immediate = true,
             "--panic-diagnostics" => options.panic_diagnostics = true,
-            "--app" => app = Some(args.next().ok_or("missing --app")?.clone()),
+            "--app" => {
+                if app.is_some() {
+                    return Err("application already selected".into());
+                }
+                app = Some(args.next().ok_or("missing --app")?.clone());
+            }
             "--manifest-path" | "--app-manifest" => {
                 manifest = Some(PathBuf::from(args.next().ok_or("missing manifest path")?))
+            }
+            "--target" => {
+                if target.is_some() {
+                    return Err("target already selected".into());
+                }
+                target = Some(args.next().ok_or("missing --target")?.replace('-', "_"));
             }
             "--platform" => platform = Some(args.next().ok_or("missing --platform")?.clone()),
             "--profile" => profile = Some(args.next().ok_or("missing --profile")?.clone()),
@@ -320,6 +337,9 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         }
     }
     options.validate()?;
+    if target.is_some() && (platform.is_some() || profile.is_some()) {
+        return Err("choose an app-target or an explicit platform/profile".into());
+    }
     if !matches!(operation, Operation::Build) {
         if app.is_none() && manifest.is_none() {
             let cwd = env::current_dir().map_err(|e| e.to_string())?;
@@ -329,13 +349,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
                 }
             }
             if app.is_none() {
-                let mut choices = fs::read_dir(root.join("app"))
-                    .map_err(|e| e.to_string())?
-                    .filter_map(|entry| entry.ok())
-                    .filter(|entry| entry.path().join("Cargo.toml").is_file())
-                    .filter_map(|entry| entry.file_name().into_string().ok())
-                    .collect::<Vec<_>>();
-                choices.sort();
+                let choices = application_names(root)?;
                 app = Some(config_tui::select(
                     "application",
                     "--app",
@@ -344,18 +358,9 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
                 )?);
             }
         }
-        if platform.is_none() && profile.is_none() {
-            let choices = nuttx_platforms(root)?;
-            platform = Some(config_tui::select(
-                "platform",
-                "--platform",
-                &choices,
-                matches!(operation, Operation::Config),
-            )?);
-        }
     }
     let path = match (app, manifest) {
-        (Some(name), None) if build::name(&name) => root.join("app").join(name).join("Cargo.toml"),
+        (Some(name), None) => targets::app_path(root, &name)?,
         (None, Some(p)) => {
             if p.is_absolute() {
                 p
@@ -387,7 +392,28 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         }
         app.stack = n;
     }
-    let profile = if let Some(platform) = platform {
+    if !matches!(operation, Operation::Build)
+        && target.is_none() && platform.is_none() && profile.is_none()
+    {
+        let choices: Vec<_> = targets::names(root)?
+            .into_iter()
+            .filter(|target| {
+                targets::resolve(root, &app, target, &overlays).is_ok_and(|profile| {
+                    profile.data.get("board").is_some()
+                        && nxrs_build::deployment::validate(root, &app.manifest, &profile, "nuttx").is_ok()
+                })
+            })
+            .collect();
+        target = Some(config_tui::select(
+            "target",
+            "--target",
+            &choices,
+            matches!(operation, Operation::Config),
+        )?);
+    }
+    let profile = if let Some(target) = target.as_deref() {
+        targets::resolve(root, &app, target, &overlays)?
+    } else if let Some(platform) = platform {
         build::selection_for_manifest(
             root,
             &platform,
@@ -400,7 +426,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             root,
             profile
                 .as_deref()
-                .ok_or("choose a --platform or explicit qualification --profile")?,
+                .ok_or("choose an app-target, --target or explicit --profile")?,
             &overlays,
             Some(&app.manifest),
         )?
@@ -426,10 +452,15 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             nxrs_build::nuttx::add_configuration_report(&profile, Some(&app), &options, &mut evidence)?;
         }
     }
+    let identity = target.as_deref()
+        .map(|target| targets::identity(root, &app, target))
+        .transpose()?;
     let out = out.unwrap_or_else(|| {
-        root.join("target/build")
-            .join(&app.bin)
-            .join(profile.name())
+        let builds = root.join("target/build");
+        match identity.as_deref() {
+            Some(identity) => builds.join(identity),
+            None => builds.join(&app.bin).join(profile.name()),
+        }
     });
     if !matches!(operation, Operation::Build) {
         if os != "nuttx" || dry {
@@ -479,7 +510,11 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         return Ok(ExitCode::SUCCESS);
     }
     if dry {
-        println!("{}",serde_json::to_string_pretty(&serde_json::json!({"mutex_policy":evidence.get("mutex_policy"),"deployment":evidence,"output":out,"backend":os,"bin":app.bin,"command":app.command,"kconfig_overrides":options.kconfig()?})).unwrap());
+        let mut report = serde_json::json!({"mutex_policy":evidence.get("mutex_policy"),"deployment":evidence,"output":out,"backend":os,"bin":app.bin,"command":app.command,"kconfig_overrides":options.kconfig()?});
+        if let Some(identity) = identity {
+            report["app_target"] = serde_json::json!(identity);
+        }
+        println!("{}", serde_json::to_string_pretty(&report).unwrap());
         return Ok(ExitCode::SUCCESS);
     }
     match os {
@@ -596,6 +631,16 @@ fn run() -> Result<ExitCode> {
     match command {
         "platforms" | "--list-platforms" => {
             for name in platform_defaults(&root)?.keys() {
+                println!("{name}");
+            }
+        }
+        "targets" => {
+            let names = match &raw[1..] {
+                [] => targets::names(&root)?,
+                [all] if all == "--all" => targets::all_names(&root)?,
+                _ => return Err("usage: cargo nxrs targets [--all]".into()),
+            };
+            for name in names {
                 println!("{name}");
             }
         }

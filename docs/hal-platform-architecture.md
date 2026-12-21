@@ -296,7 +296,7 @@ example, `pico2-mock` is an explicit NuttX qualification profile with mock IMU
 and GNSS providers.
 
 ~~~sh
-cargo nxrs build --app event-demo --profile pico2-mock
+cargo nxrs build event_demo-pico2_mock
 ~~~
 
 The platform owns the OS, board, HAL bindings, native drivers and resource

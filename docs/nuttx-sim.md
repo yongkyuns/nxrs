@@ -28,7 +28,7 @@ archive at `target/mbedtls-4.2.0.tar.bz2` or with `NXRS_TLS_ARCHIVE`.
 See the [Mbed TLS source pin](../upstream/mbedtls/source.json) for the download.
 
 ```sh
-cargo nxrs build --app motion-tracker --profile nuttx-sim-tracker \
+cargo nxrs build motion_tracker-nuttx_sim_tracker \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
   --out target/nuttx-sim-tracker

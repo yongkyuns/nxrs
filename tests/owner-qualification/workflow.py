@@ -716,7 +716,7 @@ def build_target(args):
     environment = os.environ.copy()
     environment["OWNER_QUALIFICATION_BUILD_ID"] = identity(specification)
     command = [args.cargo, "nxrs", "build", "--manifest-path", str(HERE / "Cargo.toml"),
-               "--profile", args.profile, "--command", "owner_qualification", "--stack-size", "16384",
+               "--target", "profile_" + args.profile.replace("-", "_"), "--command", "owner_qualification", "--stack-size", "16384",
                "--target-c-source", str(HERE / "native.c"),
                "--out", str(out / "firmware")]
     if args.suite in MUTEX_CONTROLS:

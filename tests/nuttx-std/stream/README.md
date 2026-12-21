@@ -6,7 +6,7 @@ below is a local-network prototype, not an authenticated home-monitoring product
 or a production-readiness claim.
 
 The signed application entry lives in [`app/home-cam`](../../../app/home-cam).
-Build through the generic `cargo nxrs build --app home-cam --platform wroom` frontend.
+Build through the generic `cargo nxrs build home_cam-freenove_wroom` frontend.
 This fixture always requires an explicit `--platform`; it owns timed runs,
 forced reconnects, metrics, model witnesses and trusted-USB TLS controls.
 
@@ -249,7 +249,7 @@ installed SDK or tracked checkouts.
 ```sh
 cargo test --locked -p nxrs-camera \
   -p nxrs-home-cam -p nxrs-stream-service -p nxrs-wifi
-bash tests/nuttx-std/stream/build.sh --platform esp32s3-camera-stream
+bash tests/nuttx-std/stream/build.sh --target esp32s3_camera_stream
 ```
 
 This explicit unsigned HTTP fixture uses simple boot. Back up the verified ESP

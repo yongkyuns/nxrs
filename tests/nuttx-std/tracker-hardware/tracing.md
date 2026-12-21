@@ -4,8 +4,7 @@ The `cores3-tracker-diagnostics` profile inherits the CoreS3 tracker configurati
 and enables [NuttX diagnostics](../../../docs/nuttx-memory-qualification.md#diagnostic-builds).
 
 ```sh
-cargo nxrs build --app motion-tracker \
-  --profile cores3-tracker-diagnostics \
+cargo nxrs build motion_tracker-cores3_tracker_diagnostics \
   --out target/cores3-trace
 ```
 

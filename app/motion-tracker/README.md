@@ -726,7 +726,7 @@ region available. The app stores its versioned report interval under
 
 ```sh
 python3 upstream/mbedtls/fetch.py
-cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu
+cargo nxrs build motion_tracker-cores3
 ```
 
 The CoreS3 release profiles inherit the NuttX immediate-abort policy. To
@@ -950,7 +950,7 @@ The [Stamp documentation](https://docs.m5stack.com/en/stamp/Stamp_CatM)
 covers SIM and antenna installation.
 
 ```sh
-cargo nxrs build --app motion-tracker --profile m5stack-cores3-stamp-catm
+cargo nxrs build motion_tracker-m5stack_cores3_stamp_catm
 ```
 
 Use your carrier’s IPv4 APN. Provide the collector’s IPv4 address, TLS port and
@@ -1032,7 +1032,7 @@ export session ends. The application's `probe` feature exposes the telemetry
 capture and pooled messaging instrumentation hooks used by qualification:
 
 ```sh
-cargo nxrs build --app motion-tracker --profile m5stack-cores3-dual-imu \
+cargo nxrs build motion_tracker-cores3 \
   --features probe --out target/tracker-probe
 ```
 

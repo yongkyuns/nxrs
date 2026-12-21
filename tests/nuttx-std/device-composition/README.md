@@ -35,20 +35,20 @@ directory:
 ```sh
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/device-composition/imu/Cargo.toml \
-  --platform cores3 \
+  --target cores3 \
   --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml \
   --out target/firmware/device-composition/two-bmi270
 
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/device-composition/imu/Cargo.toml \
-  --platform cores3 \
+  --target cores3 \
   --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml \
   --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml \
   --out target/firmware/device-composition/mixed-imu
 
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/device-composition/gnss/Cargo.toml \
-  --platform cores3 \
+  --target cores3 \
   --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml \
   --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml \
   --out target/firmware/device-composition/gnss-only

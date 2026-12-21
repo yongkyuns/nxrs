@@ -21,7 +21,7 @@ the existing credential input source:
 ```sh
 cargo nxrs build \
   --manifest-path tests/nuttx-std/tracker-radio-replay/Cargo.toml \
-  --profile cores3-main-radio-replay \
+  --target cores3_main_radio_replay \
   --features probe --overlay /path/to/playback.toml \
   --target-c-source tests/nuttx-std/wifi/ffi/credentials.c \
   --out target/tracker-radio-replay
@@ -75,7 +75,7 @@ Use the same command above with this extra source and linker wrapping:
 ```sh
 EXTRALINKCMDS='--wrap=board_late_initialize --wrap=nxrs_wifi_test_credentials' cargo nxrs build \
   --manifest-path tests/nuttx-std/tracker-radio-replay/Cargo.toml \
-  --profile cores3-main-radio-replay --features probe \
+  --target cores3_main_radio_replay --features probe \
   --overlay /path/to/playback.toml \
   --target-c-source tests/nuttx-std/wifi/ffi/credentials.c \
   --target-c-source tests/nuttx-std/tracker-radio-replay/native/esp32s3-startup-spi.c \

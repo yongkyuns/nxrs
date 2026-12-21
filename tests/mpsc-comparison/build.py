@@ -451,7 +451,7 @@ def build(args):
         if args.runtime == 'nuttx':
             firmware = out / 'firmware'
             command = ['cargo', 'nxrs', 'build', '--manifest-path', HERE / 'rust/Cargo.toml',
-                       '--platform', board['nuttx-platform'], '--profile', args.board + '-mpsc', '--out', firmware,
+                       '--target', args.board.replace('-', '_') + '_mpsc', '--out', firmware,
                        '--abi-profile', 'active', '--qualification-mutex-policy', 'kernel-pi-disabled',
                        '--qualification-mutex-reason', MUTEX_CONTROL_REASON]
             if observer == 'cpu':

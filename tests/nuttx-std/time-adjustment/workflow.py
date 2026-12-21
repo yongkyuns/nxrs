@@ -60,7 +60,7 @@ def build(args):
     out.mkdir(parents=True, exist_ok=False)
     before = sources()
     command = ["cargo", "nxrs", "build", "--manifest-path", str(HERE / "Cargo.toml"),
-               "--profile", "mps2-an521-mock", "--out", str(out / "firmware"),
+               "--target", "mps2_an521_mock", "--out", str(out / "firmware"),
                "--kconfig-enable", "CLOCK_TIMEKEEPING", "--kconfig-enable", "CLOCK_ADJTIME",
                "--kconfig-set", f"USEC_PER_TICK={args.tick_us}"]
     for helper in HELPERS:

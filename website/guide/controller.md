@@ -329,17 +329,17 @@ Reuse the Ubuntu x86-64 tool setup and active Python environment from [Building 
 
 <!-- tutorial:controller-build -->
 ```sh
-cargo nxrs build --manifest-path website/examples/controller/Cargo.toml --profile esp32s3-qemu-led-mock
+cargo nxrs build --manifest-path website/examples/controller/Cargo.toml --target esp32s3_qemu_led_mock
 ```
 
-The build compiles this application's source, its dependencies, Rust standard-library integration and NuttX. The outputs are under `target/build/controller/esp32s3-qemu-led-mock/`. Boot that build's flash image:
+The build compiles this application's source, its dependencies, Rust standard-library integration and NuttX. The outputs are under `target/build/controller-esp32s3_qemu_led_mock/`. Boot that build's flash image:
 
 <!-- tutorial:controller-qemu -->
 ```sh
 (
   source target/qemu-tools/environment.sh
   qemu-system-xtensa -nographic -machine esp32s3 -nic none -no-reboot -snapshot \
-    -drive file=target/build/controller/esp32s3-qemu-led-mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
+    -drive file=target/build/controller-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
 )
 ```
 

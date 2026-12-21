@@ -554,8 +554,8 @@ and end-to-end deadlines are qualified.
 Existing independent mock-session tests remain explicit fixture tests.
 
 The `simulation` host profile declares a seed and the IMU and GNSS endpoint IDs.
-Run the existing navigation demo with `cargo nxrs build --app event-demo --profile simulation`
-and then `target/build/event-demo/simulation/cargo/release/event-demo`.
+Run the existing navigation demo with `cargo nxrs build event_demo-simulation`
+and then `target/build/event_demo-simulation/cargo/release/event-demo`.
 One wall-paced logical clock starts after both endpoints register. They observe
 the same seeded east–west trajectory. Each endpoint is exclusive and uses a
 bounded drop-oldest queue with observable sequence gaps. A test harness can own

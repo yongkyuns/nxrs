@@ -53,9 +53,9 @@ The application build is local and does not flash:
 bash tools/install-qemu-tools.sh
 source target/qemu-tools/environment.sh
 NXRS_FOOTPRINT_CASE=rust-borrowed-2 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/service-footprint/Cargo.toml --app-package nxrs-footprint-demo \
+  --manifest-path tests/service-footprint/Cargo.toml --app-package nxrs-footprint-demo \
   --bin cq-scale --command cq_scale --priority 100 --stack-size 8192 \
-  --platform esp32s3-service-footprint --out target/service-footprint/prepared \
+  --target esp32s3_service_footprint --out target/service-footprint/prepared \
   --size-optimized --trace-only-backtrace --panic-immediate-abort \
   --target-c-source tests/service-footprint/esp32s3_cycles.c \
   --target-c-source tests/service-footprint/native_thread.c \

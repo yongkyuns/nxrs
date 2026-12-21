@@ -294,7 +294,7 @@ fn build_and_run(
             .args(["build", "--manifest-path"])
             .arg(product.join("app/Cargo.toml"))
             .args([
-                "--profile",
+                "--target",
                 "mock",
                 "--features",
                 &features.join(","),
@@ -360,7 +360,7 @@ fn product_owned_packages_compile_and_inherited_reselection_invalidates_receipts
         frontend(&sdk, product)
             .args(["build", "--manifest-path"])
             .arg(product.join("app/Cargo.toml"))
-            .args(["--profile", "m5stack-cores3-gnss", "--overlay"])
+            .args(["--target", "m5stack_cores3_gnss", "--overlay"])
             .arg(product.join("sensor.toml"))
             .arg("--dry-run")
             .output()
