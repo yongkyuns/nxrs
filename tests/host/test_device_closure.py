@@ -325,6 +325,12 @@ class DeviceClosureFixture(unittest.TestCase):
 
 
 class DeviceClosureTests(DeviceClosureFixture):
+    def test_expected_board_sources_match_the_checkout(self):
+        board = ROOT / "platform/cores3/board"
+        files = tuple(sorted(path.relative_to(ROOT).as_posix()
+                             for path in board.rglob("*") if path.is_file()))
+        self.assertEqual(CHECK.BOARD_SOURCES, files)
+
     def test_complete_relocated_pair_counts_static_storage_without_driver_method_names(self):
         report = self.check()
         self.assertEqual(report["static_object_bytes_delta_lsm6dso_minus_bmi270"], 24)

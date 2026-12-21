@@ -103,14 +103,15 @@ case requires successful output; it reports contention and maximum observed
 duration. This cannot preempt a stalled call, establish entropy quality or prove
 worst-case latency. Clock resolution also limits timing.
 
-For pre-radio startup observations, add `--kconfig-disable NSH_NETINIT` and
-`--kconfig-disable NETUTILS_NETINIT` to the fixture build, then run
+For pre-radio startup observations, add
+`--overlay tests/nuttx-std/wifi/cold-start.overlay.toml` to the fixture build, then run
 `entropy_probe cold` before `ifup wlan0` and `entropy_probe station`.
 NXInit also starts networking
-when `NETUTILS_NETINIT` is enabled, independently of NSH. The builder records
-and verifies both overrides while preserving profile requirements and
-forbidden-option checks. A reset/startup observation does not qualify a
-power-loss cycle or the bootloader's earlier entropy source.
+when `NETUTILS_NETINIT` is enabled, independently of NSH. The overlay disables
+both startup paths and releases their inherited address settings. The builder
+verifies the resulting configuration and mandatory requirements. A reset/startup
+observation does not qualify a power-loss cycle or the bootloader's earlier
+entropy source.
 
 On a physical ESP32-S3, three station connection/shutdown cycles produced:
 
