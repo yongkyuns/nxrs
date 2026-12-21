@@ -223,6 +223,19 @@ class CoreS3Test(unittest.TestCase):
         self.assertEqual(symbols["ESP32S3_DEFAULT_CPU_FREQ_160"]["choice"]["selected"],
                          "ESP32S3_DEFAULT_CPU_FREQ_160")
 
+    @unittest.skipUnless(os.getenv("NXRS_CONFIG_CLI"), "set NXRS_CONFIG_CLI to the built CLI")
+    def test_real_smp_diagnostics_uses_shared_device_clock(self):
+        result = subprocess.run([
+            os.environ["NXRS_CONFIG_CLI"], "config", "show", "--app", "motion-tracker",
+            "--profile", "cores3-tracker-diagnostics",
+        ], cwd=ROOT, check=True, capture_output=True, text=True)
+        settings = set(json.loads(result.stdout)["config"].splitlines())
+        self.assertTrue({
+            "CONFIG_SMP=y", "CONFIG_SMP_NCPUS=2", "CONFIG_ARCH_PERF_EVENTS=y",
+            "CONFIG_ESP32S3_SYSTIMER_CLOCK=y", "CONFIG_ESP32S3_SYSTIMER_PERF=y",
+            "# CONFIG_PERF_OVERFLOW_CORRECTION is not set",
+        }.issubset(settings))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -91,7 +91,12 @@ to the peer core. This exercises IRQ ownership using the native NuttX UART
 driver. In the coexistence build command below, select
 `--profile esp32s3-qemu-tracker-smp --kconfig-enable ESP32S3_SYSTIMER_CLOCK`.
 Boot that image and look for `PASS: GNSS UART reopened after cross-core close`
-before the shell prompt. The standard coexistence profile runs the existing
+before the shell prompt. Apply `tests/profiles/cores3-trace.overlay.toml` to
+this SMP qualification to also check shared performance timestamps against
+monotonic time on both CPUs. Look for `PASS: shared performance timestamps on
+both CPUs`. Three boots with 8 MiB of modeled PSRAM passed the eight
+cross-core observations. This measures the emulator, with physical clock
+access latency still to qualify. The standard coexistence profile runs the existing
 shell-based restart heap check on one core.
 
 ## Headless one-IMU tracker

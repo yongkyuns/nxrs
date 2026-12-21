@@ -4,19 +4,21 @@
 
 static uint64_t counter, relatch;
 static unsigned low_reads, valid_waits;
+static bool snapshot_pending, configuring;
 
 uint32_t getreg32(unsigned reg)
 {
   switch (reg)
     {
       case SYSTIMER_UNIT0_OP_REG:
-        if (valid_waits) { valid_waits--; return 0; }
+        if (snapshot_pending && valid_waits) { valid_waits--; return 0; }
+        snapshot_pending = false;
         return SYSTIMER_TIMER_UNIT0_VALUE_VALID;
       case SYSTIMER_UNIT0_VALUE_LO_REG:
         low_reads++;
+        if (relatch) { counter = relatch; relatch = 0; }
         return (uint32_t)counter;
       case SYSTIMER_UNIT0_VALUE_HI_REG:
-        if (relatch) { counter = relatch; relatch = 0; }
         return (uint32_t)(counter >> 32);
       default:
         abort();
@@ -25,16 +27,27 @@ uint32_t getreg32(unsigned reg)
 
 void modifyreg32(unsigned reg, uint32_t clear, uint32_t set)
 {
-  /* Reading a clock may latch it, but may not reconfigure or reset it. */
-  assert(reg == SYSTIMER_UNIT0_OP_REG && clear == 0);
-  assert(set == SYSTIMER_TIMER_UNIT0_UPDATE);
+  /* Only boot may reconfigure the timer. Snapshot reads avoid traced RMW. */
+  (void)clear; (void)set;
+  assert(configuring && reg != SYSTIMER_UNIT0_OP_REG);
 }
 
-void putreg32(uint32_t value, unsigned reg) { (void)value; (void)reg; abort(); }
+void putreg32(uint32_t value, unsigned reg)
+{
+  if (reg == SYSTIMER_UNIT0_OP_REG)
+    {
+      assert(value & SYSTIMER_TIMER_UNIT0_UPDATE);
+      snapshot_pending = true;
+    }
+  else
+    {
+      assert(configuring);
+    }
+}
 int esp_setup_irq(int source, int priority, int trigger,
                   int (*handler)(int, void *, void *), void *arg)
-{ (void)source; (void)priority; (void)trigger; (void)handler; (void)arg; abort(); }
-void up_enable_irq(int irq) { (void)irq; abort(); }
+{ (void)source; (void)priority; (void)trigger; (void)handler; (void)arg; assert(configuring); return 1; }
+void up_enable_irq(int irq) { (void)irq; assert(configuring); }
 void nxsched_process_timer(void) { abort(); }
 int clock_basetime(struct timespec *value) { memset(value, 0, sizeof(*value)); return 0; }
 void clock_notifier_call_chain(int id, const struct timespec *value) { (void)id; (void)value; }
@@ -82,15 +95,43 @@ int main(int argc, char **argv)
       low_reads = 0;
       valid_waits = 2;
       time_read(relatch);
-      assert(low_reads == 4 && valid_waits == 0 && relatch == 0);
+      assert(low_reads == 2 && valid_waits == 0 && relatch == 0);
+      counter = 100;
+      relatch = 101;
+      low_reads = 0;
+      time_read(101);
+      assert(low_reads == 1 && relatch == 0);
 #ifndef WITNESS_DISABLED
       counter = UINT32_MAX - 15;
       relatch = (UINT64_C(1) << 32) + 16;
       clock_t ticks;
       low_reads = 0;
       assert(up_timer_gettick(&ticks) == 0);
-      assert((uint64_t)ticks == counter / scale && low_reads == 4);
+      assert((uint64_t)ticks == counter / scale && low_reads == 2);
 #endif
+    }
+  else if (!strcmp(argv[1], "perf"))
+    {
+      counter = 4000000000;
+      low_reads = 0;
+      up_perf_init((void *)(uintptr_t)240000000);
+      assert(up_perf_getfreq() == 16000000 && up_perf_gettime() == 0);
+      assert(low_reads == 0);
+      configuring = true;
+      up_timer_initialize();
+      configuring = false;
+      const uint64_t counts[] = {counter, UINT32_MAX, UINT64_C(1) << 32,
+                                (UINT64_C(1) << 52) - 1};
+      for (unsigned i = 0; i < sizeof(counts) / sizeof(counts[0]); i++)
+        {
+          counter = counts[i];
+          clock_t ticks = up_perf_gettime();
+          struct timespec perf, mono;
+          assert((uint64_t)ticks == counter);
+          up_perf_convert(ticks, &perf);
+          assert(up_timer_gettime(&mono) == 0);
+          assert(nanoseconds(perf) == nanoseconds(mono));
+        }
     }
 #ifndef WITNESS_DISABLED
   else if (!strcmp(argv[1], "discipline"))

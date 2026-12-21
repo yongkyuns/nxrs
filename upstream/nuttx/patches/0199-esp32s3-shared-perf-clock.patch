@@ -1,0 +1,171 @@
+Subject: [PATCH] esp32s3: use the shared systimer for performance timestamps
+
+Each Xtensa CPU has its own CCOUNT register. Extending those reads with one
+shared overflow epoch cannot produce coherent timestamps on SMP. Reuse the
+periodic SYSTIMER counter already used for monotonic time. Keep the native
+performance API and fixed 16 MHz conversion; no extra timer or overflow
+watchdog is needed. Boot notes before timer initialization have time zero.
+
+Use the operation register's snapshot bit without the traced modifyreg lock.
+Read high-low-high so concurrent snapshots only require a retry when the
+low word rolls over. This also preserves the existing continuous pre-wrap
+clock contract for ordinary monotonic and timekeeping consumers.
+
+diff --git a/arch/xtensa/src/esp32s3/Kconfig b/arch/xtensa/src/esp32s3/Kconfig
+index 2ef0f3f..c75af11 100644
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -1922,6 +1922,17 @@ config ESP32S3_SYSTIMER_CLOCK
+ 		pre-wrap lifetime (about 8.9 years). Counter reset, rollover and
+ 		suspend restoration are not supported by this timer path.
+ 
++config ESP32S3_SYSTIMER_PERF
++	bool "Use the shared system timer for performance timestamps"
++	default n
++	depends on ESP32S3_SYSTIMER_CLOCK && ARCH_PERF_EVENTS
++	depends on !PERF_OVERFLOW_CORRECTION && !RTC_HIRES
++	depends on !SUPPRESS_INTERRUPTS && !SUPPRESS_TIMER_INTS && !SYSTEMTICK_EXTCLK
++	---help---
++		Use the 52-bit, 16 MHz system counter for performance timestamps.
++		The counter is shared across CPUs and needs no overflow extension
++		within its continuous pre-wrap lifetime.
++
+ config ESP32S3_TICKLESS
+ 	bool "Enable Tickless OS"
+ 	default n
+diff --git a/arch/xtensa/src/esp32s3/Make.defs b/arch/xtensa/src/esp32s3/Make.defs
+index a89a7c8..69efdb4 100644
+--- a/arch/xtensa/src/esp32s3/Make.defs
++++ b/arch/xtensa/src/esp32s3/Make.defs
+@@ -20,6 +20,10 @@
+ 
+ include common/Make.defs
+ 
++ifeq ($(CONFIG_ESP32S3_SYSTIMER_PERF),y)
++CMN_CSRCS := $(filter-out xtensa_perf.c,$(CMN_CSRCS))
++endif
++
+ STORAGETMP = $(if $(wildcard $(NXTMPDIR)/.*),y,)
+ 
+ # The start-up, "head", file.  May be either a .S or a .c file.
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_timerisr.c b/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
+index a56853d..6ce71ad 100644
+--- a/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
+@@ -25,6 +25,7 @@
+ #include <nuttx/config.h>
+ 
+ #include <stdint.h>
++#include <stdbool.h>
+ #include <assert.h>
+ #include <time.h>
+ 
+@@ -46,6 +47,12 @@
+ 
+ #define ESP32S3_SYSTIMER_TICKS_PER_SEC  (16 * 1000 * 1000)
+ 
++#ifdef CONFIG_ESP32S3_SYSTIMER_PERF
++/* Timer initialization runs on CPU0 before the secondary CPU starts. */
++
++static bool g_perf_ready;
++#endif
++
+ /****************************************************************************
+  * Private Functions
+  ****************************************************************************/
+@@ -96,37 +103,76 @@ static uint64_t systimer_getcounter(void)
+ {
+   uint32_t low;
+   uint32_t high;
+-  uint64_t count;
+ 
+-  modifyreg32(SYSTIMER_UNIT0_OP_REG, 0, SYSTIMER_TIMER_UNIT0_UPDATE);
++  /* The operation register has only snapshot and status bits. Avoid the
++   * traced modifyreg lock, which could itself request a perf timestamp.
++   */
++
++  putreg32(getreg32(SYSTIMER_UNIT0_OP_REG) | SYSTIMER_TIMER_UNIT0_UPDATE,
++           SYSTIMER_UNIT0_OP_REG);
+   while ((getreg32(SYSTIMER_UNIT0_OP_REG) &
+           SYSTIMER_TIMER_UNIT0_VALUE_VALID) == 0)
+     {
+     }
+ 
+-  /* The radio can relatch this counter from the other CPU. */
++  /* The radio or another CPU can relatch this counter. Equal high words
++   * bracket a coherent low word within the continuous pre-wrap lifetime.
++   * Ordinary peer snapshots need no retry unless the low word rolls over.
++   */
+ 
+   do
+     {
+-      low = getreg32(SYSTIMER_UNIT0_VALUE_LO_REG);
+       high = getreg32(SYSTIMER_UNIT0_VALUE_HI_REG);
++      low = getreg32(SYSTIMER_UNIT0_VALUE_LO_REG);
+     }
+-  while (low != getreg32(SYSTIMER_UNIT0_VALUE_LO_REG));
++  while (high != getreg32(SYSTIMER_UNIT0_VALUE_HI_REG));
+ 
+-  count = ((uint64_t)high << 32) | low;
+-  return count;
++  return ((uint64_t)high << 32) | low;
+ }
+ 
+-int up_timer_gettime(struct timespec *ts)
++static void systimer_convert(uint64_t count, struct timespec *ts)
+ {
+-  uint64_t count = systimer_getcounter();
+-
+   ts->tv_sec = count / ESP32S3_SYSTIMER_TICKS_PER_SEC;
+   ts->tv_nsec = (count % ESP32S3_SYSTIMER_TICKS_PER_SEC) *
+                 NSEC_PER_SEC / ESP32S3_SYSTIMER_TICKS_PER_SEC;
++}
++
++int up_timer_gettime(struct timespec *ts)
++{
++  systimer_convert(systimer_getcounter(), ts);
+   return OK;
+ }
+ 
++#ifdef CONFIG_ESP32S3_SYSTIMER_PERF
++/* The common Xtensa implementation uses each CPU's local CCOUNT.  This
++ * provider instead shares the same fixed-frequency clock as monotonic time.
++ */
++
++void up_perf_init(void *arg)
++{
++  (void)arg;
++}
++
++unsigned long up_perf_getfreq(void)
++{
++  return ESP32S3_SYSTIMER_TICKS_PER_SEC;
++}
++
++clock_t up_perf_gettime(void)
++{
++  /* Boot notes can precede timer initialization. Do not touch an unstarted
++   * peripheral or mix its epoch with a CPU-local counter.
++   */
++
++  return g_perf_ready ? (clock_t)systimer_getcounter() : 0;
++}
++
++void up_perf_convert(clock_t elapsed, struct timespec *ts)
++{
++  systimer_convert((uint64_t)elapsed, ts);
++}
++#endif
++
+ #ifdef CONFIG_CLOCK_TIMEKEEPING
+ /* Software timekeeping consumes scheduler ticks, not 16 MHz hardware ticks.
+  * The conversion is valid during one continuous, pre-wrap 52-bit SYSTIMER
+@@ -224,4 +270,8 @@ void up_timer_initialize(void)
+ 
+   modifyreg32(SYSTIMER_CONF_REG, 0, SYSTIMER_TARGET0_WORK_EN);
+   modifyreg32(SYSTIMER_CONF_REG, 0, SYSTIMER_TIMER_UNIT0_WORK_EN);
++
++#ifdef CONFIG_ESP32S3_SYSTIMER_PERF
++  g_perf_ready = true;
++#endif
+ }
