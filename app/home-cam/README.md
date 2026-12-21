@@ -119,3 +119,17 @@ disconnects a stalled viewer and returns the listener to accepting connections.
 actual SDK peers, rejected clients, reconnect, time failure, blocked-worker
 capture progress and teardown. Its debug/sanitizer host worker uses 256 KiB;
 the target compile fixture requests 64 KiB. Neither is a device peak measurement.
+
+The [recorded-video PIL test](../../tests/nuttx-std/camera-pil/README.md) runs the
+signed production application runtime on CoreS3 with a borrowed raw camera source
+beneath the production JPEG encoder. It measures decoded video, fresh detection, per-core CPU and heap
+usage using the normal authenticated network and gateway delivery path.
+
+The application obtains its dimensions and JPEG capacity from the camera
+profile (`width`, `height`, `jpeg-buffer-bytes`). The raw detector input
+budget is independent of the compressed JPEG buffers. The TLS profile supplies
+its worker stack reservation (`worker-stack-bytes`). Boot-update and inherited
+watchdog capabilities are admitted together when provided. Settings writes
+follow the selected native flash quiescence policy after network retirement.
+See the PIL guide for the compact Pico 2 W qualification profile and remaining
+physical checks.

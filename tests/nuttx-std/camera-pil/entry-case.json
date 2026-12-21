@@ -1,0 +1,8 @@
+{
+  "url": "https://raw.githubusercontent.com/intel-iot-devkit/sample-videos/57978890822836f2b4743852f04f62fc511757e4/one-by-one-person-detection.mp4",
+  "source_sha256": "a5964aa259099a482a8b360ffc2c57b5a30f84d5919236a4dad01f8e929ac07c",
+  "start_seconds": 4.5,
+  "crop": null,
+  "frames": 50,
+  "labels": [{"first": 0, "last": 23, "person": false}, {"first": 32, "last": 49, "person": true}]
+}

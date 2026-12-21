@@ -205,7 +205,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
             | "build" | "kconfig" | "nuttx-config" | "cpus" | "scheduling" | "init"
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
-            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular" | "tls"
+            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular" | "tls" | "settings"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
             | "iram-layout" | "radio-firmware" | "math" | "memory" | "cargo" | "metadata")
         {
@@ -1570,8 +1570,11 @@ impl Profile {
         let Some(value) = self.data.get("tls") else {
             return Ok(4096);
         };
-        if self.binding("tls") == "none" || !keys(value, &["record-bytes"], &[]) {
+        if self.binding("tls") == "none" || !keys(value, &["record-bytes"], &["worker-stack-bytes"]) {
             return Err("TLS record configuration requires a TLS HAL".into());
+        }
+        if value.get("worker-stack-bytes").is_some() && !integer(&value["worker-stack-bytes"], 16384, 262144) {
+            return Err("TLS worker-stack-bytes must be between 16384 and 262144".into());
         }
         match value["record-bytes"].as_u64() {
             Some(4096) => Ok(4096),
@@ -1579,9 +1582,36 @@ impl Profile {
             _ => Err("TLS record-bytes must be 4096 or 8192".into()),
         }
     }
+    /// Resolution and bounded encoded-frame capacity selected by the camera profile.
+    pub fn camera_stream_budget(&self) -> Result<(usize, usize, usize)> {
+        let camera = &self.data["camera"];
+        let read = |field: &str, default: usize, min: usize, max: usize| -> Result<usize> {
+            match camera.get(field) {
+                None => Ok(default),
+                Some(value) => value.as_u64().and_then(|n| usize::try_from(n).ok())
+                    .filter(|&n| (min..=max).contains(&n))
+                    .ok_or_else(|| format!("invalid camera {field}")),
+            }
+        };
+        let width = read("width", 320, 16, 640)?;
+        let height = read("height", 240, 16, 480)?;
+        if width % 2 != 0 { return Err("camera width must be even".into()); }
+        let jpeg = read("jpeg-buffer-bytes", width * height * 2, 1024, 614400)?;
+        Ok((width, height, jpeg))
+    }
     pub fn validate_resources(&self) -> Result<()> {
         self.detector()?;
         self.tls_record_bytes()?;
+        self.camera_stream_budget()?;
+        if let Some(value) = self.data.get("settings") {
+            if self.binding("settings") != "nuttx" || !keys(value, &["write-quiescence"], &[])
+                || !matches!(value["write-quiescence"].as_str(), Some("radio" | "none")) {
+                return Err("invalid persistent settings write policy".into());
+            }
+            if value["write-quiescence"] == "none" && self.data["kconfig"]["require"]["RP23XX_FLASH_MTD_SAFE_XIP"] != "y" {
+                return Err("settings without radio quiescence require qualified native safe-XIP flash writes".into());
+            }
+        }
         self.cellular_uart()?;
         if let Some(memory) = self.data.get("memory") {
             let requires = |setting: &str| self.data["kconfig"]["require"][setting] == "y";
@@ -1671,7 +1701,7 @@ impl Profile {
                     "wifi" => (&[field], &["exclusive-station"]),
                     "camera" => (
                         &[field],
-                        &["jpeg-encoding", "dma-buffer-memory", "dma-buffer-count"],
+                        &["jpeg-encoding", "dma-buffer-memory", "dma-buffer-count", "width", "height", "jpeg-buffer-bytes"],
                     ),
                     _ => (&[field], &[]),
                 };
@@ -1720,6 +1750,10 @@ impl Profile {
                     && !matches!(value["mode"].as_str(), Some("inherited" | "runtime"))
                 {
                     return Err("watchdog mode must be inherited or runtime".into());
+                }
+            } else if capability == "camera" && self.binding(capability) == "mock" && !value.is_null() {
+                if !keys(value, &["jpeg-encoding"], &["width", "height", "jpeg-buffer-bytes"]) || value["jpeg-encoding"] != "software" {
+                    return Err("mock camera configuration requires software JPEG and valid image budgets".into());
                 }
             } else if !value.is_null() {
                 return Err(format!("{capability} resource requires its NuttX binding"));
@@ -1821,6 +1855,12 @@ impl Profile {
         let mut output = vec![];
         let mut env =
             |name: &str, value: String| output.push(format!("cargo:rustc-env={name}={value}"));
+        if capability == "camera" {
+            let (width, height, jpeg) = self.camera_stream_budget()?;
+            env("CAMERA_STREAM_WIDTH", width.to_string());
+            env("CAMERA_STREAM_HEIGHT", height.to_string());
+            env("CAMERA_JPEG_BUFFER_BYTES", jpeg.to_string());
+        }
         match capability {
             "cellular" => {
                 if let Some(uart) = self.cellular_uart()? {
@@ -1830,7 +1870,11 @@ impl Profile {
             "boot" if self.binding(capability) == "nuttx" && self.data.get("mcuboot").is_some() => {
                 env("BOOT_UPDATE_CONTROL", "1".into());
             }
-            "tls" => env("TLS_RECORD_BYTES", self.tls_record_bytes()?.to_string()),
+            "settings" => env("SETTINGS_WRITE_QUIESCENCE", self.data["settings"]["write-quiescence"].as_str().unwrap_or("radio").into()),
+            "tls" => {
+                env("TLS_RECORD_BYTES", self.tls_record_bytes()?.to_string());
+                env("TLS_WORKER_STACK_BYTES", self.data["tls"]["worker-stack-bytes"].as_u64().unwrap_or(65536).to_string());
+            }
             "detector" => {
                 if let Some(c) = self.detector()? {
                     if let Some(core) = c.compute_core {
@@ -2294,6 +2338,24 @@ mod tests {
         profile.data["audio"]["slot"] = json!("right");
         profile.data["audio"]["device"] = json!("/dev/audio/pcm_in1");
         assert!(profile.validate_resources().is_err());
+    }
+
+    #[test]
+    fn camera_pil_profiles_select_bounded_image_and_transport_storage() {
+        let root = root();
+        let product = Profile::resolve(&root, "m5stack-cores3-camera").unwrap();
+        assert_eq!(product.camera_stream_budget().unwrap(), (320, 240, 153600));
+        let mut pico = Profile::resolve(&root, "pico2w-camera-pil").unwrap();
+        assert_eq!(pico.camera_stream_budget().unwrap(), (160, 120, 16384));
+        assert_eq!(pico.binding("camera"), "mock");
+        assert_eq!(pico.binding("detector"), "none");
+        assert!(pico.cargo_output(&root, "camera", "nuttx").unwrap().contains(&"cargo:rustc-env=CAMERA_JPEG_BUFFER_BYTES=16384".into()));
+        assert!(pico.cargo_output(&root, "tls", "nuttx").unwrap().contains(&"cargo:rustc-env=TLS_WORKER_STACK_BYTES=32768".into()));
+        pico.data["camera"]["width"] = json!(159);
+        assert!(pico.validate_resources().is_err());
+        pico.data["camera"]["width"] = json!(160);
+        pico.data["tls"]["worker-stack-bytes"] = json!(4096);
+        assert!(pico.validate_resources().is_err());
     }
 
     #[test]

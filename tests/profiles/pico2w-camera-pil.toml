@@ -1,0 +1,73 @@
+# Recorded input on the Cortex-M33 Pico 2 W, with XIP-backed fixture frames.
+extends = "pico2w-wifi"
+hal = { camera = "mock", tls = "nuttx", settings = "nuttx", console = "nuttx", execution = "nuttx" }
+
+[camera]
+jpeg-encoding = "software"
+width = 160
+height = 120
+jpeg-buffer-bytes = 16384
+
+[tls]
+record-bytes = 4096
+worker-stack-bytes = 32768
+
+[settings]
+write-quiescence = "none"
+
+[console]
+device = "/dev/ttyACM0"
+
+[build]
+abi-profile = "minimal"
+size-optimized = true
+
+[kconfig.values]
+BOOT_RUNFROMFLASH = true
+RP23XX_RNG = true
+DEV_RANDOM = true
+DEV_URANDOM = true
+DEV_URANDOM_ARCH = true
+NET_TCP = true
+NET_TCPPROTO_OPTIONS = true
+NET_TCP_WRITE_BUFFERS = true
+SCHED_HPWORK = true
+MTD = true
+MTD_PARTITION = true
+RP23XX_FLASH_MTD = true
+RP23XX_FLASH_MTD_SAFE_XIP = true
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+SCHED_CRITMONITOR = true
+BOOT_COPYTORAM = false
+MTD_CONFIG_NONE = false
+FS_XIPFS = false
+RP23XX_FLASH_MTD_OFFSET = "0x3f0000"
+RP23XX_FLASH_MTD_SIZE = "0x10000"
+MTD_CONFIG_NAME_LEN = 32
+# A conditioned 192-bit block takes about 340 ms at the reset sampling interval.
+RP23XX_RNG_POLL_TIMEOUT = 1000000
+SCHED_CRITMONITOR_MAXTIME_THREAD = 0
+# Board initialization measured 2396 bytes on the full Pico profile.
+BOARD_INITTHREAD_STACKSIZE = 3328
+NET_SEND_BUFSIZE = 8192
+NET_MAX_SEND_BUFSIZE = 8192
+SCHED_HPWORKSTACKSIZE = 8192
+
+[kconfig.require]
+BOOT_RUNFROMFLASH = true
+RAM_SIZE = 532480
+NET_TCP = true
+RP23XX_RNG = true
+DEV_URANDOM_ARCH = true
+RP23XX_RNG_POLL_TIMEOUT = 1000000
+MTD_CONFIG_NVS = true
+BOARD_INITTHREAD_STACKSIZE = 3328
+MTD_CONFIG_NAMED = true
+RP23XX_FLASH_MTD_OFFSET = "0x3f0000"
+RP23XX_FLASH_MTD_SIZE = "0x10000"
+RP23XX_FLASH_MTD_SAFE_XIP = true
+
+[scheduling]
+background = 80
+normal = 100

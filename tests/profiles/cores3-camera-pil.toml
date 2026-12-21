@@ -1,0 +1,2 @@
+# Product settings unchanged. The test executable injects the recorded camera.
+extends = "m5stack-cores3-camera"

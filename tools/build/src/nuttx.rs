@@ -256,7 +256,7 @@ impl Tools {
         let explicit_esp = esp && env::var("NXRS_ESP32S3_NATIVE_TOOLS").as_deref() == Ok("1");
         let explicit_arm = env::consts::OS == "macos"
             && !esp
-            && !qemu
+            && (!qemu || profile.data["machine"] == "ARM")
             && env::var("NXRS_NUTTX_NATIVE_TOOLS").as_deref() == Ok("1");
         if !(native || explicit_esp || explicit_arm || sim) {
             return Err("NuttX requires Linux x86_64 or an explicit supported native-board tool environment".into());

@@ -11,7 +11,7 @@ from serve import RUN
 from tls_provision import _line
 
 
-def provision(console, packet, credentials):
+def provision(console, packet, credentials, observe=None):
     if not 77 <= len(packet) <= 269 or packet[:4] != b'NXC1':
         raise ValueError('invalid commissioning packet')
     pending = bytearray()
@@ -19,6 +19,8 @@ def provision(console, packet, credentials):
     commissioned = False
     while True:
         line = _line(console, deadline, pending)
+        if observe is not None:
+            observe(line)
         if line == 'NXRS_WIFI_CREDENTIALS_SAVED':
             return
         if line == 'NXRS_WIFI_CREDENTIALS_READY':

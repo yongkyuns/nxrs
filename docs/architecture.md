@@ -106,6 +106,11 @@ device boundary based on the path the test needs to exercise.
   behind its bus protocol. Microduck's [QEMU UART peer](../tests/microduck-dynamixel/README.md#close-the-loop-with-mujoco)
   exercises packet parsing, request/reply deadlines and recovery.
 
+Home Cam's [recorded-video PIL test](../tests/nuttx-std/camera-pil/README.md)
+injects an immutable raw camera source through the camera borrowing contract so
+the target performs the product's JPEG encoding, detection and network work with
+no replay copy or worker.
+
 Replay uses one capture timeline, including gaps and sample order. A closed-loop
 simulation advances its model from the firmware's accepted output. Record
 simulation time and wall time separately when testing deadlines. A fixture can

@@ -1,7 +1,7 @@
 //! Fixed product lifecycle; qualification controls stay in the stream fixture.
 #![forbid(unsafe_code)]
 use crate::{commissioning, failure::Failure};
-use camera::{Camera, Device, JpegQuality};
+use camera::{Camera, JpegQuality};
 use connectivity::Session as _;
 use home_cam::{update::Update, LiveCamera, StreamOutput, TlsOptions};
 
@@ -10,7 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BYTES: usize = 320 * 240 * 2;
+const IMAGE: camera::StreamBudget = camera::STREAM_BUDGET;
+const BYTES: usize = IMAGE.jpeg_bytes;
 const HEALTH_AGE_MS: u64 = 5000;
 const CAPTURE_TIMEOUT_MS: u64 = 5_000;
 const RECOVERY_RESET_FRAMES: u64 = 32;
@@ -56,7 +57,7 @@ fn run_live<D: Camera, O: StreamOutput>(
         if let Some(budget) = budget {
             let detection = detection_service::Session::start(
                 detection_service::WorkerOptions {
-                    frame_capacity: BYTES,
+                    frame_capacity: IMAGE.raw_bytes().max(BYTES),
                     sample_interval_ms: budget.sample_interval_ms,
                     stack_bytes: budget.stack_bytes,
                 },
@@ -72,7 +73,7 @@ fn run_live<D: Camera, O: StreamOutput>(
             live.attach_detection(detection)
                 .map_err(|e| Failure::Product("detection attachment", e))?;
         }
-        match live.start(320, 240) {
+        match live.start(IMAGE.width, IMAGE.height) {
             Ok(_) => {}
             Err(home_cam::Error::Camera(camera::capture::Error::Device(error))) => {
                 camera_failure("start", error)?;
@@ -166,12 +167,30 @@ fn run_camera_sessions(
     }
 }
 
-pub(crate) fn run() -> Result<(), Failure> {
+/// Run the application with the selected camera acquisition factory.
+pub fn run<C: Camera>(
+    mut open_camera: impl FnMut() -> Result<C, camera::DeviceError>,
+) -> Result<(), Failure> {
     // Adoption precedes storage, first-time input and network initialization.
-    let watchdog = watchdog::adopt().map_err(|e| Failure::Watchdog("watchdog adopt", e))?;
-    let boot = boot::open().map_err(|e| Failure::Boot("boot open", e))?;
-    let mut trial = home_cam::startup::Trial::begin(boot, watchdog)
-        .map_err(|e| Failure::Startup("startup", e))?;
+    let (mut trial, updates_available) = match watchdog::adopt() {
+        Ok(watchdog) => {
+            let boot = boot::open().map_err(|e| Failure::Boot("boot open", e))?;
+            let trial = home_cam::startup::Trial::begin(boot, watchdog)
+                .map_err(|e| Failure::Startup("startup", e))?;
+            (trial, true)
+        }
+        Err(watchdog::DeviceError::Unsupported) => match boot::open() {
+            Err(boot::DeviceError::Unsupported) => (None, false),
+            Err(e) => return Err(Failure::Boot("boot open", e)),
+            Ok(_) => {
+                return Err(Failure::Watchdog(
+                    "watchdog adopt",
+                    watchdog::DeviceError::Unsupported,
+                ));
+            }
+        },
+        Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
+    };
     let budget = detector::execution_budget();
     let mut store = Some(settings::open().map_err(|e| Failure::Settings("settings open", e))?);
     let mut settings = commissioning::load(
@@ -184,7 +203,7 @@ pub(crate) fn run() -> Result<(), Failure> {
     let origin = Instant::now();
     let mut listener = None;
     loop {
-        let mut update = if trial.is_none() {
+        let mut update = if updates_available && trial.is_none() {
             Some(
                 home_cam::update::Update::new(update_capacity()?, Duration::from_secs(120))
                     .map_err(|e| Failure::Product("update setup", e))?,
@@ -232,7 +251,7 @@ pub(crate) fn run() -> Result<(), Failure> {
                         remaining.min(Duration::from_millis(50))
                     });
                 }
-                let mut camera = match device::camera::primary_camera().open() {
+                let mut camera = match open_camera() {
                     Ok(camera) => camera,
                     Err(error) => return camera_failure("open", error),
                 };
@@ -255,7 +274,7 @@ pub(crate) fn run() -> Result<(), Failure> {
                     std::array::from_fn(|_| vec![0; BYTES]),
                     stream_service::Options::default(),
                     TlsOptions {
-                        stack_bytes: 64 * 1024,
+                        stack_bytes: tls::worker_stack_bytes(),
                         poll_interval: Duration::from_millis(2),
                     },
                     move || {
@@ -314,26 +333,32 @@ pub(crate) fn run() -> Result<(), Failure> {
         retired?;
         match outcome {
             Outcome::SaveWifi => {
+                use settings::Store;
                 use wifi::QuiescenceControl;
-                let mut quiet = wifi::open_for_quiescence()
-                    .map_err(|e| Failure::Wifi("config maintenance", e))?;
-                quiet
-                    .quiesce()
-                    .map_err(|e| Failure::Wifi("config quiet", e))?;
-                let saved = settings
-                    .wifi
-                    .save(
-                        store
-                            .as_mut()
-                            .ok_or(Failure::State("missing profile store"))?,
-                    )
-                    .map_err(|e| Failure::NetworkProfile("config save", e));
-                let resumed = quiet
-                    .resume()
-                    .map_err(|e| Failure::Wifi("config resume", e));
-                saved?;
-                resumed?;
-                drop(quiet);
+                let profile_store = store
+                    .as_mut()
+                    .ok_or(Failure::State("missing profile store"))?;
+                if profile_store.requires_radio_quiescence() {
+                    let mut quiet = wifi::open_for_quiescence()
+                        .map_err(|e| Failure::Wifi("config maintenance", e))?;
+                    quiet
+                        .quiesce()
+                        .map_err(|e| Failure::Wifi("config quiet", e))?;
+                    let saved = settings
+                        .wifi
+                        .save(profile_store)
+                        .map_err(|e| Failure::NetworkProfile("config save", e));
+                    let resumed = quiet
+                        .resume()
+                        .map_err(|e| Failure::Wifi("config resume", e));
+                    saved?;
+                    resumed?;
+                } else {
+                    settings
+                        .wifi
+                        .save(profile_store)
+                        .map_err(|e| Failure::NetworkProfile("config save", e))?;
+                }
                 drop(store.take());
                 settings.save_wifi = false;
             }

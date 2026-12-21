@@ -11,11 +11,48 @@ extern crate alloc;
 extern crate std;
 
 mod api;
-#[cfg(all(feature = "software-jpeg", any(platform = "nuttx", test)))]
+#[cfg(feature = "software-jpeg")]
 mod software_jpeg;
+#[cfg(feature = "software-jpeg")]
+pub use software_jpeg::encode_jpeg;
 pub mod capture;
 mod platform;
 pub use api::{Camera, Capture, DeviceError, Format, Frame, FrameSelection, JpegQuality, PixelFormat};
+
+/// Product-selected image dimensions and encoded frame storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamBudget {
+    pub width: u16,
+    pub height: u16,
+    pub jpeg_bytes: usize,
+}
+
+impl StreamBudget {
+    pub const fn raw_bytes(self) -> usize {
+        self.width as usize * self.height as usize * 2
+    }
+}
+
+const fn setting(value: Option<&str>, default: usize) -> usize {
+    let Some(value) = value else {
+        return default;
+    };
+    let bytes = value.as_bytes();
+    let mut result = 0;
+    let mut index = 0;
+    while index < bytes.len() {
+        assert!(bytes[index] >= b'0' && bytes[index] <= b'9');
+        result = result * 10 + (bytes[index] - b'0') as usize;
+        index += 1;
+    }
+    result
+}
+
+pub const STREAM_BUDGET: StreamBudget = StreamBudget {
+    width: setting(option_env!("CAMERA_STREAM_WIDTH"), 320) as u16,
+    height: setting(option_env!("CAMERA_STREAM_HEIGHT"), 240) as u16,
+    jpeg_bytes: setting(option_env!("CAMERA_JPEG_BUFFER_BYTES"), 153600),
+};
 
 /// The permanent identity of the configured camera. Names and aliases share
 /// this object; a reference does not acquire it. Opening reserves ownership

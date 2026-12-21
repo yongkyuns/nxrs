@@ -2,6 +2,14 @@
 //! listener and time; connectivity and scheduling stay in the owner's event loop.
 #![forbid(unsafe_code)]
 
+extern crate self as home_cam;
+
+mod commissioning;
+mod failure;
+mod runtime;
+pub use failure::Failure;
+pub use runtime::run;
+
 pub mod bootstrap;
 mod microphone;
 pub mod network;

@@ -1,6 +1,9 @@
 //! Unavailable acquisition; no replay or implicit mock fallback.
 use crate::{Camera, Capture, DeviceError, Format};
 
+#[cfg(feature = "software-jpeg")]
+pub(crate) use jpeg_encoder::DefaultOperations as JpegOperations;
+
 struct UnconfiguredCamera;
 
 impl Camera for UnconfiguredCamera {

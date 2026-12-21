@@ -1,6 +1,9 @@
 //! Explicit scripted camera for host/WASM tests, not physical-device support.
 #![forbid(unsafe_code)]
 use crate::{Camera, Capture, DeviceError, Format, PixelFormat};
+
+#[cfg(feature = "software-jpeg")]
+pub(crate) use jpeg_encoder::DefaultOperations as JpegOperations;
 use alloc::collections::VecDeque;
 
 pub const FORMAT: Format = Format {

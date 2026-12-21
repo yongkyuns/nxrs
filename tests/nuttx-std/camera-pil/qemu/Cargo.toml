@@ -1,0 +1,22 @@
+[package]
+name = "nxrs-camera-pil-qemu"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "nxrs-camera-pil-qemu"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+nxrs-home-cam = { path = "../../../../app/home-cam" }
+nxrs-camera = { path = "../../../../hal/camera", features = ["software-jpeg"] }
+nxrs-stream-service = { path = "../../../../service/stream" }
+
+[package.metadata.nxrs]
+required-capabilities = ["camera"]
+
+[package.metadata.nxrs.firmware]
+bin = "nxrs-camera-pil-qemu"
+command = "cam_pil_qemu"

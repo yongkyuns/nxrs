@@ -2,7 +2,7 @@
 use std::{fmt, io};
 
 #[derive(Debug)]
-pub(crate) enum Failure {
+pub enum Failure {
     Camera(&'static str, camera::DeviceError),
     Product(&'static str, home_cam::Error),
     Startup(&'static str, home_cam::startup::Error),

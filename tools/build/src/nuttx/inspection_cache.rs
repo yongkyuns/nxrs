@@ -11,7 +11,7 @@ use std::{
 // writer allocates a different path rather than rebuilding in that directory.
 struct Cache {
     root: PathBuf,
-    _lock: fs::File,
+    lock: fs::File,
     receipt: Option<Value>,
 }
 
@@ -99,7 +99,7 @@ impl Directory {
         }
         let cache = Cache {
             root,
-            _lock: lock,
+            lock,
             receipt,
         };
         Ok((
@@ -137,6 +137,9 @@ impl Drop for Directory {
         if let Some(cache) = &self.cache {
             if let Some(receipt) = &cache.receipt {
                 let _ = write_json(&cache.root.join("prepared.json"), receipt);
+                // A duplicate descriptor may outlive this owner briefly.
+                // Release the lock after publishing the completed tree.
+                let _ = cache.lock.unlock();
             }
         }
     }
@@ -184,10 +187,13 @@ mod tests {
         let (concurrent, seed) = Directory::open(&root, Some(&identity)).unwrap();
         assert_ne!(concurrent.path, prepared);
         assert!(seed.is_none());
+        // A concurrent subprocess can temporarily retain a duplicate handle.
+        let inherited = owner.cache.as_ref().unwrap().lock.try_clone().unwrap();
         drop(owner);
         let (mut reopened, seed) = Directory::open(&root, Some(&identity)).unwrap();
         assert_eq!(reopened.path, prepared);
         assert_eq!(seed.as_deref(), Some("CONFIG_TEST=y\n"));
+        drop(inherited);
         reopened.invalidate();
         drop(reopened);
         let (recovered, seed) = Directory::open(&root, Some(&identity)).unwrap();
