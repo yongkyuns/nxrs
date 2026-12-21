@@ -37,13 +37,14 @@ attached sensor caused the interrupt. GNSS also records one
 delivery; this measures reports independently of read batches and does not
 assert consumer acceptance or a valid navigation solution.
 
-ESP32-S3 diagnostics currently require effective `CONFIG_SMP=n`. Its hardware
-performance counter belongs to each CPU, while the pinned overflow correction
-keeps one shared epoch; counters from different CPUs cannot be treated as one
-clock. Explicit `SMP=y` requests fail before native preparation, and a resolved
-SMP configuration fails validation. Enabling diagnostics does not turn off SMP
-in an existing product profile. A shared, qualified clock is required before
-admitting ESP32-S3 SMP diagnostics.
+ESP32-S3 diagnostics use the 16 MHz shared SYSTIMER clock selected by
+`CONFIG_ESP32S3_SYSTIMER_PERF=y`. The periodic timer counter supplies both
+monotonic device time and diagnostic timestamps, so events on both CPUs share
+one time axis. Native conversion has 62.5 ns nominal tick resolution. It needs
+no software overflow watchdog within the continuous pre-wrap 52-bit counter
+lifetime (about 8.9 years). Boot notes before timer initialization have time
+zero. The product's CPU count remains in effect. Ordinary single-core builds
+can still select the Xtensa cycle counter for compute measurements.
 
 Motion Tracker's `esp32s3-qemu-tracker-diagnostics` fixture profile enables the
 option. For physical CoreS3 builds, use `cores3-tracker-diagnostics`.

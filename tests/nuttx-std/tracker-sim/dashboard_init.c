@@ -64,6 +64,9 @@ static void tracker_heap_observe(void *arg)
 #  include <stdbool.h>
 #  include <unistd.h>
 #  include <nuttx/arch.h>
+#  ifdef CONFIG_ESP32S3_SYSTIMER_PERF
+#    include <nuttx/clock.h>
+#  endif
 
 /* Exercise the GNSS session's open/close pattern on different CPUs. Opening
  * again on the original CPU must be able to register the UART IRQ anew.
@@ -74,6 +77,9 @@ static int check_gnss_uart_reopen(void)
   cpu_set_t saved;
   cpu_set_t core;
   int fd = -1;
+#ifdef CONFIG_ESP32S3_SYSTIMER_PERF
+  clock_t previous = 0;
+#endif
   int ret = sched_getaffinity(0, sizeof(saved), &saved);
   if (ret < 0)
     {
@@ -94,6 +100,32 @@ static int check_gnss_uart_reopen(void)
           ret = -EIO;
           break;
         }
+
+#ifdef CONFIG_ESP32S3_SYSTIMER_PERF
+      /* A timestamp on either CPU must fall between the device-clock reads.
+       * Keep the actual count across CPU migrations to catch epoch jumps.
+       */
+
+      struct timespec before;
+      struct timespec after;
+      struct timespec stamp;
+      if (clock_gettime(CLOCK_MONOTONIC, &before) < 0)
+        {
+          ret = -errno;
+          break;
+        }
+      clock_t count = perf_gettime();
+      perf_convert(count, &stamp);
+      if (clock_gettime(CLOCK_MONOTONIC, &after) < 0 ||
+          count <= previous || perf_getfreq() != 16000000 ||
+          clock_timespec_compare(&before, &stamp) > 0 ||
+          clock_timespec_compare(&stamp, &after) > 0)
+        {
+          ret = -EIO;
+          break;
+        }
+      previous = count;
+#endif
 
       if (opening)
         {
@@ -331,6 +363,9 @@ int tracker_sim_init(int argc, char *argv[])
       if (ret >= 0)
         {
           puts("PASS: GNSS UART reopened after cross-core close");
+#ifdef CONFIG_ESP32S3_SYSTIMER_PERF
+          puts("PASS: shared performance timestamps on both CPUs");
+#endif
         }
     }
 #endif

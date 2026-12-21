@@ -6,6 +6,7 @@
 #  undef CONFIG_CLOCK_TIMEKEEPING
 #endif
 #define CONFIG_ESP32S3_SYSTIMER_CLOCK 1
+#define CONFIG_ESP32S3_SYSTIMER_PERF 1
 #define USEC_PER_TICK WITNESS_TICK_US
 #define PERIPH_RCC_ACQUIRE_ATOMIC(module, count) for (int count = 0; count < 1; count++)
 #define ESP_SOURCE2IRQ(source) (source)
@@ -31,6 +32,11 @@ int esp_setup_irq(int source, int priority, int trigger,
 void up_enable_irq(int irq);
 void nxsched_process_timer(void);
 int up_timer_gettime(struct timespec *value);
+void up_timer_initialize(void);
+void up_perf_init(void *arg);
+unsigned long up_perf_getfreq(void);
+clock_t up_perf_gettime(void);
+void up_perf_convert(clock_t elapsed, struct timespec *value);
 void clock_inittimekeeping(const struct timespec *value);
 void clock_update_wall_time(void);
 int clock_probe_test_adjtime(const struct timeval *delta, struct timeval *previous);

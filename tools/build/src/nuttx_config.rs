@@ -322,7 +322,7 @@ fn diagnostics_enabled(profile: &Profile) -> bool {
     profile.data.pointer("/build/diagnostics").and_then(Value::as_bool) == Some(true)
 }
 
-fn diagnostic_clock_requires_single_core(profile: &Profile) -> bool {
+fn uses_systimer_diagnostics(profile: &Profile) -> bool {
     diagnostics_enabled(profile) && profile.data["target"] == "xtensa-esp32s3-nuttx"
 }
 
@@ -367,10 +367,12 @@ fn diagnostics(profile: &Profile) -> Result<Vec<(&'static str, String)>> {
             settings.push(("MM_BACKTRACE_DEFAULT", "y".into()));
         }
     }
-    if profile.data["target"] == "xtensa-esp32s3-nuttx" {
+    if uses_systimer_diagnostics(profile) {
         settings.extend([
             ("ARCH_PERF_EVENTS", "y".into()),
-            ("PERF_OVERFLOW_CORRECTION", "y".into()),
+            ("PERF_OVERFLOW_CORRECTION", "n".into()),
+            ("ESP32S3_SYSTIMER_CLOCK", "y".into()),
+            ("ESP32S3_SYSTIMER_PERF", "y".into()),
         ]);
     }
     Ok(settings)
@@ -387,23 +389,38 @@ pub fn validate_overrides(profile: &Profile, app: &App, options: &Options) -> Re
     )
 }
 
-fn cpu_values(profile: &Profile) -> Result<BTreeMap<String, String>> {
+fn cpu_values(
+    profile: &Profile,
+    requests: &BTreeMap<String, Vec<Request>>,
+) -> Result<BTreeMap<String, String>> {
     let Some(cpus) = profile.cpu_count()? else {
         return Ok(BTreeMap::new());
     };
     let mut values = BTreeMap::from([("SMP".into(), if cpus == 2 { "y" } else { "n" }.into())]);
     if cpus == 2 {
+        let shared_perf = uses_systimer_diagnostics(profile)
+            || (profile.data["target"] == "xtensa-esp32s3-nuttx"
+                && requests
+                    .get("ESP32S3_SYSTIMER_PERF")
+                    .and_then(|entries| entries.last())
+                    .is_some_and(|request| request.value == "y"));
         values.extend([
             ("SMP_NCPUS".into(), "2".into()),
-            ("ARCH_PERF_EVENTS".into(), "n".into()),
+            (
+                "ARCH_PERF_EVENTS".into(),
+                if shared_perf { "y" } else { "n" }.into(),
+            ),
             ("PERF_OVERFLOW_CORRECTION".into(), "n".into()),
         ]);
     }
     Ok(values)
 }
 
-fn cpu_requirements(profile: &Profile) -> Result<BTreeMap<String, String>> {
-    let mut requirements = cpu_values(profile)?;
+fn cpu_requirements(
+    profile: &Profile,
+    requests: &BTreeMap<String, Vec<Request>>,
+) -> Result<BTreeMap<String, String>> {
+    let mut requirements = cpu_values(profile, requests)?;
     if profile.cpu_count()? == Some(2) {
         requirements.extend([
             ("TIMER_ARCH".into(), "n".into()),
@@ -462,9 +479,6 @@ fn check_ownership(
     for (key, value) in diagnostic_settings {
         check(key, &value, "build.diagnostics")?;
     }
-    if diagnostic_clock_requires_single_core(profile) {
-        check("SMP", "n", "ESP32-S3 diagnostic clock")?;
-    }
     check("SIG_DEFAULT", "n", "builder")?;
     if let Some((key, entries)) = requested.iter().find(|(key, _)| preparation_owned(key)) {
         return Err(format!(
@@ -508,7 +522,7 @@ fn check_ownership(
             )?;
         }
     }
-    for (key, value) in cpu_requirements(profile)? {
+    for (key, value) in cpu_requirements(profile, requested)? {
         check(&key, &value, "cpus")?;
     }
     for (key, value) in profile.data["kconfig"]["require"].as_object().into_iter().flatten() {
@@ -556,7 +570,7 @@ impl Configuration {
                 values.insert(key.clone(), value.as_str().ok_or("invalid BSP setting")?.into());
             }
         }
-        values.extend(cpu_values(p)?);
+        values.extend(cpu_values(p, &requests)?);
         if p.wifi_exclusive_station() {
             // Keep network bring-up, but remove the shell's station controls.
             for &key in EXCLUSIVE_WIFI_NSH_DISABLE {
@@ -585,13 +599,7 @@ impl Configuration {
         if !diagnostic_settings.is_empty() {
             requirements.push("CONFIG_MM_DEFAULT_MANAGER=y".into());
         }
-        if diagnostic_clock_requires_single_core(p) {
-            // CCOUNT belongs to each CPU, but the native overflow extension
-            // has one shared epoch. Require the admitted single-core setup;
-            // never turn off a product's requested SMP configuration here.
-            requirements.push("# CONFIG_SMP is not set".into());
-        }
-        requirements.extend(cpu_requirements(p)?.iter().map(|(key, value)| line(key, value)));
+        requirements.extend(cpu_requirements(p, &requests)?.iter().map(|(key, value)| line(key, value)));
         for (key, value) in diagnostic_settings {
             requirements.push(line(key, &value));
             values.insert(key.into(), value);
@@ -629,7 +637,7 @@ impl Configuration {
     pub fn add_provenance(&self, profile: &Profile, report: &mut Value) -> Result<()> {
         report["mutex_policy"] = self.mutex_policy.evidence();
         let policy_values = self.mutex_policy.values();
-        let cpu = cpu_requirements(profile)?;
+        let cpu = cpu_requirements(profile, &self.requests)?;
         let symbols = report["symbols"]
             .as_object_mut()
             .ok_or("missing Kconfig catalog")?;
@@ -720,6 +728,13 @@ impl Configuration {
     pub fn validate(&self, profile: &Profile, config: &str) -> Result<()> {
         self.mutex_policy.validate_config(config)?;
         required(config, &self.requirements)?;
+        if profile.data["target"] == "xtensa-esp32s3-nuttx"
+            && config.lines().any(|line| line == "CONFIG_SMP=y")
+            && config.lines().any(|line| line == "CONFIG_ARCH_PERF_EVENTS=y")
+            && !config.lines().any(|line| line == "CONFIG_ESP32S3_SYSTIMER_PERF=y")
+        {
+            return Err("ESP32-S3 SMP performance timestamps require the shared SYSTIMER clock".into());
+        }
         let association_wait = line(WIFI_ASSOCIATION_WAIT, "y");
         if !wifi_association_wait(profile) && config.lines().any(|entry| entry == association_wait) {
             return Err(format!(
@@ -1314,7 +1329,7 @@ mod tests {
     }
 
     #[test]
-    fn esp32s3_diagnostics_require_effective_single_core_without_rewriting_smp() {
+    fn esp32s3_diagnostics_require_shared_clock_without_rewriting_smp() {
         let app = App {
             manifest: "Cargo.toml".into(),
             package: "probe".into(),
@@ -1323,7 +1338,7 @@ mod tests {
             priority: 100,
             stack: 4096,
         };
-        for (target, diagnostics, restricted) in [
+        for (target, diagnostics, shared_perf) in [
             ("xtensa-esp32s3-nuttx", true, true),
             ("xtensa-esp32s3-nuttx", false, false),
             ("thumbv8m.main-nuttx-eabi", true, false),
@@ -1347,16 +1362,29 @@ mod tests {
                     .map(|(key, value)| line(&key, &value)))
                 .collect::<Vec<_>>().join("\n");
             let smp = format!("{other_requirements}\nCONFIG_SMP=y\n");
-            if restricted {
-                let error = configuration.validate(&profile, &smp).unwrap_err();
-                assert!(error.contains("# CONFIG_SMP is not set"), "{error}");
-                assert!(configuration.validate(&profile, &other_requirements).is_err());
-            } else {
-                configuration.validate(&profile, &smp).unwrap();
+            configuration.validate(&profile, &smp).unwrap();
+            assert_eq!(configuration.values["ARCH_PERF_EVENTS"], if shared_perf { "y" } else { "n" });
+            if shared_perf {
+                assert_eq!(configuration.values["ESP32S3_SYSTIMER_PERF"], "y");
+                assert_eq!(configuration.values["PERF_OVERFLOW_CORRECTION"], "n");
+                let wrong_clock = smp.replace("CONFIG_ESP32S3_SYSTIMER_PERF=y", "# CONFIG_ESP32S3_SYSTIMER_PERF is not set");
+                assert!(configuration.validate(&profile, &wrong_clock).is_err());
             }
             assert!(configuration.validate(
                 &profile, &format!("{other_requirements}\n# CONFIG_SMP is not set\n")
             ).is_err());
+            if target == "xtensa-esp32s3-nuttx" && !diagnostics {
+                let mut manual = profile.clone();
+                manual.data.as_object_mut().unwrap().remove("cpus");
+                let configuration = Configuration::assemble(&manual, &app, false, &Options::default()).unwrap();
+                let config = configuration.requirements.iter().cloned()
+                    .chain(configuration.mutex_policy.values().into_iter()
+                        .map(|(key, value)| line(&key, &value)))
+                    .collect::<Vec<_>>().join("\n");
+                let unsafe_config = format!("{config}\nCONFIG_SMP=y\nCONFIG_ARCH_PERF_EVENTS=y\n");
+                let error = configuration.validate(&manual, &unsafe_config).unwrap_err();
+                assert!(error.contains("require the shared SYSTIMER clock"), "{error}");
+            }
         }
     }
 

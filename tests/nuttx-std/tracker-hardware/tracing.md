@@ -11,7 +11,9 @@ cargo nxrs build motion_tracker-cores3_tracker_diagnostics \
 Before running concurrent shell commands, check the completed build's
 `target/cores3-trace/resolved.config` for `# CONFIG_NSH_DISABLEBG is not set`,
 `CONFIG_SYSTEM_TRACE_CAPTURE=y`, `CONFIG_FS_PROCFS=y` and
-`CONFIG_STACK_COLORATION=y`. The frontend requires background jobs for this
+`CONFIG_STACK_COLORATION=y`, `CONFIG_SMP=y`, and
+`CONFIG_ESP32S3_SYSTIMER_PERF=y`. Both cores share the existing 16 MHz device
+clock for notes. The frontend requires background jobs for this
 diagnostic profile; the ordinary production profile disables them.
 
 Capture starts only when requested. Save the USB console output to a text

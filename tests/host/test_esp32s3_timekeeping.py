@@ -98,8 +98,11 @@ class Esp32s3TimekeepingTests(unittest.TestCase):
     def test_counter_range_and_scheduler_tick_units(self):
         self.cases(("range",))
 
-    def test_coherent_low_word_relatch_and_valid_wait(self):
+    def test_coherent_relatch_and_valid_wait(self):
         self.cases(("relatch",))
+
+    def test_shared_perf_timestamps_match_monotonic_counter(self):
+        self.cases(("perf",))
 
     def test_repaired_clock_uses_actual_systimer_ticks(self):
         self.cases(("discipline",))
