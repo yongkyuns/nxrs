@@ -79,7 +79,8 @@ ioctls; Rust uses ordinary `File` ownership. The legacy `tests/nuttx/c/camera.c`
 contract is used only by synthetic qualification. Camera-local `close.c` reports
 consumptive close status. No native ioctl struct or errno crosses the scalar ABI.
 
-The live adapter owns one or two 64-byte-aligned DMA buffers in a FIFO queue.
+The live adapter owns the profile-selected number of 64-byte-aligned DMA
+buffers in a FIFO queue.
 It validates buffer identity and length on dequeue. `Camera::poll_frame` copies
 into caller storage and requeues the buffer; `Camera::poll_frame_ref` borrows
 the dequeued buffer until the next mutable poll or successful stop. Both paths
@@ -101,27 +102,33 @@ storage until the channels acknowledge stop. V4L2 prepares and synchronizes
 external buffers in task context at queue and dequeue boundaries.
 
 The software encoder prefers native packed YUYV and falls back to RGB565.
-It encodes directly from the borrowed frame; the original pixels remain
-available through `Session::latest_source_frame` with the JPEG sequence
-until the next mutable capture call. This removes the separate raw frame
-and its full-frame CPU copy. Native JPEG cameras use the same capture and
-detection contracts and do not need raw staging.
+It reads JPEG blocks directly from the borrowed YUYV frame, preserving the
+codec's chroma sampling and edge replication. At 320×240 with 4:2:0 sampling,
+this removes 15,360 bytes of temporary MCU-row storage per encode. The
+original pixels remain available through `Session::latest_source_frame`
+with the JPEG sequence until the next mutable capture call. RGB565 uses
+the row conversion path. Native JPEG cameras use the same capture and
+detection contracts with compressed frame buffers.
 
 The CoreS3 camera profile selects two 240 MHz cores, 120 MHz Quad PSRAM,
 40 MHz flash, quality 81 JPEG and a one-second PICO sampling interval. The
 ESP32-S3 vector instructions accelerate the two 8×8 numerical operations in
-the bounded software encoder. The fixed-point DCT retains two fractional
-bits between passes, and quantization uses the existing signed rounding and
-quality tables. Both kernels execute from instruction SRAM using the same
-calling task and its existing stack. No new worker or frame buffer is needed.
+the bounded software encoder. Vector transposes arrange eight independent
+1-D DCTs across the accumulator lanes for each pass. The fixed-point DCT
+retains two fractional bits between passes, and quantization uses the
+existing signed rounding and quality tables. The encoder skips groups of
+zero AC coefficients without changing entropy codes. Both vector kernels
+execute from instruction SRAM using the calling task and its existing
+stack and block scratch space.
 The NuttX context frame saves and restores the incoming task's coprocessor
 enable mask along with its registers, including after migration.
 
-On the physical CoreS3, mean isolated JPEG encoding time is 44.80 ms,
-compared with 68.52 ms using scalar arithmetic. On-device numerical checks covered 128
-DCT blocks and 16,448 quantization cases. Quality-81 decoded fixture comparisons
-against the scalar encoder yielded at least 55 dB PSNR; the quantization
-kernel matched scalar arithmetic exactly.
+On the physical CoreS3, mean isolated JPEG polling time is 36.67 ms,
+compared with 44.39 ms before direct blocks and the two-pass vector update.
+On-device numerical checks covered 128 DCT blocks and 16,448 quantization
+cases, matching the corresponding fixed-point references exactly. Host
+checks also compare packed-block and row-based JPEG bytes at quality 81 and
+95, including padded image edges.
 
 For staged raw capture, the ESP32-S3 lower half observes the physical rising
 VSYNC edge through the GPIO interrupt independently of camera and GDMA reset.
@@ -141,20 +148,32 @@ checks compared with 225 on the baseline driver. When all three buffers are
 owned, capture pauses and resumes at a physical edge. This bounded backpressure
 explains the difference between sensor cadence and completed frames.
 
-The normal firmware fixture sustained authenticated TLS streaming for 120.00
-seconds with 1,684 fully decoded JPEGs (14.03 FPS), up from 9.44 FPS before the
-boundary fix. Each ten-second window delivered 139–141 images and ten distinct
-PICO observations. The maximum source capture interval was 1.096 s and the
-maximum emitted observation age was 653 ms. There were zero driver-flagged
-corrupt frames, TLS delivery failures or inference failures. Steady mean CPU
-was 88–90% across both cores. Allocated user heap ranged from 2,423,248 to
-2,423,512 bytes and kernel heap stayed at 96,024 bytes. Capture used 27,008 of
-32,456 stack bytes, TLS 18,704 of 65,304, and detection 51,520 of 130,848.
-Standalone capture achieved 19.80 raw FPS and 19.66 JPEG FPS in separate
-five-second isolation tests. No new worker or frame storage is required.
-The matched signed Home Cam product build passed separately. The GPIO service
-increased static DRAM by 784 bytes and observed kernel heap by 480 bytes;
-the signed image grew by 321 bytes.
+The final physical CoreS3 fixture delivered 1,985 decoded authenticated TLS
+images in 120.03 seconds (16.54 FPS), compared with 13.93 FPS in the previous
+reviewed firmware. Capture averaged 16.95 FPS during steady streaming. Each
+ten-second window delivered 162–169 images and ten fresh PICO observations.
+The maximum source capture interval was 1.049 s and the maximum emitted
+observation age was 763 ms. No corrupt frame, inference failure or transport
+error occurred during the measurement. The original device image was restored
+and verified after the test.
+
+| Steady resource measurement | Observed value |
+| --- | ---: |
+| CPU 0 / CPU 1 busy | 88.1% / 95.4% |
+| User heap free | 5,965,088–5,965,352 B |
+| User heap largest free block | 5,962,760 B |
+| Kernel heap free | 121,528 B |
+| Kernel heap largest free block | 92,840 B |
+| Capture stack used / reserved | 27,120 / 32,456 B |
+| TLS stack used / reserved | 18,704 / 65,304 B |
+| Detector stack used / reserved | 51,536 / 130,848 B |
+
+Standalone raw and JPEG capture delivered 19.80 and 19.69 FPS in separate
+five-second tests. The previous and current physical measurements use the
+same profile, resolution, quality and detection budget. Live image content
+varied between runs. The matched signed Home Cam product build passed and
+its unpadded image is 1,842,515 bytes, down 32 bytes. Instruction SRAM text
+increased by 1,496 bytes and static DRAM usage stayed at 107,204 bytes.
 
 A driver-flagged corrupt frame is discarded and requeued without copying its
 payload. `Camera::discarded_frames()` counts these events since the last successful

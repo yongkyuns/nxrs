@@ -95,6 +95,25 @@ pub trait ImageBuffer {
 
     /// Add color values for the row to color component buffers
     fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]);
+
+    /// Supply level-shifted blocks directly during an interleaved scan.
+    /// Row input remains available for sequential and progressive scans.
+    fn direct_blocks(&self) -> bool {
+        false
+    }
+
+    /// Fill a block using image-relative origin and sampling strides.
+    /// Replicate the image's edge when a sample is outside its dimensions.
+    /// Called only for inputs that advertise direct blocks.
+    fn fill_block(
+        &self,
+        _component: usize,
+        _origin: (usize, usize),
+        _stride: (usize, usize),
+        _block: &mut [i16; 64],
+    ) {
+        unreachable!("image does not provide direct blocks")
+    }
 }
 
 pub(crate) struct GrayImage<'a>(pub &'a [u8], pub u16, pub u16);

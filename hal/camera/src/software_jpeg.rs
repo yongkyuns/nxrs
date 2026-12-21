@@ -208,6 +208,53 @@ impl ImageBuffer for RawImage<'_> {
     fn height(&self) -> u16 {
         self.format.height
     }
+    fn direct_blocks(&self) -> bool {
+        self.format.pixels == PixelFormat::Yuyv
+    }
+
+    fn fill_block(
+        &self,
+        component: usize,
+        (x, y): (usize, usize),
+        (col_stride, row_stride): (usize, usize),
+        block: &mut [i16; 64],
+    ) {
+        let width = usize::from(self.format.width);
+        let height = usize::from(self.format.height);
+        for (index, output) in block.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+            let start = (y + index * row_stride).min(height - 1) * width * 2;
+            let row = &self.bytes[start..start + width * 2];
+            match (component, col_stride) {
+                (0, 1) if x + 8 <= width => {
+                    for (sample, &pair) in
+                        output.iter_mut().zip(row[x * 2..][..16].as_chunks::<2>().0)
+                    {
+                        *sample = i16::from(pair[0]) - 128;
+                    }
+                }
+                (1 | 2, 2) if x.is_multiple_of(2) && x + 16 <= width => {
+                    let offset = component * 2 - 1;
+                    for (sample, pair) in
+                        output.iter_mut().zip(row[x * 2..][..32].as_chunks::<4>().0)
+                    {
+                        *sample = i16::from(pair[offset]) - 128;
+                    }
+                }
+                _ => {
+                    for (index, sample) in output.iter_mut().enumerate() {
+                        let pixel = (x + index * col_stride).min(width - 1);
+                        let offset = if component == 0 {
+                            pixel * 2
+                        } else {
+                            pixel / 2 * 4 + component * 2 - 1
+                        };
+                        *sample = i16::from(row[offset]) - 128;
+                    }
+                }
+            }
+        }
+    }
+
     fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]) {
         let width = usize::from(self.format.width);
         let offset = usize::from(y) * width * 2;
@@ -322,6 +369,60 @@ mod tests {
             self.format = None;
             self.retained = None;
             Ok(())
+        }
+    }
+
+    #[test]
+    fn direct_yuyv_blocks_match_row_encoding_including_padded_edges() {
+        struct RowInput<'a>(RawImage<'a>);
+        impl ImageBuffer for RowInput<'_> {
+            fn get_jpeg_color_type(&self) -> JpegColorType {
+                self.0.get_jpeg_color_type()
+            }
+            fn width(&self) -> u16 {
+                self.0.width()
+            }
+            fn height(&self) -> u16 {
+                self.0.height()
+            }
+            fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]) {
+                self.0.fill_buffers(y, buffers);
+            }
+        }
+        for (width, height, reference) in [
+            (320, 240, [0x58be61c8d2396139, 0xf1d4d589361a6c99]),
+            (34, 18, [0xd8625abfd3ac1fca, 0xfd3ea008c7a5243c]),
+            (2, 1, [0xa3af2f15b354896e, 0x523d9beceb5f79fb]),
+        ] {
+            let format = Format {
+                width,
+                height,
+                pixels: PixelFormat::Yuyv,
+            };
+            let pixels: Vec<_> = (0..format.raw_len().unwrap())
+                .map(|i| ((i.wrapping_mul(73) ^ (i >> 3)) & 255) as u8)
+                .collect();
+            for (quality, reference_hash) in [81, 95].into_iter().zip(reference) {
+                let mut expected = Vec::new();
+                Encoder::new(&mut expected, quality)
+                    .encode_image_with_operations::<_, DefaultOperations>(RowInput(RawImage {
+                        bytes: &pixels,
+                        format,
+                    }))
+                    .unwrap();
+                let mut actual = Vec::new();
+                Encoder::new(&mut actual, quality)
+                    .encode_image_with_operations::<_, DefaultOperations>(RawImage {
+                        bytes: &pixels,
+                        format,
+                    })
+                    .unwrap();
+                let hash = expected.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
+                    (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+                });
+                assert_eq!(hash, reference_hash, "reference JPEG changed");
+                assert_eq!(actual, expected, "{width}x{height}, quality {quality}");
+            }
         }
     }
 

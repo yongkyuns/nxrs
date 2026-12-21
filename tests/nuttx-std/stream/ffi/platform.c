@@ -55,7 +55,8 @@ int nxrs_stream_address(uint8_t address[4])
   return 0;
 }
 
-static int stream_metrics(uint32_t values[2], uint64_t times[3], uint64_t *cores)
+static int stream_metrics(uint32_t values[2], uint64_t times[3],
+                          uint64_t *cores, uint32_t *heap_detail)
 {
   irqstate_t flags;
   clock_t idle_runtime[CONFIG_SMP_NCPUS];
@@ -88,8 +89,17 @@ static int stream_metrics(uint32_t values[2], uint64_t times[3], uint64_t *cores
       return -1;
     }
 
-  values[0] = mallinfo().uordblks;
-  values[1] = kmm_mallinfo().uordblks;
+  struct mallinfo user = mallinfo();
+  struct mallinfo kernel = kmm_mallinfo();
+  values[0] = user.uordblks;
+  values[1] = kernel.uordblks;
+  if (heap_detail != NULL)
+    {
+      heap_detail[0] = user.fordblks;
+      heap_detail[1] = user.mxordblk;
+      heap_detail[2] = kernel.fordblks;
+      heap_detail[3] = kernel.mxordblk;
+    }
   /* NuttX CLOCK_THREAD_CPUTIME_ID calls up_perf_convert directly, which does
    * not convert the shared tick fallback. Match perf_gettime with perf_convert. */
   perf_convert(caller_runtime, &cpu);
@@ -116,12 +126,12 @@ static int stream_metrics(uint32_t values[2], uint64_t times[3], uint64_t *cores
 
 int nxrs_stream_metrics(uint32_t values[2], uint64_t times[3])
 {
-  return stream_metrics(values, times, NULL);
+  return stream_metrics(values, times, NULL, NULL);
 }
 
-int nxrs_stream_metrics_cores(uint32_t values[2], uint64_t times[3], uint64_t cores[3])
+int nxrs_stream_metrics_cores(uint32_t values[6], uint64_t times[3], uint64_t cores[3])
 {
-  return stream_metrics(values, times, cores);
+  return stream_metrics(values, times, cores, values + 2);
 }
 
 
@@ -190,7 +200,12 @@ static int fixture_dct_check(void)
     for (int trial = 0; trial < 128; ++trial) {
         for (int i = 0; i < 64; ++i) {
             rng = rng * 1664525u + 1013904223u;
-            block[i] = trial == 0 ? -128 : trial == 1 ? 127 : (int16_t)((int)(rng >> 24) - 128);
+            if (trial == 0) block[i] = -128;
+            else if (trial == 1) block[i] = 127;
+            else if (trial == 2) block[i] = (i % 2) ? 127 : -128;
+            else if (trial == 3) block[i] = (i / 8 % 2) ? 127 : -128;
+            else if (trial == 4) block[i] = ((i % 2) ^ (i / 8 % 2)) ? 127 : -128;
+            else block[i] = (int16_t)((int)(rng >> 24) - 128);
         }
         for (int y = 0; y < 8; ++y) {
             for (int k = 0; k < 8; ++k) {

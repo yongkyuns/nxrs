@@ -146,7 +146,7 @@ pub(crate) mod device {
         rejoined: u64,
         previous: &mut Option<[u64; 6]>,
     ) -> Result<(), String> {
-        let mut memory = [0; 2];
+        let mut memory = [0; 6];
         let mut times = [0; 6];
 
         {
@@ -192,6 +192,10 @@ pub(crate) mod device {
                 1000 - cpu1.min(elapsed_us) * 1000 / elapsed_us
             );
         }
+        println!(
+            "NXRS_STREAM_HEAP user_free={} user_largest={} kernel_free={} kernel_largest={}",
+            memory[2], memory[3], memory[4], memory[5]
+        );
         let stats = live.stats();
         let discarded = stats
             .camera_discarded

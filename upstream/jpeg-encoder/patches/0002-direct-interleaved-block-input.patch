@@ -1,0 +1,117 @@
+diff --git a/vendor/jpeg-encoder/src/encoder.rs b/vendor/jpeg-encoder/src/encoder.rs
+index f10ae554..09aea8eb 100644
+--- a/vendor/jpeg-encoder/src/encoder.rs
++++ b/vendor/jpeg-encoder/src/encoder.rs
+@@ -690,7 +690,12 @@ impl<W: JfifWrite> Encoder<W> {
+         let buffer_width = num_cols * 8 * max_h_sampling;
+         let buffer_size = buffer_width * 8 * max_v_sampling;
+ 
+-        let mut row: [Vec<_>; 4] = self.init_rows(buffer_size);
++        let direct = image.direct_blocks();
++        let mut row: [Vec<_>; 4] = if direct {
++            [Vec::new(), Vec::new(), Vec::new(), Vec::new()]
++        } else {
++            self.init_rows(buffer_size)
++        };
+ 
+         let mut prev_dc = [0i16; 4];
+ 
+@@ -699,20 +704,22 @@ impl<W: JfifWrite> Encoder<W> {
+         let mut restarts_to_go = restart_interval;
+ 
+         for block_y in 0..num_rows {
+-            for r in &mut row {
+-                r.clear();
+-            }
++            if !direct {
++                for r in &mut row {
++                    r.clear();
++                }
+ 
+-            for y in 0..(8 * max_v_sampling) {
+-                let y = y + block_y * 8 * max_v_sampling;
+-                let y = (y.min(height as usize - 1)) as u16;
++                for y in 0..(8 * max_v_sampling) {
++                    let y = y + block_y * 8 * max_v_sampling;
++                    let y = (y.min(height as usize - 1)) as u16;
+ 
+-                image.fill_buffers(y, &mut row);
++                    image.fill_buffers(y, &mut row);
+ 
+-                for _ in usize::from(width)..buffer_width {
+-                    for channel in &mut row {
+-                        if !channel.is_empty() {
+-                            channel.push(channel[channel.len() - 1]);
++                    for _ in usize::from(width)..buffer_width {
++                        for channel in &mut row {
++                            if !channel.is_empty() {
++                                channel.push(channel[channel.len() - 1]);
++                            }
+                         }
+                     }
+                 }
+@@ -733,16 +740,24 @@ impl<W: JfifWrite> Encoder<W> {
+                 for (i, component) in self.components.iter().enumerate() {
+                     for v_offset in 0..component.vertical_sampling_factor as usize {
+                         for h_offset in 0..component.horizontal_sampling_factor as usize {
+-                            let mut block = get_block(
+-                                &row[i],
+-                                block_x * 8 * max_h_sampling + (h_offset * 8),
+-                                v_offset * 8,
+-                                max_h_sampling
+-                                    / component.horizontal_sampling_factor as usize,
+-                                max_v_sampling
+-                                    / component.vertical_sampling_factor as usize,
+-                                buffer_width,
+-                            );
++                            let x = block_x * 8 * max_h_sampling + h_offset * 8;
++                            let y = v_offset * 8;
++                            let col_stride =
++                                max_h_sampling / component.horizontal_sampling_factor as usize;
++                            let row_stride =
++                                max_v_sampling / component.vertical_sampling_factor as usize;
++                            let mut block = if direct {
++                                let mut block = AlignedBlock([0; 64]);
++                                image.fill_block(
++                                    i,
++                                    (x, block_y * 8 * max_v_sampling + y),
++                                    (col_stride, row_stride),
++                                    &mut block.0,
++                                );
++                                block
++                            } else {
++                                get_block(&row[i], x, y, col_stride, row_stride, buffer_width)
++                            };
+ 
+                             OP::fdct(&mut block.0);
+ 
+diff --git a/vendor/jpeg-encoder/src/image_buffer.rs b/vendor/jpeg-encoder/src/image_buffer.rs
+index b1769666..8254ff24 100644
+--- a/vendor/jpeg-encoder/src/image_buffer.rs
++++ b/vendor/jpeg-encoder/src/image_buffer.rs
+@@ -95,6 +95,25 @@ pub trait ImageBuffer {
+ 
+     /// Add color values for the row to color component buffers
+     fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]);
++
++    /// Supply level-shifted blocks directly during an interleaved scan.
++    /// Row input remains available for sequential and progressive scans.
++    fn direct_blocks(&self) -> bool {
++        false
++    }
++
++    /// Fill a block using image-relative origin and sampling strides.
++    /// Replicate the image's edge when a sample is outside its dimensions.
++    /// Called only for inputs that advertise direct blocks.
++    fn fill_block(
++        &self,
++        _component: usize,
++        _origin: (usize, usize),
++        _stride: (usize, usize),
++        _block: &mut [i16; 64],
++    ) {
++        unreachable!("image does not provide direct blocks")
++    }
+ }
+ 
+ pub(crate) struct GrayImage<'a>(pub &'a [u8], pub u16, pub u16);

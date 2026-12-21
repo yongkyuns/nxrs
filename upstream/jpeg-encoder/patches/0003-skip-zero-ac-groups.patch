@@ -1,0 +1,46 @@
+diff --git a/vendor/jpeg-encoder/src/writer.rs b/vendor/jpeg-encoder/src/writer.rs
+index e818b671..2eb12783 100644
+--- a/vendor/jpeg-encoder/src/writer.rs
++++ b/vendor/jpeg-encoder/src/writer.rs
+@@ -324,21 +324,29 @@ impl<W: JfifWrite> JfifWriter<W> {
+     ) -> Result<(), EncodingError> {
+         let mut zero_run = 0;
+ 
+-        for &value in &block[start..end] {
+-            if value == 0 {
+-                zero_run += 1;
+-            } else {
+-                while zero_run > 15 {
+-                    self.huffman_encode(0xF0, ac_table)?;
+-                    zero_run -= 16;
+-                }
++        // Flat areas usually contain long runs of zero quantized coefficients.
++        // Skip four at once while preserving the exact run length and coding.
++        for group in block[start..end].chunks(4) {
++            if group == [0; 4] {
++                zero_run += 4;
++                continue;
++            }
++            for &value in group {
++                if value == 0 {
++                    zero_run += 1;
++                } else {
++                    while zero_run > 15 {
++                        self.huffman_encode(0xF0, ac_table)?;
++                        zero_run -= 16;
++                    }
+ 
+-                let (size, value) = get_code(value);
+-                let symbol = (zero_run << 4) | size;
++                    let (size, value) = get_code(value);
++                    let symbol = (zero_run << 4) | size;
+ 
+-                self.huffman_encode_value(size, symbol, value, ac_table)?;
++                    self.huffman_encode_value(size, symbol, value, ac_table)?;
+ 
+-                zero_run = 0;
++                    zero_run = 0;
++                }
+             }
+         }
+ 
