@@ -41,8 +41,8 @@ def main() -> None:
                 # Model injection is qualified through the real build invocation.
                 # SDK-free profile inspection deliberately leaves it unresolved.
                 build = ['cargo', 'nxrs', 'build', '--manifest-path',
-                         'tests/nuttx-std/stream/Cargo.toml', '--platform', host,
-                         '--profile', profile.stem, '--out', output.name]
+                         'tests/nuttx-std/stream/Cargo.toml', '--target', profile.stem.replace('-', '_'),
+                         '--out', output.name]
                 if probe:
                     build += ['--features', 'probe']
                 subprocess.run(build, cwd=ROOT, check=True, timeout=600)

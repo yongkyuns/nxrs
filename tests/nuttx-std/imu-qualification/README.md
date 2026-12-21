@@ -45,10 +45,10 @@ one is used.
 ```sh
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
-  --profile cores3-imu-qualification --out target/s8-imu-flat
+  --target cores3_imu_qualification --out target/s8-imu-flat
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
-  --profile cores3-protected-qualification --out target/s8-imu-protected
+  --target cores3_protected_qualification --out target/s8-imu-protected
 ```
 
 Follow the [protected image procedure](../imu-protected/README.md#rust-runtime-witness)
@@ -237,8 +237,7 @@ The boot-time witness checks the actual chip IDs after alternating
 short and long reads and injecting an address NACK in both paths.
 
 ```sh
-EXTRALINKCMDS=--wrap=init_main cargo +1.100.0 nxrs build \
-  --app motion-tracker --profile m5stack-cores3-dual-imu \
+EXTRALINKCMDS=--wrap=init_main cargo +1.100.0 nxrs build motion_tracker-m5stack_cores3_dual_imu \
   --target-c-source tests/nuttx-std/imu-qualification/i2c-chain.c \
   --out target/cores3-i2c-witness
 ```

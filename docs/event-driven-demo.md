@@ -100,7 +100,7 @@ pthread stacks and no priority inheritance.
 Normal reproduction uses the repository frontend and transcript checker:
 
 ```sh
-cargo +1.90.0 nxrs build --app event-demo --profile mps2-an521-mock --out /tmp/event-demo
+cargo +1.90.0 nxrs build event_demo-mps2_an521_mock --out /tmp/event-demo
 python3 tests/host/test-event-demo-nuttx.py /path/to/qemu-system-arm \
   --machine mps2-an521 --image /tmp/event-demo/nuttx/nuttx \
   --log /tmp/event-demo/console.log

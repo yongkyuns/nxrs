@@ -37,7 +37,7 @@ class PublishedSourceTests(unittest.TestCase):
         original = controller.block
         for changed, old, new in (
             ('controller-host', 'NXRS_PLATFORM=mock ', ''),
-            ('controller-build', 'esp32s3-qemu-led-mock', 'esp32s3-qemu-mock'),
+            ('controller-build', 'esp32s3_qemu_led_mock', 'esp32s3_qemu_mock'),
         ):
             def altered(page, tag, language):
                 value = original(page, tag, language)

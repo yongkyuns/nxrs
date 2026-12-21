@@ -87,7 +87,7 @@ source archive supplied through `NXRS_TLS_ARCHIVE`.
 ```sh
 out=target/tracker-esp-emu
 www=/path/to/esp-emu-1.2.0-wasm/www
-cargo nxrs build --app motion-tracker --profile esp32s3-esp-emu-tracker \
+cargo nxrs build motion_tracker-esp32s3_esp_emu_tracker \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
   --out "$out/firmware"
@@ -159,7 +159,7 @@ archive supplied through `NXRS_TLS_ARCHIVE`:
 ```sh
 out=target/tracker-esp-emu
 www=/path/to/esp-emu-1.2.0-wasm/www
-cargo nxrs build --app motion-tracker --profile esp32s3-esp-emu-tracker \
+cargo nxrs build motion_tracker-esp32s3_esp_emu_tracker \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/browser/esp32s3-preemption/tracker_init.c \
   --out "$out/without-controller"

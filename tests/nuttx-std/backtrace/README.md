@@ -67,8 +67,7 @@ Tracker owner frames are unchanged. The whole-product delta is not a std-only
 or logging-only ablation. The record also identifies the separate host fault
 allocation controls and their narrower scope.
 
-Build the actual Motion Tracker with `cargo nxrs build --app motion-tracker
---profile m5stack-cores3-stamp-catm --out OUT`, once from the unchanged baseline
+Build the actual Motion Tracker with `cargo nxrs build motion_tracker-m5stack_cores3_stamp_catm --out OUT`, once from the unchanged baseline
 and once from the candidate, using the same compiler, native inputs, profile and
 Cargo feature set. Prepare the candidate SDK through `cargo nxrs prepare-std`
 into its own directory. Keep the installed compiler and baseline SDK unchanged.

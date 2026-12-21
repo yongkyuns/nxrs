@@ -62,7 +62,7 @@ Run `cargo nxrs` from the NXRS checkout. You can inspect the available applicati
 ```sh
 cargo nxrs apps
 cargo nxrs platforms
-cargo nxrs build --app std-demo --profile esp32s3-qemu-mock --dry-run
+cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
 After installing the [target prerequisites](website/guide/firmware.md#prepare-ubuntu), remove `--dry-run` to build the image. The [build workflow](website/guide/build-system.md) explains where to find the image and the record of its inputs.

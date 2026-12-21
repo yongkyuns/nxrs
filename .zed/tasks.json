@@ -1,38 +1,30 @@
 [
   {
-    "label": "Nxrs editor: Show active profile",
+    "label": "Nxrs editor: Select app and target",
+    "command": "cargo",
+    "args": ["nxrs", "editor", "select"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "allow_concurrent_runs": false,
+    "hide": "on_success"
+  },
+  {
+    "label": "Nxrs editor: Check active selection",
+    "command": "cargo",
+    "args": ["nxrs", "editor", "check"],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "Nxrs editor: Show active selection",
     "command": "cargo",
     "args": ["nxrs", "editor", "status"],
     "cwd": "$ZED_WORKTREE_ROOT"
   },
   {
-    "label": "Nxrs editor: Host",
+    "label": "Nxrs editor: Select explicit profile",
     "command": "cargo",
-    "args": ["nxrs", "editor", "host"],
-    "cwd": "$ZED_WORKTREE_ROOT"
-  },
-  {
-    "label": "Nxrs editor: WROOM (NuttX)",
-    "command": "cargo",
-    "args": ["nxrs", "editor", "--build-dir", "target/editor/wroom"],
-    "cwd": "$ZED_WORKTREE_ROOT"
-  },
-  {
-    "label": "Nxrs editor: WROOM IMU (DevKit qualification)",
-    "command": "cargo",
-    "args": ["nxrs", "editor", "--build-dir", "target/editor/wroom-imu"],
-    "cwd": "$ZED_WORKTREE_ROOT"
-  },
-  {
-    "label": "Nxrs editor: CoreS3 (NuttX)",
-    "command": "cargo",
-    "args": ["nxrs", "editor", "--build-dir", "target/editor/cores3"],
-    "cwd": "$ZED_WORKTREE_ROOT"
-  },
-  {
-    "label": "Nxrs editor: Pico 2 W (NuttX)",
-    "command": "cargo",
-    "args": ["nxrs", "editor", "--build-dir", "target/editor/pico2w"],
-    "cwd": "$ZED_WORKTREE_ROOT"
+    "args": ["nxrs", "editor", "select-profile"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "allow_concurrent_runs": false,
+    "hide": "on_success"
   }
 ]

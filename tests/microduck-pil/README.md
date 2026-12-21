@@ -55,7 +55,7 @@ and Apache-2.0 code license.
 
 ```sh
 cargo nxrs build --manifest-path tests/microduck-pil/Cargo.toml \
-  --profile m5stack-cores3-microduck \
+  --target m5stack_cores3_microduck \
   --overlay tests/profiles/microduck-pil.overlay.toml \
   --out target/microduck-pil-cores3
 ```

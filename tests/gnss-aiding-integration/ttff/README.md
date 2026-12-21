@@ -34,7 +34,7 @@ out="$PWD/target/gnss-ttff"
 mkdir -p "$out"
 python3 "$fixture/prepare.py" brdc.rnx gps.alm galileo.xml "$out/live.ubx"
 NXRS_TTFF_PAYLOAD="$out/live.ubx" cargo nxrs build \
-  --manifest-path "$fixture/Cargo.toml" --profile m5stack-cores3-stamp-catm \
+  --manifest-path "$fixture/Cargo.toml" --target m5stack_cores3_stamp_catm \
   --target-c-source hal/gnss/src/platform/nuttx/ffi/serial.c --out "$out/firmware"
 ```
 

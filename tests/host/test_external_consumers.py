@@ -236,7 +236,7 @@ class ExternalConsumerTests(unittest.TestCase):
         frontend = compiler_output / "debug" / ("nxrs-build" + suffix)
         output = self.directory / "product"
         result = subprocess.run(
-            [str(frontend), "--workspace-root", str(ROOT), "build", "--profile", "mock",
+            [str(frontend), "--workspace-root", str(ROOT), "build", "--target", "mock",
              "--manifest-path", str(self.directory / "Cargo.toml"), "--out", str(output)],
             cwd=self.directory, env=self.environment, capture_output=True, text=True, timeout=180,
         )
@@ -262,7 +262,7 @@ class ExternalConsumerTests(unittest.TestCase):
                 with self.subTest(imported=imported):
                     source.write_text(imported + "\n" + original_source)
                     rejected = subprocess.run(
-                        [str(frontend), "--workspace-root", str(ROOT), "build", "--profile", "mock",
+                        [str(frontend), "--workspace-root", str(ROOT), "build", "--target", "mock",
                          "--manifest-path", str(manifest), "--out", str(output)],
                         cwd=self.directory, env=self.environment, capture_output=True, text=True, timeout=180,
                     )

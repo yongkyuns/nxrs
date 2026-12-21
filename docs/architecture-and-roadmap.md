@@ -326,7 +326,7 @@ as distinct claims; host/browser/QEMU tests do not prove physical deadlines.
 | Board pins, buses, registered devices, memory | The board's existing definition and startup path; use devicetree where actually supported. |
 | Service instances and connections | Handwritten Rust in the selected app. |
 | Rates, capacities, and other app settings | Typed Rust configuration; feed settings from the existing build configuration where useful. |
-| HAL resource/provider selection | `cargo nxrs build --app ... --platform ...` selects one product platform; that platform owns provider features plus board/target configuration. Providers remain dependencies of their facade, not the app. |
+| HAL resource/provider selection | `cargo nxrs build <app-target>` selects one product platform; that platform owns provider features plus board/target configuration. Providers remain dependencies of their facade, not the app. |
 
 Retain the goal of ergonomic Kconfig/devicetree-quality configuration, not a
 requirement to recreate Zephyr's tooling. Do not maintain a second hardware graph
@@ -349,7 +349,7 @@ for crates needing no such work. [E05]
 Cargo is now the canonical developer-facing build surface:
 
 ~~~sh
-cargo nxrs build --app event-demo --profile pico2-mock
+cargo nxrs build event_demo-pico2_mock
 ~~~
 
 The repository alias invokes the narrowly scoped host-side
@@ -499,8 +499,7 @@ The native camera qualification uses `nxrs-camera` and `nxrs-storage`
 for replay and recording. UDP uses `std::net::UdpSocket`. Neither app nor service manifest
 names concrete provider packages.
 
-Product-facing build selection is now `cargo firmware --app <app> --platform
-<platform>`. The app's existing Cargo metadata owns entry/resource settings;
+Product-facing build selection uses `cargo nxrs build <app-target>`. The app's existing Cargo metadata owns entry/resource settings;
 the selected platform owns board/target facts and underlying capability-provider
 bindings. Continue extending this pattern to physical/web products while proving
 that minimal images exclude unselected Rust/C providers and registrations.

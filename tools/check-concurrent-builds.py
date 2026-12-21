@@ -147,7 +147,7 @@ SOURCE_INPUTS = (
     "tools/check-concurrent-builds.py", "tools/check-device-closure.py",
     ".github/workflows/event-demo-self-hosted.yml",
     *(f"tools/build/src/{name}.rs" for name in
-      ("main", "build", "nuttx", "cargo_graph", "deployment", "sdk", "source")),
+      ("main", "build", "targets", "nuttx", "cargo_graph", "deployment", "sdk", "source")),
     *(f"tools/build-support/src/{name}.rs" for name in
       ("preparation", "resolved", "configuration", "prepared_resource")),
     "platform/cores3/profile.toml", *BOARD_SOURCES, BSP, OVERLAY,
@@ -595,11 +595,12 @@ def check_report(report: dict, source_root: Path, outputs: dict[str, Path] | Non
                 <= integer(item["exited_ns"], "child exit"), "build lifetimes did not overlap preparation")
         require(type(item["returncode"]) is int and item["returncode"] == 0, "child build failed")
         expected = [frontend["path"], "--workspace-root", str(original_source), "build",
-                    "--app", "event-demo", "--platform", "cores3"]
+                    "event_demo-cores3"]
         if case == "lsm6dso":
             expected += ["--overlay", OVERLAY]
         expected += ["--out", str(original[case])]
-        require(item["argv"] == expected, "wrong child frontend invocation")
+        legacy = [*expected[:4], "--app", "event-demo", "--platform", "cores3", *expected[5:]]
+        require(item["argv"] in (expected, legacy), "wrong child frontend invocation")
         require(item["build_log"]["path"] == str(original_parent / f"{case}.log"),
                 "wrong child build log ownership")
         global_file(item["build_log"])

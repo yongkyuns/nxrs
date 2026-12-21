@@ -31,12 +31,12 @@ without it the frontend disables LTO despite the Cargo manifest's setting.
 export MAKEFLAGS="EXTRALINKCMDS=--wrap=systick_initialize"
 cargo nxrs build \
   --manifest-path tests/nuttx-std/time-sync/footprint/Cargo.toml \
-  --profile mps2-an521-time-size --size-optimized \
+  --target mps2_an521_time_size --size-optimized \
   --target-c-source tests/nuttx-std/clock-control/qemu_systick_clock.c \
   --out /dev/shm/time-size-baseline
 cargo nxrs build \
   --manifest-path tests/nuttx-std/time-sync/footprint/Cargo.toml \
-  --profile mps2-an521-time-size --size-optimized --features controller \
+  --target mps2_an521_time_size --size-optimized --features controller \
   --target-c-source tests/nuttx-std/clock-control/qemu_systick_clock.c \
   --out /dev/shm/time-size-controller
 ```

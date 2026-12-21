@@ -146,7 +146,7 @@ bash tools/build-nuttx-std-app.sh \
   --app-manifest tests/nuttx-std/tls-identity/Cargo.toml \
   --app-package nxrs-std-tls-identity --bin tls-endpoint \
   --command tls_endpoint --priority 100 --stack-size 65536 \
-  --platform esp32s3-camera-tls --out target/esp32s3-camera-tls \
+  --target esp32s3_camera_tls --out target/esp32s3-camera-tls \
   --abi-profile minimal --size-optimized --trace-only-backtrace \
   --panic-immediate-abort
 ```

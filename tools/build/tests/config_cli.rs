@@ -93,12 +93,13 @@ fn config_help_is_complete_before_workspace_discovery() {
         for expected in [
             "--app <app>",
             "--manifest-path <path>",
+            "--target <target>",
             "--profile <profile>",
             "--overlay <path>",
             "cargo nxrs apps",
-            "cargo nxrs platforms",
-            "cargo nxrs config check --app APP --platform PLATFORM",
-            "cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS --app APP --platform PLATFORM",
+            "cargo nxrs targets",
+            "cargo nxrs config check event_demo-cores3",
+            "cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS event_demo-cores3",
             "cargo nxrs config recover",
             "kconfiglib==14.1.0",
             "target compiler/SDK",
@@ -109,18 +110,18 @@ fn config_help_is_complete_before_workspace_discovery() {
 }
 
 #[test]
-fn config_platform_choices_include_inherited_nuttx_boards() {
+fn config_target_choices_include_inherited_nuttx_boards() {
     let root = fixture();
     let message = failure(frontend(&root.0, &["config", "check", "--app", "probe"]));
     assert!(
-        message.contains("select --platform (direct, wroom)"),
+        message.contains("select --target (direct, freenove_wroom)"),
         "{message}"
     );
     assert!(!message.contains("host"), "{message}");
 }
 
 #[test]
-fn config_platform_discovery_reports_invalid_profiles() {
+fn config_target_discovery_reports_invalid_profiles() {
     let root = fixture();
     write(
         &root.0,
@@ -129,14 +130,14 @@ fn config_platform_discovery_reports_invalid_profiles() {
     );
     let message = failure(frontend(&root.0, &["config", "check", "--app", "probe"]));
     assert!(
-        message.contains("cannot inspect platform broken"),
+        message.contains("cannot inspect target broken"),
         "{message}"
     );
     assert!(
         message.contains("unknown or ambiguous platform: missing"),
         "{message}"
     );
-    assert!(!message.contains("select --platform"), "{message}");
+    assert!(!message.contains("select --target"), "{message}");
 }
 
 #[test]
@@ -144,11 +145,11 @@ fn missing_application_hint_names_the_accepted_flag() {
     let root = fixture();
     let message = failure(frontend(
         &root.0,
-        &["config", "check", "--platform", "direct"],
+        &["config", "check", "--target", "direct"],
     ));
     assert!(message.contains("select --app (other, probe)"), "{message}");
     assert!(!message.contains("--application"), "{message}");
     // Following the hint gets past application selection without preparing NuttX.
     let message = failure(frontend(&root.0, &["config", "check", "--app", "probe"]));
-    assert!(message.contains("select --platform"), "{message}");
+    assert!(message.contains("select --target"), "{message}");
 }

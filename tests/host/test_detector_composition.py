@@ -113,7 +113,7 @@ fn main() {
                                            ('app/std-demo/Cargo.toml', [])]:
                 with self.subTest(suffix=suffix, manifest=manifest):
                     args = ['cargo', 'nxrs', 'build', '--dry-run', '--manifest-path', manifest,
-                            '--profile', 'esp32s3-camera-stream' + suffix,
+                            '--target', ('esp32s3-camera-stream' + suffix).replace('-', '_'),
                             '--out', str(self.directory / 'firmware'), '--feature', 'probe']
                     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=120)
                     self.assertEqual(result.returncode, 0, result.stderr)

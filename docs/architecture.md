@@ -703,7 +703,7 @@ See [upstream patchsets](upstream-patchsets.md) for the active series and
 optional proposals.
 
 The Cargo firmware frontend combines these inputs through
-`cargo nxrs build --app <app> --platform <platform>`:
+`cargo nxrs build <app-target>`:
 
 | Build input | Supplies |
 | --- | --- |

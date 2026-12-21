@@ -5,7 +5,7 @@ confirmation and OTA policy. Its entry and lifecycle use portable service and HA
 console access, scheduling and device admission stay below the HAL boundary.
 Target configuration and generic entry wiring belong to `platform/`.
 
-Build through `cargo nxrs build --app home-cam --platform wroom`; supply
+Build through `cargo nxrs build home_cam-freenove_wroom`; supply
 operator signing inputs as described in [signed updates](../../docs/firmware-updates.md).
 Saved records are loaded before network bring-up. USB opens only for missing
 first-time commissioning records; enrollment, trusted time and OTA then use
@@ -26,8 +26,7 @@ The normal WROOM image has SSH disabled. For a maintenance image, reserve an
 IPv4 address for the camera in DHCP and build with the same signing inputs:
 
 ```sh
-cargo nxrs build --app home-cam --platform wroom \
-  --profile esp32s3-camera-stream-ssh \
+cargo nxrs build home_cam-esp32s3_camera_stream_ssh \
   --kconfig-set 'NETUTILS_DROPBEAR_BIND_ADDRESS="192.168.1.42"'
 ```
 

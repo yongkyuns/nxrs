@@ -30,7 +30,7 @@ git -C /path/to/espressif-qemu apply \
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/Cargo.toml \
-  --profile esp32s3-qemu-tracker \
+  --target esp32s3_qemu_tracker \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/gnss_readiness.c \
   --out target/tracker-sim
@@ -103,7 +103,7 @@ in the same boot.
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/logging/Cargo.toml \
-  --profile esp32s3-qemu-tracker-headless \
+  --target esp32s3_qemu_tracker_headless \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
   --out target/tracker-headless
@@ -121,7 +121,7 @@ headless tracker runs as a separate NSH invocation.
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/logging/Cargo.toml \
-  --profile esp32s3-qemu-tracker-logging \
+  --target esp32s3_qemu_tracker_logging \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/logging/init.c \
   --out target/tracker-logging
@@ -145,7 +145,7 @@ or newer must expose OpenSSL's PSK client callback in `ssl`.
 ```sh
 python3 -m venv target/tracker-peer
 target/tracker-peer/bin/python -m pip install bumble==0.0.236 Pillow==13.0.0 zxing-cpp==3.0.0
-cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-dashboard \
+cargo nxrs build motion_tracker-esp32s3_qemu_tracker_dashboard \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
   --out target/tracker-dashboard-sim
@@ -186,7 +186,7 @@ OpenBSD netcat's explicit EOF half-close on Linux and the system netcat's
 default half-close on macOS. Both retain the server-to-guest reply direction.
 
 ```sh
-cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-upload \
+cargo nxrs build motion_tracker-esp32s3_qemu_tracker_upload \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
   --out target/tracker-upload-sim
@@ -220,7 +220,7 @@ native ring (4,104 bytes total, 4,096 payload); it does not install the
 headless archive fixture or a test logger.
 
 ```sh
-cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-ram-syslog \
+cargo nxrs build motion_tracker-esp32s3_qemu_tracker_ram_syslog \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
   --out target/tracker-ram-syslog
@@ -255,7 +255,7 @@ controller through NuttX's RAM UART. The tracker runs both TLS connections
 with its existing production code.
 
 ```sh
-cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
   --features probe \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
@@ -523,7 +523,7 @@ Share an NDJSON file from **Motion Tracker → Recordings**, then build the
 native simulator and pass the file to its runner.
 
 ```sh
-cargo nxrs build --app motion-tracker --profile nuttx-sim-tracker \
+cargo nxrs build motion_tracker-nuttx_sim_tracker \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
   --out target/nuttx-sim-tracker
@@ -583,7 +583,7 @@ and stack headroom floors used by the other coexistence scenarios apply.
 ```sh
 python3 tools/prepare-sensor-playback.py --source /path/to/imu_gnss_fusion \
   --window 1330 1570 --output target/tracker-fusion-input/outage.bin
-cargo nxrs build --app motion-tracker --profile esp32s3-qemu-tracker-coexist \
+cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
   --overlay target/tracker-fusion-input/outage.toml --features probe \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \

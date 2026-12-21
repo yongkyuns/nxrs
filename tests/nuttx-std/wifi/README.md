@@ -98,9 +98,9 @@ modified upstream checkout. Build locally, with two jobs:
 
 ```sh
 NXRS_NUTTX_BUILD_JOBS=2 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/nuttx-std/wifi/Cargo.toml \
+  --manifest-path tests/nuttx-std/wifi/Cargo.toml \
   --app-package nxrs-std-wifi --bin nxrs-std-wifi --command wifi_test \
-  --priority 100 --stack-size 8192 --platform esp32s3-wifi \
+  --priority 100 --stack-size 8192 --target esp32s3_wifi \
   --out target/wifi-station-device --size-optimized \
   --trace-only-backtrace --panic-immediate-abort \
   --target-c-source tests/nuttx-std/wifi/ffi/credentials.c

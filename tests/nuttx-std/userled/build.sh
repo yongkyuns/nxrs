@@ -9,9 +9,9 @@ test "${NUTTX_STD_COMPAT_FIXES:-0}" = 1 || {
 }
 OUT="$ROOT/target/nuttx-esp32s3-std"
 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/nuttx-std/userled/Cargo.toml \
+  --manifest-path tests/nuttx-std/userled/Cargo.toml \
   --app-package nxrs-std-userled --bin nxrs-std-userled --command rust_std \
-  --priority 100 --stack-size 65536 --platform esp32s3-userled \
+  --priority 100 --stack-size 65536 --target esp32s3_userled \
   --out "$OUT" --abi-profile minimal \
   --target-c-source tests/nuttx-std/userled/nuttx/fixture.c
 

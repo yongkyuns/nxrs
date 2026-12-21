@@ -77,7 +77,7 @@ jobs:
       - name: Cross-build WROOM with SMP and PSRAM and check native atomics
         run: |
           cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml \
-            --profile wroom-pulse-smp-psram --out target/controller-wroom
+            --target wroom_pulse_smp_psram --out target/controller-wroom
           source target/qemu-tools/environment.sh
           python3 tools/check-wroom-atomics.py target/controller-wroom
       - name: Retain source identities, build records and console transcripts
@@ -87,14 +87,14 @@ jobs:
           name: first-firmware-tutorial
           path: |
             target/first-firmware/
-            target/build/hello/esp32s3-qemu-mock/*.json
-            target/build/hello/esp32s3-qemu-mock/*.config
+            target/build/hello-esp32s3_qemu_mock/*.json
+            target/build/hello-esp32s3_qemu_mock/*.config
             target/controller-tutorial/
             target/pulse-controller-tutorial/
-            target/build/controller/esp32s3-qemu-led-mock/*.json
-            target/build/controller/esp32s3-qemu-led-mock/*.config
-            target/build/controller/esp32s3-qemu-pulse-mock/*.json
-            target/build/controller/esp32s3-qemu-pulse-mock/*.config
+            target/build/controller-esp32s3_qemu_led_mock/*.json
+            target/build/controller-esp32s3_qemu_led_mock/*.config
+            target/build/controller-esp32s3_qemu_pulse_mock/*.json
+            target/build/controller-esp32s3_qemu_pulse_mock/*.config
             target/controller-wroom/*.json
             target/controller-wroom/*.config
             target/controller-wroom/*.sha256

@@ -23,7 +23,7 @@ python3 "$fixture/run.py" --self-test
 out="$PWD/target/esp32s3-time-contract"
 sdk="$out/nuttx/arch/xtensa/src/chip/esp-hal-3rdparty/components"
 NXRS_TARGET_C_FLAGS="-I$sdk/esp_hw_support/include -I$sdk/esp_common/include -I$sdk/soc/esp32s3/include -I$sdk/soc/esp32s3/register" \
-  cargo nxrs build --manifest-path "$fixture/Cargo.toml" --profile esp32s3-time-sync \
+  cargo nxrs build --manifest-path "$fixture/Cargo.toml" --target esp32s3_time_sync \
     --overlay "$fixture/slew.conf" --target-c-source "$fixture/reference.c" \
     --size-optimized --out "$out"
 python3 "$fixture/run.py" --image "$out/nuttx/nuttx" --qemu-dir target/tracker-qemu \
