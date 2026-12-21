@@ -38,7 +38,7 @@ The configurations in `tests/profiles/` are explicit test inputs. On a desktop, 
 
 Use `--overlay` to adjust devices, resources, or aliases on a profile with
 [peripheral composition](peripheral-composition.md#bindings-and-overlays), or to
-add profile settings such as a console binding and `[kconfig-add]` values. See
+add profile settings such as a console binding and `[kconfig.values]` requests. See
 [Profiles and overlays](../website/guide/profiles.md#apply-an-overlay) for the
 fields a TOML overlay can add.
 
@@ -291,27 +291,38 @@ becomes available after resolution. During editing, one Kconfiglib model
 returns updates for changed settings. Save & sync checks the reviewed draft
 with standalone `olddefconfig` before writing the source files.
 
-A profile's optional top-level `nuttx-config = "nuttx.conf"` points to a
-native fragment relative to the profile that declares it. An inherited
-reference keeps that location unless the child replaces it. If there is no
-reference, the review shows the new fragment and reference in the selected
-profile. The fragment stores explicit assignments such as
-`CONFIG_DEBUG_ASSERTIONS=y` or `# CONFIG_DEBUG_ASSERTIONS is not set`.
-Legacy `[kconfig]` settings supply defaults. The profile's fragment overrides
-those defaults. Pass `--overlay path/to/extra.conf` or include a `.conf` path in
-a profile's `overlays` list to apply additional NuttX settings. Declared fragments
-apply in inheritance order, followed by command-line overlays in argument
-order. Direct `--kconfig-*` requests apply last. Mandatory settings and BSP
-resources retain their ownership. The editor saves native changes in the
-profile's authored fragment.
+The native board `defconfig` supplies board defaults. BSP resource bindings
+and build rules supply their generated settings. Put additional product-specific
+native requests directly in profiles and TOML overlays:
 
-`[kconfig-add]` uses the same fields as `[kconfig]` but appends to the effective
-table instead of replacing it. Its `enable`, `disable`, `set`, and `require`
-lists append in order, and its `forbid-regex` pattern is combined with the
-existing alternatives. A child `[kconfig]` still replaces the inherited table;
-`[kconfig-add]` then appends to that replacement. A TOML overlay can use
-`[kconfig-add]` without a composition, and the report keeps its source alongside
-the source of the `[kconfig]` field.
+```toml
+[kconfig.values]
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+RAMLOG_BUFSIZE = 4096
+```
+
+Use native symbol names without the `CONFIG_` prefix. Boolean and integer
+values map to native Kconfig literals. Strings preserve native literal syntax,
+for example `"0x03"`, `"m"`, or `'"/dev/kmsg"'`. The resolver merges these
+requests by symbol in profile inheritance order, then applies declared and
+command-line overlays in order. Direct `--kconfig-*` requests apply last.
+The editor saves native changes in the selected profile, or in the active
+overlay that supplies the symbol. Review identifies the destination.
+
+Existing `[kconfig]` `enable`, `disable`, and `set` lists supply defaults.
+Explicit `[kconfig.values]` requests override those defaults and must resolve
+successfully in native Kconfig. Mandatory `require`, `forbid-regex`, and BSP
+constraints continue to apply. A child profile replaces the legacy defaults
+table when it supplies one. `[kconfig-add]` appends default and requirement
+lists. `[kconfig.values]` inherits independently by symbol, and an overlay
+can contain this table without a device composition.
+
+Existing `nuttx-config` references and native `.conf` overlays remain supported
+for importing Kconfig fragments. The referenced fragment is applied at its
+declaring profile's position, before that profile's TOML requests. Imported
+overlays retain their declared order. New NXRS
+configuration lives in the profile or its TOML overlays.
 
 Save & sync prepares native headers and Rust inputs without compiling the
 firmware. It refreshes a Zed context already bound to the selected output.

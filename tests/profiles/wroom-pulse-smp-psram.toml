@@ -1,4 +1,8 @@
 # Exercise the WROOM atomic fallback in the existing pulse-controller build.
 extends = "wroom-pulse"
 cpus = 2
-nuttx-config = "wroom-pulse-smp-psram.conf"
+
+[kconfig.values]
+ESP32S3_SPIRAM = true
+ESP32S3_SPIRAM_MODE_OCT = true
+ESP32S3_SPIRAM_TYPE_ESPPSRAM64 = true

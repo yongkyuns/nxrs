@@ -510,8 +510,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                         'ESP32S3_DATA_CACHE_LINE_SIZE=64'):
             self.assertIn('CONFIG_' + derived, config['require'])
         maintenance = tomllib.loads((WROOM / 'esp32s3-camera-stream-ssh.toml').read_text())
-        ssh_native = (WROOM / maintenance['nuttx-config']).read_text().splitlines()
-        self.assertNotIn('# CONFIG_NET_TCP_WRITE_BUFFERS is not set', ssh_native)
+        self.assertNotEqual(maintenance['kconfig']['values'].get('NET_TCP_WRITE_BUFFERS'), False)
 
     def test_cargo_frontend_lists_apps_and_platforms(self):
         apps = self.cargo_firmware("--list-apps").stdout.splitlines()
@@ -536,7 +535,7 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertIn(feature, config["enable"])
             self.assertIn("CONFIG_" + feature + "=y", config["require"])
         # DEV_CONSOLE activates physical UART init on this pinned ARM port.
-        self.assertIn("DEV_CONSOLE", config["disable"])
+        self.assertRegex("CONFIG_DEV_CONSOLE=y", config["forbid-regex"])
         self.assertIn("SYSLOG_CONSOLE", config["disable"])
         self.assertFalse(any("SSID" in setting or "PASSPHRASE" in setting or
                              "FIRMWARE_BIN_PATH" in setting for setting in config["set"]))
@@ -590,15 +589,15 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertEqual(data["console"]["device"], "/dev/console")
                 config = data["kconfig"]
                 if profile == "esp32s3-qemu-tracker-ram-syslog":
-                    self.assertEqual(config, PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload")["kconfig"])
-                    profile_data = tomllib.loads((FIXTURES / f"{profile}.toml").read_text())
-                    self.assertEqual(profile_data["overlays"], [f"{profile}.conf"])
-                    native = (FIXTURES / profile_data["overlays"][0]).read_text().splitlines()
-                    for line in ("CONFIG_SYSLOG=y", "CONFIG_RAMLOG_SYSLOG=y",
-                                 "CONFIG_RAMLOG_NONBLOCKING=y", "CONFIG_RAMLOG_BUFSIZE=4104",
-                                 "CONFIG_SYSLOG_MAX_CHANNELS=1", 'CONFIG_SYSLOG_DEVPATH="/dev/kmsg"',
-                                 "# CONFIG_SYSLOG_CONSOLE is not set", "# CONFIG_SYSLOG_DEFAULT is not set"):
-                        self.assertIn(line, native)
+                    upload = PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload")["kconfig"]
+                    self.assertEqual({k: v for k, v in config.items() if k != "values"},
+                                     {k: v for k, v in upload.items() if k != "values"})
+                    self.assertEqual({k: config["values"][k] for k in upload["values"]}, upload["values"])
+                    for name, value in {"SYSLOG": "y", "RAMLOG_SYSLOG": "y",
+                                        "RAMLOG_NONBLOCKING": "y", "RAMLOG_BUFSIZE": "4104",
+                                        "SYSLOG_MAX_CHANNELS": "1", "SYSLOG_DEVPATH": '"/dev/kmsg"',
+                                        "SYSLOG_CONSOLE": "n", "SYSLOG_DEFAULT": "n"}.items():
+                        self.assertEqual(config["values"][name], value)
                     continue
                 for name in ("SYSLOG", "RAMLOG", "RAMLOG_SYSLOG", "RAMLOG_NONBLOCKING"):
                     self.assertIn(name, config["enable"])

@@ -41,6 +41,7 @@ impl FieldKey {
                     _ => None,
                 };
             }
+            ["kconfig", "values", name] => name,
             ["resources", _, "kconfig", name] => name,
             _ => return None,
         };

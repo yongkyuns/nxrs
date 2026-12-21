@@ -4,7 +4,7 @@ use crate::{
     build::{kconfig_value, App, Options},
     hash, hash_bytes,
     mutex_policy::MutexPolicy,
-    profile::Profile,
+    profile::{NativeAssignments, Profile},
     read, reuse, Result,
 };
 use serde_json::{json, Value};
@@ -94,8 +94,23 @@ fn explicit_requests(
     options: &Options,
 ) -> Result<BTreeMap<String, Vec<Request>>> {
     let mut history = BTreeMap::<String, Vec<Request>>::new();
-    for (index, (path, contents)) in profile.native_config_fragments().enumerate() {
+    for (index, layer) in profile.native_layers().enumerate() {
         let fragment_order = index + 1;
+        let path = &layer.path;
+        let contents = match &layer.assignments {
+            NativeAssignments::Values(values) => {
+                for (key, value) in values {
+                    history.entry(key.clone()).or_default().push(Request {
+                        value: value.clone(),
+                        source: format!("{}:kconfig.values.{key}", path.display()),
+                        command_line: false,
+                        fragment_order,
+                    });
+                }
+                continue;
+            }
+            NativeAssignments::Fragment(contents) => contents,
+        };
         for (index, raw) in contents.lines().enumerate() {
             let raw = raw.trim();
             if raw.is_empty() || (raw.starts_with('#') && !raw.starts_with("# CONFIG_")) {
@@ -513,11 +528,10 @@ impl Configuration {
         ] {
             values.insert(key.into(), "n".into());
         }
-        let k = p
-            .data
-            .get("kconfig")
-            .filter(|k| k.is_object())
-            .ok_or("missing kconfig table")?;
+        let k = p.data.get("kconfig").unwrap_or(&Value::Null);
+        if !k.is_null() && !k.is_object() {
+            return Err("invalid kconfig table".into());
+        }
         for (key, value) in [("enable", "y"), ("disable", "n")] {
             for symbol in array(k, key)? {
                 values.insert(symbol, value.into());
@@ -1131,9 +1145,11 @@ mod tests {
         fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
         fs::write(
             profile_dir.join("base.toml"),
-            "board='test:nsh'\nnuttx-config='base.conf'\noverlays=['declared.conf']\n",
+            "board='test:nsh'\nnuttx-config='base.conf'\noverlays=['declared.conf', 'declared.overlay.toml']\n[kconfig.values]\nMODE=10\nW_PROFILE=true\n",
         )
         .unwrap();
+        fs::write(profile_dir.join("child.toml"), "extends='base'\n[kconfig]\nenable=['DEFAULT']\n[kconfig.values]\nMODE=11\n").unwrap();
+        fs::write(profile_dir.join("declared.overlay.toml"), "[kconfig.values]\nMODE=20\nV_TOML=true\n").unwrap();
         for (path, contents) in [
             (
                 profile_dir.join("base.conf"),
@@ -1148,7 +1164,7 @@ mod tests {
             fs::write(path, contents).unwrap();
         }
         let resolve =
-            || Profile::resolve_with_overlays(&root, "base", &["extra.conf".into()]).unwrap();
+            || Profile::resolve_with_overlays(&root, "child", &["extra.conf".into()]).unwrap();
         let profile = resolve();
         assert!(profile.native_config().unwrap().path.ends_with("base.conf"));
         let options = Options {
@@ -1160,9 +1176,13 @@ mod tests {
             .iter()
             .map(|request| request.value.as_str())
             .collect();
-        assert_eq!(history, ["1", "2", "3", "4"]);
-        assert!(requests["MODE"][1].source.ends_with("declared.conf:1"));
-        assert!(requests["MODE"][2].source.ends_with("extra.conf:1"));
+        assert_eq!(history, ["1", "10", "11", "2", "20", "3", "4"]);
+        assert!(requests["MODE"][1].source.ends_with("base.toml:kconfig.values.MODE"));
+        assert!(requests["MODE"][3].source.ends_with("declared.conf:1"));
+        assert!(requests["MODE"][4].source.ends_with("declared.overlay.toml:kconfig.values.MODE"));
+        assert!(requests["MODE"][5].source.ends_with("extra.conf:1"));
+        assert_eq!(profile.data["kconfig"]["values"]["W_PROFILE"], "y");
+        assert_eq!(profile.data["kconfig"]["enable"], json!(["DEFAULT"]));
         let values = requests
             .iter()
             .map(|(name, history)| (name.clone(), history.last().unwrap().value.clone()))
@@ -1172,8 +1192,17 @@ mod tests {
         configure_in_order(&config, &values, &requests).unwrap();
         assert_eq!(
             read(&config).unwrap(),
-            "CONFIG_Z_BASE=y\nCONFIG_Y_DECLARED=y\nCONFIG_X_EXTRA=y\nCONFIG_MODE=4\n"
+            "CONFIG_Z_BASE=y\nCONFIG_W_PROFILE=y\nCONFIG_Y_DECLARED=y\nCONFIG_V_TOML=y\nCONFIG_X_EXTRA=y\nCONFIG_MODE=4\n"
         );
+
+        // An imported fragment named by a child replaces the parent's legacy
+        // fragment at the child's position, after inherited TOML requests.
+        fs::write(profile_dir.join("child.config"), "CONFIG_MODE=12\n").unwrap();
+        fs::write(profile_dir.join("child.toml"), "extends='base'\nnuttx-config='child.config'\n[kconfig.values]\nMODE=13\n").unwrap();
+        let requests = explicit_requests(&resolve(), &Options::default()).unwrap();
+        let history: Vec<_> = requests["MODE"].iter().map(|request| request.value.as_str()).collect();
+        assert_eq!(history, ["10", "12", "13", "2", "20", "3"]);
+        assert!(requests["MODE"][1].source.ends_with("child.config:1"));
 
         fs::write(root.join("extra.conf"), "CONFIG_MODE=3\nCONFIG_MODE=4\n").unwrap();
         let error = explicit_requests(&resolve(), &Options::default()).unwrap_err();

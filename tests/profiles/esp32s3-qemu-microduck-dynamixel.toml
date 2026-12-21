@@ -1,5 +1,5 @@
 extends = "esp32s3-qemu-mock"
-nuttx-config = "microduck-dynamixel.conf"
+overlays = ["microduck-dynamixel.overlay.toml"]
 
 [composition]
 version = 1

@@ -1570,6 +1570,10 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
     let args: Vec<_> = base.into_iter().chain(["--overlay", "trace.conf"]).collect();
     let error = failure(frontend(&root.0, &root.0, &args));
     assert!(error.contains("profile requirement") && error.contains("trace.conf:1"), "{error}");
+    fs::write(root.0.join("trace.overlay.toml"), "[kconfig.values]\nREQUIRED_SIZE=8192\n").unwrap();
+    let args: Vec<_> = base.into_iter().chain(["--overlay", "trace.overlay.toml"]).collect();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("profile requirement") && error.contains("kconfig.values.REQUIRED_SIZE"), "{error}");
     let error = failure(frontend(
         &root.0,
         &root.0,

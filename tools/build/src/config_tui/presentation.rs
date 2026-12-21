@@ -54,7 +54,7 @@ pub(super) fn detail(
     } else if let Some(value) = draft.symbols.get(name) {
         // Draft string values already carry native quoting; do not quote them twice.
         let request = value.as_deref().map_or_else(
-            || "remove the fragment override".into(),
+            || "remove the native override".into(),
             |value| friendly_value(value, if kind == "string" { "" } else { kind }),
         );
         rows.push(format!("Pending request: {request}"));
@@ -174,7 +174,7 @@ pub(super) fn detail(
             }
         ));
     } else if owner.is_none() {
-        rows.push("Saves to native fragment · Review shows destinations after an edit".into());
+        rows.push("Saves to profile or overlay · Review shows destinations after an edit".into());
     }
 
     let mut locations = Vec::new();

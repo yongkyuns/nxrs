@@ -1,0 +1,3 @@
+[kconfig.values]
+CLOCK_TIMEKEEPING = true
+CLOCK_ADJTIME = true

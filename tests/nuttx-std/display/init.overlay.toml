@@ -1,0 +1,4 @@
+[kconfig.values]
+INIT_ENTRYPOINT = '"tracker_sim_init"'
+INIT_ENTRYNAME = '"tracker_sim_init"'
+NSH_PIPELINE = false

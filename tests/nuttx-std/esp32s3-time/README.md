@@ -2,7 +2,7 @@
 
 NuttX patch 0153 supplies scheduler ticks from the existing 16 MHz SYSTIMER.
 The isolated profile uses a 1 ms scheduler tick and enables software
-timekeeping and adjustment through the `slew.conf` overlay. The Rust witness
+timekeeping and adjustment through the `slew.overlay.toml` overlay. The Rust witness
 uses the public `hal/time` controls, ordinary `SystemTime` and `Instant`, and
 an independent TIMG1 timer as the reference. It checks signed adjustment,
 readback, cancellation, monotonic continuity, and waits across wall-clock
@@ -24,7 +24,7 @@ out="$PWD/target/esp32s3-time-contract"
 sdk="$out/nuttx/arch/xtensa/src/chip/esp-hal-3rdparty/components"
 NXRS_TARGET_C_FLAGS="-I$sdk/esp_hw_support/include -I$sdk/esp_common/include -I$sdk/soc/esp32s3/include -I$sdk/soc/esp32s3/register" \
   cargo nxrs build --manifest-path "$fixture/Cargo.toml" --target esp32s3_time_sync \
-    --overlay "$fixture/slew.conf" --target-c-source "$fixture/reference.c" \
+    --overlay "$fixture/slew.overlay.toml" --target-c-source "$fixture/reference.c" \
     --size-optimized --out "$out"
 python3 "$fixture/run.py" --image "$out/nuttx/nuttx" --qemu-dir target/tracker-qemu \
   --output "$out/captures"

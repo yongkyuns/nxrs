@@ -169,6 +169,7 @@ fn profile_defaults_fragments_and_overlays_cannot_disable_policy() {
         "[kconfig]\nrequire=['# CONFIG_PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT is not set']\n",
         "[kconfig]\nforbid-regex='^CONFIG_PRIORITY_INHERITANCE=y$'\n",
         "nuttx-config='native.conf'\n",
+        "[kconfig.values]\nPRIORITY_INHERITANCE=false\n",
     ] {
         board_profile(&root.0, config);
         write(
