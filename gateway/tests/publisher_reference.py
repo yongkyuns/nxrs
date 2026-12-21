@@ -167,8 +167,19 @@ class PublisherTests(unittest.TestCase):
                         local.shutdown(socket.SHUT_WR)
                         _, error = child.communicate(self.token.encode()+self.clips['nut-video'],timeout=8)
                         local.settimeout(2)
-                        with local.makefile('rb') as progress:
-                            output = progress.read()
+                        output = bytearray()
+                        while True:
+                            try:
+                                chunk = local.recv(4096)
+                            except ConnectionResetError:
+                                # Linux resets a duplex socket closed with
+                                # unread input after a rejected annotation.
+                                if accepted:
+                                    raise
+                                break
+                            if not chunk:
+                                break
+                            output.extend(chunk)
                     finally:
                         if child.poll() is None:
                             child.kill(); child.wait(3)
