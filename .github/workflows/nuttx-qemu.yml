@@ -288,7 +288,7 @@ jobs:
         run: |
           set -o pipefail
           cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
-            --features probe \
+            --overlay tests/profiles/motion-tracker-probe.overlay.toml \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
             --out target/tracker-coexist-sim 2>&1 | tee target/tracker-coexist-build.log
@@ -307,7 +307,7 @@ jobs:
           # The aiding scenario needs the pairing QR from the virtual LCD.
           NXRS_TARGET_C_FLAGS=-DTRACKER_PAIRING_PANEL \
             cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
-              --features probe \
+              --overlay tests/profiles/motion-tracker-probe.overlay.toml \
               --target-c-source tests/nuttx-std/tracker-sim/devices.c \
               --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
               --out target/tracker-aiding-sim 2>&1 | tee target/tracker-aiding-build.log
@@ -351,7 +351,8 @@ jobs:
           python3 tools/prepare-sensor-playback.py --source target/playback-source \
             --window 1330 1570 --output target/tracker-fusion-input/outage.bin
           cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
-            --overlay target/tracker-fusion-input/outage.toml --features probe \
+            --overlay target/tracker-fusion-input/outage.toml \
+            --overlay tests/profiles/motion-tracker-probe.overlay.toml \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
             --out target/tracker-fusion-sim 2>&1 | tee target/tracker-fusion-build.log

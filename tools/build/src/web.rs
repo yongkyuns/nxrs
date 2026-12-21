@@ -254,6 +254,8 @@ pub fn build(
     fix: bool,
 ) -> Result<()> {
     let mut deployment = deployment::validate(root, &app.manifest, p, "emscripten")?;
+    deployment["cargo"] = options.cargo_report(p)?;
+    let options = &options.for_profile(p)?;
     options.validate_for_backend("emscripten")?;
     let out = build::prepare_output(root, out)?;
     for input in std::iter::once(&app.manifest)

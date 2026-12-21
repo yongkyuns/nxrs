@@ -59,7 +59,7 @@ fn config_usage() -> &'static str {
 Commands:
   config                     Open the terminal editor; choose missing selections
   check                      Check the effective native NuttX configuration
-  show                       Print the native configuration and explanations as JSON
+  show                       Print resolved profile, Cargo components and native settings as JSON
   explain CONFIG_SYMBOL      Explain one setting, its dependencies, and its owner
   recover                    Finish an interrupted configuration-source publication
 
@@ -72,7 +72,7 @@ Selection:
   --profile <profile>       Select a specific product or qualification profile
   --overlay <path>          Apply a device overlay or NuttX .conf; repeat as needed
   --out <path>              Choose the build directory to prepare on Save & sync
-  --features <features>     Enable Cargo features; repeat as needed
+  --features <features>     Add Cargo features to the profile requests; repeat as needed
   --no-default-features     Disable the application's default Cargo features
 
 Examples:
@@ -340,23 +340,21 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     if target.is_some() && (platform.is_some() || profile.is_some()) {
         return Err("choose an app-target or an explicit platform/profile".into());
     }
-    if !matches!(operation, Operation::Build) {
-        if app.is_none() && manifest.is_none() {
-            let cwd = env::current_dir().map_err(|e| e.to_string())?;
-            if let Ok(app_path) = cwd.strip_prefix(root.join("app")) {
-                if let Some(entry) = app_path.components().next() {
-                    app = entry.as_os_str().to_str().map(str::to_owned);
-                }
+    if !matches!(operation, Operation::Build) && app.is_none() && manifest.is_none() {
+        let cwd = env::current_dir().map_err(|e| e.to_string())?;
+        if let Ok(app_path) = cwd.strip_prefix(root.join("app")) {
+            if let Some(entry) = app_path.components().next() {
+                app = entry.as_os_str().to_str().map(str::to_owned);
             }
-            if app.is_none() {
-                let choices = application_names(root)?;
-                app = Some(config_tui::select(
-                    "application",
-                    "--app",
-                    &choices,
-                    matches!(operation, Operation::Config),
-                )?);
-            }
+        }
+        if app.is_none() {
+            let choices = application_names(root)?;
+            app = Some(config_tui::select(
+                "application",
+                "--app",
+                &choices,
+                matches!(operation, Operation::Config),
+            )?);
         }
     }
     let path = match (app, manifest) {
@@ -447,6 +445,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         return Err("browser switches require a web profile".into());
     }
     let mut evidence = nxrs_build::deployment::validate(root, &app.manifest, &profile, os)?;
+    evidence["cargo"] = options.cargo_report(&profile)?;
     if os == "nuttx" {
         evidence["mutex_policy"] = nxrs_build::mutex_policy::evidence(&app, &options)?;
         if dry {
@@ -480,7 +479,11 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             })?;
             return Ok(ExitCode::SUCCESS);
         }
-        let report = nxrs_build::nuttx::inspect_config(root, &app, &profile, &options)?;
+        let mut inspection = nxrs_build::nuttx::Inspection::new();
+        inspection.include_components(matches!(operation, Operation::Show)
+            || (matches!(operation, Operation::Check)
+                && (profile.data.get("cargo").is_some() || !options.features.is_empty() || options.no_default_features)));
+        let report = inspection.inspect(root, &app, &profile, &options)?;
         match operation {
             Operation::Check => {
                 nxrs_build::nuttx_config::check_report(&report)?;

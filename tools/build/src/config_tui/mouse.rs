@@ -4,7 +4,7 @@ use std::ops::Range;
 
 #[derive(Default)]
 pub(super) struct Areas {
-    pub toolbar: [Option<(Rect, KeyCode)>; 5],
+    pub toolbar: [Option<(Rect, KeyCode)>; 6],
     pub list: Rows,
     pub detail: Rect,
     pub popup: Rows,

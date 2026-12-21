@@ -145,7 +145,7 @@ struct Navigation {
 }
 
 enum Work {
-    Preview(u64, Draft),
+    Preview(u64, Draft, bool),
     Save(u64, Preview, bool),
     Compare(u64, FieldKey, Draft),
     FindProfiles(u64),
@@ -228,6 +228,7 @@ struct Screen {
     impact: Option<presentation::Impact>,
     profiles: Option<profiles::Browser>,
     profile_mode: bool,
+    resolved_mode: bool,
     show_hidden: bool,
     filter: String,
     group: Vec<String>,
@@ -320,7 +321,11 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                     }
                 }
                 let done = match request {
-                    Work::Preview(revision, draft) => {
+                    Work::Preview(revision, draft, full) => {
+                        let cargo_edit = draft.profile.keys().any(|key| {
+                            key.path.first().is_some_and(|name| name == "cargo")
+                        });
+                        inspection.include_components(full || cargo_edit);
                         let preview = worker_session
                             .preview(&draft, &mut inspection)
                             .unwrap_or_else(problem);
@@ -331,6 +336,7 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                         Resolved::Preview(revision, preview)
                     }
                     Work::Compare(revision, field, mut draft) => {
+                        inspection.include_components(false);
                         let text = if let Some((_, current)) =
                             latest_native.as_ref().filter(|(id, _)| *id == revision)
                         {
@@ -349,6 +355,7 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
                         nxrs_build::profile::nuttx_product_profiles(&worker_session.root),
                     ),
                     Work::SwitchProfile(revision, name) => {
+                        inspection.include_components(false);
                         let result = worker_session
                             .switch_profile(&name, &mut inspection)
                             .map(|(session, preview)| (Arc::new(session), preview));
@@ -439,6 +446,7 @@ pub fn run(session: Session, sync_editor: impl Fn(&Session) -> Result<()> + Send
             impact: None,
             profiles: None,
             profile_mode: false,
+            resolved_mode: false,
             show_hidden: false,
             filter: String::new(),
             group: Vec::new(),
@@ -528,7 +536,7 @@ impl Screen {
             profiles.refresh_query(&self.draft);
         }
         self.sender
-            .send(Work::Preview(self.revision, self.draft.clone()))
+            .send(Work::Preview(self.revision, self.draft.clone(), self.resolved_mode))
             .map_err(|e| e.to_string())
     }
 
@@ -581,6 +589,7 @@ impl Screen {
                         self.editor = None;
                         self.draft = Draft::default();
                         self.profiles = None;
+                        self.resolved_mode = false;
                         self.show_hidden = false;
                         self.filter.clear();
                         self.group.clear();
@@ -705,6 +714,10 @@ impl Screen {
             }
         }
         self.preview = Some(preview);
+        if self.resolved_mode {
+            self.profiles = None;
+            self.load_profiles();
+        }
         if let Some(index) = view.index {
             self.index = index;
         } else if !self.has_catalog() {
@@ -1376,12 +1389,20 @@ impl Screen {
             }
             return Ok(false);
         }
-        if key.code == KeyCode::F(2) {
-            self.profile_mode = !self.profile_mode;
+        if matches!(key.code, KeyCode::F(2) | KeyCode::F(4)) {
+            let resolved = key.code == KeyCode::F(4);
+            let changed = self.resolved_mode != resolved;
+            self.profile_mode = changed || !self.profile_mode;
+            self.resolved_mode = resolved && self.profile_mode;
+            if changed || resolved {
+                self.profiles = None;
+            }
             self.pane = Pane::List;
             self.scroll = 0;
             self.message.clear();
-            if self.profile_mode {
+            if self.resolved_mode {
+                self.resolve()?;
+            } else if self.profile_mode {
                 self.load_profiles();
             }
             return Ok(false);
@@ -1577,7 +1598,14 @@ impl Screen {
     }
 
     fn load_profiles(&mut self) {
-        if self.profiles.is_none() {
+        if self.profiles.is_none() && self.resolved_mode {
+            if !self.pending {
+                if let Some(preview) = &self.preview {
+                    let layers = nxrs_build::config_edit::resolved_layers(&preview.report);
+                    self.profiles = Some(profiles::Browser::new(layers));
+                }
+            }
+        } else if self.profiles.is_none() {
             match self.session.profile_layers() {
                 Ok(layers) => self.profiles = Some(profiles::Browser::new(layers)),
                 Err(error) => self.message = error,
@@ -1593,12 +1621,17 @@ impl Screen {
         let Some(browser) = &mut self.profiles else {
             if key.code == KeyCode::Esc {
                 self.profile_mode = false;
+                self.resolved_mode = false;
             }
             return Ok(());
         };
         match key.code {
             KeyCode::Esc | KeyCode::Left => {
                 self.profile_mode = browser.back();
+                if !self.profile_mode && self.resolved_mode {
+                    self.resolved_mode = false;
+                    self.profiles = None;
+                }
                 self.pane = Pane::List;
                 self.message.clear();
                 self.scroll = 0;
@@ -1738,7 +1771,9 @@ impl Screen {
         } else {
             &counts
         };
-        let location = if self.profile_mode {
+        let location = if self.resolved_mode {
+            "Resolved configuration".into()
+        } else if self.profile_mode {
             "NXRS profile layers".into()
         } else if !self.filter.is_empty() {
             "Search all NuttX settings".into()
@@ -1756,7 +1791,8 @@ impl Screen {
         let mut column = 0;
         let actions = [
             ("F3 Switch profile", KeyCode::F(3)),
-            (if self.profile_mode { "F2 NuttX" } else { "F2 Profiles" }, KeyCode::F(2)),
+            ("F4 Resolved", KeyCode::F(4)),
+            (if self.profile_mode && !self.resolved_mode { "F2 NuttX" } else { "F2 Profiles" }, KeyCode::F(2)),
             ("← Back", KeyCode::Left),
             ("/ Search", KeyCode::Char('/')),
             ("r Review", KeyCode::Char('r')),
@@ -1838,7 +1874,13 @@ impl Screen {
                     self.paragraph(frame, inspector, "Inspector", details, !table_focused);
                 }
             } else {
-                self.paragraph(frame, body, "Profile layers", self.message.clone(), true);
+                let title = if self.resolved_mode { "Resolved configuration" } else { "Profile layers" };
+                let message = if self.resolved_mode && self.pending {
+                    "Resolving the current profile and Cargo components…".into()
+                } else {
+                    self.message.clone()
+                };
+                self.paragraph(frame, body, title, message, true);
             }
         } else if !self.has_catalog() && self.pending {
             self.paragraph(
@@ -2258,6 +2300,9 @@ impl Screen {
                 Editor::Choose { .. } => "↑↓ Move  Enter Select value\nEsc Cancel",
             };
         }
+        if self.resolved_mode && !matches!(self.pane, Pane::Review) {
+            return "↑↓ Move  Enter Open  / Search  Tab Inspector  ← Back  F2 Profiles  F4 Close";
+        }
         if self.profile_mode && !matches!(self.pane, Pane::Review) {
             return if self
                 .profiles
@@ -2635,6 +2680,7 @@ mod tests {
                 impact: None,
                 profiles: None,
                 profile_mode: false,
+                resolved_mode: false,
                 show_hidden: false,
                 filter: String::new(),
                 group: Vec::new(),
@@ -2678,6 +2724,28 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn resolved_view_browses_effective_packages_without_editing_them() {
+        let (mut screen, requests, _) = screen();
+        screen.accept(Resolved::Preview(1, preview(json!({"NET": symbol("Network", "y", "y")}))));
+        screen.key(key(KeyCode::F(4))).unwrap();
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, true)));
+        let mut resolved = preview(json!({"NET": symbol("Network", "y", "y")}));
+        resolved.report["resolved-profile"] = json!({"hal":{"ble":"nuttx"}});
+        resolved.report["dependency_resolution"] = json!({"status":"resolved","package_features":{"fixture v0.1.0":["probe"]}});
+        screen.accept(Resolved::Preview(2, resolved));
+        assert!(render(&mut screen, 120, 30).contains("Cargo components"));
+        screen.key(key(KeyCode::Down)).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        screen.key(key(KeyCode::Enter)).unwrap();
+        let table = render(&mut screen, 120, 30);
+        assert!(table.contains("fixture v0.1.0") && table.contains("probe"));
+        screen.key(key(KeyCode::Char(' '))).unwrap();
+        assert!(screen.editor.is_none());
+        screen.key(key(KeyCode::F(4))).unwrap();
+        assert!(!screen.profile_mode && screen.profiles.is_none());
     }
 
     #[test]
@@ -2731,7 +2799,7 @@ mod tests {
         ));
         screen.selected = 1;
         screen.edit("B".into(), false).unwrap();
-        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, false)));
         screen.accept(Resolved::Preview(
             2,
             preview(json!({
@@ -2970,7 +3038,7 @@ mod tests {
         );
         screen.edit("B".into(), false).unwrap();
         assert_eq!(screen.draft.symbols["B"].as_deref(), Some("y"));
-        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, false)));
     }
 
     #[test]
@@ -3013,8 +3081,8 @@ mod tests {
         screen.key(key(KeyCode::Char(' '))).unwrap();
         assert!(render(&mut screen, 80, 24).lines().any(|line| line.contains("On") && line.contains("Pending")));
         assert_eq!(screen.revision, 3);
-        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
-        let Work::Preview(3, newest) = requests.try_recv().unwrap() else {
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, false)));
+        let Work::Preview(3, newest, false) = requests.try_recv().unwrap() else {
             panic!("expected latest draft");
         };
         assert_eq!(newest.symbols["B"].as_deref(), Some("y"));
@@ -3044,10 +3112,10 @@ mod tests {
             preview(json!({"A":preferred,"B":symbol("Default","n","y")})),
         ));
         screen.key(key(KeyCode::Char('d'))).unwrap();
-        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, false)));
         screen.key(key(KeyCode::Char(' '))).unwrap();
         screen.key(key(KeyCode::Enter)).unwrap();
-        let Work::Preview(3, draft) = requests.try_recv().unwrap() else {
+        let Work::Preview(3, draft, false) = requests.try_recv().unwrap() else {
             panic!("expected explicit choice after reset");
         };
         assert_eq!(draft.symbols["A"].as_deref(), Some("y"));
@@ -3270,7 +3338,7 @@ mod tests {
         screen.key(key(KeyCode::Char(' '))).unwrap();
         screen.input = "\"DEBUG=y\"".into();
         screen.key(key(KeyCode::Enter)).unwrap();
-        let Work::Preview(2, draft) = requests.try_recv().unwrap() else {
+        let Work::Preview(2, draft, false) = requests.try_recv().unwrap() else {
             panic!("profile edit must resolve with the other draft edits");
         };
         assert_eq!(draft.profile[&field], "\"DEBUG=y\"");
@@ -3340,7 +3408,7 @@ mod tests {
         screen.key(key(KeyCode::Char(' '))).unwrap();
         screen.input = "\"DEBUG_ASSERTIONS=y\"".into();
         screen.key(key(KeyCode::Enter)).unwrap();
-        let Work::Preview(2, draft) = requests.try_recv().unwrap() else {
+        let Work::Preview(2, draft, false) = requests.try_recv().unwrap() else {
             panic!("editing a search result must resolve the draft");
         };
         assert_eq!(draft.profile.len(), 1);
@@ -3499,7 +3567,7 @@ mod tests {
         screen.key(key(KeyCode::Char(' '))).unwrap();
         screen.key(key(KeyCode::Up)).unwrap(); // Select B.
         screen.key(key(KeyCode::Enter)).unwrap();
-        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, false)));
         assert_eq!(screen.names(), ["A", "B", "C"]);
         assert_eq!(screen.selected_name().as_deref(), Some("B"));
         screen.accept(Resolved::Preview(2, preview(Value::Object(symbols))));
@@ -3534,7 +3602,7 @@ mod tests {
         screen.accept(Resolved::Preview(1, preview(json!({"OLD":symbol("Old", "n", "y")}))));
         screen.draft.symbols.insert("OLD".into(), Some("y".into()));
         screen.resolve().unwrap();
-        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _)));
+        assert!(matches!(requests.try_recv().unwrap(), Work::Preview(2, _, false)));
 
         let choose = |screen: &mut Screen| {
             screen.key(key(KeyCode::F(3))).unwrap();

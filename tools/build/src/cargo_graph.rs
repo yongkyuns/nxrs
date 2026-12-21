@@ -26,7 +26,7 @@ pub struct Selection {
 }
 impl Selection {
     pub fn json(&self) -> Value {
-        json!({"status":"resolved","packages":self.packages,"model_features":self.model_features,"driver_features":self.driver_features,"capability_features":self.capability_features,"diagnostic_features":self.diagnostic_features})
+        json!({"status":"resolved","packages":self.packages,"package_features":self.features,"model_features":self.model_features,"driver_features":self.driver_features,"capability_features":self.capability_features,"diagnostic_features":self.diagnostic_features})
     }
 
     pub fn path_packages(&self) -> impl Iterator<Item = (&str, &Path, &BTreeSet<String>)> {
@@ -208,7 +208,7 @@ fn resolve_capability_features(
                 .ok_or("profile-features must be a table")?
             {
                 if !nxrs_build_support::profile::CAPABILITIES.contains(&capability.as_str()) {
-                    return Err(format!("unknown capability {capability} in {identity}").into());
+                    return Err(format!("unknown capability {capability} in {identity}"));
                 }
                 let adapter = feature
                     .as_object()
@@ -227,7 +227,7 @@ fn resolve_capability_features(
                         .and_then(|features| features.get(declared))
                         .is_none()
                     {
-                        return Err(format!("{identity} does not declare {declared}").into());
+                        return Err(format!("{identity} does not declare {declared}"));
                     }
                 }
                 let active = package.features.contains(feature);
@@ -235,8 +235,7 @@ fn resolve_capability_features(
                     if active {
                         return Err(format!(
                             "{identity}/{feature} requires its {consumer} consumer feature"
-                        )
-                        .into());
+                        ));
                     }
                     continue;
                 }
@@ -244,8 +243,7 @@ fn resolve_capability_features(
                     if active {
                         return Err(format!(
                             "{identity}/{feature} requires a bound {capability} profile capability"
-                        )
-                        .into());
+                        ));
                     }
                 } else if !active && wanted.is_none() {
                     wanted = Some((identity.clone(), feature.to_owned()));

@@ -15,7 +15,7 @@ use std::{
 use toml_edit::{DocumentMut, Item};
 
 mod profile_fields;
-pub use profile_fields::{Field, FieldKey, Layer};
+pub use profile_fields::{resolved_layers, Field, FieldKey, Layer};
 
 #[derive(Clone, Default)]
 pub struct Draft {
@@ -297,8 +297,16 @@ impl Session {
         if profile.input_fingerprint() != preview.profile_fingerprint {
             return Err("configuration inputs changed since the draft was reviewed".into());
         }
+        let components = preview.report["dependency_resolution"]["status"] == "resolved";
+        if profile.data["cargo"] != self.profile.data["cargo"] && !components {
+            return Err("Resolve Cargo components with the target toolchain before saving feature changes".into());
+        }
+        inspection.include_components(components);
         let native = inspection.inspect(&self.root, &self.app, &profile, &self.options)?;
         check_report(&native)?;
+        if components && native["dependency_resolution"] != preview.report["dependency_resolution"] {
+            return Err("Cargo components changed since the draft was reviewed; resolve again".into());
+        }
         verify_preview(
             effective_config(&preview.report)?,
             effective_config(&native)?,

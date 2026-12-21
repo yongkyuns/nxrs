@@ -604,6 +604,153 @@ fn stage_board(profile: &Profile, out: &Path, reused: bool) -> Result<Vec<PathBu
     Ok(inputs)
 }
 
+fn target_spec(out: &Path, tools: &Tools, rustc: &Path, app: &App, p: &Profile, config: &str) -> Result<PathBuf> {
+    let target = string(&p.data, "target")?;
+    let mut target_arg = PathBuf::from(target);
+    if tools.esp {
+        let bare = output(
+            tools
+                .command(rustc.to_str().ok_or("compiler path UTF-8")?)
+                .args([
+                    "-Z",
+                    "unstable-options",
+                    "--print",
+                    "target-spec-json",
+                    "--target",
+                    "xtensa-esp32s3-none-elf",
+                ]),
+        )?;
+        reuse::write_if_changed(&out.join("xtensa-bare-target.json"), bare.as_bytes())?;
+        let mut spec: Value = serde_json::from_str(&bare).map_err(|e| e.to_string())?;
+        if spec["arch"] != "xtensa"
+            || spec["cpu"] != "esp32s3"
+            || !(spec["target-pointer-width"] == "32" || spec["target-pointer-width"] == 32)
+            || spec["max-atomic-width"] != 32
+        {
+            return Err("unqualified Xtensa target specification".into());
+        }
+        for (key, value) in [
+            ("os", json!("nuttx")),
+            ("target-family", json!(["unix"])),
+            ("executables", json!(true)),
+            ("has-thread-local", json!(false)),
+            ("linker-flavor", json!("ld")),
+            ("linker", json!("xtensa-esp32s3-elf-ld")),
+            ("relocation-model", json!("static")),
+            (
+                "metadata",
+                json!({"description":format!("Nxrs deployment {}-{}",app.bin,p.name()),"std":true}),
+            ),
+        ] {
+            spec[key] = value;
+        }
+        // ESP32-S3 hardware CAS cannot address external PSRAM. Use the same
+        // NuttX libc atomics for Rust and C whenever that configuration is active.
+        if config
+            .lines()
+            .any(|line| line == "CONFIG_LIBC_ATOMIC_IRQ=y")
+            && config.lines().any(|line| line == "CONFIG_SMP=y")
+            && config.lines().any(|line| line == "CONFIG_ESP32S3_SPIRAM=y")
+        {
+            let features = spec["features"].as_str().unwrap_or_default();
+            spec["features"] = json!([features, "-s32c1i,-forced-atomics"]
+                .into_iter()
+                .filter(|feature| !feature.is_empty())
+                .collect::<Vec<_>>()
+                .join(","));
+        }
+        for key in ["pre-link-args", "late-link-args", "post-link-args"] {
+            spec.as_object_mut().unwrap().remove(key);
+        }
+        target_arg = out.join(format!("{target}.json"));
+        reuse::write_if_changed(
+            &target_arg,
+            serde_json::to_string_pretty(&spec)
+                .map_err(|e| e.to_string())?
+                .as_bytes(),
+        )?;
+    } else if tools.sim {
+        let mut spec: Value =
+            serde_json::from_str(include_str!("../nuttx/aarch64-nuttx-sim-darwin.json"))
+                .map_err(|e| e.to_string())?;
+        // LLVM emits Mach-O while Rust continues to select the NuttX standard library.
+        spec["entry-name"] = json!(format!("{}_main", app.command));
+        target_arg = out.join(format!("{target}.json"));
+        reuse::write_if_changed(
+            &target_arg,
+            serde_json::to_string_pretty(&spec).map_err(|e| e.to_string())?.as_bytes(),
+        )?;
+    }
+    Ok(target_arg)
+}
+
+fn cargo_command(
+    root: &Path,
+    app: &App,
+    p: &Profile,
+    out: &Path,
+    options: &Options,
+    tools: &Tools,
+    target_arg: &Path,
+) -> Result<Command> {
+    let BuildPolicy { size, compact_inlining, trace, immediate, .. } = BuildPolicy::resolve(p, options)?;
+    let linker = out.join("nxrs-nuttx-link");
+    // Encoded flags preserve paths containing spaces without a shell/linker shim.
+    let mut flags = vec![
+        "-C".to_owned(),
+        if immediate { "panic=immediate-abort" } else { "panic=abort" }.into(),
+        "-C".into(),
+        format!("linker={}", linker.display()),
+    ];
+    if compact_inlining {
+        flags.push("-Cllvm-args=-inline-threshold=0".into());
+    }
+    if immediate || tools.esp || tools.sim {
+        flags.push("-Zunstable-options".into());
+    }
+    if env::var("NXRS_NUTTX_DIAGNOSTIC_UNWIND").as_deref() == Ok("1") {
+        flags.extend(["-C".into(), "force-unwind-tables=yes".into()]);
+    }
+    let mut cargo = tools.command(tools.cargo.to_str().ok_or("cargo path UTF-8")?);
+    cargo
+        .current_dir(root)
+        .args(["build", "--locked", "--release", "--manifest-path"])
+        .arg(dunce::simplified(&app.manifest))
+        .args(["-p", &app.package, "--bin", &app.bin, "--target"])
+        .arg(target_arg)
+        .args([
+            "-Zbuild-std=std,panic_abort",
+            "--message-format=json-render-diagnostics",
+        ])
+        .env("RUSTC", &tools.rustc)
+        .env("CARGO_BUILD_RUSTC", &tools.rustc)
+        .env(
+            "CARGO_PROFILE_RELEASE_LTO",
+            if size { "fat" } else { "false" },
+        )
+        .env("CARGO_PROFILE_RELEASE_DEBUG", if size && p.diagnostics()?.is_none() { "0" } else { "1" })
+        .env("CARGO_PROFILE_RELEASE_STRIP", "none")
+        .env_remove("RUSTFLAGS")
+        .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
+    if tools.esp || tools.sim {
+        cargo.arg("-Zjson-target-spec");
+    }
+    options.configure_cargo(&mut cargo, &[]);
+    if trace {
+        // std's panic hook is gated by `backtrace`. Trace-only selects raw
+        // addresses in the formatter, but does not enable the hook itself.
+        cargo.arg(if immediate {
+            "-Zbuild-std-features=backtrace-trace-only,optimize_for_size"
+        } else {
+            "-Zbuild-std-features=backtrace-trace-only,optimize_for_size,backtrace"
+        });
+    }
+    if let Some(config) = env::var_os("NXRS_CARGO_CONFIG") {
+        cargo.arg("--config").arg(config);
+    }
+    Ok(cargo)
+}
+
 struct InspectionInputs {
     model: Option<nuttx_config::LiveModel>,
     directory: inspection_cache::Directory,
@@ -616,6 +763,7 @@ struct InspectionInputs {
 pub struct Inspection {
     inputs: Option<InspectionInputs>,
     live: bool,
+    components: bool,
 }
 
 impl Inspection {
@@ -625,6 +773,10 @@ impl Inspection {
 
     pub fn editor() -> Self {
         Self { live: true, ..Self::default() }
+    }
+
+    pub fn include_components(&mut self, include: bool) {
+        self.components = include;
     }
 
     pub fn inspect(&mut self, root: &Path, app: &App, p: &Profile, options: &Options) -> Result<Value> {
@@ -742,6 +894,32 @@ impl Inspection {
         report["profile"] = json!(p.name());
         report["application"] = json!(app.bin);
         report["config"] = json!(config);
+        report["resolved-profile"] = p.json()?;
+        report["cargo"] = options.cargo_report(p)?;
+        report["dependency_resolution"] = deployment["dependency_resolution"].clone();
+        if self.components {
+            match Tools::select(root, string(&p.data, "target")?, p, false) {
+                Ok(tools) => {
+                    let selection = (|| {
+                        let temp = crate::TempDir::new(&env::temp_dir())?;
+                        let target = target_spec(&temp.0, &tools, &tools.rustc, app, p, &config)?;
+                        let effective = options.for_profile(p)?;
+                        let mut command = cargo_command(root, app, p, &temp.0, &effective, &tools, &target)?;
+                        let selection = crate::cargo_graph::resolve(&mut command, p)?;
+                        policy.math.validate_packages(&selection.packages)?;
+                        Ok::<_, String>(selection.json())
+                    })();
+                    match selection {
+                        Ok(selection) => report["dependency_resolution"] = selection,
+                        Err(error) => {
+                            report["dependency_resolution"] = json!({"status":"failed","reason":error});
+                            report["problems"].as_array_mut().ok_or("missing configuration diagnostics")?.push(json!(error));
+                        }
+                    }
+                }
+                Err(reason) => report["dependency_resolution"] = json!({"status":"pending","reason":reason}),
+            }
+        }
         policy.add_to_report(p, Some(app), options, &mut report)?;
         // These are the effective native settings, with the same source and
         // ownership as `config explain`; no Rust source parsing is involved.
@@ -810,6 +988,8 @@ fn build_or_prepare(
     let policy = BuildPolicy::resolve(p, options)?;
     let requested = options.kconfig()?;
     let mut deployment = deployment::validate(root, &app.manifest, p, "nuttx")?;
+    deployment["cargo"] = options.cargo_report(p)?;
+    let options = &options.for_profile(p)?;
     let protected = deployment["nuttx-build-mode"] == "protected";
     let target = string(&p.data, "target")?;
     let board = string(&p.data, "board")?;
@@ -1094,89 +1274,15 @@ fn build_or_prepare(
     }
     reuse::write_if_changed(&out.join("resolved.config"), finalized.config.as_bytes())?;
     write_json(&out.join("kconfig-requests.json"), &configuration.evidence(&finalized))?;
-    let mut target_arg = PathBuf::from(target);
-    if tools.esp {
-        let bare = output(
-            tools
-                .command(rustc.to_str().ok_or("compiler path UTF-8")?)
-                .args([
-                    "-Z",
-                    "unstable-options",
-                    "--print",
-                    "target-spec-json",
-                    "--target",
-                    "xtensa-esp32s3-none-elf",
-                ]),
-        )?;
-        reuse::write_if_changed(&out.join("xtensa-bare-target.json"), bare.as_bytes())?;
-        let mut spec: Value = serde_json::from_str(&bare).map_err(|e| e.to_string())?;
-        if spec["arch"] != "xtensa"
-            || spec["cpu"] != "esp32s3"
-            || !(spec["target-pointer-width"] == "32" || spec["target-pointer-width"] == 32)
-            || spec["max-atomic-width"] != 32
-        {
-            return Err("unqualified Xtensa target specification".into());
-        }
-        for (key, value) in [
-            ("os", json!("nuttx")),
-            ("target-family", json!(["unix"])),
-            ("executables", json!(true)),
-            ("has-thread-local", json!(false)),
-            ("linker-flavor", json!("ld")),
-            ("linker", json!("xtensa-esp32s3-elf-ld")),
-            ("relocation-model", json!("static")),
-            (
-                "metadata",
-                json!({"description":format!("Nxrs deployment {}-{}",app.bin,p.name()),"std":true}),
-            ),
-        ] {
-            spec[key] = value;
-        }
-        // ESP32-S3 hardware CAS cannot address external PSRAM. Use the same
-        // NuttX libc atomics for Rust and C whenever that configuration is active.
-        if finalized.config
-            .lines()
-            .any(|line| line == "CONFIG_LIBC_ATOMIC_IRQ=y")
-            && finalized.config.lines().any(|line| line == "CONFIG_SMP=y")
-            && finalized.config.lines().any(|line| line == "CONFIG_ESP32S3_SPIRAM=y")
-        {
-            let features = spec["features"].as_str().unwrap_or_default();
-            spec["features"] = json!([features, "-s32c1i,-forced-atomics"]
-                .into_iter()
-                .filter(|feature| !feature.is_empty())
-                .collect::<Vec<_>>()
-                .join(","));
-        }
-        for key in ["pre-link-args", "late-link-args", "post-link-args"] {
-            spec.as_object_mut().unwrap().remove(key);
-        }
-        target_arg = out.join(format!("{target}.json"));
-        reuse::write_if_changed(
-            &target_arg,
-            serde_json::to_string_pretty(&spec)
-                .map_err(|e| e.to_string())?
-                .as_bytes(),
-        )?;
+    let target_arg = target_spec(&out, &tools, &rustc, app, p, &finalized.config)?;
+    if tools.esp && firmware {
         let downloads = env::var_os("NXRS_QEMU_TOOLS_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| root.join("target/qemu-tools"))
             .join("downloads.sha256");
-        if firmware {
-            fs::copy(&downloads, out.join("downloads.sha256")).map_err(|error| {
-                format!("cannot copy verified toolchain download manifest {}: {error}", downloads.display())
-            })?;
-        }
-    } else if tools.sim {
-        let mut spec: Value =
-            serde_json::from_str(include_str!("../nuttx/aarch64-nuttx-sim-darwin.json"))
-                .map_err(|e| e.to_string())?;
-        // LLVM emits Mach-O while Rust continues to select the NuttX standard library.
-        spec["entry-name"] = json!(format!("{}_main", app.command));
-        target_arg = out.join(format!("{target}.json"));
-        reuse::write_if_changed(
-            &target_arg,
-            serde_json::to_string_pretty(&spec).map_err(|e| e.to_string())?.as_bytes(),
-        )?;
+        fs::copy(&downloads, out.join("downloads.sha256")).map_err(|error| {
+            format!("cannot copy verified toolchain download manifest {}: {error}", downloads.display())
+        })?;
     }
     let linker = out.join("nxrs-nuttx-link");
     reuse::copy_if_changed(&env::current_exe().map_err(|e| e.to_string())?, &linker)?;
@@ -1186,56 +1292,18 @@ fn build_or_prepare(
         fs::set_permissions(&linker, fs::Permissions::from_mode(0o755))
             .map_err(|e| e.to_string())?;
     }
-    // Encoded flags preserve paths containing spaces without a shell/linker shim.
-    let mut flags = vec![
-        "-C".to_owned(),
-        if immediate { "panic=immediate-abort" } else { "panic=abort" }.into(),
-        "-C".into(),
-        format!("linker={}", linker.display()),
-    ];
-    if compact_inlining {
-        flags.push("-Cllvm-args=-inline-threshold=0".into());
-    }
-    if immediate || tools.esp || tools.sim {
-        flags.push("-Zunstable-options".into());
-    }
-    if env::var("NXRS_NUTTX_DIAGNOSTIC_UNWIND").as_deref() == Ok("1") {
-        flags.extend(["-C".into(), "force-unwind-tables=yes".into()]);
-    }
-    let mut cargo = tools.command(tools.cargo.to_str().ok_or("cargo path UTF-8")?);
-    cargo
-        .current_dir(root)
-        .args(["build", "--locked", "--release", "--manifest-path"])
-        .arg(dunce::simplified(&app.manifest))
-        .args(["-p", &app.package, "--bin", &app.bin, "--target"])
-        .arg(&target_arg)
-        .args([
-            "-Zbuild-std=std,panic_abort",
-            "--message-format=json-render-diagnostics",
-        ])
-        .env("NUTTX_STD_SYSROOT", &sysroot)
-        .env("RUSTC", &rustc)
+    let mut cargo = cargo_command(root, app, p, &out, options, &tools, &target_arg)?;
+    cargo.env("RUSTC", &rustc)
         .env("CARGO_BUILD_RUSTC", &rustc)
+        .env("NUTTX_STD_SYSROOT", &sysroot)
         .env("CARGO_TARGET_DIR", &target_dir)
         .env("NXRS_NUTTX_INCLUDE", nuttx.join("include"))
         .env("NXRS_NUTTX_NATIVE_CONFIG", &native_config)
         .env("NXRS_APP_COMMAND", &app.command)
         .env("NXRS_APP_PRIORITY", app.priority.to_string())
         .env("NXRS_APP_STACKSIZE", app.stack.to_string())
-        .env("NUTTX_STD_LINK_LOG", out.join("rust-link.json"))
-        .env(
-            "CARGO_PROFILE_RELEASE_LTO",
-            if size { "fat" } else { "false" },
-        )
-        .env("CARGO_PROFILE_RELEASE_DEBUG", if size && p.diagnostics()?.is_none() { "0" } else { "1" })
-        .env("CARGO_PROFILE_RELEASE_STRIP", "none")
-        .env_remove("RUSTFLAGS")
-        .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
-    if tools.esp || tools.sim {
-        cargo.arg("-Zjson-target-spec");
-    }
+        .env("NUTTX_STD_LINK_LOG", out.join("rust-link.json"));
     build::configure_profile(&mut cargo, &out, root, p, target, "nuttx")?;
-    options.configure_cargo(&mut cargo, &[]);
     if tools.esp {
         cargo.env(
             "NUTTX_STD_GNU_LINKER",
@@ -1248,18 +1316,6 @@ fn build_or_prepare(
         cargo.env("NUTTX_STD_MACHO_LINK", "1");
     } else {
         cargo.env_remove("NUTTX_STD_MACHO_LINK");
-    }
-    if trace {
-        // std's panic hook is gated by `backtrace`. Trace-only selects raw
-        // addresses in the formatter, but does not enable the hook itself.
-        cargo.arg(if immediate {
-            "-Zbuild-std-features=backtrace-trace-only,optimize_for_size"
-        } else {
-            "-Zbuild-std-features=backtrace-trace-only,optimize_for_size,backtrace"
-        });
-    }
-    if let Some(config) = env::var_os("NXRS_CARGO_CONFIG") {
-        cargo.arg("--config").arg(config);
     }
     let selection = crate::cargo_graph::resolve(&mut cargo, p)?;
     math.validate_packages(&selection.packages)?;

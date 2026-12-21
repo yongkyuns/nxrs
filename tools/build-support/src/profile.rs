@@ -201,7 +201,7 @@ fn validate_profile_fields(data: &Value) -> Result<()> {
             | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
             | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular" | "tls"
             | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
-            | "iram-layout" | "radio-firmware" | "math" | "memory" | "metadata")
+            | "iram-layout" | "radio-firmware" | "math" | "memory" | "cargo" | "metadata")
         {
             return Err(format!("unknown profile field {key}; product annotations belong under [metadata]"));
         }
@@ -245,6 +245,51 @@ fn validate_kconfig_settings(config: &Value, field: &str) -> Result<()> {
         };
         if !valid {
             return Err(format!("invalid {field}.{key} value"));
+        }
+    }
+    Ok(())
+}
+
+/// Cargo validates feature names against the selected dependency graph. The
+/// frontend validates the argument shape and reserves model selection for the
+/// detector profile.
+pub fn validate_cargo_feature(feature: &str) -> Result<()> {
+    if matches!(feature.rsplit('/').next(), Some("person-model" | "pico-model")) {
+        return Err("model dependencies follow the profile; remove manual model features".into());
+    }
+    if feature.is_empty() || feature.starts_with('-')
+        || feature.chars().any(|c| c.is_whitespace() || c == ',' || c == '\0')
+    {
+        return Err("invalid Cargo feature".into());
+    }
+    Ok(())
+}
+
+/// Cargo feature requests merge by name, so an overlay can turn off an
+/// inherited request without replacing unrelated features.
+fn merge_cargo(
+    data: &mut Value,
+    settings: &Value,
+    source: &Path,
+    origins: &mut overlay::Origins,
+) -> Result<()> {
+    for (key, value) in settings.as_object().ok_or("cargo must be a table")? {
+        match key.as_str() {
+            "default-features" if value.is_boolean() => {
+                data["cargo"][key] = value.clone();
+                overlay::replace_origin(origins, "cargo.default-features", value, source);
+            }
+            "features" => {
+                for (feature, enabled) in value.as_object().ok_or("cargo.features must be a table")? {
+                    validate_cargo_feature(feature)?;
+                    if !enabled.is_boolean() {
+                        return Err(format!("cargo.features.{feature} must be boolean"));
+                    }
+                    data["cargo"]["features"][feature] = enabled.clone();
+                    origins.insert(format!("cargo.features.{feature}"), source.to_path_buf());
+                }
+            }
+            _ => return Err(format!("invalid or unknown cargo.{key} setting")),
         }
     }
     Ok(())
@@ -808,6 +853,9 @@ impl Profile {
         let kconfig_add = fields.remove("kconfig-add");
         let hal = fields.remove("hal");
         let console = fields.remove("console");
+        if let Some(cargo) = fields.remove("cargo") {
+            merge_cargo(&mut self.data, &cargo, path, &mut self.origins)?;
+        }
         if let Some(additions) = kconfig_add {
             merge_kconfig_add(&mut self.data, &additions, path, &mut self.origins)?;
         }
@@ -1120,6 +1168,9 @@ impl Profile {
             }
             resolved.data["hal"][k] = v.clone();
             overlay::replace_origin(&mut resolved.origins, &format!("hal.{k}"), v, &path);
+        }
+        if let Some(cargo) = child.as_object_mut().unwrap().remove("cargo") {
+            merge_cargo(&mut resolved.data, &cargo, &path, &mut resolved.origins)?;
         }
         overlay::merge(
             &mut resolved.data,
@@ -1976,6 +2027,26 @@ mod tests {
         let profile = Profile::resolve(root, "child").unwrap();
         assert_eq!(profile.data["metadata"]["product"]["revision"], "A");
         assert_eq!(profile.data["build"]["size-optimized"], true);
+    }
+
+    #[test]
+    fn cargo_requests_merge_by_feature_across_profiles_and_overlays() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = &temporary.0;
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        let dir = root.join("tests/profiles");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("base.toml"), "[cargo]\ndefault-features=false\n[cargo.features]\nprobe=true\nextra=true\n").unwrap();
+        fs::write(dir.join("child.toml"), "extends='base'\n[cargo.features]\nextra=false\n").unwrap();
+        let overlay = dir.join("product.overlay.toml");
+        fs::write(&overlay, "[cargo.features]\nextra=true\nprobe=false\n").unwrap();
+        let profile = Profile::resolve_with_overlays(root, "child", &[overlay.clone()]).unwrap();
+        assert_eq!(profile.data["cargo"], json!({"default-features":false,"features":{"probe":false,"extra":true}}));
+        assert_eq!(profile.source_of("cargo.features.probe"), Some(overlay.canonicalize().unwrap().as_path()));
+        for invalid in ["[cargo.features]\nprobe='true'\n", "[cargo]\ndefault-features=1\n", "[cargo]\nunknown=true\n", "[cargo.features]\n'person-model'=true\n"] {
+            fs::write(&overlay, invalid).unwrap();
+            assert!(Profile::resolve_with_overlays(root, "child", &[overlay.clone()]).is_err());
+        }
     }
 
     #[test]
