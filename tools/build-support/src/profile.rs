@@ -2040,12 +2040,12 @@ mod tests {
         fs::write(dir.join("child.toml"), "extends='base'\n[cargo.features]\nextra=false\n").unwrap();
         let overlay = dir.join("product.overlay.toml");
         fs::write(&overlay, "[cargo.features]\nextra=true\nprobe=false\n").unwrap();
-        let profile = Profile::resolve_with_overlays(root, "child", &[overlay.clone()]).unwrap();
+        let profile = Profile::resolve_with_overlays(root, "child", std::slice::from_ref(&overlay)).unwrap();
         assert_eq!(profile.data["cargo"], json!({"default-features":false,"features":{"probe":false,"extra":true}}));
         assert_eq!(profile.source_of("cargo.features.probe"), Some(overlay.canonicalize().unwrap().as_path()));
         for invalid in ["[cargo.features]\nprobe='true'\n", "[cargo]\ndefault-features=1\n", "[cargo]\nunknown=true\n", "[cargo.features]\n'person-model'=true\n"] {
             fs::write(&overlay, invalid).unwrap();
-            assert!(Profile::resolve_with_overlays(root, "child", &[overlay.clone()]).is_err());
+            assert!(Profile::resolve_with_overlays(root, "child", std::slice::from_ref(&overlay)).is_err());
         }
     }
 
