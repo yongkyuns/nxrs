@@ -291,9 +291,16 @@ becomes available after resolution. During editing, one Kconfiglib model
 returns updates for changed settings. Save & sync checks the reviewed draft
 with standalone `olddefconfig` before writing the source files.
 
-The native board `defconfig` supplies board defaults. BSP resource bindings
-and build rules supply their generated settings. Put additional product-specific
-native requests directly in profiles and TOML overlays:
+The native board `defconfig` supplies board defaults. NXRS validates the
+original assignments in custom board definitions against the standalone native
+board configuration, including symbol types and effective values. This catches
+settings that `olddefconfig` would silently discard. Host and application paths
+follow NuttX's preparation rules. Product profiles may override board defaults
+and change which dependencies are active. The pinned upstream board definitions
+continue to use NuttX's native preparation.
+
+BSP resource bindings and build rules supply their generated settings. Put
+additional product-specific native requests directly in profiles and TOML overlays:
 
 ```toml
 [kconfig.values]

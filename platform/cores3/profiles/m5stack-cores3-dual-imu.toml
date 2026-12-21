@@ -204,7 +204,6 @@ DEBUG_FEATURES = "default"
 DEV_GPIO = "default"
 ESP32S3_SPIRAM_MODE_OCT = "default"
 ESPRESSIF_GPIO_IRQ = "default"
-SMP = "default"
 
 [kconfig.require]
 BUILD_FLAT = true

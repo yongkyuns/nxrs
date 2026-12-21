@@ -21,7 +21,8 @@ device = "/dev/spi2"
 size-optimized = true
 
 [kconfig.values]
-RAW_BINARY = true
+# The display-only product does not use external RAM.
+ESP32S3_SPIRAM = false
 ESP32S3_M5_CORES3_LCD = true
 ESP32S3_I2C0 = true
 ESP32S3_I2C0_MASTER_MODE = true
@@ -32,10 +33,6 @@ SPI_CMDDATA = true
 SPI_DRIVER = true
 OTHER_SERIAL_CONSOLE = true
 NET = false
-SMP = false
-ESPRESSIF_WIFI = false
-ESPRESSIF_BLE = false
-ESP32S3_QEMU_IMAGE = false
 ESP32S3_SPI_DMA = false
 ESP32S3_SPI_UDCS = false
 ESP32S3_SPI3 = false
@@ -43,7 +40,6 @@ SPI_HWFEATURES = false
 MMCSD_SPI = false
 I2C_POLLED = false
 UART0_SERIAL_CONSOLE = false
-DISABLE_PTHREAD = false
 NSH_PIPELINE = false
 ESP32S3_I2C0_SDAPIN = 12
 ESP32S3_I2C0_SCLPIN = 11
