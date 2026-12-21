@@ -1733,6 +1733,28 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
             result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_rp23xx_xip_restore_preserves_rom_mode_or_falls_back(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        code = (source / "arch/arm/src/rp23xx/rp23xx_flash_mtd.c").read_text()
+        definitions = []
+        for name in ("struct rp23xx_qspi_state_s", "enum rp23xx_rom_xip_mode_e"):
+            begin = code.index(name + "\n{")
+            definitions.append(code[begin:code.index("\n};", begin) + 3])
+        for name in ("rp23xx_flash_begin", "rp23xx_flash_end"):
+            definitions.append(function_definition(code, f"static void RAM_CODE({name})("))
+        (self.base / "rp23xx-xip-restore.h").write_text("\n".join(definitions))
+        executable = self.base / "xip-restore"
+        result = subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            "-I", str(self.base), str(ROOT / "tests/nuttx-std/rp23xx-xip-restore.c"),
+            "-o", str(executable)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rp23xx_dma_status_acknowledges_owned_mask(self):
         source, upstream, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)

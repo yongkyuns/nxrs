@@ -253,6 +253,13 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["cores3-camera-qualification"],
                     **dict.fromkeys(("boot", "settings", "watchdog"), "nuttx"),
                 }
+                expected["cores3-camera-pil"] = expected["m5stack-cores3-camera"]
+                expected["mps2-an521-camera-pil"] = {"camera": "mock", "imu": "mock", "gnss": "mock"}
+                expected["pico2w-camera-loopback"] = {"camera": "mock"}
+                expected["pico2w-camera-pil"] = {
+                    "camera": "mock",
+                    **dict.fromkeys(("console", "execution", "settings", "tls", "wifi"), "nuttx"),
+                }
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
@@ -537,8 +544,14 @@ class FirmwareFrontendTests(unittest.TestCase):
         for name, _ in firmware_profiles():
             config = native_settings(PLATFORM_CONFIG.resolve(name))
             enabled = name in ("pico2w-wifi", "pico2w-ble", "pico2w-radio", "pico2w-mpsc",
+<<<<<<< HEAD
                                "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse")
             self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
+=======
+                               "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse",
+                               "pico2w-camera-loopback", "pico2w-camera-pil")
+            self.assertEqual("CDCACM_1200BPS_BOOTLOADER" in config["enable"], enabled)
+>>>>>>> e7d1ba50 (Fix Pico Home Cam boot stack and preserve fast XIP across settings writes)
             if enabled:
                 for symbol in ("BOARD_USBDEV_BOOTLOADER", "CDCACM_1200BPS_BOOTLOADER"):
                     self.assert_native(config, f"CONFIG_{symbol}=y")

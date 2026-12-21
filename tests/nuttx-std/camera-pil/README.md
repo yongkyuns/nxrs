@@ -253,13 +253,47 @@ before installing a test image. Use `run.py --nsh-start` with
 `--labels tests/nuttx-std/camera-pil/pico2w-case.json` and the same gateway options
 shown above. Restore and verify the original entire flash on completion.
 
-The target build passes the ARM ABI and provider checks. Its NuttShell-first
-configuration defers the XIP recording lookup until acquisition. After verified
-installation and a successful ROM reboot, USB serial did not enumerate. The
-combined radio and settings profile still fails to reach USB NuttShell with
-the longer entropy budget. Full authenticated streaming and its resource
-measurements are pending. The verified full-flash backup is retained
-for BOOTSEL recovery. A smaller radio-free control image can be built using
-`app/std-demo` with the existing `pico2w-std-qualification` profile. Verify that
-NuttShell responds to `uname -a` and `std_demo --list` before enabling Wi-Fi,
-settings or the camera test.
+### Physical streaming result
+
+The normal `pico2w-camera-pil` firmware completed the full requested 75-second
+WPA2 and mutual-TLS test through the production gateway. The qualification
+requires a complete measurement window and rejects an early end of the stream.
+
+| Measurement | Pico 2 W |
+| --- | ---: |
+| Decoded video | 1,302 frames in 75.05 s |
+| Steady decoded video | 17.00 FPS |
+| Scheduled / borrowed source rate | 17.00 / 17.00 FPS |
+| Superseded inputs / missing decoded frame sequences | 0 / 0 |
+| Invalid images or source identity / timestamp errors | 0 |
+| Minimum luma PSNR | 39.89 dB |
+| Replay-to-decoder latency estimate | 110.6 ms median, 120.0 ms p95 |
+| Single-core CPU busy | 73.3% |
+| Shared user/kernel heap used | 227,520 B |
+| Shared user/kernel heap free | 221,072 B |
+| Largest free block | 220,680 B |
+| Raw fixture heap allocation / frame copy | 0 B / 0 |
+
+The initial decoder backlog briefly increased the latency estimate to 1.59 s.
+After the first five seconds, delivery matched the 17 Hz source. Both free heap
+and largest free block remained constant throughout the sampled stream. The
+flat Pico build has one shared heap, so the native user and kernel counters
+describe the same memory. No detection model is selected for this profile.
+
+The board initialization thread must accommodate NVS and radio bring-up before
+USB NuttShell starts. The 2 KiB reservation was insufficient: the isolated NVS
+probe used 2,388 bytes and the full profile used 2,396 bytes. The product profile
+reserves 3,328 bytes for this temporary thread, giving 3,080 usable bytes and
+more than 20% measured headroom. The flash configuration also keeps the
+boot-selected EBh quad-read mode and divisor 3 when the ROM can restore it
+exactly. This avoids the slow 03h serial-read mode after settings writes. The
+full Pico image is 660,696 bytes, 112 bytes larger than the prior entropy-fixed
+image. Firmware and XIP recording readback matched after the settings writes.
+The original 4 MiB flash was restored and independently verified. See
+[the native patch](../../../docs/upstream-patchsets.md) for the fallback and qualification.
+
+For stack and flash diagnostics, optionally add the test-only
+`qemu/board_stack.c` target source with `EXTRALINKCMDS=--wrap=board_late_initialize`
+and `--kconfig-disable NSH_DISABLE_MW`. Use the ELF symbol addresses of
+`pil_board_stack` and `pil_xip_state` to read the retained watermark and QMI
+configuration from NuttShell. The ordinary profile builds without these probes.

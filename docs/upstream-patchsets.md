@@ -82,6 +82,7 @@ and retired investigation tools are not silently renumbered.
 | Pico board and radio assets | 0009, 0011–0012, 0021, 0028 | Pico 2 W wiring, firmware validation, CLM alignment, calibration and open-network setup |
 | Pico shared Wi-Fi/Bluetooth transport | 0013–0015, 0027, 0029, 0036–0038, 0040–0041 | HCI rings and power ownership; bounded frames, backpressure, receive validation and error propagation |
 | RP2350 transfer correctness | 0044–0045, 0047–0049 | PIO receive counts/request mapping, DMA acknowledgement/lifetime and invalid FIFO-read detection |
+| RP2350 flash XIP | 0198 | Restore supported ROM flash read modes and clock divisors after flash operations, with the conservative ROM fallback |
 | Bluetooth command and connection ownership | 0017, 0035, 0039, 0051, 0065 | HCI waiter lifetime, quiescent callbacks, ACL credits, disconnect reason and retryable scan cleanup |
 | Bluetooth interoperability | 0019–0020, 0023, 0026, 0030 | Host receive capacity, MTU negotiation, accurate advertising state/errors and normal-send log level |
 | Portable GATT client | 0059–0063 | Pending-request completion, discovery bounds/status, negotiated MTU and correct short UUID expansion |
@@ -161,8 +162,19 @@ including startup. Failure disables the source, clears partial output and keeps
 reads closed until reboot. `RP23XX_RNG_POLL_TIMEOUT` controls the busy-wait budget;
 interrupts and mutex contention can extend wall time. This does not enable the
 RNG in a product or qualify an application deadline.
-The existing Pico 2 compile fixture enables this driver and checks the resolved
-hardware-source configuration; running it on a board remains unqualified.
+The Pico 2 W camera qualification exercised the physical driver. At its default
+sampling interval a 100 ms poll budget failed, while a one-second budget
+supported complete 32-byte and 128-byte reads. See the
+[physical test](../tests/nuttx-std/camera-pil/README.md#pico-2-w-qualification).
+
+Patch 0198 preserves ROM-selected command-prefixed XIP modes and clock divisors
+in the safe flash path. It calls the documented RP2350 ROM read-mode selector,
+checks the resulting QMI configuration before returning to flash, and uses the
+existing serial-read fallback for configurations it cannot reproduce. The Pico
+2 W boot probe verified that the original EBh quad-read mode with divisor 3
+survived NVS initialization. The host test exercises the fallback and retained
+CS1 register state. See the
+[Pico SDK ROM API](https://github.com/raspberrypi/pico-sdk/blob/master/src/rp2_common/pico_bootrom/include/pico/bootrom.h).
 
 Patch 0091 removes the clock-derived fallback from NuttX's infallible random API.
 Fallible consumers should use `getrandom()` and handle errors. A device read

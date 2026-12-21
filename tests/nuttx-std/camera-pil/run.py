@@ -239,7 +239,9 @@ def run(args):
         print(json.dumps(data, indent=2), flush=True)
         classification = data["classification"]
         required_classes = {label["person"] for label in case["labels"]}
-        if (data["decoded_fps"] < 10 or data["raw_scheduled_fps"] < 16.5 or (required_classes and (data["fresh_detection_hz"] < .8 or data["accuracy"] is None))
+        if (data["seconds"] < args.seconds
+                or data["decoded_fps"] < 10 or data["raw_scheduled_fps"] < 16.5
+                or (required_classes and (data["fresh_detection_hz"] < .8 or data["accuracy"] is None))
                 or (not required_classes and data["fresh_detections"] != 0)
                 or data["luma_psnr_db_min"] < 20
                 or (True in required_classes and not (classification["tp"] + classification["fn"]))
