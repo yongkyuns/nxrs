@@ -128,6 +128,8 @@ def main():
     try:
         text = execute(args)
         result = validate_recorded(metadata, text, {'motion'})
+        counts = metadata['streams']
+        assert f"REPLAY_DRAINED imu={counts['imu']['rows']} gnss={counts['gnss']['rows']}" in text, 'input did not drain before retirement'
         assert 'REPLAY_HAL_DROPS imu=0 gnss=0' in text
         assert 'REPLAY_SOURCE_RETIRED' in text, 'filter replacement was not exercised'
         result['resources'] = resources(text, imu_count=1, owner='motion_replay')

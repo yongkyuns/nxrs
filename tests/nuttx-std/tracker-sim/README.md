@@ -745,8 +745,9 @@ python3 tests/nuttx-std/tracker-sim/cortex-m33/run.py \
 
 The test checks all input counts and initialized navigation before, during and
 after the 59-second outage, the existing stack headroom floor, and native
-faults. After the full-rate window, an explicit terminal IMU failure checks
-filter replacement and estimate retirement on the same worker stack. It measures guest idle and fusion task time at scheduler switches
+faults. The fixture waits for both final recorded sequences to reach the
+estimator before causing a terminal IMU failure. This checks filter replacement
+and estimate retirement on the same worker stack. It measures guest idle and fusion task time at scheduler switches
 using the monotonic timer, because the model's performance clock returned
 zero. The corrected run completed all 24,245 inputs without reset or loss.
 The fusion worker used 37,856 of 61,216 usable stack bytes, leaving 38.2%.

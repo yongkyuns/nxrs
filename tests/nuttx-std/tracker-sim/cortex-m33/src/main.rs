@@ -67,16 +67,10 @@ fn main() {
     let (imu_publisher, _imu_readers) = imu_service::publication::<2>(freshness);
     let (gnss_publisher, _gnss_readers) = gnss_service::publication::<2>(Duration::from_secs(2));
     let mut imu = imu_service::ImuService::new()
-        .start_published_on(&IMU, imu_publisher, move |event| {
-            let _ = inputs.imu.accept(event.value);
-            Ok(())
-        })
+        .start_published_on(&IMU, imu_publisher, move |event| inputs.imu.accept(event.value))
         .unwrap();
     let mut gnss = gnss_service::GnssService::new()
-        .start_published_on(&GNSS, gnss_publisher, move |event| {
-            let _ = inputs.gnss.accept(event.value);
-            Ok(())
-        })
+        .start_published_on(&GNSS, gnss_publisher, move |event| inputs.gnss.accept(event.value))
         .unwrap();
     let origin = Instant::now();
     let duration = Duration::from_micros(header.duration_us.into());
@@ -90,10 +84,36 @@ fn main() {
             (origin + Duration::from_secs(second)).saturating_duration_since(Instant::now()),
         );
         report(&mut fusion);
-        if second % 10 == 0 && second > 0 {
+        if second % 10 == 0 && second > 0 && second < duration.as_secs() {
             measure();
         }
     }
+    // The acquisition barrier owns the replay epoch. The command's own clock
+    // can start before it, and the final numerical update can publish later.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(estimate) = fusion
+            .latest()
+            .unwrap()
+            .and_then(|snapshot| snapshot.estimates[0])
+        {
+            if estimate.imu_sequence == header.imu_records as u64
+                && estimate.gnss_sequence == header.gnss_records as u64
+            {
+                assert_eq!(estimate.issue, None);
+                assert_eq!((estimate.rejected_imu, estimate.rejected_gnss), (0, 0));
+                assert_eq!(estimate.imu_discontinuities, 0);
+                println!(
+                    "REPLAY_DRAINED imu={} gnss={}",
+                    estimate.imu_sequence, estimate.gnss_sequence
+                );
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline, "recorded input did not drain");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    measure();
     let (imu_dropped, gnss_dropped) = (imu.dropped(), gnss.dropped());
     imu.join().unwrap();
     gnss.join().unwrap();
