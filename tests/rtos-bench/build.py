@@ -259,9 +259,9 @@ def main():
         rust_bin = args.rust_bin
         rust_command = 'rt_minimal' if rust_bin == 'rt-minimal' else 'rt_bench'
         abi_profile = 'minimal' if rust_bin == 'rt-minimal' else 'active'
-        run(['bash', ROOT / 'tools/build-nuttx-std-app.sh', '--app-manifest', HERE / 'rust/Cargo.toml',
+        run(['bash', ROOT / 'tools/build-nuttx-std-app.sh', '--manifest-path', HERE / 'rust/Cargo.toml',
              '--app-package', 'nxrs-rt-bench', '--bin', rust_bin, '--command', rust_command,
-             '--priority', '100', '--stack-size', '65536', '--platform', args.platform, '--out', out,
+             '--priority', '100', '--stack-size', '65536', '--target', args.platform.replace('-', '_'), '--out', out,
              '--abi-profile', abi_profile], env=env)
         profile = tomllib.loads((ROOT / f'tests/profiles/{args.platform}.toml').read_text())
         image = out / 'nuttx/nuttx'

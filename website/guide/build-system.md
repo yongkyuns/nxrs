@@ -14,12 +14,12 @@ Run these commands from the NXRS checkout. It defines `cargo nxrs` in [`.cargo/c
 | Test a portable package | `cargo test --locked -p nxrs-std-demo` | Tests the selected Cargo package without a firmware image |
 | List available choices | `cargo nxrs apps` and `cargo nxrs platforms` | Lists repository applications and platform families |
 | Inspect profile composition | `cargo nxrs profile --platform esp32s3-qemu-mock` | Resolves a named profile and prints its configuration as JSON |
-| Edit native NuttX settings | `cargo nxrs config --app event-demo --platform cores3` | Searches settings, previews native resolution, and saves to the owning sources |
-| Check native settings | `cargo nxrs config check --app event-demo --platform cores3` | Verifies the effective NuttX configuration without compiling firmware |
-| Plan a firmware build | `cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock --dry-run` | Validates the selection and prints the build plan |
+| Edit native NuttX settings | `cargo nxrs config event_demo-cores3` | Searches settings, previews native resolution, and saves to the owning sources |
+| Check native settings | `cargo nxrs config check event_demo-cores3` | Verifies the effective NuttX configuration without compiling firmware |
+| Plan a firmware build | `cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock --dry-run` | Validates the selection and prints the build plan |
 | Build the firmware | The same build command without `--dry-run` | Prepares the selected toolchain inputs, compiles source, links, and checks artifacts |
 
-The `profile` inspection command uses `--platform` for either a platform family or a named profile. The `build` command distinguishes `--platform` (a family default) from `--profile` (a specific configuration). An NXRS profile is also different from a Cargo optimization profile: `cargo nxrs build` uses Cargo's release build settings.
+The `profile` inspection command uses `--platform` for either a platform family or a named profile. The `build` command accepts an app-target identifier, including explicit qualification targets. An NXRS profile is also different from a Cargo optimization profile: `cargo nxrs build` uses Cargo's release build settings.
 
 ## Know which input owns a decision
 
@@ -58,10 +58,10 @@ With the tutorial package beside the NXRS checkout, inspect its profile and buil
 
 ```sh
 cargo nxrs profile --platform esp32s3-qemu-mock --manifest-path ../my-firmware/Cargo.toml
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock --dry-run
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock --dry-run
 ```
 
-The first command prints the resolved profile, including source paths and any composition information. The second prints the selected binary, shell command, backend, output directory, and deployment inputs. For the first tutorial application, the default output is `target/build/hello/esp32s3-qemu-mock/`.
+The first command prints the resolved profile, including source paths and any composition information. The second prints the selected binary, shell command, backend, output directory, and deployment inputs. For the first tutorial application, the default output is `target/build/hello-esp32s3_qemu_mock/`.
 
 A dry run catches selection and profile errors without compiling. Its dependency resolution remains `pending`; driver, resource, and model feature requests are not yet a completed Cargo result. It does not resolve native Kconfig, check that the target compiler is installed, prove that an image links, or verify attached hardware. Use `cargo nxrs config check` with the same application/profile selections to check effective native settings before the real build and target execution.
 
@@ -69,7 +69,7 @@ Use `cargo nxrs config --help` for native editing and inspection, and `cargo nxr
 
 ## Read the build output
 
-The default directory is `target/build/<binary>/<profile>/`. `--out` selects a different directory relative to the NXRS root. Keep separate output directories for concurrent builds.
+The default directory is `target/build/<app-target>/`. `--out` selects a different directory relative to the NXRS root. Keep separate output directories for concurrent builds.
 
 | NuttX output | Use it to answer |
 | --- | --- |
@@ -98,7 +98,7 @@ Profile, compiler, SDK, patch, or other configuration changes can invalidate ret
 Use `--clean` when you intentionally need a fresh build or the frontend requests it for inconsistent retained state:
 
 ```sh
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock --clean
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock --clean
 ```
 
 Clean the selected output through the frontend. Its ownership checks protect unrelated directories. Do not edit generated native headers, resolved configuration, or prepared helper files as a way to configure the product; change the owning source or profile and rebuild.

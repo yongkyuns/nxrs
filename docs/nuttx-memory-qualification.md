@@ -75,7 +75,7 @@ the OS allocator.
 
 ```sh
 python3 tools/nuttx-trace-to-perfetto.py console.txt diagnostic-trace.json \
-  --elf target/build/<app>/<profile>/nuttx/nuttx
+  --elf target/build/<app-target>/nuttx/nuttx
 ```
 
 Open the JSON in [Memory Explorer](../tools/memory-explorer/README.md) or
@@ -230,14 +230,14 @@ is still executed twice in the same boot after the diagnostic cycles.
 The existing firmware qualification invokes this automatically:
 
 ```sh
-cargo nxrs build --app std-demo --profile mps2-an521-mock
-cargo nxrs build --app ao-stress --profile mps2-an521-mock
+cargo nxrs build std_demo-mps2_an521_mock
+cargo nxrs build ao_stress-mps2_an521_mock
 
 python3 tests/host/run-std-apps-nuttx.py \
   --qemu "$(command -v qemu-system-arm)" \
   --app ao-stress \
-  --image target/build/ao-stress/mps2-an521-mock/nuttx/nuttx \
-  --log target/build/ao-stress/mps2-an521-mock/console.log
+  --image target/build/ao_stress-mps2_an521_mock/nuttx/nuttx \
+  --log target/build/ao_stress-mps2_an521_mock/console.log
 ```
 
 Parser and false-success controls run independently on the host:
@@ -616,7 +616,7 @@ fixed record copies establish bounded record storage, not a timing bound for
 all possible note-driver callbacks.
 
 After the native allocator witness above has built, reuse the prepared product
-source from a normal `cargo nxrs build --app std-demo --profile mps2-an521-mock`
+source from a normal `cargo nxrs build std_demo-mps2_an521_mock`
 invocation. The example below assumes that product was built with
 `--out target/firmware/std-demo/mps2-an521-mock`. Run from the repository root
 with ARM GCC and a host C compiler on `PATH`, using a new output directory for

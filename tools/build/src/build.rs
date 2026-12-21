@@ -504,6 +504,17 @@ pub fn host(
     out: &Path,
     options: &Options,
 ) -> Result<()> {
+    run(&mut prepare_host(root, app, profile, out, options)?)
+}
+
+/// Prepare the host Cargo invocation and generated inputs for a build or editor check.
+pub fn prepare_host(
+    root: &Path,
+    app: &App,
+    profile: &Profile,
+    out: &Path,
+    options: &Options,
+) -> Result<Command> {
     let os = std::env::consts::OS;
     let mut evidence = deployment::validate(root, &app.manifest, profile, os)?;
     options.validate_for_backend(os)?;
@@ -539,7 +550,7 @@ pub fn host(
     evidence["driver_features"] = json!(selection.driver_features);
     evidence["capability_features"] = json!(selection.capability_features);
     write_json(&out.join("provider-selection.json"), &evidence)?;
-    run(&mut command)
+    Ok(command)
 }
 pub fn std_source(messages: &Path, sysroot: &Path, rustc: &Path, out: &Path) -> Result<()> {
     let mut selected = vec![];

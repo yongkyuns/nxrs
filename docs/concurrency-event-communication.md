@@ -455,7 +455,7 @@ artifact hashes were checked before and after retiring reproducible build
 caches. Reproduce each selected revision through the normal frontend:
 
 ```sh
-cargo nxrs build --app motion-tracker --profile mps2-an521-mock \
+cargo nxrs build motion_tracker-mps2_an521_mock \
   --out target/tracker-publication-comparison
 ```
 

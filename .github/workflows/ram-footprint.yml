@@ -110,7 +110,7 @@ jobs:
           mkdir -p "$ram_out"
           cargo +1.100.0 nxrs build \
             --manifest-path tests/ram-footprint-std/Cargo.toml \
-            --profile esp32s3-ram-footprint --bin "$RAM_BINARY" \
+            --target esp32s3_ram_footprint --bin "$RAM_BINARY" \
             --command ramprobe --stack-size 16384 --abi-profile minimal \
             --target-c-source tests/ram-footprint-std/ffi/observe.c \
             --out "$ram_out" 2>&1 | tee "$ram_out/build.log"

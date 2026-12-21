@@ -51,7 +51,7 @@ def build(case, kind, root, observe, panic_policy, network, float_printf):
     out = root / kind
     if kind == "rust":
         options = ["--manifest-path", HERE / "rust/Cargo.toml", "--bin", case,
-                   "--profile", PROFILE, "--out", out, "--command", "std_case",
+                   "--target", PROFILE.replace("-", "_"), "--out", out, "--command", "std_case",
                    "--priority", "100", "--stack-size", "16384", "--size-optimized"]
         if observe:
             options += ["--features", "observe", "--target-c-source", HERE / "c/observe.c"]

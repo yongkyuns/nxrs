@@ -87,7 +87,7 @@ def build(args):
     out.mkdir(parents=True, exist_ok=False)
     before = sources(args.qemu_clock_correction)
     command = ["cargo", "nxrs", "build", "--manifest-path", str(HERE / "Cargo.toml"),
-               "--profile", "mps2-an521-mock", "--out", str(out / "firmware"),
+               "--target", "mps2_an521_mock", "--out", str(out / "firmware"),
                "--target-c-source", str(HERE / "native.c"), "--target-c-source", str(TIMER),
                "--kconfig-enable" if args.mode == "software" else "--kconfig-disable",
                "CLOCK_TIMEKEEPING", "--kconfig-disable", "CLOCK_ADJTIME",

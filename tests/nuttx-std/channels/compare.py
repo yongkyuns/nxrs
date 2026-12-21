@@ -292,7 +292,7 @@ def build(out, frontend=None):
     build_id = identity(inputs)
     launcher = [str(frontend), "--workspace-root", str(ROOT)] if frontend else ["cargo", "nxrs"]
     command = [*launcher, "build", "--manifest-path", str(MANIFEST),
-               "--profile", inputs["profile"], "--out", str(firmware),
+               "--target", "profile_" + inputs["profile"].replace("-", "_"), "--out", str(firmware),
                "--target-c-source", str(HERE / "fixture/native.c"),
                "--kconfig-disable", "PRIORITY_INHERITANCE"]
     env = {**os.environ, "NXRS_SHARED_NUTTX_STD_SYSROOT": str(out / "toolchain"),

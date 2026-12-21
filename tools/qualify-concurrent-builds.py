@@ -315,7 +315,7 @@ def run(root: Path, requested: Path, revision: str, timeout: float,
         commands = {}
         for case in CASES:
             argv = [report["frontend"]["path"], "--workspace-root", str(root), "build",
-                    "--app", "event-demo", "--platform", "cores3"]
+                    "event_demo-cores3"]
             if case == "lsm6dso":
                 argv += ["--overlay", "tests/host/fixtures/lsm6dso-overlay.toml"]
             commands[case] = [*argv, "--out", str(outputs[case])]

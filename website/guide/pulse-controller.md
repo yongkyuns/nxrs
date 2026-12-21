@@ -159,7 +159,7 @@ The [QEMU profile](../../tests/profiles/esp32s3-qemu-pulse-mock.toml) extends `e
 
 <!-- tutorial:controller-build -->
 ```sh
-cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --profile esp32s3-qemu-pulse-mock
+cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --target esp32s3_qemu_pulse_mock
 ```
 
 <!-- tutorial:controller-qemu -->
@@ -167,7 +167,7 @@ cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --
 (
   source target/qemu-tools/environment.sh
   qemu-system-xtensa -nographic -machine esp32s3 -nic none -no-reboot -snapshot \
-    -drive file=target/build/controller/esp32s3-qemu-pulse-mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
+    -drive file=target/build/controller-esp32s3_qemu_pulse_mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
 )
 ```
 
@@ -199,7 +199,7 @@ Select one profile and use the same inspection/build sequence:
 profile=wroom-pulse
 cargo nxrs profile --platform "$profile" --manifest-path website/examples/pulse-controller/Cargo.toml
 cargo nxrs config check --manifest-path website/examples/pulse-controller/Cargo.toml --profile "$profile"
-cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --profile "$profile" --out "target/controller-$profile"
+cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --target "profile_$profile" --out "target/controller-$profile"
 sha256sum "target/controller-$profile/nuttx/nuttx" "target/controller-$profile/nuttx/nuttx.bin"
 ```
 

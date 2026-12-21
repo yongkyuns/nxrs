@@ -95,7 +95,7 @@ jobs:
           git -C external/nuttx rev-parse HEAD > "$BUILD/nuttx-pin.txt"
           python3 -m py_compile "$FIXTURE/probe.py" "$FIXTURE/qualify.py"
           cargo +1.100.0 nxrs build --manifest-path "$FIXTURE/Cargo.toml" \
-            --bin gdb-task-inspection --profile "${{ matrix.profile }}" \
+            --bin gdb-task-inspection --target "profile_${{ matrix.profile }}" \
             --command dl_probe --stack-size 65536 --priority 100 \
             --target-c-source "$FIXTURE/native.c" --size-optimized \
             --kconfig-disable DEBUG_NOOPT --kconfig-enable DEBUG_FULLOPT \

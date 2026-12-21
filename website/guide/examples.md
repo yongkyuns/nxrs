@@ -68,10 +68,10 @@ The implementations are in [collections.rs](../../app/std-demo/src/collections.r
 After completing the target setup in [Building for NuttX](firmware.md), build this repository application with:
 
 ```sh
-cargo nxrs build --app std-demo --profile esp32s3-qemu-mock
+cargo nxrs build std_demo-esp32s3_qemu_mock
 ```
 
-Use the tutorial's QEMU invocation with the image path changed to `target/build/std-demo/esp32s3-qemu-mock/nuttx/nuttx.merged.bin`. At `nsh>`, run `std_demo --case channels`. The Cargo application name uses a hyphen; its registered NSH command uses an underscore.
+Use the tutorial's QEMU invocation with the image path changed to `target/build/std_demo-esp32s3_qemu_mock/nuttx/nuttx.merged.bin`. At `nsh>`, run `std_demo --case channels`. The Cargo application name uses a hyphen; its registered NSH command uses an underscore.
 
 Use [Standard-library APIs](standard-library.md) to choose APIs for your own code and the [recipe reference](../../docs/std-demo-and-ao-stress.md#the-curated-recipes) for details.
 
@@ -171,8 +171,8 @@ The two devices share the bus and have separate acquisition sessions.
 
 ```sh
 cargo nxrs profile --platform cores3 --overlay second-bmi270.toml
-cargo nxrs build --app dual-imu-demo --platform cores3 --overlay second-bmi270.toml --dry-run
-cargo nxrs build --app dual-imu-demo --platform cores3 --overlay second-bmi270.toml --out target/cores3-dual-imu
+cargo nxrs build dual_imu_demo-m5stack_cores3_gnss --overlay second-bmi270.toml --dry-run
+cargo nxrs build dual_imu_demo-m5stack_cores3_gnss --overlay second-bmi270.toml --out target/cores3-dual-imu
 ```
 
 The resolved profile should list both addresses on `/dev/i2c0`. On a CoreS3
@@ -207,7 +207,7 @@ connection is required for the compute measurement.
 
 ```sh
 cargo run --locked --release -p nxrs-microduck -- --steps 1500
-cargo nxrs build --app microduck --profile m5stack-cores3-microduck
+cargo nxrs build microduck-cores3
 ```
 
 Host results describe host execution. Board timing and a complete robot's sensor

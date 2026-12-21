@@ -1,20 +1,20 @@
 # Profiles and overlays
 
-To run the same application on a different board, choose a profile that provides the resources it needs. A profile selects the board, drivers, and named devices. Apply an overlay when you need a variation of an existing profile, such as a different device address or pin assignment.
+To run the same application on a different board, choose an application and target, such as `cargo nxrs build motion_tracker-cores3`. NXRS resolves the profile that supplies the board, drivers and named devices. Apply an overlay when you need a variation of an existing profile, such as a different device address or pin assignment.
 
 Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit a native NuttX setting, go to [Configure NuttX](#configure-nuttx). The [firmware walkthrough](firmware.md) uses the same selection process in QEMU.
 
-## Application and platform are separate inputs
+## Application and target are separate inputs
 
-An application is a Cargo package. A profile describes where it runs. This command plans an ESP32-S3 QEMU build of the standard-library demo.
+An application is a Cargo package. A target identifies the board or host OS. NXRS resolves the active configuration automatically. For a particular qualification build, this command plans an ESP32-S3 QEMU build of the standard-library demo.
 
 ```sh
-cargo nxrs build --app std-demo --profile esp32s3-qemu-mock --dry-run
+cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
 The same application can be built with a different profile without adding board branches to its `main()` function.
 
-`cargo nxrs platforms` lists platform families. `--platform` uses a family's default profile; `--profile` selects a specific configuration. When both are supplied, the profile must belong to that family. Use an explicit profile when reproducing a build.
+`cargo nxrs targets` lists app-target build targets. Use `cargo nxrs build event_demo-cores3` or `cargo nxrs build --app event-demo --target cores3`. An application can select a different target configuration in its `targets.toml`. Use a named qualification target such as `std_demo-esp32s3_qemu_mock` when testing a particular configuration. `cargo nxrs targets --all` lists these additional targets.
 
 | Selection | Meaning | Where to find it |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ that you plan to build.
 ```sh
 cargo nxrs platforms
 cargo nxrs profile --platform esp32s3-qemu-mock
-cargo nxrs build --app std-demo --profile esp32s3-qemu-mock --dry-run
+cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
 The default configurations are under [the platform directories](../../platform/). Use [tests/profiles](../../tests/profiles/) to find a specific test or qualification input.
@@ -161,10 +161,10 @@ On macOS, NXRS uses `python3` and downloads any missing pinned Kconfig tools to 
 **Save & sync also needs the target's compiler and SDK** to prepare build inputs. The [firmware setup](firmware.md#prepare-ubuntu) supplies these for the ESP32-S3 tutorial.
 
 ```sh
-cargo nxrs config --app event-demo --platform cores3
+cargo nxrs config event_demo-cores3
 ```
 
-With no arguments, the terminal command offers application and NuttX platform choices. From inside `app/<name>/`, it infers the application. Use the same `--manifest-path`, `--profile`, and ordered `--overlay` arguments as your build for an external application or product variant. `cargo nxrs config --help` lists selections and examples.
+With no arguments, the terminal command offers application and NuttX target choices. From inside `app/<name>/`, it infers the application. Use the same `--manifest-path`, `--target`, and ordered `--overlay` arguments as your build for an external application or product variant. `cargo nxrs config --help` lists selections and examples.
 
 Press **F3** to browse NuttX product profiles in the editor. Type a profile or board name to filter the list, then use ↑ and ↓ and press Enter to open a profile for the current application. The editor keeps your command-line overlays and checks that the selected profile works with them. If you have unsaved edits, you can cancel and save them first. A failed switch leaves the current profile and draft open.
 
@@ -203,8 +203,8 @@ counting semaphores keep the `NONE` protocol.
 You can inspect the policy alongside the selected profile:
 
 ```sh
-cargo nxrs config explain CONFIG_PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT --app event-demo --platform cores3
-cargo nxrs build --app event-demo --platform cores3 --dry-run
+cargo nxrs config explain CONFIG_PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT event_demo-cores3
+cargo nxrs build event_demo-cores3 --dry-run
 ```
 
 The dry-run report includes `mutex_policy`. A real build retains the effective
@@ -248,10 +248,10 @@ An inherited fragment keeps its original owner, so editing it affects every prof
 Scripts use explicit selections and the same native resolution as the editor:
 
 ```sh
-cargo nxrs config check --app event-demo --platform cores3
-cargo nxrs config show --app event-demo --platform cores3
-cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS --app event-demo --platform cores3
-cargo nxrs build --app event-demo --platform cores3
+cargo nxrs config check event_demo-cores3
+cargo nxrs config show event_demo-cores3
+cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS event_demo-cores3
+cargo nxrs build event_demo-cores3
 ```
 
 `check` reports configuration problems; `show` prints JSON; `explain` describes one setting's dependencies and ownership. The ordinary build consumes the saved fragment and resource inputs. Save & sync refreshes prepared inputs and any [Zed context](../../docs/editor-setup.md) already bound to that output directory; select that context once with `cargo nxrs editor --build-dir <path>`.
@@ -554,7 +554,7 @@ the Rust devices.
    settings that produce it. Select those mappings and supply the actual
    wiring in the profile. See [Add a peripheral](hardware.md#add-a-peripheral).
 4. Inspect the resolved profile with `cargo nxrs profile --platform <family>`.
-   Run `cargo nxrs build --app <app> --platform <family> --dry-run`, then build
+   Run `cargo nxrs build <app-target> --dry-run`, then build
    without `--dry-run`. The build applies the profile to the board defconfig,
    runs NuttX Kconfig, and saves the effective settings in `resolved.config`
    in the build output. Boot the resulting image and verify the endpoints and

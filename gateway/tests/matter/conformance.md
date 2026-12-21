@@ -116,7 +116,7 @@ settling interval. [Freenove pinout](https://github.com/Freenove/Freenove_ESP32_
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
-  --profile esp32s3-camera-microphone --stack-size 16384
+  --target esp32s3_camera_microphone --stack-size 16384
 ```
 
 The qualification command checks two capture sessions and reports only
