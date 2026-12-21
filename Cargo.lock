@@ -1958,6 +1958,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-camera-pil-qemu"
+version = "0.1.0"
+dependencies = [
+ "nxrs-camera",
+ "nxrs-home-cam",
+ "nxrs-stream-service",
+]
+
+[[package]]
 name = "nxrs-camera-test-support"
 version = "0.1.0"
 dependencies = [

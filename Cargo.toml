@@ -106,6 +106,7 @@ members = [
     "tests/nuttx-std/audio",
     "tests/nuttx-std/stream",
     "tests/nuttx-std/camera-pil",
+    "tests/nuttx-std/camera-pil/qemu",
     "tests/rtos-bench/rust",
 ]
 default-members = [

@@ -153,6 +153,45 @@ Its 1,842,792-byte image is 63 bytes smaller than the previous signed product.
 Static RAM and instruction SRAM text are unchanged, and flash text grew by 372
 bytes. The physical PIL setup uses the same effective native product configuration.
 
+## Cortex-M33 QEMU check
+
+Before flashing the Pico 2 W, run the compact camera path on QEMU's MPS2 AN521
+Cortex-M33 machine. A test-only native heap limit enforces the Pico's 520 KiB
+SRAM extent because MPS2 normally exposes its full SRAM bank. The runner verifies
+the effective heap size from NuttShell.
+The fixture uses the same recorded-frame borrowing code, software JPEG encoder,
+Home Cam `LiveCamera` and bounded HTTP stream service. Its peer reads the actual
+JPEG multipart response over NuttX TCP loopback. The recording is immutable
+firmware data in emulated flash. The test neither needs a physical camera nor
+allocates a raw-frame bank in RAM.
+
+Use the 160×120 recording preparation command in the Pico section, the normal
+ARM GNU build tools, QEMU and the host requirements shown above.
+
+```sh
+bash tests/nuttx-std/camera-pil/qemu/build.sh /path/to/pico-recording.bin \
+  --out /path/to/qemu-build
+python3 tests/nuttx-std/camera-pil/qemu/run.py \
+  --image /path/to/qemu-build/nuttx/nuttx \
+  --recording /path/to/pico-recording.bin --output /path/to/qemu-results
+```
+
+The test boots NuttShell, runs the production capture and plaintext stream APIs,
+requires 40 complete, ordered JPEGs and joins the receiver before stopping the
+camera. The host independently decodes six evenly spaced images and matches
+both their capture timestamps and embedded source markers, with a minimum
+20 dB luma PSNR. Three fresh QEMU boots passed, each producing and receiving
+all 40 images in 2.302–2.304 seconds of emulated time. The minimum decoded luma PSNR was 40.09 dB, with all six identities
+and timestamps correct and clean shutdown. The effective heap was 505,112 bytes,
+with a 196,136-byte peak and 488,400 bytes free after shutdown. Free space
+changed by 56 bytes, and the largest free block was unchanged at 485,960 bytes.
+
+MPS2 AN521 is an ARMv8-M software-path proxy. It does not expose the RP2350 USB,
+XIP controller, CYW43439 radio or a qualified TLS entropy provider. Its software
+floating-point timing differs from the Pico's product configuration. Physical
+boot, Wi-Fi, TLS and the full production commissioning path require the Pico
+qualification below.
+
 ## Pico 2 W qualification
 
 The `pico2w-camera-pil` profile uses the same Home Cam runtime with 160×120
@@ -179,8 +218,12 @@ before installing a test image. Use `run.py --nsh-start` with
 `--labels tests/nuttx-std/camera-pil/pico2w-case.json` and the same gateway options
 shown above. Restore and verify the original entire flash on completion.
 
-The target build passes the ARM ABI and provider checks. The first automatic
-startup image did not expose its USB console after flashing. A second build
-starts from NuttShell and defers the XIP recording lookup until application
-acquisition. Physical streaming and runtime memory qualification on Pico 2 W are pending
-board recovery. The verified flash backup is retained.
+The target build passes the ARM ABI and provider checks. Its NuttShell-first
+configuration defers the XIP recording lookup until acquisition. After verified
+installation and a successful ROM reboot, USB serial did not enumerate. The
+physical boot failure remains unresolved, so physical streaming and runtime
+memory measurements are pending. The verified full-flash backup is retained
+for BOOTSEL recovery. A smaller radio-free control image can be built using
+`app/std-demo` with the existing `pico2w-std-qualification` profile. Verify that
+NuttShell responds to `uname -a` and `std_demo --list` before enabling Wi-Fi,
+settings or the camera test.

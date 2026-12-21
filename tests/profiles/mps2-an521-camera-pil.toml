@@ -1,0 +1,20 @@
+# Cortex-M33 software-path proxy for the compact camera profile.
+extends = "mps2-an521-mock"
+hal = { camera = "mock" }
+
+[camera]
+jpeg-encoding = "software"
+width = 160
+height = 120
+jpeg-buffer-bytes = 16384
+
+[build]
+abi-profile = "minimal"
+size-optimized = true
+
+[kconfig]
+enable = ["DEBUG_FEATURES", "DEBUG_ASSERTIONS", "DEBUG_SYMBOLS", "DEBUG_LINK_MAP", "STACK_COLORATION", "NET", "NET_IPv4", "NET_TCP", "NET_TCPPROTO_OPTIONS", "NET_TCP_WRITE_BUFFERS", "NET_LOOPBACK", "NET_SOCKOPTS", "SCHED_HPWORK", "NETDEV_LATEINIT"]
+disable = ["ARCH_FPU", "SMP", "DISABLE_PTHREAD", "DEBUG_SCHED", "DEBUG_SCHED_ERROR"]
+set = ["RAM_SIZE=532480", "PTHREAD_STACK_DEFAULT=32768", "INIT_STACKSIZE=8192", "SCHED_HPWORKSTACKSIZE=4096", "NET_SEND_BUFSIZE=8192", "NET_MAX_SEND_BUFSIZE=8192"]
+require = ["CONFIG_ARCH_ARM=y", "CONFIG_ARCH_BOARD_MPS2_AN521=y", "CONFIG_NET_TCP=y", "CONFIG_NET_TCPPROTO_OPTIONS=y", "CONFIG_NET_TCP_WRITE_BUFFERS=y", "CONFIG_NET_LOOPBACK=y", "CONFIG_RAM_SIZE=532480", "CONFIG_STACK_COLORATION=y"]
+forbid-regex = "^CONFIG_(ARCH_FPU|SMP|DISABLE_PTHREAD|DEBUG_SCHED|DEBUG_SCHED_ERROR)=y$"
