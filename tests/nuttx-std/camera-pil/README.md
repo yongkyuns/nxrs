@@ -192,6 +192,37 @@ floating-point timing differs from the Pico's product configuration. Physical
 boot, Wi-Fi, TLS and the full production commissioning path require the Pico
 qualification below.
 
+## Physical Pico 2 W camera loopback
+
+Use the same compact fixture to isolate camera processing on the real RP2350
+before enabling the radio and TLS. The `pico2w-camera-loopback` profile uses the
+normal ARM hard-float Rust target, 160×120 recorded YUYV frames in XIP flash,
+software JPEG and NuttX TCP loopback. The receiver and image checks are shared
+with the QEMU test. Back up the board's complete flash before installing the
+image, and verify the exact Pico serial in BOOTSEL as described below.
+
+```sh
+NXRS_PIL_RECORDING=/path/to/pico-recording.bin cargo nxrs build \
+  --manifest-path tests/nuttx-std/camera-pil/qemu/Cargo.toml \
+  --profile pico2w-camera-loopback --stack-size 32768 --priority 100 \
+  --out /path/to/pico-loopback-build
+python3 tests/nuttx-std/camera-pil/qemu/run.py \
+  --port /dev/cu.usbmodem01 --recording /path/to/pico-recording.bin \
+  --output /path/to/pico-loopback-results
+```
+
+Install the firmware's `nuttx/nuttx.bin` at flash base `0x10000000`, verify it,
+and boot into USB NuttShell. The runner supplies the three-newline USB console
+handshake and qualifies the complete loopback response.
+
+Four physical runs completed, each delivering 40 frames and encoding 43 in
+2.48–2.50 seconds (16.0–16.1 delivered FPS). Decoded image identities and capture
+timestamps matched, with minimum luma PSNR 40.11 dB. The 503,200-byte heap
+peaked at 199,560 bytes used. After the first run, free heap was 482,528 bytes
+and the largest free block was 449,176 bytes. Both remained exactly constant
+across the next three runs in the same boot. Radio, TLS, camera sensor DMA and
+physical detection performance require their separate qualification.
+
 ## Pico 2 W qualification
 
 The `pico2w-camera-pil` profile uses the same Home Cam runtime with 160×120
@@ -199,8 +230,12 @@ raw replay, 16 KiB JPEG buffers, a 32 KiB TLS worker stack and persistent NuttX
 NVS settings. The four encoded-frame buffers therefore reserve 64 KiB. The raw
 recording is borrowed from the RP2350's execute-in-place flash mapping and adds
 no frame-bank allocation to SRAM. The profile selects software JPEG, WPA2 and
-mutual TLS. It uses the existing single-core Pico radio configuration. The
-current Pico profile has no detector or signed firmware update controller.
+mutual TLS. The hardware entropy poll budget is one second per 192-bit block.
+Physical reads of 32 and 128 bytes completed in 670 ms and 2.04 seconds,
+respectively, with the RP2350's health checks enabled. The shorter 100 ms
+budget fails before a conditioned block is ready. The profile uses the existing
+single-core Pico radio configuration and has no detector or signed firmware
+update controller.
 A physical camera also requires a supported sensor binding and driver.
 
 ```sh
@@ -221,8 +256,9 @@ shown above. Restore and verify the original entire flash on completion.
 The target build passes the ARM ABI and provider checks. Its NuttShell-first
 configuration defers the XIP recording lookup until acquisition. After verified
 installation and a successful ROM reboot, USB serial did not enumerate. The
-physical boot failure remains unresolved, so physical streaming and runtime
-memory measurements are pending. The verified full-flash backup is retained
+combined radio and settings profile still fails to reach USB NuttShell with
+the longer entropy budget. Full authenticated streaming and its resource
+measurements are pending. The verified full-flash backup is retained
 for BOOTSEL recovery. A smaller radio-free control image can be built using
 `app/std-demo` with the existing `pico2w-std-qualification` profile. Verify that
 NuttShell responds to `uname -a` and `std_demo --list` before enabling Wi-Fi,

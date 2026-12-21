@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the ARM proxy in QEMU and independently decode its loopback JPEGs."""
+"""Exercise the compact camera path in an ARM guest or on a Pico USB console."""
 import argparse
 import io
 import json
@@ -18,10 +18,7 @@ from measure import luma_psnr
 from prepare import HEADER, FPS
 
 
-def run(qemu, firmware, recording, output):
-    output.mkdir(parents=True, exist_ok=True)
-    report_path = output / "report.json"
-    report_path.unlink(missing_ok=True)
+def run_qemu(qemu, firmware, output):
     command = [qemu, "-machine", "mps2-an521", "-display", "none", "-serial", "stdio",
                "-monitor", "none", "-nic", "none", "-no-reboot", "-kernel", str(firmware)]
     captured = bytearray()
@@ -66,6 +63,53 @@ def run(qemu, firmware, recording, output):
                 process.kill()
                 process.wait(timeout=5)
             (output / "console.log").write_bytes(captured)
+    return captured
+
+
+def run_pico(port, output):
+    import serial
+
+    captured = bytearray()
+    with serial.Serial(port, 115200, timeout=.1, write_timeout=2, exclusive=True) as console:
+        def receive(marker, deadline):
+            response = bytearray()
+            while time.monotonic() < deadline:
+                data = console.read(4096)
+                response.extend(data)
+                captured.extend(data)
+                if b"PIL_QEMU_FAIL" in response or b"dump_tasks:" in response:
+                    raise RuntimeError("guest reported a failure")
+                position = response.find(marker)
+                if position >= 0 and b"nsh>" in response[position:]:
+                    return True
+            return False
+
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                # USB NSH starts only after three consecutive newlines.
+                console.write(b"\n\n\n")
+                console.flush()
+                if receive(b"nsh>", time.monotonic() + .5):
+                    break
+            else:
+                raise RuntimeError("Pico NuttShell did not become ready")
+            print("Pico NuttShell ready; checking heap and starting compact Home Cam test", flush=True)
+            for command, marker, timeout in ((b"free\n", b"Umem", 5),
+                                             (b"cam_pil_qemu\n", b"PIL_QEMU_STOPPED", 60),
+                                             (b"free\n", b"Umem", 5)):
+                for byte in command:
+                    console.write(bytes((byte,)))
+                    console.flush()
+                    time.sleep(.01)
+                if not receive(marker, time.monotonic() + timeout):
+                    raise RuntimeError(f"Pico did not complete {command!r}")
+        finally:
+            (output / "console.log").write_bytes(captured)
+    return captured
+
+
+def validate(captured, recording, report_path):
     transcript = captured.decode(errors="replace").replace("\r", "")
     assert "nsh>" in transcript, "NuttShell boot failed"
     result = re.search(r"PIL_QEMU_PASS delivered=(\d+) captured=(\d+) elapsed_ms=(\d+)", transcript)
@@ -109,8 +153,17 @@ def run(qemu, firmware, recording, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", default="qemu-system-arm")
-    parser.add_argument("--image", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--image", type=Path)
+    source.add_argument("--port", help="Pico USB serial console for the loopback firmware")
     parser.add_argument("--recording", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    run(args.qemu, args.image, args.recording, args.output)
+    args.output.mkdir(parents=True, exist_ok=True)
+    report_path = args.output / "report.json"
+    report_path.unlink(missing_ok=True)
+    if args.port:
+        captured = run_pico(args.port, args.output)
+    else:
+        captured = run_qemu(args.qemu, args.image, args.output)
+    validate(captured, args.recording, report_path)
