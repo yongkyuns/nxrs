@@ -119,3 +119,8 @@ disconnects a stalled viewer and returns the listener to accepting connections.
 actual SDK peers, rejected clients, reconnect, time failure, blocked-worker
 capture progress and teardown. Its debug/sanitizer host worker uses 256 KiB;
 the target compile fixture requests 64 KiB. Neither is a device peak measurement.
+
+The [recorded-video PIL test](../../tests/nuttx-std/camera-pil/README.md) runs the
+signed product on CoreS3 with a raw camera fixture beneath the production JPEG
+encoder. It measures decoded video, fresh detection, per-core CPU and heap
+usage using the normal authenticated network and gateway delivery path.

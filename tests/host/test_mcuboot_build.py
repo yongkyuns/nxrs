@@ -20,6 +20,13 @@ SPEC.loader.exec_module(BOOT)
 
 
 class BootWiringTests(unittest.TestCase):
+    def test_camera_pil_preserves_product_camera_and_runtime_configuration(self):
+        product = resolve("m5stack-cores3-camera")
+        pil = resolve("cores3-camera-pil")
+        self.assertEqual(pil["camera"], {**product["camera"], "device": "/dev/video-pil"})
+        for field in ("detector", "scheduling", "mcuboot", "init", "kconfig", "hal"):
+            self.assertEqual(pil[field], product[field], field)
+
     def test_direct_startup_requires_coherent_boot_and_bounded_native_args(self):
         configure = runpy.run_path(str(ROOT / "tools/build/nuttx/init.py"))["application_config"]
         profile = resolve("esp32s3-camera-stream-startup")

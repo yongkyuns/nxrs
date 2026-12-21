@@ -1,0 +1,8 @@
+# Same signed product settings; only the raw camera device is emulated.
+extends = "m5stack-cores3-camera"
+
+[camera]
+device = "/dev/video-pil"
+jpeg-encoding = "software-vector"
+dma-buffer-memory = "user"
+dma-buffer-count = 3
