@@ -1,0 +1,22 @@
+Subject: [PATCH] video: number completed frames before queue admission
+
+diff --git a/drivers/video/v4l2_cap.c b/drivers/video/v4l2_cap.c
+index 1afd6d3..e5550d8 100644
+--- a/drivers/video/v4l2_cap.c
++++ b/drivers/video/v4l2_cap.c
+@@ -2108,6 +2108,7 @@ static int complete_capture(uint8_t err_code,
+       type_inf->bufinf.vbuf_next->buf.flags = V4L2_BUF_FLAG_ERROR;
+     }
+ 
++  type_inf->bufinf.vbuf_next->buf.sequence = type_inf->seqnum++;
+   type_inf->bufinf.vbuf_next->buf.bytesused = datasize;
+   if (ts != NULL)
+     {
+@@ -2185,7 +2186,6 @@ static int complete_capture(uint8_t err_code,
+             df,
+             (FAR uint8_t *)container->buf.m.userptr,
+             container->buf.length);
+-          container->buf.sequence = type_inf->seqnum++;
+         }
+     }
+ 

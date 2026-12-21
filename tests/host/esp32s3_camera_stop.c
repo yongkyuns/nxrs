@@ -7,6 +7,10 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/time.h>
+#include <syslog.h>
+#include <time.h>
+static void clock_systime_timespec(struct timespec *ts)
+{ ts->tv_sec = 3; ts->tv_nsec = 250000000; }
 #include "dma_registers.h"
 #define IRAM_ATTR
 #define OK 0
@@ -69,7 +73,8 @@ static int last_error;
 static unsigned cpu, irq_registrations;
 static int irq_cpu = -1;
 static bool stop_from_callback, continue_from_callback;
-static unsigned gpio_disables;
+static unsigned gpio_disables, matrix_calls;
+static bool vsync_high = true, rise_on_start;
 static uint32_t read_dma(uint32_t reg, int channel)
 {
   assert(channel == 2); assert(++reads <= 20);
@@ -105,10 +110,13 @@ static void cam_ll_set_recv_data_bytelen(struct hw_s *hw, unsigned s) { (void)hw
 static void cam_ll_enable_vsync_filter(struct hw_s *hw, bool v) { (void)hw; (void)v; }
 static void cam_ll_enable_rgb_yuv_convert(struct hw_s *hw, bool v) { (void)hw; (void)v; }
 static void cam_ll_enable_vsync_generate_eof(struct hw_s *hw, bool v) { (void)hw; (void)v; }
-static void cam_ll_start(struct hw_s *hw) { (void)hw; }
+static void cam_ll_start(struct hw_s *hw)
+{ (void)hw; if (rise_on_start) vsync_high = true; }
 static unsigned cam_ll_get_interrupt_status(struct hw_s *hw) { (void)hw; return 1; }
-static int esp_gpioread(int pin) { return pin == CONFIG_ESP32S3_CAM_VSYNC_PIN; }
-static void esp_gpio_matrix_in(int pin, int sig, bool inv) { (void)pin; (void)sig; (void)inv; }
+static int esp_gpioread(int pin)
+{ return pin == CONFIG_ESP32S3_CAM_VSYNC_PIN && vsync_high; }
+static void esp_gpio_matrix_in(int pin, int sig, bool inv)
+{ (void)pin; (void)sig; (void)inv; matrix_calls++; }
 static void up_udelay(unsigned us) { (void)us; }
 static void esp32s3_dma_load(void *desc, int ch, bool tx) { (void)desc; (void)ch; (void)tx; }
 static void esp32s3_dma_enable(int ch, bool tx) { (void)ch; (void)tx; enables++; }
@@ -144,7 +152,12 @@ static int esp32s3_cam_stop_capture(struct imgdata_s *data);
 #include "camera_stop.inc"
 static void capture_done(int error, uint32_t len, const struct timeval *ts, void *arg)
 {
-  (void)len; (void)ts;
+  (void)len;
+#ifdef TEST_STAGED
+  assert(ts && ts->tv_sec == 3 && ts->tv_usec == 250000);
+#else
+  (void)ts;
+#endif
   struct esp32s3_cam_s *p = arg;
   callbacks++;
   last_error = error;
@@ -279,6 +292,31 @@ int main(int argc, char **argv)
       assert(cam_interrupt(0, NULL, &p) == 0 && enables == 0);
       cam_gpio_interrupt(&p);
       assert(enables == 1 && callbacks == 0 && p.vsync_cnt == 1);
+      break;
+    case 12: /* A delayed falling edge cannot arm in an active image. */
+      park = DMA_INLINK_PARK_CH0;
+      p.staged = p.gpio_vsync = true;
+      p.raw_eof_bytes = ESP32S3_CAM_RAW_NODE;
+      p.vsync_cnt = 0;
+      cam_gpio_interrupt(&p);
+      assert(enables == 0 && p.vsync_cnt == 0 && matrix_calls == 0);
+      vsync_high = false;
+      cam_gpio_interrupt(&p);
+      assert(enables == 1 && p.vsync_cnt == 1 && matrix_calls == 0);
+      break;
+    case 13: /* A rising edge during arm rejects the incomplete frame. */
+      park = DMA_INLINK_PARK_CH0;
+      p.staged = p.gpio_vsync = true;
+      p.raw_eof_bytes = ESP32S3_CAM_RAW_NODE;
+      p.vsync_cnt = 0;
+      vsync_high = false;
+      rise_on_start = true;
+      cam_gpio_interrupt(&p);
+      assert(enables == 1 && p.vsync_cnt == 0 && callbacks == 0);
+      assert(!p.stop_pending && p.capturing && matrix_calls == 0);
+      rise_on_start = vsync_high = false;
+      cam_gpio_interrupt(&p);
+      assert(enables == 2 && p.vsync_cnt == 1 && matrix_calls == 0);
       break;
 #endif
     default: return 2;

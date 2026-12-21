@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <syslog.h>
 #define FAR
 #define OK 0
 #define ASSERT assert
@@ -20,6 +21,7 @@
 #define IMGSENSOR_STREAM_TYPE_STILL 1
 #define REMAINING_CAPNUM_INFINITY (-1)
 #define V4L2_BUF_FLAG_ERROR 1
+#define V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC 0x2000
 #define V4L2_MEMORY_MMAP 1
 #define V4L2_REQBUFS_COUNT_MAX 8
 #define POLLIN 1
@@ -58,6 +60,7 @@ typedef struct capture_type_inf_s {
 } capture_type_inf_t;
 struct imgdata_s;
 struct imgdata_ops_s {
+  bool timestamp_monotonic;
   void (*free)(struct imgdata_s *, void *);
   void *(*alloc)(struct imgdata_s *, unsigned, unsigned);
   int (*prepare_buf)(struct imgdata_s *, uint8_t *, uint32_t);
@@ -211,6 +214,21 @@ int main(int argc, char **argv)
       assert(capture_qbuf(&f, &b) == -EIO);
       assert(!c.capture_inf.lower_active && queue_removes == 1 && queue_frees == 1);
       break;
+    case 8: { /* Timestamp domain is explicit; preserve the frame error flag. */
+      struct timeval stamp = {.tv_sec=3, .tv_usec=250000};
+      ops.timestamp_monotonic = true;
+      vacant = true;
+      assert(complete_capture(EIO, 64, &stamp, &c) == 0);
+      assert(container.buf.flags ==
+             (V4L2_BUF_FLAG_ERROR | V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC));
+      assert(container.buf.timestamp.tv_sec == 3 &&
+             container.buf.timestamp.tv_usec == 250000);
+      assert(container.buf.sequence == 0);
+      ops.timestamp_monotonic = false;
+      assert(complete_capture(0, 64, &stamp, &c) == 0);
+      assert(container.buf.flags == 0 && container.buf.sequence == 1);
+      break;
+    }
     default: return 2;
   }
   return 0;

@@ -15,7 +15,7 @@ mod api;
 mod software_jpeg;
 pub mod capture;
 mod platform;
-pub use api::{Camera, Capture, DeviceError, Format, Frame, JpegQuality, PixelFormat};
+pub use api::{Camera, Capture, DeviceError, Format, Frame, FrameSelection, JpegQuality, PixelFormat};
 
 /// The permanent identity of the configured camera. Names and aliases share
 /// this object; a reference does not acquire it. Opening reserves ownership

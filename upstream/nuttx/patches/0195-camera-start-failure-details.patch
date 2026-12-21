@@ -1,0 +1,94 @@
+Subject: [PATCH] video: retain task-context capture start failure details
+
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_cam.c b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+index a18b695..7f6f471 100644
+--- a/arch/xtensa/src/esp32s3/esp32s3_cam.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+@@ -32,6 +32,7 @@
+ #include <string.h>
+ #include <assert.h>
+ #include <errno.h>
++#include <syslog.h>
+ #include <nuttx/debug.h>
+ 
+ #include <nuttx/cache.h>
+@@ -1736,12 +1737,14 @@ static int esp32s3_cam_start_capture(struct imgdata_s *data,
+   if (priv->stop_pending)
+     {
+       rspin_unlock_irqrestore(&priv->lock, flags);
++      syslog(LOG_ERR, "camera DMA start: previous stop pending\n");
+       return -EAGAIN;
+     }
+ 
+   if (priv->capturing)
+     {
+       rspin_unlock_irqrestore(&priv->lock, flags);
++      syslog(LOG_ERR, "camera DMA start: already capturing\n");
+       return -EBUSY;
+     }
+ 
+@@ -1781,6 +1784,11 @@ static int esp32s3_cam_start_capture(struct imgdata_s *data,
+     }
+ 
+   rspin_unlock_irqrestore(&priv->lock, flags);
++  if (ret < 0)
++    {
++      syslog(LOG_ERR, "camera DMA prepare: %d\n", ret);
++    }
++
+   return ret;
+ }
+ 
+diff --git a/drivers/video/v4l2_cap.c b/drivers/video/v4l2_cap.c
+index d415ef4..1afd6d3 100644
+--- a/drivers/video/v4l2_cap.c
++++ b/drivers/video/v4l2_cap.c
+@@ -30,6 +30,7 @@
+ #include <assert.h>
+ #include <errno.h>
+ #include <poll.h>
++#include <syslog.h>
+ 
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/mutex.h>
+@@ -852,6 +853,7 @@ static int start_capture(FAR struct capture_mng_s *cmng,
+ 
+   if (cmng->capture_inf.lower_active || cmng->still_inf.lower_active)
+     {
++      syslog(LOG_ERR, "camera start refused: lower active\n");
+       return -EAGAIN;
+     }
+ 
+@@ -868,6 +870,7 @@ static int start_capture(FAR struct capture_mng_s *cmng,
+      nr_fmt, df, (FAR uint8_t *)bufaddr, bufsize);
+   if (ret < 0)
+     {
++      syslog(LOG_ERR, "camera start set buffer: %d\n", ret);
+       return ret;
+     }
+ 
+@@ -882,6 +885,7 @@ static int start_capture(FAR struct capture_mng_s *cmng,
+      nr_fmt, sf, &si);
+   if (ret < 0)
+     {
++      syslog(LOG_ERR, "camera sensor start: %d\n", ret);
+       stop_capture(cmng, type);
+       return ret;
+     }
+@@ -890,6 +894,7 @@ static int start_capture(FAR struct capture_mng_s *cmng,
+      nr_fmt, df, &di, complete_capture, cmng);
+   if (ret < 0)
+     {
++      syslog(LOG_ERR, "camera DMA start: %d\n", ret);
+       stop_capture(cmng, type);
+     }
+ 
+@@ -2409,6 +2414,8 @@ static int capture_qbuf(FAR struct file *filep,
+ 
+   if (type_inf->lower_active && type_inf->state != CAPTURE_STATE_CAPTURE)
+     {
++      syslog(LOG_ERR, "camera queue refused: state=%d lower active\n",
++             type_inf->state);
+       return -EAGAIN;
+     }
+ 

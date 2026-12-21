@@ -1,6 +1,5 @@
 //! Write a fixed streaming Matroska pipe. The private FFmpeg
 //! subprocess owns demuxing and encoding. This module only writes EBML.
-use super::Track;
 use crate::{Error, Result};
 use stream_service::wire::SAMPLE_RATE_HZ;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -37,7 +36,7 @@ fn track(number: u64, kind: u64, codec: &[u8]) -> Vec<u8> {
     entry
 }
 
-fn header(width: u16, height: u16) -> Vec<u8> {
+fn header(width: u16, height: u16, audio_enabled: bool) -> Vec<u8> {
     let mut header = Vec::new();
     let mut ebml = Vec::new();
     integer(&mut ebml, 0x4286, 1); // EBMLVersion
@@ -62,22 +61,29 @@ fn header(width: u16, height: u16) -> Vec<u8> {
     integer(&mut format, 0xba, u64::from(height)); // PixelHeight
     element(&mut video, 0xe0, &format); // Video
 
-    let mut audio = track(2, 2, b"A_PCM/INT/LIT");
-    format.clear();
-    element(&mut format, 0xb5, &f64::from(SAMPLE_RATE_HZ).to_be_bytes()); // SamplingFrequency
-    integer(&mut format, 0x9f, 1); // Channels
-    integer(&mut format, 0x6264, 16); // BitDepth
-    element(&mut audio, 0xe1, &format); // Audio
-
     let mut tracks = Vec::new();
     element(&mut tracks, 0xae, &video); // TrackEntry
-    element(&mut tracks, 0xae, &audio);
-    element(&mut tracks, 0xae, &track(3, 17, b"S_TEXT/UTF8"));
+    if audio_enabled {
+        let mut audio = track(2, 2, b"A_PCM/INT/LIT");
+        format.clear();
+        element(&mut format, 0xb5, &f64::from(SAMPLE_RATE_HZ).to_be_bytes()); // SamplingFrequency
+        integer(&mut format, 0x9f, 1); // Channels
+        integer(&mut format, 0x6264, 16); // BitDepth
+        element(&mut audio, 0xe1, &format); // Audio
+        element(&mut tracks, 0xae, &audio);
+        element(&mut tracks, 0xae, &track(3, 17, b"S_TEXT/UTF8"));
+    }
     element(&mut header, 0x1654ae6b, &tracks); // Tracks
     header
 }
 
-pub(super) struct Writer<W> {
+#[derive(Clone, Copy)]
+pub(crate) enum Track {
+    Video = 0,
+    Audio = 1,
+}
+
+pub(crate) struct Writer<W> {
     output: W,
     clock: u64,
     prefix: Vec<u8>,
@@ -85,8 +91,15 @@ pub(super) struct Writer<W> {
 }
 
 impl<W: AsyncWrite + Unpin> Writer<W> {
-    pub(super) async fn start(mut output: W, width: u16, height: u16) -> Result<Self> {
-        output.write_all(&header(width, height)).await?;
+    pub(crate) async fn start(
+        mut output: W,
+        width: u16,
+        height: u16,
+        audio_enabled: bool,
+    ) -> Result<Self> {
+        output
+            .write_all(&header(width, height, audio_enabled))
+            .await?;
         Ok(Self {
             output,
             clock: 0,
@@ -95,11 +108,11 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         })
     }
 
-    pub(super) async fn write(&mut self, track: Track, pts: u64, payload: &[u8]) -> Result<()> {
+    pub(crate) async fn write(&mut self, track: Track, pts: u64, payload: &[u8]) -> Result<()> {
         self.block(0x81 + track as u8, pts, payload).await
     }
 
-    pub(super) async fn write_annotation(&mut self, video_pts: u64, payload: &[u8]) -> Result<()> {
+    pub(crate) async fn write_annotation(&mut self, video_pts: u64, payload: &[u8]) -> Result<()> {
         // Place the private text block one tick ahead of the video in the
         // interleaver. The publisher must match the exact video timestamp.
         self.block(0x83, video_pts.checked_sub(1).ok_or(Error::Stale)?, payload)

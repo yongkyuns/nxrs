@@ -132,7 +132,8 @@ reason = "Private target errno to scalar status translation for the video bindin
 [[bridge]]
 path = "hal/camera/src/platform/nuttx/ffi/v4l2.c"
 kind = "abi"
-reason = "Target-header video format, queue, stream and JPEG-control ABI translation and aligned internal DMA allocation; Rust owns buffers and lifecycle."
+reason = "Target-header video format, queue, stream and JPEG-control ABI translation and aligned internal DMA allocation; compare native monotonic frame timestamps to the same native clock (Rust Instant does not expose that epoch). Rust owns buffers and lifecycle."
+allowed_calls = ["clock_gettime"]
 
 [[bridge]]
 path = "hal/camera/src/platform/nuttx/ffi/v4l2.h"

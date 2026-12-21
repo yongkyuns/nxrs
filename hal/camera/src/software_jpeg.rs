@@ -1,6 +1,8 @@
 //! Synchronous, bounded conversion for raw camera providers.
-use crate::{Camera, Capture, DeviceError, Format, JpegQuality, PixelFormat};
-use jpeg_encoder::{DefaultOperations, Encoder, EncodingError, ImageBuffer, JpegColorType, Operations};
+use crate::{Camera, Capture, DeviceError, Format, FrameSelection, JpegQuality, PixelFormat};
+use jpeg_encoder::{
+    DefaultOperations, Encoder, EncodingError, ImageBuffer, JpegColorType, Operations,
+};
 use std::{io, marker::PhantomData, vec::Vec};
 
 /// A codec can use a scoped numerical context for the synchronous encode.
@@ -35,6 +37,14 @@ impl<C: Camera, O: CameraOperations> SoftwareJpeg<C, O> {
 }
 
 impl<C: Camera, O: CameraOperations> Camera for SoftwareJpeg<C, O> {
+    fn set_frame_selection(&mut self, selection: FrameSelection) -> Result<(), DeviceError> {
+        self.camera.set_frame_selection(selection)
+    }
+
+    fn superseded_frames(&self) -> Option<u64> {
+        self.camera.superseded_frames()
+    }
+
     fn set_jpeg_quality(&mut self, quality: JpegQuality) -> Result<(), DeviceError> {
         if self.active.is_some() {
             return Err(DeviceError::Busy);

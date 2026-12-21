@@ -174,6 +174,17 @@ separate measurements. Static-image accuracy cannot establish false alerts per
 hour or night/IR reliability. PICO's higher recall at the existing threshold
 comes with increased false positives; retain field qualification and expiry.
 
+The fixed PICO graph contains 84 convolution operations. The ESP-DL port uses
+a fixed two-entry argument array for its one- or two-task convolution
+partition, eliminating one vector allocation per convolution invocation.
+Both split tasks retain the original shared scratch ownership. On CoreS3,
+the convolution dispatch loops execute from IRAM alongside the existing
+SIMD implementation. In the ordered streaming control the median inference
+pipeline time was 586 ms versus 616 ms, and median detector CPU time was
+352 ms versus 356 ms. The signed product uses about 8 KiB more instruction
+SRAM. The camera guide records simultaneous video throughput and target
+memory observations. [CoreS3 live latency](../camera/README.md#cores3-live-latency).
+
 For per-stage qualification, build with `pico-model,probe` and use
 `detector::qualification::open` and `Profiled::timings()`. This opt-in witness
 observes the same Rust pipeline and selected kernel. Ordinary `open` supplies
