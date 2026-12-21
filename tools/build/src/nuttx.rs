@@ -1249,7 +1249,7 @@ fn build_or_prepare(
     }
     let (native_config, finalized) = native_context(&tools, &nuttx, &entry, &out, target, &make_args)?;
     configuration.validate(p, &finalized.config)?;
-    configuration.validate_context(&config, &finalized.config)?;
+    configuration.validate_context(&nuttx, &config, &finalized.config)?;
     let enabled = |flag| finalized.config.lines().any(|line| line == flag);
     let merged = enabled("CONFIG_ESP32S3_MERGE_BINS=y");
     let compact_simple_boot = target == "xtensa-esp32s3-nuttx"

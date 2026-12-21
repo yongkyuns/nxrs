@@ -135,7 +135,7 @@ def request_order(request):
     return request.get("command_line", False), request.get("fragment_order", 0)
 
 
-def check_requests(model, requests):
+def check_requests(model, requests, superseded=()):
     problems = []
     choice_orders = {}
     for name, history in requests.items():
@@ -158,7 +158,7 @@ def check_requests(model, requests):
                   and request_order(request) < choice_orders[symbol.choice]):
                 # A higher-priority assignment selects this choice's member.
                 continue
-            elif index == len(history) - 1:
+            elif index == len(history) - 1 and name not in superseded:
                 current = symbol.str_value
                 if symbol.orig_type == kc.STRING:
                     current = '"' + kc.escape(current) + '"'
@@ -196,7 +196,13 @@ def check_requirements(model, requirements):
     return problems
 
 
-def report(descriptions, problems):
+def report(descriptions, problems, board=None):
+    for name, history in (board or {}).get("requests", {}).items():
+        if name in descriptions:
+            descriptions[name]["provenance"] = [
+                {"kind": "board default", "source": request["source"], "value": request["value"]}
+                for request in history
+            ]
     Path(os.environ["NXRS_KCONFIG_REPORT"]).write_text(json.dumps({
         "backend": "kconfiglib 14.1.0",
         "symbols": descriptions,
@@ -208,6 +214,34 @@ def new_model():
     model = kc.Kconfig(warn_to_stderr=False)
     model.warn_assign_redun = False
     return model
+
+
+def check_board_defaults(model, board):
+    if not board:
+        return []
+    # Resolve the board on its own. A product may deliberately change a board
+    # default or disable a peripheral and consequently hide its settings.
+    model.unset_values()
+    model._invalidate_all()
+    model.warnings.clear()
+    model.load_config(board["config"], replace=True)
+    # These specific inputs are rewritten by configure.sh/sethost.sh. Still
+    # check their definitions and types, but honor the selected host and paths.
+    superseded = {
+        "APPS_DIR", "BASE_DEFCONFIG", "HOST_LINUX", "HOST_MACOS", "HOST_BSD",
+        "HOST_WINDOWS", "HOST_ARM64", "HOST_X86_64", "WINDOWS_CYGWIN",
+        "WINDOWS_MSYS", "WINDOWS_NATIVE", "SIM_X8664_SYSTEMV",
+        "SIM_X8664_MICROSOFT",
+    }
+    problems = check_requests(model, board["requests"], superseded)
+    # Some invalid selects keep the requested symbol enabled while forcing
+    # an incompatible hidden dependency. Evaluate the entire board model.
+    for symbol in model.unique_defined_syms:
+        _ = symbol.str_value
+    source = board.get("source", "defconfig")
+    problems.extend(f"{source}: {warning}" for warning in model.warnings
+                    if "set more than once" not in warning)
+    return problems
 
 
 def one_shot(request_path):
@@ -243,7 +277,9 @@ def one_shot(request_path):
                 if line and "set more than once" not in line]
     warnings.extend(check_requests(model, requests))
     warnings.extend(check_requirements(model, query.get("requirements", {})))
-    report(descriptions, warnings)
+    board = query.get("board")
+    warnings.extend(check_board_defaults(model, board))
+    report(descriptions, warnings, board)
 
 
 class LiveCatalog:
@@ -255,6 +291,7 @@ class LiveCatalog:
         model.warnings.clear()
         self.readers = {}
         self.previous = None
+        self.board_problems = None
         for symbol in model.unique_defined_syms:
             for entry in self.inputs(symbol):
                 self.readers.setdefault(entry, set()).add(symbol)
@@ -290,7 +327,10 @@ class LiveCatalog:
             return entry.tri_value, entry.selection
         return entry.str_value, entry.type, entry.visibility, entry.assignable
 
-    def resolve(self, requests, requirements=None):
+    def resolve(self, requests, requirements=None, board=None):
+        if self.board_problems is None:
+            self.board_problems = check_board_defaults(self.model, board)
+            self.model.warnings.clear()
         # Pinned Kconfiglib keeps choice assignments and caches warning-producing
         # defaults. Reset both to get the behavior of a fresh olddefconfig.
         self.model.unset_values()
@@ -309,7 +349,7 @@ class LiveCatalog:
                         for symbol in changed}
         self.model.warnings.clear()
         report(descriptions, warnings + check_requests(self.model, requests)
-               + check_requirements(self.model, requirements or {}))
+               + check_requirements(self.model, requirements or {}) + self.board_problems, board)
 
 
 def main():
@@ -322,7 +362,7 @@ def main():
     live = LiveCatalog(new_model())
     for _ in sys.stdin:
         query = json.loads(request_path.read_text())
-        live.resolve(query["requests"], query.get("requirements", {}))
+        live.resolve(query["requests"], query.get("requirements", {}), query.get("board"))
         # Make may print progress on stdout before the first response.
         print("nxrs-kconfig-report", flush=True)
 

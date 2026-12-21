@@ -255,8 +255,11 @@ own design and qualification.
 
 ### Where settings are saved
 
-The native board `defconfig` supplies the board defaults. Additional product
-settings go directly into the profile or overlay:
+The native board `defconfig` supplies the board defaults. When maintaining a
+custom board, put shared hardware and native defaults in that file. NXRS checks
+its authored values against the native board configuration before checking the
+selected product. The configuration inspector shows the board setting and any
+profile override. Additional product settings go directly into the profile or overlay:
 
 ```toml
 [kconfig.values]

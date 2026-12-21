@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -99,43 +99,7 @@ fn explicit_requests(
             }
             NativeAssignments::Fragment(contents) => contents,
         };
-        for (index, raw) in contents.lines().enumerate() {
-            let raw = raw.trim();
-            if raw.is_empty() || (raw.starts_with('#') && !raw.starts_with("# CONFIG_")) {
-                continue;
-            }
-            if raw.starts_with("# CONFIG_")
-                && !raw.ends_with(" is not set")
-                && !raw.ends_with(" not set")
-            {
-                // Comments mentioning a symbol need not be assignments.
-                continue;
-            }
-            let source = format!("{}:{}", path.display(), index + 1);
-            let (key, value) = assignment(raw)
-                .ok_or_else(|| format!("{source}: expected a native Kconfig assignment"))?;
-            if key.is_empty()
-                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                || !kconfig_value(value)
-            {
-                return Err(format!("{source}: malformed Kconfig assignment for {key}"));
-            }
-            let entries = history.entry(key.into()).or_default();
-            if let Some(previous) = entries.last().filter(|previous| {
-                previous.fragment_order == fragment_order && previous.value != value
-            }) {
-                return Err(format!(
-                    "{source}: contradictory CONFIG_{key} request from {}",
-                    previous.source
-                ));
-            }
-            entries.push(Request {
-                value: value.into(),
-                source,
-                command_line: false,
-                fragment_order,
-            });
-        }
+        add_fragment(&mut history, &path.display().to_string(), contents, Some(fragment_order))?;
     }
     for (key, value) in options.kconfig()? {
         history.entry(key).or_default().push(Request {
@@ -146,6 +110,53 @@ fn explicit_requests(
         });
     }
     Ok(history)
+}
+
+fn add_fragment(
+    history: &mut BTreeMap<String, Vec<Request>>,
+    source: &str,
+    contents: &str,
+    fragment_order: Option<usize>,
+) -> Result<()> {
+    for (index, raw) in contents.lines().enumerate() {
+        let raw = raw.trim();
+        if raw.is_empty() || (raw.starts_with('#') && !raw.starts_with("# CONFIG_")) {
+            continue;
+        }
+        if raw.starts_with("# CONFIG_")
+            && !raw.ends_with(" is not set")
+            && !raw.ends_with(" not set")
+        {
+            // Comments mentioning a symbol need not be assignments.
+            continue;
+        }
+        let source = format!("{source}:{}", index + 1);
+        let fragment_order = fragment_order.unwrap_or(index + 1);
+        let (key, value) = assignment(raw)
+            .ok_or_else(|| format!("{source}: expected a native Kconfig assignment"))?;
+        if key.is_empty()
+            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            || !kconfig_value(value)
+        {
+            return Err(format!("{source}: malformed Kconfig assignment for {key}"));
+        }
+        let entries = history.entry(key.into()).or_default();
+        if let Some(previous) = entries.last().filter(|previous| {
+            previous.fragment_order == fragment_order && previous.value != value
+        }) {
+            return Err(format!(
+                "{source}: contradictory CONFIG_{key} request from {}",
+                previous.source
+            ));
+        }
+        entries.push(Request {
+            value: value.into(),
+            source,
+            command_line: false,
+            fragment_order,
+        });
+    }
+    Ok(())
 }
 
 pub fn configure(path: &Path, values: &BTreeMap<String, String>) -> Result<()> {
@@ -509,6 +520,7 @@ fn check_ownership(
 pub(crate) struct Configuration {
     pub values: BTreeMap<String, String>,
     requests: BTreeMap<String, Vec<Request>>,
+    board_defconfig: Option<PathBuf>,
     requirements: Vec<String>,
     profile_requirements: BTreeMap<String, String>,
     protected: bool,
@@ -604,6 +616,9 @@ impl Configuration {
         Ok(Self {
             values,
             requests,
+            board_defconfig: p.native_board().map(|board| {
+                board.directory.join("configs").join(&board.configuration).join("defconfig")
+            }),
             requirements,
             profile_requirements,
             protected,
@@ -640,7 +655,7 @@ impl Configuration {
             let Some(symbol) = symbols.get_mut(name) else {
                 continue;
             };
-            let mut provenance = Vec::new();
+            let mut provenance = symbol["provenance"].as_array().cloned().unwrap_or_default();
             let bsp_owned = bsp.is_some_and(|settings| settings.get(name).is_some());
             for request in self.requests.get(name).into_iter().flatten() {
                 provenance.push(json!({"kind":"explicit request","source":request.source,"value":request.value}));
@@ -754,14 +769,19 @@ impl Configuration {
         json!({"effective_config_sha256":config.effective_config_sha256,"mutex_policy":self.mutex_policy.evidence(),"requests":requests})
     }
 
-    pub fn validate_context(&self, initial: &str, prepared: &str) -> Result<()> {
+    pub fn validate_context(&self, nuttx: &Path, initial: &str, prepared: &str) -> Result<()> {
         let initial: BTreeMap<_, _> = initial.lines().filter_map(assignment).collect();
         let prepared: BTreeMap<_, _> = prepared.lines().filter_map(assignment).collect();
-        for (name, entries) in &self.requests {
+        let defaults = self.board_defconfig.as_ref()
+            .map(|source| board_defaults(nuttx, source)).transpose()?.unwrap_or_default();
+        let inherited = defaults.iter().filter(|(name, _)| {
+            !self.requests.contains_key(*name) && !preparation_owned(name)
+        });
+        for (name, entries) in self.requests.iter().chain(inherited) {
             let previous = initial.get(name.as_str()).copied().unwrap_or("n");
             let current = prepared.get(name.as_str()).copied().unwrap_or("n");
             if previous != current {
-                let requested = entries.last().ok_or("missing explicit request")?;
+                let requested = entries.last().ok_or("missing Kconfig request")?;
                 return Err(format!(
                     "{}: CONFIG_{name} requested {:?}; Make context changed the effective value from {previous:?} to {current:?}",
                     requested.source, requested.value,
@@ -836,18 +856,54 @@ fn write_request(
     query: &Path,
     catalog: bool,
 ) -> Result<()> {
-    let requests = configuration
-        .requests
-        .iter()
-        .map(|(name, history)| {
-            let history = history.iter().map(Request::json).collect::<Vec<_>>();
-            (name.clone(), json!(history))
-        })
-        .collect::<serde_json::Map<_, _>>();
-    crate::write_json(query, &json!({"requests": requests, "requirements": configuration.profile_requirements, "catalog": catalog}))?;
+    let requests = requests_json(&configuration.requests);
+    let mut request = json!({"requests": requests, "requirements": configuration.profile_requirements, "catalog": catalog});
+    if let Some(source) = &configuration.board_defconfig {
+        let defaults = board_defaults(nuttx, source)?;
+        let board_config = query.with_file_name("board.config");
+        reuse::write_if_changed(&board_config, seed.as_bytes())?;
+        request["board"] = json!({"source": source, "config": board_config, "requests": requests_json(&defaults)});
+    }
+    crate::write_json(query, &request)?;
     let config = nuttx.join(".config");
     reuse::write_if_changed(&config, seed.as_bytes())?;
     configure_in_order(&config, &configuration.values, &configuration.requests)
+}
+
+fn requests_json(requests: &BTreeMap<String, Vec<Request>>) -> Value {
+    json!(requests.iter().map(|(name, history)| {
+        (name, history.iter().map(Request::json).collect::<Vec<_>>())
+    }).collect::<BTreeMap<_, _>>())
+}
+
+// NuttX retains the original defconfig even after configure.sh normalizes
+// .config. Check the authored settings in the standalone board configuration.
+fn board_defaults(nuttx: &Path, source: &Path) -> Result<BTreeMap<String, Vec<Request>>> {
+    let native = nuttx.join("defconfig");
+    let mut contents = read(&native)?;
+    let expanded = contents.lines().any(|line| line.starts_with("#include"));
+    let mut source_label = source.display().to_string();
+    if expanded {
+        // Use the same include search paths and expansion as configure.sh.
+        let name = source.parent().and_then(Path::file_name)
+            .ok_or("missing board configuration name")?;
+        let directory = nuttx.join("../board/configs").join(name);
+        let scratch = crate::TempDir::new(nuttx)?;
+        let expanded_config = scratch.0.join("board-expanded.config");
+        crate::output(Command::new(nuttx.join("tools/process_config.sh"))
+            .current_dir(nuttx)
+            .arg("-I").arg(directory.join("../../common/configs"))
+            .arg("-I").arg(directory.join("../common"))
+            .arg("-I").arg(&directory)
+            .args(["-I", "../apps", "-I", "../nuttx-apps", "-o"])
+            .arg(&expanded_config).arg(&native))?;
+        contents = read(&expanded_config)?;
+        source_label.push_str(" (expanded)");
+    }
+    let mut defaults = BTreeMap::new();
+    // Native includes allow later assignments to replace earlier defaults.
+    add_fragment(&mut defaults, &source_label, &contents, (!expanded).then_some(0))?;
+    Ok(defaults)
 }
 
 fn resolver_command(
@@ -979,6 +1035,19 @@ impl Finalized {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expanded_board_overrides_keep_native_assignment_order() {
+        let contents = "# CONFIG_GATE is not set\nCONFIG_GATE=y\n";
+        let mut defaults = BTreeMap::new();
+        assert!(add_fragment(&mut defaults, "defconfig", contents, Some(0)).is_err());
+        defaults.clear();
+        add_fragment(&mut defaults, "defconfig (expanded)", contents, None).unwrap();
+        let history = &defaults["GATE"];
+        assert_eq!(history[0].value, "n");
+        assert_eq!(history[1].value, "y");
+        assert!(history[0].fragment_order < history[1].fragment_order);
+    }
 
     #[test]
     fn mutex_policy_is_required_after_resolution_and_owned_in_the_editor() {

@@ -14,23 +14,60 @@ ADAPTER = ROOT / "tools/build/nuttx/kconfig.py"
 
 
 class NativeModelTest(unittest.TestCase):
-    def resolve(self, seed, requests, cli=(), fragment_order=None, requirements=None):
+    def resolve(self, seed, requests, cli=(), fragment_order=None, requirements=None, board=None):
         with tempfile.TemporaryDirectory() as name:
             stage = Path(name)
             shutil.copyfile(FIXTURE, stage / "Kconfig")
             (stage / ".config").write_text(seed)
-            (stage / "requests.json").write_text(json.dumps({
+            query = {
                 "catalog": True,
                 "requirements": requirements or {},
                 "requests": {name: [{"value": value, "source": "fixture:1",
                                     "command_line": name in cli,
                                     "fragment_order": (fragment_order or {}).get(name, 1)}]
                              for name, value in requests.items()},
-            }))
+            }
+            if board:
+                board_seed, defaults = board
+                board_config = stage / "board.config"
+                board_config.write_text(board_seed)
+                query["board"] = {"config": str(board_config), "requests": {
+                    name: [{"source": "defconfig:1", "value": value}]
+                    for name, value in defaults.items()
+                }}
+            (stage / "requests.json").write_text(json.dumps(query))
             subprocess.run([sys.executable, ADAPTER], cwd=stage, check=True, capture_output=True,
                            env={**os.environ, "NXRS_KCONFIG_REPORT": str(stage / "report.json"),
                                 "NXRS_KCONFIG_REQUESTS": str(stage / "requests.json")})
             return json.loads((stage / "report.json").read_text()), (stage / ".config").read_text()
+
+    def test_board_defaults_are_checked_before_product_overrides(self):
+        board = ("CONFIG_GATE=y\nCONFIG_ALT=y\nCONFIG_BUFFER=3\nCONFIG_LOCAL=y\n",
+                 {"GATE": "y", "BUFFER": "3", "LOCAL": "y"})
+        # Turning the peripheral off makes its buffer and choice unavailable.
+        report, _ = self.resolve("", {"GATE": "n"}, board=board)
+        self.assertEqual(report["problems"], [])
+        self.assertEqual(report["symbols"]["GATE"]["effective"], "n")
+        self.assertEqual(report["symbols"]["GATE"]["provenance"], [
+            {"kind": "board default", "source": "defconfig:1", "value": "y"}])
+
+        # The normalized board config no longer contains the typo or the
+        # disabled choice. Invalid authored values must still be diagnosed.
+        report, _ = self.resolve("", {}, board=(board[0], {
+            "NONEXISTENT": "n", "BUFFER": "9", "ADDRESS": '"bad"', "SERIAL": "y",
+        }))
+        problems = "\n".join(report["problems"])
+        self.assertIn("defconfig:1: CONFIG_NONEXISTENT requested 'n'; unknown symbol", problems)
+        self.assertIn("CONFIG_BUFFER requested '9'; effective '3'", problems)
+        self.assertIn("CONFIG_ADDRESS requested '\"bad\"'; invalid hex value", problems)
+        self.assertIn("CONFIG_SERIAL requested 'y'; effective 'n'", problems)
+
+        report, _ = self.resolve("", {"GATE": "n"}, board=(
+            "CONFIG_GATE=y\nCONFIG_FEATURE=y\n# CONFIG_ALT is not set\n",
+            {"GATE": "y", "FEATURE": "y", "ALT": "n"},
+        ))
+        self.assertTrue(any("defconfig:" in problem and "being y-selected" in problem
+                            for problem in report["problems"]))
 
     def test_assertions_check_types_and_effective_values_without_assigning(self):
         report, native = self.resolve("", {}, requirements={"ADDRESS": "0x010", "SELECTED": "n"})
@@ -126,6 +163,14 @@ class NativeModelTest(unittest.TestCase):
             query = stage / "requests.json"
             report = stage / "report.json"
             catalog = {}
+            board_seed = "CONFIG_GATE=y\nCONFIG_ALT=y\nCONFIG_BUFFER=3\nCONFIG_LOCAL=y\n"
+            defaults = {"BUFFER": "3", "GATE": "y"}
+            board_config = stage / "board.config"
+            board_config.write_text(board_seed)
+            board = {"config": str(board_config), "requests": {
+                name: [{"source": "defconfig:1", "value": value}]
+                for name, value in defaults.items()
+            }}
             with subprocess.Popen(
                 [sys.executable, ADAPTER, "--live"], cwd=stage, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, text=True,
@@ -136,7 +181,7 @@ class NativeModelTest(unittest.TestCase):
                     requirements = {"ADDRESS": "0x010", "FEATURE": "n"}
                     seed = "".join(f"CONFIG_{key}={value}\n" for key, value in requests.items())
                     (stage / ".config").write_text(seed)
-                    query.write_text(json.dumps({"requirements": requirements, "requests": {
+                    query.write_text(json.dumps({"requirements": requirements, "board": board, "requests": {
                         key: [{"source": "fixture:1", "value": value, "fragment_order": 1}]
                         for key, value in requests.items()
                     }}))
@@ -145,7 +190,8 @@ class NativeModelTest(unittest.TestCase):
                     self.assertEqual(worker.stdout.readline().strip(), "nxrs-kconfig-report")
                     resolved = json.loads(report.read_text())
                     catalog.update(resolved["symbols"])
-                    expected, config = self.resolve(seed, requests, requirements=requirements)
+                    expected, config = self.resolve(seed, requests, requirements=requirements,
+                                                    board=(board_seed, defaults))
                     self.assertEqual(catalog, expected["symbols"])
                     self.assertEqual(resolved["problems"], expected["problems"])
                     self.assertEqual((stage / ".config").read_text(), config)
@@ -169,6 +215,8 @@ class CoreS3Test(unittest.TestCase):
                             for row in symbols["I2C"]["enabled_by"]))
         self.assertEqual(symbols["ESP32S3_I2C0_SDAPIN"]["ownership"]["owner"],
                          "resources.sensor_bus.kconfig.ESP32S3_I2C0_SDAPIN")
+        self.assertTrue(any(row["kind"] == "board default" and "/board/configs/nsh/defconfig:" in row["source"]
+                            for row in symbols["RAW_BINARY"]["provenance"]))
         choice = subprocess.run(args + ["--kconfig-enable", "ESP32S3_DEFAULT_CPU_FREQ_160"],
                                 cwd=ROOT, check=True, capture_output=True, text=True)
         symbols = json.loads(choice.stdout)["symbols"]
