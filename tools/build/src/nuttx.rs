@@ -325,8 +325,6 @@ impl Tools {
             if qemu {
                 crate::find_program_on_path("qemu-system-xtensa", &path)?;
             }
-        } else if qemu && firmware && profile.data["machine"] == "ARM" {
-            crate::find_program_on_path("qemu-system-arm", &path)?;
         }
         Ok(Self {
             sdk,
