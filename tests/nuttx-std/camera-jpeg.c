@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <sys/time.h>
+#include <time.h>
 #define IRAM_ATTR
 /* DMA_REGISTERS */
 #define ESP32S3_CAM_DMA_BUFLEN 4096
@@ -113,6 +114,13 @@ static unsigned int loss_on_arm;
 static unsigned int synthetic_edges;
 static unsigned int delay_calls;
 static struct fake_hw *sync_hw;
+
+static void clock_systime_timespec(struct timespec *stamp)
+{
+  stamp->tv_sec = 3;
+  stamp->tv_nsec = 250123456;
+}
+
 static void event(char value)
 {
   assert(event_count + 1 < sizeof(events));
@@ -260,6 +268,7 @@ static void complete(int error, uint32_t bytes, struct timeval *ts, void *arg)
   assert(camera->lock);
   assert(!dma_enabled); /* No DMA alias while the upper half replaces storage. */
   assert(error == expected_error && bytes == expected_size && ts != NULL);
+  assert(ts->tv_sec == 3 && ts->tv_usec == 250123);
   if (++completions == stop_at) camera->capturing = false;
 }
 
