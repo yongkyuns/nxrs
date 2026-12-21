@@ -62,6 +62,7 @@ impl Source {
             EncodedMedia::MpegTs => (c"mpegts", c"153600", c"2", c"1"),
             EncodedMedia::MpegTsAv => (c"mpegts", c"153600", c"3", c"250000"),
             EncodedMedia::MatroskaAv => (c"matroska", c"153600", c"4", c"250000"),
+            EncodedMedia::NutVideo => (c"nut", c"32", c"2", c"1"),
             EncodedMedia::AnnexB => (c"h264", c"32", c"1", c"1"),
         };
         let values = [
@@ -72,7 +73,7 @@ impl Source {
             (c"codec_whitelist", c""),
         ];
         let annotated = format == EncodedMedia::MatroskaAv;
-        let audio = annotated || format == EncodedMedia::MpegTsAv;
+        let audio = matches!(format, EncodedMedia::MatroskaAv | EncodedMedia::MpegTsAv);
         let mut source = Self {
             context: ptr::null_mut(),
             packet: ptr::null_mut(),
@@ -84,12 +85,12 @@ impl Source {
         // SAFETY: constant NUL-terminated strings and live dictionary; the SDK
         // allocates/frees a null-initialized context according to its contract.
         unsafe {
-            let format = av::av_find_input_format(name.as_ptr());
-            if format.is_null()
+            let input_format = av::av_find_input_format(name.as_ptr());
+            if input_format.is_null()
                 || av::avformat_open_input(
                     &mut source.context,
                     c"pipe:0".as_ptr(),
-                    format,
+                    input_format,
                     &mut options.0,
                 ) < 0
             {
@@ -129,6 +130,19 @@ impl Source {
                             && parameters.height % 2 == 0
                             && (0..=153600).contains(&parameters.extradata_size) =>
                     {
+                        if format == EncodedMedia::NutVideo {
+                            if index != 0
+                                || parameters.video_delay != 0
+                                || parameters.extradata_size < 4
+                                || parameters.extradata.is_null()
+                            {
+                                return Err(Failure::Media);
+                            }
+                            let bytes = std::slice::from_raw_parts(parameters.extradata, 4);
+                            if !bytes.starts_with(&[0, 0, 1]) && bytes != [0, 0, 0, 1] {
+                                return Err(Failure::Media);
+                            }
+                        }
                         if annotated {
                             // AVCDecoderConfigurationRecord and fixed four-byte NAL lengths.
                             if index != 0
@@ -166,7 +180,7 @@ impl Source {
                     }
                     av::AVMediaType::AVMEDIA_TYPE_SUBTITLE
                         if annotated
-                            && index == 2
+                            && index == source.streams - 1
                             && parameters.codec_id == av::AVCodecID::AV_CODEC_ID_SUBRIP
                             && parameters.extradata_size == 0 => {}
                     _ => return Err(Failure::Media),
@@ -197,7 +211,7 @@ impl Source {
                 return Ok(false);
             }
             let index = (*self.packet).stream_index;
-            let max_packet = if self.annotated && index == 2 {
+            let max_packet = if self.annotated && index == (self.streams - 1) as i32 {
                 MAX_VIDEO_BYTES as i32
             } else if self.audio == Some(index) {
                 4096
@@ -229,26 +243,52 @@ impl Source {
             }
             match packet.stream_index {
                 0 => Ok(AnnotatedPacket::Picture(packet.pts)),
-                1 => Ok(AnnotatedPacket::Audio),
-                2 if packet.duration == 1 => Ok(AnnotatedPacket::Text {
-                    pts_ms: packet.pts,
-                    body: std::slice::from_raw_parts(packet.data, packet.size as usize),
-                }),
+                index if Some(index) == self.audio => Ok(AnnotatedPacket::Audio),
+                index if index == (self.streams - 1) as i32 && packet.duration == 1 => {
+                    Ok(AnnotatedPacket::Text {
+                        pts_ms: packet.pts,
+                        body: std::slice::from_raw_parts(packet.data, packet.size as usize),
+                    })
+                }
                 _ => Err(Failure::Media),
             }
         }
     }
 
-    pub fn insert_sei(&mut self, sei: &[u8]) -> Result<()> {
+    /// NUT packets have a rational container time base. Require exact millisecond
+    /// conversion before matching the separate annotation record.
+    pub fn picture_pts_ms(&self) -> Result<i64> {
+        // SAFETY: next validated the packet and this source owns both SDK objects.
+        unsafe {
+            let packet = &*self.packet;
+            let clock = (**(*self.context).streams).time_base;
+            if packet.stream_index != 0
+                || packet.pts <= 0
+                || (packet.dts != av::AV_NOPTS_VALUE && packet.dts != packet.pts)
+            {
+                return Err(Failure::Media);
+            }
+            let scaled = i128::from(packet.pts) * i128::from(clock.num) * 1000;
+            let divisor = i128::from(clock.den);
+            if scaled % divisor != 0 {
+                return Err(Failure::Media);
+            }
+            i64::try_from(scaled / divisor).map_err(|_| Failure::Media)
+        }
+    }
+
+    pub fn insert_sei(&mut self, sei: &[u8], annexb: bool) -> Result<()> {
         let nal = sei.strip_prefix(&[0, 0, 0, 1]).ok_or(Failure::Media)?;
         // SAFETY: next established a bounded nonempty packet. av_grow_packet
         // may change its storage, so no slice into the original is kept across it.
         unsafe {
             let before = (*self.packet).size as usize;
-            let offset = super::annotations::insertion_point(std::slice::from_raw_parts(
-                (*self.packet).data,
-                before,
-            ))?;
+            let data = std::slice::from_raw_parts((*self.packet).data, before);
+            let offset = if annexb {
+                super::annotations::annexb_insertion_point(data)?
+            } else {
+                super::annotations::insertion_point(data)?
+            };
             if before + sei.len() > MAX_PICTURE_BYTES as usize
                 || av::av_packet_make_writable(self.packet) < 0
                 || av::av_grow_packet(self.packet, sei.len() as i32) < 0
@@ -257,8 +297,12 @@ impl Source {
             }
             let data = std::slice::from_raw_parts_mut((*self.packet).data, before + sei.len());
             data.copy_within(offset..before, offset + sei.len());
-            data[offset..offset + 4].copy_from_slice(&(nal.len() as u32).to_be_bytes());
-            data[offset + 4..offset + sei.len()].copy_from_slice(nal);
+            if annexb {
+                data[offset..offset + sei.len()].copy_from_slice(sei);
+            } else {
+                data[offset..offset + 4].copy_from_slice(&(nal.len() as u32).to_be_bytes());
+                data[offset + 4..offset + sei.len()].copy_from_slice(nal);
+            }
         }
         Ok(())
     }
@@ -276,7 +320,7 @@ pub struct Publication {
     context: *mut av::AVFormatContext,
 }
 impl Publication {
-    pub fn open(url: &str, source: &Source) -> Result<Self> {
+    pub fn open(url: &str, source: &Source, format: EncodedMedia) -> Result<Self> {
         let url = zeroize::Zeroizing::new(
             CString::new(url)
                 .map_err(|_| Failure::Configuration)?
@@ -288,7 +332,13 @@ impl Publication {
         // Keep annotated access units below MediaMTX's RTP packet ceiling.
         // Its switch to repacketization midway through a large access unit can
         // otherwise resend that unit's already forwarded leading NALs.
-        let packet_size = if source.annotated { c"1200" } else { c"1472" };
+        let packet_size = if source.annotated
+            || matches!(format, EncodedMedia::AnnexB | EncodedMedia::NutVideo)
+        {
+            c"1200"
+        } else {
+            c"1472"
+        };
         let mut options = Options::new(&[
             (c"rtsp_transport", c"tcp"),
             (c"rw_timeout", c"5000000"),
@@ -330,7 +380,7 @@ impl Publication {
         Ok(output)
     }
     pub fn time_base(&self) -> Result<(u32, u32)> {
-        // SAFETY: raw Annex-B always has exactly one initialized output stream.
+        // SAFETY: video-only publication has exactly one initialized output stream.
         let value = unsafe { (**(*self.context).streams).time_base };
         if value.num <= 0 || value.den <= 0 {
             return Err(Failure::Output);

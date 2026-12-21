@@ -1,7 +1,7 @@
 //! NuttX's standard capture queue. Driver buffers never borrow app memory.
 #![allow(unsafe_code)]
 
-use crate::{Camera, Capture, DeviceError, Format, JpegQuality, PixelFormat};
+use crate::{Camera, Capture, DeviceError, Format, FrameSelection, JpegQuality, PixelFormat};
 use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsRawFd, IntoRawFd};
@@ -126,12 +126,17 @@ pub(super) struct LiveCamera {
     last_poll_ms: Option<u64>,
     fault: Option<DeviceError>,
     discarded_frames: u64,
+    superseded_frames: u64,
+    selection: FrameSelection,
+    last_capture_ms: u64,
+    next_native_sequence: u32,
 }
 
 #[derive(Clone, Copy)]
 struct ReadyFrame {
     index: usize,
     bytes: usize,
+    timestamp_ms: u64,
 }
 
 impl LiveCamera {
@@ -152,7 +157,17 @@ impl LiveCamera {
             last_poll_ms: None,
             fault: None,
             discarded_frames: 0,
+            superseded_frames: 0,
+            selection: FrameSelection::Ordered,
+            last_capture_ms: 0,
+            next_native_sequence: 0,
         })
+    }
+
+    fn uses_ring(&self) -> bool {
+        // A borrowed image, an active DMA buffer, and a completed image
+        // must be able to coexist. Smaller queues retain FIFO semantics.
+        BUFFER_COUNT >= 3 && self.selection == FrameSelection::LatestReady
     }
 
     fn configure(&mut self, requested: Format) -> Result<(), DeviceError> {
@@ -229,7 +244,7 @@ impl LiveCamera {
             *buffer = Some(Buffer::new(capacity)?);
         }
         // SAFETY: owned descriptor and retained FIFO allocations with stable addresses.
-        status(unsafe { camera_buffers(fd, BUFFER_COUNT as u32) })?;
+        status(unsafe { camera_buffers(fd, BUFFER_COUNT as u32, u8::from(self.uses_ring())) })?;
         for index in 0..BUFFER_COUNT {
             self.queue_buffer(index)?;
         }
@@ -237,6 +252,9 @@ impl LiveCamera {
         status(unsafe { camera_stream(fd, 1) })?;
         self.format = Some(requested);
         self.discarded_frames = 0;
+        self.superseded_frames = 0;
+        self.last_capture_ms = 0;
+        self.next_native_sequence = 0;
         self.next_poll_ms = Some(0); // An active polling provider needs an initial poll.
         Ok(())
     }
@@ -282,8 +300,18 @@ impl LiveCamera {
             self.recycle(held.index)?;
         }
         let fd = self.file.as_ref().ok_or(DeviceError::Io)?.as_raw_fd();
-        if self.ready.is_none() {
+        // Retain a frame across caller capacity retries. On a new poll,
+        // inspect at most the configured FIFO depth, even if DMA refills
+        // a recycled buffer while this call is running.
+        let limit = match (self.ready, self.selection) {
+            (Some(_), _) => 0,
+            (None, FrameSelection::Ordered) => 1,
+            (None, FrameSelection::LatestReady) => BUFFER_COUNT,
+        };
+        for _ in 0..limit {
             let (mut index, mut address, mut capacity, mut bytes, mut flags) = (0, 0, 0, 0, 0);
+            let mut age_ms = 0;
+            let mut sequence = 0;
             // SAFETY: fixed-width outputs; O_NONBLOCK prevents waiting for a frame.
             let code = unsafe {
                 camera_dequeue(
@@ -293,11 +321,12 @@ impl LiveCamera {
                     &mut capacity,
                     &mut bytes,
                     &mut flags,
+                    &mut age_ms,
+                    &mut sequence,
                 )
             };
             if code == 1 {
-                self.next_poll_ms = Some(now_ms.saturating_add(5));
-                return Ok(None);
+                break;
             }
             if let Err(error) = status(code) {
                 self.fault = Some(error);
@@ -326,30 +355,57 @@ impl LiveCamera {
                 self.next_poll_ms = None;
                 return Err(DeviceError::InvalidData);
             }
+            if self.uses_ring() {
+                // The native queue can overwrite completed images while
+                // the consumer is busy. Sequence gaps account for them.
+                let missed = sequence.wrapping_sub(self.next_native_sequence);
+                self.next_native_sequence = sequence.wrapping_add(1);
+                self.superseded_frames = self.superseded_frames.saturating_add(u64::from(missed));
+            }
             if flags == 1 {
                 // V4L2_BUF_FLAG_ERROR is a recoverable frame error. The C
                 // bridge normalizes that flag; ownership checks above still
                 // apply. Never copy or publish its possibly corrupt payload.
                 self.discarded_frames = self.discarded_frames.saturating_add(1);
                 self.recycle(index)?;
-                self.next_poll_ms = Some(now_ms.saturating_add(5));
-                return Ok(None);
+                continue;
             }
             if !format.accepts_len(bytes as usize) {
                 self.fault = Some(DeviceError::InvalidData);
                 self.next_poll_ms = None;
                 return Err(DeviceError::InvalidData);
             }
-            self.ready = Some(ReadyFrame {
+            if let Some(previous) = self.ready.replace(ReadyFrame {
                 index,
                 bytes: bytes as usize,
-            });
+                // Map the native monotonic age into the caller clock. Clamp
+                // small scheduling/rounding differences to preserve order.
+                timestamp_ms: now_ms.saturating_sub(age_ms).max(self.last_capture_ms),
+            }) {
+                self.recycle(previous.index)?;
+                self.superseded_frames = self.superseded_frames.saturating_add(1);
+            }
+        }
+        if self.ready.is_none() {
+            self.next_poll_ms = Some(now_ms.saturating_add(5));
         }
         Ok(self.ready)
     }
 }
 
 impl Camera for LiveCamera {
+    fn set_frame_selection(&mut self, selection: FrameSelection) -> Result<(), DeviceError> {
+        if self.file.is_some() || self.stream_may_run {
+            return Err(DeviceError::Busy);
+        }
+        self.selection = selection;
+        Ok(())
+    }
+
+    fn superseded_frames(&self) -> Option<u64> {
+        Some(self.superseded_frames)
+    }
+
     fn set_jpeg_quality(&mut self, quality: JpegQuality) -> Result<(), DeviceError> {
         if let Some(error) = self.close_error {
             return Err(error);
@@ -408,11 +464,11 @@ impl Camera for LiveCamera {
         self.ready = None;
         self.recycle(ready.index)?;
         self.next_poll_ms = Some(now_ms);
-        // Observation time, not a claimed sensor exposure timestamp.
+        self.last_capture_ms = ready.timestamp_ms;
         Ok(Some(Capture {
             format,
             len: ready.bytes,
-            timestamp_ms: now_ms,
+            timestamp_ms: ready.timestamp_ms,
         }))
     }
 
@@ -431,12 +487,13 @@ impl Camera for LiveCamera {
             }
         }
         self.ready = None;
+        self.last_capture_ms = ready.timestamp_ms;
         self.held = Some((
             ready,
             Capture {
                 format,
                 len: ready.bytes,
-                timestamp_ms: now_ms,
+                timestamp_ms: ready.timestamp_ms,
             },
         ));
         self.next_poll_ms = Some(now_ms);

@@ -97,10 +97,32 @@ pub struct Frame<'a> {
     pub bytes: &'a [u8],
 }
 
+/// Choose whether completed frames are delivered in order or superseded by
+/// newer ready frames. The latter is useful for latency-sensitive live video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameSelection {
+    #[default]
+    Ordered,
+    LatestReady,
+}
+
 /// Calls must be bounded. poll_frame must not wait for a future frame.
 /// A blocking platform driver belongs behind a worker/timeout adapter, not
 /// on a browser event loop. No async executor is required by this contract.
 pub trait Camera {
+    /// Configure before start. Providers may decline latest-ready selection.
+    fn set_frame_selection(&mut self, selection: FrameSelection) -> Result<(), DeviceError> {
+        match selection {
+            FrameSelection::Ordered => Ok(()),
+            FrameSelection::LatestReady => Err(DeviceError::Unsupported),
+        }
+    }
+
+    /// Completed frames intentionally superseded since start.
+    fn superseded_frames(&self) -> Option<u64> {
+        None
+    }
+
     /// Request JPEG quality before starting capture. Providers without a quality
     /// control return Unsupported; an active provider may return Busy.
     fn set_jpeg_quality(&mut self, _: JpegQuality) -> Result<(), DeviceError> {

@@ -12,7 +12,7 @@ unsafe extern "C" {
         actual_pixels: *mut u8,
     ) -> i32;
     pub(super) fn camera_quality(fd: i32, quality: u8) -> i32;
-    pub(super) fn camera_buffers(fd: i32, count: u32) -> i32;
+    pub(super) fn camera_buffers(fd: i32, count: u32, ring: u8) -> i32;
     pub(super) fn camera_queue(fd: i32, index: u32, data: *mut u8, length: usize) -> i32;
     pub(super) fn camera_dequeue(
         fd: i32,
@@ -21,6 +21,8 @@ unsafe extern "C" {
         capacity: *mut u32,
         bytes: *mut u32,
         flags: *mut u32,
+        age_ms: *mut u64,
+        sequence: *mut u32,
     ) -> i32;
     pub(super) fn camera_stream(fd: i32, on: i32) -> i32;
     pub(super) fn rc_nx_close(fd: i32) -> i32;

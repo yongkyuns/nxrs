@@ -1,0 +1,91 @@
+Subject: [PATCH] esp32s3: arm frame-high staged camera during vertical blanking
+
+diff --git a/arch/xtensa/src/esp32s3/Kconfig b/arch/xtensa/src/esp32s3/Kconfig
+index f98a8e4..2ef0f3f 100644
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -2861,6 +2861,14 @@ config ESP32S3_CAM_VSYNC_PIN
+ 	int "CAM VSYNC Input Pin"
+ 	default 3
+ 
++config ESP32S3_CAM_VSYNC_FRAME_HIGH
++	bool "VSYNC is high throughout the active image"
++	default n
++	---help---
++		For staged raw sensors whose VSYNC remains high throughout the
++		active image, arm reception during the low vertical blanking
++		interval. The following rising edge starts the frame in hardware.
++
+ config ESP32S3_CAM_HREF_PIN
+ 	int "CAM HREF Input Pin"
+ 	default 46
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_cam.c b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+index c1f6680..87f94ce 100644
+--- a/arch/xtensa/src/esp32s3/esp32s3_cam.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+@@ -362,6 +362,50 @@ static int IRAM_ATTR cam_prepare_frame(struct esp32s3_cam_s *priv,
+                           ESP32S3_CAM_DMA_BUFLEN - 1);
+   cam_ll_enable_vsync_generate_eof(priv->hw, priv->raw_eof_bytes == 0);
+   cam_ll_clear_interrupt_status(priv->hw, LCD_CAM_CAM_VSYNC_INT_CLR_M);
++#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
++  if (priv->gpio_vsync)
++    {
++      /* This sensor drives VSYNC low between images. Arm entirely during
++       * blanking, with HREF connected, and let the next physical rising
++       * edge synchronize the receiver. Switching HREF during active
++       * capture can admit only part of the first YUYV pixel pair. */
++
++      if (!transfer || esp_gpioread(CONFIG_ESP32S3_CAM_VSYNC_PIN) ||
++          esp_gpioread(CONFIG_ESP32S3_CAM_HREF_PIN))
++        {
++          priv->vsync_cnt = 0;
++          return OK;
++        }
++
++      priv->copy_failed = false;
++      if (priv->staged)
++        {
++          priv->captured_nodes = 0;
++          priv->copied_nodes = 0;
++          priv->rx_done = false;
++        }
++
++      esp32s3_dma_load(priv->dmadesc, priv->dma_channel, false);
++      esp32s3_dma_clear_interrupt(priv->dma_channel, false,
++                                  DMA_IN_SUC_EOF_CH0_INT_CLR_M);
++      esp32s3_dma_enable_interrupt(priv->dma_channel, false,
++                                  DMA_IN_SUC_EOF_CH0_INT_ENA_M, true);
++      esp32s3_dma_enable(priv->dma_channel, false);
++      cam_ll_start(priv->hw);
++
++      /* Reject a missed blanking window rather than publishing a buffer
++       * whose first byte might not belong to the first pixel. */
++
++      if (esp_gpioread(CONFIG_ESP32S3_CAM_VSYNC_PIN) ||
++          esp_gpioread(CONFIG_ESP32S3_CAM_HREF_PIN))
++        {
++          ret = cam_stop_dma(priv);
++          priv->vsync_cnt = 0;
++        }
++
++      return ret;
++    }
++#endif
+   if (transfer && esp_gpioread(CONFIG_ESP32S3_CAM_VSYNC_PIN) &&
+       !esp_gpioread(CONFIG_ESP32S3_CAM_HREF_PIN))
+     {
+@@ -1632,8 +1676,12 @@ static int esp32s3_cam_start_capture(struct imgdata_s *data,
+       /* Set the SDK's edge-clear policy as well as the pin's edge type.
+        * The static callback needs no separately allocated adapter. */
+ 
+-      if (gpio_set_intr_type(CONFIG_ESP32S3_CAM_VSYNC_PIN,
+-                             GPIO_INTR_POSEDGE) != ESP_OK ||
++#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
++      const gpio_int_type_t edge = GPIO_INTR_NEGEDGE;
++#else
++      const gpio_int_type_t edge = GPIO_INTR_POSEDGE;
++#endif
++      if (gpio_set_intr_type(CONFIG_ESP32S3_CAM_VSYNC_PIN, edge) != ESP_OK ||
+           gpio_isr_handler_add(CONFIG_ESP32S3_CAM_VSYNC_PIN,
+                                cam_gpio_interrupt, priv) != ESP_OK)
+         {

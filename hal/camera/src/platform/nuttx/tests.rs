@@ -29,6 +29,7 @@ struct Driver {
     dequeued_indices: Vec<u32>,
     dequeue_override: Option<Dequeued>,
     pending: bool,
+    age_ms: u64,
     queue_calls: u32,
     queue_count: u32,
     queue_error_at_call: Option<u32>,
@@ -93,7 +94,8 @@ extern "C" fn camera_quality(_: i32, quality: u8) -> i32 {
 }
 
 #[no_mangle]
-extern "C" fn camera_buffers(_: i32, count: u32) -> i32 {
+extern "C" fn camera_buffers(_: i32, count: u32, ring: u8) -> i32 {
+    assert_eq!(ring, 0); // The two-buffer fixture retains FIFO ownership.
     assert_eq!(count, BUFFER_COUNT as u32);
     driver().setup_calls.push("buffers");
     0
@@ -132,6 +134,8 @@ unsafe extern "C" fn camera_dequeue(
     capacity: *mut u32,
     bytes: *mut u32,
     flags: *mut u32,
+    age_ms: *mut u64,
+    sequence: *mut u32,
 ) -> i32 {
     let mut state = driver();
     if state.pending {
@@ -156,6 +160,8 @@ unsafe extern "C" fn camera_dequeue(
         *capacity = result.capacity;
         *bytes = result.bytes;
         *flags = result.flags;
+        *age_ms = state.age_ms;
+        *sequence = state.dequeue_count - 1;
     }
     0
 }
@@ -267,6 +273,30 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         assert_eq!(driver().close_count, 1);
         assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
         assert_eq!(camera.poll_frame(12, &mut output), Err(DeviceError::Io));
+    }
+
+    // Live selection drains only the configured FIFO depth, keeps the newest
+    // frame leased, and preserves its completion timestamp on capacity retry.
+    {
+        let mut camera = camera();
+        camera
+            .set_frame_selection(FrameSelection::LatestReady)
+            .unwrap();
+        start_jpeg(&mut camera);
+        assert_eq!(
+            camera.set_frame_selection(FrameSelection::Ordered),
+            Err(DeviceError::Busy)
+        );
+        driver().age_ms = 15;
+        assert_eq!(camera.poll_frame(100, &mut [0; 1]), Err(DeviceError::Full));
+        assert_eq!(driver().dequeue_count, BUFFER_COUNT as u32);
+        assert_eq!(camera.superseded_frames(), Some(1));
+        let mut output = [0; 8];
+        let capture = camera.poll_frame(110, &mut output).unwrap().unwrap();
+        assert_eq!(capture.timestamp_ms, 85);
+        assert_eq!(output, [2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(driver().dequeue_count, BUFFER_COUNT as u32);
+        camera.stop().unwrap();
     }
 
     // A borrowed frame must stay outside the DMA FIFO until another poll.

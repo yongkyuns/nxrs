@@ -105,8 +105,10 @@ PCM timestamps estimate the sample start from the completion observation on the
 camera's monotonic clock. Hardware timing and the capture-side mute control are
 tracked in the [Matter microphone plan](../../gateway/tests/matter/conformance.md#microphone-delivery).
 
-Camera I/O errors, capture stalls and temporary TLS startup failures trigger
-recovery within the existing Wi-Fi session and SSH lifetime. The app retires
+Camera I/O errors, capture stalls, a busy read or buffer recycle, and temporary
+TLS startup failures trigger recovery within the existing Wi-Fi session and
+SSH lifetime. A busy acquisition can indicate a retained camera owner and
+remains a terminal error. The app retires
 the stream, capture and detector before reopening them on the same listener.
 The first retry is immediate. Repeated failures back off to at most 30 seconds,
 and 32 captured frames reset the delay. A retirement failure prevents reopening.

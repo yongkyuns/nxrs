@@ -27,7 +27,7 @@ impl Lag {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EncodedMedia { MpegTs, AnnexB, MatroskaAv }
+pub(crate) enum EncodedMedia { MpegTs, NutVideo, MatroskaAv }
 
 pub(crate) fn epoch() -> Result<String> {
     let mut bytes = [0; 16];
@@ -52,27 +52,17 @@ pub(crate) fn h264(command: &mut Command, fps_mode: &str) {
         "-b:v","1500k","-maxrate","1500k","-bufsize","1500k"]);
 }
 pub(crate) fn encoder(config: &Config, format: EncodedMedia) -> Command {
-    let elementary = match format {
-        EncodedMedia::MatroskaAv => return crate::av::encoder(config),
-        EncodedMedia::AnnexB => true,
-        EncodedMedia::MpegTs => false,
-    };
-    // image2pipe wallclock PTS can collide when Wi-Fi delivers frame bursts.
-    let fps_mode=if elementary { "passthrough" } else { "vfr" };
-    let mut command=ffmpeg(config);
-    command.args(["-f","image2pipe","-c:v","mjpeg",
-            // Input is already explicit MJPEG; do not accumulate a byte-sized probe
-            // whose startup delay depends on scene size and camera cadence.
-            "-framerate","30","-probesize","32","-analyzeduration","1"]);
-    if !elementary { command.args(["-use_wallclock_as_timestamps","1"]); }
-    command.args(["-i","pipe:0","-an"]);
-    h264(&mut command, fps_mode);
-    if elementary {
-        command.args(["-x264-params","aud=1","-f","h264"]);
-    } else {
-        command.args(["-f","mpegts","-muxdelay","0"]);
+    match format {
+        EncodedMedia::NutVideo => return crate::av::encoder(config, false),
+        EncodedMedia::MatroskaAv => return crate::av::encoder(config, true),
+        EncodedMedia::MpegTs => {}
     }
-    command.args(["-flush_packets","1","pipe:1"]);
+    let mut command=ffmpeg(config);
+    command.args(["-f","image2pipe","-c:v","mjpeg","-framerate","30",
+        "-probesize","32","-analyzeduration","1","-use_wallclock_as_timestamps","1",
+        "-i","pipe:0","-an"]);
+    h264(&mut command, "vfr");
+    command.args(["-f","mpegts","-muxdelay","0","-flush_packets","1","pipe:1"]);
     command
 }
 pub(crate) fn publisher(config: &Config, format: EncodedMedia) -> Command {
@@ -80,7 +70,7 @@ pub(crate) fn publisher(config: &Config, format: EncodedMedia) -> Command {
     command.env_clear().env("PATH","/usr/bin:/bin").env("LANG","C")
         .args([config.rtsp.to_string(),config.publisher_user.clone(),config.stream_path.clone()]);
     match format {
-        EncodedMedia::AnnexB => { command.arg("annexb"); }
+        EncodedMedia::NutVideo => { command.arg("nut-video"); }
         EncodedMedia::MatroskaAv => { command.arg("matroska-av"); }
         EncodedMedia::MpegTs => {}
     }

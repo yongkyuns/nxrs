@@ -1,16 +1,18 @@
 //! Timestamped input for one H.264/Opus encoder fed by the camera A/V reader.
-mod matroska;
 
 use crate::{
     config::Config,
     detections::Sample,
+    matroska::{self, Track},
     protocol::{Frame, Packet, Reader},
     runner, Error, Result,
 };
-use stream_service::wire::{AudioStamp, MicrophoneState, BLOCK_BYTES, BLOCK_SAMPLES, SAMPLE_RATE_HZ};
 use detection_service::wire::{Version, VideoFrame};
 use serde::Deserialize;
 use std::time::Duration;
+use stream_service::wire::{
+    AudioStamp, MicrophoneState, BLOCK_BYTES, BLOCK_SAMPLES, SAMPLE_RATE_HZ,
+};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     process::Command,
@@ -18,7 +20,7 @@ use tokio::{
     time::{timeout_at, Instant},
 };
 
-pub fn encoder(config: &Config) -> Command {
+pub fn encoder(config: &Config, audio: bool) -> Command {
     let mut command = runner::ffmpeg(config);
     command.args([
         "-copyts",
@@ -32,51 +34,46 @@ pub fn encoder(config: &Config) -> Command {
         "pipe:0",
         "-map",
         "0:v:0",
-        "-map",
-        "0:a:0",
-        "-map",
-        "0:s:0",
-        "-enc_time_base:v",
-        "1:1000",
     ]);
+    if audio {
+        command.args(["-map", "0:a:0", "-map", "0:s:0"]);
+    }
+    command.args(["-enc_time_base:v", "1:1000"]);
     runner::h264(&mut command, "passthrough");
     // Match the JPEG encoder's nominal rate for x264 level selection. The
     // Matroska millisecond clock still carries the original capture timestamps.
     command.args(["-x264-params", "fps=30/1"]);
-    command.args([
-        "-c:a",
-        "libopus",
-        "-ar",
-        "16000",
-        "-ac",
-        "1",
-        "-b:a",
-        "64k",
-        "-frame_duration",
-        "20",
-        "-c:s",
-        "copy",
-        "-f",
-        "matroska",
-        "-live",
-        "1",
-        "-cluster_time_limit",
-        "40",
-        "-avoid_negative_ts",
-        "disabled",
-        "-max_interleave_delta",
-        "250000",
-        "-flush_packets",
-        "1",
-        "pipe:1",
-    ]);
+    if audio {
+        command.args([
+            "-c:a",
+            "libopus",
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            "-b:a",
+            "64k",
+            "-frame_duration",
+            "20",
+            "-c:s",
+            "copy",
+            "-f",
+            "matroska",
+            "-live",
+            "1",
+            "-avoid_negative_ts",
+            "disabled",
+            "-cluster_time_limit",
+            "40",
+            "-max_interleave_delta",
+            "250000",
+        ]);
+    } else {
+        // A single packet-framed video track has no subtitle interleaving delay.
+        command.args(["-f", "nut", "-avoid_negative_ts", "disabled"]);
+    }
+    command.args(["-flush_packets", "1", "pipe:1"]);
     command
-}
-
-#[derive(Clone, Copy)]
-enum Track {
-    Video = 0,
-    Audio = 1,
 }
 
 const BLOCK_MS: u64 = 1000 * BLOCK_SAMPLES / SAMPLE_RATE_HZ as u64;
@@ -112,7 +109,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> EncoderInput<R, W> {
         let deadline = Instant::now() + budget;
         let output = timeout_at(
             deadline,
-            matroska::Writer::start(output, config.width, config.height),
+            matroska::Writer::start(output, config.width, config.height, true),
         )
         .await
         .map_err(|_| Error::Timeout)??;

@@ -79,7 +79,8 @@ ioctls; Rust uses ordinary `File` ownership. The legacy `tests/nuttx/c/camera.c`
 contract is used only by synthetic qualification. Camera-local `close.c` reports
 consumptive close status. No native ioctl struct or errno crosses the scalar ABI.
 
-The live adapter owns one or two 64-byte-aligned DMA buffers in a FIFO queue.
+The live adapter owns the profile-selected number of 64-byte-aligned DMA
+buffers in the V4L2 capture queue.
 It validates buffer identity and length on dequeue. `Camera::poll_frame` copies
 into caller storage and requeues the buffer; `Camera::poll_frame_ref` borrows
 the dequeued buffer until the next mutable poll or successful stop. Both paths
@@ -101,38 +102,57 @@ storage until the channels acknowledge stop. V4L2 prepares and synchronizes
 external buffers in task context at queue and dequeue boundaries.
 
 The software encoder prefers native packed YUYV and falls back to RGB565.
-It encodes directly from the borrowed frame; the original pixels remain
-available through `Session::latest_source_frame` with the JPEG sequence
-until the next mutable capture call. This removes the separate raw frame
-and its full-frame CPU copy. Native JPEG cameras use the same capture and
-detection contracts and do not need raw staging.
+It reads JPEG blocks directly from the borrowed YUYV frame, preserving the
+codec's chroma sampling and edge replication. At 320×240 with 4:2:0 sampling,
+this removes 15,360 bytes of temporary MCU-row storage per encode. The
+original pixels remain available through `Session::latest_source_frame`
+with the JPEG sequence until the next mutable capture call. RGB565 uses
+the row conversion path. Native JPEG cameras use the same capture and
+detection contracts with compressed frame buffers.
 
 The CoreS3 camera profile selects two 240 MHz cores, 120 MHz Quad PSRAM,
 40 MHz flash, quality 81 JPEG and a one-second PICO sampling interval. The
 ESP32-S3 vector instructions accelerate the two 8×8 numerical operations in
-the bounded software encoder. The fixed-point DCT retains two fractional
-bits between passes, and quantization uses the existing signed rounding and
-quality tables. Both kernels execute from instruction SRAM using the same
-calling task and its existing stack. No new worker or frame buffer is needed.
+the bounded software encoder. Vector transposes arrange eight independent
+1-D DCTs across the accumulator lanes for each pass. The fixed-point DCT
+retains two fractional bits between passes, and quantization uses the
+existing signed rounding and quality tables. The encoder skips groups of
+zero AC coefficients without changing entropy codes. Both vector kernels
+execute from instruction SRAM using the calling task and its existing
+stack and block scratch space.
 The NuttX context frame saves and restores the incoming task's coprocessor
 enable mask along with its registers, including after migration.
 
-On the physical CoreS3, mean isolated JPEG encoding time is 44.80 ms,
-compared with 68.52 ms using scalar arithmetic. On-device numerical checks covered 128
-DCT blocks and 16,448 quantization cases. Quality-81 decoded fixture comparisons
-against the scalar encoder yielded at least 55 dB PSNR; the quantization
-kernel matched scalar arithmetic exactly.
+On the physical CoreS3, mean isolated JPEG polling time is 36.67 ms,
+compared with 44.39 ms before direct blocks and the two-pass vector update.
+On-device numerical checks covered 128 DCT blocks and 16,448 quantization
+cases, matching the corresponding fixed-point references exactly. Host
+checks also compare packed-block and row-based JPEG bytes at quality 81 and
+95, including padded image edges.
 
-For staged raw capture, the ESP32-S3 lower half observes the physical rising
-VSYNC edge through the GPIO interrupt independently of camera and GDMA reset.
+For staged raw capture, the ESP32-S3 lower half observes the physical VSYNC
+edge through the GPIO interrupt independently of camera and GDMA reset.
 The GC0308 asserts VSYNC throughout its active frame (approximately 49.2 ms of
-its 50 ms period). A high pin level with HREF idle can therefore occur within
-the same frame. The driver completes the last memory copy, publishes the
-finished buffer and waits for an observed next edge before arming DMA. The
+its 50 ms period). The CoreS3 profile declares that frame-high signal and the
+driver arms DMA on the falling edge during low vertical blanking. It leaves
+HREF connected and the following rising edge starts the image in hardware.
+It rejects a missed blanking window before publishing a frame. This avoids
+switching HREF during the first YUYV pixel pair, which can shift byte phase
+and interchange luma and chroma. The
 static GPIO callback is registered once, masked between sessions, and shares
 the existing camera lock and frame state machine. Native JPEG continues to use
 the LCD_CAM interrupt. Stream-off masks the active source and synchronizes with
 an active callback before releasing DMA storage, including cross-core close.
+
+With the CoreS3 live TLS stream and PICO running, a host JPEG observer found
+five isolated luma/chroma-swap outliers in 904 images before blanking-edge
+arming. The blanking-edge build delivered 2,625 observed JPEGs with zero such
+outliers; the native capture discard counter stayed at zero through over
+11,000 subsequent captures. The color observer samples decoded chroma and
+cannot establish sensor electrical timing independently. A longer fixture run
+ended with `Camera(Device(Busy))` after approximately 18 minutes. The current
+error reports the capability failure but does not distinguish the native queue
+or DMA stop operation; that failure still requires physical isolation.
 
 An independent VSYNC and HREF diagnostic on the CoreS3 measured 1,208
 physical frame edges and 838 completed raw frames in approximately 60 seconds.
@@ -141,20 +161,32 @@ checks compared with 225 on the baseline driver. When all three buffers are
 owned, capture pauses and resumes at a physical edge. This bounded backpressure
 explains the difference between sensor cadence and completed frames.
 
-The normal firmware fixture sustained authenticated TLS streaming for 120.00
-seconds with 1,684 fully decoded JPEGs (14.03 FPS), up from 9.44 FPS before the
-boundary fix. Each ten-second window delivered 139–141 images and ten distinct
-PICO observations. The maximum source capture interval was 1.096 s and the
-maximum emitted observation age was 653 ms. There were zero driver-flagged
-corrupt frames, TLS delivery failures or inference failures. Steady mean CPU
-was 88–90% across both cores. Allocated user heap ranged from 2,423,248 to
-2,423,512 bytes and kernel heap stayed at 96,024 bytes. Capture used 27,008 of
-32,456 stack bytes, TLS 18,704 of 65,304, and detection 51,520 of 130,848.
-Standalone capture achieved 19.80 raw FPS and 19.66 JPEG FPS in separate
-five-second isolation tests. No new worker or frame storage is required.
-The matched signed Home Cam product build passed separately. The GPIO service
-increased static DRAM by 784 bytes and observed kernel heap by 480 bytes;
-the signed image grew by 321 bytes.
+The final physical CoreS3 fixture delivered 1,985 decoded authenticated TLS
+images in 120.03 seconds (16.54 FPS), compared with 13.93 FPS in the previous
+reviewed firmware. Capture averaged 16.95 FPS during steady streaming. Each
+ten-second window delivered 162–169 images and ten fresh PICO observations.
+The maximum source capture interval was 1.049 s and the maximum emitted
+observation age was 763 ms. No corrupt frame, inference failure or transport
+error occurred during the measurement. The original device image was restored
+and verified after the test.
+
+| Steady resource measurement | Observed value |
+| --- | ---: |
+| CPU 0 / CPU 1 busy | 88.1% / 95.4% |
+| User heap free | 5,965,088–5,965,352 B |
+| User heap largest free block | 5,962,760 B |
+| Kernel heap free | 121,528 B |
+| Kernel heap largest free block | 92,840 B |
+| Capture stack used / reserved | 27,120 / 32,456 B |
+| TLS stack used / reserved | 18,704 / 65,304 B |
+| Detector stack used / reserved | 51,536 / 130,848 B |
+
+Standalone raw and JPEG capture delivered 19.80 and 19.69 FPS in separate
+five-second tests. The previous and current physical measurements use the
+same profile, resolution, quality and detection budget. Live image content
+varied between runs. The matched signed Home Cam product build passed and
+its unpadded image is 1,842,515 bytes, down 32 bytes. Instruction SRAM text
+increased by 1,496 bytes and static DRAM usage stayed at 107,204 bytes.
 
 A driver-flagged corrupt frame is discarded and requeued without copying its
 payload. `Camera::discarded_frames()` counts these events since the last successful
@@ -186,9 +218,70 @@ and is reapplied on the next start. Leaving it unset preserves the sensor's
 default. The OV3660 maps this range onto its 64 quantization settings; 81 keeps
 its original scale-12 default. Higher quality usually produces larger frames.
 
-Timestamps are owner-clock observation times,
-not exposure times. Pending capture advertises a 5 ms retry; this is nonblocking
-deadline-driven polling, not qualified interrupt wakeup.
+The ESP32-S3 lower half stamps completed frames with its monotonic clock
+after DMA has acknowledged completion. The V4L2 binding reports their age in
+the same clock domain, and the Rust provider translates that age into the
+owner clock at dequeue. The timestamp estimates completion time, including
+time spent waiting in the capture queue. Sensor exposure precedes it. Other
+providers may report observation time if they do not expose a monotonic
+completion timestamp. A capacity retry retains the original timestamp.
+
+The default acquisition order is FIFO. Home Cam requests
+`FrameSelection::LatestReady` before starting live capture. The NuttX
+provider uses the native V4L2 ring when three or more buffers are available.
+Acquisition can then continue overwriting queued, completed images while a
+consumer owns a borrowed image. The active DMA buffer and dequeued leases
+remain distinct. With smaller queues it uses FIFO. Each poll checks at most
+the buffer count, requeues superseded buffers and retains the newest ready
+image. No additional DMA storage or worker is needed. Providers may
+return `Unsupported`, in which case Home Cam uses their ordinary acquisition
+order. `Camera::superseded_frames()` reports intentional skips separately
+from observed corrupt-frame discards, including native ring overwrites counted
+from completed-frame sequence gaps. Pending capture advertises a 5 ms retry.
+
+### CoreS3 live latency
+
+Physical controls use the same two-core, 240 MHz camera profile, 120 MHz PSRAM,
+320×240 JPEG quality 81, mutually authenticated Wi-Fi/TLS and a 1 Hz PICO budget.
+Scene content varies across runs. Queue age is camera completion to the
+capture owner's poll. The Mac WebRTC decoder measures completion-to-decoded
+image age using an estimated device clock offset from USB reports.
+
+| Capture policy | Mean queue age | Receiver median / p95 |
+| --- | ---: | ---: |
+| Ordered FIFO | 53 ms | 136 / 189 ms |
+| Latest-ready FIFO | 19 ms | 85 / 132 ms |
+| Native ring and latest-ready | 23 ms | 96 / 142 ms |
+
+The ordered control stopped with a busy camera read after about 77 seconds.
+Native startup diagnostics record the failing queue, sensor, buffer or DMA
+operation. The exact native refusal from that earlier interrupted run is
+unconfirmed. The native ring keeps at least one buffer admitted while a
+consumer holds an image, avoiding FIFO starvation-driven capture restarts.
+Home Cam can also recover a busy read through joined retirement and its
+existing bounded retry delay. Host fault injection verifies both successful
+recovery and terminal teardown failure.
+
+The native ring streamed for 20 minutes without a capture restart, reporting
+18.31 completed camera frames/s (including intentional supersedes), 14.79
+encoded frames/s, 13.43 TLS-delivered frames/s and 1.00 fresh detection/s.
+It delivered 16,414 frames and completed 1,224 detections, with zero reported
+corrupt frames, TLS failures or detection failures. The two Mac decoder
+windows (75 and 90 seconds) matched all 2,167 source identities with zero RTP
+packet loss or green-frame candidates. The later window measured a median
+117 ms and p95 163 ms. USB report timing adds uncertainty to the host clock
+estimate; queue age independently fell from 53 to 22 ms. The phone was locked
+during this comparison, so physical phone render latency remains unmeasured.
+
+The minimum sampled internal free heap was 107,528 bytes and it returned to
+116,216 bytes; the largest free internal block returned to 116,008 bytes.
+The PSRAM-backed user heap retained approximately 5.97 MB free, with its
+largest free block unchanged at 5,962,536 bytes. Median CPU busy was 92.2%
+and 93.6% on the two cores. The capture stack reached 27,696 of 32,456 bytes.
+The CoreS3's signed product build is 1,842,822 bytes
+before slot padding, up 307 bytes from the previous matched product.
+Convolution loop placement increases instruction SRAM text by 8,484 bytes;
+static DRAM data and BSS remain unchanged.
 
 ## Verification
 

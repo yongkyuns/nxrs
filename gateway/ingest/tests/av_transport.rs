@@ -698,7 +698,7 @@ async fn camera_timestamps_and_sample_gaps_survive_the_native_encoder() {
         }
     }
 
-    let mut child = encoder(&config).spawn().unwrap();
+    let mut child = encoder(&config, true).spawn().unwrap();
     let source = Reader::start_av(wire.as_slice(), 320, 240).await.unwrap();
     let mut input = EncoderInput::start(source, child.stdin.take().unwrap(), &config)
         .await

@@ -8,7 +8,11 @@ mod sdk;
 use std::{
     io::{Read, Write},
     net::SocketAddrV4,
-    os::unix::fs::FileTypeExt,
+    os::{
+        fd::AsFd,
+        unix::{fs::FileTypeExt, net::UnixStream},
+    },
+    time::Duration,
 };
 use zeroize::Zeroizing;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -16,6 +20,7 @@ enum EncodedMedia {
     MpegTs,
     MpegTsAv,
     MatroskaAv,
+    NutVideo,
     AnnexB,
 }
 
@@ -56,6 +61,7 @@ fn publication_input(
         [_, _, _, mode] if mode == "annexb" => (&args[..3], EncodedMedia::AnnexB),
         [_, _, _, mode] if mode == "mpegts-av" => (&args[..3], EncodedMedia::MpegTsAv),
         [_, _, _, mode] if mode == "matroska-av" => (&args[..3], EncodedMedia::MatroskaAv),
+        [_, _, _, mode] if mode == "nut-video" => (&args[..3], EncodedMedia::NutVideo),
         _ => return Err(Failure::Configuration),
     };
     let (address, user, path) = target(public)?;
@@ -74,9 +80,9 @@ fn credential<R: Read>(input: &mut R) -> Result<Zeroizing<[u8; 64]>> {
     }
     Ok(bytes)
 }
-/// Raw access units lack a container clock. Give published packets a monotonic
-/// receipt clock in the SDK output's own ticks. This clock never identifies a
-/// source image or claims a capture time; the unchanged SEI owns that identity.
+/// Video-only RTP follows publication cadence in the SDK output's own ticks.
+/// This clock never identifies a source image or claims a capture time; the
+/// SEI owns that identity. A/V retains its shared capture timeline.
 struct ReceiptClock {
     start: std::time::Instant,
     numerator: u32,
@@ -133,9 +139,24 @@ fn publish(args: &[String]) -> Result<()> {
     let url = Zeroizing::new(format!("rtsp://{user}:{token}@{address}/{path}"));
     // No SDK diagnostic may print a URL, credential, SDP or source payload.
     sdk::quiet();
+    let mut side = if format == EncodedMedia::NutVideo {
+        // The supervisor gives stdout a full-duplex socket. A duplicate reads
+        // annotations while the original descriptor reports packet progress.
+        let fd = std::io::stdout()
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|_| Failure::Configuration)?;
+        let socket = UnixStream::from(fd);
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .map_err(|_| Failure::Configuration)?;
+        Some(socket)
+    } else {
+        None
+    };
     let mut source = sdk::Source::open(format)?;
-    let mut output = sdk::Publication::open(&url, &source)?;
-    let mut receipt_clock = if format == EncodedMedia::AnnexB {
+    let mut output = sdk::Publication::open(&url, &source, format)?;
+    let mut receipt_clock = if matches!(format, EncodedMedia::AnnexB | EncodedMedia::NutVideo) {
         Some(ReceiptClock::new(output.time_base()?)?)
     } else {
         None
@@ -144,6 +165,26 @@ fn publish(args: &[String]) -> Result<()> {
     let mut av_counts = [0u64; 2];
     let mut annotations = annotations::Pending::default();
     while source.next()? {
+        let track = if let Some(side) = &mut side {
+            let pts_ms = source.picture_pts_ms()?;
+            let sei = annotations::read_picture(side, pts_ms, &mut annotations)?;
+            source.insert_sei(&sei, true)?;
+            None
+        } else if format == EncodedMedia::MatroskaAv {
+            match source.annotated_packet()? {
+                sdk::AnnotatedPacket::Text { pts_ms, body } => {
+                    annotations.push(pts_ms, body, true)?;
+                    continue;
+                }
+                sdk::AnnotatedPacket::Picture(pts_ms) => {
+                    source.insert_sei(&annotations.take(pts_ms)?, false)?;
+                    Some((0, "video_packet"))
+                }
+                sdk::AnnotatedPacket::Audio => Some((1, "audio_packet")),
+            }
+        } else {
+            None
+        };
         let timestamp = match &mut receipt_clock {
             Some(clock) => Some(clock.next()?),
             None => {
@@ -152,21 +193,6 @@ fn publish(args: &[String]) -> Result<()> {
                 }
                 None
             }
-        };
-        let track = if format == EncodedMedia::MatroskaAv {
-            match source.annotated_packet()? {
-                sdk::AnnotatedPacket::Text { pts_ms, body } => {
-                    annotations.push(pts_ms, body)?;
-                    continue;
-                }
-                sdk::AnnotatedPacket::Picture(pts_ms) => {
-                    source.insert_sei(&annotations.take(pts_ms)?)?;
-                    Some((0, "video_packet"))
-                }
-                sdk::AnnotatedPacket::Audio => Some((1, "audio_packet")),
-            }
-        } else {
-            None
         };
         output.write(&mut source, timestamp)?;
         // Progress confirms successful SDK publication, not encoder activity.
@@ -183,6 +209,12 @@ fn publish(args: &[String]) -> Result<()> {
         progress.flush().map_err(|_| Failure::Output)?;
     }
     annotations.finish()?;
+    if let Some(mut side) = side {
+        let mut remaining = [0; 1];
+        if side.read(&mut remaining).map_err(|_| Failure::Media)? != 0 {
+            return Err(Failure::Media);
+        }
+    }
     output.finish()
 }
 

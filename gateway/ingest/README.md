@@ -189,6 +189,15 @@ initial frame age, clock synchronization or glass-to-glass latency.
 JPEG size/markers, baseline SOF and configured even dimensions are checked.
 These envelope checks are not full entropy decoding or a decoder security audit;
 FFmpeg decodes images, and integration receivers separately verify actual output.
+Annotated video-only ingest sends length-delimited Matroska JPEG pictures to the
+encoder and receives packet-framed H.264 in NUT. A local full-duplex socket pair
+carries the bounded annotation records to the publisher and returns packet
+progress on the same connection. There is one timestamp per picture, and the
+publisher requires the matching record before adding its H.264 SEI. Video-only
+RTP follows the monotonic publication clock. The encoder has a single output
+track, avoiding an extra frame of subtitle interleaving. The publisher uses
+1200-byte RTP packets to avoid repacketization midway through an annotated
+access unit.
 
 Encoder progress has a ten-second startup limit and a bounded later no-progress
 limit. Stalls, malformed frames, blocked pipes, encoder failure or publication

@@ -1,0 +1,84 @@
+Subject: [PATCH] video: expose monotonic completion timestamps
+
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_cam.c b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+index 87f94ce..a18b695 100644
+--- a/arch/xtensa/src/esp32s3/esp32s3_cam.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+@@ -25,6 +25,7 @@
+  ****************************************************************************/
+ 
+ #include <nuttx/config.h>
++#include <nuttx/clock.h>
+ #include <sys/param.h>
+ 
+ #include <stdint.h>
+@@ -202,6 +203,7 @@ static const struct imgdata_ops_s g_cam_ops =
+   .free                   = esp32s3_cam_free,
+   .prepare_buf            = esp32s3_cam_prepare_buf,
+   .finish_buf             = esp32s3_cam_finish_buf,
++  .timestamp_monotonic    = true,
+ };
+ 
+ static struct esp32s3_cam_s g_cam_priv =
+@@ -495,6 +497,7 @@ static int IRAM_ATTR cam_complete_frame(struct esp32s3_cam_s *priv,
+ {
+   int ret = OK;
+   struct timeval ts;
++  struct timespec stamp;
+   struct esp32s3_dmadesc_s *desc;
+   uint32_t received = 0;
+ 
+@@ -519,7 +522,9 @@ static int IRAM_ATTR cam_complete_frame(struct esp32s3_cam_s *priv,
+       return ret;
+     }
+ 
+-  gettimeofday(&ts, NULL);
++  clock_systime_timespec(&stamp);
++  ts.tv_sec = stamp.tv_sec;
++  ts.tv_usec = stamp.tv_nsec / 1000;
+ 
+   /* DMA is stopped: lengths are now stable. A short frame is
+    * an error for raw formats, not a full zero-padded image.
+diff --git a/drivers/video/v4l2_cap.c b/drivers/video/v4l2_cap.c
+index a0c8565..d415ef4 100644
+--- a/drivers/video/v4l2_cap.c
++++ b/drivers/video/v4l2_cap.c
+@@ -2107,6 +2107,11 @@ static int complete_capture(uint8_t err_code,
+   if (ts != NULL)
+     {
+       type_inf->bufinf.vbuf_next->buf.timestamp = *ts;
++      if (cmng->imgdata->ops->timestamp_monotonic)
++        {
++          type_inf->bufinf.vbuf_next->buf.flags |=
++            V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
++        }
+     }
+ 
+   video_framebuff_capture_done(&type_inf->bufinf);
+diff --git a/include/nuttx/video/imgdata.h b/include/nuttx/video/imgdata.h
+index bae285a..3b14f66 100644
+--- a/include/nuttx/video/imgdata.h
++++ b/include/nuttx/video/imgdata.h
+@@ -130,6 +130,10 @@ struct imgdata_ops_s
+ 
+   CODE int (*prepare_buf)(FAR struct imgdata_s *data,
+                           FAR uint8_t *addr, uint32_t size);
++  /* Completed-frame timestamps use CLOCK_MONOTONIC when true. */
++
++  bool timestamp_monotonic;
++
+   CODE void (*finish_buf)(FAR struct imgdata_s *data, FAR uint8_t *addr,
+                            uint32_t size, uint32_t received);
+ };
+diff --git a/include/sys/videoio.h b/include/sys/videoio.h
+index 92823f2..6f748f2 100644
+--- a/include/sys/videoio.h
++++ b/include/sys/videoio.h
+@@ -243,6 +243,7 @@ extern "C"
+ /* Buffer error flag */
+ 
+ #define V4L2_BUF_FLAG_ERROR    (0x0001)
++#define V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC (0x00002000)
+ 
+ /* Values for v4l2_std_id */
+ 

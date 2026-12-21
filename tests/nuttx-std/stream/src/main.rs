@@ -146,7 +146,7 @@ pub(crate) mod device {
         rejoined: u64,
         previous: &mut Option<[u64; 6]>,
     ) -> Result<(), String> {
-        let mut memory = [0; 2];
+        let mut memory = [0; 6];
         let mut times = [0; 6];
 
         {
@@ -192,6 +192,10 @@ pub(crate) mod device {
                 1000 - cpu1.min(elapsed_us) * 1000 / elapsed_us
             );
         }
+        println!(
+            "NXRS_STREAM_HEAP user_free={} user_largest={} kernel_free={} kernel_largest={}",
+            memory[2], memory[3], memory[4], memory[5]
+        );
         let stats = live.stats();
         let discarded = stats
             .camera_discarded
@@ -208,6 +212,13 @@ pub(crate) mod device {
             times[2] / 1000,
             u8::from(online),
             stats.stream.errors
+        );
+        println!(
+            "NXRS_CAMERA_FRESHNESS captured={} age_total_ms={} age_max_ms={} superseded={}",
+            stats.captured,
+            stats.capture_age_total_ms,
+            stats.capture_age_max_ms,
+            stats.camera_superseded.unwrap_or(0)
         );
         if let Some(tls) = stats.tls {
             println!(
@@ -294,6 +305,7 @@ pub(crate) mod device {
         duration: super::session::Duration,
         reconnect: u64,
         detection_enabled: bool,
+        ordered_frames: bool,
         sample_interval_ms: u64,
         width: u16,
         height: u16,
@@ -696,6 +708,10 @@ pub(crate) mod device {
         if tls_mode {
             arguments.remove(0);
         }
+        let ordered_frames = arguments.last().is_some_and(|v| v == "ordered");
+        if ordered_frames {
+            arguments.pop();
+        }
         let (arguments, detection_enabled, sample_interval_ms) = {
             let mut arguments = arguments;
             let interval = arguments
@@ -718,7 +734,7 @@ pub(crate) mod device {
             )
         };
         if !matches!(arguments.len(), 2 | 4 | 5) {
-            return Err("usage: stream_test [tls] SECONDS|continuous RECONNECT_AT_SECONDS [WIDTH HEIGHT [QUALITY]] [no-detection] [sample-ms=N]".into());
+            return Err("usage: stream_test [tls] SECONDS|continuous RECONNECT_AT_SECONDS [WIDTH HEIGHT [QUALITY]] [no-detection] [sample-ms=N] [ordered]".into());
         }
         let reconnect: u64 = arguments[1].parse().map_err(|_| "reconnect time")?;
         if startup_mode && super::model::ENABLED && !detection_enabled {
@@ -752,6 +768,7 @@ pub(crate) mod device {
             duration,
             reconnect,
             detection_enabled,
+            ordered_frames,
             sample_interval_ms,
             width,
             height,
@@ -834,6 +851,12 @@ pub(crate) mod device {
                         device
                             .set_jpeg_quality(quality)
                             .map_err(|error| format!("JPEG quality {error:?}"))?;
+                        if !options.ordered_frames {
+                            match device.set_frame_selection(camera::FrameSelection::LatestReady) {
+                                Ok(()) | Err(camera::DeviceError::Unsupported) => {}
+                                Err(error) => return Err(format!("frame selection {error:?}")),
+                            }
+                        }
                         stage("pipeline_setup");
                         let stop = tls_stop.clone();
                         let live = LiveCamera::<_, BYTES, _>::new_tls(
@@ -906,6 +929,12 @@ pub(crate) mod device {
                     device
                         .set_jpeg_quality(quality)
                         .map_err(|error| format!("JPEG quality {error:?}"))?;
+                    if !options.ordered_frames {
+                        match device.set_frame_selection(camera::FrameSelection::LatestReady) {
+                            Ok(()) | Err(camera::DeviceError::Unsupported) => {}
+                            Err(error) => return Err(format!("frame selection {error:?}")),
+                        }
+                    }
                     stage("pipeline_setup");
                     let live = LiveCamera::<_, BYTES, _>::new(
                         device,

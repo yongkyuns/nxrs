@@ -5,6 +5,7 @@ pub mod config;
 pub mod bootstrap;
 mod control;
 mod detections;
+mod matroska;
 mod video;
 mod tls;
 pub mod protocol;

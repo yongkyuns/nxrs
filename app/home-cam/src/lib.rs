@@ -32,6 +32,9 @@ pub struct Stats {
     pub captured_bytes: u64,
     pub max_frame_bytes: usize,
     pub camera_discarded: Option<u64>,
+    pub camera_superseded: Option<u64>,
+    pub capture_age_total_ms: u64,
+    pub capture_age_max_ms: u64,
     pub stream: ServerStats,
     pub tls: Option<TlsStats>,
 }
@@ -243,6 +246,10 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
         if let CaptureProgress::Published(_) = captured {
             self.stats.captured = self.stats.captured.saturating_add(1);
             if let Some(frame) = latest {
+                let age = now_ms.saturating_sub(frame.capture.timestamp_ms);
+                self.stats.capture_age_total_ms =
+                    self.stats.capture_age_total_ms.saturating_add(age);
+                self.stats.capture_age_max_ms = self.stats.capture_age_max_ms.max(age);
                 self.stats.captured_bytes = self
                     .stats
                     .captured_bytes
@@ -304,6 +311,7 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
             stream,
             tls,
             camera_discarded: self.capture.backend().discarded_frames(),
+            camera_superseded: self.capture.backend().superseded_frames(),
             ..self.stats
         }
     }

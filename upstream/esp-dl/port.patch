@@ -216,3 +216,66 @@
  }
  
  } // namespace dl
+--- a/esp-dl/dl/base/dl_base_conv_args.hpp
++++ b/esp-dl/dl/base/dl_base_conv_args.hpp
+@@ -475,11 +475,12 @@
+         if (malloc_debug_memory) {
+             args.debug_value = tool::calloc_aligned(16, 1, MALLOC_CAP_DEFAULT);
+         }
+-        m_args.assign(1, args);
++        m_args[0] = args;
++        m_size = 1;
+         if (args.input_height > 4 * args.dilation_h * args.filter_height) {
+             if (runtime_mode == RUNTIME_MODE_MULTI_CORE ||
+                 (runtime_mode == RUNTIME_MODE_AUTO && args.input_height >= 100 && args.input_width >= 50)) {
+-                m_args.push_back(args);
++                m_args[m_size++] = args;
+ 
+                 // Divide this convolution into two tasks by splitting the input height.
+                 // up
+@@ -506,10 +507,10 @@
+             }
+         }
+         // Maps too short for the height split are divided by output columns instead.
+-        if (m_args.size() == 1 && runtime_mode == RUNTIME_MODE_MULTI_CORE && group == 1 && input->shape[0] == 1 &&
++        if (m_size == 1 && runtime_mode == RUNTIME_MODE_MULTI_CORE && group == 1 && input->shape[0] == 1 &&
+             can_split_conv_width(args, quant)) {
+             const int left = (args.output_width + 1) / 2;
+-            m_args.push_back(args);
++            m_args[m_size++] = args;
+             set_conv_width_interval(m_args[0], 0, left, act_bytes);
+             set_conv_width_interval(m_args[1], left, args.output_width - left, act_bytes);
+         }
+@@ -518,10 +519,10 @@
+     ~ConvOpArgs()
+     {
+         // tie_filter_channel_factor and debug_value are allocated once and shared by both split
+-        // args (the second entry is push_back'd from the first, copying the pointers). Free the
++        // args (the second entry copies the pointers from the first). Free the
+         // single shared allocation once here. m_args is empty only on the unsupported-shape
+         // early-return path.
+-        if (m_args.empty())
++        if (m_size == 0)
+             return;
+         // tie_filter_channel_factor is allocated only on the per-channel path (mac_shift == INT_MIN).
+         if (m_args[0].mac_shift == INT_MIN)
+@@ -530,7 +531,7 @@
+         heap_caps_free(m_args[0].debug_value);
+     }
+ 
+-    size_t size() const { return m_args.size(); }
++    size_t size() const { return m_size; }
+     ConvArgsType &get_args(int i) { return m_args[i]; }
+ 
+     // This class owns heap allocations (tie_filter_channel_factor / debug_value); copying would
+@@ -539,7 +540,9 @@
+     ConvOpArgs &operator=(const ConvOpArgs &) = delete;
+ 
+ private:
+-    std::vector<ConvArgsType> m_args;
++    // The partitioner produces one task or exactly two disjoint tasks.
++    ConvArgsType m_args[2];
++    size_t m_size = 0;
+ };
+ 
+ } // namespace base

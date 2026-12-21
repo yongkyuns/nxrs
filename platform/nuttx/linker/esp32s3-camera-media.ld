@@ -21,3 +21,8 @@
 
 *(.literal.camera_quantize_vector .text.camera_quantize_vector)
 *(.literal.camera_dct_vector .text.camera_dct_vector)
+
+/* SDK convolution dispatch loops share the instruction cache with the SIMD
+ * kernels and JPEG/TLS. Leave the large kernels in flash. */
+*(.literal._ZN2dl4base6conv2d* .text._ZN2dl4base6conv2d*)
+*(.literal._ZN2dl4base16depthwise_conv2d* .text._ZN2dl4base16depthwise_conv2d*)

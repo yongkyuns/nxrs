@@ -28,9 +28,13 @@ enum Outcome {
 }
 
 fn camera_failure(stage: &'static str, error: camera::DeviceError) -> Result<Outcome, Failure> {
+    // A read can fail while recycling a native capture buffer. Restart only
+    // through run_live's joined retirement. Acquisition-time Busy can mean
+    // an existing or quarantined owner and remains a terminal error.
     if matches!(
-        error,
-        camera::DeviceError::Io | camera::DeviceError::Timeout
+        (stage, error),
+        (_, camera::DeviceError::Io | camera::DeviceError::Timeout)
+            | ("read", camera::DeviceError::Busy)
     ) {
         eprintln!("CAMERA_RETRY stage={stage} error={error:?}");
         Ok(Outcome::Retry)
@@ -236,6 +240,10 @@ pub(crate) fn run() -> Result<(), Failure> {
                 if let Err(error) = camera.set_jpeg_quality(quality) {
                     return camera_failure("quality", error);
                 }
+                match camera.set_frame_selection(camera::FrameSelection::LatestReady) {
+                    Ok(()) | Err(camera::DeviceError::Unsupported) => {}
+                    Err(error) => return camera_failure("frame selection", error),
+                }
                 let commission = settings.commission.clone();
                 let composed = LiveCamera::<_, BYTES, _>::new_tls(
                     camera,
@@ -381,6 +389,7 @@ mod tests {
     struct FailingRead<'a> {
         retired: &'a Cell<u32>,
         stop: Result<(), DeviceError>,
+        error: DeviceError,
         frames: u64,
         format: Option<Format>,
     }
@@ -396,7 +405,7 @@ mod tests {
             now: u64,
             bytes: &mut [u8],
         ) -> Result<Option<Capture>, DeviceError> {
-            self.frames = self.frames.checked_sub(1).ok_or(DeviceError::Io)?;
+            self.frames = self.frames.checked_sub(1).ok_or(self.error)?;
             bytes[..4].copy_from_slice(&[0xff, 0xd8, 0xff, 0xd9]);
             Ok(Some(Capture {
                 format: self.format.unwrap(),
@@ -424,6 +433,7 @@ mod tests {
             FailingRead {
                 retired: &retired,
                 stop: Ok(()),
+                error: DeviceError::Io,
                 frames: 100,
                 format: None,
             },
@@ -480,7 +490,12 @@ mod tests {
 
     #[test]
     fn repeated_read_errors_back_off_until_capture_recovers() {
-        for stop in [Ok(()), Err(DeviceError::Io)] {
+        for (error, stop) in [
+            (DeviceError::Io, Ok(())),
+            (DeviceError::Io, Err(DeviceError::Io)),
+            (DeviceError::Busy, Ok(())),
+            (DeviceError::Busy, Err(DeviceError::Io)),
+        ] {
             let retired = Cell::new(0);
             let mut pauses = Vec::new();
             let mut update = Some(Update::new(1024, Duration::from_secs(1)).unwrap());
@@ -494,6 +509,7 @@ mod tests {
                     FailingRead {
                         retired: &retired,
                         stop,
+                        error,
                         frames: if pauses.len() == 8 {
                             RECOVERY_RESET_FRAMES
                         } else {

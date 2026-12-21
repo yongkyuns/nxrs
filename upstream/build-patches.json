@@ -160,7 +160,11 @@
       "0189-gc0308-program-format-on-change.patch",
       "0190-camera-continuous-staged-capture.patch",
       "0191-xtensa-save-task-cpenable.patch",
-      "0192-esp32s3-camera-physical-frame-boundary.patch"
+      "0192-esp32s3-camera-physical-frame-boundary.patch",
+      "0193-esp32s3-camera-arm-in-vertical-blanking.patch",
+      "0194-camera-monotonic-frame-timestamp.patch",
+      "0195-camera-start-failure-details.patch",
+      "0196-camera-completion-sequence.patch"
     ]
   },
   "mcuboot": {

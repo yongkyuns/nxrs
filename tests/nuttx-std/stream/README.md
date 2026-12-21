@@ -359,7 +359,11 @@ stream runner's optional `--sample-ms 250..3000` supplies an explicit product
 budget; it becomes a trailing `sample-ms=N` console argument. The argument comes
 after `no-detection` when both are supplied. Ordinary builds without a detector
 keep their existing command. The common worker never inspects model or platform
-identity. The report distinguishes the requested override from the interval
+identity. For a matched live-latency control, append `ordered` to the
+`stream_test` arguments. The normal fixture requests the same latest-ready
+policy as Home Cam. `NXRS_CAMERA_FRESHNESS` reports cumulative completion-to-poll
+age, maximum age, and intentional supersedes. It measures queue delay before
+JPEG encoding, separately from receiver decode latency. The report distinguishes the requested override from the interval
 reported by the running firmware, including when the factory default is used.
 A lower analysis duty cycle protects camera throughput; video FPS and inference
 cadence must be reported separately.
