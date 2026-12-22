@@ -313,7 +313,7 @@ mod tests {
             "[playback]\ndataset = 'recording.bin'\nspeed = 2\n",
         )
         .unwrap();
-        assert!(resolve().unwrap_err().contains("unknown field"));
+        assert!(resolve().unwrap_err().contains("playback.speed"));
         fs::write(&overlay, "[playback]\ndataset = 'missing.bin'\n").unwrap();
         assert!(resolve().unwrap_err().contains("playback.dataset"));
         fs::write(&overlay, "[playback]\ndataset = 'recording.bin'\n").unwrap();

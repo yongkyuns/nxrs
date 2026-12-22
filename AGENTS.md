@@ -150,6 +150,13 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   constructed devices through the shared contract, without chip constructor traits.
   Do not restore per-field Rust schemas or model-enum mappings.
 
+- Keep the profile's authored fields in `tools/build-support/schema/fields.json`.
+  HAL manifests, driver binding declarations and BSP resource mappings supply
+  the available implementation and hardware choices. Regenerate the editor
+  schemas and website reference with `cargo nxrs profile generate` after changing
+  these inputs. The build resolver remains responsible for merged configuration,
+  resource claims and native Kconfig validation. Do not maintain separate lists
+  of settings for editor completion, discovery or documentation.
 - Product profiles are the single source for device/resource composition and
   supported pin selections. Reuse native NuttX Kconfig, board headers and
   initialization for MCU pins and electrical behavior. Resource `kconfig` tables

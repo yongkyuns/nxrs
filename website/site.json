@@ -39,6 +39,7 @@
   "reference": [
     ["architecture.md", "Architecture"],
     ["build-system.md", "Build system"],
+    ["profile-settings.md", "Profile settings"],
     ["nuttx-std.md", "Rust std integration"],
     ["hal-platform-architecture.md", "HAL ownership"],
     ["peripheral-composition.md", "Peripheral composition"],
@@ -55,7 +56,7 @@
     "gateway/tests/matter/conformance.md": "matter/conformance"
   },
   "reference_groups": [
-    {"title": "Framework and build system", "pages": ["architecture.md", "build-system.md", "nuttx-std.md", "hal-platform-architecture.md", "peripheral-composition.md", "static-device-composition.md", "concurrency-event-communication.md", "editor-setup.md", "upstream-patchsets.md", "assets/README.md"], "description": "Responsibilities, public contracts and the rules for extending NXRS."},
+    {"title": "Framework and build system", "pages": ["architecture.md", "build-system.md", "profile-settings.md", "nuttx-std.md", "hal-platform-architecture.md", "peripheral-composition.md", "static-device-composition.md", "concurrency-event-communication.md", "editor-setup.md", "upstream-patchsets.md", "assets/README.md"], "description": "Responsibilities, public contracts and the rules for extending NXRS."},
     {"title": "Hardware and target integration", "pages": ["nuttx-device-access.md", "native-backend.md", "nuttx-sim.md", "nuttx-qemu.md", "m5stack-cores3.md", "nuttx-storage.md", "nuttx-ownership.md", "esp32s3-tls-resources.md", "buffer-placement.md", "browser-threads.md"], "description": "Target setup, device access and the boundaries each execution environment can validate."},
     {"title": "Performance findings", "pages": ["rust-std-overhead.md", "rtos-comparison.md"], "description": "Test setup and assumptions, measured results and conclusions for each study."},
     {"title": "Measurement methods and qualification", "pages": ["rtos-characterization.md", "memory-qualification.md", "nuttx-memory-qualification.md", "rust-std-footprint.md", "std-channel-performance.md"], "description": "Choose a workload, observe allocation and resources, and reproduce the relevant checks."},
@@ -66,6 +67,7 @@
     {"title": "Matter and smart home integration", "pages": ["website/examples/matter-led/README.md", "gateway/matter/integration.md", "gateway/matter/README.md", "gateway/tests/matter/README.md", "gateway/tests/matter/conformance.md"], "description": "Try a simulated light in Home Assistant, connect a camera, or look up the bridge setup and compatibility tests."}
   ],
   "reference_guides": {
+    "profile-settings.md": "profiles",
     "website/examples/matter-led/README.md": "controller",
     "architecture.md": "overview",
     "build-system.md": "build-system",
@@ -98,6 +100,7 @@
     "history/detector-screening-study.md": "performance"
   },
   "reference_descriptions": {
+    "profile-settings.md": "Generated configuration keys, allowed values, driver bindings and board resources.",
     "website/examples/matter-led/README.md": "Switch a simulated Nxrs LED through Home Assistant and adapt the light to your own output.",
     "gateway/matter/integration.md": "Architecture, playback signaling, and integration with Home Assistant, Matter controllers and custom apps.",
     "gateway/matter/README.md": "Build, configure, commission and run the gateway bridge on Linux or macOS.",

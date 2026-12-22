@@ -188,55 +188,15 @@ fn read_source(path: PathBuf, kind: InputKind, edits: &SourceEdits) -> Result<(S
 fn read_input(path: PathBuf, kind: InputKind, edits: &SourceEdits) -> Result<(Value, Input)> {
     let (contents, input) = read_source(path, kind, edits)?;
     let data = parse_manifest(&input.path, &contents)?;
-    if kind == InputKind::Profile {
-        validate_profile_fields(&data).map_err(|error| format!("{}: {error}", input.path.display()))?;
+    if matches!(kind, InputKind::Profile | InputKind::DeclaredOverlay | InputKind::CommandLineOverlay) {
+        crate::schema::validate_authored(&data, kind != InputKind::Profile)
+            .map_err(|error| format!("{}: {error}", input.path.display()))?;
+        if let Some(config) = data.get("kconfig") {
+            validate_kconfig_settings(config)
+                .map_err(|error| format!("{}: {error}", input.path.display()))?;
+        }
     }
     Ok((data, input))
-}
-
-/// Validate authored fields before inheritance can hide a misspelling. Product
-/// annotations belong in metadata; they never configure firmware implicitly.
-fn validate_profile_fields(data: &Value) -> Result<()> {
-    for key in data.as_object().ok_or("profile must be a table")?.keys() {
-        if !matches!(key.as_str(),
-            "name" | "extends" | "target" | "target-os" | "execution" | "board" | "board-dir"
-            | "crossdev" | "machine" | "image" | "requires-qemu" | "hal" | "hal-features"
-            | "composition" | "resources" | "devices" | "aliases" | "simulation" | "playback" | "overlays"
-            | "remove-resources" | "remove-devices" | "remove-aliases" | "roles" | "remove-roles"
-            | "build" | "kconfig" | "nuttx-config" | "cpus" | "scheduling" | "init"
-            | "imu" | "gnss" | "camera" | "audio" | "watchdog" | "wifi" | "rtc" | "flash"
-            | "display" | "touch" | "led" | "pulse" | "console" | "detector" | "cellular" | "tls" | "settings"
-            | "mcuboot" | "image-class" | "boot-watchdog-ms" | "hardware-protection"
-            | "iram-layout" | "radio-firmware" | "math" | "memory" | "cargo" | "metadata")
-        {
-            return Err(format!("unknown profile field {key}; product annotations belong under [metadata]"));
-        }
-    }
-    if data.get("metadata").is_some_and(|value| !value.is_object()) {
-        return Err("metadata must be a table".into());
-    }
-    if let Some(math) = data.get("math") {
-        for (key, value) in math.as_object().ok_or("math must be a table")? {
-            let valid = match key.as_str() {
-                "library" => value.as_str() == Some("toolchain"),
-                "f32" | "f64" => matches!(value.as_str(), Some("hardware" | "software")),
-                "software-reason" => value.as_str().is_some_and(|s| !s.trim().is_empty()),
-                _ => return Err(format!("unknown profile field math.{key}")),
-            };
-            if !valid {
-                return Err(format!("invalid math.{key} value"));
-            }
-        }
-    }
-    if let Some(config) = data.get("kconfig") {
-        validate_kconfig_settings(config)?;
-    }
-    if let Some(cpus) = data.get("cpus") {
-        if !integer(cpus, 1, 2) {
-            return Err("cpus must be one or two CPUs".into());
-        }
-    }
-    validate_build_settings(data.get("build").unwrap_or(&Value::Null))
 }
 
 pub fn kconfig_value(value: &str) -> bool {
@@ -359,30 +319,9 @@ fn merge_cargo(
 
 /// Shared by source resolution and programmatic build-policy inspection.
 pub fn validate_build_settings(settings: &Value) -> Result<()> {
-    if settings.is_null() {
-        return Ok(());
-    }
-    for (key, value) in settings.as_object().ok_or("build must be a table")? {
-        let valid = match key.as_str() {
-            "abi-profile" => matches!(value.as_str(), Some("active" | "minimal")),
-            "size-optimized" | "compact-inlining" | "diagnostics" | "trace-only-backtrace"
-            | "panic-immediate-abort" | "protected-runtime" => {
-                if !value.is_boolean() {
-                    return Err(format!("build.{key} must be a boolean"));
-                }
-                true
-            }
-            "diagnostics-trace-bytes" | "diagnostics-heap-backtrace-depth" => {
-                value.as_u64().is_some()
-            }
-            _ => return Err(format!("unknown profile field build.{key}")),
-        };
-        if !valid {
-            return Err(format!("invalid build.{key} value"));
-        }
-    }
-    Ok(())
+    crate::schema::validate_build(settings)
 }
+
 fn matches(value: &str, pattern: &str) -> bool {
     Regex::new(pattern).expect("static pattern").is_match(value)
 }
@@ -394,26 +333,13 @@ fn device(v: &Value) -> bool {
         matches(s, r"^/dev/[A-Za-z0-9_/.-]{1,120}$") && !s.split('/').any(|p| p == "..")
     })
 }
-fn keys(v: &Value, required: &[&str], optional: &[&str]) -> bool {
-    v.as_object().is_some_and(|m| {
-        required.iter().all(|k| m.contains_key(*k))
-            && m.keys()
-                .all(|k| required.contains(&k.as_str()) || optional.contains(&k.as_str()))
-    })
+pub(crate) fn sensor_stack(capability: &str, value: &Value) -> Result<u64> {
+    let field = format!("{capability}.stack-bytes");
+    let stack = value.get("stack-bytes").unwrap_or_else(|| crate::schema::default_value(&field));
+    crate::schema::validate_field(&field, stack)?;
+    Ok(stack.as_u64().expect("validated stack bytes"))
 }
-pub(crate) fn sensor_stack(v: &Value) -> Result<u64> {
-    let stack = v
-        .get("stack-bytes")
-        .unwrap_or(&Value::Null)
-        .as_u64()
-        .unwrap_or(16384);
-    if v.get("stack-bytes")
-        .is_some_and(|x| !integer(x, 3072, 262144))
-    {
-        return Err("sensor stack-bytes must be between 3072 and 262144".into());
-    }
-    Ok(stack)
-}
+
 #[derive(Default)]
 struct ProfileFiles {
     paths: BTreeMap<String, Vec<PathBuf>>,
@@ -1108,7 +1034,7 @@ impl Profile {
         for capability in ["imu", "gnss"] {
             if self.binding(capability) == "nuttx" {
                 let settings = &self.data[capability];
-                insert(&format!("{capability}.stack-bytes"), json!(sensor_stack(settings)?),
+                insert(&format!("{capability}.stack-bytes"), json!(sensor_stack(capability, settings)?),
                     settings.get("stack-bytes").is_none().then_some("sensor acquisition stack per device"));
             }
         }
@@ -1436,17 +1362,13 @@ impl Profile {
             }
             return Ok(None);
         }
-        let trace_bytes = trace.map_or(Some(32_768), Value::as_u64)
-            .filter(|bytes| (4096..=4_194_304).contains(bytes) && bytes % 4 == 0)
-            .ok_or("build.diagnostics-trace-bytes must be a multiple of 4 from 4096 to 4194304")?;
-        let heap_backtrace_depth = depth
-            .map(|value| {
-                value
-                    .as_u64()
-                    .filter(|depth| *depth <= 16)
-                    .ok_or("build.diagnostics-heap-backtrace-depth must be an integer from 0 to 16")
-            })
-            .transpose()?;
+        let trace = trace.unwrap_or_else(|| crate::schema::default_value("build.diagnostics-trace-bytes"));
+        crate::schema::validate_field("build.diagnostics-trace-bytes", trace)?;
+        let trace_bytes = trace.as_u64().unwrap();
+        let heap_backtrace_depth = depth.map(|value| {
+            crate::schema::validate_field("build.diagnostics-heap-backtrace-depth", value)?;
+            Ok::<_, String>(value.as_u64().unwrap())
+        }).transpose()?;
         Ok(Some(Diagnostics { trace_bytes, heap_backtrace_depth }))
     }
 
@@ -1540,63 +1462,47 @@ impl Profile {
         if self.binding("detector") == "none" {
             return Err("detector configuration requires a detector HAL".into());
         }
-        if !keys(v, &["model", "stack-bytes", "sample-ms"], &["compute-core"])
-            || !["vww", "pico"].iter().any(|s| v["model"] == *s)
-            || !integer(&v["stack-bytes"], 1, 0x7fffffff)
-            || !integer(&v["sample-ms"], 1, 0x7fffffff)
-        {
-            return Err("invalid detector product configuration".into());
-        }
-        let core = v
-            .get("compute-core")
-            .map(|c| {
-                c.as_u64()
-                    .filter(|n| *n < 32)
-                    .ok_or("invalid detector compute core")
-            })
-            .transpose()?;
+        crate::schema::validate_field("detector", v)?;
+        let model = v["model"].as_str().ok_or("detector.model is required")?;
+        let stack_bytes = v["stack-bytes"].as_u64().ok_or("detector.stack-bytes is required")? as usize;
+        let sample_ms = v["sample-ms"].as_u64().ok_or("detector.sample-ms is required")?;
+        let core = v["compute-core"].as_u64();
         if core.is_some() && (v["model"] != "pico" || self.binding("detector") != "nuttx") {
             return Err("invalid detector compute core".into());
         }
         Ok(Some(Detector {
-            model: v["model"].as_str().unwrap().into(),
-            stack_bytes: v["stack-bytes"].as_u64().unwrap() as usize,
-            sample_ms: v["sample-ms"].as_u64().unwrap(),
+            model: model.into(),
+            stack_bytes,
+            sample_ms,
             compute_core: core,
         }))
     }
     /// TLS record storage is selected by the product's throughput budget.
     pub fn tls_record_bytes(&self) -> Result<usize> {
         let Some(value) = self.data.get("tls") else {
-            return Ok(4096);
+            return Ok(crate::schema::default_value("tls.record-bytes").as_u64().unwrap() as usize);
         };
-        if self.binding("tls") == "none" || !keys(value, &["record-bytes"], &["worker-stack-bytes"]) {
+        if self.binding("tls") == "none" {
             return Err("TLS record configuration requires a TLS HAL".into());
         }
-        if value.get("worker-stack-bytes").is_some() && !integer(&value["worker-stack-bytes"], 16384, 262144) {
-            return Err("TLS worker-stack-bytes must be between 16384 and 262144".into());
-        }
-        match value["record-bytes"].as_u64() {
-            Some(4096) => Ok(4096),
-            Some(8192) => Ok(8192),
-            _ => Err("TLS record-bytes must be 4096 or 8192".into()),
-        }
+        crate::schema::validate_field("tls", value)?;
+        Ok(value["record-bytes"].as_u64().unwrap() as usize)
     }
     /// Resolution and bounded encoded-frame capacity selected by the camera profile.
     pub fn camera_stream_budget(&self) -> Result<(usize, usize, usize)> {
         let camera = &self.data["camera"];
-        let read = |field: &str, default: usize, min: usize, max: usize| -> Result<usize> {
+        let read = |field: &str, default: usize| -> Result<usize> {
             match camera.get(field) {
                 None => Ok(default),
-                Some(value) => value.as_u64().and_then(|n| usize::try_from(n).ok())
-                    .filter(|&n| (min..=max).contains(&n))
-                    .ok_or_else(|| format!("invalid camera {field}")),
+                Some(value) => {
+                    crate::schema::validate_field(&format!("camera.{field}"), value)?;
+                    Ok(value.as_u64().unwrap() as usize)
+                }
             }
         };
-        let width = read("width", 320, 16, 640)?;
-        let height = read("height", 240, 16, 480)?;
-        if width % 2 != 0 { return Err("camera width must be even".into()); }
-        let jpeg = read("jpeg-buffer-bytes", width * height * 2, 1024, 614400)?;
+        let width = read("width", crate::schema::default_value("camera.width").as_u64().unwrap() as usize)?;
+        let height = read("height", crate::schema::default_value("camera.height").as_u64().unwrap() as usize)?;
+        let jpeg = read("jpeg-buffer-bytes", width * height * 2)?;
         Ok((width, height, jpeg))
     }
     pub fn validate_resources(&self) -> Result<()> {
@@ -1604,8 +1510,7 @@ impl Profile {
         self.tls_record_bytes()?;
         self.camera_stream_budget()?;
         if let Some(value) = self.data.get("settings") {
-            if self.binding("settings") != "nuttx" || !keys(value, &["write-quiescence"], &[])
-                || !matches!(value["write-quiescence"].as_str(), Some("radio" | "none")) {
+            if self.binding("settings") != "nuttx" || crate::schema::validate_field("settings", value).is_err() {
                 return Err("invalid persistent settings write policy".into());
             }
             if value["write-quiescence"] == "none" && self.data["kconfig"]["require"]["RP23XX_FLASH_MTD_SAFE_XIP"] != "y" {
@@ -1616,9 +1521,7 @@ impl Profile {
         if let Some(memory) = self.data.get("memory") {
             let requires = |setting: &str| self.data["kconfig"]["require"][setting] == "y";
             if self.binding("execution") != "nuttx"
-                || !keys(memory, &["kernel", "user"], &[])
-                || memory["kernel"] != "internal"
-                || memory["user"] != "external"
+                || crate::schema::validate_field("memory", memory).is_err()
                 || !requires("BUILD_FLAT")
                 || !requires("MM_KERNEL_HEAP")
             {
@@ -1627,9 +1530,7 @@ impl Profile {
         }
         if let Some(v) = self.data.get("scheduling") {
             if self.binding("execution") == "none"
-                || !keys(v, &["background", "normal"], &[])
-                || !integer(&v["background"], 1, 255)
-                || !integer(&v["normal"], 1, 255)
+                || crate::schema::validate_field("scheduling", v).is_err()
                 || v["background"].as_u64() >= v["normal"].as_u64()
             {
                 return Err(
@@ -1643,7 +1544,7 @@ impl Profile {
         }
         if let Some(v) = self.data.get("console") {
             if self.binding("console") == "none"
-                || !keys(v, &["device"], &[])
+                || crate::schema::validate_field("console", v).is_err()
                 || !device(&v["device"])
             {
                 return Err("invalid console device path".into());
@@ -1652,7 +1553,7 @@ impl Profile {
             return Err("console requires one device".into());
         }
         if let Some(v) = self.data.get("led") {
-            if self.binding("led") != "nuttx" || !keys(v, &["device"], &[]) {
+            if self.binding("led") != "nuttx" || crate::schema::validate_field("led", v).is_err() {
                 return Err("LED device configuration requires a valid NuttX device path".into());
             }
         }
@@ -1661,11 +1562,10 @@ impl Profile {
         }
         let pulse = &self.data["pulse"];
         if self.binding("pulse") == "nuttx" {
-            if !keys(pulse, &["pwm-device", "input-device", "stack-bytes"], &[])
+            if crate::schema::validate_field("pulse", pulse).is_err()
                 || !device(&pulse["pwm-device"])
                 || !device(&pulse["input-device"])
                 || pulse["pwm-device"] == pulse["input-device"]
-                || !integer(&pulse["stack-bytes"], 8192, 262144)
             {
                 return Err(
                     "pulse requires distinct PWM and input device paths and stack-bytes between 8192 and 262144".into(),
@@ -1683,76 +1583,34 @@ impl Profile {
             };
             let value = &self.data[capability];
             if self.binding(capability) == "nuttx" {
+                if value.is_null() {
+                    return Err(format!("{capability} requires a valid profile {field}"));
+                }
+                crate::schema::validate_field(capability, value)?;
                 let valid = if capability == "wifi" {
-                    value[field].as_str().is_some_and(|v| {
-                        !v.is_empty()
-                            && v.len() < 16
-                            && v.bytes()
-                                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-                    })
+                    value[field].is_string()
                 } else if composition::NATIVE_CAPABILITIES.contains(&capability) {
                     composition::native_path(&self.data, capability).is_ok()
                 } else {
                     device(&value[field])
                 };
-                let (required, optional): (&[&str], &[&str]) = match capability {
-                    "audio" => (&[field, "slot"], &[]),
-                    "watchdog" => (&[field], &["mode"]),
-                    "wifi" => (&[field], &["exclusive-station"]),
-                    "camera" => (
-                        &[field],
-                        &["jpeg-encoding", "dma-buffer-memory", "dma-buffer-count", "width", "height", "jpeg-buffer-bytes"],
-                    ),
-                    _ => (&[field], &[]),
-                };
-                if !keys(value, required, optional) || !valid {
+                if !valid {
                     return Err(format!("{capability} requires a valid profile {field}"));
                 }
-                if capability == "wifi"
-                    && value
-                        .get("exclusive-station")
-                        .is_some_and(|v| !v.is_boolean())
-                {
-                    return Err("wifi.exclusive-station must be a boolean".into());
-                }
                 if capability == "audio"
-                    && (composition::native_path(&self.data, capability)? != "/dev/audio/pcm_in0"
-                        || !matches!(value["slot"].as_str(), Some("left" | "right")))
+                    && composition::native_path(&self.data, capability)? != "/dev/audio/pcm_in0"
                 {
-                    return Err("audio requires the I2S0 capture endpoint and a left or right slot".into());
+                    return Err("audio requires the I2S0 capture endpoint".into());
                 }
-                if capability == "camera"
-                    && value.get("jpeg-encoding").is_some()
-                    && !matches!(value["jpeg-encoding"].as_str(), Some("native" | "software" | "software-vector"))
+                if capability == "camera" && value["jpeg-encoding"] == "software-vector"
+                    && (self.data["target"] != "xtensa-esp32s3-nuttx"
+                        || self.binding("execution") != "nuttx")
                 {
-                    return Err("invalid camera JPEG encoding".into());
-                }
-                if capability == "camera" {
-                    if value["jpeg-encoding"] == "software-vector"
-                        && (self.data["target"] != "xtensa-esp32s3-nuttx"
-                            || self.binding("execution") != "nuttx")
-                    {
-                        return Err("vector JPEG requires the ESP32-S3 execution HAL".into());
-                    }
-                    if value.get("dma-buffer-memory").is_some()
-                        && !matches!(value["dma-buffer-memory"].as_str(), Some("user" | "internal"))
-                    {
-                        return Err("camera dma-buffer-memory must be user or internal".into());
-                    }
-                    if value.get("dma-buffer-count").is_some()
-                        && !matches!(value["dma-buffer-count"].as_u64(), Some(1..=3))
-                    {
-                        return Err("camera dma-buffer-count must be between one and three".into());
-                    }
-                }
-                if capability == "watchdog"
-                    && value.get("mode").is_some()
-                    && !matches!(value["mode"].as_str(), Some("inherited" | "runtime"))
-                {
-                    return Err("watchdog mode must be inherited or runtime".into());
+                    return Err("vector JPEG requires the ESP32-S3 execution HAL".into());
                 }
             } else if capability == "camera" && self.binding(capability) == "mock" && !value.is_null() {
-                if !keys(value, &["jpeg-encoding"], &["width", "height", "jpeg-buffer-bytes"]) || value["jpeg-encoding"] != "software" {
+                crate::schema::validate_field("camera", value)?;
+                if value["jpeg-encoding"] != "software" || ["device", "dma-buffer-memory", "dma-buffer-count"].iter().any(|key| value.get(*key).is_some()) {
                     return Err("mock camera configuration requires software JPEG and valid image budgets".into());
                 }
             } else if !value.is_null() {
@@ -1770,12 +1628,8 @@ impl Profile {
                 return Err("gnss device configuration requires its NuttX binding".into())
             }
             ("nuttx", Some(v), Some(_)) => {
-                sensor_stack(v)?;
-                if !keys(v, &[], &["stack-bytes"])
-                    && !keys(v, &["device", "baud"], &["stack-bytes"])
-                {
-                    return Err("invalid GNSS UART binding".into());
-                }
+                sensor_stack("gnss", v)?;
+                crate::schema::validate_field("gnss", v)?;
             }
             ("nuttx", Some(_), None) => {
                 return Err("gnss requires a resolved device binding".into())
@@ -1792,10 +1646,8 @@ impl Profile {
             }
             return Ok(None);
         }
-        let uart = value["uart"]
-            .as_str()
-            .filter(|_| keys(value, &["uart"], &[]))
-            .ok_or("cellular requires one named UART resource")?;
+        crate::schema::validate_field("cellular", value)?;
+        let uart = value["uart"].as_str().expect("validated UART resource");
         let resource = &self.data["resources"][uart];
         let assigned = self.data["devices"].as_object().is_some_and(|devices| {
             devices.values().any(|device| {
@@ -1816,17 +1668,17 @@ impl Profile {
     pub fn watchdog_mode(&self) -> &str {
         self.data["watchdog"]["mode"]
             .as_str()
-            .unwrap_or("inherited")
+            .unwrap_or_else(|| crate::schema::default_value("watchdog.mode").as_str().unwrap())
     }
 
     pub fn network_initialization(&self) -> Result<&str> {
         let Some(init) = self.data.get("init") else {
-            return Ok("external");
+            return Ok(crate::schema::default_value("init.network").as_str().unwrap());
         };
         let n = init
             .get("network")
             .and_then(Value::as_str)
-            .unwrap_or("external");
+            .unwrap_or_else(|| crate::schema::default_value("init.network").as_str().unwrap());
         if !init.is_object()
             || init.get("network").is_some_and(|v| !v.is_string())
             || !["external", "on-acquire"].contains(&n)
@@ -1836,7 +1688,7 @@ impl Profile {
         Ok(n)
     }
     pub fn wifi_exclusive_station(&self) -> bool {
-        self.data["wifi"]["exclusive-station"] == true
+        self.data["wifi"]["exclusive-station"].as_bool().unwrap_or_else(|| crate::schema::default_value("wifi.exclusive-station").as_bool().unwrap())
     }
     pub fn cpu_count(&self) -> Result<Option<u64>> {
         let Some(cpus) = self.data.get("cpus") else {
@@ -1873,7 +1725,7 @@ impl Profile {
             "settings" => env("SETTINGS_WRITE_QUIESCENCE", self.data["settings"]["write-quiescence"].as_str().unwrap_or("radio").into()),
             "tls" => {
                 env("TLS_RECORD_BYTES", self.tls_record_bytes()?.to_string());
-                env("TLS_WORKER_STACK_BYTES", self.data["tls"]["worker-stack-bytes"].as_u64().unwrap_or(65536).to_string());
+                env("TLS_WORKER_STACK_BYTES", self.data["tls"]["worker-stack-bytes"].as_u64().unwrap_or_else(|| crate::schema::default_value("tls.worker-stack-bytes").as_u64().unwrap()).to_string());
             }
             "detector" => {
                 if let Some(c) = self.detector()? {

@@ -147,6 +147,11 @@ fn profile_usage() -> &'static str {
     "usage:
   cargo nxrs profile --platform <profile> [--manifest-path <product>] [--overlay <path>] [--target-os <os>]
   cargo nxrs profile --platform <profile> --capability <capability> --target-os <os>
+  cargo nxrs profile schema [--platform <profile>] [--overlay-schema] [--manifest-path <product>] [--overlay <path>]
+  cargo nxrs profile discover [--platform <profile>] [--overlay-schema] [--field <dotted-path>] [--manifest-path <product>] [--overlay <path>]
+  cargo nxrs profile generate [--check]
+
+Schema and discovery use the same declared fields, HAL manifests, driver catalogues and BSP resources as the build.
 
 Manifest paths are relative to the selected Nxrs workspace unless absolute."
 }
@@ -537,6 +542,9 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     Ok(ExitCode::SUCCESS)
 }
 fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
+    if args.first().is_some_and(|arg| matches!(arg.as_str(), "schema" | "discover" | "generate")) {
+        return profile_discovery(root, args);
+    }
     let mut name = None;
     let mut os = None;
     let mut capability = None;
@@ -578,6 +586,96 @@ fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
             serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
         );
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn profile_discovery(root: &Path, args: &[String]) -> Result<ExitCode> {
+    use nxrs_build_support::schema;
+    if args[0] == "generate" {
+        let check = match &args[1..] {
+            [] => false,
+            [flag] if flag == "--check" => true,
+            _ => return Err("usage: cargo nxrs profile generate [--check]".into()),
+        };
+        let options = schema::discover(root, None, None)?;
+        let json = |overlay| -> Result<String> {
+            Ok(
+                serde_json::to_string_pretty(&schema::editor_schema(&options, overlay))
+                    .map_err(|e| e.to_string())?
+                    + "\n",
+            )
+        };
+        for (path, contents) in [
+            (
+                "tools/build-support/schema/profile.schema.json",
+                json(false)?,
+            ),
+            (
+                "tools/build-support/schema/overlay.schema.json",
+                json(true)?,
+            ),
+            ("docs/profile-settings.md", schema::reference(&options)),
+        ] {
+            let path = root.join(path);
+            if check {
+                if fs::read_to_string(&path).ok().as_deref() != Some(&contents) {
+                    return Err(format!(
+                        "{} is stale; run cargo nxrs profile generate",
+                        path.display()
+                    ));
+                }
+            } else {
+                fs::write(&path, contents).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut name = None;
+    let mut manifest = None;
+    let mut overlays = Vec::new();
+    let mut overlay_schema = false;
+    let mut field = None;
+    let mut args_iter = args[1..].iter();
+    while let Some(arg) = args_iter.next() {
+        match arg.as_str() {
+            "--platform" => name = Some(args_iter.next().ok_or("missing --platform value")?),
+            "--manifest-path" => {
+                manifest = Some(root.join(args_iter.next().ok_or("missing --manifest-path value")?))
+            }
+            "--overlay" => overlays.push(PathBuf::from(
+                args_iter.next().ok_or("missing --overlay value")?,
+            )),
+            "--overlay-schema" => overlay_schema = true,
+            "--field" if args[0] == "discover" => {
+                field = Some(args_iter.next().ok_or("missing --field value")?)
+            }
+            _ => return Err(format!("unknown profile {} option {arg}", args[0])),
+        }
+    }
+    if name.is_none() && !overlays.is_empty() {
+        return Err("--overlay requires --platform".into());
+    }
+    let profile = name
+        .map(|name| -> Result<Profile> {
+            let name = profile_or_default(root, name)?;
+            Profile::resolve_for_manifest(root, &name, &overlays, manifest.as_deref())
+        })
+        .transpose()?;
+    let mut options = schema::discover(root, profile.as_ref(), manifest.as_deref())?;
+    let authored = schema::editor_schema(&options, overlay_schema);
+    let value = if args[0] == "schema" {
+        authored
+    } else if let Some(field) = field {
+        schema::discover_field(&authored, &options, field)
+            .ok_or_else(|| format!("unknown profile field {field}"))?
+    } else {
+        options["schema"] = authored;
+        options
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+    );
     Ok(ExitCode::SUCCESS)
 }
 

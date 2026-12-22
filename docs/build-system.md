@@ -244,6 +244,18 @@ Application discovery reports malformed app manifests instead of hiding them.
 
 ### Inspect effective policies and configured budgets
 
+The authored TOML field definitions live in
+[`tools/build-support/schema/fields.json`](../tools/build-support/schema/fields.json).
+The profile resolver checks each authored layer against these definitions before
+merging. The resolver still checks the full graph, device ownership and native
+configuration. The field definitions, HAL manifests, driver binding files and BSP
+resource mappings also supply `cargo nxrs profile schema` and `cargo nxrs profile
+discover`. The latter can describe a single dotted field path with `--field`.
+
+Run `cargo nxrs profile generate` when changing any of these declarations. This
+refreshes the editor schemas and the [profile settings reference](profile-settings.md).
+CI checks the generated files with `cargo nxrs profile generate --check`.
+
 `cargo nxrs profile --platform m5stack-cores3-dual-imu` includes `setting-sources`
 to show where each profile field was written, `build-policy` for the NuttX size, inlining,
 panic and ABI choices, and `resource-budgets` for profile-owned stacks and

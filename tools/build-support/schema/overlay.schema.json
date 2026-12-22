@@ -1,0 +1,712 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "NXRS authored profile settings. Inheritance and overlays may supply omitted fields.",
+  "properties": {
+    "aliases": {
+      "additionalProperties": {
+        "description": "Device ID.",
+        "minLength": 1,
+        "type": "string"
+      },
+      "description": "Logical capability names to device IDs. A bare capability selects the primary device.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
+      "type": "object"
+    },
+    "cargo": {
+      "additionalProperties": false,
+      "description": "Additive ordinary Cargo feature requests.",
+      "properties": {
+        "default-features": {
+          "description": "Enable application default Cargo features.",
+          "type": "boolean"
+        },
+        "features": {
+          "additionalProperties": {
+            "description": "Request this Cargo feature.",
+            "type": "boolean"
+          },
+          "description": "Feature names to enabled or disabled requests.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "console": {
+      "additionalProperties": false,
+      "description": "Console endpoint.",
+      "properties": {
+        "device": {
+          "description": "Registered NuttX device path.",
+          "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device"
+      ],
+      "type": "object"
+    },
+    "devices": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
+                  "const": "bosch,bmi270"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "address": {
+                  "enum": [
+                    104,
+                    105
+                  ]
+                },
+                "spi-mode": {
+                  "enum": [
+                    0,
+                    3
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
+                  "const": "st,lsm6dso"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "address": {
+                  "enum": [
+                    106,
+                    107
+                  ]
+                },
+                "spi-mode": {
+                  "enum": [
+                    0,
+                    3
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
+                  "const": "u-blox,neo-m9n"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {}
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
+                  "const": "x-powers,axp2101-fuel-gauge"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "address": {
+                  "enum": [
+                    52
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "description": "Named physical device. Its ID also names the generated Rust accessor.",
+        "properties": {
+          "address": {
+            "description": "I²C seven-bit device address.",
+            "enum": [
+              52,
+              104,
+              105,
+              106,
+              107
+            ],
+            "maximum": 127,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bus": {
+            "description": "ID of the resource used by this device.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "chip-select": {
+            "description": "SPI chip-select ID as defined by the board binding.",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "compatible": {
+            "description": "Driver-compatible identifier declared by a device package.",
+            "enum": [
+              "bosch,bmi270",
+              "st,lsm6dso",
+              "u-blox,neo-m9n",
+              "x-powers,axp2101-fuel-gauge"
+            ],
+            "minLength": 1,
+            "type": "string"
+          },
+          "navigation-period-ms": {
+            "description": "GNSS navigation period in milliseconds.",
+            "maximum": 10000,
+            "minimum": 40,
+            "type": "integer"
+          },
+          "pps": {
+            "description": "Optional GNSS pulse-per-second GPIO interrupt resource ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "spi-mode": {
+            "description": "SPI clock polarity and phase mode.",
+            "enum": [
+              0,
+              3
+            ],
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "wake": {
+            "additionalProperties": false,
+            "description": "IMU FIFO readiness. Omit when the device has no wake configuration.",
+            "properties": {
+              "kind": {
+                "description": "Readiness source. Periodic sampling follows the accepted ODR.",
+                "enum": [
+                  "periodic",
+                  "interrupt"
+                ],
+                "type": "string"
+              },
+              "resource": {
+                "description": "GPIO interrupt resource ID for interrupt wake.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Product-defined physical device IDs. Each device claims its endpoint once.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,63}$"
+      },
+      "type": "object"
+    },
+    "hal": {
+      "additionalProperties": false,
+      "description": "Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.",
+      "properties": {
+        "audio": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "battery": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "ble": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx",
+            "linux",
+            "macos"
+          ],
+          "type": "string"
+        },
+        "boot": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "camera": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "mock",
+            "linux",
+            "macos",
+            "windows",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "cellular": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "console": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "detector": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "linux",
+            "macos",
+            "windows",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "display": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "flash": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "gnss": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "mock",
+            "nuttx",
+            "simulation"
+          ],
+          "type": "string"
+        },
+        "imu": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "mock",
+            "nuttx",
+            "simulation"
+          ],
+          "type": "string"
+        },
+        "led": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "mock",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "pulse": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "mock",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "rtc": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "settings": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "ssh": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "storage": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "mock",
+            "linux",
+            "macos",
+            "windows",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "syslog": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "time": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "tls": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "linux",
+            "macos",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "touch": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "watchdog": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "wifi": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx",
+            "linux",
+            "macos"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "kconfig": {
+      "additionalProperties": false,
+      "description": "Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.",
+      "properties": {
+        "require": {
+          "additionalProperties": {
+            "description": "Native Kconfig literal or \"default\" to release the inherited setting.",
+            "type": [
+              "boolean",
+              "integer",
+              "string"
+            ]
+          },
+          "description": "Assert the effective native symbol value.",
+          "propertyNames": {
+            "pattern": "^[A-Z][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "values": {
+          "additionalProperties": {
+            "description": "Native Kconfig literal or \"default\" to release the inherited setting.",
+            "type": [
+              "boolean",
+              "integer",
+              "string"
+            ]
+          },
+          "description": "Request a native symbol value.",
+          "propertyNames": {
+            "pattern": "^[A-Z][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "playback": {
+      "additionalProperties": false,
+      "description": "Recorded IMU and GNSS device inputs for firmware qualification.",
+      "properties": {
+        "dataset": {
+          "description": "Recording file path relative to the declaring TOML file.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset"
+      ],
+      "type": "object"
+    },
+    "remove-aliases": {
+      "description": "Remove inherited aliases by ID.",
+      "items": {
+        "description": "Existing ID.",
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "remove-devices": {
+      "description": "Remove inherited devices by ID.",
+      "items": {
+        "description": "Existing ID.",
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "remove-resources": {
+      "description": "Remove inherited resources by ID.",
+      "items": {
+        "description": "Existing ID.",
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "resources": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "description": "Named physical controller or signal. Its ID is chosen by the product.",
+        "properties": {
+          "baud": {
+            "description": "UART line speed in bits per second. Device bindings constrain the allowed values.",
+            "examples": [
+              9600,
+              19200,
+              38400,
+              57600,
+              115200,
+              230400,
+              460800,
+              921600
+            ],
+            "maximum": 4294967295,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "binding": {
+            "description": "Board resource binding. The BSP supplies its controller kind and registered path.",
+            "enum": [
+              "gpio10",
+              "gpio_irq",
+              "i2c0",
+              "i2c1",
+              "qemu_i2c",
+              "qemu_imu_irq",
+              "qemu_spi",
+              "spi2",
+              "tracker_i2c",
+              "uart0",
+              "uart1",
+              "uart2"
+            ],
+            "minLength": 1,
+            "type": "string"
+          },
+          "frequency": {
+            "description": "I²C or SPI bus frequency in Hz. The connected device driver constrains allowed values.",
+            "examples": [
+              100000,
+              400000,
+              1000000,
+              4000000,
+              8000000
+            ],
+            "maximum": 4294967295,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "kconfig": {
+            "additionalProperties": {
+              "description": "Native pin number.",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Native pin symbol values, in the BSP pin numbering namespace. A changed table replaces the entire inherited pin assignment.",
+            "properties": {
+              "ESP32S3_DEVKIT_GPIO_IRQ_PIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_I2C0_SCLPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_I2C0_SDAPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_I2C1_SCLPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_I2C1_SDAPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_SPI2_CLKPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_SPI2_CSPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_SPI2_MISOPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_SPI2_MOSIPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_UART1_RXPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_UART1_TXPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_UART2_RXPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ESP32S3_UART2_TXPIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "RP23XX_I2C0_SCL_GPIO": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "RP23XX_I2C0_SDA_GPIO": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "RP23XX_UART0_RX_GPIO": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "RP23XX_UART0_TX_GPIO": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Product-defined resource IDs. Multiple devices may share a controller.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
+      "type": "object"
+    }
+  },
+  "title": "NXRS overlay",
+  "type": "object"
+}

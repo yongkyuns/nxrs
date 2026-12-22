@@ -553,6 +553,24 @@ fn profile_honors_the_explicit_root_from_another_directory() {
 }
 
 #[test]
+fn profile_discovery_reports_the_selected_board_and_schema() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let output = success(frontend(&root, &root, &[
+        "profile", "discover", "--platform", "cores3", "--field", "resources.sensor_bus.frequency",
+    ]));
+    let field: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(field["enum"], json!([100000, 400000]));
+    let output = success(frontend(&root, &root, &[
+        "profile", "schema", "--platform", "cores3", "--overlay-schema",
+    ]));
+    let schema: Value = serde_json::from_str(&output).unwrap();
+    assert!(schema["properties"].get("remove-devices").is_some());
+    assert!(schema["properties"].get("extends").is_none());
+    let choices = schema["properties"]["resources"]["additionalProperties"]["properties"]["binding"]["enum"].as_array().unwrap();
+    assert!(choices.contains(&json!("i2c0")) && !choices.contains(&json!("qemu_spi")));
+}
+
+#[test]
 fn configuration_entry_points_reject_profile_typos_without_preparing_an_sdk() {
     let root = fixture();
     let path = root.0.join("tests/profiles/typo.toml");

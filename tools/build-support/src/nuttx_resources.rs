@@ -1,14 +1,14 @@
 //! Resolve product resources to the selected BSP's NuttX settings and VFS paths.
 //! NuttX owns pin encoding, controller initialization and endpoint registration.
 use crate::{read, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Board {
     resources: BTreeMap<String, Binding>,
@@ -20,7 +20,7 @@ struct Board {
     kconfig: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Binding {
     kind: String,
@@ -39,9 +39,16 @@ struct Binding {
     chip_selects: Option<Vec<u64>>,
 }
 
+fn read_board(path: &Path) -> Result<Board> {
+    toml::from_str(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub(crate) fn describe(path: &Path) -> Result<Value> {
+    serde_json::to_value(read_board(path)?).map_err(|error| error.to_string())
+}
+
 pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
-    let board: Board =
-        toml::from_str(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))?;
+    let board = read_board(path)?;
     if board.pin_namespace.is_empty()
         && board
             .resources

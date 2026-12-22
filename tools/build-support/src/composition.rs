@@ -48,7 +48,7 @@ pub(crate) fn native_path(data: &Value, capability: &str) -> Result<String> {
         Some(settings) => settings["device"]
             .as_str()
             .ok_or_else(|| format!("{capability}.device must be a path"))?,
-        None if capability == "led" => "/dev/userleds",
+        None if capability == "led" => crate::schema::default_value("led.device").as_str().unwrap(),
         None => return Err(format!("{capability}.device must be a path")),
     };
     normalized_path(path).map_err(|error| format!("{capability}.device: {error}"))
@@ -169,7 +169,7 @@ impl Composition {
                 ));
             }
             if let Some(period) = device.navigation_period_ms {
-                if owners[0] != "gnss" || !(40..=10_000).contains(&period) {
+                if owners[0] != "gnss" || crate::schema::validate_field("devices.*.navigation-period-ms", &serde_json::json!(period)).is_err() {
                     return Err(diagnostic(
                         origins,
                         &format!("devices.{id}.navigation-period-ms"),
@@ -700,9 +700,9 @@ pub(crate) fn resolve_with_providers_and_origins(
             _ => {}
         }
     }
-    let stack_bytes = crate::profile::sensor_stack(&data["imu"])
+    let stack_bytes = crate::profile::sensor_stack("imu", &data["imu"])
         .map_err(|error| diagnostic(origins, "imu.stack-bytes", &error))?;
-    let gnss_stack_bytes = crate::profile::sensor_stack(&data["gnss"])
+    let gnss_stack_bytes = crate::profile::sensor_stack("gnss", &data["gnss"])
         .map_err(|error| diagnostic(origins, "gnss.stack-bytes", &error))?;
     if header.mode == Mode::Simulation {
         return Ok(Some(Composition {
