@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1070" viewBox="0 0 800 1070" role="img" aria-labelledby="title description">
+  <title id="title">Motion Tracker software communication</title>
+  <desc id="description">The IMU and GNSS HAL acquisition workers deliver typed events directly to the sensor services on those same tasks. The services publish latest observations. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
+      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: #596B7D; font-size: 18px; }
+      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: #596B7D; font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="800" height="1070" rx="24" fill="#FCFDFE"/>
+
+  <g id="group-acquisition"><rect x="24" y="20" width="752" height="296" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="55" class="label" font-size="21">Acquisition tasks · HAL owns each device and worker</text></g>
+  <g id="node-imu-hal" data-panel="true">
+    <rect x="44" y="70" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="90" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="216" y="102" text-anchor="middle" class="label" font-size="22">IMU HAL ×2</text>
+    <text x="216" y="129" text-anchor="middle" class="subtitle">FIFO drain on IRQ or timer</text>
+    <text x="216" y="154" text-anchor="middle" class="subtitle">Typed imu::Event</text>
+  </g>
+  <g id="node-gnss-hal" data-panel="true">
+    <rect x="412" y="70" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="427" y="90" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="584" y="102" text-anchor="middle" class="label" font-size="22">GNSS HAL</text>
+    <text x="584" y="129" text-anchor="middle" class="subtitle">UART readiness · UBX parsing</text>
+    <text x="584" y="154" text-anchor="middle" class="subtitle">Typed gnss::Event</text>
+  </g>
+  <path id="edge-imu-hal-imu-service" data-from="imu-hal" data-to="imu-service" d="M216 174 V210" class="edge"/>
+  <path id="edge-gnss-hal-gnss-service" data-from="gnss-hal" data-to="gnss-service" d="M584 174 V210" class="edge"/>
+  <text x="400" y="199" text-anchor="middle" class="edge-label">Direct callbacks</text>
+  <g id="node-imu-service" data-panel="true">
+    <rect x="44" y="212" width="344" height="84" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="216" y="244" text-anchor="middle" class="label" font-size="22">IMU service</text>
+    <text x="216" y="271" text-anchor="middle" class="subtitle">Publish latest sample</text>
+  </g>
+  <g id="node-gnss-service" data-panel="true">
+    <rect x="412" y="212" width="344" height="84" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="584" y="244" text-anchor="middle" class="label" font-size="22">GNSS service</text>
+    <text x="584" y="271" text-anchor="middle" class="subtitle">Publish fixes and status</text>
+  </g>
+  <path id="edge-imu-service-fanout" data-from="imu-service" data-to="fanout" d="M216 296 V340 H268 V356" class="edge"/>
+  <path id="edge-gnss-service-fanout" data-from="gnss-service" data-to="fanout" d="M584 296 V340 H532 V356" class="edge"/>
+  <g id="node-fanout" data-panel="true">
+    <rect x="160" y="358" width="480" height="84" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="400" y="390" text-anchor="middle" class="label" font-size="22">Publish and deliver typed events</text>
+    <text x="400" y="417" text-anchor="middle" class="subtitle">Callbacks on the acquisition tasks</text>
+  </g>
+  <g id="node-fusion-inbox" data-panel="true">
+    <rect x="44" y="532" width="224" height="92" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="552" width="4" height="52" rx="2" fill="#F08A4B"/>
+    <text x="156" y="564" text-anchor="middle" class="label" font-size="22">Navigation</text>
+    <text x="156" y="591" text-anchor="middle" class="subtitle">Bounded fusion inbox</text>
+  </g>
+  <g id="node-latest" data-panel="true">
+    <rect x="288" y="532" width="224" height="92" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="303" y="552" width="4" height="52" rx="2" fill="#F08A4B"/>
+    <text x="400" y="564" text-anchor="middle" class="label" font-size="22">Telemetry</text>
+    <text x="400" y="591" text-anchor="middle" class="subtitle">Latest observations</text>
+  </g>
+  <g id="node-capture" data-panel="true">
+    <rect x="532" y="532" width="224" height="92" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="547" y="552" width="4" height="52" rx="2" fill="#F08A4B"/>
+    <text x="644" y="564" text-anchor="middle" class="label" font-size="22">Telemetry</text>
+    <text x="644" y="591" text-anchor="middle" class="subtitle">Ordered capture pool</text>
+  </g>
+  <path id="edge-fanout-fusion-inbox" data-from="fanout" data-to="fusion-inbox" d="M240 442 V464 H156 V530" class="edge"/>
+  <path id="edge-fanout-latest" data-from="fanout" data-to="latest" d="M400 442 V530" class="edge"/>
+  <path id="edge-fanout-capture" data-from="fanout" data-to="capture" d="M560 442 V464 H644 V530" class="edge"/>
+  <text x="168" y="501" text-anchor="start" class="edge-label">try_send</text>
+  <text x="412" y="501" text-anchor="start" class="edge-label">publish</text>
+  <text x="656" y="501" text-anchor="start" class="edge-label">record</text>
+  <g id="node-fusion-worker" data-panel="true">
+    <rect x="44" y="692" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="712" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="156" y="724" text-anchor="middle" class="label" font-size="22">Fusion worker</text>
+    <text x="156" y="751" text-anchor="middle" class="subtitle">One computation task</text>
+    <text x="156" y="776" text-anchor="middle" class="subtitle">Latest estimate → log</text>
+  </g>
+  <g id="node-app" data-panel="true">
+    <rect x="288" y="692" width="224" height="142" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="303" y="712" width="4" height="102" rx="2" fill="#73B9E2"/>
+    <text x="400" y="724" text-anchor="middle" class="label" font-size="22">Application loop</text>
+    <text x="400" y="751" text-anchor="middle" class="subtitle">32-slot event inbox</text>
+    <text x="400" y="776" text-anchor="middle" class="subtitle">Dashboard and clock</text>
+    <text x="400" y="801" text-anchor="middle" class="subtitle">Startup / shutdown</text>
+  </g>
+  <g id="node-comms" data-panel="true">
+    <rect x="532" y="692" width="224" height="142" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="547" y="712" width="4" height="102" rx="2" fill="#73B9E2"/>
+    <text x="644" y="724" text-anchor="middle" class="label" font-size="22">Communications</text>
+    <text x="644" y="751" text-anchor="middle" class="subtitle">App-owned worker</text>
+    <text x="644" y="776" text-anchor="middle" class="subtitle">Pairs and streams</text>
+    <text x="644" y="801" text-anchor="middle" class="subtitle">Reads capture + state</text>
+  </g>
+  <path id="edge-fusion-inbox-fusion-worker" data-from="fusion-inbox" data-to="fusion-worker" d="M156 624 V690" class="edge"/>
+  <path id="edge-latest-app" data-from="latest" data-to="app" d="M376 624 V690" class="edge"/>
+  <path id="edge-latest-comms" data-from="latest" data-to="comms" d="M424 624 V660 H600 V690" class="edge"/>
+  <path id="edge-capture-comms" data-from="capture" data-to="comms" d="M644 624 V690" class="edge"/>
+  <path id="edge-fusion-worker-app" data-from="fusion-worker" data-to="app" d="M268 740 H286" class="edge"/>
+  <path id="edge-app-comms" data-from="app" data-to="comms" d="M512 770 H530" class="edge"/>
+  <path id="edge-comms-app" data-from="comms" data-to="app" d="M532 802 H514" class="edge"/>
+  <g id="node-ui-hal" data-panel="true">
+    <rect x="288" y="902" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="400" y="934" text-anchor="middle" class="label" font-size="22">Display / touch HALs</text>
+    <text x="400" y="961" text-anchor="middle" class="subtitle">Draw calls</text>
+    <text x="400" y="986" text-anchor="middle" class="subtitle">Typed touch events</text>
+  </g>
+  <g id="node-radio" data-panel="true">
+    <rect x="532" y="902" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="934" text-anchor="middle" class="label" font-size="22">Connectivity service</text>
+    <text x="644" y="961" text-anchor="middle" class="subtitle">BLE / TLS HALs</text>
+    <text x="644" y="986" text-anchor="middle" class="subtitle">Browser BLE path</text>
+  </g>
+  <path id="edge-app-ui-hal" data-from="app" data-to="ui-hal" d="M364 834 V900" class="edge"/>
+  <path id="edge-ui-hal-app" data-from="ui-hal" data-to="app" d="M436 902 V836" class="edge"/>
+  <path id="edge-comms-radio" data-from="comms" data-to="radio" d="M644 834 V900" class="edge"/>
+  <path id="edge-fanout-app" data-from="fanout" data-to="app" d="M160 400 H12 V856 H278 V814 H286" class="edge"/>
+  <text x="28" y="430" text-anchor="start" class="edge-label">Fault / clock</text>
+  <text x="28" y="449" text-anchor="start" class="edge-label">notices</text>
+  <text x="400" y="1046" text-anchor="middle" class="edge-label">App ↔ communications: pair / stop requests and link notices.</text>
+
+</svg>

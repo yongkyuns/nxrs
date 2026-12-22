@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1060" viewBox="0 0 800 1060" role="img" aria-labelledby="title description">
+  <title id="title">Home Cam production software communication</title>
+  <desc id="description">A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the stream service and TLS HAL over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
+      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: #596B7D; font-size: 18px; }
+      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: #596B7D; font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="800" height="1060" rx="24" fill="#FCFDFE"/>
+
+  <g id="node-camera" data-panel="true">
+    <rect x="44" y="24" width="344" height="129" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="44" width="4" height="89" rx="2" fill="#73B9E2"/>
+    <text x="216" y="56" text-anchor="middle" class="label" font-size="22">Camera HAL</text>
+    <text x="216" y="83" text-anchor="middle" class="subtitle">CaptureSession · camera + codec</text>
+    <text x="216" y="108" text-anchor="middle" class="subtitle">History and staging storage</text>
+    <text x="216" y="133" text-anchor="middle" class="subtitle">Borrowed Frame with identity</text>
+  </g>
+  <g id="node-wifi" data-panel="true">
+    <rect x="412" y="24" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="427" y="44" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="584" y="56" text-anchor="middle" class="label" font-size="22">Wi-Fi HAL</text>
+    <text x="584" y="83" text-anchor="middle" class="subtitle">Station control and state</text>
+    <text x="584" y="108" text-anchor="middle" class="subtitle">Native radio provider</text>
+  </g>
+  <g id="node-connectivity" data-panel="true">
+    <rect x="412" y="166" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="584" y="198" text-anchor="middle" class="label" font-size="22">Connectivity service</text>
+    <text x="584" y="225" text-anchor="middle" class="subtitle">Caller-polled network state</text>
+    <text x="584" y="250" text-anchor="middle" class="subtitle">Online status and deadlines</text>
+  </g>
+  <path id="edge-wifi-connectivity" data-from="wifi" data-to="connectivity" d="M584 128 V164" class="edge"/>
+  <g id="node-live" data-panel="true">
+    <rect x="44" y="210" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="230" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="216" y="242" text-anchor="middle" class="label" font-size="22">Application · LiveCamera</text>
+    <text x="216" y="269" text-anchor="middle" class="subtitle">Runtime polls capture and output</text>
+    <text x="216" y="294" text-anchor="middle" class="subtitle">Owns lifecycle and recovery</text>
+  </g>
+  <path id="edge-camera-live" data-from="camera" data-to="live" d="M216 153 V208" class="edge"/>
+  <text x="228" y="184" text-anchor="start" class="edge-label">Frame</text>
+  <path id="edge-connectivity-live" data-from="connectivity" data-to="live" d="M412 250 H390" class="edge"/>
+  <g id="node-handoff" data-panel="true">
+    <rect x="44" y="372" width="344" height="129" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="392" width="4" height="89" rx="2" fill="#F08A4B"/>
+    <text x="216" y="404" text-anchor="middle" class="label" font-size="22">TLS output handoff</text>
+    <text x="216" y="431" text-anchor="middle" class="subtitle">One owned JPEG + metadata</text>
+    <text x="216" y="456" text-anchor="middle" class="subtitle">try_lock · send only when ready</text>
+    <text x="216" y="481" text-anchor="middle" class="subtitle">Busy → keep latest capture</text>
+  </g>
+  <g id="node-detection" data-panel="true">
+    <rect x="412" y="372" width="344" height="129" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="584" y="404" text-anchor="middle" class="label" font-size="22">Detection service session</text>
+    <text x="584" y="431" text-anchor="middle" class="subtitle">Optional · caller-polled</text>
+    <text x="584" y="456" text-anchor="middle" class="subtitle">Freshness and confirmation</text>
+    <text x="584" y="481" text-anchor="middle" class="subtitle">Encodes observation metadata</text>
+  </g>
+  <path id="edge-live-handoff" data-from="live" data-to="handoff" d="M216 314 V370" class="edge"/>
+  <path id="edge-live-detection" data-from="live" data-to="detection" d="M388 285 H584 V370" class="edge"/>
+  <path id="edge-detection-live" data-from="detection" data-to="live" d="M412 394 H400 V326 H350 V316" class="edge"/>
+  <text x="596" y="310" text-anchor="start" class="edge-label">New frame</text>
+  <text x="596" y="329" text-anchor="start" class="edge-label">+ identity</text>
+  <text x="410" y="351" text-anchor="start" class="edge-label">Metadata</text>
+  <text x="225" y="349" text-anchor="start" class="edge-label">JPEG + metadata</text>
+  <g id="node-tls-worker" data-panel="true">
+    <rect x="44" y="568" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="588" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="216" y="600" text-anchor="middle" class="label" font-size="22">TLS output worker</text>
+    <text x="216" y="627" text-anchor="middle" class="subtitle">App-owned network task</text>
+    <text x="216" y="652" text-anchor="middle" class="subtitle">Owns session and send progress</text>
+  </g>
+  <g id="node-inference-worker" data-panel="true">
+    <rect x="412" y="568" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="427" y="588" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="584" y="600" text-anchor="middle" class="label" font-size="22">Inference worker</text>
+    <text x="584" y="627" text-anchor="middle" class="subtitle">Service-owned · one image</text>
+    <text x="584" y="652" text-anchor="middle" class="subtitle">No backlog of frames</text>
+  </g>
+  <path id="edge-handoff-tls-worker" data-from="handoff" data-to="tls-worker" d="M216 501 V566" class="edge"/>
+  <text x="228" y="537" text-anchor="start" class="edge-label">Transfer + wake</text>
+  <path id="edge-detection-inference-worker" data-from="detection" data-to="inference-worker" d="M520 501 V566" class="edge"/>
+  <path id="edge-inference-worker-detection" data-from="inference-worker" data-to="detection" d="M680 568 V503" class="edge"/>
+  <text x="530" y="537" text-anchor="start" class="edge-label">Owned copy</text>
+  <text x="690" y="536" text-anchor="start" class="edge-label">Result</text>
+  <g id="node-stream" data-panel="true">
+    <rect x="44" y="722" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="216" y="754" text-anchor="middle" class="label" font-size="22">Stream service</text>
+    <text x="216" y="781" text-anchor="middle" class="subtitle">HTTP / MJPEG frame delivery</text>
+    <text x="216" y="806" text-anchor="middle" class="subtitle">Outgoing buffer + metadata</text>
+  </g>
+  <g id="node-detector" data-panel="true">
+    <rect x="412" y="722" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="584" y="754" text-anchor="middle" class="label" font-size="22">Detector HAL</text>
+    <text x="584" y="781" text-anchor="middle" class="subtitle">Synchronous inference call</text>
+    <text x="584" y="806" text-anchor="middle" class="subtitle">Model and compute provider</text>
+  </g>
+  <path id="edge-tls-worker-stream" data-from="tls-worker" data-to="stream" d="M216 672 V720" class="edge"/>
+  <path id="edge-inference-worker-detector" data-from="inference-worker" data-to="detector" d="M584 672 V720" class="edge"/>
+  <g id="node-tls" data-panel="true">
+    <rect x="44" y="872" width="344" height="92" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="216" y="904" text-anchor="middle" class="label" font-size="22">TLS HAL</text>
+    <text x="216" y="931" text-anchor="middle" class="subtitle">Encrypted TCP via std::net</text>
+  </g>
+  <path id="edge-stream-tls" data-from="stream" data-to="tls" d="M216 826 V870" class="edge"/>
+  <g id="node-gateway" data-panel="true">
+    <rect x="412" y="872" width="344" height="92" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="427" y="892" width="4" height="52" rx="2" fill="#F08A4B"/>
+    <text x="584" y="904" text-anchor="middle" class="label" font-size="22">Gateway</text>
+    <text x="584" y="931" text-anchor="middle" class="subtitle">External video + metadata receiver</text>
+  </g>
+  <path id="edge-tls-gateway" data-from="tls" data-to="gateway" d="M388 918 H410" class="edge"/>
+  <text x="400" y="1010" text-anchor="middle" class="edge-label">Production media path. The browser uses the plain loopback output.</text>
+  <text x="400" y="1034" text-anchor="middle" class="edge-label">Copies and worker ownership isolate capture from the two consumers.</text>
+
+</svg>
