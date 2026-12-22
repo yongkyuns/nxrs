@@ -23,7 +23,7 @@ of HAL measurements from the mock sensor's FIFO through the selected bus, at
 
 The BMI270 uploads an 8 KiB configuration image during [initialization](../../driver/bmi270/src/lib.rs).
 Both buses require a short register synchronization interval. The reusable
-[delay adapter](../../shared/acquisition/src/delay.rs) blocks the task during these
+[delay adapter](../../shared/delay/src/lib.rs) blocks the task during these
 intervals. The [QEMU profile](../../tests/profiles/esp32s3-devkit-imu-qemu.toml)
 uses a 1 ms scheduler tick, matching the CoreS3 profile. The upload uses larger
 chunks within the existing bus adapter buffers to minimize the number of waits.

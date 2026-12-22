@@ -9,8 +9,6 @@ pub use platform::nuttx;
 mod clock;
 pub use clock::capture_instant;
 
-#[cfg(feature = "delay")]
-pub mod delay;
 pub mod mock;
 #[cfg(feature = "playback")]
 pub mod playback;
