@@ -39,18 +39,28 @@ def check_imu_demo(page, url, site, output):
     embed.scroll_into_view_if_needed()
     frame = page.frame_locator('.imu-demo iframe')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
+    expect(frame.get_by_text('Firmware console', exact=True)).to_be_visible()
     expect(frame.locator('#sensor')).to_be_visible()
     expect(frame.locator('#bus')).to_be_visible()
     assert not any(path.endswith(('.bin', '.wasm', '/worker.mjs')) for path in requested), requested
     page.remove_listener('request', observe)
+    frame.locator('#status').evaluate('''element => {
+        element.observedPhases = [];
+        new MutationObserver(records => {
+            for (const record of records) element.observedPhases.push(record.oldValue);
+        }).observe(element, {attributes: true, attributeFilter: ['data-phase'], attributeOldValue: true});
+    }''')
     for variant in manifest['variants'].values():
         frame.locator('#sensor').select_option(variant['sensor'])
         frame.locator('#bus').select_option(variant['bus'])
         expect(frame.locator('#driver')).to_have_text(variant['driver'])
         expect(frame.locator('#endpoint')).to_have_text(variant['endpoint'])
+        frame.locator('#status').evaluate('element => element.observedPhases = []')
         frame.locator('#run').click()
         expect(frame.locator('#status')).to_have_attribute('data-phase', re.compile('complete|error'), timeout=150000)
         expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete')
+        phases = frame.locator('#status').evaluate('element => element.observedPhases')
+        assert phases[-4:] == ['downloading', 'booting', 'initializing', 'playing'], phases
         expect(frame.locator('#count')).to_contain_text(f"{variant['samples']} / {variant['samples']} samples")
         expect(frame.locator('#console')).to_contain_text(f"IMU_PLAYBACK PASS samples={variant['samples']}")
         expect(frame.locator('#console')).to_contain_text('NXRS_STATUS_0')

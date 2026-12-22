@@ -22,7 +22,7 @@ function selected() {
 function state(phase, message) {
     status.dataset.phase = phase;
     status.textContent = message;
-    const active = phase === 'booting' || phase === 'playing';
+    const active = ['downloading', 'booting', 'initializing', 'playing'].includes(phase);
     sensor.disabled = bus.disabled = active;
     run.disabled = active || !manifest;
     stop.disabled = !active;
@@ -132,7 +132,7 @@ function receive(rows) {
 function start() {
     reset();
     const variant = selected();
-    state('booting', 'Downloading and booting NuttX…');
+    state('downloading', 'Loading firmware and emulator…');
     const current = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
     worker = current;
     current.onerror = event => {
@@ -141,6 +141,8 @@ function start() {
     current.onmessage = ({ data }) => {
         if (worker !== current) return;
         if (data.type === 'state') {
+            if (data.phase === 'booting') state('booting', 'Booting NuttX…');
+            if (data.phase === 'initializing') state('initializing', 'Initializing IMU…');
             if (data.phase === 'playing') state('playing', 'Playing recorded measurements…');
             if (data.phase === 'complete') end('complete', 'Playback complete · guest exited successfully');
         } else if (data.type === 'samples') {
