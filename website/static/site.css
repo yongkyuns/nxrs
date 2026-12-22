@@ -91,9 +91,10 @@ html[data-theme=dark] .theme-dark{display:block!important}
 .prose figcaption{margin-top:.8rem;color:var(--muted);font-size:.82rem;line-height:1.6}
 .prose .intro{font-size:1.1rem;color:var(--muted)}
 .tracker-demo,.imu-demo{margin:1.25rem 0;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
-.tracker-demo summary,.imu-demo summary{padding:.8rem 1rem;cursor:pointer;font-weight:650}
+.tracker-demo summary{padding:.8rem 1rem;cursor:pointer;font-weight:650}
 .tracker-demo iframe,.imu-demo iframe{display:block;width:100%;height:47rem;border:0;border-radius:0 0 8px 8px;background:var(--surface-soft)}
 .tracker-demo iframe{background:#101820}
+.imu-demo iframe{border-radius:8px}
 .reference-note{font-size:.76rem;color:var(--muted);background:var(--surface-soft);padding:.8rem 1rem;border-radius:8px;margin-bottom:1.5rem}
 .prose .reference-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.25rem 1rem}
 .reference-list{display:grid;gap:.6rem;margin-top:2rem}

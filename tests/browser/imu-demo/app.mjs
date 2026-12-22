@@ -1,4 +1,5 @@
 const element = id => document.getElementById(id);
+document.body.classList.toggle('embedded', window.self !== window.top);
 const sensor = element('sensor');
 const bus = element('bus');
 const status = element('status');

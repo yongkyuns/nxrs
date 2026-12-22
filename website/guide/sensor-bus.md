@@ -16,25 +16,21 @@ device test.
 
 ## Try recorded playback
 
-Choose the sensor and bus below, then select **Run firmware**. Each choice
-loads its own NuttX flash image, built from the same Rust acquisition program.
-The plots consume measurements returned by the guest HAL as it drains the
-selected mock chip's FIFO through I²C or SPI. **Stop** ends the emulator so you
-can select another combination.
-
-The demo uses a 20-second IMU segment (220–240 seconds) from the recorded
-[covered-parking urban drive](https://github.com/yongkyuns/imu_gnss_fusion/tree/9be33dfec980dbbaf318963bf9887f994bbef403/web/datasets/covered-parking-urban-drive-gnss-outage-001).
-The preparation step interpolates measurements onto each sensor's nominal
-100 Hz or 104 Hz timeline and quantizes them to its native counts. Both plots
-use elapsed playback time, so the same recorded movement can be compared
-across the four combinations. The recording supplies IMU measurements only.
+Choose a sensor and bus, then select **Run firmware**. Each choice boots a
+NuttX image built from the same Rust application. The plots show 20 seconds
+of HAL measurements from the mock sensor's FIFO through the selected bus, at
+100 Hz or 104 Hz. **Stop** ends the emulator so you can try another combination.
 
 <!-- imu-demo -->
 
-To reproduce the interactive images, follow the
-[recorded playback build instructions](../examples/imu-demo/README.md).
-The remaining tutorial walks through the profile changes and the original
-FIFO qualification test.
+The [playback loop](../../tests/nuttx-std/imu-qemu/src/playback.rs) feeds batches
+to the [shared bus fixture](../../tests/nuttx-std/imu-qemu/imu_bus.c). The
+[BMI270](../../tests/nuttx-std/imu-qemu/bmi270_lower.c) and
+[LSM6DSO](../../tests/nuttx-std/imu-qemu/lsm6dso_lower.c) models encode their
+respective register and FIFO formats. Follow [Change the profile input](#change-the-profile-input)
+and [Change the IMU model](#change-the-imu-model) to see how the corresponding
+production drivers are selected. The [build instructions](../examples/imu-demo/README.md)
+show how to reproduce the four interactive images.
 
 ## Start with one application
 

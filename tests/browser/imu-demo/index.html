@@ -10,8 +10,10 @@
 </head>
 <body>
 <main>
-  <h1>Recorded IMU playback</h1>
-  <p>Choose a sensor and bus, then boot its ESP32-S3 firmware. The plots show the measurements returned by the guest IMU driver.</p>
+  <header class="standalone-heading">
+    <h1>Recorded IMU playback</h1>
+    <p>Choose a sensor and bus, then boot its ESP32-S3 firmware. The plots show the measurements returned by the guest IMU driver.</p>
+  </header>
   <div class="controls">
     <label>Sensor <select id="sensor"><option value="bmi270">Bosch BMI270</option><option value="lsm6dso">ST LSM6DSO</option></select></label>
     <label>Bus <select id="bus"><option value="i2c">I²C</option><option value="spi">SPI</option></select></label>
@@ -32,7 +34,7 @@
   </div>
   <div class="legend" aria-label="Axis colors"><span class="x">X</span><span class="y">Y</span><span class="z">Z</span><span>Playback time (s)</span></div>
   <details><summary>Guest serial console</summary><pre id="console" aria-label="Guest serial console"></pre></details>
-  <p class="source">20 seconds of recorded IMU data (220–240 s) from <a href="https://github.com/yongkyuns/imu_gnss_fusion/tree/9be33dfec980dbbaf318963bf9887f994bbef403/web/datasets/covered-parking-urban-drive-gnss-outage-001">Covered-parking urban drive, GNSS outage 001</a>. Samples are resampled at the selected chip's nominal rate and quantized to its native counts. <a href="../../guide/sensor-bus/">View the firmware tutorial</a>.</p>
+  <p class="tutorial-link"><a href="../../guide/sensor-bus/">View the firmware tutorial</a>.</p>
 </main>
 </body>
 </html>
