@@ -12,6 +12,7 @@ async function run(variant) {
         byte => byte.toString(16).padStart(2, '0')).join('');
     if (digest !== variant.sha256) throw new Error('Firmware hash differs from build record');
     await init({ module_or_path: new URL('./esp_emu_bg.wasm', import.meta.url) });
+    postMessage({ type: 'state', phase: 'booting' });
     const machine = new WasmEmulator('esp32s3');
     machine.load_default_rom();
     machine.set_boot_from_rom(true);
@@ -90,6 +91,7 @@ async function run(variant) {
                     if (machine.num_harts() !== 1) throw new Error('Expected single-core qualification firmware');
                     send('uname', 'identity', 10000);
                 } else if (phase === 'identity' && identity) {
+                    postMessage({ type: 'state', phase: 'initializing' });
                     send('imu_qemu playback', 'workload', 120000);
                 } else if (phase === 'workload' && ended) {
                     send('echo NXRS_STATUS_$?', 'exit', 10000);
