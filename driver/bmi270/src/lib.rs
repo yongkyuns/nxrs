@@ -10,7 +10,9 @@ pub use transport::{I2cBus, SpiBus};
 
 use embedded_hal::{delay::DelayNs, i2c::I2c, spi::SpiDevice};
 
-const CONFIG_CHUNK: usize = 30;
+// Largest even payload that fits the existing 64-byte I2C write adapter,
+// including the register byte. Also fits the SPI transaction buffer.
+const CONFIG_CHUNK: usize = 62;
 const FRAME_BYTES: u16 = 12;
 const SENSOR_TIME_MASK: u32 = (1 << 24) - 1;
 const SENSOR_TICKS_PER_SECOND: u32 = 25_600;
@@ -207,12 +209,14 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         Ok(sensor)
     }
     fn write(&mut self, register: u8, bytes: &[u8]) -> Result<(), Error> {
-        self.io.write(register, bytes)?;
-        // SPI requires a write-to-next-access gap even with power save disabled.
-        if T::WRITE_DELAY_NS != 0 {
-            self.delay.delay_ns(T::WRITE_DELAY_NS);
-        }
-        Ok(())
+        // Both interfaces require the normal-mode register synchronization gap.
+        self.write_with_delay(register, bytes, 2)
+    }
+    fn write_with_delay(&mut self, register: u8, bytes: &[u8], delay_us: u32) -> Result<(), Error> {
+        let result = self.io.write(register, bytes);
+        // Even a failed transaction may have written data to the sensor.
+        self.delay.delay_us(delay_us);
+        result
     }
     fn write_reg(&mut self, register: u8, value: u8) -> Result<(), Error> {
         self.write(register, &[value])
@@ -222,12 +226,10 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         if self.io.read_reg(0)? != 0x24 {
             return Err(Error::InvalidData);
         }
-        self.write_reg(0x7e, 0xb6)?;
-        self.delay.delay_us(2_000);
+        self.write_with_delay(0x7e, &[0xb6], 2_000)?;
         self.io.initialize()?; // Soft reset also resets SPI selection.
         let power = self.io.read_reg(0x7c)? & !1;
-        self.write_reg(0x7c, power)?;
-        self.delay.delay_us(450);
+        self.write_with_delay(0x7c, &[power], 450)?;
         self.write_reg(0x59, 0)?;
         // Keep the pinned Bosch image and bounded, even-sized chunks. Wire
         // framing is ours; bmi2 0.1.2's SPI read/write framing is not used.
@@ -238,10 +240,8 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
             let word = (index * CONFIG_CHUNK / 2) as u16;
             self.write(0x5b, &[(word & 0x0f) as u8, (word >> 4) as u8])?;
             self.write(0x5e, chunk)?;
-            self.delay.delay_us(2);
         }
-        self.write_reg(0x59, 1)?;
-        self.delay.delay_us(20_000);
+        self.write_with_delay(0x59, &[1], 20_000)?;
         if self.io.read_reg(0x21)? != 1 {
             return Err(Error::InvalidData);
         }
@@ -493,15 +493,23 @@ mod tests {
     use std::vec::Vec;
     struct Delay {
         startup_waits: u8,
+        write_waits: usize,
+        last_wait_ns: u32,
     }
     impl Delay {
         fn new() -> Self {
-            Self { startup_waits: 0 }
+            Self {
+                startup_waits: 0,
+                write_waits: 0,
+                last_wait_ns: 0,
+            }
         }
     }
     impl DelayNs for Delay {
         fn delay_ns(&mut self, ns: u32) {
             self.startup_waits += u8::from(ns == 1_000_000);
+            self.write_waits += usize::from(ns == 2_000);
+            self.last_wait_ns = ns;
         }
     }
     struct Bus {
@@ -509,8 +517,10 @@ mod tests {
         fifo: Vec<u8>,
         cursor: usize,
         fail_data: bool,
+        fail_write: Option<(u8, u8)>,
         mismatch_read: Option<(u8, u8)>,
         startup_reads: usize,
+        writes: usize,
         ready_after: usize,
         clock_after_length: Option<u32>,
     }
@@ -525,8 +535,10 @@ mod tests {
                 fifo: Vec::new(),
                 cursor: 0,
                 fail_data: false,
+                fail_write: None,
                 mismatch_read: None,
                 startup_reads: 0,
+                writes: 0,
                 ready_after: 3,
                 clock_after_length: None,
             }
@@ -547,6 +559,7 @@ mod tests {
         ) -> Result<(), Self::Error> {
             match operations {
                 [Operation::Write(bytes)] => {
+                    self.writes += 1;
                     let reg = usize::from(bytes[0]);
                     if reg == 0x49 && bytes[1] & 0xc0 != 0 {
                         assert!(
@@ -556,6 +569,10 @@ mod tests {
                     }
                     if reg != 0x5e {
                         self.registers[reg..reg + bytes.len() - 1].copy_from_slice(&bytes[1..]);
+                    }
+                    // A write can reach the sensor before the bus reports failure.
+                    if self.fail_write == Some((bytes[0], bytes[1])) {
+                        return Err(ErrorKind::Other);
                     }
                 }
                 [Operation::Write(reg), Operation::Read(bytes)] => match reg[0] {
@@ -613,6 +630,9 @@ mod tests {
         }
         let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
         assert_eq!(sensor.delay.startup_waits, 3);
+        // Reset, power-save exit and configuration activation have their own
+        // longer waits. Every other write needs exactly one normal-mode gap.
+        assert_eq!(sensor.delay.write_waits + 3, sensor.io.bus.writes);
         assert_eq!(sensor.io.bus.registers[0x40] & 0x0f, Odr::Odr100 as u8);
         assert_eq!(sensor.io.bus.registers[0x42] & 0x0f, Odr::Odr100 as u8);
         assert_eq!(
@@ -626,6 +646,42 @@ mod tests {
         sensor.stop().unwrap();
         assert_eq!(sensor.io.bus.registers[0x58], 0);
         assert_eq!(sensor.io.bus.registers[0x7d], 0);
+    }
+
+    #[test]
+    fn failed_writes_preserve_register_gaps_during_cleanup() {
+        let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
+        sensor.io.bus.fail_write = Some((0x54, 0x0a));
+        let before = sensor.delay.write_waits;
+        assert_eq!(sensor.enable_sensor_reference(), Err(Error::Bus));
+        assert_eq!(sensor.delay.write_waits - before, 2);
+
+        sensor.io.bus.fail_write = Some((0x54, 0x02));
+        let before = sensor.delay.write_waits;
+        assert_eq!(sensor.stop(), Err(Error::Bus));
+        assert_eq!(sensor.delay.write_waits - before, 4);
+        assert_eq!(sensor.io.bus.registers[0x7d], 0);
+    }
+
+    #[test]
+    fn failed_initialization_writes_preserve_longer_hardware_intervals() {
+        for (register, value, wait_ns) in [
+            (0x7e, 0xb6, 2_000_000),
+            (0x7c, 0, 450_000),
+            (0x59, 1, 20_000_000),
+        ] {
+            let mut bus = Bus::new();
+            bus.fail_write = Some((register, value));
+            let mut sensor = Device {
+                io: I2cBus::new(bus, 0x68).unwrap(),
+                delay: Delay::new(),
+                config: Config::default(),
+                reference_enabled: false,
+                last_sample: None,
+            };
+            assert_eq!(sensor.initialize(), Err(Error::Bus));
+            assert_eq!(sensor.delay.last_wait_ns, wait_ns);
+        }
     }
 
     #[test]

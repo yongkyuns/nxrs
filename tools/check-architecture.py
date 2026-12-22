@@ -36,6 +36,7 @@ PORTABLE = {'app', 'service', 'hal', 'api', 'shared', 'devices'}
 # Reviewed shared APIs whose contract deliberately uses ordinary Rust std.
 # They retain shared dependency/platform boundaries and the safe-code marker.
 STD_SHARED = {
+    ('shared', 'delay'),
     ('shared', 'enrollment'),
     ('shared', 'firmware-update'),
     ('shared', 'lock-order'),
@@ -52,11 +53,11 @@ PORTABLE_EXTERNAL: set[str] = {'cfg-if'}
 # provenance and qualification live in hal/detector/README.md; services do not
 # receive a general third-party dependency exception.
 PORTABLE_EXTERNAL_BY_PACKAGE = {
+    # The delay adapter implements the existing portable embedded-hal trait.
+    'nxrs-delay': {'embedded-hal'},
     # Optional fixed-reader latest values: no_std + alloc, preallocated SPSC
     # buffer ownership. Target atomic progress is qualified separately.
     'nxrs-messaging': {'triple_buffer'},
-    # Concrete resource construction uses the same portable bus traits.
-    'nxrs-device': {'embedded-hal'},
     # Playback emits one startup record through the existing portable logger;
     # it does not add a sink or log measurements from the sampling loop.
     'nxrs-imu': {'log'},

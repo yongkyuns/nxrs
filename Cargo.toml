@@ -39,6 +39,7 @@ members = [
     "service/telemetry",
     "service/ui",
     "shared/acquisition",
+    "shared/delay",
     "shared/enrollment",
     "shared/firmware-update",
     "shared/map",

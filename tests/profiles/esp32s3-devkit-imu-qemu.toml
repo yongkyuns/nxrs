@@ -24,6 +24,7 @@ stack-bytes = 16384
 
 [kconfig.values]
 PIPES = true
+USEC_PER_TICK = 1000
 ESPRESSIF_WIFI = false
 ESPRESSIF_BLE = false
 ESP32S3_I2C0 = false
@@ -49,6 +50,7 @@ STACK_COLORATION = "default"
 
 [kconfig.require]
 PIPES = true
+USEC_PER_TICK = 1000
 NSH_PIPELINE = false
 ESPRESSIF_WIFI = false
 ESPRESSIF_BLE = false

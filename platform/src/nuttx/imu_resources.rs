@@ -1,9 +1,7 @@
 //! Concrete resource inputs for profile construction; no acquisition policy.
 use super::{DeviceError, Observed, Trace};
 
-#[path = "imu_resources/delay.rs"]
-mod delay;
-pub(super) use delay::Delay;
+pub(super) use ::delay::Delay;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "i2c")] {

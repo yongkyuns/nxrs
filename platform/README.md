@@ -7,6 +7,11 @@ for the capabilities the application consumes. The build resolves compatible
 drivers, resources and aliases from the profile. Each selected physical endpoint
 has one static object; aliases share its ownership state.
 
+The shared `src/` catalogue binds those objects and their resources at build time.
+Board-specific configuration and native setup live in the corresponding board
+directory. Reusable resource operations live under `driver/`, sensor lifecycle
+and acquisition under `hal/`, and product behavior under `service/` and `app/`.
+
 Obtaining a reference identifies the device. Exclusive acquisition checks its
 state at runtime and can return `Busy`; Rust's type rules then govern the acquired
 handle. Battery instead protects each status query. These guarantees apply to

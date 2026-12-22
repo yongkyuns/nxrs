@@ -386,8 +386,13 @@ Drivers have no dependency on the capability HAL. Reusable OS resource adapters
 live in `driver/<bus>`, with native glue beside the actual OS implementation.
 The I²C adapter supports NuttX; host tests inject fake bus operations rather than
 selecting another production backend. Product profiles supply concrete resource bindings.
-The root `platform/` tree supplies product profiles, device catalogues and concrete
-construction; HAL runtime code stays in the HAL. A profile's `[hal]` values name actual OS implementations:
+The root `platform/` tree supplies product profiles, board setup and concrete
+device construction. Its shared `src/` catalogue binds the selected devices
+and resources. Reusable device access belongs to `driver/`. The portable
+`shared/delay` adapter implements embedded-hal timing using Rust thread sleep.
+Shared acquisition readiness lives in `shared/acquisition`, and acquisition
+lifecycle belongs to the HAL.
+A profile's `[hal]` values name actual OS implementations:
 `linux`, `macos`, `windows`, or `nuttx`. The matching OS must equal Rust's
 `target_os`; a macOS profile cannot select Linux code. `mock` and `none` are
 explicit fixture/unbound states. There is no `std` or `native` platform/profile.
