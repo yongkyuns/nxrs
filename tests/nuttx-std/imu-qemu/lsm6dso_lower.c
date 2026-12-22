@@ -118,7 +118,7 @@ static void encode_word(uint8_t *word, uint8_t sensor, uint8_t slot,
     }
 }
 
-int sensor_push(bool full)
+int sensor_push(const int16_t (*samples)[6], size_t count, bool full)
 {
   /* Verify 104 Hz, +/-4 g, +/-2000 dps and continuous tagged FIFO. */
   if (fifo_words != 0 || overflow || registers[CTRL3_C] != 0x44 ||
@@ -134,14 +134,12 @@ int sensor_push(bool full)
   overflow = full;
   if (!full)
     {
-      for (int i = 0; i < FRAMES; i++)
+      for (size_t i = 0; i < count; i++)
         {
-          int16_t axes[6];
-          fixture_axes(i, axes);
-          encode_word(fifo + i * 2 * WORD_BYTES, 1, i, axes);
-          encode_word(fifo + (i * 2 + 1) * WORD_BYTES, 2, i, axes + 3);
+          encode_word(fifo + i * 2 * WORD_BYTES, 1, i, samples[i]);
+          encode_word(fifo + (i * 2 + 1) * WORD_BYTES, 2, i, samples[i] + 3);
         }
-      fifo_words = FRAMES * 2;
+      fifo_words = count * 2;
     }
   return 0;
 }

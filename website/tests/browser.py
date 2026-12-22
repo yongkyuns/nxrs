@@ -7,6 +7,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import threading
 from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import sync_playwright, expect
@@ -25,6 +26,47 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+def check_imu_demo(page, url, site, output):
+    manifest = json.loads((site / 'demos/imu/manifest.json').read_text())
+    page.goto(url + 'guide/sensor-bus/', wait_until='networkidle')
+    embed = page.locator('.imu-demo')
+    assert embed.locator('iframe').get_attribute('src') is None
+    embed.locator('summary').click()
+    frame = page.frame_locator('.imu-demo iframe')
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
+    for variant in manifest['variants'].values():
+        frame.locator('#sensor').select_option(variant['sensor'])
+        frame.locator('#bus').select_option(variant['bus'])
+        expect(frame.locator('#driver')).to_have_text(variant['driver'])
+        expect(frame.locator('#endpoint')).to_have_text(variant['endpoint'])
+        frame.locator('#run').click()
+        expect(frame.locator('#status')).to_have_attribute('data-phase', re.compile('complete|error'), timeout=150000)
+        expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete')
+        expect(frame.locator('#count')).to_contain_text(f"{variant['samples']} / {variant['samples']} samples")
+        expect(frame.locator('#console')).to_contain_text(f"IMU_PLAYBACK PASS samples={variant['samples']}")
+        expect(frame.locator('#console')).to_contain_text('NXRS_STATUS_0')
+        # Compare the final displayed values with the source-derived SI sample.
+        expected = manifest['recording']['models'][variant['sensor']]['last']
+        for index, label in enumerate(('accel-values', 'gyro-values')):
+            values = [float(value) for value in re.findall(r'[XYZ] (-?\d+\.\d+)', frame.locator('#' + label).inner_text())]
+            assert len(values) == 3
+            assert all(abs(actual - wanted) < (0.006 if index == 0 else 0.0006)
+                       for actual, wanted in zip(values, expected[index * 3:index * 3 + 3])), (variant, values, expected)
+    embed.locator('iframe').screenshot(path=str(output / 'imu-playback-desktop.png'))
+    embed.locator('summary').click()
+    expect(embed.locator('iframe')).not_to_have_attribute('src', re.compile('.+'))
+    page.set_viewport_size({'width': 390, 'height': 844})
+    embed.locator('summary').click()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
+    frame.locator('#run').click()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'playing', timeout=30000)
+    frame.locator('#stop').click()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'stopped')
+    assert frame.locator('main').evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
+    embed.locator('iframe').screenshot(path=str(output / 'imu-playback-mobile.png'))
+    embed.locator('summary').click()
 
 
 def run(site: Path, prefix: str, output: Path) -> dict:
@@ -268,6 +310,9 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('h1')).to_have_text('Rust API reference')
             report['checks'].append('native rustdoc symbol search finds and opens an item in another crate')
 
+            check_imu_demo(page, url, site, output)
+            report['checks'].append('four recorded IMU guest runs, driver and endpoint selection, sample count and values, mobile stop and iframe retirement')
+
             page.set_viewport_size({'width': 390, 'height': 844})
             routes = ['', 'reference/', 'api/'] + [item['url'][len(prefix):] for item in guides]
             routes += [f'reference/{name}/' for name in ('rtos-comparison', 'std-channel-performance', 'rust-std-footprint', 'nuttx-std', 'camera-pico-performance', 'camera-detector-alternatives')]
@@ -275,11 +320,12 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                 page.goto(url + route, wait_until='networkidle')
                 width = page.evaluate('({viewport: innerWidth, document: document.documentElement.scrollWidth})')
                 assert width['document'] <= width['viewport'] + 1, (route, width)
-                if route == 'guide/motion-tracker/':
-                    frame = page.locator('.tracker-demo iframe')
+                if route in ('guide/motion-tracker/', 'guide/sensor-bus/'):
+                    demo = 'motion-tracker' if 'motion-tracker' in route else 'imu'
+                    frame = page.locator('.tracker-demo iframe' if demo == 'motion-tracker' else '.imu-demo iframe')
                     assert page.locator('iframe').count() == 1
                     assert frame.get_attribute('src') is None
-                    assert frame.get_attribute('data-src') == prefix + 'demos/motion-tracker/'
+                    assert frame.get_attribute('data-src') == prefix + f'demos/{demo}/'
                 else:
                     assert page.locator('iframe').count() == 0
                 for label in ('Getting started', 'User guide', 'Examples', 'Reference', 'Rust API', 'GitHub ↗'):

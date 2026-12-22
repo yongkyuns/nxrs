@@ -218,7 +218,7 @@ bool sensor_ready(void)
   return int1.fds[0] != NULL;
 }
 
-int sensor_push(bool full)
+int sensor_push(const int16_t (*samples)[6], size_t count, bool full)
 {
   if (!irq_enabled || irq_handler == NULL || int1.fds[0] == NULL ||
       fifo_count != 0 ||
@@ -234,20 +234,18 @@ int sensor_push(bool full)
   overflow = full;
   if (!full)
     {
-      for (int i = 0; i < FRAMES; i++)
+      for (size_t i = 0; i < count; i++)
         {
-          int16_t axes[6];
-          fixture_axes(i, axes);
-          for (size_t axis = 0; axis < sizeof(axes) / sizeof(axes[0]); axis++)
+          for (size_t axis = 0; axis < 6; axis++)
             {
-              uint16_t raw = (uint16_t)axes[axis];
+              uint16_t raw = (uint16_t)samples[i][axis];
               fifo[i * FRAME_BYTES + 2 * axis] = raw & 255;
               fifo[i * FRAME_BYTES + 2 * axis + 1] = raw >> 8;
             }
         }
 
-      fifo_count = sizeof(fifo);
-      sensor_ticks += FRAMES * SAMPLE_TICKS;
+      fifo_count = count * FRAME_BYTES;
+      sensor_ticks += count * SAMPLE_TICKS;
     }
 
   /* Same callback the NuttX upper half installs on a physical pin. */
