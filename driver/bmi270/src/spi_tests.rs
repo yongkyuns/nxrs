@@ -59,6 +59,7 @@ fn spi_selects_after_reset_uploads_exact_image_and_preserves_fifo_results() {
     };
     let mut sensor = Bmi270Spi::open_spi(spi, Delay::new(), Config::default()).unwrap();
     assert_eq!(sensor.io.0.selections, 2);
+    assert_eq!(sensor.delay.write_waits + 3, sensor.io.0.bus.writes);
     assert_eq!(
         sensor.io.0.image.as_slice(),
         bmi2::config::BMI270_CONFIG_FILE

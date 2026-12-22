@@ -2033,11 +2033,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-delay"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "nxrs-device"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "embedded-hal",
  "nxrs-acquisition",
  "nxrs-audio",
  "nxrs-axp2101",
@@ -2045,6 +2051,7 @@ dependencies = [
  "nxrs-bmi270",
  "nxrs-build-support",
  "nxrs-camera",
+ "nxrs-delay",
  "nxrs-display",
  "nxrs-gnss",
  "nxrs-i2c",

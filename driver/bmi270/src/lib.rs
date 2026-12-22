@@ -208,10 +208,8 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
     }
     fn write(&mut self, register: u8, bytes: &[u8]) -> Result<(), Error> {
         self.io.write(register, bytes)?;
-        // SPI requires a write-to-next-access gap even with power save disabled.
-        if T::WRITE_DELAY_NS != 0 {
-            self.delay.delay_ns(T::WRITE_DELAY_NS);
-        }
+        // Both interfaces require the normal-mode register synchronization gap.
+        self.delay.delay_us(2);
         Ok(())
     }
     fn write_reg(&mut self, register: u8, value: u8) -> Result<(), Error> {
@@ -222,11 +220,11 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         if self.io.read_reg(0)? != 0x24 {
             return Err(Error::InvalidData);
         }
-        self.write_reg(0x7e, 0xb6)?;
+        self.io.write_reg(0x7e, 0xb6)?;
         self.delay.delay_us(2_000);
         self.io.initialize()?; // Soft reset also resets SPI selection.
         let power = self.io.read_reg(0x7c)? & !1;
-        self.write_reg(0x7c, power)?;
+        self.io.write_reg(0x7c, power)?;
         self.delay.delay_us(450);
         self.write_reg(0x59, 0)?;
         // Keep the pinned Bosch image and bounded, even-sized chunks. Wire
@@ -238,9 +236,8 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
             let word = (index * CONFIG_CHUNK / 2) as u16;
             self.write(0x5b, &[(word & 0x0f) as u8, (word >> 4) as u8])?;
             self.write(0x5e, chunk)?;
-            self.delay.delay_us(2);
         }
-        self.write_reg(0x59, 1)?;
+        self.io.write_reg(0x59, 1)?;
         self.delay.delay_us(20_000);
         if self.io.read_reg(0x21)? != 1 {
             return Err(Error::InvalidData);
@@ -493,15 +490,20 @@ mod tests {
     use std::vec::Vec;
     struct Delay {
         startup_waits: u8,
+        write_waits: usize,
     }
     impl Delay {
         fn new() -> Self {
-            Self { startup_waits: 0 }
+            Self {
+                startup_waits: 0,
+                write_waits: 0,
+            }
         }
     }
     impl DelayNs for Delay {
         fn delay_ns(&mut self, ns: u32) {
             self.startup_waits += u8::from(ns == 1_000_000);
+            self.write_waits += usize::from(ns == 2_000);
         }
     }
     struct Bus {
@@ -511,6 +513,7 @@ mod tests {
         fail_data: bool,
         mismatch_read: Option<(u8, u8)>,
         startup_reads: usize,
+        writes: usize,
         ready_after: usize,
         clock_after_length: Option<u32>,
     }
@@ -527,6 +530,7 @@ mod tests {
                 fail_data: false,
                 mismatch_read: None,
                 startup_reads: 0,
+                writes: 0,
                 ready_after: 3,
                 clock_after_length: None,
             }
@@ -547,6 +551,7 @@ mod tests {
         ) -> Result<(), Self::Error> {
             match operations {
                 [Operation::Write(bytes)] => {
+                    self.writes += 1;
                     let reg = usize::from(bytes[0]);
                     if reg == 0x49 && bytes[1] & 0xc0 != 0 {
                         assert!(
@@ -613,6 +618,9 @@ mod tests {
         }
         let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
         assert_eq!(sensor.delay.startup_waits, 3);
+        // Reset, power-save exit and configuration activation have their own
+        // longer waits. Every other write needs exactly one normal-mode gap.
+        assert_eq!(sensor.delay.write_waits + 3, sensor.io.bus.writes);
         assert_eq!(sensor.io.bus.registers[0x40] & 0x0f, Odr::Odr100 as u8);
         assert_eq!(sensor.io.bus.registers[0x42] & 0x0f, Odr::Odr100 as u8);
         assert_eq!(

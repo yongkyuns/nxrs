@@ -1,0 +1,10 @@
+[package]
+name = "nxrs-delay"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "delay"
+
+[target.'cfg(target_os = "nuttx")'.dependencies]
+embedded-hal = "=1.0.0"

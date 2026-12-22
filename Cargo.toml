@@ -16,6 +16,7 @@ members = [
     "tools/detector-build-support",
     "driver/axp2101",
     "driver/bmi270",
+    "driver/delay",
     "driver/dynamixel",
     "driver/feetech",
     "driver/i2c",

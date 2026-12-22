@@ -36,8 +36,10 @@ stream metadata and manages acquisition and resource lifetime.
 
 `Bmi270Spi::open_spi` selects the same device implementation with chip-local SPI
 framing. Reads include the required dummy byte; the first read after power-on
-and soft reset selects SPI. Writes clear the read bit and leave the required
-2 µs access gap. Register setup now uses one transport-independent sequence;
+and soft reset selects SPI. SPI writes clear the read bit. Both buses leave
+one 2 µs register synchronization gap after each normal-mode write. Reset,
+power-save exit and configuration activation use their respective longer waits.
+Register setup uses one transport-independent sequence;
 `bmi2` supplies its unchanged configuration image and register encodings, not
 its 0.1.2 SPI transport (whose read/write framing is unsuitable here). The
 initialization sequence was adapted from that dependency and the datasheet;

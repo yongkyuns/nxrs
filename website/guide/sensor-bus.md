@@ -21,10 +21,10 @@ NuttX image built from the same Rust application. The plots show 20 seconds
 of HAL measurements from the mock sensor's FIFO through the selected bus, at
 100 Hz or 104 Hz. **Stop** ends the emulator so you can try another combination.
 
-The BMI270 takes longer to open because its [initialization code](../../driver/bmi270/src/lib.rs)
-uploads an 8 KiB configuration image. The [delay adapter](../../platform/src/nuttx/imu_resources/delay.rs)
-uses thread sleep. On the demo's 10 ms scheduler tick each requested 2 µs
-sleep takes roughly 20 ms.
+The BMI270 uploads an 8 KiB configuration image during [initialization](../../driver/bmi270/src/lib.rs).
+Both buses require a short register synchronization interval. The reusable
+[delay adapter](../../driver/delay/src/platform/nuttx/mod.rs) uses NuttX's
+microsecond timing for these intervals and scheduler sleep for longer waits.
 
 <!-- imu-demo -->
 

@@ -29,6 +29,7 @@ const CONFIG: Config = Config {
 
 fn open(expected: AppliedConfig) -> (impl Session, Inbox<Event>) {
     let (sender, inbox) = bounded(FRAMES as usize);
+    let started = Instant::now();
     let (session, applied) = device::imu::primary_imu()
         .open(CONFIG, move |event| {
             sender.try_send(event).map_err(|error| match error {
@@ -43,6 +44,14 @@ fn open(expected: AppliedConfig) -> (impl Session, Inbox<Event>) {
             })
         })
         .expect("open NuttX IMU");
+    let elapsed = started.elapsed();
+    println!("IMU_OPEN_MS {}", elapsed.as_millis());
+    // The mock has no electrical transfer delay. A tick-rounded sleep after
+    // each configuration write previously stretched this into several seconds.
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "IMU initialization too slow: {elapsed:?}"
+    );
     assert_eq!(applied, expected);
     (session, inbox)
 }

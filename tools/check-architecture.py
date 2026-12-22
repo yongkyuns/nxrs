@@ -55,8 +55,6 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # Optional fixed-reader latest values: no_std + alloc, preallocated SPSC
     # buffer ownership. Target atomic progress is qualified separately.
     'nxrs-messaging': {'triple_buffer'},
-    # Concrete resource construction uses the same portable bus traits.
-    'nxrs-device': {'embedded-hal'},
     # Playback emits one startup record through the existing portable logger;
     # it does not add a sink or log measurements from the sampling loop.
     'nxrs-imu': {'log'},
