@@ -5,7 +5,7 @@ const touchUp = 1;
 const touchMove = 2;
 const queueLimit = 32;
 
-// Send one FT6336 contact state at a time. The guest polls its own model and
+// Send one FT6336 contact state at a time. The firmware polls its own model and
 // gets both the press and the release even when the browser delivers them in
 // the same emulation batch.
 export class Touchscreen {

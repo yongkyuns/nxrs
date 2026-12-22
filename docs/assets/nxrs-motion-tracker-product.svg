@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1180" viewBox="0 0 800 1180" role="img" aria-labelledby="title description">
+  <title id="title">Motion Tracker profile and resource ownership</title>
+  <desc id="description">The profile selects two BMI270 devices, a UBX receiver, touch, display, BLE and TLS. The resolved profile supplies generated Rust device bindings and validated NuttX configuration. Motion Tracker constructs independent sensor handles, fusion and telemetry endpoints, UI state and the communications worker. Its acquisition HALs own the sensor workers and device handles. The dashboard uses display and touch contracts. Communications uses the BLE and TLS providers, with the simulated controller on UART2. The browser firmware uses NuttX I2C and SPI character drivers with fixture lower halves, the FT5x06 native input driver, and physical UART register models connected to GNSS and H4 peers. Settings are stored on fixture RAM MTD.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
+      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: #596B7D; font-size: 18px; }
+      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: #596B7D; font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="800" height="1180" rx="24" fill="#FCFDFE"/>
+
+  <g id="node-app" data-panel="true">
+    <rect x="24" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="39" y="40" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="200" y="52" text-anchor="middle" class="label" font-size="22">Motion Tracker</text>
+    <text x="200" y="79" text-anchor="middle" class="subtitle">Startup · UI state · joined shutdown</text>
+  </g>
+  <g id="node-profile" data-panel="true">
+    <rect x="424" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="439" y="40" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="600" y="52" text-anchor="middle" class="label" font-size="22">Profile + overlays</text>
+    <text x="600" y="79" text-anchor="middle" class="subtitle">Devices · aliases · capabilities</text>
+    <text x="600" y="104" text-anchor="middle" class="subtitle">Native Kconfig requirements</text>
+  </g>
+  <path id="edge-profile-resolve" data-from="profile" data-to="resolve" d="M600 124 V158" class="edge" stroke-dasharray="4 6"/>
+  <g id="node-resolve" data-panel="true">
+    <rect x="424" y="160" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="600" y="192" text-anchor="middle" class="label" font-size="22">Resolved profile</text>
+    <text x="600" y="219" text-anchor="middle" class="subtitle">BSP resource mapping</text>
+    <text x="600" y="244" text-anchor="middle" class="subtitle">Device bindings + Kconfig</text>
+  </g>
+  <path id="edge-app-bindings" data-from="app" data-to="bindings" d="M200 124 V302" class="edge"/>
+  <path id="edge-resolve-bindings" data-from="resolve" data-to="bindings" d="M500 264 V284 H320 V302" class="edge" stroke-dasharray="4 6"/>
+  <path id="edge-resolve-config" data-from="resolve" data-to="config" d="M680 264 V302" class="edge" stroke-dasharray="4 6"/>
+  <g id="node-bindings" data-panel="true">
+    <rect x="24" y="304" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="200" y="336" text-anchor="middle" class="label" font-size="22">Generated device bindings</text>
+    <text x="200" y="363" text-anchor="middle" class="subtitle">Default IMU + named secondary</text>
+    <text x="200" y="388" text-anchor="middle" class="subtitle">Named GNSS, display and touch</text>
+  </g>
+  <g id="node-config" data-panel="true">
+    <rect x="424" y="304" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="600" y="336" text-anchor="middle" class="label" font-size="22">NuttX configuration</text>
+    <text x="600" y="363" text-anchor="middle" class="subtitle">Board defconfig + profile settings</text>
+    <text x="600" y="388" text-anchor="middle" class="subtitle">olddefconfig → checked .config</text>
+  </g>
+  <path id="edge-bindings-rust" data-from="bindings" data-to="rust" d="M200 408 V446" class="edge"/>
+  <path id="edge-config-nuttx" data-from="config" data-to="nuttx" d="M776 356 H788 V844 H778" class="edge" stroke-dasharray="4 6"/>
+  <g id="group-rust"><rect x="24" y="448" width="752" height="348" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="483" class="label" font-size="21">Rust application and reusable owners</text></g>
+  <g id="node-sensors" data-panel="true">
+    <rect x="44" y="498" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="518" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="156" y="530" text-anchor="middle" class="label" font-size="22">Sensor services</text>
+    <text x="156" y="557" text-anchor="middle" class="subtitle">IMU / GNSS handles</text>
+    <text x="156" y="582" text-anchor="middle" class="subtitle">Fusion inputs</text>
+  </g>
+  <g id="node-dashboard" data-panel="true">
+    <rect x="288" y="498" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="400" y="530" text-anchor="middle" class="label" font-size="22">Dashboard</text>
+    <text x="400" y="557" text-anchor="middle" class="subtitle">Latest observations</text>
+    <text x="400" y="582" text-anchor="middle" class="subtitle">UI and touch state</text>
+  </g>
+  <g id="node-comms" data-panel="true">
+    <rect x="532" y="498" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="530" text-anchor="middle" class="label" font-size="22">Communications</text>
+    <text x="644" y="557" text-anchor="middle" class="subtitle">Telemetry capture</text>
+    <text x="644" y="582" text-anchor="middle" class="subtitle">BLE / TLS worker</text>
+  </g>
+  <path id="edge-sensors-sensor-hal" data-from="sensors" data-to="sensor-hal" d="M156 602 V632" class="edge"/>
+  <path id="edge-dashboard-ui-hal" data-from="dashboard" data-to="ui-hal" d="M400 602 V632" class="edge"/>
+  <path id="edge-comms-radio-hal" data-from="comms" data-to="radio-hal" d="M644 602 V632" class="edge"/>
+  <g id="node-sensor-hal" data-panel="true">
+    <rect x="44" y="634" width="224" height="144" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="156" y="666" text-anchor="middle" class="label" font-size="22">IMU / GNSS HALs</text>
+    <text x="156" y="693" text-anchor="middle" class="subtitle">Acquisition workers</text>
+    <text x="156" y="718" text-anchor="middle" class="subtitle">BMI270 / UBX drivers</text>
+    <text x="156" y="743" text-anchor="middle" class="subtitle">I²C / UART handles</text>
+  </g>
+  <g id="node-ui-hal" data-panel="true">
+    <rect x="288" y="634" width="224" height="144" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="400" y="666" text-anchor="middle" class="label" font-size="22">UI device HALs</text>
+    <text x="400" y="693" text-anchor="middle" class="subtitle">Display · touch · settings</text>
+    <text x="400" y="718" text-anchor="middle" class="subtitle">Device handles</text>
+    <text x="400" y="743" text-anchor="middle" class="subtitle">Native input / output</text>
+  </g>
+  <g id="node-radio-hal" data-panel="true">
+    <rect x="532" y="634" width="224" height="144" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="666" text-anchor="middle" class="label" font-size="22">BLE / TLS HALs</text>
+    <text x="644" y="693" text-anchor="middle" class="subtitle">GATT service</text>
+    <text x="644" y="718" text-anchor="middle" class="subtitle">PSK TLS session</text>
+    <text x="644" y="743" text-anchor="middle" class="subtitle">Native radio provider</text>
+  </g>
+  <path id="edge-sensor-hal-sensor-os" data-from="sensor-hal" data-to="sensor-os" d="M156 778 V818" class="edge"/>
+  <path id="edge-ui-hal-ui-os" data-from="ui-hal" data-to="ui-os" d="M400 778 V818" class="edge"/>
+  <path id="edge-radio-hal-radio-os" data-from="radio-hal" data-to="radio-os" d="M644 778 V818" class="edge"/>
+  <g id="group-nuttx"><rect x="24" y="820" width="752" height="312" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="855" class="label" font-size="21">NuttX · native interfaces and fixture resources</text></g>
+  <g id="node-sensor-os" data-panel="true">
+    <rect x="44" y="870" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="156" y="902" text-anchor="middle" class="label" font-size="22">I²C and UART1</text>
+    <text x="156" y="929" text-anchor="middle" class="subtitle">/dev/i2c0 · /dev/ttyS1</text>
+    <text x="156" y="954" text-anchor="middle" class="subtitle">I2CIOC_TRANSFER</text>
+  </g>
+  <g id="node-ui-os" data-panel="true">
+    <rect x="288" y="870" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="400" y="902" text-anchor="middle" class="label" font-size="22">Touch and SPI</text>
+    <text x="400" y="929" text-anchor="middle" class="subtitle">/dev/input0 · /dev/spi2</text>
+    <text x="400" y="954" text-anchor="middle" class="subtitle">FT5x06 / SPI driver</text>
+  </g>
+  <g id="node-radio-os" data-panel="true">
+    <rect x="532" y="870" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="902" text-anchor="middle" class="label" font-size="22">H4 controller</text>
+    <text x="644" y="929" text-anchor="middle" class="subtitle">/dev/ttyS2 · UART2</text>
+    <text x="644" y="954" text-anchor="middle" class="subtitle">Native H4 UART shim</text>
+  </g>
+  <path id="edge-sensor-os-models" data-from="sensor-os" data-to="models" d="M156 974 V1002" class="edge"/>
+  <path id="edge-ui-os-panel" data-from="ui-os" data-to="panel" d="M400 974 V1002" class="edge"/>
+  <path id="edge-radio-os-peer" data-from="radio-os" data-to="peer" d="M644 974 V1002" class="edge"/>
+  <g id="node-models" data-panel="true">
+    <rect x="44" y="1004" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="1024" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="156" y="1036" text-anchor="middle" class="label" font-size="22">Sensor models</text>
+    <text x="156" y="1063" text-anchor="middle" class="subtitle">BMI270 ×2 · AXP2101</text>
+    <text x="156" y="1088" text-anchor="middle" class="subtitle">UBX GNSS peer</text>
+  </g>
+  <g id="node-panel" data-panel="true">
+    <rect x="288" y="1004" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="303" y="1024" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="400" y="1036" text-anchor="middle" class="label" font-size="22">Board models</text>
+    <text x="400" y="1063" text-anchor="middle" class="subtitle">FT6336 · LCD pixels</text>
+    <text x="400" y="1088" text-anchor="middle" class="subtitle">RAM MTD</text>
+  </g>
+  <g id="node-peer" data-panel="true">
+    <rect x="532" y="1004" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="547" y="1024" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="644" y="1036" text-anchor="middle" class="label" font-size="22">Browser BLE peer</text>
+    <text x="644" y="1063" text-anchor="middle" class="subtitle">HCI H4 controller</text>
+    <text x="644" y="1088" text-anchor="middle" class="subtitle">Authenticated client</text>
+  </g>
+  <text x="400" y="1158" text-anchor="middle" class="edge-label">Dashed: build-time selection. Solid: runtime resource access.</text>
+
+</svg>

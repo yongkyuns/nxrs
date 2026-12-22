@@ -95,7 +95,7 @@ async function panelPoint(demo, x, y) {
     const bounds = await canvas.boundingBox();
     const metrics = await canvas.evaluate(element => [element.clientLeft, element.clientTop,
                                                       element.clientWidth, element.clientHeight]);
-    assert(bounds && metrics[2] && metrics[3], 'guest touchscreen not visible');
+    assert(bounds && metrics[2] && metrics[3], 'firmware touchscreen not visible');
     return [bounds.x + metrics[0] + (x + 0.5) * metrics[2] / 320,
             bounds.y + metrics[1] + (y + 0.5) * metrics[3] / 240];
 }
@@ -140,7 +140,7 @@ async function startGuestPairing(page, demo) {
 }
 
 async function checkConsole(demo, submit) {
-    await demo.getByText('Serial console', { exact: true }).click();
+    await demo.getByText('Firmware console', { exact: true }).click();
     const command = demo.getByLabel('NSH command');
     await command.fill('echo NXRS_UART0_OK');
     if (submit === 'Enter') await command.press('Enter');
@@ -148,7 +148,7 @@ async function checkConsole(demo, submit) {
     await demo.waitForFunction(() => document.getElementById('serial').textContent.includes('\nNXRS_UART0_OK\nnsh> '),
                                null, { timeout: 6000 });
     assert(!/\x1b/.test(await demo.locator('#serial').textContent()));
-    await demo.getByText('Serial console', { exact: true }).click();
+    await demo.getByText('Firmware console', { exact: true }).click();
 }
 
 async function checkPairing(page, demo, submit) {
@@ -204,8 +204,8 @@ try {
                      samples, restarted, nsh: { command: 'echo NXRS_UART0_OK', output: 'NXRS_UART0_OK' },
                      wrongKey, assets };
     await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
-    console.log(`Chromium ${report.chromium}, both guest cores active`);
-    console.log('PASS: guest touch drags and taps switched tabs and started QR pairing');
+    console.log(`Chromium ${report.chromium}, both emulated cores active`);
+    console.log('PASS: dashboard touch drags and taps switched tabs and started QR pairing');
     console.log('PASS: three advancing TLS-authenticated BLE snapshots before and after restart');
     console.log('PASS: NSH executed browser commands and returned a fresh prompt during live telemetry');
     if (wrongKey) console.log(`PASS: corrupted QR key rejected (${wrongKey}), zero samples`);

@@ -12,6 +12,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Control PWM and observe output notifications | [Pulse controller](pulse-controller.md) | Yes, with mock pulses. WROOM and Pico 2 W use GPIO readback |
 | Switch a light from Home Assistant | [Simulated Matter light](../examples/matter-led/README.md) | Yes, with the same LED mock and a Matter controller |
 | Try an ESP32-S3 touchscreen and BLE pairing | [Motion Tracker in the browser](motion-tracker.md) | Yes, with two NuttX cores and modeled peripherals |
+| Preview Home Cam and compare JPEG quality | [Home Cam in the browser](home-cam.md) | Yes, using recorded raw frames and NuttX TCP loopback |
 | Use Rust collections, channels, and deadlines | [Standard-library recipes](#standard-library-recipes) | Yes |
 | Test overload and repeated shutdown | [Stress example](#exercise-overload-and-shutdown) | Yes; host measurements describe the host |
 | Try replay, recording, or UDP output | [Software capability tests](#test-a-reusable-software-capability) | Yes, subject to their file/network prerequisites |
@@ -112,6 +113,8 @@ A connected logger or controller commonly needs device access, processing, persi
 <span id="experimental-iot-camera"></span>
 
 ## IoT camera
+
+Start with [Home Cam in the browser](home-cam.md) to run its capture and stream pipeline without a board.
 
 The existing [home-cam application](../../app/home-cam/) combines capture, detection, streaming, and gateway/client integration. Its [delivery reference](../../docs/camera-detection-delivery.md) describes the end-to-end protocol and ownership. Model-specific [evaluation results](../../docs/camera-detection-qualification.md) include streaming, accuracy, memory, and recovery tests.
 

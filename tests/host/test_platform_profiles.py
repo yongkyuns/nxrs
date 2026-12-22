@@ -255,6 +255,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 }
                 expected["cores3-camera-pil"] = expected["m5stack-cores3-camera"]
                 expected["mps2-an521-camera-pil"] = {"camera": "mock", "imu": "mock", "gnss": "mock"}
+                expected["esp32s3-qemu-camera-pil"] = expected["mps2-an521-camera-pil"]
                 expected["pico2w-camera-loopback"] = {"camera": "mock"}
                 expected["pico2w-camera-pil"] = {
                     "camera": "mock",

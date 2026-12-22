@@ -257,6 +257,83 @@ function imuProfileOwnership(p) {
 `);
 }
 
+function trackerProduct(p) {
+  return guideFigure(p, 'Motion Tracker profile and resource ownership',
+    'The profile selects two BMI270 devices, a UBX receiver, touch, display, BLE and TLS. The resolved profile supplies generated Rust device bindings and validated NuttX configuration. Motion Tracker constructs independent sensor handles, fusion and telemetry endpoints, UI state and the communications worker. Its acquisition HALs own the sensor workers and device handles. The dashboard uses display and touch contracts. Communications uses the BLE and TLS providers, with the simulated controller on UART2. The browser firmware uses NuttX I2C and SPI character drivers with fixture lower halves, the FT5x06 native input driver, and physical UART register models connected to GNSS and H4 peers. Settings are stored on fixture RAM MTD.', 1180, `
+  ${panel({id:'app',x:24,y:20,w:352,h:104,title:'Motion Tracker',lines:['Startup · UI state · joined shutdown'],accent:p.blue})}
+  ${panel({id:'profile',x:424,y:20,w:352,h:104,title:'Profile + overlays',lines:['Devices · aliases · capabilities','Native Kconfig requirements'],accent:p.orange})}
+  ${edge('profile','resolve','M600 124 V158',true)}
+  ${panel({id:'resolve',x:424,y:160,w:352,h:104,title:'Resolved profile',lines:['BSP resource mapping','Device bindings + Kconfig']})}
+  ${edge('app','bindings','M200 124 V302')}
+  ${edge('resolve','bindings','M500 264 V284 H320 V302',true)}
+  ${edge('resolve','config','M680 264 V302',true)}
+  ${panel({id:'bindings',x:24,y:304,w:352,h:104,title:'Generated device bindings',lines:['Default IMU + named secondary','Named GNSS, display and touch']})}
+  ${panel({id:'config',x:424,y:304,w:352,h:104,title:'NuttX configuration',lines:['Board defconfig + profile settings','olddefconfig → checked .config']})}
+  ${edge('bindings','rust','M200 408 V446')}
+  ${edge('config','nuttx','M776 356 H788 V844 H778',true)}
+  ${group(p,'rust',24,448,752,348,'Rust application and reusable owners')}
+  ${panel({id:'sensors',x:44,y:498,w:224,h:104,title:'Sensor services',lines:['IMU / GNSS handles','Fusion inputs'],accent:p.blue})}
+  ${panel({id:'dashboard',x:288,y:498,w:224,h:104,title:'Dashboard',lines:['Latest observations','UI and touch state']})}
+  ${panel({id:'comms',x:532,y:498,w:224,h:104,title:'Communications',lines:['Telemetry capture','BLE / TLS worker']})}
+  ${edge('sensors','sensor-hal','M156 602 V632')}
+  ${edge('dashboard','ui-hal','M400 602 V632')}
+  ${edge('comms','radio-hal','M644 602 V632')}
+  ${panel({id:'sensor-hal',x:44,y:634,w:224,h:144,title:'IMU / GNSS HALs',lines:['Acquisition workers','BMI270 / UBX drivers','I²C / UART handles']})}
+  ${panel({id:'ui-hal',x:288,y:634,w:224,h:144,title:'UI device HALs',lines:['Display · touch · settings','Device handles','Native input / output']})}
+  ${panel({id:'radio-hal',x:532,y:634,w:224,h:144,title:'BLE / TLS HALs',lines:['GATT service','PSK TLS session','Native radio provider']})}
+  ${edge('sensor-hal','sensor-os','M156 778 V818')}
+  ${edge('ui-hal','ui-os','M400 778 V818')}
+  ${edge('radio-hal','radio-os','M644 778 V818')}
+  ${group(p,'nuttx',24,820,752,312,'NuttX · native interfaces and fixture resources')}
+  ${panel({id:'sensor-os',x:44,y:870,w:224,h:104,title:'I²C and UART1',lines:['/dev/i2c0 · /dev/ttyS1','I2CIOC_TRANSFER']})}
+  ${panel({id:'ui-os',x:288,y:870,w:224,h:104,title:'Touch and SPI',lines:['/dev/input0 · /dev/spi2','FT5x06 / SPI driver']})}
+  ${panel({id:'radio-os',x:532,y:870,w:224,h:104,title:'H4 controller',lines:['/dev/ttyS2 · UART2','Native H4 UART shim']})}
+  ${edge('sensor-os','models','M156 974 V1002')}
+  ${edge('ui-os','panel','M400 974 V1002')}
+  ${edge('radio-os','peer','M644 974 V1002')}
+  ${panel({id:'models',x:44,y:1004,w:224,h:104,title:'Sensor models',lines:['BMI270 ×2 · AXP2101','UBX GNSS peer'],accent:p.orange})}
+  ${panel({id:'panel',x:288,y:1004,w:224,h:104,title:'Board models',lines:['FT6336 · LCD pixels','RAM MTD'],accent:p.orange})}
+  ${panel({id:'peer',x:532,y:1004,w:224,h:104,title:'Browser BLE peer',lines:['HCI H4 controller','Authenticated client'],accent:p.orange})}
+  ${label(400,1158,'Dashed: build-time selection. Solid: runtime resource access.')}
+`);
+}
+
+function homeCamProduct(p) {
+  return guideFigure(p, 'Home Cam capture and stream ownership across profiles',
+    'The ESP32-S3 camera qualification profile chooses a compact software JPEG camera configuration and native TCP loopback; the physical WROOM profile chooses its camera controller, Wi-Fi and detector. Profile resolution supplies Rust camera settings and NuttX configuration. Home Cam LiveCamera owns the capture session and stream output. Capture owns its history and staging storage, and the stream service owns its outgoing frame. The browser firmware injects a borrowed YUYV recording at the Camera trait and the software encoder produces JPEG. The firmware streams that image over an actual NuttX TCP loopback socket to a test peer, which exposes the received bytes over UART to the browser. On hardware the camera HAL opens the video character device, whose native lower half owns sensor and DMA capture. Production output uses the TLS worker and TCP over the native Wi-Fi station; optional detection receives an independent bounded copy. The browser preview covers only the capture and cleartext loopback qualification path.', 1260, `
+  ${panel({id:'profile',x:424,y:20,w:352,h:104,title:'Profile + overlays',lines:['Camera format · codec · capabilities','Native Kconfig requirements'],accent:p.orange})}
+  ${panel({id:'app',x:24,y:20,w:352,h:104,title:'Home Cam core',lines:['LiveCamera · capture + output','Starts, polls and stops owners'],accent:p.blue})}
+  ${edge('profile','resolve','M600 124 V158',true)}
+  ${panel({id:'resolve',x:424,y:160,w:352,h:104,title:'Resolved profile',lines:['Camera binding + dimensions','Native resource configuration']})}
+  ${edge('app','settings','M200 124 V302')}
+  ${edge('resolve','settings','M500 264 V284 H320 V302',true)}
+  ${edge('resolve','config','M680 264 V302',true)}
+  ${panel({id:'settings',x:24,y:304,w:352,h:104,title:'Rust build inputs',lines:['STREAM_BUDGET · camera provider','Selected codec implementation']})}
+  ${panel({id:'config',x:424,y:304,w:352,h:104,title:'NuttX configuration',lines:['Board defconfig + profile settings','olddefconfig → checked .config']})}
+  ${edge('settings','runtime','M200 408 V446')}
+  ${edge('config','fixture','M776 356 H796 V742 H778',true)}
+  ${edge('config','physical','M776 356 H796 V978 H778',true)}
+  ${group(p,'runtime',24,448,752,246,'Shared Rust pipeline')}
+  ${panel({id:'capture',x:44,y:498,w:344,h:144,title:'Camera HAL',lines:['CaptureSession','History + capture staging','Selected camera + JPEG codec'],accent:p.blue})}
+  ${panel({id:'stream',x:412,y:498,w:344,h:144,title:'Stream service',lines:['MJPEG server','Outgoing frame buffer','std::net socket'],accent:p.blue})}
+  ${edge('capture','stream','M388 570 H410')}
+  ${edge('capture','replay','M216 642 V710')}
+  ${edge('stream','loopback','M584 642 V710')}
+  ${group(p,'fixture',24,712,752,232,'Browser qualification · selected by the demo profile')}
+  ${panel({id:'replay',x:44,y:762,w:344,h:104,title:'Borrowed raw recording',lines:['Replay implements Camera','Software YUYV → JPEG'],accent:p.orange})}
+  ${panel({id:'loopback',x:412,y:762,w:344,h:104,title:'NuttX TCP loopback',lines:['CONFIG_NET_LOOPBACK','Test peer receives actual JPEGs'],accent:p.orange})}
+  ${edge('loopback','browser','M584 866 V892')}
+  ${label(584,916,'UART preview → browser')}
+  ${group(p,'physical',24,956,752,252,'Physical Home Cam · board-selected providers')}
+  ${panel({id:'video',x:44,y:1006,w:344,h:129,title:'NuttX video driver',lines:['/dev/video0 · VIDIOC_DQBUF','Sensor and capture DMA','Board-specific lower half']})}
+  ${panel({id:'wifi',x:412,y:1006,w:344,h:129,title:'TLS / TCP over Wi-Fi',lines:['TLS output worker','NuttX networking + station','Native radio driver']})}
+  ${edge('capture','video','M44 570 H12 V1070 H42')}
+  ${edge('stream','wifi','M756 570 H782 V1070 H758')}
+  ${label(400,1178,'Production can also admit the independent detector worker.')}
+  ${label(400,1238,'Dashed: build-time selection. Solid: resource access and frame delivery.')}
+`);
+}
+
 function stackPaths(p) {
   const columns = [
     { id: 'rust', title: 'Rust path', x: 144, w: 230 },
@@ -807,6 +884,8 @@ const guideDiagrams = [
   ['nxrs-build-workflow', buildWorkflow],
   ['nxrs-profile-composition', profileComposition],
   ['nxrs-imu-profile-ownership', imuProfileOwnership],
+  ['nxrs-motion-tracker-product', trackerProduct],
+  ['nxrs-home-cam-product', homeCamProduct],
   ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],

@@ -80,13 +80,13 @@ async function boot() {
             if (booted && now >= nextPanel) {
                 nextPanel = now + 50;
                 const sequence = wordAt(machine, symbols.tracker_frame_sequence);
-                if (wordAt(machine, symbols.tracker_model_error)) throw new Error('Guest LCD model reported an error');
+                if (wordAt(machine, symbols.tracker_model_error)) throw new Error('LCD model reported an error');
                 const newFrame = sequence > lastFrame;
                 const scan = h4.trackerAdvertising && sequence > lastQrScan;
                 if (sequence % 2 === 0 && (newFrame || (phase === 'ready' && scan))) {
                     const frame = readPanel(machine, symbols);
                     if (phase === 'tracker') report('ready');
-                    // The guest may finish painting before its advertising
+                    // The firmware may finish painting before its advertising
                     // command reaches H4. Scan that same frame once both are ready.
                     if (phase === 'ready' && scan) {
                         lastQrScan = sequence;

@@ -125,7 +125,7 @@ async function search() {
   }
 }
 input.addEventListener('input', () => { clearTimeout(timer); generation++; timer = setTimeout(search, 120); });
-for (const demo of document.querySelectorAll('.tracker-demo, .imu-demo')) {
+for (const demo of document.querySelectorAll('.tracker-demo, .imu-demo, .camera-demo')) {
   const frame = demo.querySelector('iframe');
   const summary = demo.querySelector('summary');
   let resize;
