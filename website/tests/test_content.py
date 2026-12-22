@@ -107,16 +107,19 @@ class ContentTests(unittest.TestCase):
             for case in re.findall(command, guide.read_text()):
                 self.assertIn(case, cases | {'all'}, (guide.name, case))
 
-    def test_firmware_demos_are_opt_in_embedded_applications(self):
+    def test_firmware_demos_are_embedded_on_their_guides(self):
         layout = (ROOT / 'website/layout.html').read_text()
         script = (ROOT / 'website/static/site.js').read_text()
         self.assertIn("frame-src 'none'", layout)
         self.assertIn("route in ('guide/motion-tracker/', 'guide/sensor-bus/') %}frame-src 'self'", layout)
         self.assertNotIn('<iframe', layout.lower())
-        for name in ('tracker-demo', 'imu-demo'):
-            embed = (ROOT / f'website/{name}.html').read_text()
-            self.assertIn('data-src="{{ demo_url }}"', embed)
-            self.assertNotRegex(embed, r'\s+src=')
+        tracker = (ROOT / 'website/tracker-demo.html').read_text()
+        self.assertIn('data-src="{{ demo_url }}"', tracker)
+        self.assertNotRegex(tracker, r'\s+src=')
+        imu = (ROOT / 'website/imu-demo.html').read_text()
+        self.assertIn('src="{{ demo_url }}"', imu)
+        self.assertIn('loading="lazy"', imu)
+        self.assertNotIn('<details', imu)
         self.assertNotRegex(script, r'createElement\([\'\"]iframe[\'\"]\)')
 
 

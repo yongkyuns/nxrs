@@ -129,22 +129,26 @@ for (const demo of document.querySelectorAll('.tracker-demo, .imu-demo')) {
   const frame = demo.querySelector('iframe');
   const summary = demo.querySelector('summary');
   let resize;
-  frame.addEventListener('load', () => {
+  const fitFrame = () => {
     resize?.disconnect();
     const content = frame.contentDocument?.querySelector('main');
-    if (!demo.open || !content) return;
+    if ((summary && !demo.open) || !content) return;
     resize = new ResizeObserver(() => {
       frame.style.height = `${Math.ceil(content.getBoundingClientRect().height) + 28}px`;
     });
     resize.observe(content);
-  });
-  demo.addEventListener('toggle', () => {
-    summary.textContent = demo.open ? 'Close browser demo' : 'Start browser demo';
-    if (demo.open) frame.src = frame.dataset.src;
-    else {
-      resize?.disconnect();
-      frame.removeAttribute('src');
-      frame.style.removeProperty('height');
-    }
-  });
+  };
+  frame.addEventListener('load', fitFrame);
+  fitFrame();
+  if (summary) {
+    demo.addEventListener('toggle', () => {
+      summary.textContent = demo.open ? 'Close browser demo' : 'Start browser demo';
+      if (demo.open) frame.src = frame.dataset.src;
+      else {
+        resize?.disconnect();
+        frame.removeAttribute('src');
+        frame.style.removeProperty('height');
+      }
+    });
+  }
 }

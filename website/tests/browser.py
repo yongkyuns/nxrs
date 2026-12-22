@@ -30,12 +30,19 @@ class Handler(SimpleHTTPRequestHandler):
 
 def check_imu_demo(page, url, site, output):
     manifest = json.loads((site / 'demos/imu/manifest.json').read_text())
+    requested = []
+    def observe(request):
+        requested.append(urlsplit(request.url).path)
+    page.on('request', observe)
     page.goto(url + 'guide/sensor-bus/', wait_until='networkidle')
     embed = page.locator('.imu-demo')
-    assert embed.locator('iframe').get_attribute('src') is None
-    embed.locator('summary').click()
+    embed.scroll_into_view_if_needed()
     frame = page.frame_locator('.imu-demo iframe')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
+    expect(frame.locator('#sensor')).to_be_visible()
+    expect(frame.locator('#bus')).to_be_visible()
+    assert not any(path.endswith(('.bin', '.wasm', '/worker.mjs')) for path in requested), requested
+    page.remove_listener('request', observe)
     for variant in manifest['variants'].values():
         frame.locator('#sensor').select_option(variant['sensor'])
         frame.locator('#bus').select_option(variant['bus'])
@@ -55,10 +62,9 @@ def check_imu_demo(page, url, site, output):
             assert all(abs(actual - wanted) < (0.006 if index == 0 else 0.0006)
                        for actual, wanted in zip(values, expected[index * 3:index * 3 + 3])), (variant, values, expected)
     embed.locator('iframe').screenshot(path=str(output / 'imu-playback-desktop.png'))
-    embed.locator('summary').click()
-    expect(embed.locator('iframe')).not_to_have_attribute('src', re.compile('.+'))
     page.set_viewport_size({'width': 390, 'height': 844})
-    embed.locator('summary').click()
+    page.reload(wait_until='networkidle')
+    embed.scroll_into_view_if_needed()
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
     frame.locator('#run').click()
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'playing', timeout=30000)
@@ -66,7 +72,6 @@ def check_imu_demo(page, url, site, output):
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'stopped')
     assert frame.locator('main').evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
     embed.locator('iframe').screenshot(path=str(output / 'imu-playback-mobile.png'))
-    embed.locator('summary').click()
 
 
 def run(site: Path, prefix: str, output: Path) -> dict:
@@ -311,7 +316,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('native rustdoc symbol search finds and opens an item in another crate')
 
             check_imu_demo(page, url, site, output)
-            report['checks'].append('four recorded IMU guest runs, driver and endpoint selection, sample count and values, mobile stop and iframe retirement')
+            report['checks'].append('inline IMU selectors, deferred firmware loading, four recorded guest runs, sample count and values, mobile stop')
 
             page.set_viewport_size({'width': 390, 'height': 844})
             routes = ['', 'reference/', 'api/'] + [item['url'][len(prefix):] for item in guides]
@@ -320,12 +325,16 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                 page.goto(url + route, wait_until='networkidle')
                 width = page.evaluate('({viewport: innerWidth, document: document.documentElement.scrollWidth})')
                 assert width['document'] <= width['viewport'] + 1, (route, width)
-                if route in ('guide/motion-tracker/', 'guide/sensor-bus/'):
-                    demo = 'motion-tracker' if 'motion-tracker' in route else 'imu'
-                    frame = page.locator('.tracker-demo iframe' if demo == 'motion-tracker' else '.imu-demo iframe')
+                if route == 'guide/motion-tracker/':
+                    frame = page.locator('.tracker-demo iframe')
                     assert page.locator('iframe').count() == 1
                     assert frame.get_attribute('src') is None
-                    assert frame.get_attribute('data-src') == prefix + f'demos/{demo}/'
+                    assert frame.get_attribute('data-src') == prefix + 'demos/motion-tracker/'
+                elif route == 'guide/sensor-bus/':
+                    frame = page.locator('.imu-demo iframe')
+                    assert page.locator('iframe').count() == 1
+                    assert frame.get_attribute('src') == prefix + 'demos/imu/'
+                    assert frame.get_attribute('loading') == 'lazy'
                 else:
                     assert page.locator('iframe').count() == 0
                 for label in ('Getting started', 'User guide', 'Examples', 'Reference', 'Rust API', 'GitHub ↗'):
