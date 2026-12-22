@@ -267,7 +267,7 @@ The `[hal] imu = "nuttx"` binding selects NuttX integration for this capability.
 The device's `compatible` selects the sensor. The capability API owns ODR and
 full-scale requests. The device is named `imu`, so firmware can access it through
 `device::imu::imu()`. This single-IMU profile needs no alias;
-`device::imu::primary_imu().open_default(sink)` acquires that same device.
+`device::imu().open_default(sink)` acquires that same device.
 
 Composition version 1 is the migration boundary for physical sensor profiles.
 Move legacy IMU driver, address and wake settings into the device record,
@@ -299,7 +299,8 @@ Device names identify configured instances: `[devices.imu]` generates
 `device::imu::imu()`. Names use lowercase snake case; `self`, `super` and
 `crate` are reserved. Each physical IMU has one canonical static object with its
 own driver storage and ownership/fault record. `aliases.imu` selects
-`device::imu::primary_imu()` for default acquisition. Additional
+`device::imu()` for default acquisition. This accessor still selects the default
+when a different physical device is named `imu`. Additional
 `imu_<name>` aliases generate `device::imu::<name>()` accessors:
 
 ```toml
@@ -310,8 +311,8 @@ imu_backup = "spare"     # separately declared device/endpoint
 ```
 
 Names and alias accessors share one namespace. A name may refer to only one
-device; redundant aliases for the same device are emitted once. `primary` is
-the default accessor, so use `aliases.imu` to select it. Changing an alias in an
+device; redundant aliases for the same device are emitted once. Use
+`aliases.imu` to select the device returned by `device::imu()`. Changing an alias in an
 overlay preserves direct device names and never creates another device owner.
 
 Applications import `imu::Device` and call `device.open(config, sink)` or

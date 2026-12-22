@@ -25,7 +25,7 @@ catalogue paths are unchanged.
 
 ```rust,ignore
 let session = imu_service::ImuService::new()
-    .start_on(device::imu::primary_imu(), sink)?;
+    .start_on(device::imu(), sink)?;
 ```
 
 For named LED access, enable the `nxrs-device` crate's `led` feature and declare

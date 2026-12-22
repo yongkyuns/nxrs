@@ -5,7 +5,7 @@ use imu_service::ImuService;
 fn sensor_services_fail_without_selected_providers() {
     assert_eq!(
         ImuService::new()
-            .start_on(device::imu::primary_imu(), |_| Ok(()))
+            .start_on(device::imu(), |_| Ok(()))
             .err(),
         Some(imu::DeviceError::Unsupported)
     );

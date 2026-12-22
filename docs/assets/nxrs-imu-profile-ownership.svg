@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="1440" viewBox="0 0 800 1440" role="img" aria-labelledby="title description">
   <title id="title">IMU module ownership and profile selection</title>
-  <desc id="description">The application owns its event inbox and session handle and opens the primary IMU through the device catalogue. The profile and ordered overlays select the chip, bus and wake source at build time. The resolver uses the BSP resource mapping to derive both the typed Rust endpoint bindings and native Kconfig requirements. The NuttX build combines these requirements and explicit profile settings with the board defconfig, runs olddefconfig, checks the effective configuration and compiles the selected upper halves. The catalogue creates the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.</desc>
+  <desc id="description">The application owns its event inbox and session handle and opens the primary IMU through the generated device bindings. The profile and ordered overlays select the chip, bus and wake source at build time. The profile resolver uses the BSP resource mapping to derive both the typed Rust endpoint bindings and native Kconfig requirements. The NuttX build combines these requirements and explicit profile settings with the board defconfig, runs olddefconfig, checks the effective configuration and compiles the selected upper halves. The generated device bindings create the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -41,7 +41,7 @@
   <g id="node-resolve" data-panel="true">
     <rect x="424" y="160" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="600" y="192" text-anchor="middle" class="label" font-size="22">Resolve profile</text>
+    <text x="600" y="192" text-anchor="middle" class="label" font-size="22">Resolved profile</text>
     <text x="600" y="219" text-anchor="middle" class="subtitle">BSP resource mapping</text>
     <text x="600" y="244" text-anchor="middle" class="subtitle">Typed endpoints + Kconfig</text>
   </g>
@@ -53,8 +53,8 @@
   <g id="node-catalogue" data-panel="true">
     <rect x="24" y="314" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="200" y="346" text-anchor="middle" class="label" font-size="22">Device catalogue (nxrs-device)</text>
-    <text x="200" y="373" text-anchor="middle" class="subtitle">device::imu::primary_imu()</text>
+    <text x="200" y="346" text-anchor="middle" class="label" font-size="22">Generated device bindings</text>
+    <text x="200" y="373" text-anchor="middle" class="subtitle">nxrs-device · device::imu()</text>
     <text x="200" y="398" text-anchor="middle" class="subtitle">static Instance&lt;S, R&gt;</text>
   </g>
   <g id="node-native-config" data-panel="true">

@@ -8,7 +8,7 @@ Applications select a named device and pass it to a service, or use the HAL API:
 
 ```rust,ignore
 use imu::{Device, Session};
-let device = device::imu::primary_imu();
+let device = device::imu();
 let mut session = device.open_default(sink)?;
 session.request_stop()?;
 session.join()?;

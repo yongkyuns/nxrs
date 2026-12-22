@@ -71,7 +71,7 @@ acquisition creates an exclusive session, with duplicate acquisition checked at
 runtime. Battery protects each status request and returns `Busy` on overlap.
 Different devices can run independently, including two of the same model;
 aliases cannot create new ownership guards. IMU implements this through `imu::Device` references returned by
-`device::imu::primary_imu()` and profile-defined `device::imu::<name>()`; acquisition uses
+`device::imu()` and profile-defined `device::imu::<name>()`; acquisition uses
 `Device::open` or `Device::open_default`. Its worker retains storage and ownership through final
 delivery, sink destruction and resource cleanup. GNSS uses the same named-device
 pattern through `device::gnss`, with per-receiver UART restoration and quarantine.

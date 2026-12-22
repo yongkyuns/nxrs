@@ -88,9 +88,10 @@ receiver/serial rollback and per-instance quarantine through sink retirement.
 ### Implemented IMU device access
 
 `device::imu::<device_name>()` returns the configured device directly.
-`aliases.imu` selects `device::imu::primary_imu()`; `imu_<alias>` adds another accessor in
-`device::imu`. All return `&'static impl imu::Device` for the same canonical
-object. A single IMU needs no alias; multiple IMUs require an explicit default.
+`device::imu()` returns the default selected by `aliases.imu`. The catalogue
+re-exports the generated `primary_imu()` accessor to preserve its device identity.
+`imu_<alias>` adds another accessor in `device::imu`. All return
+`&'static impl imu::Device` for the same canonical object. A single IMU needs no alias; multiple IMUs require an explicit default.
 Accessor name collisions between different devices are rejected. `Device::open`
 accepts configuration and a typed sink; `open_default` uses the driver's default.
 The result is an exclusive `Session`, separate from permanent identity. Consumers acquire through these device methods. The explicit mock fixture has primary and
@@ -443,7 +444,7 @@ requests cancellation; it does not establish that retirement has completed.
 Opaque means private representation. It does not require `dyn` dispatch, a
 vtable, heap boxing or a heterogeneous runtime registry. Private typed instances
 and named accessors returning an opaque implementation can preserve static
-dispatch. The implemented IMU API is `Device`, `device::imu::primary_imu()` and
+dispatch. The implemented IMU API is `Device`, `device::imu()` and
 `device::imu::<name>()`; its `Instance<S, R>` fields stay private. A uniform collection
 of unlike devices needs a separately reviewed dispatch/storage choice. Preserve
 the generic typed callback contract without silently boxing sinks.
@@ -536,7 +537,7 @@ linked-code cost. See the [device driver model](https://docs.zephyrproject.org/l
 
 NXRS profiles, overlays, driver bindings, selected Cargo features and generated
 names provide related reuse. A board can change an IMU's bus/address, or select
-another supported IMU, while its app still uses `device::imu::primary_imu()` and
+another supported IMU, while its app still uses `device::imu()` and
 the same required capability contract. Several physical instances reuse one driver
 implementation; several aliases of one instance share its state. Zephyr permits
 devicetree use in applications; NXRS keeps hardware choices in configuration and

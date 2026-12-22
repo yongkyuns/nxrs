@@ -30,7 +30,7 @@ const CONFIG: Config = Config {
 fn open(expected: AppliedConfig) -> (impl Session, Inbox<Event>) {
     let (sender, inbox) = bounded(FRAMES as usize);
     let started = Instant::now();
-    let (session, applied) = device::imu::primary_imu()
+    let (session, applied) = device::imu()
         .open(CONFIG, move |event| {
             sender.try_send(event).map_err(|error| match error {
                 TrySendError::Full(value) => Rejected {
@@ -142,7 +142,7 @@ fn sample_burst(applied: AppliedConfig) {
 fn main() {
     // SAFETY: The fixture registers test-owned device nodes before opening the HAL.
     assert_eq!(unsafe { imu_fixture_install() }, 0);
-    let applied = device::imu::primary_imu()
+    let applied = device::imu()
         .resolve(CONFIG)
         .expect("resolve IMU");
     println!("IMU_RATE rate_millihz={}", applied.rate_millihz);
