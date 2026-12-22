@@ -100,13 +100,15 @@ impl<S: Imu> Device<S> {
         // Three later delivery opportunities tolerate scheduling interference
         // without indefinitely preserving a stream that cannot be read.
         let mut snapshot_retries = 0;
-        let period = Duration::from_micros(self.applied.delivery_interval_us.into());
+        let period_us = u64::from(self.applied.delivery_interval_us);
+        let period = Duration::from_micros(period_us);
         // Allow four delivery opportunities, with room for scheduling jitter
         // at high sample rates. FIFO overflow remains an independent fault.
-        let progress_window = (period * 4).max(Duration::from_millis(250));
+        let progress_us = (period_us * 4).max(250_000);
+        let progress_window = Duration::from_micros(progress_us);
         // First use has a separate bounded window for device and shared-bus
         // startup. Once samples arrive, the normal delivery window applies.
-        let initial_window = progress_window.max(Duration::from_secs(2));
+        let initial_window = Duration::from_micros(progress_us.max(2_000_000));
         let mut progress_deadline = Instant::now() + initial_window;
         let result = (|| {
             while !stop.load(Ordering::Acquire) {

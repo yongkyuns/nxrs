@@ -82,9 +82,6 @@ impl<R: Protocol> Receiver<R> {
                         ))));
                         return;
                     }
-                    Err(peripheral::gnss::Error::NoFix) => {
-                        return emit(Err(DeviceError::InvalidData));
-                    }
                     Err(error) => return emit(Err(map_error(error))),
                 };
                 if self.last_epoch == Some(report.epoch_ms) {
@@ -146,8 +143,9 @@ pub(crate) fn map_error(error: peripheral::gnss::Error) -> DeviceError {
     match error {
         peripheral::gnss::Error::Io => DeviceError::Io,
         peripheral::gnss::Error::Timeout => DeviceError::Timeout,
-        peripheral::gnss::Error::InvalidData => DeviceError::InvalidData,
-        peripheral::gnss::Error::NoFix => DeviceError::Busy,
+        peripheral::gnss::Error::InvalidData | peripheral::gnss::Error::NoFix => {
+            DeviceError::InvalidData
+        }
     }
 }
 

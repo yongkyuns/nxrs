@@ -133,7 +133,8 @@ mod ffi {
         panic!("resolving sensor settings must not access the bus")
     }
     pub fn pipe() -> std::io::Result<(std::fs::File, std::fs::File)> { panic!("unexpected I/O") }
-    pub fn wait(_: i32, _: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
+    pub enum Readiness { Device, Cancelled, Timeout }
+    pub fn poll(_: i32, _: Option<i32>, _: i32) -> std::io::Result<Readiness> { panic!("unexpected I/O") }
     pub fn tick(_: i32, _: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
     pub fn irq_check(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_register(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }

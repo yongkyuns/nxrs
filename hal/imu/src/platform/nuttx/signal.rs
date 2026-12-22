@@ -4,6 +4,7 @@ use super::{
     events,
 };
 use crate::DeviceError;
+use acquisition::readiness::timeout_ms;
 use std::{
     fs::File,
     io::ErrorKind,
@@ -80,11 +81,10 @@ impl Signal {
                 let Some(now) = wait_until(cancel, (*next_deadline).min(progress_deadline))? else {
                     return Ok(None);
                 };
-                if now < *next_deadline {
-                    return Err(DeviceError::SampleTimeout);
-                }
+                let due = advance_periodic_deadline(next_deadline, *period, now)
+                    .ok_or(DeviceError::SampleTimeout)?;
                 Ok(Some(Wake {
-                    periodic_deadline: advance_periodic_deadline(next_deadline, *period, now),
+                    periodic_deadline: Some(due),
                 }))
             }
         }
@@ -130,14 +130,6 @@ impl Signal {
             Self::Periodic { .. } => Ok(()),
         }
     }
-}
-
-fn timeout_ms(deadline: Instant) -> i32 {
-    deadline
-        .saturating_duration_since(Instant::now())
-        .as_nanos()
-        .div_ceil(1_000_000)
-        .min(i32::MAX as u128) as i32
 }
 
 /// Ignore early wakes and interruptions while retaining the absolute deadline.

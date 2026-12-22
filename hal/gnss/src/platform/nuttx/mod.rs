@@ -7,7 +7,7 @@ use crate::test_support::{events, ffi};
 use crate::{receiver::Receiver, DeviceError, Event, Session};
 #[cfg(not(test))]
 use acquisition::nuttx as events;
-use acquisition::Wake;
+use acquisition::{readiness::timeout_ms, Wake};
 use core::sync::atomic::{AtomicU8, Ordering};
 use peripheral::gnss::Receiver as Protocol;
 use pps_line::PpsLine;
@@ -96,14 +96,6 @@ impl Drop for ControlledSession {
             control.request();
         }
     }
-}
-
-fn timeout_ms(deadline: Instant) -> i32 {
-    deadline
-        .saturating_duration_since(Instant::now())
-        .as_nanos()
-        .div_ceil(1_000_000)
-        .min(i32::MAX as u128) as i32
 }
 
 struct UseGuard(&'static AtomicU8);
@@ -291,12 +283,16 @@ fn acquire<R: Protocol + AsRef<Serial> + AsMut<Serial>>(
     });
     let configured = Serial::transaction(&mut source, Protocol::configure).and_then(|interval| {
         // Allow four navigation reports, with a minimum one-second window.
+        if interval.is_zero() {
+            return Err(peripheral::gnss::Error::InvalidData);
+        }
         let window = interval
             .checked_mul(4)
-            .filter(|_| !interval.is_zero())
-            .map(|window| window.max(Duration::from_secs(1)))
-            .filter(|window| Instant::now().checked_add(*window).is_some())
-            .ok_or(peripheral::gnss::Error::InvalidData)?;
+            .ok_or(peripheral::gnss::Error::InvalidData)?
+            .max(Duration::from_secs(1));
+        if Instant::now().checked_add(window).is_none() {
+            return Err(peripheral::gnss::Error::InvalidData);
+        }
         if pps.is_some() {
             Serial::transaction(&mut source, Protocol::enable_time_pulse)?;
         }
@@ -467,7 +463,6 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
                                         }
                                         emit(event)
                                     }
-                                    Err(DeviceError::Busy) => true,
                                     Err(_) => {
                                         invalid_since_progress = true;
                                         emit(Event::InvalidFrame)
@@ -497,7 +492,7 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
                         if control
                             .advance(
                                 &mut device.receiver.source,
-                                std::time::Instant::now(),
+                                now,
                                 acquisition::monotonic_us(),
                             )
                             .map_err(crate::receiver::map_error)?

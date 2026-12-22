@@ -86,7 +86,7 @@ fixture checks a live UART that stops sending navigation reports. In the normal
 ESP32-S3 tracker upload profile (`motion_tracker-esp32s3_qemu_tracker_upload`),
 the production app marks GNSS fault on UART silence while both IMUs continue,
 and recovers position after valid no-fix reports without reopening the receiver.
-The matched build against `ae7d31f5` adds 2,240 bytes of linked flash and 32 bytes
+The matched build against `ae7d31f5` adds 1,492 bytes of linked flash and 32 bytes
 of static RAM for the combined IMU/GNSS checks. Existing footprint and Xtensa
 stack-layout checks pass. Physical receiver cadence and updated target stack
 peaks require qualification.
