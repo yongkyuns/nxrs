@@ -58,8 +58,12 @@ notifications remain separate work.
 
 These are internal dependency features, not user-facing product switches or
 per-platform provider features. The camera-stream product profile selects PICO
-and its sampling interval. The detector owns the 128 KiB PICO and 512 KiB
-VWW worker stack requirements. The firmware frontend includes the selected
+and its sampling interval. The detector owns the 68 KiB MCU release PICO and
+512 KiB VWW worker stack requirements. PICO keeps its previous 128 KiB
+reservation for debug and 64-bit builds. The MCU reservation accounts for the
+53,040-byte peak observed in the earlier WROOM production workload (about
+23.6% headroom at the new reservation). CoreS3 replay measured 36,112 of
+69,408 usable bytes (48.0% free). The firmware frontend includes the selected
 model dependencies automatically. Use `--platform esp32s3-camera-stream-vww` for VWW or
 `--platform esp32s3-camera-stream-video` for the video-only baseline. Products
 without a detector dependency include neither model. Explicit features remain

@@ -46,8 +46,8 @@ pub struct TlsOptions {
 impl Default for TlsOptions {
     fn default() -> Self {
         Self {
-            // Keep the qualified reservation for each TLS record configuration.
-            stack_bytes: if usize::BITS == 64 || cfg!(debug_assertions) || ::tls::RECORD_BYTES > 4096 {
+            // The same MCU reservation covers compact and full TLS records.
+            stack_bytes: if usize::BITS == 64 || cfg!(debug_assertions) {
                 64 * 1024
             } else {
                 32 * 1024

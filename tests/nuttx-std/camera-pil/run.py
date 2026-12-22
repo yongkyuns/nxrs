@@ -131,7 +131,7 @@ def monitor(console, stopped, samples, events, stacks):
                 print(line, flush=True)
             elif re.fullmatch(r"PID +SIZE +USED +THREAD NAME", line) or STACK_ROW.fullmatch(row.strip()):
                 stacks.append(line)
-            elif line.startswith(("PIL_BEGIN ", "PIL_REGISTER ", "PIL_LOAD ", "CAMERA_FAIL ", "CAMERA_RETRY ")):
+            elif line.startswith(("PIL_BEGIN ", "PIL_REGISTER ", "PIL_LOAD ", "CAMERA_FAIL ", "CAMERA_RETRY ", "CAMERA_GRANT_RETRY ")):
                 events.append(line)
                 print(line, flush=True)
             elif line.startswith(("ESP-ROM", "rst:")) or any(marker in line for marker in

@@ -188,8 +188,8 @@ sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-n
 
 | Board | Profile | PWM endpoint | Rising-edge input | Shared pad | Source stack request |
 | --- | --- | --- | --- | --- | --- |
-| ESP32-S3 WROOM | [`wroom-pulse`](../../platform/wroom/profiles/wroom-pulse.toml) | `/dev/pwm0` | `/dev/gpio2` | GPIO14 | 8192 bytes |
-| Raspberry Pi Pico 2 W | [`pico2w-pulse`](../../platform/pico2w/profiles/pico2w-pulse.toml) | `/dev/pwm7` | `/dev/gpio14` | GP14 | 8192 bytes |
+| ESP32-S3 WROOM | [`wroom-pulse`](../../platform/wroom/profiles/wroom-pulse.toml) | `/dev/pwm0` | `/dev/gpio2` | GPIO14 | 2048 bytes |
+| Raspberry Pi Pico 2 W | [`pico2w-pulse`](../../platform/pico2w/profiles/pico2w-pulse.toml) | `/dev/pwm7` | `/dev/gpio14` | GP14 | 2048 bytes |
 
 The WROOM profile inherits the `ARCH_CHIP_ESP32S3WROOM2N16R8V` module selection and a 16 MiB flash configuration. Confirm that the module marking and flash capacity match before using this profile.
 
@@ -203,7 +203,7 @@ cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --
 sha256sum "target/controller-$profile/nuttx/nuttx" "target/controller-$profile/nuttx/nuttx.bin"
 ```
 
-For Pico 2 W, set `profile=pico2w-pulse`. Retain the source commit, dirty diff if present, resolved profile, effective `.config`, image hashes and console transcript together. The HAL defines the shared 8192-byte worker stack in code. The QEMU mock-source qualification observed 6,768 of 7,968 usable bytes free (84.9%). Physical input timing and stack headroom require the board run.
+For Pico 2 W, set `profile=pico2w-pulse`. Retain the source commit, dirty diff if present, resolved profile, effective `.config`, image hashes and console transcript together. The HAL defines the shared 2048-byte worker stack in code. Native Pico 2 W qualification measured a peak of 832 of 1,824 usable bytes (54.4% free) through repeated acquisition, reconfiguration and watchdog operation. ESP32-S3 QEMU measured 1,200 of 1,824 bytes (34.2% free) with the mock input source.
 
 Install the selected image using the board's verified identity and backup/restore procedure. WROOM uses the simple-boot `nuttx.bin`. After the Pico enters BOOTSEL, pass `-t elf` to picotool because `nuttx/nuttx` has no extension:
 

@@ -64,7 +64,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 // Pulse collection and its delivery callback share one worker stack.
-const ACQUISITION_STACK_BYTES: usize = if usize::BITS == 64 { 32 * 1024 } else { 8192 };
+const ACQUISITION_STACK_BYTES: usize = if usize::BITS == 64 { 32 * 1024 } else { 2 * 1024 };
 
 pub(crate) struct Managed<O: Output, C: Wake> {
     // Output is retired before cancellation storage; the source retains its

@@ -4,7 +4,7 @@ use settings::Store;
 pub use enrollment::Commission;
 use std::{
     io::{self, Read, Write},
-    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket},
+    net::{Ipv4Addr, SocketAddrV4, UdpSocket},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -156,7 +156,6 @@ fn endpoints(commission: &Commission, until: Instant, step: RefreshStep<'_>) -> 
 #[derive(Clone, Copy)]
 struct Connect {
     until: Instant,
-    live: bool,
     retain: bool,
 }
 fn connect_at<'a>(
@@ -168,14 +167,17 @@ fn connect_at<'a>(
     step: RefreshStep<'_>,
 ) -> Result<tls::Connection<'a>, tls::Error> {
     let deadline = options.until.min(Instant::now() + budget);
-    // One TCP connect attempt must not monopolize the video owner.
-    let tcp_budget = if options.live {
-        Duration::from_millis(20)
-    } else {
-        REQUEST
+    // Keep servicing the current media session while TCP connects. The
+    // per-peer deadline also bounds the subsequent TLS handshake.
+    let mut dial = tls::TcpDial::start(peer, deadline).map_err(|_| tls::Error::Io)?;
+    let socket = loop {
+        match dial.poll(Instant::now()) {
+            Ok(Some(socket)) => break socket,
+            Ok(None) => step()?,
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => return Err(tls::Error::Time),
+            Err(_) => return Err(tls::Error::Io),
+        }
     };
-    let socket = TcpStream::connect_timeout(&SocketAddr::V4(peer), budget.min(tcp_budget))
-        .map_err(|_| tls::Error::Io)?;
     let remaining = options
         .until
         .checked_duration_since(Instant::now())
@@ -203,13 +205,14 @@ fn connect<'a>(
     options: Connect,
     step: RefreshStep<'_>,
 ) -> Result<tls::Connection<'a>, tls::Error> {
+    let mut last_error = tls::Error::Io;
     if let Some(peer) = preferred.take() {
         let budget = options
             .until
             .checked_duration_since(Instant::now())
             .ok_or(tls::Error::Time)?
             / 2;
-        if let Ok(connection) = connect_at(
+        match connect_at(
             identity,
             commission.certificate_sha256,
             peer,
@@ -217,8 +220,11 @@ fn connect<'a>(
             options,
             step,
         ) {
-            *preferred = Some(peer);
-            return Ok(connection);
+            Ok(connection) => {
+                *preferred = Some(peer);
+                return Ok(connection);
+            }
+            Err(error) => last_error = error,
         }
     }
     step()?;
@@ -231,7 +237,7 @@ fn connect<'a>(
             .ok_or(tls::Error::Time)?;
         // A stalled/forged locator cannot consume the original endpoint's share.
         let budget = remaining / (peers.len() - index) as u32;
-        if let Ok(connection) = connect_at(
+        match connect_at(
             identity,
             commission.certificate_sha256,
             *peer,
@@ -239,12 +245,15 @@ fn connect<'a>(
             options,
             step,
         ) {
-            // Volatile locator only; every reuse still authenticates the TLS pin.
-            *preferred = Some(*peer);
-            return Ok(connection);
+            Ok(connection) => {
+                // Volatile locator only; every reuse still authenticates the TLS pin.
+                *preferred = Some(*peer);
+                return Ok(connection);
+            }
+            Err(error) => last_error = error,
         }
     }
-    Err(tls::Error::Io)
+    Err(last_error)
 }
 #[derive(Clone, Copy)]
 enum Request<'a> {
@@ -280,7 +289,6 @@ fn exchange<'id>(
     }
     let options = Connect {
         until: started + REQUEST,
-        live: channel.is_some(),
         retain: !matches!(kind, Request::Enroll(_)),
     };
     let mut connection = connect(identity, commission, preferred, options, step)?;

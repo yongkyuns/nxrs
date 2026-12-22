@@ -53,7 +53,7 @@ WATCHDOG_CASE = ('controller --watchdog 3000 on wait 1000 stats',
                  DEFAULT_OUTPUT[:2] + [STATS_MARKER, 'stopped: off'], 0)
 HARDWARE_PROFILES = {
     'wroom-pulse': ('xtensa-esp32s3-nuttx', 'esp32s3-devkit:nsh'),
-    'pico2w-pulse': ('thumbv8m.main-nuttx-eabi', 'raspberrypi-pico-2:usbnsh'),
+    'pico2w-pulse': ('thumbv8m.main-nuttx-eabihf', 'raspberrypi-pico-2:usbnsh'),
 }
 CANDIDATE_FILES = ('nuttx/nuttx', 'nuttx/nuttx.bin', 'resolved.config',
                    'kconfig-requests.json', 'native-context.json', 'provider-selection.json')

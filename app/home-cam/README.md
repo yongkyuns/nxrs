@@ -62,17 +62,26 @@ without a plaintext fallback. Its output type is selected statically.
 
 TLS adds one worker and one injected frame handoff buffer to the three existing
 camera/output buffers. The TLS worker owns its default stack reservation and
-polling interval. On 32-bit release builds, the compact 4 KiB record
-configuration reserves 32 KiB and the full 8 KiB record configuration reserves
-64 KiB. Capture only tries the mailbox lock, copies outside it, and skips busy
-handoffs; TLS never borrows camera storage. HTTP/header storage is reused across
+polling interval. On 32-bit release builds, the worker reserves 32 KiB for
+either TLS record capacity. Capture only tries the mailbox lock, copies outside
+it, and skips busy handoffs; TLS never borrows camera storage. HTTP/header storage is reused across
 connections. Detection metadata crosses the same bounded owned handoff.
 
-The CoreS3 full-record PIL stack measurement over a 75-second recording
-observed 21,904 of 65,304 usable TLS stack bytes and 36,112 of 130,840 usable
-PICO worker bytes. The full-record 32 KiB trial retained stack headroom but
-did not sustain the gateway stream. The full-record configuration retains
-its 64 KiB reservation pending sustained qualification at a smaller size.
+The CoreS3 full-record PIL measurement observed 21,776 of 32,536 usable TLS
+stack bytes (33.1% free) and 36,112 of 69,408 usable PICO worker bytes (48.0%
+free). Matched 32 and 64 KiB TLS runs each sustained the 75-second authenticated
+stream at 5.55 decoded FPS with approximately 1.03 fresh detections/s. The
+dense recording still falls below the 10 FPS media acceptance threshold.
+The final build delivered 9.42 FPS on the 60-second entry recording with 1.01
+fresh detections/s, stable user heap, and 32.7% free TLS stack. Both recordings
+remain below the media rate threshold.
+
+The live gateway clock connection uses the existing cooperative TCP dialer
+under the five-second authenticated request deadline. Wi-Fi connection
+establishment exceeded the former 20 ms connect timeout in the qualification,
+including a successful 170 ms dial after the correction. A failed clock
+connection can close an incoming media socket before its TLS handshake. Pending connection
+attempts continue servicing media using the existing wait callback.
 
 The initializer runs before capture on the TLS thread, where it must create the
 non-Send identity and supply approved DER certificates/CRL. Its certificate policy

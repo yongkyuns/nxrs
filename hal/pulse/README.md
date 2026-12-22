@@ -69,9 +69,13 @@ still open the same endpoints. Profiles must assign the endpoints to one owner.
 ## Provider boundary
 
 The NuttX provider consumes the profile's PWM and GPIO input endpoints. The
-HAL owns the acquisition worker stack reservation. It reuses `driver/pwm`, `driver/gpio` and the cancellable
-readiness path in `shared/acquisition`; it adds no native helper. Applications do
-not receive paths, descriptors, native requests or board names.
+HAL owns the 2 KiB MCU acquisition worker stack reservation. It reuses
+`driver/pwm`, `driver/gpio` and the cancellable readiness path in
+`shared/acquisition`; it adds no native helper. Applications do not receive
+paths, descriptors, native requests or board names. Native Pico 2 W
+qualification measured 832 of 1,824 usable stack bytes and ESP32-S3 QEMU
+measured 1,200 of 1,824 bytes. Keep delivery callbacks bounded within this
+worker budget.
 
 The explicit mock synthesizes one notification per requested period while
 enabled. It starts disabled and supports the same cancellation and exclusive

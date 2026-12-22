@@ -6,7 +6,11 @@ mod generated {
 // requirements. The selected model owns the budget; the service owns the task.
 cfg_if::cfg_if! {
     if #[cfg(feature = "pico-model")] {
-        const STACK_BYTES: usize = 128 * 1024;
+        const STACK_BYTES: usize = if usize::BITS == 64 || cfg!(debug_assertions) {
+            128 * 1024
+        } else {
+            68 * 1024
+        };
     } else if #[cfg(feature = "person-model")] {
         const STACK_BYTES: usize = 512 * 1024;
     } else {
