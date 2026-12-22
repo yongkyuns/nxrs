@@ -73,7 +73,7 @@ ESP32S3_UART2 = "y"
 UART0_SERIAL_CONSOLE = "y"
 SERIAL_TERMIOS = "y"
 
-# QEMU fixtures supply the I2C and GPIO lower halves at these endpoints.
+# QEMU fixtures supply the bus and GPIO lower halves at these endpoints.
 [resources.qemu_i2c]
 kind = "i2c"
 device = "/dev/i2c0"
@@ -81,6 +81,17 @@ device = "/dev/i2c0"
 ESP32S3_QEMU_IMAGE = "y"
 I2C = "y"
 I2C_DRIVER = "y"
+
+[resources.qemu_spi]
+kind = "spi"
+device = "/dev/spi2"
+chip-selects = [0]
+[resources.qemu_spi.kconfig]
+ESP32S3_QEMU_IMAGE = "y"
+ESP32S3_SPI2 = "n"
+SPI = "y"
+SPI_EXCHANGE = "y"
+SPI_DRIVER = "y"
 
 [resources.qemu_imu_irq]
 kind = "gpio-interrupt"

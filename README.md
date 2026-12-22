@@ -69,6 +69,8 @@ After installing the [target prerequisites](website/guide/firmware.md#prepare-ub
 
 The native NuttX `defconfig` supplies board defaults. Profiles and overlays select product-specific hardware, Cargo features and native settings. NXRS validates authored board defaults and explicit product requirements against the effective NuttX configuration.
 
+The [sensor-bus tutorial](website/guide/sensor-bus.md) runs the same BMI270 acquisition application over I²C and SPI in QEMU, and shows how the profile determines the generated Rust implementation.
+
 Use `cargo nxrs config event_demo-cores3` to search, review, and save settings for a selected build. The [configuration guide](website/guide/profiles.md#configure-nuttx) covers setting ownership, Save & sync, and scriptable checks. The next ordinary build consumes the saved settings.
 
 ## Tests and evaluations

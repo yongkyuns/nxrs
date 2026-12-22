@@ -158,7 +158,7 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           python3 tests/host/test-nuttx-sim.py "$(command -v qemu-system-xtensa)" --qemu-image target/nuttx-qemu/nuttx/nuttx.merged.bin --log target/nuttx-qemu/console.log --cycles 1 --require-std-main
-      - name: Exercise DevKit BMI270 GPIO readiness and FIFO overflow
+      - name: Exercise DevKit BMI270 over I2C and SPI with GPIO readiness and FIFO overflow
         shell: bash
         run: |
           set -euo pipefail
@@ -170,6 +170,14 @@ jobs:
             --out "$out" 2>&1 | tee "$out/build-wrapper.log"
           source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/imu-qemu/run.py "$out"
+          out=target/imu-qemu-spi
+          mkdir -p "$out"
+          cargo nxrs build --manifest-path tests/nuttx-std/imu-qemu/Cargo.toml \
+            --target esp32s3_devkit_imu_qemu \
+            --target-c-source tests/nuttx-std/imu-qemu/bmi270_lower.c \
+            --overlay tests/nuttx-std/imu-qemu/spi.overlay.toml \
+            --out "$out" 2>&1 | tee "$out/build-wrapper.log"
+          python3 tests/nuttx-std/imu-qemu/run.py "$out" --bus spi
       - name: Verify named and default display ownership through native SPI
         shell: bash
         run: |
@@ -403,6 +411,14 @@ jobs:
             target/imu-qemu/results.json
             target/imu-qemu/resolved-profile.json
             target/imu-qemu/provenance.txt
+            target/imu-qemu/configuration/*/imu_config.rs
+            target/imu-qemu-spi/*.log
+            target/imu-qemu-spi/provider-selection.json
+            target/imu-qemu-spi/resolved-profile.json
+            target/imu-qemu-spi/resolved.config
+            target/imu-qemu-spi/results.json
+            target/imu-qemu-spi/provenance.txt
+            target/imu-qemu-spi/configuration/*/imu_config.rs
             target/display-qualification/*.json
             target/display-qualification/*.txt
             target/display-qualification/*.config
