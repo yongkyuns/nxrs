@@ -38,6 +38,7 @@ on:
       - 'upstream/mbedtls/**'
       - 'tests/profiles/pico2*.toml'
       - 'tests/profiles/mps2-an521-tracker-replay.toml'
+      - 'tests/profiles/mps2-an521-qemu8-uart.overlay.toml'
       - 'platform/nuttx/resources/raspberrypi-pico-2.toml'
       - 'platform/pico2w/**'
       - 'rust-toolchain.toml'
@@ -110,7 +111,10 @@ jobs:
           set -o pipefail
           python3 tools/prepare-sensor-playback.py --source target/tracker-cortex-m33-source \
             --window 1330 1570 --output target/tracker-cortex-m33-input/outage.bin
+          qemu-system-arm --version
+          # Ubuntu 24.04 ships QEMU 8.2, whose AN521 UART IRQ wires are reversed.
           bash tests/nuttx-std/tracker-sim/cortex-m33/build.sh target/tracker-cortex-m33-input/outage.bin \
+            --overlay tests/profiles/mps2-an521-qemu8-uart.overlay.toml \
             --out target/tracker-cortex-m33 2>&1 | tee target/tracker-cortex-m33-build.log
           python3 -m unittest discover -s tests/nuttx-std/tracker-sim/cortex-m33 -p test_run.py
           python3 tests/nuttx-std/tracker-sim/cortex-m33/run.py \
@@ -147,5 +151,7 @@ jobs:
             target/tracker-cortex-m33/results/*.json
             target/tracker-cortex-m33/abi-report.json
             target/tracker-cortex-m33/resolved-profile.json
-            target/tracker-cortex-m33/nuttx/.config
+            target/tracker-cortex-m33/resolved.config
+            target/tracker-cortex-m33/nuttx/nuttx
+            target/tracker-cortex-m33/nuttx/nuttx.map
           if-no-files-found: warn

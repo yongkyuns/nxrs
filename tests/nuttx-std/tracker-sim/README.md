@@ -743,6 +743,11 @@ python3 tests/nuttx-std/tracker-sim/cortex-m33/run.py \
   --output target/tracker-cortex-m33/results
 ```
 
+Ubuntu 24.04 CI uses QEMU 8.2. Its AN521 model has [reversed UART RX/TX interrupt wires](https://github.com/qemu/qemu/commit/5a558be93ad628e5bed6e0ee062870f49251725c).
+When building for that emulator, add
+`--overlay tests/profiles/mps2-an521-qemu8-uart.overlay.toml` to the build command.
+The default profile uses the corrected board wiring.
+
 The test checks all input counts and initialized navigation before, during and
 after the 59-second outage, the existing stack headroom floor, and native
 faults. The fixture waits for both final recorded sequences to reach the

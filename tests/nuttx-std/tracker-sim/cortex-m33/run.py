@@ -137,7 +137,8 @@ def main():
         assert result['cpu']['virtual_seconds'] >= metadata['time']['duration_us']/1e6 - 1, 'incomplete guest CPU measurement'
         result['resources']['cpu_timing'] = 'guest monotonic scheduler-switch accounting'
         result.update(recording_sha256=metadata['output']['sha256'], image_sha256=hashlib.sha256(args.image.read_bytes()).hexdigest(),
-                      icount_shift=args.shift, host_seconds=time.monotonic()-started)
+                      icount_shift=args.shift, host_seconds=time.monotonic()-started,
+                      qemu_version=subprocess.check_output([args.qemu, '--version'], text=True).splitlines()[0])
         (args.output/'report.json').write_text(json.dumps(result, indent=2)+'\n')
         print(json.dumps(result, indent=2))
     except (AssertionError, RuntimeError, OSError, ValueError, KeyError) as error:
