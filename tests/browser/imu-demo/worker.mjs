@@ -44,10 +44,10 @@ async function run(variant) {
         if (phase === 'identity' && value === 'NuttX') identity = true;
         if (value.startsWith('IMU_FIXTURE ')) {
             const expected = `IMU_FIXTURE sensor=${variant.sensor} bus=${variant.bus} path=${variant.endpoint}`;
-            if (route || value !== expected) throw new Error('Unexpected guest device binding');
+            if (route || value !== expected) throw new Error('Unexpected device binding');
             route = true;
         } else if (value.startsWith('IMU_RATE ')) {
-            if (rate || value !== `IMU_RATE rate_millihz=${variant.rate_millihz}`) throw new Error('Unexpected guest rate');
+            if (rate || value !== `IMU_RATE rate_millihz=${variant.rate_millihz}`) throw new Error('Unexpected sample rate');
             rate = true;
         } else if (value.startsWith('IMU_PLAYBACK BEGIN ')) {
             if (begun || !route || !rate || value !== `IMU_PLAYBACK BEGIN samples=${variant.samples} rate_millihz=${variant.rate_millihz}`) {
@@ -58,17 +58,17 @@ async function run(variant) {
         } else if (value.startsWith('IMU_SAMPLE ')) {
             const fields = value.slice(11).split(' ').map(Number);
             if (!begun || ended || fields.length !== 7 || !fields.every(Number.isFinite) ||
-                fields[0] !== count + 1 || fields[0] > variant.samples) throw new Error('Invalid or missing guest sample');
+                fields[0] !== count + 1 || fields[0] > variant.samples) throw new Error('Invalid or missing sensor sample');
             count++;
             samples.push(fields);
             return;
         } else if (value.startsWith('IMU_PLAYBACK PASS ')) {
             if (ended || count !== variant.samples || value !== `IMU_PLAYBACK PASS samples=${variant.samples}`) {
-                throw new Error('Incomplete guest playback');
+                throw new Error('Incomplete sensor playback');
             }
             ended = true;
         } else if (value.startsWith('NXRS_STATUS_')) {
-            if (phase !== 'exit' || exit || value !== 'NXRS_STATUS_0') throw new Error('Guest command failed');
+            if (phase !== 'exit' || exit || value !== 'NXRS_STATUS_0') throw new Error('Firmware command failed');
             exit = true;
         }
         if (value) postMessage({ type: 'console', output: value + '\n' });
@@ -78,11 +78,11 @@ async function run(variant) {
         try {
             pending += machine.run_until(1000000);
             if (machine.faulted() || machine.needs_restart()) {
-                throw new Error(machine.faulted() ? machine.fault_report() : 'Guest restarted');
+                throw new Error(machine.faulted() ? machine.fault_report() : 'Firmware restarted');
             }
             const lines = pending.split('\n');
             pending = lines.pop();
-            if (pending.length > 4096) throw new Error('Unexpected guest console output');
+            if (pending.length > 4096) throw new Error('Unexpected firmware output');
             const samples = [];
             for (const item of lines) line(item, samples);
             if (samples.length) postMessage({ type: 'samples', samples });
@@ -106,8 +106,8 @@ async function run(variant) {
                 }
             }
             const now = performance.now();
-            if (now > deadline) throw new Error(`Guest ${phase} timed out`);
-            // Pace guest time and yield between batches so the UI remains responsive.
+            if (now > deadline) throw new Error(`Firmware ${phase} timed out`);
+            // Pace emulated time and yield between batches so the UI remains responsive.
             const ahead = machine.cycles() / (1000 * machine.cycles_per_us()) - (now - started);
             if (ahead >= 4) setTimeout(step, ahead);
             else schedule.port2.postMessage(0);

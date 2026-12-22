@@ -60,4 +60,4 @@ python3 "$fixture/package_demo.py" --builds "$builds" --recording "$recording" \
 
 The website build extracts only the admitted archive members, verifies the
 image hashes, and copies the current [demo source](../../../tests/browser/imu-demo/).
-The website browser regression runs the real guest playback for every choice.
+The website browser regression runs the firmware playback for every choice.
