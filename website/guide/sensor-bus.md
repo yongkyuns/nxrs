@@ -14,6 +14,28 @@ drivers. The Rust chip drivers and IMU HAL use their ordinary firmware
 implementation and worker lifecycle. Electrical timing requires a physical
 device test.
 
+## Try recorded playback
+
+Choose the sensor and bus below, then select **Run firmware**. Each choice
+loads its own NuttX flash image, built from the same Rust acquisition program.
+The plots consume measurements returned by the guest HAL as it drains the
+selected mock chip's FIFO through I²C or SPI. **Stop** ends the emulator so you
+can select another combination.
+
+The demo uses a 20-second IMU segment (220–240 seconds) from the recorded
+[covered-parking urban drive](https://github.com/yongkyuns/imu_gnss_fusion/tree/9be33dfec980dbbaf318963bf9887f994bbef403/web/datasets/covered-parking-urban-drive-gnss-outage-001).
+The preparation step interpolates measurements onto each sensor's nominal
+100 Hz or 104 Hz timeline and quantizes them to its native counts. Both plots
+use elapsed playback time, so the same recorded movement can be compared
+across the four combinations. The recording supplies IMU measurements only.
+
+<!-- imu-demo -->
+
+To reproduce the interactive images, follow the
+[recorded playback build instructions](../examples/imu-demo/README.md).
+The remaining tutorial walks through the profile changes and the original
+FIFO qualification test.
+
 ## Start with one application
 
 The [IMU fixture](../../tests/nuttx-std/imu-qemu/src/main.rs) opens a named device,

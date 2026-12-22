@@ -18,7 +18,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Open a maintenance shell and run a Rust command over SSH | [Dropbear and NSH](io.md#optional-remote-shell) | The ESP32-S3 terminal example needs a board |
 | Connect several services in one application | [Event-driven demo](../../docs/event-driven-demo.md) | Yes with its documented mock or simulation setup |
 | Use two devices on a shared bus | [CoreS3 second-sensor example](#add-a-second-sensor-on-cores3) | Build inspection is local; acquisition needs the configured devices |
-| Use the same sensor over I²C and SPI | [Switch an IMU from I²C to SPI](sensor-bus.md) | Yes, with the DevKit QEMU bus and sensor fixture |
+| Use the same sensor over I²C and SPI | [Switch an IMU from I²C to SPI](sensor-bus.md#try-recorded-playback) | Yes, interactive recorded playback or DevKit QEMU |
 | Replace a sensor through an overlay | [Change the IMU model](sensor-bus.md#change-the-imu-model) | Yes, both sensor models and buses in QEMU and the browser |
 | Use real sensors with Motion Tracker | [CoreS3 and M135 setup](../../docs/m5stack-cores3.md) | CoreS3 K128 with M135. Pairing a phone and supplying satellite assistance are optional. |
 | Replay recorded navigation and verify stack headroom | [Motion Tracker Cortex-M33 qualification](../../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression) | Yes, with the emulated IMU/GNSS input and ARM QEMU target |
