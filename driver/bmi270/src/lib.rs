@@ -10,7 +10,9 @@ pub use transport::{I2cBus, SpiBus};
 
 use embedded_hal::{delay::DelayNs, i2c::I2c, spi::SpiDevice};
 
-const CONFIG_CHUNK: usize = 30;
+// Largest even payload that fits the existing 64-byte I2C write adapter,
+// including the register byte. Also fits the SPI transaction buffer.
+const CONFIG_CHUNK: usize = 62;
 const FRAME_BYTES: u16 = 12;
 const SENSOR_TIME_MASK: u32 = (1 << 24) - 1;
 const SENSOR_TICKS_PER_SECOND: u32 = 25_600;

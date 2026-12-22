@@ -23,8 +23,9 @@ of HAL measurements from the mock sensor's FIFO through the selected bus, at
 
 The BMI270 uploads an 8 KiB configuration image during [initialization](../../driver/bmi270/src/lib.rs).
 Both buses require a short register synchronization interval. The reusable
-[delay adapter](../../driver/delay/src/platform/nuttx/mod.rs) uses NuttX's
-microsecond timing for these intervals and scheduler sleep for longer waits.
+[delay adapter](../../driver/delay/src/lib.rs) blocks the task during these
+intervals. The [QEMU profile](../../tests/profiles/esp32s3-devkit-imu-qemu.toml)
+uses a 100 µs tickless timer resolution for short hardware delays.
 
 <!-- imu-demo -->
 

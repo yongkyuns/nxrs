@@ -36,12 +36,10 @@ glue. Capability-specific native adapters, such as BLE and Wi-Fi control, remain
 inside their owning HALs. Ordinary files, sockets and threads use Rust `std`
 directly; they do not require another driver layer.
 
-[`delay/`](delay/src/lib.rs) supplies NuttX `embedded-hal::delay::DelayNs` for
-chip drivers. It uses the board-calibrated `up_udelay` for fixed hardware
-intervals up to 10 µs, and blocks via Rust thread sleep for longer waits. The
-short interval is preemptible and may extend under scheduling. It must never
-be used to wait for readiness or another task. Actual physical timing depends
-on the board's NuttX calibration.
+[`delay/`](delay/src/lib.rs) supplies `embedded-hal::delay::DelayNs` for
+chip drivers. It blocks the calling task through Rust thread sleep for fixed
+hardware timing intervals. NuttX timer resolution is a profile setting.
+Device readiness and inter-task work use events or blocking readiness APIs.
 
 Shared acquisition execution lives in [`shared/acquisition`](../shared/acquisition/README.md).
 Execution resources are an explicit implementation choice, not a requirement of
