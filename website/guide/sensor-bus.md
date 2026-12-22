@@ -3,7 +3,9 @@
 Suppose a board revision moves the same BMI270 inertial sensor from I²C to SPI.
 How does NXRS select the new Rust implementation without changing the application?
 In this tutorial, build the same acquisition program twice, inspect the generated
-types and dependencies, and run both images with a mock BMI270 in QEMU.
+types and dependencies, and run both images with a mock BMI270 in QEMU. Then
+use the same composition mechanism to select a different IMU, the LSM6DSO,
+and verify the four sensor and bus combinations on the host.
 
 The build plan needs only the [host tools](getting-started.md) and Python 3
 for inspecting the JSON. The execution
@@ -210,5 +212,97 @@ Both images exercise the same modelled sensor registers, FIFO measurements,
 interrupt-driven acquisition, overflow reporting, cleanup and reopen. The fixture
 checks physical units, sample sequences and nominal 100 Hz capture spacing.
 This demonstrates the composition and driver logic before a physical board is
-available. Use the [physical IMU qualification](../../tests/nuttx-std/imu-qualification/README.md)
-to select the real controller, pins and wiring for an actual board revision.
+available.
+
+## Change the IMU model
+
+Suppose the next board revision uses an ST LSM6DSO in place of the Bosch BMI270.
+The existing [DevKit IMU qualification profile](../../tests/profiles/esp32s3-devkit-imu-qualification.toml)
+selects a BMI270 at address `0x68` on I²C. Use its
+[LSM6DSO overlay](../../tests/nuttx-std/imu-qualification/overlays/lsm6dso.toml)
+to replace the chip on the same bus.
+
+```toml
+[devices.imu]
+compatible = "st,lsm6dso"
+bus = "sensor_bus"
+address = 0x6a
+
+[devices.imu.wake]
+kind = "periodic"
+```
+
+The [LSM6DSO binding](../../driver/lsm6dso/bindings.toml) selects `Lsm6dso`
+and currently supports periodic FIFO acquisition. The overlay also selects the
+chip's valid I²C address and retains the logical IMU name. The
+[qualification application](../../tests/nuttx-std/imu-qualification/src/main.rs)
+opens the device through `device::imu::primary_imu().open(CONFIG, sink)` for
+both models. It receives the same `ImuSample` type in SI units. The driver's
+supported sampling rates and measurement ranges determine the applied settings.
+
+### Compare all four build plans
+
+The QEMU register model above represents the BMI270. For the replacement chip,
+use the physical qualification application's profile with `--dry-run` to inspect
+the build plan without a board. The supplied overlays cover both chips and buses.
+
+```sh
+qualification=tests/nuttx-std/imu-qualification
+mkdir -p target
+
+plan_imu() {
+  cargo nxrs build --manifest-path "$qualification/Cargo.toml" \
+    --target esp32s3_devkit_imu_qualification --dry-run "$@"
+}
+
+plan_imu > target/bmi270-i2c-plan.json
+for variant in bmi270-spi lsm6dso lsm6dso-spi; do
+  plan_imu --overlay "$qualification/overlays/$variant.toml" \
+    > "target/$variant-plan.json"
+done
+
+python3 - <<'PY'
+import json
+
+for variant in ("bmi270-i2c", "bmi270-spi", "lsm6dso", "lsm6dso-spi"):
+    with open(f"target/{variant}-plan.json") as f:
+        graph = json.load(f)["deployment"]["resolved-composition"]["graph"]
+    sensor = graph["devices"][graph["aliases"]["imu"]]
+    bus = graph["resources"][sensor["bus"]]
+    print(graph["imu_implementation"], bus["device"], sensor["wake"]["kind"])
+PY
+```
+
+```text
+Bmi270 /dev/i2c0 interrupt
+Bmi270Spi /dev/spi2 periodic
+Lsm6dso /dev/i2c0 periodic
+Lsm6dsoSpi /dev/spi2 periodic
+```
+
+Each plan supplies the corresponding chip driver and resource adapter type to
+the same factory. For example, the I²C replacement produces
+`Lsm6dso<resources::Bus>` in place of `Bmi270<resources::Bus, resources::Delay>`.
+The SPI replacement produces `Lsm6dsoSpi<resources::Spi>`. The build selects the
+`nxrs-device/lsm6dso` driver feature and the feature for the chosen bus. Both
+drivers implement the shared IMU contract, so the application continues to use
+`primary_imu()`.
+
+### Check the generated types without hardware
+
+Run the existing [profile-switch regression test](../../tools/build/tests/imu_profile_freshness.rs)
+on macOS or Linux. It generates and compiles all four selections through the
+production Rust factory, reusing the same Cargo output directory. With bus I/O
+stubbed in the host fixture, it also checks the primary accessor and resolves a
+requested 100–110 Hz rate range to an admissible sensor rate.
+
+```sh
+cargo test --locked -p nxrs-build --test imu_profile_freshness
+```
+
+The host test establishes static composition and configuration compatibility.
+The LSM6DSO's register and FIFO behavior has its own
+[driver tests](../../driver/lsm6dso/README.md). To run acquisition with either
+model on a real board, follow the
+[physical IMU qualification](../../tests/nuttx-std/imu-qualification/README.md)
+for the controller, pins, wiring and sensor timing checks.
