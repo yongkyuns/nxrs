@@ -42,6 +42,9 @@ A resource adapter sits below the chip protocol. Product composition selects the
 
 A static catalogue handle identifies the configured device. For the composed acquisition devices, opening an exclusive session constructs the driver/resource path, and joined retirement releases it. Multiple aliases can identify the same physical instance without creating a second session. See [device identity and acquisition](#device-identity-and-acquisition).
 
+The [sensor-bus tutorial](sensor-bus.md) demonstrates this construction with the
+same BMI270 connected through two different resource adapters in QEMU.
+
 ## Capability HALs
 
 A capability HAL presents a subsystem interface, such as storage, Wi-Fi, a camera, or a data-acquisition device. It owns its public Rust API, errors, resource lifetime, and OS-specific implementation selection.

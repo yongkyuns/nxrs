@@ -22,12 +22,19 @@ python3 tests/nuttx-std/imu-qemu/run.py target/imu-qemu
 ```
 
 The fixture checks six samples for sequence, units, nominal cadence, and
-10 ms spacing between capture timestamps. It joins the worker and checks that
-the poll waiter and device handles are gone.
+10 ms spacing between capture timestamps. It joins the worker and checks GPIO
+retirement, sensor shutdown and bus cleanup. The I²C model observes its native
+open and close callbacks, and the SPI model checks transaction lock and chip-select state.
 A second acquisition injects FIFO overflow and checks that both the event and
 repeated joins report it. A final acquisition verifies recovery with six more
 samples. The runner checks the booted kernel and firmware identity, the pass
 report, and the shell exit status.
+
+Apply `spi.overlay.toml` to select the same BMI270 through the mock SPI
+controller and run the same fixture with `run.py <output> --bus spi`.
+The [sensor-bus tutorial](../../../website/guide/sensor-bus.md) compares the
+resolved profile, generated constructors, selected dependencies and runtime
+results for both transports.
 
 The ESP32-S3 QEMU workflow runs this fixture. Physical GPIO signaling,
 controller transfers, and interrupt latency use the

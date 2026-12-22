@@ -20,6 +20,7 @@
     ["io", "Networking and storage", "Communication, files and I/O ownership"],
     ["build-system", "Build workflow", "Understand planning, Cargo, native preparation and artifacts"],
     ["profiles", "Profiles and overlays", "Select devices, resources and target settings"],
+    ["sensor-bus", "Switch an IMU from I²C to SPI", "Follow profile-selected Rust types and run both sensor buses in QEMU"],
     ["testing", "Testing and debugging", "Host, firmware and on-board tests"],
     ["performance", "Performance and memory", "Understand results and measure your workload"],
     ["troubleshooting", "Troubleshooting", "Resolve setup and runtime errors"],
@@ -31,7 +32,7 @@
     {"title": "Getting started", "pages": ["start-here", "getting-started", "first-application", "firmware"]},
     {"title": "Understand NXRS", "pages": ["motivation", "overview", "interfaces"]},
     {"title": "Develop firmware", "pages": ["standard-library", "hardware", "services", "designing-applications", "controller", "pulse-controller", "io"]},
-    {"title": "Configure and build", "pages": ["build-system", "profiles"]},
+    {"title": "Configure and build", "pages": ["build-system", "profiles", "sensor-bus"]},
     {"title": "Test and debug", "pages": ["testing", "performance", "troubleshooting"]},
     {"title": "Examples and status", "pages": ["examples", "motion-tracker", "status"]}
   ],
