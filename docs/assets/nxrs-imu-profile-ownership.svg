@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="956" viewBox="0 0 800 956" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1220" viewBox="0 0 800 1220" role="img" aria-labelledby="title description">
   <title id="title">IMU module ownership and profile selection</title>
-  <desc id="description">The application owns its event inbox and session handle and opens the primary IMU through the device catalogue. A profile and its overlays select the chip, bus and wake source at build time. The catalogue creates the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The HAL owns either the BMI270 GPIO interrupt handle or the LSM6DSO periodic deadline. NuttX provides the registered bus and wake resources; the QEMU fixture models the controller and sensor without assigning physical pins. Each image selects one combination.</desc>
+  <desc id="description">The application owns its event inbox and session handle and opens the primary IMU through the device catalogue. A profile and its overlays select the chip, bus and wake source at build time. The catalogue creates the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -21,7 +21,7 @@
       .edge-label { fill: #596B7D; font-size: 16px; }
     </style>
   </defs>
-  <rect width="800" height="956" rx="24" fill="#FCFDFE"/>
+  <rect width="800" height="1220" rx="24" fill="#FCFDFE"/>
 
   <g id="node-app" data-panel="true">
     <rect x="24" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
@@ -82,24 +82,67 @@
     <text x="219" y="649" text-anchor="middle" class="subtitle">driver/i2c or driver/spi</text>
     <text x="219" y="674" text-anchor="middle" class="subtitle">Owns File · bus Hz · SPI CS / mode</text>
   </g>
-  <path id="edge-bus-nuttx" data-from="bus" data-to="nuttx" d="M219 690 V738" class="edge"/>
-  <path id="edge-wake-nuttx" data-from="wake" data-to="nuttx" d="M581 558 V738" class="edge"/>
+  <path id="edge-bus-i2c-upper" data-from="bus" data-to="i2c-upper" d="M219 690 V720 H156 V738" class="edge"/>
+  <path id="edge-bus-spi-upper" data-from="bus" data-to="spi-upper" d="M219 690 V720 H400 V738" class="edge"/>
+  <text x="313" y="714" text-anchor="middle" class="edge-label">I²C or SPI</text>
+  <path id="edge-wake-wake-upper" data-from="wake" data-to="wake-upper" d="M581 558 V720 H644 V738" class="edge"/>
 
-  <g id="group-nuttx"><rect x="24" y="740" width="752" height="166" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="775" class="label" font-size="21">NuttX guest · virtual bus and GPIO</text></g>
-  <g id="node-nuttx-bus" data-panel="true">
-    <rect x="48" y="790" width="342" height="104" rx="15" class="card" filter="url(#shadow)"/>
+  <g id="group-nuttx"><rect x="24" y="740" width="752" height="434" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="775" class="label" font-size="21">NuttX guest · upper and lower halves</text></g>
+  <g id="node-i2c-upper" data-panel="true">
+    <rect x="44" y="790" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="219" y="822" text-anchor="middle" class="label" font-size="22">Bus endpoint</text>
-    <text x="219" y="849" text-anchor="middle" class="subtitle">/dev/i2c0 · 400 kHz</text>
-    <text x="219" y="874" text-anchor="middle" class="subtitle">/dev/spi2 · 4 MHz</text>
+    <text x="156" y="822" text-anchor="middle" class="label" font-size="22">I²C upper half</text>
+    <text x="156" y="849" text-anchor="middle" class="subtitle">/dev/i2c0 · 400 kHz</text>
+    <text x="156" y="874" text-anchor="middle" class="subtitle">I2CIOC_TRANSFER</text>
   </g>
-  <g id="node-nuttx-wake" data-panel="true">
-    <rect x="410" y="790" width="342" height="104" rx="15" class="card" filter="url(#shadow)"/>
+  <g id="node-spi-upper" data-panel="true">
+    <rect x="288" y="790" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="581" y="822" text-anchor="middle" class="label" font-size="22">Wake resource</text>
-    <text x="581" y="849" text-anchor="middle" class="subtitle">/dev/gpio-sim-imu</text>
-    <text x="581" y="874" text-anchor="middle" class="subtitle">or kernel timed wait</text>
+    <text x="400" y="822" text-anchor="middle" class="label" font-size="22">SPI upper half</text>
+    <text x="400" y="849" text-anchor="middle" class="subtitle">/dev/spi2 · 4 MHz</text>
+    <text x="400" y="874" text-anchor="middle" class="subtitle">SPIIOC_TRANSFER</text>
   </g>
-  <text x="400" y="936" text-anchor="middle" class="edge-label">Dashed: build-time selection. Solid: runtime access or ownership.</text>
+  <g id="node-wake-upper" data-panel="true">
+    <rect x="532" y="790" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="822" text-anchor="middle" class="label" font-size="22">GPIO / timed wait</text>
+    <text x="644" y="849" text-anchor="middle" class="subtitle">/dev/gpio-sim-imu</text>
+    <text x="644" y="874" text-anchor="middle" class="subtitle">or poll timeout</text>
+  </g>
+  <path id="edge-i2c-upper-i2c-lower" data-from="i2c-upper" data-to="i2c-lower" d="M156 894 V928" class="edge"/>
+  <path id="edge-spi-upper-spi-lower" data-from="spi-upper" data-to="spi-lower" d="M400 894 V928" class="edge"/>
+  <path id="edge-wake-upper-wake-lower" data-from="wake-upper" data-to="wake-lower" d="M644 894 V928" class="edge"/>
+  <g id="node-i2c-lower" data-panel="true">
+    <rect x="44" y="930" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="950" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="156" y="962" text-anchor="middle" class="label" font-size="22">I²C lower half</text>
+    <text x="156" y="989" text-anchor="middle" class="subtitle">Fixture: i2c_master_s</text>
+    <text x="156" y="1014" text-anchor="middle" class="subtitle">transfer()</text>
+  </g>
+  <g id="node-spi-lower" data-panel="true">
+    <rect x="288" y="930" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="303" y="950" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="400" y="962" text-anchor="middle" class="label" font-size="22">SPI lower half</text>
+    <text x="400" y="989" text-anchor="middle" class="subtitle">Fixture: spi_dev_s</text>
+    <text x="400" y="1014" text-anchor="middle" class="subtitle">lock/select/exchange</text>
+  </g>
+  <g id="node-wake-lower" data-panel="true">
+    <rect x="532" y="930" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="962" text-anchor="middle" class="label" font-size="22">Wake source</text>
+    <text x="644" y="989" text-anchor="middle" class="subtitle">Fixture GPIO edge</text>
+    <text x="644" y="1014" text-anchor="middle" class="subtitle">or NuttX timer</text>
+  </g>
+  <path id="edge-i2c-lower-sensor" data-from="i2c-lower" data-to="sensor" d="M156 1034 V1068" class="edge"/>
+  <path id="edge-spi-lower-sensor" data-from="spi-lower" data-to="sensor" d="M400 1034 V1068" class="edge"/>
+  <g id="node-sensor" data-panel="true">
+    <rect x="44" y="1070" width="468" height="88" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="278" y="1102" text-anchor="middle" class="label" font-size="22">Selected sensor model</text>
+    <text x="278" y="1129" text-anchor="middle" class="subtitle">Fixture: BMI270 or LSM6DSO registers and FIFO</text>
+  </g>
+  <path id="edge-sensor-wake-lower" data-from="sensor" data-to="wake-lower" d="M512 1114 H644 V1036" class="edge"/>
+  <text x="578" y="1102" text-anchor="middle" class="edge-label">BMI270 IRQ</text>
+  <text x="400" y="1201" text-anchor="middle" class="edge-label">Dashed: build-time selection. Solid: runtime access, ownership or signal.</text>
 
 </svg>

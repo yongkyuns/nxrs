@@ -208,7 +208,7 @@ function profileComposition(p) {
 
 function imuProfileOwnership(p) {
   return guideFigure(p, 'IMU module ownership and profile selection',
-    'The application owns its event inbox and session handle and opens the primary IMU through the device catalogue. A profile and its overlays select the chip, bus and wake source at build time. The catalogue creates the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The HAL owns either the BMI270 GPIO interrupt handle or the LSM6DSO periodic deadline. NuttX provides the registered bus and wake resources; the QEMU fixture models the controller and sensor without assigning physical pins. Each image selects one combination.', 956, `
+    'The application owns its event inbox and session handle and opens the primary IMU through the device catalogue. A profile and its overlays select the chip, bus and wake source at build time. The catalogue creates the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.', 1220, `
   ${panel({ id: 'app', x: 24, y: 20, w: 352, h: 104, title: 'Application', lines: ['Owns inbox · session handle', 'Requests settings + sink'], accent: p.blue })}
   ${panel({ id: 'profile', x: 424, y: 20, w: 352, h: 104, title: 'Profile + overlay', lines: ['Compatible · bus binding', 'Address / CS · wake'], accent: p.orange })}
   ${edge('app', 'catalogue', 'M200 124 V158')}
@@ -228,13 +228,27 @@ function imuProfileOwnership(p) {
   ${edge('chip', 'bus', 'M219 558 V588')}
   ${label(235, 579, 'Owns', 'start')}
   ${panel({ id: 'bus', x: 48, y: 590, w: 342, h: 100, title: 'Selected bus adapter', lines: ['driver/i2c or driver/spi', 'Owns File · bus Hz · SPI CS / mode'] })}
-  ${edge('bus', 'nuttx', 'M219 690 V738')}
-  ${edge('wake', 'nuttx', 'M581 558 V738')}
+  ${edge('bus', 'i2c-upper', 'M219 690 V720 H156 V738')}
+  ${edge('bus', 'spi-upper', 'M219 690 V720 H400 V738')}
+  ${label(313, 714, 'I²C or SPI')}
+  ${edge('wake', 'wake-upper', 'M581 558 V720 H644 V738')}
 
-  ${group(p, 'nuttx', 24, 740, 752, 166, 'NuttX guest · virtual bus and GPIO')}
-  ${panel({ id: 'nuttx-bus', x: 48, y: 790, w: 342, h: 104, title: 'Bus endpoint', lines: ['/dev/i2c0 · 400 kHz', '/dev/spi2 · 4 MHz'] })}
-  ${panel({ id: 'nuttx-wake', x: 410, y: 790, w: 342, h: 104, title: 'Wake resource', lines: ['/dev/gpio-sim-imu', 'or kernel timed wait'] })}
-  ${label(400, 936, 'Dashed: build-time selection. Solid: runtime access or ownership.')}
+  ${group(p, 'nuttx', 24, 740, 752, 434, 'NuttX guest · upper and lower halves')}
+  ${panel({ id: 'i2c-upper', x: 44, y: 790, w: 224, h: 104, title: 'I²C upper half', lines: ['/dev/i2c0 · 400 kHz', 'I2CIOC_TRANSFER'] })}
+  ${panel({ id: 'spi-upper', x: 288, y: 790, w: 224, h: 104, title: 'SPI upper half', lines: ['/dev/spi2 · 4 MHz', 'SPIIOC_TRANSFER'] })}
+  ${panel({ id: 'wake-upper', x: 532, y: 790, w: 224, h: 104, title: 'GPIO / timed wait', lines: ['/dev/gpio-sim-imu', 'or poll timeout'] })}
+  ${edge('i2c-upper', 'i2c-lower', 'M156 894 V928')}
+  ${edge('spi-upper', 'spi-lower', 'M400 894 V928')}
+  ${edge('wake-upper', 'wake-lower', 'M644 894 V928')}
+  ${panel({ id: 'i2c-lower', x: 44, y: 930, w: 224, h: 104, title: 'I²C lower half', lines: ['Fixture: i2c_master_s', 'transfer()'], accent: p.orange })}
+  ${panel({ id: 'spi-lower', x: 288, y: 930, w: 224, h: 104, title: 'SPI lower half', lines: ['Fixture: spi_dev_s', 'lock/select/exchange'], accent: p.orange })}
+  ${panel({ id: 'wake-lower', x: 532, y: 930, w: 224, h: 104, title: 'Wake source', lines: ['Fixture GPIO edge', 'or NuttX timer'] })}
+  ${edge('i2c-lower', 'sensor', 'M156 1034 V1068')}
+  ${edge('spi-lower', 'sensor', 'M400 1034 V1068')}
+  ${panel({ id: 'sensor', x: 44, y: 1070, w: 468, title: 'Selected sensor model', lines: ['Fixture: BMI270 or LSM6DSO registers and FIFO'] })}
+  ${edge('sensor', 'wake-lower', 'M512 1114 H644 V1036')}
+  ${label(578, 1102, 'BMI270 IRQ', 'middle')}
+  ${label(400, 1201, 'Dashed: build-time selection. Solid: runtime access, ownership or signal.')}
 `);
 }
 
