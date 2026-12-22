@@ -6,7 +6,8 @@ periodic SYSTIMER counter already used for monotonic time. Keep the native
 performance API and fixed 16 MHz conversion; no extra timer or overflow
 watchdog is needed. Boot notes before timer initialization have time zero.
 
-Use the operation register's snapshot bit without the traced modifyreg lock.
+Trigger the snapshot and clear its previous valid status with one write.
+Inline the counter read to avoid another call on the timestamp path.
 Read high-low-high so concurrent snapshots only require a retry when the
 low word rolls over. This also preserves the existing continuous pre-wrap
 clock contract for ordinary monotonic and timekeeping consumers.
@@ -49,7 +50,7 @@ index a89a7c8..69efdb4 100644
  
  # The start-up, "head", file.  May be either a .S or a .c file.
 diff --git a/arch/xtensa/src/esp32s3/esp32s3_timerisr.c b/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
-index a56853d..6ce71ad 100644
+index a56853d..bc6b657 100644
 --- a/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
 +++ b/arch/xtensa/src/esp32s3/esp32s3_timerisr.c
 @@ -25,6 +25,7 @@
@@ -73,18 +74,21 @@ index a56853d..6ce71ad 100644
  /****************************************************************************
   * Private Functions
   ****************************************************************************/
-@@ -96,37 +103,76 @@ static uint64_t systimer_getcounter(void)
+@@ -95,38 +102,78 @@
+-static uint64_t systimer_getcounter(void)
++static inline_function uint64_t systimer_getcounter(void)
  {
    uint32_t low;
    uint32_t high;
 -  uint64_t count;
  
 -  modifyreg32(SYSTIMER_UNIT0_OP_REG, 0, SYSTIMER_TIMER_UNIT0_UPDATE);
-+  /* The operation register has only snapshot and status bits. Avoid the
-+   * traced modifyreg lock, which could itself request a perf timestamp.
++  /* Trigger a fresh snapshot and clear the previous VALID status (WTC)
++   * in one write. The operation register has no writable config bits.
++   * Avoid the traced modifyreg lock, which can request a perf timestamp.
 +   */
 +
-+  putreg32(getreg32(SYSTIMER_UNIT0_OP_REG) | SYSTIMER_TIMER_UNIT0_UPDATE,
++  putreg32(SYSTIMER_TIMER_UNIT0_UPDATE | SYSTIMER_TIMER_UNIT0_VALUE_VALID,
 +           SYSTIMER_UNIT0_OP_REG);
    while ((getreg32(SYSTIMER_UNIT0_OP_REG) &
            SYSTIMER_TIMER_UNIT0_VALUE_VALID) == 0)
@@ -160,7 +164,7 @@ index a56853d..6ce71ad 100644
  #ifdef CONFIG_CLOCK_TIMEKEEPING
  /* Software timekeeping consumes scheduler ticks, not 16 MHz hardware ticks.
   * The conversion is valid during one continuous, pre-wrap 52-bit SYSTIMER
-@@ -224,4 +270,8 @@ void up_timer_initialize(void)
+@@ -224,4 +271,8 @@ void up_timer_initialize(void)
  
    modifyreg32(SYSTIMER_CONF_REG, 0, SYSTIMER_TARGET0_WORK_EN);
    modifyreg32(SYSTIMER_CONF_REG, 0, SYSTIMER_TIMER_UNIT0_WORK_EN);
