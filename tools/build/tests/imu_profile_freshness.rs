@@ -74,11 +74,11 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
             "[package]\nname = \"sensor-binding-witness\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\
              [features]\nbmi270=[]\nlsm6dso=[]\ni2c=[]\nspi=[]\nprobe = [\"nxrs-acquisition/probe\"]\n[dependencies]\ncfg-if = \"=1.0.5\"\nnxrs-messaging = {{ path = {:?} }}\n\
              nxrs-acquisition = {{ path = {:?} }}\nnxrs-i2c = {{ path = {:?} }}\nnxrs-gpio = {{ path = {:?} }}\nnxrs-spi = {{ path = {:?} }}\n\
-             nxrs-peripheral = {{ path = {:?} }}\n\
+             nxrs-peripheral = {{ path = {:?} }}\nnxrs-delay = {{ path = {:?} }}\n\
              bmi270 = {{ package = \"nxrs-bmi270\", path = {:?} }}\nlsm6dso = {{ package = \"nxrs-lsm6dso\", path = {:?} }}\nembedded-hal = '=1.0.0'\n\
              [build-dependencies]\nnxrs-build-support = {{ path = {:?} }}\n[workspace]\n",
             source.join("shared/messaging"), source.join("shared/acquisition"), source.join("driver/i2c"), source.join("driver/gpio"), source.join("driver/spi"),
-            source.join("driver/peripheral"), source.join("driver/bmi270"), source.join("driver/lsm6dso"), source.join("tools/build-support")
+            source.join("driver/peripheral"), source.join("driver/delay"), source.join("driver/bmi270"), source.join("driver/lsm6dso"), source.join("tools/build-support")
         ),
     )
     .unwrap();

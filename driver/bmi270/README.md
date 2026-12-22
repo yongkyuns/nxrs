@@ -39,6 +39,8 @@ framing. Reads include the required dummy byte; the first read after power-on
 and soft reset selects SPI. SPI writes clear the read bit. Both buses leave
 one 2 µs register synchronization gap after each normal-mode write. Reset,
 power-save exit and configuration activation use their respective longer waits.
+The image is uploaded in 62-byte chunks to fit the available I²C transaction
+buffer and reduce the number of register writes.
 Register setup uses one transport-independent sequence;
 `bmi2` supplies its unchanged configuration image and register encodings, not
 its 0.1.2 SPI transport (whose read/write framing is unsuitable here). The
