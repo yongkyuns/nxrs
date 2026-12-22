@@ -54,7 +54,8 @@ to become valid, and reads high-low-high to tolerate concurrent snapshots
 across a low-word rollover. This keeps both cores on the same device clock
 without a recorder worker or additional clock state.
 
-On a physical CoreS3 at 240 MHz, the public `perf_gettime()` API measured:
+On a physical CoreS3 at 240 MHz, measurements of the public `perf_gettime()`
+API show the effect of the optimization.
 
 | Read condition | Before | Current |
 | --- | ---: | ---: |
@@ -66,6 +67,7 @@ The medians subtract the CCOUNT measurement bracket. The 99th percentile
 includes it. A matched counter routine took 186 cycles with a read-modify-write,
 168 with a direct write, and 156 with the routine inlined. IRAM placement had
 the same isolated median, so the optimized implementation remains in flash.
+
 The snapshot request and validity wait took 77 cycles, and the three counter
 reads took 57 cycles. The ideal five-transaction APB floor is 30 CPU cycles at
 80 MHz APB and 240 MHz CPU, before synchronization, ordering and instruction
