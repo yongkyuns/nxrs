@@ -21,7 +21,6 @@ const PERIOD_US: u32 = 10_050;
 const IMU_TIMES: [u32; 11] = [
     0, 10_050, 20_099, 30_149, 40_199, 50_248, 60_298, 70_347, 80_397, 90_447, 100_496,
 ];
-const STACK_BYTES: usize = 64 * 1024;
 
 fn binary(imu_times: &[u32], gnss_times: &[u32], duration: u32) -> Vec<u8> {
     let mut bytes = Vec::from(*b"NXRSPL01");
@@ -74,25 +73,15 @@ fn devices(bytes: Vec<u8>, imu_count: usize) -> Devices {
         imu_count,
     )));
     Devices {
-        imu: Box::leak(Box::new(ImuDevice::new(
-            "playback-primary",
-            recording,
-            0,
-            STACK_BYTES,
-        ))),
+        imu: Box::leak(Box::new(ImuDevice::new("playback-primary", recording, 0))),
         secondary: (imu_count == 2).then(|| {
             &*Box::leak(Box::new(ImuDevice::new(
                 "playback-secondary",
                 recording,
                 1,
-                STACK_BYTES,
             )))
         }),
-        gnss: Box::leak(Box::new(GnssDevice::new(
-            "playback-gnss",
-            recording,
-            STACK_BYTES,
-        ))),
+        gnss: Box::leak(Box::new(GnssDevice::new("playback-gnss", recording))),
     }
 }
 
