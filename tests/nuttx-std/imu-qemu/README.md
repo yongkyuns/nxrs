@@ -1,41 +1,49 @@
 # ESP32-S3 DevKit QEMU IMU qualification
 
-The `esp32s3-devkit-imu-qemu` qualification profile runs the ESP32-S3 DevKit
-NuttX BSP with the production IMU HAL and Rust BMI270 driver. The fixture
-registers an emulated I²C bus and INT1 pin through the NuttX upper halves.
-The BMI270 model supplies initialization registers, FIFO data, and the 24-bit
-sensor clock. It raises the synthetic interrupt after the acquisition worker
-registers its GPIO poll waiter.
+The `esp32s3-devkit-imu-qemu` qualification profile runs one Rust acquisition
+program with the production IMU HAL and either the BMI270 or LSM6DSO chip driver.
+The test registers an emulated I²C or SPI controller through the native NuttX
+upper half. BMI270 supplies FIFO data, its sensor clock and a synthetic INT1
+interrupt. LSM6DSO supplies tagged FIFO words and uses the HAL's periodic wake.
 
-On Linux x86-64 with the [Nxrs QEMU prerequisites](../../../docs/nuttx-qemu.md):
+Prepare the [QEMU host tools](../../../docs/nuttx-qemu.md#prepare-the-host-tools)
+for Linux, Apple Silicon macOS or Windows through WSL2. In a dedicated Bash
+shell at the repository root, build and run the default combination.
 
 ```sh
-git submodule update --init
-bash tools/install-qemu-tools.sh
-cargo +1.100.0 nxrs build \
-  --manifest-path tests/nuttx-std/imu-qemu/Cargo.toml \
-  --target esp32s3_devkit_imu_qemu \
-  --target-c-source tests/nuttx-std/imu-qemu/bmi270_lower.c \
-  --out target/imu-qemu
 source target/qemu-tools/environment.sh
-python3 tests/nuttx-std/imu-qemu/run.py target/imu-qemu
+fixture=tests/nuttx-std/imu-qemu
+cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
+  --target esp32s3_devkit_imu_qemu \
+  --target-c-source "$fixture/imu_bus.c" \
+  --target-c-source "$fixture/bmi270_lower.c" \
+  --out target/imu-qemu
+python3 "$fixture/run.py" target/imu-qemu --sensor bmi270 --bus i2c
 ```
 
-The fixture checks six samples for sequence, units, nominal cadence, and
-10 ms spacing between capture timestamps. It joins the worker and checks GPIO
-retirement, sensor shutdown and bus cleanup. The I²C model observes its native
-open and close callbacks, and the SPI model checks transaction lock and chip-select state.
-A second acquisition injects FIFO overflow and checks that both the event and
-repeated joins report it. A final acquisition verifies recovery with six more
-samples. The runner checks the booted kernel and firmware identity, the pass
-report, and the shell exit status.
+For each additional combination, select the matching mock source and overlay.
+Use a separate output directory or reuse the build directory sequentially.
+The runner's `--sensor` and `--bus` arguments identify the expected selection.
 
-Apply `spi.overlay.toml` to select the same BMI270 through the mock SPI
-controller and run the same fixture with `run.py <output> --bus spi`.
-The [sensor-bus tutorial](../../../website/guide/sensor-bus.md) compares the
-resolved profile, generated constructors, selected dependencies and runtime
-results for both transports.
+| Sensor | Bus | Mock source | Overlay |
+| --- | --- | --- | --- |
+| BMI270 | I²C | `bmi270_lower.c` | Default profile |
+| BMI270 | SPI | `bmi270_lower.c` | `spi.overlay.toml` |
+| LSM6DSO | I²C | `lsm6dso_lower.c` | `lsm6dso.overlay.toml` |
+| LSM6DSO | SPI | `lsm6dso_lower.c` | `lsm6dso-spi.overlay.toml` |
 
-The ESP32-S3 QEMU workflow runs this fixture. Physical GPIO signaling,
-controller transfers, and interrupt latency use the
-[separate hardware qualification](../imu-qualification/README.md).
+The fixture checks six samples for sequence, SI units and nominal cadence at
+100 Hz (BMI270) or 104 Hz (LSM6DSO). BMI270 also checks 10 ms capture timestamp
+spacing. LSM6DSO currently reports reception timestamps. The fixture joins the
+worker and checks sensor shutdown and resource cleanup, injects FIFO overflow
+and checks that both the event and repeated joins report it, then verifies
+recovery with six more samples. The I²C model checks address, native open and
+close. The SPI model checks transaction lock, chip select and wire framing.
+Each runner verifies the selected driver and bus, pass report and shell status.
+
+The [sensor-bus tutorial](../../../website/guide/sensor-bus.md) gives complete
+commands for all four native QEMU builds and for running the same firmware
+images with the browser ESP-EMU WebAssembly emulator. The existing ESP32-S3
+QEMU workflow retains each combination's build record, console, and flash image
+for reuse in the browser. Physical GPIO signaling, controller transfers, and
+interrupt latency use the [separate hardware qualification](../imu-qualification/README.md).

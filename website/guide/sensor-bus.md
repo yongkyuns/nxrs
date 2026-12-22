@@ -2,18 +2,17 @@
 
 Suppose a board revision moves the same BMI270 inertial sensor from I²C to SPI.
 How does NXRS select the new Rust implementation without changing the application?
-In this tutorial, build the same acquisition program twice, inspect the generated
-types and dependencies, and run both images with a mock BMI270 in QEMU. Then
-use the same composition mechanism to select a different IMU, the LSM6DSO,
-and verify the four sensor and bus combinations on the host.
+In this tutorial, build the same acquisition program with four combinations of
+sensor and bus, inspect the generated types and dependencies, and run each
+image with a mock sensor in QEMU or the ESP-EMU WebAssembly emulator.
 
 The build plan needs only the [host tools](getting-started.md) and Python 3
-for inspecting the JSON. The execution
-steps use the [ESP32-S3 QEMU setup on Ubuntu](firmware.md#prepare-ubuntu).
-The fixture supplies the register/FIFO model and simulated interrupt below the
-native NuttX bus drivers. The Rust chip driver and IMU HAL use their ordinary
-firmware implementation and worker lifecycle. Electrical timing requires a
-physical device test.
+for inspecting the JSON. Follow the [ESP32-S3 QEMU host setup](../../docs/nuttx-qemu.md#prepare-the-host-tools)
+for Linux, Apple Silicon macOS or Windows with WSL2. The fixture supplies the
+register/FIFO models and simulated interrupt below the native NuttX bus
+drivers. The Rust chip drivers and IMU HAL use their ordinary firmware
+implementation and worker lifecycle. Electrical timing requires a physical
+device test.
 
 ## Start with one application
 
@@ -23,12 +22,14 @@ portable call at the centre of its `open` function, with `sink` representing the
 fixture's bounded event callback.
 
 ```rust,ignore
-device::imu::primary_imu().open_default(sink)
+device::imu::primary_imu().open(CONFIG, sink)
 ```
 
 The application uses the `Device` trait from `nxrs-imu` and the named accessor
 from `nxrs-device`. The compiler knows the concrete type behind that accessor.
 The profile supplies the I²C address or SPI mode and chip select.
+The shared application requests a 100–110 Hz sampling rate, ±4 g and ±2000 dps.
+The HAL returns the applied settings for the selected device.
 
 ## Change the profile input
 
@@ -88,13 +89,16 @@ fixture=tests/nuttx-std/imu-qemu
 mkdir -p target
 
 build_imu() {
+  sensor=$1
+  shift
   cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
     --target esp32s3_devkit_imu_qemu \
-    --target-c-source "$fixture/bmi270_lower.c" "$@"
+    --target-c-source "$fixture/imu_bus.c" \
+    --target-c-source "$fixture/${sensor}_lower.c" "$@"
 }
 
-build_imu --dry-run --out target/imu-i2c > target/imu-i2c-plan.json
-build_imu --dry-run --out target/imu-spi \
+build_imu bmi270 --dry-run --out target/imu-i2c > target/imu-i2c-plan.json
+build_imu bmi270 --dry-run --out target/imu-spi \
   --overlay "$fixture/spi.overlay.toml" > target/imu-spi-plan.json
 ```
 
@@ -121,12 +125,14 @@ Bmi270Spi /dev/spi2 4000000
 
 ## Build and inspect the generated implementation
 
-After preparing the QEMU target tools, use the same helper to build both images.
+After preparing the QEMU target tools, use a dedicated shell with the build
+environment active and the same helper to build both images.
 Run each image in the next step and keep the two output directories for comparison.
 
 ```sh
-build_imu --out target/imu-i2c
-build_imu --out target/imu-spi --overlay "$fixture/spi.overlay.toml"
+source target/qemu-tools/environment.sh
+build_imu bmi270 --out target/imu-i2c
+build_imu bmi270 --out target/imu-spi --overlay "$fixture/spi.overlay.toml"
 
 find target/imu-i2c/configuration -name imu_config.rs -exec cat {} \;
 find target/imu-spi/configuration -name imu_config.rs -exec cat {} \;
@@ -199,12 +205,12 @@ record, boots the firmware, and checks its reported bus endpoint. Each console
 log should contain the corresponding line and the same pass report.
 
 ```text
-IMU_FIXTURE bus=i2c path=/dev/i2c0
+IMU_FIXTURE sensor=bmi270 bus=i2c path=/dev/i2c0
 IMU_QEMU PASS samples=12 overflow=1 reopens=2
 ```
 
 ```text
-IMU_FIXTURE bus=spi path=/dev/spi2
+IMU_FIXTURE sensor=bmi270 bus=spi path=/dev/spi2
 IMU_QEMU PASS samples=12 overflow=1 reopens=2
 ```
 
@@ -217,92 +223,147 @@ available.
 ## Change the IMU model
 
 Suppose the next board revision uses an ST LSM6DSO in place of the Bosch BMI270.
-The existing [DevKit IMU qualification profile](../../tests/profiles/esp32s3-devkit-imu-qualification.toml)
-selects a BMI270 at address `0x68` on I²C. Use its
-[LSM6DSO overlay](../../tests/nuttx-std/imu-qualification/overlays/lsm6dso.toml)
-to replace the chip on the same bus.
+Use the [LSM6DSO overlay](../../tests/nuttx-std/imu-qemu/lsm6dso.overlay.toml)
+with the same DevKit QEMU profile to replace the chip on the I²C bus.
 
 ```toml
+remove-resources = ["imu_irq"]
+
 [devices.imu]
 compatible = "st,lsm6dso"
 bus = "sensor_bus"
 address = 0x6a
-
-[devices.imu.wake]
-kind = "periodic"
+wake = { kind = "periodic" }
 ```
 
 The [LSM6DSO binding](../../driver/lsm6dso/bindings.toml) selects `Lsm6dso`
-and currently supports periodic FIFO acquisition. The overlay also selects the
+and currently supports periodic FIFO acquisition. The overlay selects the new
 chip's valid I²C address and retains the logical IMU name. The
-[qualification application](../../tests/nuttx-std/imu-qualification/src/main.rs)
-opens the device through `device::imu::primary_imu().open(CONFIG, sink)` for
-both models. It receives the same `ImuSample` type in SI units. The driver's
-supported sampling rates and measurement ranges determine the applied settings.
+[LSM6DSO SPI overlay](../../tests/nuttx-std/imu-qemu/lsm6dso-spi.overlay.toml)
+also replaces the bus resource with SPI at 4 MHz. Both use LSM6DSO's
+104 Hz hardware sampling rate when the application requests 100–110 Hz.
+
+The build helper chooses the matching mock register/FIFO model as a target test
+source. The profile and binding declarations independently select the production
+chip driver, bus adapter, and wake mode.
 
 ### Compare all four build plans
 
-The QEMU register model above represents the BMI270. For the replacement chip,
-use the physical qualification application's profile with `--dry-run` to inspect
-the build plan without a board. The supplied overlays cover both chips and buses.
+Reuse the same helper and the two BMI270 plan files from earlier in the tutorial.
 
 ```sh
-qualification=tests/nuttx-std/imu-qualification
-mkdir -p target
+build_imu lsm6dso --dry-run --out target/imu-lsm6dso-i2c \
+  --overlay "$fixture/lsm6dso.overlay.toml" > target/imu-lsm6dso-i2c-plan.json
+build_imu lsm6dso --dry-run --out target/imu-lsm6dso-spi \
+  --overlay "$fixture/lsm6dso-spi.overlay.toml" > target/imu-lsm6dso-spi-plan.json
 
-plan_imu() {
-  cargo nxrs build --manifest-path "$qualification/Cargo.toml" \
-    --target esp32s3_devkit_imu_qualification --dry-run "$@"
-}
-
-plan_imu > target/bmi270-i2c-plan.json
-for variant in bmi270-spi lsm6dso lsm6dso-spi; do
-  plan_imu --overlay "$qualification/overlays/$variant.toml" \
-    > "target/$variant-plan.json"
-done
-
-python3 - <<'PY'
+python3 - <<'PYCODE'
 import json
 
-for variant in ("bmi270-i2c", "bmi270-spi", "lsm6dso", "lsm6dso-spi"):
-    with open(f"target/{variant}-plan.json") as f:
+for variant in ("i2c", "spi", "lsm6dso-i2c", "lsm6dso-spi"):
+    with open(f"target/imu-{variant}-plan.json") as f:
         graph = json.load(f)["deployment"]["resolved-composition"]["graph"]
     sensor = graph["devices"][graph["aliases"]["imu"]]
     bus = graph["resources"][sensor["bus"]]
     print(graph["imu_implementation"], bus["device"], sensor["wake"]["kind"])
-PY
+PYCODE
 ```
 
 ```text
 Bmi270 /dev/i2c0 interrupt
-Bmi270Spi /dev/spi2 periodic
+Bmi270Spi /dev/spi2 interrupt
 Lsm6dso /dev/i2c0 periodic
 Lsm6dsoSpi /dev/spi2 periodic
 ```
 
-Each plan supplies the corresponding chip driver and resource adapter type to
-the same factory. For example, the I²C replacement produces
-`Lsm6dso<resources::Bus>` in place of `Bmi270<resources::Bus, resources::Delay>`.
-The SPI replacement produces `Lsm6dsoSpi<resources::Spi>`. The build selects the
-`nxrs-device/lsm6dso` driver feature and the feature for the chosen bus. Both
-drivers implement the shared IMU contract, so the application continues to use
-`primary_imu()`.
+The I²C replacement produces `Lsm6dso<resources::Bus>` in place of
+`Bmi270<resources::Bus, resources::Delay>`. The SPI replacement produces
+`Lsm6dsoSpi<resources::Spi>`. The build selects the `nxrs-device/lsm6dso`
+driver feature and the chosen bus feature. The same `primary_imu()` accessor
+exposes both chips through the IMU HAL.
 
-### Check the generated types without hardware
+### Run the replacement sensor in QEMU
 
-Run the existing [profile-switch regression test](../../tools/build/tests/imu_profile_freshness.rs)
-on macOS or Linux. It generates and compiles all four selections through the
-production Rust factory, reusing the same Cargo output directory. With bus I/O
-stubbed in the host fixture, it also checks the primary accessor and resolves a
-requested 100–110 Hz rate range to an admissible sensor rate.
+```sh
+build_imu lsm6dso --out target/imu-lsm6dso-i2c \
+  --overlay "$fixture/lsm6dso.overlay.toml"
+build_imu lsm6dso --out target/imu-lsm6dso-spi \
+  --overlay "$fixture/lsm6dso-spi.overlay.toml"
+python3 "$fixture/run.py" target/imu-lsm6dso-i2c --sensor lsm6dso --bus i2c
+python3 "$fixture/run.py" target/imu-lsm6dso-spi --sensor lsm6dso --bus spi
+```
+
+```text
+IMU_FIXTURE sensor=lsm6dso bus=i2c path=/dev/i2c0
+IMU_RATE rate_millihz=104000
+IMU_QEMU PASS samples=12 overflow=1 reopens=2
+IMU_FIXTURE sensor=lsm6dso bus=spi path=/dev/spi2
+IMU_RATE rate_millihz=104000
+IMU_QEMU PASS samples=12 overflow=1 reopens=2
+```
+
+All four images exercise the production device and HAL paths, using the same
+application, test workload, and normalized measurement checks. The BMI270
+model verifies 100 Hz capture timestamps and GPIO readiness. The LSM6DSO model
+supplies tagged FIFO words and verifies the periodic drain path at 104 Hz. The
+current LSM6DSO driver reports reception timestamps, which a single FIFO burst
+can share. Both models verify FIFO overflow, stop, join and reopen.
+
+## Run the images in a browser
+
+The ESP-EMU browser emulator executes these same ESP32-S3 flash images through
+WebAssembly (Wasm), including the NuttX kernel and Rust application. The
+[ESP-EMU UART clock repair](../../tests/browser/esp32s3-preemption/README.md#uart-repair)
+is required for the pinned emulator release. The browser test can run on Linux,
+macOS or Windows using Chromium. Build the images using the host setup above,
+or copy the `nuttx/nuttx.merged.bin` and `provider-selection.json` files from
+another computer or the QEMU CI artifacts.
+
+Install Python Playwright and Chromium. Download the WebAssembly bundle from
+[ESP-EMU 1.2.0](https://github.com/espressif/esp-emulator/releases/tag/v1.2.0),
+and install Binaryen's `wasm-dis` and `wasm-as` on your PATH. From the repository
+root, point `esp_pkg` at the extracted bundle's `www/pkg` directory.
+
+```sh
+python3 -m pip install playwright==1.57.0
+python3 -m playwright install chromium
+esp_pkg=/path/to/esp-emu-1.2.0-wasm/www/pkg
+python3 tests/browser/esp32s3-preemption/patch_uart_clock.py \
+  "$esp_pkg/esp_emu_bg.wasm" target/esp-emu-s3-uart.wasm
+
+python3 "$fixture/browser.py" target/imu-i2c --sensor bmi270 --bus i2c \
+  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
+python3 "$fixture/browser.py" target/imu-spi --sensor bmi270 --bus spi \
+  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
+python3 "$fixture/browser.py" target/imu-lsm6dso-i2c --sensor lsm6dso --bus i2c \
+  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
+python3 "$fixture/browser.py" target/imu-lsm6dso-spi --sensor lsm6dso --bus spi \
+  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
+```
+
+Each browser run checks the same firmware identity and shell results, and writes
+`browser-results.json` with the firmware and emulator hashes. All four images
+passed both native QEMU and Chromium on Apple Silicon macOS. On Windows, build
+in x64 WSL2 or obtain the images from CI, then run the browser test in native
+PowerShell. For example, with the UART repair already generated:
+
+```powershell
+$pkg = "C:/path/to/esp-emu-1.2.0-wasm/www/pkg"
+python tests/nuttx-std/imu-qemu/browser.py target/imu-i2c --sensor bmi270 --bus i2c --glue "$pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
+```
+
+Windows execution has yet to be measured on a Windows machine.
+
+## Check the generated types without hardware
+
+For a quicker compile-time check, the existing
+[profile-switch regression test](../../tools/build/tests/imu_profile_freshness.rs)
+compiles the four generated configurations on macOS or Linux without emulation.
 
 ```sh
 cargo test --locked -p nxrs-build --test imu_profile_freshness
 ```
 
-The host test establishes static composition and configuration compatibility.
-The LSM6DSO's register and FIFO behavior has its own
-[driver tests](../../driver/lsm6dso/README.md). To run acquisition with either
-model on a real board, follow the
+For actual board changes, follow the
 [physical IMU qualification](../../tests/nuttx-std/imu-qualification/README.md)
-for the controller, pins, wiring and sensor timing checks.
+to check controller setup, pins, wiring and sensor timing.

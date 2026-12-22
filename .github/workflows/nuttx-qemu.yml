@@ -158,26 +158,35 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           python3 tests/host/test-nuttx-sim.py "$(command -v qemu-system-xtensa)" --qemu-image target/nuttx-qemu/nuttx/nuttx.merged.bin --log target/nuttx-qemu/console.log --cycles 1 --require-std-main
-      - name: Exercise DevKit BMI270 over I2C and SPI with GPIO readiness and FIFO overflow
+      - name: Exercise both IMU models over I2C and SPI with FIFO overflow and reopen
         shell: bash
         run: |
           set -euo pipefail
-          out=target/imu-qemu
-          mkdir -p "$out"
-          cargo nxrs build --manifest-path tests/nuttx-std/imu-qemu/Cargo.toml \
-            --target esp32s3_devkit_imu_qemu \
-            --target-c-source tests/nuttx-std/imu-qemu/bmi270_lower.c \
-            --out "$out" 2>&1 | tee "$out/build-wrapper.log"
           source target/qemu-tools/environment.sh
-          python3 tests/nuttx-std/imu-qemu/run.py "$out"
-          out=target/imu-qemu-spi
-          mkdir -p "$out"
-          cargo nxrs build --manifest-path tests/nuttx-std/imu-qemu/Cargo.toml \
-            --target esp32s3_devkit_imu_qemu \
-            --target-c-source tests/nuttx-std/imu-qemu/bmi270_lower.c \
-            --overlay tests/nuttx-std/imu-qemu/spi.overlay.toml \
-            --out "$out" 2>&1 | tee "$out/build-wrapper.log"
-          python3 tests/nuttx-std/imu-qemu/run.py "$out" --bus spi
+          fixture=tests/nuttx-std/imu-qemu
+          out=target/imu-qemu
+          for variant in bmi270-i2c bmi270-spi lsm6dso-i2c lsm6dso-spi; do
+            sensor=${variant%-*}
+            bus=${variant##*-}
+            overlay=()
+            case "$variant" in
+              bmi270-spi) overlay=(--overlay "$fixture/spi.overlay.toml");;
+              lsm6dso-i2c) overlay=(--overlay "$fixture/lsm6dso.overlay.toml");;
+              lsm6dso-spi) overlay=(--overlay "$fixture/lsm6dso-spi.overlay.toml");;
+            esac
+            report="target/imu-qemu-results/$variant"
+            mkdir -p "$report/nuttx"
+            cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
+              --target esp32s3_devkit_imu_qemu \
+              --target-c-source "$fixture/imu_bus.c" \
+              --target-c-source "$fixture/${sensor}_lower.c" \
+              --out "$out" "${overlay[@]}" 2>&1 | tee "$report/build-wrapper.log"
+            python3 "$fixture/run.py" "$out" --sensor "$sensor" --bus "$bus"
+            cp "$out/nuttx/nuttx.merged.bin" "$report/nuttx/"
+            cp "$out/console-0-$bus.log" "$out/results.json" "$out/provider-selection.json" \
+              "$out/resolved-profile.json" "$out/resolved.config" "$out/provenance.txt" "$report/"
+            find "$out/configuration" -name imu_config.rs -exec cp {} "$report/" \;
+          done
       - name: Verify named and default display ownership through native SPI
         shell: bash
         run: |
@@ -412,13 +421,7 @@ jobs:
             target/imu-qemu/resolved-profile.json
             target/imu-qemu/provenance.txt
             target/imu-qemu/configuration/*/imu_config.rs
-            target/imu-qemu-spi/*.log
-            target/imu-qemu-spi/provider-selection.json
-            target/imu-qemu-spi/resolved-profile.json
-            target/imu-qemu-spi/resolved.config
-            target/imu-qemu-spi/results.json
-            target/imu-qemu-spi/provenance.txt
-            target/imu-qemu-spi/configuration/*/imu_config.rs
+            target/imu-qemu-results/**
             target/display-qualification/*.json
             target/display-qualification/*.txt
             target/display-qualification/*.config
