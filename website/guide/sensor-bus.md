@@ -25,7 +25,8 @@ The BMI270 uploads an 8 KiB configuration image during [initialization](../../dr
 Both buses require a short register synchronization interval. The reusable
 [delay adapter](../../driver/delay/src/lib.rs) blocks the task during these
 intervals. The [QEMU profile](../../tests/profiles/esp32s3-devkit-imu-qemu.toml)
-uses a 100 µs tickless timer resolution for short hardware delays.
+uses a 1 ms scheduler tick, matching the CoreS3 profile. The upload uses larger
+chunks within the existing bus adapter buffers to minimize the number of waits.
 
 <!-- imu-demo -->
 
