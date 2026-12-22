@@ -7,6 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(feature = "recorded-playback")]
+mod playback;
+
 unsafe extern "C" {
     fn imu_fixture_install() -> i32;
     fn imu_fixture_ready() -> bool;
@@ -44,13 +47,17 @@ fn open(expected: AppliedConfig) -> (impl Session, Inbox<Event>) {
     (session, inbox)
 }
 
-fn publish(overflow: bool) {
+fn wait_fixture_ready() {
     let end = Instant::now() + DEADLINE;
     // SAFETY: The fixture synchronizes its GPIO and bus state with the worker.
     while !unsafe { imu_fixture_ready() } {
         assert!(Instant::now() < end, "fixture did not become ready");
         thread::sleep(Duration::from_millis(1));
     }
+}
+
+fn publish(overflow: bool) {
+    wait_fixture_ready();
     // SAFETY: Only the test thread publishes. The fixture owns the devices.
     assert_eq!(unsafe { imu_fixture_push(overflow) }, 0);
 }
@@ -130,6 +137,12 @@ fn main() {
         .resolve(CONFIG)
         .expect("resolve IMU");
     println!("IMU_RATE rate_millihz={}", applied.rate_millihz);
+
+    #[cfg(feature = "recorded-playback")]
+    if std::env::args().nth(1).as_deref() == Some("playback") {
+        playback::run(applied);
+        return;
+    }
 
     sample_burst(applied);
     let (mut session, inbox) = open(applied);

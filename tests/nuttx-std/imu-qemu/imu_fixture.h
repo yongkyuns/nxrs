@@ -13,10 +13,11 @@ extern const size_t sensor_read_prefix;
 
 int sensor_install(void);
 bool sensor_ready(void);
-int sensor_push(bool full);
+int sensor_push(const int16_t (*samples)[6], size_t count, bool full);
 bool sensor_idle(void);
 int sensor_read(uint8_t reg, uint8_t *data, size_t len);
 int sensor_write(uint8_t reg, const uint8_t *data, size_t len);
+int imu_fixture_push_samples(const int16_t (*samples)[6], size_t count);
 
 /* The common signed sample pattern is encoded in each chip's wire format. */
 static inline void fixture_axes(int i, int16_t axes[6])

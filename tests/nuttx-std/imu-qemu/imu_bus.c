@@ -249,12 +249,35 @@ bool imu_fixture_ready(void)
   return ready;
 }
 
-int imu_fixture_push(bool full)
+static int push(const int16_t (*samples)[6], size_t count, bool full)
 {
   irqstate_t flags = enter_critical_section();
-  int ret = bus_ready() ? sensor_push(full) : -EINVAL;
+  int ret = bus_ready() ? sensor_push(samples, count, full) : -EINVAL;
   leave_critical_section(flags);
   return ret;
+}
+
+int imu_fixture_push(bool full)
+{
+  int16_t samples[FRAMES][6];
+  if (full)
+    {
+      return push(NULL, 0, true);
+    }
+  for (int i = 0; i < FRAMES; i++)
+    {
+      fixture_axes(i, samples[i]);
+    }
+  return push(samples, FRAMES, false);
+}
+
+int imu_fixture_push_samples(const int16_t (*samples)[6], size_t count)
+{
+  if (samples == NULL || count == 0 || count > FRAMES)
+    {
+      return -EINVAL;
+    }
+  return push(samples, count, false);
 }
 
 bool imu_fixture_idle(void)
