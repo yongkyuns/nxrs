@@ -182,7 +182,7 @@ declare_device!(
     ::r#bmi270::Bmi270<resources::Bus, resources::Delay>,
     resources::I2cResource, resources::open_i2c,
     (resource::Config { path: "/dev/i2c0", frequency: 400000 }, 104),
-    Some("/dev/gpio-sim-imu"), 16384, true
+    Some("/dev/gpio-sim-imu"), true
 );
 ```
 
@@ -195,7 +195,7 @@ declare_device!(
     spi_resource::Config {
         path: "/dev/spi2", chip_select: 0, frequency: 4000000, mode: 3
     },
-    Some("/dev/gpio-sim-imu"), 16384, true
+    Some("/dev/gpio-sim-imu"), true
 );
 ```
 
@@ -211,9 +211,9 @@ The [generated device bindings](../../platform/src/lib.rs) re-export this functi
 `device::imu()`. The [checked-in factory macro](../../platform/src/nuttx/imu.rs) constructs a
 typed `Instance` from the selected driver and resource adapter. Both concrete
 BMI270 types implement the same [synchronous IMU contract](../../driver/peripheral/src/imu.rs).
-The HAL adapts those operations to its acquisition session and returns portable
-IMU events. Rust's generic types and opaque `impl Device` return type provide
-compile-time polymorphism at the application boundary. A different profile
+The HAL owns the acquisition worker stack and adapts those operations into
+portable IMU events. Rust's generic types and opaque `impl Device` return type
+provide compile-time polymorphism at the application boundary. A different profile
 produces a different firmware image.
 
 Compare `driver_features` in each `provider-selection.json` as well. The I²C
