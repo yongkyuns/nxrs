@@ -16,9 +16,6 @@ pub trait Registers {
         self.read(register, &mut data)?;
         Ok(data[0])
     }
-    fn write_reg(&mut self, register: u8, value: u8) -> Result<(), Error> {
-        self.write(register, &[value])
-    }
 }
 pub struct I2cBus<B> {
     pub(super) bus: B,

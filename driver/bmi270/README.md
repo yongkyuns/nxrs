@@ -37,7 +37,8 @@ stream metadata and manages acquisition and resource lifetime.
 `Bmi270Spi::open_spi` selects the same device implementation with chip-local SPI
 framing. Reads include the required dummy byte; the first read after power-on
 and soft reset selects SPI. SPI writes clear the read bit. Both buses leave
-one 2 µs register synchronization gap after each normal-mode write. Reset,
+one 2 µs register synchronization gap after each attempted normal-mode write,
+including a bus error that may have followed a completed write. Reset,
 power-save exit and configuration activation use their respective longer waits.
 The image is uploaded in 62-byte chunks to fit the available I²C transaction
 buffer and reduce the number of register writes.
