@@ -251,6 +251,7 @@ class Guest:
         self.samples = []
         self.gnss = None
         self.publish_fix = True
+        self.gnss_has_fix = True
         self.moving_fix = {}
         self.tow_ms = 0
 
@@ -283,7 +284,8 @@ class Guest:
                 self.samples.append(json.loads(text[start:]))
                 if self.gnss and self.gnss.rate == 1 and self.publish_fix:
                     self.tow_ms += 500
-                    self.gnss.wire.sendall(self.gnss.fix_packet(self.tow_ms, **self.moving_fix))
+                    self.gnss.wire.sendall(self.gnss.fix_packet(
+                        self.tow_ms, valid_fix=self.gnss_has_fix, **self.moving_fix))
 
     def command(self, command):
         self.process.stdin.write(f'{command}\n'.encode())
@@ -795,7 +797,7 @@ async def scenario(guest, panel, phone, args):
             check_live(resumed)
             assert resumed['imu'][0]['seq'] > sample['imu'][0]['seq']
             print('PASS: dashboard and sensors continue while the BLE peer pauses reads', flush=True)
-            guest.publish_fix = False
+            guest.gnss_has_fix = False
             try:
                 async with asyncio.timeout(5):
                     while (sample := await secure.sample())['gnss']['state'] != 'stale':
@@ -803,12 +805,12 @@ async def scenario(guest, panel, phone, args):
                     check_stale(sample)
                     await panel.wait_pixel(90, 50, 0x1126)  # fallback plot
             finally:
-                guest.publish_fix = True
+                guest.gnss_has_fix = True
             async with asyncio.timeout(5):
                 while (sample := await secure.sample())['gnss']['state'] != 'live':
                     check_imus(sample)
             check_live(sample)
-            print('PASS: GNSS expires and recovers on the same authenticated link', flush=True)
+            print('PASS: GNSS loses and regains position fix on the same authenticated link', flush=True)
         await conn.disconnect()
     print('PASS: authenticated TLS telemetry, QR dismissed, reconnect with same key', flush=True)
 

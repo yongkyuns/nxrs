@@ -111,7 +111,7 @@ fn finish(session: &mut impl Session, expected: Result<(), DeviceError>) {
     assert!(unsafe { imu_fixture_idle() });
 }
 
-fn sample_burst(applied: AppliedConfig) {
+fn sample_burst(applied: AppliedConfig, expect_silence: bool) {
     let (mut session, inbox) = open(applied);
     publish(false);
     let mut previous = None;
@@ -131,8 +131,21 @@ fn sample_burst(applied: AppliedConfig) {
             }
         }
     }
-    session.request_stop().expect("request IMU stop");
-    finish(&mut session, Ok(()));
+    if expect_silence {
+        // After actual samples, the steady-state deadline is much shorter
+        // than the first-use allowance.
+        let start = Instant::now();
+        let event = inbox.wait(Some(Duration::from_secs(1))).expect("steady-state source fault");
+        let Event::Failed(fault @ (DeviceError::InterruptTimeout | DeviceError::SampleTimeout)) = event else {
+            panic!("unexpected steady-state fault: {event:?}");
+        };
+        assert!(start.elapsed() < Duration::from_secs(1));
+        finish(&mut session, Err(fault));
+        println!("IMU_STEADY_PROGRESS_FAULT {fault:?}");
+    } else {
+        session.request_stop().expect("request IMU stop");
+        finish(&mut session, Ok(()));
+    }
     assert!(
         inbox.try_recv().is_err(),
         "unexpected event after the FIFO burst"
@@ -153,7 +166,7 @@ fn main() {
         return;
     }
 
-    sample_burst(applied);
+    sample_burst(applied, true);
     let (mut session, inbox) = open(applied);
     publish(true);
     assert_eq!(
@@ -162,7 +175,17 @@ fn main() {
     );
     finish(&mut session, Err(DeviceError::Full));
     assert_eq!(session.join(), Err(DeviceError::Full));
-    sample_burst(applied);
+    let (mut silent, inbox) = open(applied);
+    // Leave the fixture's bus and FIFO empty with no interrupt after setup.
+    let event = inbox.wait(Some(DEADLINE)).expect("source progress fault");
+    let fault = match event {
+        Event::Failed(error @ (DeviceError::InterruptTimeout | DeviceError::SampleTimeout)) => error,
+        other => panic!("expected source progress fault, got {other:?}"),
+    };
+    finish(&mut silent, Err(fault));
+    println!("IMU_PROGRESS_FAULT {fault:?}");
+    // Prove the lease is available for another complete acquisition.
+    sample_burst(applied, false);
 
-    println!("IMU_QEMU PASS samples=12 overflow=1 reopens=2");
+    println!("IMU_QEMU PASS samples=12 overflow=1 reopens=3");
 }

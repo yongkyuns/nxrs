@@ -49,6 +49,7 @@ fn decode_pvt(
     ubx::Decoder::default().consume(&frame(1, 7, payload), &mut |event| match event {
         ubx::Event::Time(time) => times.push(time),
         ubx::Event::NavPvt(fix) => fixes.push(fix.copied()),
+        ubx::Event::NoFix(_) => fixes.push(Err(DriverError::NoFix)),
         _ => {}
     });
     (times, fixes)
@@ -340,7 +341,7 @@ fn receiver_forwards_time_before_reporting_no_position_fix() {
                     assert_eq!(time.unix_seconds, 1_767_225_600);
                     order.push("time");
                 }
-                Err(DriverError::NoFix) => order.push("no fix"),
+                Ok(Report::NoFix { epoch_ms: 1_000 }) => order.push("no fix"),
                 _ => panic!("unexpected receiver report"),
             })
             .unwrap();
@@ -487,10 +488,10 @@ fn invalid_fix_values_and_bad_coordinates_are_rejected() {
         payload[offset] = value;
         let mut decoder = ubx::Decoder::default();
         let mut reports = Vec::new();
-        decoder.consume(&frame(1, 7, &payload), &mut |e| {
-            if let ubx::Event::NavPvt(r) = e {
-                reports.push(r.copied())
-            }
+        decoder.consume(&frame(1, 7, &payload), &mut |e| match e {
+            ubx::Event::NavPvt(r) => reports.push(r.copied()),
+            ubx::Event::NoFix(1) => reports.push(Err(DriverError::NoFix)),
+            _ => {}
         });
         assert_eq!(reports, [Err(DriverError::NoFix)]);
     }

@@ -35,9 +35,11 @@ The runner's `--sensor` and `--bus` arguments identify the expected selection.
 The fixture checks six samples for sequence, SI units and nominal cadence at
 100 Hz (BMI270) or 104 Hz (LSM6DSO). BMI270 also checks 10 ms capture timestamp
 spacing. LSM6DSO currently reports reception timestamps. The fixture joins the
-worker and checks sensor shutdown and resource cleanup, injects FIFO overflow
-and checks that both the event and repeated joins report it, then verifies
-recovery with six more samples. The I²C model checks address, native open and
+worker and checks sensor shutdown and resource cleanup. It checks the short
+steady-state timeout after a valid burst, injects FIFO overflow and checks that
+both the event and repeated joins report it. It then leaves the
+FIFO empty and the interrupt low, checks `InterruptTimeout` for BMI270 or
+`SampleTimeout` for LSM6DSO, and verifies recovery with six more samples. The I²C model checks address, native open and
 close. The SPI model checks transaction lock, chip select and wire framing.
 Each runner verifies the selected driver and bus, pass report and shell status.
 

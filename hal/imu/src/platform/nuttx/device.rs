@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use peripheral::imu::{Buffering, Error, Imu};
 use std::{
     fs::File,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(super) type Irq = gpio_resource::Interrupt<&'static DeviceState>;
@@ -100,11 +100,22 @@ impl<S: Imu> Device<S> {
         // Three later delivery opportunities tolerate scheduling interference
         // without indefinitely preserving a stream that cannot be read.
         let mut snapshot_retries = 0;
+        let period = Duration::from_micros(self.applied.delivery_interval_us.into());
+        // Allow four delivery opportunities, with room for scheduling jitter
+        // at high sample rates. FIFO overflow remains an independent fault.
+        let progress_window = (period * 4).max(Duration::from_millis(250));
+        // First use has a separate bounded window for device and shared-bus
+        // startup. Once samples arrive, the normal delivery window applies.
+        let initial_window = progress_window.max(Duration::from_secs(2));
+        let mut progress_deadline = Instant::now() + initial_window;
         let result = (|| {
             while !stop.load(Ordering::Acquire) {
-                let Some(ready) = self.signal.wait(wake)? else {
+                let Some(ready) = self.signal.wait(wake, progress_deadline)? else {
                     break;
                 };
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
                 self.trace.wake(ready.periodic_deadline);
                 let read_start_us = acquisition::monotonic_us();
                 let drained = self.trace.scope("drain", || self.sensor.read_available(acquisition::monotonic_us, |sample| {
@@ -123,13 +134,17 @@ impl<S: Imu> Device<S> {
                     Ok(Some(count)) => {
                         snapshot_retries = 0;
                         self.signal.drained(count)?;
+                        let now = Instant::now();
+                        if count != 0 {
+                            progress_deadline = now + progress_window;
+                        } else if now >= progress_deadline {
+                            return Err(DeviceError::SampleTimeout);
+                        }
                     }
                     Ok(None) => break,
                     Err(Error::WouldBlock) if snapshot_retries < 3 => {
                         snapshot_retries += 1;
-                        let period =
-                            Duration::from_micros(self.applied.delivery_interval_us.into());
-                        if !self.signal.retry(wake, period)? {
+                        if !self.signal.retry(wake, period, progress_deadline)? {
                             break;
                         }
                     }
@@ -138,7 +153,8 @@ impl<S: Imu> Device<S> {
             }
             Ok(())
         })();
-        self.cleanup().and(result)
+        let cleanup = self.cleanup();
+        result.and(cleanup)
     }
 
     fn cleanup(&mut self) -> Result<(), DeviceError> {

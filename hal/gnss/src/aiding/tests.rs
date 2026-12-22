@@ -24,8 +24,8 @@ struct Source<'a> {
     held: Option<std::sync::MutexGuard<'a, Slot>>,
 }
 impl Receiver for Source<'_> {
-    fn configure(&mut self, _: Instant) -> Result<(), Error> {
-        Ok(())
+    fn configure(&mut self, _: Instant) -> Result<Duration, Error> {
+        Ok(Duration::from_secs(1))
     }
     fn restore(&mut self, _: Instant) -> Result<(), Error> {
         Ok(())

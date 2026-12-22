@@ -93,7 +93,12 @@ samples queued. The HAL allows up to three consecutive retries at the delivery
 cadence. The wait is cancellable and can retry an acknowledged watermark
 without a new edge. A successful drain resets the retry count. Persistent
 ambiguity surfaces as a timeout. Hardware overflow and I/O faults still end
-the session immediately. Reading freshness remains independent of retries.
+the session immediately. Each physical acquisition owner bounds the absence of
+useful source progress through its existing wait. An IMU refreshes this deadline
+on actual samples and GNSS on new navigation epochs, including no-fix reports.
+Loss of device progress terminates the stream with a typed fault and follows the
+normal cleanup and retained terminal-result contract. No extra monitoring task
+or service polling loop is needed. Reading freshness remains independent of retries.
 ISR callbacks only use qualified OS notification; parsing, FIFO/UART I/O and
 bounded sink admission execute in task context. Queue-full measurements follow
 an explicit loss policy with observable counts/sequence gaps; terminal faults

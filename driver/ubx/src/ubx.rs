@@ -18,6 +18,7 @@ pub(super) const TIM_TP_RATE: ConfigKey = match ConfigKey::new(0x2091_017e) {
 
 pub(super) enum Event<'a> {
     NavPvt(Result<&'a NavPvt, DriverError>),
+    NoFix(u32),
     Time(TimeReport),
     Satellites(SatelliteReport<'a>),
     Rate(ConfigKey, u8),
@@ -75,7 +76,12 @@ impl Decoder {
                     }
                     if raw[21] & 1 == 0 || raw[78] & 1 != 0 || !matches!(raw[20], 2 | 3) {
                         self.satellites = None;
-                        emit(Event::NavPvt(Err(DriverError::NoFix)));
+                        let epoch_ms = u32::from_le_bytes(raw[..4].try_into().unwrap());
+                        if epoch_ms < WEEK_MS {
+                            emit(Event::NoFix(epoch_ms));
+                        } else {
+                            emit(Event::NavPvt(Err(DriverError::InvalidData)));
+                        }
                         continue;
                     }
                     let lon = i32::from_le_bytes(raw[24..28].try_into().unwrap());

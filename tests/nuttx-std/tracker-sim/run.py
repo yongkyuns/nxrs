@@ -284,8 +284,9 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
     suite_elapsed = time.monotonic() - start
     assert status == b'0', (transcript.decode(errors='replace'), gnss.writes, stamp.commands, stamp.negotiation)
     assert not re.search(rb'PANIC|panicked at|Assertion failed', transcript), transcript
+    assert re.findall(rb'^TRACKER_GNSS_PROGRESS_TIMEOUT$', transcript, re.M) == [b'TRACKER_GNSS_PROGRESS_TIMEOUT']
     if gnss_readiness:
-        assert peer.dropped and gnss.fix_sent and gnss.writes == [1, 7, 1, 7], gnss.writes
+        assert peer.dropped and gnss.fix_sent and gnss.writes == [1, 7, 1, 7, 1, 7], gnss.writes
         assert gnss.navigation == (1000, 1) and gnss.satellite_rate == 0
         elapsed_ms, = re.findall(rb'^TRACKER_GNSS_TIMEOUT (\d+) ms$', transcript, re.M)
         assert re.findall(rb'^TRACKER_GNSS_READINESS PASS$', transcript, re.M)
@@ -298,7 +299,7 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
     assert stamp.echoes == [b'nxrs\x01', b'nxrs\x02'], stamp.echoes
     expected = [b'AT', b'ATE0', b'AT+CGDCONT=1,"IP","nxrs.test"', b'ATD*99#', b'ATH']
     assert stamp.commands == expected[:-1] + expected * 2, stamp.commands
-    assert gnss.fix_sent and gnss.writes == [1, 7], gnss.writes
+    assert gnss.fix_sent and gnss.writes == [1, 7, 1, 7], gnss.writes
     if shift is not None:
         assert elapsed < int(guest_ms) / 1000, (guest_ms, elapsed)
     print(f'PASS: tracker devices, refused dial, PPP link loss and reconnection in {suite_elapsed:.3f} s on host '

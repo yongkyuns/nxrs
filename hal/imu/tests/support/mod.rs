@@ -31,6 +31,7 @@ struct Fake {
     fail_reference: bool,
     irq_asserted: bool,
     irq_wake: bool,
+    irq_silent: bool,
     periodic_wake: bool,
     repeat_periodic: bool,
     ambiguous_lengths: u8,
@@ -60,6 +61,7 @@ impl Fake {
             fail_reference: false,
             irq_asserted: true,
             irq_wake: false,
+            irq_silent: false,
             periodic_wake: false,
             repeat_periodic: false,
             ambiguous_lengths: 0,
@@ -150,11 +152,27 @@ pub(super) mod ffi {
         Ok(())
     }
 
-    pub(crate) fn wait(_: i32, _: i32) -> io::Result<bool> {
-        let mut fake = FAKE.lock().unwrap();
-        let wake = std::mem::take(&mut fake.irq_wake);
-        fake.irq_asserted |= wake;
-        Ok(wake)
+    pub(crate) enum Readiness {
+        Device,
+        Cancelled,
+        Timeout,
+    }
+    pub(crate) fn poll(_: i32, _: Option<i32>, timeout: i32) -> io::Result<Readiness> {
+        let silent = {
+            let mut fake = FAKE.lock().unwrap();
+            if std::mem::take(&mut fake.irq_wake) {
+                fake.irq_asserted = true;
+                return Ok(Readiness::Device);
+            }
+            fake.irq_silent
+        };
+        if silent {
+            assert!(timeout >= 0);
+            std::thread::sleep(std::time::Duration::from_millis(timeout as u64));
+            Ok(Readiness::Timeout)
+        } else {
+            Ok(Readiness::Cancelled)
+        }
     }
     pub(crate) fn tick(_: i32, timeout: i32) -> io::Result<bool> {
         let wake = {
@@ -764,6 +782,43 @@ fn ambiguous_bmi_snapshots_retry_at_the_delivery_cadence_and_remain_cancellable(
 }
 
 #[test]
+fn silent_irq_and_periodic_empty_fifo_timeout_and_release_resources() {
+    use std::time::{Duration, Instant};
+    let _serial = SERIAL.lock().unwrap();
+    let file = DeviceFile::new();
+    for (irq, expected) in [
+        (Some(file.path()), DeviceError::InterruptTimeout),
+        (None, DeviceError::SampleTimeout),
+    ] {
+        reset();
+        {
+            let mut fake = FAKE.lock().unwrap();
+            fake.irq_asserted = false;
+            fake.irq_silent = true;
+            fake.repeat_periodic = true;
+        }
+        let device = acquire_bmi270(binding(file.path(), irq), default_config()).unwrap();
+        let start = Instant::now();
+        assert_eq!(
+            run(
+                device,
+                &AtomicBool::new(false),
+                &File::open(file.path()).unwrap(),
+                &mut |_| panic!("silent device emitted a sample")
+            ),
+            Err(expected)
+        );
+        assert!(start.elapsed() >= Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
+        assert_state(State::Available);
+        assert_eq!(FAKE.lock().unwrap().registrations, 0);
+        // Cleanup releases the lease for an explicit recovery attempt.
+        drop(acquire_bmi270(binding(file.path(), irq), default_config()).unwrap());
+        assert_state(State::Available);
+    }
+}
+
+#[test]
 fn failed_stop_or_detach_marks_faulted_without_repeating_release() {
     let _serial = SERIAL.lock().unwrap();
     let file = DeviceFile::new();
@@ -875,10 +930,12 @@ mod diagnostics {
             .position(|event| matches!(event, Timing::Drain { complete: true, .. }))
             .unwrap();
         assert!(wake > 0 && drain > wake + 1 && drain + 1 < events.len());
-        assert!(events
-            .iter()
-            .enumerate()
-            .all(|(i, event)| i == wake || i == drain || matches!(event, Timing::Ioctl { .. })));
+        assert!(
+            events
+                .iter()
+                .enumerate()
+                .all(|(i, event)| i == wake || i == drain || matches!(event, Timing::Ioctl { .. }))
+        );
     }
 
     #[test]

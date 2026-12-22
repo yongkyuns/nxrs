@@ -154,8 +154,16 @@ fn gnss_fix() -> io::Result<()> {
         gnss::Event::Fix(fix) => assert!((fix.latitude_deg - 48.1173).abs() < 1e-5),
         event => return Err(error(event)),
     }
-    gnss.request_stop().map_err(error)?;
-    gnss.join().map_err(error)
+    // The peer deliberately stops sending reports while keeping its UART open.
+    // It remains available for restore/readback commands after the fault.
+    assert_eq!(fix_rx.recv_timeout(Duration::from_secs(8)).map_err(error)?,
+        gnss::Event::Failed(gnss::DeviceError::ReportTimeout));
+    assert_eq!(gnss.join(), Err(gnss::DeviceError::ReportTimeout));
+    let mut reopened = device::gnss::primary_gnss().open(|_| Ok(())).map_err(error)?;
+    reopened.request_stop().map_err(error)?;
+    reopened.join().map_err(error)?;
+    println!("TRACKER_GNSS_PROGRESS_TIMEOUT");
+    Ok(())
 }
 
 fn gnss_readiness() -> io::Result<()> {

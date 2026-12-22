@@ -60,15 +60,16 @@ class Guest:
                 check_live(sample)
                 self.live = True
             if self.live and not self.stale:
-                # Pause fixes while both IMUs continue to produce samples.
+                # Withhold position fixes while the receiver still reports its epochs.
                 if sample['gnss']['state'] != 'stale':
                     check_imus(sample)
-                    return
-                check_stale(sample)
-                self.stale = True
+                else:
+                    check_stale(sample)
+                    self.stale = True
         if self.uart is not None and self.receiver.rate == 1:
             tow_ms = 500 * len(self.samples)
-            self.uart.sendall(self.receiver.fix_packet(tow_ms))
+            self.uart.sendall(self.receiver.fix_packet(
+                tow_ms, valid_fix=not (self.pause_fixes and self.live and not self.stale)))
 
     def read_console(self):
         chunk = os.read(self.process.stdout.fileno(), 8192)
@@ -198,22 +199,36 @@ class ReplayGuest(Guest):
         end = self.epoch + self.recording.duration_ms / 1000
         remaining_fixes = replay.fixes(self.fixture / replay.SOURCES['gnss'])
         next_fix = next(remaining_fixes, None)
+        measurement_ms, cycles = self.receiver.navigation
+        report_period_ms = measurement_ms * cycles
+        assert report_period_ms > 0
+        # Missing recorded fixes represent a position outage, not a silent UART.
+        # Allow one missing epoch before filling a longer gap with no-fix reports.
+        next_no_fix = origin + 2 * report_period_ms
         sent = 0
         try:
             while True:
                 now = time.monotonic()
-                while next_fix is not None:
-                    stamp, latitude, longitude, speed, utc = next_fix
+                while True:
+                    has_fix = next_fix is not None and next_fix[0] <= next_no_fix
+                    stamp = next_fix[0] if has_fix else next_no_fix
                     elapsed = stamp - origin
                     next_deadline = self.epoch + elapsed / 1000
                     if now < next_deadline:
                         break
                     if self.uart is None or self.receiver.rate != 1:
                         raise RuntimeError('the GNSS receiver stopped during replay')
-                    self.uart.sendall(self.receiver.fix_packet(
-                        (elapsed + 1000) % 604_800_000, longitude, speed, latitude, utc=utc, replay=True))
-                    sent += 1
-                    next_fix = next(remaining_fixes, None)
+                    tow = (elapsed + 1000) % 604_800_000
+                    if has_fix:
+                        _, latitude, longitude, speed, utc = next_fix
+                        self.uart.sendall(self.receiver.fix_packet(
+                            tow, longitude, speed, latitude, utc=utc, replay=True))
+                        sent += 1
+                        next_fix = next(remaining_fixes, None)
+                        next_no_fix = stamp + 2 * report_period_ms
+                    else:
+                        self.uart.sendall(self.receiver.fix_packet(tow, replay=True, valid_fix=False))
+                        next_no_fix += report_period_ms
                 if next_fix is None and len(self.imu_totals) == 2 and now >= end + 0.2:
                     break
                 if now >= end + 5:
@@ -223,7 +238,7 @@ class ReplayGuest(Guest):
                         f'expected={self.recording.counts}; '
                         f'console tail={bytes(self.console[-4096:])!r}'
                     )
-                wake = next_deadline if next_fix is not None else end + (5 if now >= end + 0.2 else 0.2)
+                wake = min(next_deadline, end + (5 if now >= end + 0.2 else 0.2))
                 self.pump(max(0, wake - now))
                 if len(self.console) > 8192:
                     del self.console[:-4096]

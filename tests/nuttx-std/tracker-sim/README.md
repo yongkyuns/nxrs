@@ -48,7 +48,9 @@ established PPP link. The runner verifies that joining the failed session
 preserves the link-loss error and that a new session transfers UDP data and
 stops cleanly in the same boot. The GNSS model verifies the requested configuration and its
 restoration. It sends the test fix when the qualification program confirms
-that the GNSS event stream is open. The device checks read both IMUs, verify
+that the GNSS event stream is open. The peer then withholds navigation reports
+while keeping UART and configuration transactions active. The HAL must report
+`ReportTimeout`, restore the receiver, and permit a joined reopen. The device checks read both IMUs, verify
 battery state, draw a pixel, receive a touch and store a record through NVS.
 Touch checks that the default name and profile alias identify the same device,
 that named and default opens both return `Busy` while it is acquired, and that
@@ -56,7 +58,8 @@ joining allows reopening while the old session value remains alive. The
 ESP32-S3 QEMU workflow runs this fixture through the native FT5x06/input driver;
 physical touchscreen timing remains separate qualification.
 
-Pass `--gnss-readiness` to run two focused readiness checks on the same image.
+Pass `--gnss-readiness` to run the focused UART readiness and report-progress checks
+on the same image.
 The UART1 receiver model withholds a configuration readback after applying the
 new rate. The guest verifies the one-second timeout, restores the original
 rate, and reopens the receiver in the same boot. A separate native NuttX FIFO
@@ -548,7 +551,12 @@ The archive begins with a version-1 `nxrs-motion-tracker` header and ends with
 an explicit completion record. Sample rows preserve original sequences and
 optional UTC. The native drivers assign new sequences and reception timestamps
 during playback. IMU values are quantized to the profile’s BMI270 range.
-The GNSS peer reconstructs position, speed and available UTC through UBX.
+The GNSS peer reconstructs position, speed and available UTC through UBX. During
+long gaps between recorded fixes, it sends no-fix navigation reports at the
+configured cadence after one missed epoch. These reports carry no invented fix
+or UTC and do not count toward the recorded fix total. The dashboard similarly
+uses no-fix reports for a signal outage. A silent UART is tested separately as a
+device failure.
 Samples with repeated timestamps retain their source order and share a due time.
 
 The fixture accepts finalized recordings marked incomplete and preserves their

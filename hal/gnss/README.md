@@ -68,8 +68,28 @@ waits for release.
 The reusable `driver/ubx` crate runs M9 protocol transactions over an injected
 byte stream. It uses `kinavis-ubx` for NAV-PVT decoding and configuration codecs.
 It checks the wire checksum and summarizes the variable-length NAV-SAT report
-one satellite at a time, using fixed storage. The HAL suppresses repeated fix
-epochs. [kinavis-ubx](https://github.com/KINAVIS/kinavis)
+one satellite at a time, using fixed storage. The HAL suppresses repeated fix and
+no-fix epochs. [kinavis-ubx](https://github.com/KINAVIS/kinavis)
+
+The receiver returns the verified navigation interval during configuration.
+The UART worker combines the existing aiding deadline with a source-progress
+deadline of four navigation intervals, with a one-second minimum. A new valid
+fix or no-fix report renews the window independently of sink admission. Repeated
+epochs, satellite/time-only reports and aiding traffic leave the deadline intact.
+Loss of reports ends the session with `ReportTimeout`. Rejected frames without
+a fresh navigation report end it with `InvalidData`. A valid no-fix stream can
+continue throughout a GNSS signal outage. Cleanup preserves the original stream
+fault and quarantines the device if restoration fails. No worker, queue or
+allocation is added by this check. Host tests cover silence, corrupt data,
+repeated epochs, no-fix operation, cancellation and reopen. The existing QEMU
+fixture checks a live UART that stops sending navigation reports. In the normal
+ESP32-S3 tracker upload profile (`motion_tracker-esp32s3_qemu_tracker_upload`),
+the production app marks GNSS fault on UART silence while both IMUs continue,
+and recovers position after valid no-fix reports without reopening the receiver.
+The matched build against `ae7d31f5` adds 2,240 bytes of linked flash and 32 bytes
+of static RAM for the combined IMU/GNSS checks. Existing footprint and Xtensa
+stack-layout checks pass. Physical receiver cadence and updated target stack
+peaks require qualification.
 
 Acquisition enables UART1 NAV-PVT every navigation epoch **in RAM only**. It
 spaces NAV-SAT reports at least three seconds apart according to the UART
