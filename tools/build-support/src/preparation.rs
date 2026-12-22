@@ -237,6 +237,15 @@ fn construction_owner(
     manifest: &serde_json::Value,
     profile: &Profile,
 ) -> Result<bool> {
+    // Explicit qualification can construct recorded devices without a physical catalogue.
+    if manifest.pointer("/package/metadata/nxrs/qualification-only")
+        == Some(&serde_json::Value::Bool(true))
+        && profile
+            .composition()?
+            .is_some_and(|graph| graph.mode() == crate::composition::Mode::Qualification)
+    {
+        return Ok(true);
+    }
     let name = manifest["package"]["name"].as_str().unwrap_or("");
     if manifest
         .pointer("/package/metadata/nxrs/kind")
@@ -428,6 +437,23 @@ fn write_if_changed(path: &Path, contents: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_qualification_can_construct_fixture_devices() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let profile = Profile::resolve(&root, "mps2-an521-tracker-replay").unwrap();
+        let ordinary = Profile::resolve(&root, "mps2-an521-mock").unwrap();
+        let manifest = serde_json::json!({
+            "package": {
+                "name": "test-fixture",
+                "metadata": {"nxrs": {"qualification-only": true}}
+            }
+        });
+        assert!(construction_owner(&root, &manifest, &profile).unwrap());
+        assert!(!construction_owner(&root, &manifest, &ordinary).unwrap());
+        let unmarked = serde_json::json!({"package": {"name": "test-fixture"}});
+        assert!(!construction_owner(&root, &unmarked, &profile).unwrap());
+    }
 
     #[test]
     fn construction_requires_the_selected_catalogue_not_just_its_metadata() {

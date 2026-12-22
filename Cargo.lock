@@ -2743,6 +2743,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-tracker-cortex-m33"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "nxrs-acquisition",
+ "nxrs-gnss",
+ "nxrs-gnss-service",
+ "nxrs-imu",
+ "nxrs-imu-service",
+ "nxrs-log-router",
+ "nxrs-navigation-services",
+]
+
+[[package]]
 name = "nxrs-tracker-log-qualification"
 version = "0.1.0"
 dependencies = [

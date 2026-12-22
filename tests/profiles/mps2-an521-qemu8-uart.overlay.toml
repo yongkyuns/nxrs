@@ -1,0 +1,10 @@
+# QEMU 8.2's AN521 model swaps UART RX and TX interrupt wires.
+# https://github.com/qemu/qemu/commit/5a558be93ad628e5bed6e0ee062870f49251725c
+# This overlay is for the old emulator model only.
+[kconfig.values]
+CMSDK_UART0_RX_IRQ = 49
+CMSDK_UART0_TX_IRQ = 48
+
+[kconfig.require]
+CMSDK_UART0_RX_IRQ = 49
+CMSDK_UART0_TX_IRQ = 48

@@ -66,6 +66,19 @@ class FusionPlaybackTests(unittest.TestCase):
         self.assertEqual(result['outage_relative_us'], [10_000_000, 20_000_000])
         self.assertEqual(result['device_ids'], ['imu', 'onboard'])
 
+    def test_single_configured_imu_requires_its_complete_playback(self):
+        receipt = copy.deepcopy(RECEIPT)
+        del receipt['graph']['aliases']['imu_secondary']
+        text = transcript(lambda lane, row: row if lane == 1 else '')
+        text = text.replace(SECOND_START, '').replace('inputs=6042', 'inputs=3042')
+        result = validate_with_receipt(METADATA, text, receipt)
+        self.assertEqual(result['device_ids'], ['onboard'])
+        self.assertEqual(result['inputs'], 3042)
+        self.assertEqual(len(result['lanes']), 1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            result = resources(console().replace('4 3500 2000 imu-acquire\n', ''), 1)
+        self.assertEqual(sum(row['name'] == 'imu-acquire' for row in result['stack_peaks']), 1)
+
     def test_dataset_digest_and_both_configured_device_ids_are_bound_independently(self):
         for bad in (transcript().replace(SECOND_START, START),
                     transcript().replace('id=imu ', 'id=unknown ')):

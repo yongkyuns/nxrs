@@ -1,0 +1,30 @@
+[package]
+name = "nxrs-tracker-cortex-m33"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "nxrs-tracker-cortex-m33"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+log = "0.4"
+nxrs-log-router = { path = "../../../../service/logging" }
+nxrs-acquisition = { path = "../../../../shared/acquisition", features = ["playback"] }
+nxrs-imu = { path = "../../../../hal/imu", features = ["playback"] }
+nxrs-gnss = { path = "../../../../hal/gnss", features = ["playback"] }
+nxrs-imu-service = { path = "../../../../service/imu" }
+nxrs-gnss-service = { path = "../../../../service/gnss" }
+nxrs-navigation-services = { path = "../../../../service/navigation", features = ["probe"] }
+
+[package.metadata.nxrs]
+qualification-only = true
+required-capabilities = ["imu", "gnss"]
+
+[package.metadata.nxrs.firmware]
+command = "motion_replay"
+stack-size = 24576
+priority = 100
