@@ -41,7 +41,9 @@ An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `r
 A reusable driver implements a device protocol. The profile selects its physical instance and resource bindings. A service receives the resulting capability, while the application chooses how that service participates in the firmware.
 
 Follow the [I²C to SPI tutorial](sensor-bus.md) to inspect the concrete Rust types
-generated for the same sensor and exercise both implementations in QEMU.
+generated for the same sensor and exercise both implementations in QEMU. The
+tutorial also shows how to replace the sensor model and check all four sensor
+and bus combinations on the host.
 
 <figure class="architecture-art">
   <img class="theme-light" src="../../docs/assets/nxrs-profile-composition.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">

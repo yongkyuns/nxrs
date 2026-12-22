@@ -19,6 +19,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Connect several services in one application | [Event-driven demo](../../docs/event-driven-demo.md) | Yes with its documented mock or simulation setup |
 | Use two devices on a shared bus | [CoreS3 second-sensor example](#add-a-second-sensor-on-cores3) | Build inspection is local; acquisition needs the configured devices |
 | Use the same sensor over I²C and SPI | [Switch an IMU from I²C to SPI](sensor-bus.md) | Yes, with the DevKit QEMU bus and sensor fixture |
+| Replace a sensor through an overlay | [Change the IMU model](sensor-bus.md#change-the-imu-model) | Yes, with build plans and a host factory test |
 | Use real sensors with Motion Tracker | [CoreS3 and M135 setup](../../docs/m5stack-cores3.md) | CoreS3 K128 with M135. Pairing a phone and supplying satellite assistance are optional. |
 | Replay recorded navigation and verify stack headroom | [Motion Tracker Cortex-M33 qualification](../../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression) | Yes, with the emulated IMU/GNSS input and ARM QEMU target |
 | Follow a working camera pipeline | [IoT camera](#iot-camera) | Parts run on the host; full capture and delivery need the relevant hardware/services |

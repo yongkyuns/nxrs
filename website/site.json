@@ -20,7 +20,7 @@
     ["io", "Networking and storage", "Communication, files and I/O ownership"],
     ["build-system", "Build workflow", "Understand planning, Cargo, native preparation and artifacts"],
     ["profiles", "Profiles and overlays", "Select devices, resources and target settings"],
-    ["sensor-bus", "Switch an IMU from I²C to SPI", "Follow profile-selected Rust types and run both sensor buses in QEMU"],
+    ["sensor-bus", "Switch an IMU from I²C to SPI", "Follow profile-selected Rust types, run both buses in QEMU, and replace the sensor model"],
     ["testing", "Testing and debugging", "Host, firmware and on-board tests"],
     ["performance", "Performance and memory", "Understand results and measure your workload"],
     ["troubleshooting", "Troubleshooting", "Resolve setup and runtime errors"],
