@@ -1,4 +1,4 @@
-//! Cortex-M33 software-path qualification with an actual NuttX TCP peer.
+//! Camera software-path qualification with an actual NuttX TCP peer.
 #[path = "../../src/replay.rs"]
 mod replay;
 
@@ -54,7 +54,7 @@ fn checked<T, E: std::fmt::Debug>(stage: &str, result: Result<T, E>) -> T {
     }
 }
 
-fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>) {
+fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>, preview: bool) {
     let mut socket = checked("connect", TcpStream::connect(address));
     println!("PIL_QEMU_CONNECTED");
     checked(
@@ -105,7 +105,7 @@ fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>) {
         assert_eq!(&bytes[length - 2..length], &[0xff, 0xd9]);
         previous = sequence;
         // Retain actual compressed frames and source timestamps for host decode.
-        if delivered % 7 == 0 {
+        if preview || delivered % 7 == 0 {
             encoded.clear();
             const HEX: &[u8; 16] = b"0123456789abcdef";
             for &byte in &bytes[..length] {
@@ -123,6 +123,13 @@ fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>) {
 }
 
 fn main() {
+    let mut args = std::env::args().skip(1);
+    let preview = args.next().as_deref() == Some("preview");
+    let quality = if preview {
+        args.next().expect("preview quality").parse().unwrap()
+    } else {
+        81
+    };
     println!(
         "PIL_QEMU_BEGIN width={} height={} jpeg_bytes={BYTES}",
         FORMAT.width, FORMAT.height
@@ -132,7 +139,7 @@ fn main() {
         .set_frame_selection(FrameSelection::LatestReady)
         .unwrap();
     source
-        .set_jpeg_quality(camera::JpegQuality::new(81).unwrap())
+        .set_jpeg_quality(camera::JpegQuality::new(quality).unwrap())
         .unwrap();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = listener.local_addr().unwrap();
@@ -150,7 +157,7 @@ fn main() {
     let (send, recv) = mpsc::sync_channel(1);
     let worker = std::thread::Builder::new()
         .stack_size(32768)
-        .spawn(move || receive(address, send))
+        .spawn(move || receive(address, send, preview))
         .unwrap();
     let origin = Instant::now();
     loop {
