@@ -1,0 +1,7 @@
+remove-resources = ["imu_irq"]
+
+[devices.imu]
+compatible = "st,lsm6dso"
+bus = "sensor_bus"
+address = 0x6a
+wake = { kind = "periodic" }

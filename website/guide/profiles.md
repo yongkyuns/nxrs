@@ -42,8 +42,8 @@ A reusable driver implements a device protocol. The profile selects its physical
 
 Follow the [I²C to SPI tutorial](sensor-bus.md) to inspect the concrete Rust types
 generated for the same sensor and exercise both implementations in QEMU. The
-tutorial also shows how to replace the sensor model and check all four sensor
-and bus combinations on the host.
+tutorial also shows how to replace the sensor model and exercise all four sensor
+and bus combinations in QEMU or the browser.
 
 <figure class="architecture-art">
   <img class="theme-light" src="../../docs/assets/nxrs-profile-composition.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">

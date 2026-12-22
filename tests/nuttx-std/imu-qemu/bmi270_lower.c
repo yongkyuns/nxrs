@@ -1,25 +1,10 @@
-/* Test-only BMI270 register/FIFO model behind the NuttX bus and GPIO drivers. */
+/* Test-only BMI270 register/FIFO and interrupt model. */
 
-#include <nuttx/config.h>
+#include "imu_fixture.h"
 #include <nuttx/ioexpander/gpio.h>
 #include <nuttx/irq.h>
-#ifdef CONFIG_SPI_DRIVER
-#  include <nuttx/mutex.h>
-#  include <nuttx/spi/spi.h>
-#  include <nuttx/spi/spi_transfer.h>
-#else
-#  include <nuttx/i2c/i2c_master.h>
-#endif
 #include <errno.h>
-#include <stdio.h>
 #include <string.h>
-
-#ifdef CONFIG_SMP
-#  error "The BMI270 fixture uses a single-core critical section"
-#endif
-#if defined(CONFIG_SPI_DRIVER) == defined(CONFIG_I2C_DRIVER)
-#  error "Select exactly one fixture bus"
-#endif
 
 #define CHIP_ID         0x00
 #define STATUS          0x03
@@ -43,7 +28,6 @@
 
 #define UPLOAD_BYTES 8192
 #define FRAME_BYTES  12
-#define FRAMES       6
 #define SAMPLE_TICKS 256 /* 25.6 kHz sensor clock at 100 Hz ODR. */
 
 static uint8_t registers[128];
@@ -87,7 +71,7 @@ static bool config_range(uint8_t reg, size_t len)
                        reg == POWER_CTRL));
 }
 
-static int write_registers(uint8_t reg, const uint8_t *data, size_t len)
+int sensor_write(uint8_t reg, const uint8_t *data, size_t len)
 {
   if (reg == COMMAND && len == 1 && data[0] == 0xb6)
     {
@@ -139,7 +123,7 @@ static int write_registers(uint8_t reg, const uint8_t *data, size_t len)
   return 0;
 }
 
-static int read_registers(uint8_t reg, uint8_t *data, size_t len)
+int sensor_read(uint8_t reg, uint8_t *data, size_t len)
 {
   if (reg == STATUS && len == 1)
     {
@@ -177,218 +161,6 @@ static int read_registers(uint8_t reg, uint8_t *data, size_t len)
 
   return 0;
 }
-
-#ifdef CONFIG_SPI_DRIVER
-
-static mutex_t spi_mutex = NXMUTEX_INITIALIZER;
-static bool spi_locked;
-static bool spi_selected;
-static bool spi_fault;
-static size_t spi_transactions;
-
-static int spi_lock(struct spi_dev_s *dev, bool lock)
-{
-  (void)dev;
-  if (lock)
-    {
-      int ret = nxmutex_lock(&spi_mutex);
-      if (ret == 0)
-        {
-          spi_locked = true;
-        }
-      return ret;
-    }
-  spi_locked = false;
-  return nxmutex_unlock(&spi_mutex);
-}
-
-static void spi_select(struct spi_dev_s *dev, uint32_t id, bool selected)
-{
-  (void)dev;
-  spi_fault |= id != SPIDEV_USER(0) || !spi_locked;
-  spi_selected = selected;
-}
-
-static uint32_t spi_frequency(struct spi_dev_s *dev, uint32_t frequency)
-{
-  (void)dev;
-  spi_fault |= frequency != 4000000;
-  return frequency;
-}
-
-static void spi_mode(struct spi_dev_s *dev, enum spi_mode_e mode)
-{
-  (void)dev;
-  spi_fault |= mode != SPIDEV_MODE3;
-}
-
-static void spi_bits(struct spi_dev_s *dev, int bits)
-{
-  (void)dev;
-  spi_fault |= bits != 8;
-}
-
-static void spi_exchange(struct spi_dev_s *dev, const void *tx, void *rx,
-                         size_t length)
-{
-  (void)dev;
-  const uint8_t *bytes = tx;
-  uint8_t *result = rx;
-  irqstate_t flags = enter_critical_section();
-  int ret = -EINVAL;
-  if (spi_locked && spi_selected && bytes && result && length > 1)
-    {
-      memset(result, 0, length);
-      if (bytes[0] & 0x80)
-        {
-          /* The BMI270 adds one dummy byte after the read address. */
-          if (length > 2 && bytes[1] == 0)
-            {
-              ret = read_registers(bytes[0] & 0x7f, result + 2, length - 2);
-            }
-        }
-      else
-        {
-          ret = write_registers(bytes[0], bytes + 1, length - 1);
-        }
-    }
-  if (ret < 0)
-    {
-      spi_fault = true;
-      if (result)
-        {
-          memset(result, 0xff, length);
-        }
-    }
-  else
-    {
-      spi_transactions++;
-    }
-  leave_critical_section(flags);
-}
-
-static const struct spi_ops_s spi_ops =
-{
-  .lock = spi_lock,
-  .select = spi_select,
-  .setfrequency = spi_frequency,
-  .setmode = spi_mode,
-  .setbits = spi_bits,
-  .exchange = spi_exchange,
-};
-static struct spi_dev_s bus = { .ops = &spi_ops };
-
-static int install_bus(void)
-{
-  int ret = spi_register(&bus, 2);
-  if (ret >= 0)
-    {
-      puts("IMU_FIXTURE bus=spi path=/dev/spi2");
-    }
-  return ret;
-}
-
-static bool bus_ready(void)
-{
-  return spi_transactions > 0 && !spi_fault;
-}
-
-static bool bus_idle(void)
-{
-  return !spi_locked && !spi_selected && !spi_fault;
-}
-
-#else
-
-static bool bus_open;
-
-static int bus_setup(struct i2c_master_s *dev)
-{
-  (void)dev;
-  irqstate_t flags = enter_critical_section();
-  bus_open = true;
-  leave_critical_section(flags);
-  return 0;
-}
-
-static int bus_shutdown(struct i2c_master_s *dev)
-{
-  (void)dev;
-  irqstate_t flags = enter_critical_section();
-  bus_open = false;
-  leave_critical_section(flags);
-  return 0;
-}
-
-static int transfer(struct i2c_master_s *dev, struct i2c_msg_s *msgs,
-                    int count)
-{
-  (void)dev;
-  if (count != 1 && count != 2)
-    {
-      return -EINVAL;
-    }
-
-  for (int i = 0; i < count; i++)
-    {
-      if (msgs[i].addr != 0x68 || msgs[i].frequency != I2C_SPEED_FAST ||
-          msgs[i].buffer == NULL || msgs[i].length <= 0 ||
-          msgs[i].length > 64)
-        {
-          return -EINVAL;
-        }
-    }
-
-  irqstate_t flags = enter_critical_section();
-  int ret = -EINVAL;
-  if (bus_open && count == 1 && msgs[0].flags == 0 && msgs[0].length > 1)
-    {
-      ret = write_registers(msgs[0].buffer[0], msgs[0].buffer + 1,
-                            msgs[0].length - 1);
-    }
-  else if (bus_open && count == 2 && msgs[0].flags == I2C_M_NOSTOP &&
-           msgs[0].length == 1 && msgs[1].flags == I2C_M_READ)
-    {
-      ret = read_registers(msgs[0].buffer[0], msgs[1].buffer, msgs[1].length);
-    }
-
-  leave_critical_section(flags);
-  return ret;
-}
-
-static const struct i2c_ops_s bus_ops =
-{
-  .transfer = transfer,
-  .setup = bus_setup,
-  .shutdown = bus_shutdown,
-};
-
-static struct i2c_master_s bus =
-{
-  .ops = &bus_ops,
-};
-
-static int install_bus(void)
-{
-  int ret = i2c_register(&bus, 0);
-  if (ret >= 0)
-    {
-      puts("IMU_FIXTURE bus=i2c path=/dev/i2c0");
-    }
-  return ret;
-}
-
-static bool bus_ready(void)
-{
-  return bus_open;
-}
-
-static bool bus_idle(void)
-{
-  return !bus_open;
-}
-
-#endif
 
 static int gpio_read(struct gpio_dev_s *dev, bool *high)
 {
@@ -430,33 +202,31 @@ static struct gpio_dev_s int1 =
   .gp_ops = &irq_ops,
 };
 
-int bmi270_fixture_install(void)
+const char sensor_name[] = "bmi270";
+const uint8_t sensor_address = 0x68;
+const size_t sensor_read_prefix = 2;
+
+int sensor_install(void)
 {
   reset_sensor();
-  int ret = install_bus();
-  return ret < 0 ? ret : gpio_pin_register_byname(&int1, "gpio-sim-imu");
+  return gpio_pin_register_byname(&int1, "gpio-sim-imu");
 }
 
-bool bmi270_fixture_irq_waiting(void)
+bool sensor_ready(void)
 {
-  irqstate_t flags = enter_critical_section();
   /* Observe the upper half's waiter without retaining the pollfd. */
-  bool waiting = int1.fds[0] != NULL;
-  leave_critical_section(flags);
-  return waiting;
+  return int1.fds[0] != NULL;
 }
 
-int bmi270_fixture_push(bool full)
+int sensor_push(bool full)
 {
-  irqstate_t flags = enter_critical_section();
-  if (!bus_ready() || !irq_enabled || irq_handler == NULL || int1.fds[0] == NULL ||
+  if (!irq_enabled || irq_handler == NULL || int1.fds[0] == NULL ||
       fifo_count != 0 ||
       overflow || registers[INTERNAL_STATUS] != 1 ||
       registers[POWER_CTRL] != 6 || registers[FIFO_CONFIG] != 0xc0 ||
       registers[INT_MAP] != 0x0b || registers[INT1_CONFIG] != 0x0a ||
       registers[FIFO_WATERMARK] != FRAME_BYTES)
     {
-      leave_critical_section(flags);
       return -EINVAL;
     }
 
@@ -466,11 +236,8 @@ int bmi270_fixture_push(bool full)
     {
       for (int i = 0; i < FRAMES; i++)
         {
-          const int16_t axes[] =
-          {
-            1024 + 128 * i, -2048 - 128 * i, 512 + 64 * i,
-            -4096 - 256 * i, 2048 + 256 * i, 8192 - 512 * i,
-          };
+          int16_t axes[6];
+          fixture_axes(i, axes);
           for (size_t axis = 0; axis < sizeof(axes) / sizeof(axes[0]); axis++)
             {
               uint16_t raw = (uint16_t)axes[axis];
@@ -485,17 +252,13 @@ int bmi270_fixture_push(bool full)
 
   /* Same callback the NuttX upper half installs on a physical pin. */
   irq_handler(&int1, 0);
-  leave_critical_section(flags);
   return 0;
 }
 
-bool bmi270_fixture_idle(void)
+bool sensor_idle(void)
 {
-  irqstate_t flags = enter_critical_section();
-  bool idle = bus_idle() && !irq_enabled && fifo_count == 0 &&
-              int1.fds[0] == NULL && int1.register_count == 0 &&
-              registers[POWER_CTRL] == 0 && registers[INT_MAP] == 0 &&
-              (registers[INT1_CONFIG] & 8) == 0;
-  leave_critical_section(flags);
-  return idle;
+  return !irq_enabled && fifo_count == 0 &&
+         int1.fds[0] == NULL && int1.register_count == 0 &&
+         registers[POWER_CTRL] == 0 && registers[INT_MAP] == 0 &&
+         (registers[INT1_CONFIG] & 8) == 0;
 }

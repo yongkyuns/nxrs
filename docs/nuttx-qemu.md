@@ -71,9 +71,50 @@ The older core-only x86 simulator deliberately retains its two-invocation cleanu
 test; the separate ordinary-std lifecycle probe covers fresh-kernel std startup
 and cleanup repeatedly.
 
+## Prepare the host tools
+
+Use the pinned ESP32-S3 compiler and emulator on Linux x86-64 or Apple Silicon
+macOS. On x64 Windows, use WSL2 with Ubuntu 24.04 and follow the Linux steps
+below. An Intel Mac can use an x86-64 Linux virtual machine. These commands
+build NuttX firmware in a Unix environment and need no connected board.
+
+### Linux (including Windows WSL2)
+
+If using Windows, install Ubuntu from PowerShell and start its WSL2 terminal.
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+Keep the checkout and build files in the Linux home directory so Git
+symlinks and Unix file permissions work normally. In the Ubuntu terminal,
+install Rust with rustup and complete the
+[Ubuntu prerequisites](../website/guide/firmware.md#prepare-ubuntu).
+
+### Apple Silicon macOS
+
+Install Xcode Command Line Tools (`xcode-select --install`), Rust with rustup
+and the following Homebrew packages. The emulator uses Homebrew's native
+shared libraries, and NuttX needs GNU make and sed.
+
+```sh
+brew install make gnu-sed gperf cmake ninja pkg-config xz python pixman libgcrypt sdl2-compat
+git submodule update --init
+python3 -m venv target/qemu-venv
+source target/qemu-venv/bin/activate
+python3 -m pip install kconfiglib==14.1.0 esptool==4.8.1
+bash tools/install-qemu-tools.sh
+```
+
+The installer verifies the Apple Silicon compiler and emulator archives and
+builds the ROMFS creation tool in the local bundle. Run the firmware build and
+QEMU commands from the checkout in a dedicated Bash shell, after sourcing
+`target/qemu-tools/environment.sh` to select the bundled compiler and GNU tools.
+The pinned Xtensa Rust distribution has no Intel macOS archive.
+
 ## Reproduce on Linux x86-64
 
-Install the dependencies from the QEMU workflow, then:
+After preparing the Linux tools, run:
 
 ```sh
 git submodule update --init
