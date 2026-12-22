@@ -66,13 +66,6 @@ impl Input for EdgeInput {
 pub fn open<F: FnMut(Event) -> bool + Send + 'static>(sink: F) -> Result<impl Session, Error> {
     let pwm_device = option_env!("NXRS_PULSE_PWM_DEVICE").ok_or(Error::Unsupported)?;
     let input_device = option_env!("NXRS_PULSE_INPUT_DEVICE").ok_or(Error::Unsupported)?;
-    let stack_bytes: usize = option_env!("NXRS_PULSE_STACK_BYTES")
-        .ok_or(Error::InvalidConfig)?
-        .parse()
-        .map_err(|_| Error::InvalidConfig)?;
-    if !(8192..=262144).contains(&stack_bytes) {
-        return Err(Error::InvalidConfig);
-    }
     let lease = ADMISSION.acquire()?;
     let cancel = readiness::Cancel::new(nuttx::pipe).map_err(|_| Error::Io)?;
     let interrupt =
@@ -98,7 +91,6 @@ pub fn open<F: FnMut(Event) -> bool + Send + 'static>(sink: F) -> Result<impl Se
         source,
         cancel,
         lease,
-        stack_bytes,
         sink,
     )
 }

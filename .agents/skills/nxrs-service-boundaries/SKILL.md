@@ -24,7 +24,9 @@ whether another type, crate or worker is needed.
   composition. Keep optional diagnostic code behind the existing `probe` feature.
 - Reuse the owner's wait point and bounded storage where possible. Explain
   each new task, queue, buffer, allocation and dependency, including its
-  lifecycle, failure behavior and memory cost.
+  lifecycle, failure behavior and memory cost. Follow the source-owned worker
+  stack reservations and measured headroom in the
+  [embedded execution requirements](../../../docs/architecture.md#embedded-execution-requirements).
 - Size delivery storage from production rates, bursts, consumer stalls and
   outstanding reservations. Select latest-state or ordered delivery from the
   consumer contract. Account for wakeups, copies, contention and backlog drain

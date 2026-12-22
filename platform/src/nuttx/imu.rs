@@ -33,11 +33,10 @@ macro_rules! declare_sensor_reference {
     ($name:ident, $sensor:ty, $reference:tt) => {};
 }
 macro_rules! declare_device {
-    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $binding:expr, $irq:expr, $stack:expr, $reference:tt) => {
+    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $binding:expr, $irq:expr, $reference:tt) => {
         static $name: Instance<$sensor, $resources> = Instance::new(
             $id,
             $irq,
-            $stack,
             |trace| $open($binding, trace),
             |bus, settings| {
                 let interface = bus

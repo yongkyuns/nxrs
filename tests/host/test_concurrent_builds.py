@@ -112,7 +112,7 @@ class Witness:
                                      "wake": {"kind": "periodic"}},
                              "navigation": {"compatible": "u-blox,neo-m9n", "bus": "receiver_uart"}},
                  "aliases": {"imu": "imu", "gnss": "navigation"}, "imu_implementation": chip,
-                 "gnss_implementation": "NeoM9n", "stack_bytes": 16384, "gnss_stack_bytes": 16384}
+                 "gnss_implementation": "NeoM9n"}
         overlays = [str(source / "tests/host/fixtures/lsm6dso-overlay.toml")] if alternate else []
         profiles = [str(source / name)
                     for name in ("platform/cores3/profile.toml", *CHECK.BOARD_SOURCES)]
@@ -131,12 +131,12 @@ class Witness:
         generated = {
             "imu": "// Generated canonical device instances.\n"
                 f'declare_device!(PRIMARY_DEVICE, "imu", {driver}, resources::I2cResource, resources::open_i2c, '
-                f'(resource::Config {{ path: "{device}", frequency: {frequency} }}, {address}), None, 16384, true);\n'
+                f'(resource::Config {{ path: "{device}", frequency: {frequency} }}, {address}), None, true);\n'
                 "pub mod devices {\npub use super::unavailable_secondary as secondary;\n"
                 "pub fn r#imu() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n"
                 "pub fn r#primary_imu() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n}\n",
             "gnss": '// Generated canonical device instances.\ndeclare_device!(PRIMARY_DEVICE, "navigation", '
-                '::r#ubx::NeoM9n<Serial>, "/dev/ttyS1", 38400, 16384, false);\npub mod devices {\n'
+                '::r#ubx::NeoM9n<Serial>, "/dev/ttyS1", 38400, false);\npub mod devices {\n'
                 "pub fn r#navigation() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n"
                 "pub fn r#primary_gnss() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n}\n"}
         configurations = {}

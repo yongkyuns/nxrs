@@ -81,7 +81,7 @@ fn succeeded(command: &mut Command) {
 }
 fn profile() -> Profile {
     Profile::from_data(
-        json!({"name":"fixture","hal":{"detector":"mock"},"detector":{"model":"pico","stack-bytes":16384,"sample-ms":100}}),
+        json!({"name":"fixture","hal":{"detector":"mock"},"detector":{"model":"pico","sample-ms":100}}),
         vec![],
     )
 }
@@ -418,7 +418,7 @@ lsm6dso = { package = "nxrs-lsm6dso", path = "../lsm6dso", optional = true }
     let sdk = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut profile = Profile::resolve(&sdk, "m5stack-cores3-gnss").unwrap();
     profile.data["hal"]["detector"] = json!("nuttx");
-    profile.data["detector"] = json!({"model":"pico", "stack-bytes":16384, "sample-ms":100});
+    profile.data["detector"] = json!({"model":"pico", "sample-ms":100});
     for chips in [vec!["bmi270"], vec!["lsm6dso"], vec!["bmi270", "lsm6dso"]] {
         // Keep the real driver declarations, replacing only physical graph values.
         let mut data = profile.data.clone();

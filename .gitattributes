@@ -3,3 +3,7 @@ upstream/**/*.patch -text -whitespace
 
 # The pinned upstream source fixture must match the patch preimage on every host.
 tests/nuttx-std/backtrace/upstream-backtrace.rs -text
+
+# Generated profile editor schemas and website reference are checked byte-for-byte.
+tools/build-support/schema/*.json text eol=lf
+docs/profile-settings.md text eol=lf

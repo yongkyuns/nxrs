@@ -8,7 +8,6 @@ interface = "wlan0"
 
 [detector]
 model = "pico"
-stack-bytes = 131072
 sample-ms = 750
 compute-core = 1
 

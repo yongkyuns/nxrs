@@ -204,11 +204,11 @@ mod tests {
         assert_eq!(imu.matches("static PLAYBACK").count(), 1);
         assert_eq!(imu.matches("include_bytes!").count(), 1);
         assert!(!gnss.contains("include_bytes!"));
-        assert!(imu.contains("declare_device!(PRIMARY_DEVICE, \"onboard\", 0, 3584)"));
-        assert!(imu.contains("declare_device!(DEVICE_1, \"imu\", 1, 3584)"));
+        assert!(imu.contains("declare_device!(PRIMARY_DEVICE, \"onboard\", 0)"));
+        assert!(imu.contains("declare_device!(DEVICE_1, \"imu\", 1)"));
         assert!(imu.contains("pub fn r#primary_imu()"));
         assert!(imu.contains("pub fn r#secondary()"));
-        assert!(gnss.contains("declare_device!(PRIMARY_DEVICE, \"navigation\", 5376)"));
+        assert!(gnss.contains("declare_device!(PRIMARY_DEVICE, \"navigation\")"));
         assert!(!imu.contains("Bmi270"));
         assert!(!gnss.contains("NeoM9n"));
         assert_eq!(
@@ -313,7 +313,7 @@ mod tests {
             "[playback]\ndataset = 'recording.bin'\nspeed = 2\n",
         )
         .unwrap();
-        assert!(resolve().unwrap_err().contains("unknown field"));
+        assert!(resolve().unwrap_err().contains("playback.speed"));
         fs::write(&overlay, "[playback]\ndataset = 'missing.bin'\n").unwrap();
         assert!(resolve().unwrap_err().contains("playback.dataset"));
         fs::write(&overlay, "[playback]\ndataset = 'recording.bin'\n").unwrap();

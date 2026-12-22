@@ -54,7 +54,7 @@ pub(crate) struct Microphone {
 impl Microphone {
     pub(crate) fn start(origin: Instant) -> Result<Self, ::tls::Error> {
         let stream = device::audio::primary_audio()
-            .stream(16 * 1024)
+            .stream()
             .map_err(|_| ::tls::Error::Io)?;
         Ok(Self {
             origin,

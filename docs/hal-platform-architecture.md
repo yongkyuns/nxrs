@@ -224,8 +224,9 @@ are only board variants. The build rejects a missing implementation.
 The architecture audit checks shared providers for hardware-specific API calls,
 private hardware headers, and target-identity conditions.
 
-Platform factories supply resource budgets such as worker stack size. Providers
-report capabilities; shared behavior does not infer them from the OS name.
+Platform factories supply hardware resource configuration. Worker owners define
+stack reservations in Rust code. Providers report capabilities, which shared
+behavior consumes directly.
 Ordinary `cfg(test)` and language/ABI requirements inside a platform provider
 remain appropriate.
 The exact `#[cfg(not(target_os = "none"))]` gate may omit a std-only public
@@ -500,7 +501,8 @@ directory. Keep test-only provider injection explicit at module boundaries.
 
 Services consume `detector::Detector` directly and have no model feature
 forwarding or model compatibility facade. A product profile's `[detector]` table
-selects `model = "pico"` or `"vww"`, `stack-bytes` and `sample-ms`. The firmware
+selects `model = "pico"` or `"vww"` and `sample-ms`. The detector owns the
+stack requirement for each model. The firmware
 frontend asks Cargo for the selected production graph with the build's actual
 compiler, target, configuration, features and default-feature settings. It derives
 the required internal model feature only when Cargo selects the detector HAL.

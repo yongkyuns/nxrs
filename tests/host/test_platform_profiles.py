@@ -279,23 +279,22 @@ class FirmwareFrontendTests(unittest.TestCase):
 
     def test_controller_uses_the_existing_same_pad_peripheral_profiles(self):
         cases = (
-            ("wroom-pulse", "/dev/pwm0", "/dev/gpio2", 16384,
+            ("wroom-pulse", "/dev/pwm0", "/dev/gpio2",
              ("ESP32S3_DEVKIT_GPIO_IRQ_PIN=14", "ESPRESSIF_LEDC_CHANNEL0_PIN=14",
               "ESPRESSIF_LEDC_GPIO_READBACK=y")),
-            ("pico2w-pulse", "/dev/pwm7", "/dev/gpio14", 8192,
+            ("pico2w-pulse", "/dev/pwm7", "/dev/gpio14",
              ("RP23XX_PWM7A_GPIO=14", "RASPBERRYPI_PICO_2_GPIO_IRQ_RISING=y")),
         )
-        for name, pwm, pin, stack, native in cases:
+        for name, pwm, pin, native in cases:
             with self.subTest(profile=name):
                 data = PLATFORM_CONFIG.resolve(name)
                 self.assertEqual(data["hal"]["pulse"], "nuttx")
-                self.assertEqual(data["pulse"], {"pwm-device": pwm, "input-device": pin,
-                                                  "stack-bytes": stack})
+                self.assertEqual(data["pulse"], {"pwm-device": pwm, "input-device": pin})
                 self.assert_native(data["kconfig"]["require"], *native, "DEV_GPIO_NPOLLWAITERS=1")
                 output = PLATFORM_CONFIG.cargo_output(data, "pulse", "nuttx")
                 self.assertIn(f"cargo:rustc-env=NXRS_PULSE_PWM_DEVICE={pwm}", output)
                 self.assertIn(f"cargo:rustc-env=NXRS_PULSE_INPUT_DEVICE={pin}", output)
-                self.assertIn(f"cargo:rustc-env=NXRS_PULSE_STACK_BYTES={stack}", output)
+                self.assertFalse(any("NXRS_PULSE_STACK_BYTES" in line for line in output))
 
     def test_controller_uses_hardware_profiles_without_weakening_qualification_admission(self):
         manifest = "website/examples/pulse-controller/Cargo.toml"
@@ -332,14 +331,14 @@ class FirmwareFrontendTests(unittest.TestCase):
                          {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000})
         self.assertEqual(graph["devices"]["imu"]["address"], 0x68)
         self.assertEqual(graph["devices"]["imu"]["wake"], {"kind": "periodic"})
-        self.assertEqual((graph["stack_bytes"], graph["gnss_stack_bytes"]), (16384, 16384))
+        self.assertNotIn("stack_bytes", graph)
+        self.assertNotIn("gnss_stack_bytes", graph)
         for path, value in (
                 (("resources", "receiver_uart", "baud"), True),
                 (("resources", "receiver_uart", "device"), "/dev/../ttyS1"),
                 (("devices", "imu", "address"), 0x70),
                 (("resources", "sensor_bus", "frequency"), 0),
                 (("devices", "imu", "wake"), {"kind": "interrupt", "resource": "missing"}),
-                (("gnss", "stack-bytes"), 1),
                 (("hal", "gnss"), "mock"),
                 (("hal", "imu"), "mock")):
             with self.subTest(path=path, value=value):

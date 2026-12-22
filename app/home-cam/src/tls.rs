@@ -43,6 +43,19 @@ pub struct TlsOptions {
     pub stack_bytes: usize,
     pub poll_interval: Duration,
 }
+impl Default for TlsOptions {
+    fn default() -> Self {
+        Self {
+            // The same MCU reservation covers compact and full TLS records.
+            stack_bytes: if usize::BITS == 64 || cfg!(debug_assertions) {
+                64 * 1024
+            } else {
+                32 * 1024
+            },
+            poll_interval: Duration::from_millis(2),
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TlsStats {
     pub handshakes: u64,

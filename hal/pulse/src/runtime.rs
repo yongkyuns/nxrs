@@ -63,6 +63,9 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+// Pulse collection and its delivery callback share one worker stack.
+const ACQUISITION_STACK_BYTES: usize = if usize::BITS == 64 { 32 * 1024 } else { 2 * 1024 };
+
 pub(crate) struct Managed<O: Output, C: Wake> {
     // Output is retired before cancellation storage; the source retains its
     // own resource lease through cleanup and sink destruction.
@@ -78,7 +81,6 @@ pub(crate) fn start<O, I, C, G, F>(
     input: I,
     cancel: C,
     guard: G,
-    stack_bytes: usize,
     sink: F,
 ) -> Result<Managed<O, C>, Error>
 where
@@ -93,7 +95,7 @@ where
     // Retire the input and sink before releasing the lease, including when
     // the thread cannot start or the callback unwinds.
     let mut source = (input, sink, guard);
-    let worker = Worker::start("pulse-input", stack_bytes, cancel, (), move |stop, _| {
+    let worker = Worker::start("pulse-input", ACQUISITION_STACK_BYTES, cancel, (), move |stop, _| {
         let (input, sink, _guard) = &mut source;
         let run = collect(input, stop, &source_stats, sink);
         let result = input.finish().map_err(|_| Error::Shutdown).and(run);

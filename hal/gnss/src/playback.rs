@@ -10,15 +10,13 @@ pub mod construction {
 pub struct Instance {
     id: &'static str,
     recording: &'static Recording,
-    stack_bytes: usize,
 }
 
 impl Instance {
-    pub const fn new(id: &'static str, recording: &'static Recording, stack_bytes: usize) -> Self {
+    pub const fn new(id: &'static str, recording: &'static Recording) -> Self {
         Self {
             id,
             recording,
-            stack_bytes,
         }
     }
 }
@@ -37,7 +35,7 @@ impl crate::Device for Instance {
         let lease = self.recording.lease_gnss().map_err(map_error)?;
         let endpoint = lease.endpoint();
         session::start(
-            self.stack_bytes,
+            session::ACQUISITION_STACK_BYTES,
             endpoint,
             (sink, lease),
             move |stop, emit| {

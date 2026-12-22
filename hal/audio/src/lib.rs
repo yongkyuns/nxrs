@@ -25,10 +25,10 @@ pub trait Device: ownership::Sealed + Sync {
     /// Ownership lasts until all native buffers and callbacks have retired.
     fn open(&'static self) -> Result<impl Capture, DeviceError>;
 
-    /// Start the existing latest-block worker with the requested stack size.
+    /// Start the existing latest-block worker with the acquisition worker budget.
     /// Acquisition happens in the worker. A competing owner or startup failure
     /// is reported by [`Stream::take`] or [`Stream::stop`].
-    fn stream(&'static self, stack_bytes: usize) -> Result<impl Stream, DeviceError>;
+    fn stream(&'static self) -> Result<impl Stream, DeviceError>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,13 +100,13 @@ mod tests {
     #[test]
     fn unconfigured_named_and_default_capture_are_unavailable() {
         assert!(matches!(open(), Err(DeviceError::Unsupported)));
-        assert!(matches!(stream(16 * 1024), Err(DeviceError::Unsupported)));
+        assert!(matches!(stream(), Err(DeviceError::Unsupported)));
         assert!(matches!(
             construction::primary().open(),
             Err(DeviceError::Unsupported)
         ));
         assert!(matches!(
-            construction::primary().stream(16 * 1024),
+            construction::primary().stream(),
             Err(DeviceError::Unsupported)
         ));
     }

@@ -10,7 +10,6 @@ image-class = "b8c23dde-977a-454f-88ea-7cafafe51a90"
 
 [detector]
 model = "pico"
-stack-bytes = 131072
 sample-ms = 500
 
 [mcuboot]

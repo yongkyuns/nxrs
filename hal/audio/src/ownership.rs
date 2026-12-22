@@ -25,8 +25,8 @@ impl crate::Device for Configured {
     }
 
     #[inline]
-    fn stream(&'static self, stack_bytes: usize) -> Result<impl Stream, DeviceError> {
-        crate::platform::stream(stack_bytes)
+    fn stream(&'static self) -> Result<impl Stream, DeviceError> {
+        crate::platform::stream()
     }
 }
 

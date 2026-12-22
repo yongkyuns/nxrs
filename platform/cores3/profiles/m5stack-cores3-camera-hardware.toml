@@ -22,7 +22,6 @@ normal = 100
 [detector]
 # The raw camera and TLS path let numerical work progress on CPU 0.
 model = "pico"
-stack-bytes = 131072
 sample-ms = 1000
 compute-core = 0
 

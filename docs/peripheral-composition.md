@@ -258,9 +258,6 @@ address = 0x68
 
 [devices.imu.wake]
 kind = "periodic"
-
-[imu]
-stack-bytes = 16384
 ~~~
 
 The `[hal] imu = "nuttx"` binding selects NuttX integration for this capability.
@@ -276,7 +273,7 @@ and move bus speeds, BSP selection and pins into resources. Replace raw resource
 their duplicated Kconfig assignments. Move legacy GNSS UART selection and baud
 settings into a UART resource. A sole IMU or GNSS device is
 the default automatically; with multiple devices of a capability, select its
-default through `[aliases]`. The `[imu]` and `[gnss]` tables can supply `stack-bytes`.
+default through `[aliases]`. The capability HAL owns its acquisition worker stack.
 The resolver rejects unversioned sensor bindings and legacy physical fields
 before SDK setup.
 
@@ -370,7 +367,7 @@ may select a named profile and its declared overlays through `NXRS_PLATFORM` and
 `NXRS_SDK_ROOT`. The composition crate uses one Cargo adapter.
 The driver binding declarations select
 checked-in implementations. Shared build support renders fixed typed I²C/SPI/UART
-resource contracts, an implementation import and the validated stack budget.
+resource contracts and an implementation import.
 
 The `resolved-composition` report includes ordered source hashes, field
 provenance, a semantic digest of the normalized graph and target, and a separate

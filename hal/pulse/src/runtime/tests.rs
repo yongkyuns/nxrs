@@ -140,7 +140,6 @@ fn fixture<G: Send + 'static>(
         },
         TestCancel(control.clone()),
         guard(lease),
-        32768,
         sink,
     )
     .unwrap();

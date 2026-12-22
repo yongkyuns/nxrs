@@ -77,9 +77,9 @@ type Instance<const MODEL: u8> = super::Instance<Sensor<MODEL>, &'static Control
 static A_CONTROL: Control = Control::new();
 static B_CONTROL: Control = Control::new();
 static C_CONTROL: Control = Control::new();
-static A: Instance<0> = Instance::new("front", None, 65_536, |_| Ok(&A_CONTROL), construct);
-static B: Instance<0> = Instance::new("backup", None, 65_536, |_| Ok(&B_CONTROL), construct);
-static C: Instance<1> = Instance::new("auxiliary", None, 65_536, |_| Ok(&C_CONTROL), construct);
+static A: Instance<0> = Instance::new("front", None, |_| Ok(&A_CONTROL), construct);
+static B: Instance<0> = Instance::new("backup", None, |_| Ok(&B_CONTROL), construct);
+static C: Instance<1> = Instance::new("auxiliary", None, |_| Ok(&C_CONTROL), construct);
 
 fn primary() -> &'static impl Device {
     &A
@@ -162,7 +162,6 @@ static RETIRING_CONTROL: Control = Control::new();
 static RETIRING: Instance<0> = Instance::new(
     "retiring",
     None,
-    65_536,
     |_| Ok(&RETIRING_CONTROL),
     construct,
 );

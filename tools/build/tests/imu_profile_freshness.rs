@@ -178,7 +178,7 @@ mod production {
         &Instance::<(), ()>(std::marker::PhantomData)
     }
     macro_rules! declare_device {
-        ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $binding:expr, $irq:expr, $stack:expr, $reference:tt) => {
+        ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $binding:expr, $irq:expr, $reference:tt) => {
             const _: fn() = || { let _: $resource = $open($binding, ()); let _: Option<&str> = $irq; };
             static $name: Instance<$sensor, $resource> = Instance(std::marker::PhantomData);
         };

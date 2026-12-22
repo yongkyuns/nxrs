@@ -36,6 +36,16 @@ the existing communications owner. Do not reintroduce a synchronous console
 sink or a second retained log queue. Keep byte-stream loss and framing explicit;
 see [Motion Tracker system logs](app/motion-tracker/README.md#system-logs-through-telemetry).
 
+Define explicit Rust worker stack reservations in the owning component, using
+`std::thread::Builder::stack_size` or the existing shared acquisition helper.
+Use common measured defaults for embedded workers
+across supported targets. Keep distinct requirements for models, native ABIs
+or genuinely different execution paths with the owning component. Avoid
+profile fields and generated factory arguments for ordinary worker stacks.
+The native application entry task can still use firmware entry metadata.
+Check peak stack usage with the existing resource qualification and retain
+the measured headroom for the affected paths.
+
 # Service ownership and footprint
 
 For service changes, read [Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint)
@@ -150,6 +160,13 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   constructed devices through the shared contract, without chip constructor traits.
   Do not restore per-field Rust schemas or model-enum mappings.
 
+- Keep the profile's authored fields in `tools/build-support/schema/fields.json`.
+  HAL manifests, driver binding declarations and BSP resource mappings supply
+  the available implementation and hardware choices. Regenerate the editor
+  schemas and website reference with `cargo nxrs profile generate` after changing
+  these inputs. The build resolver remains responsible for merged configuration,
+  resource claims and native Kconfig validation. Do not maintain separate lists
+  of settings for editor completion, discovery or documentation.
 - Product profiles are the single source for device/resource composition and
   supported pin selections. Reuse native NuttX Kconfig, board headers and
   initialization for MCU pins and electrical behavior. Resource `kconfig` tables
@@ -271,7 +288,8 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   module boundary; keep cfg conditions out of acquisition logic and individual
   tracing fields/methods.
   Ordinary tests and executables need no diagnostic feature.
-  Product profiles select a detector model and execution budget; build frontends
+  Product profiles select a detector model and sampling interval; the detector owns
+  its model-specific stack requirement. Build frontends
   derive its internal dependency features automatically when the product consumes
   detection. Do not add manual model switches, a second model-selection
   environment variable, or model features to app/service manifests. Explicit

@@ -9,6 +9,9 @@ use std::{
 const READ_TIMEOUT: Duration = Duration::from_millis(100);
 const STOP_TIMEOUT: Duration = Duration::from_millis(250);
 
+/// Worker reservation for native capture, including the wider host ABI.
+pub(crate) const CAPTURE_STACK_BYTES: usize = if usize::BITS == 64 { 64 * 1024 } else { 16 * 1024 };
+
 pub(crate) struct Buffered<C: Wake> {
     block: Arc<Mutex<Option<Block>>>,
     worker: Worker<C, DeviceError>,

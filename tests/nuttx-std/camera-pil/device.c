@@ -40,6 +40,9 @@ static int load_clip(void);
 void __real_board_late_initialize(void);
 #endif
 int nxrs_stream_metrics_cores(uint32_t values[6], uint64_t times[3], uint64_t cores[3]);
+#ifdef CONFIG_SYSTEM_STACKMONITOR
+int stackmonitor_start_main(int argc, char **argv);
+#endif
 
 int pil_clip(const uint8_t **frames, const uint8_t **indices,
              uint32_t *count, uint32_t *unique, uint32_t width, uint32_t height)
@@ -62,6 +65,10 @@ int pil_clip(const uint8_t **frames, const uint8_t **indices,
 
 uint64_t pil_epoch(uint64_t epoch_ms)
 {
+#ifdef CONFIG_SYSTEM_STACKMONITOR
+  /* This fixture may enable the native diagnostic monitor. */
+  stackmonitor_start_main(0, NULL);
+#endif
   struct timespec stamp;
   clock_gettime(CLOCK_MONOTONIC, &stamp);
   uint64_t epoch_us = (uint64_t)stamp.tv_sec * 1000000u + stamp.tv_nsec / 1000u;

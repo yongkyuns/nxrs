@@ -19,9 +19,6 @@ bus = "sensor_bus"
 address = 0x68
 wake = { kind = "interrupt", resource = "imu_irq" }
 
-[imu]
-stack-bytes = 16384
-
 [kconfig.values]
 PIPES = true
 USEC_PER_TICK = 1000

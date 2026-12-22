@@ -34,12 +34,6 @@ battery = "fuel_gauge"
 [display]
 device = "/dev/spi2"
 
-[imu]
-stack-bytes = 3584
-
-[gnss]
-stack-bytes = 5376
-
 [wifi]
 interface = "wlan0"
 exclusive-station = true

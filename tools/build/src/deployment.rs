@@ -150,7 +150,7 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
         .collect();
     let sources = profile.source_hashes()?;
     let detector = profile.detector()?.map(|v| {
-        let mut d = json!({"model":v.model,"stack-bytes":v.stack_bytes,"sample-ms":v.sample_ms});
+        let mut d = json!({"model":v.model,"sample-ms":v.sample_ms});
         if let Some(c) = v.compute_core {
             d["compute-core"] = json!(c)
         }

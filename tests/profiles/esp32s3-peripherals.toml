@@ -109,7 +109,6 @@ device = "/dev/mtdblock0"
 [pulse]
 pwm-device = "/dev/pwm0"
 input-device = "/dev/gpio2"
-stack-bytes = 16384
 
 [composition]
 version = 1

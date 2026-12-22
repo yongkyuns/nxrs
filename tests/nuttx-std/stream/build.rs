@@ -3,7 +3,6 @@ fn main() {
     let config =
         nxrs_build_support::detector_config(&manifest).unwrap_or_else(|error| panic!("{error}"));
     let enabled = config.is_some();
-    let stack = config.as_ref().map_or(128 * 1024, |c| c.stack_bytes);
     let interval = config.as_ref().map_or(750, |c| c.sample_ms);
     let pico = config.as_ref().is_some_and(|c| c.model == "pico");
     let probe = std::env::var_os("CARGO_FEATURE_PROBE").is_some();
@@ -29,7 +28,7 @@ fn main() {
         "pub fn batch_command(_: &[String])->Option<Result<(),String>> { None }\n".into()
     };
     let source = format!(
-        "pub const ENABLED:bool = {enabled};\npub const STACK_BYTES:usize = {stack};\npub const SAMPLE_MS:u64 = {interval};\npub fn open() -> Result<impl detector::Detector, detection_service::Error> {{ {open} }}\npub fn compute_state() -> i32 {{ {context} }}\n"
+        "pub const ENABLED:bool = {enabled};\npub const SAMPLE_MS:u64 = {interval};\npub fn open() -> Result<impl detector::Detector, detection_service::Error> {{ {open} }}\npub fn compute_state() -> i32 {{ {context} }}\n"
     );
     std::fs::write(
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("stream_detector.rs"),

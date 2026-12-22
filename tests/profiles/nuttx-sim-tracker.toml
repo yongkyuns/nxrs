@@ -62,12 +62,6 @@ device = "/dev/spi2"
 [touch]
 device = "/dev/input0"
 
-[gnss]
-stack-bytes = 32768
-
-[imu]
-stack-bytes = 32768
-
 [kconfig.values]
 HOST_ARM64 = true
 SIM_WALLTIME_SLEEP = true

@@ -22,7 +22,7 @@ let frame = microphone.read(Instant::now() + Duration::from_secs(1), &mut sample
 microphone.stop(Instant::now() + Duration::from_secs(1))?;
 ```
 
-The existing `audio::open()` and `audio::stream(stack_bytes)` use the same owner
+The existing `audio::open()` and `audio::stream()` use the same owner
 as the named device. A competing synchronous open returns `Busy`. Streaming
 acquires inside its worker, so `stream()` can return before admission succeeds;
 `Stream::take()` and `Stream::stop()` report admission or startup errors. Named
@@ -66,7 +66,7 @@ native cleanup remains retained after that join.
 Named access moves the existing admission flag into the permanent device. It
 adds no capture-handle fields, allocation, queue or worker. The existing native
 path still uses two 2,560-byte sample buffers and a four-message notification
-queue. Streaming still uses its requested worker stack and one latest-block slot.
+queue. Streaming reserves its 16 KiB MCU worker stack in the HAL and uses one latest-block slot.
 These are source-level bounds, not new measurements of native memory or timing.
 
 `cargo test -p nxrs-audio --lib` checks shared sessions and workers. On Unix hosts

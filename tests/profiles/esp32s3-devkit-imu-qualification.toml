@@ -45,9 +45,6 @@ address = 0x68
 kind = "interrupt"
 resource = "imu_irq"
 
-[imu]
-stack-bytes = 16384
-
 [init]
 stack-bytes = 16384
 

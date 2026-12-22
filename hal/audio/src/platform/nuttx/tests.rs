@@ -186,7 +186,7 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
         state.hold_submit = true;
         state.submitted = false;
     }
-    let mut stream = stream(64 * 1024).unwrap();
+    let mut stream = stream().unwrap();
     let (started, _) = STATE
         .1
         .wait_timeout_while(state(), Duration::from_secs(2), |state| !state.submitted)
@@ -194,7 +194,7 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
     assert!(started.submitted);
     drop(started);
     assert!(matches!(open(), Err(DeviceError::Busy)));
-    let mut competing = super::stream(64 * 1024).unwrap();
+    let mut competing = super::stream().unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         match competing.take() {

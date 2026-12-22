@@ -137,7 +137,7 @@ class HalBoundariesTests(unittest.TestCase):
             state: DeviceState,
             storage: Mutex<Option<device::Device<S>>>,
             let delivery = (sink, Retained(self));
-            session::start(self.stack_bytes, cancel, delivery, run)
+            session::start(session::ACQUISITION_STACK_BYTES, cancel, delivery, run)
         """)
         self.write('tools/build-support/cargo/composition.rs', '''
             fn main() {

@@ -88,13 +88,14 @@ then drains and joins fusion.
 SIL qualification uses the existing single-core `esp32s3-qemu-tracker-coexist`
 profile with 8 MiB of emulated PSRAM and a 240-second recorded replay through a
 GNSS outage. Both initialized estimators completed with zero continuity resets
-and dropped inputs. BLE delivered 22,857 samples per IMU at about 99.5 Hz and
-343 GNSS fixes at 2 Hz when available, including three PPP/TLS reconnects.
-The capture queue peaked at 51 of 969 samples. Joined SRAM and PSRAM heap use,
-free-block counts and largest free blocks were identical after warmup and after
-replay. Fusion had 17,696 of 61,216 stack bytes free at its peak. All product
-workers retained at least 20% stack headroom; the diagnostic `Stack_Monitor`
-reached 312 of 1,784 bytes free (17.5%), above the 256-byte guard. This verifies
+and dropped inputs. BLE delivered 22,852 and 22,851 samples for the two IMUs
+at about 99.5 Hz and 343 GNSS fixes at 2 Hz when available, including three
+PPP/TLS reconnects. The capture queue peaked at 55 of 969 samples. Joined SRAM
+and PSRAM heap use, free-block counts and largest free blocks were identical
+after warmup and after replay. Fusion had 21,248 of 61,216 stack bytes free at its peak. The IMU
+and GNSS acquisition workers retained at least 34.1% and 60.0% respectively.
+All product workers retained at least 20% stack headroom. The diagnostic
+`Stack_Monitor` reached 312 of 1,784 bytes free (17.5%), above the 256-byte guard. This verifies
 software behavior on the emulator; physical timing and multicore performance
 need their own target qualification.
 
@@ -124,8 +125,10 @@ The navigation service also exposes the same output as a typed `FusionSnapshot`.
 Existing USB/BLE capture formats and the dashboard continue showing raw sensors
 and receiver fixes; they do not label those measurements as fused navigation.
 
-Motion Tracker reserves 24 KiB for its firmware task and 60 KiB for its release
-navigation worker. Debug builds keep the navigation service's 2 MiB default.
+Motion Tracker reserves 24 KiB for its firmware entry task. The navigation
+service owns its 60 KiB release worker stack and 2 MiB debug reservation.
+The IMU and GNSS HALs also own their acquisition stack reservations (3,584 and
+6,144 bytes respectively on 32-bit targets).
 The worker shares one stack between the configured estimators. The app reserves
 64 input events for one IMU or 128 for two IMUs, giving about 630 ms of input
 coverage at the dual 100 Hz rates and 2 Hz GNSS. Both configurations publish

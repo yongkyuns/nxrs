@@ -103,7 +103,7 @@ pub fn image_class(p: &Profile) -> Result<[u8; 16]> {
 }
 pub fn protected(p: &Profile) -> Result<bool> {
     match p.data.get("hardware-protection") {
-        None => Ok(false),
+        None => Ok(nxrs_build_support::schema::default_value("hardware-protection").as_bool().unwrap()),
         Some(v) => v
             .as_bool()
             .ok_or("hardware-protection must be boolean".into()),
@@ -200,7 +200,7 @@ pub fn application_config(p: &Profile) -> Result<BTreeMap<String, String>> {
 }
 pub fn watchdog_timeout(p: &Profile) -> Result<u64> {
     let Some(timeout) = p.data.get("boot-watchdog-ms") else {
-        return Ok(9000);
+        return Ok(nxrs_build_support::schema::default_value("boot-watchdog-ms").as_u64().unwrap());
     };
     if p.watchdog_mode() == "runtime" {
         return Err("inherited boot watchdog budget conflicts with runtime watchdog mode".into());
@@ -251,7 +251,7 @@ pub fn init_config(
         .as_u64()
         .filter(|n| *n > 0)
         .ok_or("invalid init stack")?;
-    let args = init.get("args").cloned().unwrap_or(serde_json::json!([]));
+    let args = init.get("args").cloned().unwrap_or_else(|| nxrs_build_support::schema::default_value("init.args").clone());
     let args = args
         .as_array()
         .filter(|a| a.len() <= 16)

@@ -28,7 +28,7 @@ def main() -> None:
             text = f'extends="{host}"\n'
             if config:
                 text += (f'[detector]\nmodel="{config["model"]}"\n'
-                         f'stack-bytes={config["stack-bytes"]}\nsample-ms={config["sample-ms"]}\n')
+                         f'sample-ms={config["sample-ms"]}\n')
             else:
                 text += 'detector={}\n'
             text += '[hal]\ncamera="mock"\n'

@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 import tempfile
+from threading import Event
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +18,26 @@ from prepare import prepare, marked, FRAME_BYTES, HEADER, MAGIC
 
 
 class DecodeTest(unittest.TestCase):
+    def test_stack_monitor_interleave_keeps_only_complete_metrics(self):
+        from run import METRIC_FIELDS, monitor
+
+        complete = "PIL_METRICS " + " ".join(f"{key}=1" for key in sorted(METRIC_FIELDS))
+        payload = (complete + "\nPIL_METRICS epoch_us=1 wall_us=2 cpu_   14 130840 36112 person-detection\n"
+                   "PID SIZE USED THREAD NAME\n13 65304 21904 camera-tls\n").encode()
+        stopped = Event()
+
+        def read(_):
+            stopped.set()
+            return payload
+
+        samples, events, stacks = [], [], []
+        with patch("builtins.print"):
+            monitor(SimpleNamespace(in_waiting=len(payload), read=read),
+                    stopped, samples, events, stacks)
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(events, ["Incomplete PIL_METRICS sample"])
+        self.assertEqual(stacks, ["PID SIZE USED THREAD NAME", "13 65304 21904 camera-tls"])
+
     def test_source_cache_preserves_repeated_frame_order(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "video.avi"

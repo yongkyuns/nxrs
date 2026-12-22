@@ -42,6 +42,7 @@ pub(super) struct Browser {
     pub(super) effect: Option<(FieldKey, Option<String>)>,
     query: Option<Query>,
     search_text: Vec<Vec<String>>,
+    discovery: Option<(serde_json::Value, serde_json::Value)>,
 }
 
 impl Browser {
@@ -96,6 +97,7 @@ impl Browser {
             effect: None,
             query: None,
             search_text,
+            discovery: None,
         }
     }
 
@@ -243,6 +245,12 @@ impl Browser {
             .unwrap_or_else(|| self.selected.min(query.matches.len().saturating_sub(1)));
     }
 
+    pub(super) fn with_discovery(mut self, options: serde_json::Value) -> Self {
+        let schema = nxrs_build_support::schema::editor_schema(&options, false);
+        self.discovery = Some((schema, options));
+        self
+    }
+
     pub(super) fn inspection(&self, root: &Path, draft: &Draft) -> String {
         if let Some(field) = self.field() {
             let value = draft.profile.get(&field.key);
@@ -263,6 +271,19 @@ impl Browser {
                     _ => "request",
                 };
                 lines.push(format!("Native {kind} · {symbol}"));
+            }
+            let path = field.key.path.join(".");
+            let contextual = self.discovery.as_ref().and_then(|(schema, options)|
+                nxrs_build_support::schema::discover_field(schema, options, &path));
+            if let Some(mut definition) = contextual.as_ref().or_else(|| nxrs_build_support::schema::declared_field(&path)) {
+                if field.key.index.is_some() && definition["items"].is_object() {
+                    definition = &definition["items"];
+                }
+                if let Some(description) = definition["description"].as_str() {
+                    lines.push(format!("\n{description}"));
+                }
+                let limits = nxrs_build_support::schema::field_help(definition);
+                if !limits.is_empty() { lines.push(limits); }
             }
             lines.push(if field.editable {
                 "Space Edit · i Compare its NuttX effect".into()

@@ -10,7 +10,6 @@ jpeg-buffer-bytes = 16384
 
 [tls]
 record-bytes = 4096
-worker-stack-bytes = 32768
 
 [settings]
 write-quiescence = "none"

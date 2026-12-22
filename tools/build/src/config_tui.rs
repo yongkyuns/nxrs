@@ -1614,7 +1614,14 @@ impl Screen {
             }
         } else if self.profiles.is_none() {
             match self.session.profile_layers() {
-                Ok(layers) => self.profiles = Some(profiles::Browser::new(layers)),
+                Ok(layers) => {
+                    let browser = profiles::Browser::new(layers);
+                    let browser = match nxrs_build_support::schema::discover(&self.session.root, Some(&self.session.profile), None) {
+                        Ok(options) => browser.with_discovery(options),
+                        Err(_) => browser, // Basic field help remains available from the schema.
+                    };
+                    self.profiles = Some(browser);
+                }
                 Err(error) => self.message = error,
             }
         }

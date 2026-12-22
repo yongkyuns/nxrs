@@ -10,7 +10,6 @@ pub(crate) fn render_instances(
     graph: &Composition,
     catalogs: &crate::bindings::Catalogs,
     capability: &str,
-    stack: u64,
 ) -> Result<String> {
     graph.validate_instances(catalogs, &std::collections::BTreeMap::new())?;
     let mut source = String::from("// Generated canonical device instances.\n");
@@ -92,7 +91,7 @@ pub(crate) fn render_instances(
             None => String::new(),
         };
         source.push_str(&format!(
-            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {stack}, {reference}{period}{pps});\n"
+            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {reference}{period}{pps});\n"
         ));
         instances.insert(id, name);
     }
@@ -107,7 +106,6 @@ pub(crate) fn render_playback_instances(
     graph: &Composition,
     catalogs: &crate::bindings::Catalogs,
     capability: &str,
-    stack: u64,
     playback: &crate::playback::Playback,
 ) -> Result<String> {
     graph.validate_instances(catalogs, &std::collections::BTreeMap::new())?;
@@ -142,7 +140,7 @@ pub(crate) fn render_playback_instances(
             String::new()
         };
         source.push_str(&format!(
-            "declare_device!({name}, {id:?}{lane}, {stack});\n"
+            "declare_device!({name}, {id:?}{lane});\n"
         ));
         instances.insert(id, name);
     }
@@ -264,7 +262,7 @@ mod tests {
         let package = Package::load_capability(&composition, "fixture").unwrap();
         let mut catalogs = crate::bindings::Catalogs::default();
         catalogs.insert("fixture", package.clone()).unwrap();
-        let generated = render_instances(&graph, &catalogs, "fixture", 16384).unwrap();
+        let generated = render_instances(&graph, &catalogs, "fixture").unwrap();
         assert_eq!(generated.matches("declare_device!(").count(), 2);
         assert!(!generated.contains("imu"));
         assert!(!generated.contains("gnss"));
@@ -293,7 +291,7 @@ mod tests {
                     pub fn open_i2c(_: (super::resource::Config<'_>, u8), _: ()) -> I2cResource {{}}
                 }}
                 macro_rules! declare_device {{
-                    ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $value:expr, $irq:expr, $stack:literal, $reference:tt) => {{
+                    ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $value:expr, $irq:expr, $reference:tt) => {{
                         const _: fn() = || {{ let _: $resource = $open($value, ()); let _: Option<&str> = $irq; }};
                         static $name: Instance<$sensor, $resource> = Instance {{ taken: AtomicBool::new(false), marker: PhantomData }};
                     }};
@@ -338,7 +336,7 @@ mod tests {
             String::from_utf8_lossy(&result.stderr)
         );
 
-        let render = |graph: &Composition| render_instances(graph, &catalogs, "fixture", 16384);
+        let render = |graph: &Composition| render_instances(graph, &catalogs, "fixture");
         let mut invalid = graph.clone();
         invalid
             .aliases
@@ -385,14 +383,14 @@ mod tests {
             "imu".into(),
             profile.composition().unwrap().unwrap().devices["imu"].clone(),
         );
-        assert!(render_instances(&invalid, &mixed, "fixture", 16384)
+        assert!(render_instances(&invalid, &mixed, "fixture")
             .unwrap_err()
             .contains("conflicting physical device"));
 
         // The same compatible cannot be instantiated independently by two HAL
         // classes. Aliases, not duplicate capability registrations, share it.
         catalogs.insert("other", package).unwrap();
-        assert!(render_instances(&graph, &catalogs, "fixture", 16384)
+        assert!(render_instances(&graph, &catalogs, "fixture")
             .unwrap_err()
             .contains("multiple capability owners"));
     }
@@ -459,15 +457,15 @@ mod tests {
                     .unwrap(),
             )
             .unwrap();
-        let imu = render_instances(&graph, &catalogs, "imu", 16384).unwrap();
+        let imu = render_instances(&graph, &catalogs, "imu").unwrap();
         assert!(imu.contains("::r#test_imu::AnotherSensor<resources::Bus>"));
         assert!(!imu.contains("unavailable_secondary"));
-        assert!(imu.contains(", 16384, false);"));
+        assert!(imu.contains(", false);"));
         assert!(!imu.contains("peripheral::imu"));
         assert!(imu
             .contains("(resource::Config { path: \"/dev/i2c0\", frequency: 400000 }, 104), None"));
-        let gnss = render_instances(&graph, &catalogs, "gnss", 32768).unwrap();
-        assert!(gnss.contains("::r#ubx::NeoM9n<Serial>, \"/dev/ttyS1\", 38400, 32768"));
+        let gnss = render_instances(&graph, &catalogs, "gnss").unwrap();
+        assert!(gnss.contains("::r#ubx::NeoM9n<Serial>, \"/dev/ttyS1\", 38400, false"));
         for invalid in [
             "",
             "Self",
@@ -527,7 +525,7 @@ mod tests {
                 struct Instance<S, R>(std::marker::PhantomData<(S, R)>);
                 impl<S, R> crate::Device for Instance<S, R> {{}}
                 macro_rules! declare_device {{
-                    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $value:expr, $irq:expr, $stack:literal, $reference:tt) => {{
+                    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $value:expr, $irq:expr, $reference:tt) => {{
                         const _: fn() = || {{ let _: $resources = $open($value, ()); let _: Option<&str> = $irq; }};
                         static $name: Instance<$sensor, $resources> = Instance(std::marker::PhantomData);
                     }};
@@ -540,7 +538,7 @@ mod tests {
                 struct Instance<R>(std::marker::PhantomData<R>);
                 impl<R> crate::Device for Instance<R> {{}}
                 macro_rules! declare_device {{
-                    ($name:ident, $id:literal, $receiver:ty, $path:literal, $baud:literal, $stack:literal, $reference:tt) => {{
+                    ($name:ident, $id:literal, $receiver:ty, $path:literal, $baud:literal, $reference:tt) => {{
                         static $name: Instance<$receiver> = Instance(std::marker::PhantomData);
                     }};
                 }}

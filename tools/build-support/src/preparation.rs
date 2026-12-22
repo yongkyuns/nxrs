@@ -89,7 +89,6 @@ fn render(
             ))
         }
     };
-    let stack = crate::profile::sensor_stack(&profile.data[capability])?;
     let source = if let Some(playback) = profile
         .playback()
         .filter(|_| ["imu", "gnss"].contains(&capability))
@@ -98,11 +97,10 @@ fn render(
             &composition,
             profile.catalogs(),
             capability,
-            stack,
             playback,
         )?
     } else {
-        configuration::render_instances(&composition, profile.catalogs(), capability, stack)?
+        configuration::render_instances(&composition, profile.catalogs(), capability)?
     };
     Ok(Some((format!("{capability}_config.rs"), source)))
 }

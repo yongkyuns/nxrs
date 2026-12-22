@@ -26,6 +26,16 @@ from prepare import HEADER
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "stream"))
 from commission import provision, RUN
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tracker-sim"))
+from stack_headroom import STACK_ROW, check_stack_headroom
+
+METRIC_FIELDS = {
+    "epoch_us", "epoch_ms", "wall_us", "cpu_count", "idle0_us", "idle1_us",
+    "user_used", "kernel_used", "user_free", "user_largest", "kernel_free",
+    "kernel_largest", "delivered", "skipped", "borrowed", "max_copy_us",
+    "total_copy_us", "cache_heap_bytes",
+}
+
 
 def private_json(path, value):
     with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
@@ -99,7 +109,7 @@ def gateway(args, root, stack, manifest):
     return f"rtsp://127.0.0.1:{rtsp}/pil", processes
 
 
-def monitor(console, stopped, samples, events):
+def monitor(console, stopped, samples, events, stacks):
     pending = bytearray()
     while not stopped.is_set():
         pending.extend(console.read(max(1, min(console.in_waiting, 4096))))
@@ -111,10 +121,17 @@ def monitor(console, stopped, samples, events):
             line = row.decode("ascii", errors="replace").strip()
             if line.startswith("PIL_METRICS "):
                 sample = {key: int(value) for key, value in re.findall(r"(\w+)=(\d+)", line)}
-                sample["host_us"] = host_us
-                samples.append(sample)
+                if METRIC_FIELDS <= sample.keys():
+                    sample["host_us"] = host_us
+                    samples.append(sample)
+                else:
+                    # The native stack monitor and resource printer can share
+                    # the same serial line. Keep only complete observations.
+                    events.append("Incomplete PIL_METRICS sample")
                 print(line, flush=True)
-            elif line.startswith(("PIL_BEGIN ", "PIL_REGISTER ", "PIL_LOAD ", "CAMERA_FAIL ", "CAMERA_RETRY ")):
+            elif re.fullmatch(r"PID +SIZE +USED +THREAD NAME", line) or STACK_ROW.fullmatch(row.strip()):
+                stacks.append(line)
+            elif line.startswith(("PIL_BEGIN ", "PIL_REGISTER ", "PIL_LOAD ", "CAMERA_FAIL ", "CAMERA_RETRY ", "CAMERA_GRANT_RETRY ")):
                 events.append(line)
                 print(line, flush=True)
             elif line.startswith(("ESP-ROM", "rst:")) or any(marker in line for marker in
@@ -173,7 +190,7 @@ def run(args):
     case = json.loads(args.labels.read_text())
     if any(manifest[k] != case[k] for k in ("source_sha256", "start_seconds", "crop", "frames", "width", "height") if k in case):
         raise ValueError("labels do not describe the selected recording")
-    metrics, events = [], []
+    metrics, events, stacks = [], [], []
     with tempfile.TemporaryDirectory(prefix="nxrs-camera-pil-") as temporary, ExitStack() as stack:
         root = Path(temporary)
         # Use the existing credential file validation without changing the user's file permissions.
@@ -218,7 +235,7 @@ def run(args):
         provision(console, (root / "authority/commission.bin").read_bytes(), credentials, boot_observation)
         print("Commissioning complete; waiting for authenticated publication", flush=True)
         stop = threading.Event()
-        reader = threading.Thread(target=monitor, args=(console, stop, metrics, events))
+        reader = threading.Thread(target=monitor, args=(console, stop, metrics, events, stacks))
         reader.start()
         try:
             rows, invalid = capture(url, processes, raw, args.seconds)
@@ -229,12 +246,23 @@ def run(args):
                 raise RuntimeError("serial measurement owner did not retire")
             (args.output / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
             (args.output / "events.json").write_text(json.dumps(events, indent=2) + "\n")
+            (args.output / "stacks.log").write_text("\n".join(stacks) + "\n")
             for name in ("control", "media", "ingest"):
                 shutil.copyfile(root / f"{name}.log", args.output / f"{name}.log")
+        (args.output / "frames.json").write_text(json.dumps(rows, indent=2) + "\n")
+        peaks = None
+        if args.check_stack:
+            required = {"camera-tls": 1}
+            if case["labels"]:
+                required["person-detection"] = 1
+            peaks = check_stack_headroom(("\n".join(stacks) + "\n").encode(), required)
+            (args.output / "stack-peaks.json").write_text(json.dumps(peaks, indent=2) + "\n")
         data = summarize(rows, metrics, case["labels"], raw, manifest["frames"], case.get("dma_buffers", 3))
         data["invalid_images"] = invalid
         data["recording_sha256"] = manifest["sha256"]
-        for name, value in (("report", data), ("frames", rows), ("metrics", metrics), ("events", events)):
+        if peaks is not None:
+            data["stack_peaks"] = peaks
+        for name, value in (("report", data), ("metrics", metrics), ("events", events)):
             (args.output / f"{name}.json").write_text(json.dumps(value, indent=2) + "\n")
         print(json.dumps(data, indent=2), flush=True)
         classification = data["classification"]
@@ -260,6 +288,8 @@ if __name__ == "__main__":
     parser.add_argument("--nsh-start", action="store_true", help="Start Home Cam from the NuttShell qualification prompt")
     parser.add_argument("--reset", action="store_true", help="Reset a connected CoreS3 after opening its USB console")
     parser.add_argument("--seconds", type=int, default=75)
+    parser.add_argument("--check-stack", action="store_true",
+                        help="Require the native stack-monitor samples and 15% free stack")
     args = parser.parse_args()
     if args.seconds < 20:
         parser.error("at least 20 seconds are needed for resource sampling")

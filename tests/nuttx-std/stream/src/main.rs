@@ -348,7 +348,7 @@ pub(crate) mod device {
                     WorkerOptions {
                         frame_capacity: BYTES,
                         sample_interval_ms,
-                        stack_bytes: super::model::STACK_BYTES,
+                        stack_bytes: detector::execution_budget().ok_or("detector execution budget unavailable")?.stack_bytes,
                     },
                     Policy::default(),
                     || {

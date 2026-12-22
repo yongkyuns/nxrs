@@ -10,6 +10,11 @@ use std::{
 
 type SessionWorker<C> = Worker<C, DeviceError, AtomicU32>;
 
+// Native and recorded acquisition include delivery callbacks on this stack.
+// The 64-bit native simulator has a wider ABI.
+#[allow(dead_code, reason = "Only native and recorded acquisition use this reservation.")]
+pub(crate) const ACQUISITION_STACK_BYTES: usize = if usize::BITS == 64 { 32 * 1024 } else { 3584 };
+
 pub(crate) fn start<C: Wake>(
     stack_bytes: usize,
     cancel: C,

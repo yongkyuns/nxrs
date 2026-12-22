@@ -250,7 +250,7 @@ class ConsoleResponseTests(unittest.TestCase):
 @unittest.skipUnless(os.name == 'posix', 'target console uses Unix PTYs')
 class BootRejectionTests(unittest.TestCase):
     def boot_with_console(self, *, bad_status=False, missing_status=False,
-                          fatal=False, changed_image=False, exited=False):
+                          fatal=False, changed_image=False, exited=False, stack_used=3000):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = root / 'firmware.bin'
@@ -280,6 +280,13 @@ class BootRejectionTests(unittest.TestCase):
                             expected = '0'
                         return command + '\n' + ('' if missing_status else expected + '\n') + 'nsh>'
                     self.last = command
+                    if command == 'controller on wait 5000 stats':
+                        self.raw.extend(f'\nPID SIZE USED THREAD NAME\n12 8192 {stack_used} pulse-input\n'.encode())
+                        return 'stopped: off\nnsh>'
+                    if command == 'echo stack-result:$?':
+                        return 'stack-result:0\nnsh>'
+                    if command in ('stackmonitor_start', 'stackmonitor_stop'):
+                        return 'nsh>'
                     expected = {
                         'controller': controller.DEFAULT_OUTPUT,
                         'controller on status stop': controller.STOP_OUTPUT,
@@ -309,6 +316,11 @@ class BootRejectionTests(unittest.TestCase):
         self.assertEqual(commands.count('echo $?'), 5)
         self.assertEqual([case['exit_status'] for case in result['invocations']], [0, 0, 0, 1, 0])
         self.assertEqual(result['invocations'][2]['statistics']['processed'], 7)
+        self.assertEqual(result['stack_peaks'][0]['free'], 5192)
+
+    def test_stack_headroom_floor_fails_and_releases_emulator(self):
+        with self.assertRaises(AssertionError):
+            self.boot_with_console(stack_used=7200)
 
     def test_false_success_console_and_image_controls_fail_and_cleanup(self):
         for options in ({'bad_status': True}, {'missing_status': True}, {'fatal': True},

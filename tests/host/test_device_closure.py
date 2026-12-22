@@ -137,7 +137,6 @@ class DeviceClosureFixture(unittest.TestCase):
         graph = {"version": 1, "mode": "hardware", "devices": {
             "imu": imu, "navigation": {"compatible": "u-blox,neo-m9n", "bus": "receiver_uart"}},
             "resources": resources, "aliases": {"imu": "imu", "gnss": "navigation"},
-            "stack_bytes": 16384, "gnss_stack_bytes": 16384,
             "imu_implementation": "Bmi270" if bmi else "Lsm6dso", "gnss_implementation": "NeoM9n"}
         if matrix:
             graph["devices"]["secondary"] = {
@@ -192,12 +191,12 @@ class DeviceClosureFixture(unittest.TestCase):
         declarations = {
             "imu": ('declare_device!(PRIMARY_DEVICE, "imu", ::r#bmi270::Bmi270<resources::Bus, resources::Delay>, '
                     'resources::I2cResource, resources::open_i2c, (resource::Config { path: "/dev/i2c0", '
-                    'frequency: 400000 }, 104), None, 16384, true);') if bmi else (
+                    'frequency: 400000 }, 104), None, true);') if bmi else (
                     'declare_device!(PRIMARY_DEVICE, "imu", ::r#lsm6dso::Lsm6dso<resources::Bus>, '
                     'resources::I2cResource, resources::open_i2c, (resource::Config { path: "/dev/i2c1", '
-                    'frequency: 100000 }, 106), None, 16384, true);'),
+                    'frequency: 100000 }, 106), None, true);'),
             "gnss": 'declare_device!(PRIMARY_DEVICE, "navigation", ::r#ubx::NeoM9n<Serial>, '
-                    '"/dev/ttyS1", 38400, 16384, false);'}
+                    '"/dev/ttyS1", 38400, false);'}
         accessors = {"imu": {"imu": "PRIMARY_DEVICE", "primary_imu": "PRIMARY_DEVICE"},
                      "gnss": {"navigation": "PRIMARY_DEVICE", "primary_gnss": "PRIMARY_DEVICE"}}
         if matrix:

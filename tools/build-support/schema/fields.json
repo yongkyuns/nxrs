@@ -1,0 +1,424 @@
+{
+  "type": "object",
+  "description": "NXRS authored profile settings. Inheritance and overlays may supply omitted fields.",
+  "properties": {
+    "name": {"type": "string", "description": "Profile name, normally determined by its filename or platform default."},
+    "extends": {"type": "string", "description": "Parent profile name. Child settings override inherited settings.", "minLength": 1},
+    "target": {"type": "string", "description": "Rust target triple used for firmware compilation.", "minLength": 1},
+    "target-os": {
+      "type": "array",
+      "description": "Permitted target operating systems.",
+      "items": {"type": "string", "description": "Rust target_os value.", "enum": ["linux", "macos", "windows", "nuttx", "none", "emscripten"]},
+      "minItems": 1
+    },
+    "execution": {"type": "string", "description": "Execution environment. Defaults to nuttx for a board and any otherwise.", "enum": ["any", "std", "nuttx", "core", "web"]},
+    "board": {"type": "string", "description": "NuttX BSP board and configuration in board:configuration form.", "minLength": 1},
+    "board-dir": {"type": "string", "description": "Custom board source directory relative to the declaring profile.", "minLength": 1},
+    "crossdev": {"type": "string", "description": "Native cross-compiler executable prefix."},
+    "machine": {"type": "string", "description": "Expected native ELF architecture."},
+    "image": {"type": "string", "description": "Output firmware image filename.", "minLength": 1},
+    "requires-qemu": {"type": "boolean", "description": "Whether the selected configuration requires QEMU."},
+    "hal": {
+      "type": "object",
+      "description": "Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.",
+      "additionalProperties": {"type": "string", "description": "Provider name. The value none leaves a capability unbound."},
+      "x-nxrs-overlay": true
+    },
+    "composition": {
+      "type": "object",
+      "description": "Versioned physical device or simulation composition.",
+      "properties": {
+        "version": {"type": "integer", "description": "Composition format version.", "enum": [1]},
+        "mode": {"type": "string", "description": "Composition mode.", "enum": ["hardware", "qualification", "simulation"]}
+      },
+      "additionalProperties": false,
+      "required": ["version", "mode"]
+    },
+    "resources": {
+      "type": "object",
+      "description": "Product-defined resource IDs. Multiple devices may share a controller.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "Named physical controller or signal. Its ID is chosen by the product.",
+        "properties": {
+          "binding": {"type": "string", "description": "Board resource binding. The BSP supplies its controller kind and registered path.", "minLength": 1},
+          "frequency": {"type": "integer", "description": "I²C or SPI bus frequency in Hz. The connected device driver constrains allowed values.", "minimum": 1, "maximum": 4294967295},
+          "baud": {"type": "integer", "description": "UART line speed in bits per second. Device bindings constrain the allowed values.", "minimum": 1, "maximum": 4294967295},
+          "kconfig": {
+            "type": "object",
+            "description": "Native pin symbol values, in the BSP pin numbering namespace. A changed table replaces the entire inherited pin assignment.",
+            "additionalProperties": {"type": "integer", "description": "Native pin number.", "minimum": 0}
+          }
+        },
+        "additionalProperties": false
+      },
+      "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"},
+      "x-nxrs-overlay": true
+    },
+    "devices": {
+      "type": "object",
+      "description": "Product-defined physical device IDs. Each device claims its endpoint once.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "Named physical device. Its ID also names the generated Rust accessor.",
+        "properties": {
+          "compatible": {"type": "string", "description": "Driver-compatible identifier declared by a device package.", "minLength": 1},
+          "bus": {"type": "string", "description": "ID of the resource used by this device.", "minLength": 1},
+          "address": {"type": "integer", "description": "I²C seven-bit device address.", "minimum": 0, "maximum": 127},
+          "chip-select": {"type": "integer", "description": "SPI chip-select ID as defined by the board binding.", "minimum": 0, "maximum": 65535},
+          "spi-mode": {"type": "integer", "description": "SPI clock polarity and phase mode.", "minimum": 0, "maximum": 3},
+          "wake": {
+            "type": "object",
+            "description": "IMU FIFO readiness. Omit when the device has no wake configuration.",
+            "properties": {
+              "kind": {"type": "string", "description": "Readiness source. Periodic sampling follows the accepted ODR.", "enum": ["periodic", "interrupt"]},
+              "resource": {"type": "string", "description": "GPIO interrupt resource ID for interrupt wake.", "minLength": 1}
+            },
+            "additionalProperties": false,
+            "required": ["kind"]
+          },
+          "pps": {"type": "string", "description": "Optional GNSS pulse-per-second GPIO interrupt resource ID.", "minLength": 1},
+          "navigation-period-ms": {"type": "integer", "description": "GNSS navigation period in milliseconds.", "minimum": 40, "maximum": 10000}
+        },
+        "additionalProperties": false
+      },
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,63}$"},
+      "x-nxrs-overlay": true
+    },
+    "aliases": {
+      "type": "object",
+      "description": "Logical capability names to device IDs. A bare capability selects the primary device.",
+      "additionalProperties": {"type": "string", "description": "Device ID.", "minLength": 1},
+      "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,64}$"},
+      "x-nxrs-overlay": true
+    },
+    "simulation": {
+      "type": "object",
+      "description": "Coordinated host sensor simulation.",
+      "properties": {
+        "seed": {"type": "integer", "description": "Scenario seed.", "minimum": 0},
+        "endpoints": {
+          "type": "array",
+          "description": "Active simulated capability endpoints.",
+          "items": {"type": "string", "description": "Simulation endpoint.", "enum": ["imu", "gnss"]},
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": ["seed", "endpoints"]
+    },
+    "playback": {
+      "type": "object",
+      "description": "Recorded IMU and GNSS device inputs for firmware qualification.",
+      "properties": {
+        "dataset": {"type": "string", "description": "Recording file path relative to the declaring TOML file.", "minLength": 1}
+      },
+      "additionalProperties": false,
+      "x-nxrs-overlay": true,
+      "required": ["dataset"]
+    },
+    "overlays": {
+      "type": "array",
+      "description": "Ordered overlay file paths relative to this profile.",
+      "items": {"type": "string", "description": "TOML overlay or native .conf fragment path.", "minLength": 1}
+    },
+    "remove-devices": {
+      "type": "array",
+      "description": "Remove inherited devices by ID.",
+      "items": {"type": "string", "description": "Existing ID.", "minLength": 1},
+      "uniqueItems": true,
+      "x-nxrs-overlay": true,
+      "x-nxrs-overlay-only": true
+    },
+    "remove-resources": {
+      "type": "array",
+      "description": "Remove inherited resources by ID.",
+      "items": {"type": "string", "description": "Existing ID.", "minLength": 1},
+      "uniqueItems": true,
+      "x-nxrs-overlay": true,
+      "x-nxrs-overlay-only": true
+    },
+    "remove-aliases": {
+      "type": "array",
+      "description": "Remove inherited aliases by ID.",
+      "items": {"type": "string", "description": "Existing ID.", "minLength": 1},
+      "uniqueItems": true,
+      "x-nxrs-overlay": true,
+      "x-nxrs-overlay-only": true
+    },
+    "build": {
+      "type": "object",
+      "description": "Compiler, ABI and diagnostic build settings.",
+      "properties": {
+        "abi-profile": {"type": "string", "description": "Native ABI qualification scope.", "enum": ["active", "minimal"]},
+        "size-optimized": {"type": "boolean", "description": "Select firmware size optimization."},
+        "compact-inlining": {"type": "boolean", "description": "Select compact LLVM inlining policy."},
+        "diagnostics": {"type": "boolean", "description": "Enable bounded diagnostic capture."},
+        "diagnostics-trace-bytes": {"type": "integer", "description": "Diagnostic trace storage in bytes.", "minimum": 4096, "maximum": 4194304, "multipleOf": 4, "default": 32768},
+        "diagnostics-heap-backtrace-depth": {"type": "integer", "description": "Saved heap allocation backtrace frames.", "minimum": 0, "maximum": 16},
+        "trace-only-backtrace": {"type": "boolean", "description": "Use trace-only panic backtraces."},
+        "panic-immediate-abort": {"type": "boolean", "description": "Abort immediately on panic with trace-only backtraces."},
+        "protected-runtime": {"type": "boolean", "description": "Select supported protected NuttX runtime."}
+      },
+      "additionalProperties": false
+    },
+    "kconfig": {
+      "type": "object",
+      "description": "Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.",
+      "properties": {
+        "values": {
+          "type": "object",
+          "description": "Request a native symbol value.",
+          "additionalProperties": {"type": ["boolean", "integer", "string"], "description": "Native Kconfig literal or \"default\" to release the inherited setting."},
+          "propertyNames": {"pattern": "^[A-Z][A-Za-z0-9_]*$"}
+        },
+        "require": {
+          "type": "object",
+          "description": "Assert the effective native symbol value.",
+          "additionalProperties": {"type": ["boolean", "integer", "string"], "description": "Native Kconfig literal or \"default\" to release the inherited setting."},
+          "propertyNames": {"pattern": "^[A-Z][A-Za-z0-9_]*$"}
+        }
+      },
+      "additionalProperties": false,
+      "x-nxrs-overlay": true
+    },
+    "nuttx-config": {"type": "string", "description": "Path to a native configuration fragment relative to this profile.", "minLength": 1},
+    "cpus": {"type": "integer", "description": "Number of NuttX CPU cores.", "minimum": 1, "maximum": 2},
+    "scheduling": {
+      "type": "object",
+      "description": "Qualified worker priority policy.",
+      "properties": {
+        "background": {"type": "integer", "description": "Background priority.", "minimum": 1, "maximum": 255},
+        "normal": {"type": "integer", "description": "Normal priority. It must be above background.", "minimum": 1, "maximum": 255}
+      },
+      "additionalProperties": false,
+      "required": ["background", "normal"]
+    },
+    "init": {
+      "type": "object",
+      "description": "Run the selected firmware entry point at NuttX startup.",
+      "properties": {
+        "args": {
+          "type": "array",
+          "description": "Bounded entry arguments.",
+          "items": {"type": "string", "description": "Argument string.", "maxLength": 128},
+          "maxItems": 16,
+          "default": []
+        },
+        "console": {"type": "string", "description": "Select startup console.", "enum": ["uart0"]},
+        "network": {"type": "string", "description": "Network initialization ownership.", "enum": ["external", "on-acquire"], "default": "external"},
+        "priority": {"type": "integer", "description": "Startup task priority. Defaults to application metadata.", "minimum": 1, "maximum": 255},
+        "stack-bytes": {"type": "integer", "description": "Entry task stack in bytes. Defaults to application metadata.", "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "camera": {
+      "type": "object",
+      "description": "Camera endpoint and bounded media resources.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered camera device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "jpeg-encoding": {"type": "string", "description": "JPEG encoding implementation.", "enum": ["native", "software", "software-vector"]},
+        "dma-buffer-memory": {"type": "string", "description": "Location of the camera DMA buffers.", "enum": ["user", "internal"]},
+        "dma-buffer-count": {"type": "integer", "description": "Number of camera DMA buffers.", "minimum": 1, "maximum": 3},
+        "width": {"type": "integer", "description": "Image width in pixels (even).", "minimum": 16, "maximum": 640, "multipleOf": 2, "default": 320},
+        "height": {"type": "integer", "description": "Image height in pixels.", "minimum": 16, "maximum": 480, "default": 240},
+        "jpeg-buffer-bytes": {"type": "integer", "description": "Maximum encoded-frame bytes. Defaults to width × height × 2.", "minimum": 1024, "maximum": 614400}
+      },
+      "additionalProperties": false
+    },
+    "audio": {
+      "type": "object",
+      "description": "Native audio capture endpoint.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered audio capture device.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "slot": {"type": "string", "description": "I²S capture slot.", "enum": ["left", "right"]}
+      },
+      "additionalProperties": false,
+      "required": ["device", "slot"]
+    },
+    "watchdog": {
+      "type": "object",
+      "description": "Native watchdog control.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered watchdog endpoint.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "mode": {"type": "string", "description": "Watchdog ownership.", "enum": ["inherited", "runtime"], "default": "inherited"}
+      },
+      "additionalProperties": false,
+      "required": ["device"]
+    },
+    "wifi": {
+      "type": "object",
+      "description": "Native Wi-Fi station settings.",
+      "properties": {
+        "interface": {"type": "string", "description": "Network interface name.", "minLength": 1, "maxLength": 15, "pattern": "^[A-Za-z0-9_-]+$"},
+        "exclusive-station": {"type": "boolean", "description": "Declare exclusive station use.", "default": false}
+      },
+      "additionalProperties": false,
+      "required": ["interface"]
+    },
+    "rtc": {
+      "type": "object",
+      "description": "Real-time clock.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+      },
+      "additionalProperties": false,
+      "required": ["device"]
+    },
+    "flash": {
+      "type": "object",
+      "description": "Flash storage.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+      },
+      "additionalProperties": false,
+      "required": ["device"]
+    },
+    "display": {
+      "type": "object",
+      "description": "Display endpoint.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+      },
+      "additionalProperties": false,
+      "required": ["device"]
+    },
+    "touch": {
+      "type": "object",
+      "description": "Touch input endpoint.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+      },
+      "additionalProperties": false,
+      "required": ["device"]
+    },
+    "led": {
+      "type": "object",
+      "description": "LED set. Defaults to /dev/userleds.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$", "default": "/dev/userleds"}
+      },
+      "additionalProperties": false,
+      "required": ["device"]
+    },
+    "pulse": {
+      "type": "object",
+      "description": "PWM output and GPIO input observation.",
+      "properties": {
+        "pwm-device": {"type": "string", "description": "PWM device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "input-device": {"type": "string", "description": "GPIO input device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+      },
+      "additionalProperties": false,
+      "required": ["pwm-device", "input-device"]
+    },
+    "console": {
+      "type": "object",
+      "description": "Console endpoint.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+      },
+      "additionalProperties": false,
+      "x-nxrs-overlay": true,
+      "required": ["device"]
+    },
+    "detector": {
+      "type": "object",
+      "description": "Vision model and execution budget. An empty table clears inherited detector configuration.",
+      "properties": {
+        "model": {"type": "string", "description": "Detector model.", "enum": ["vww", "pico"]},
+        "sample-ms": {"type": "integer", "description": "Requested detection period in milliseconds.", "minimum": 1, "maximum": 2147483647},
+        "compute-core": {"type": "integer", "description": "PICO compute CPU index for supported NuttX targets.", "minimum": 0, "maximum": 31}
+      },
+      "additionalProperties": false
+    },
+    "cellular": {
+      "type": "object",
+      "description": "Cellular modem connection.",
+      "properties": {
+        "uart": {"type": "string", "description": "Dedicated 115200-baud UART resource ID.", "minLength": 1}
+      },
+      "additionalProperties": false,
+      "required": ["uart"]
+    },
+    "tls": {
+      "type": "object",
+      "description": "TLS memory budget.",
+      "properties": {
+        "record-bytes": {"type": "integer", "description": "TLS record capacity in bytes.", "enum": [4096, 8192], "default": 4096}
+      },
+      "additionalProperties": false,
+      "required": ["record-bytes"]
+    },
+    "settings": {
+      "type": "object",
+      "description": "Persistent settings write policy.",
+      "properties": {
+        "write-quiescence": {"type": "string", "description": "Radio quiescence policy during flash writes.", "enum": ["radio", "none"]}
+      },
+      "additionalProperties": false,
+      "required": ["write-quiescence"]
+    },
+    "mcuboot": {
+      "type": "object",
+      "description": "Signed firmware partition geometry, in bytes.",
+      "properties": {
+        "flash-size": {"type": "integer", "description": "Total flash bytes.", "minimum": 1, "maximum": 4294967295},
+        "primary-offset": {"type": "integer", "description": "Primary slot start offset.", "minimum": 0, "maximum": 4294967295},
+        "secondary-offset": {"type": "integer", "description": "Secondary slot start offset.", "minimum": 0, "maximum": 4294967295},
+        "slot-size": {"type": "integer", "description": "Firmware slot size.", "minimum": 1, "maximum": 4294967295},
+        "scratch-offset": {"type": "integer", "description": "Swap scratch start offset.", "minimum": 0, "maximum": 4294967295},
+        "scratch-size": {"type": "integer", "description": "Swap scratch size.", "minimum": 1, "maximum": 4294967295},
+        "header-size": {"type": "integer", "description": "Image header size.", "minimum": 1, "maximum": 4294967295},
+        "write-align": {"type": "integer", "description": "Flash write alignment.", "minimum": 1, "maximum": 4294967295},
+        "erase-size": {"type": "integer", "description": "Erase sector size.", "minimum": 1, "maximum": 4294967295}
+      },
+      "additionalProperties": false,
+      "required": ["flash-size", "primary-offset", "secondary-offset", "slot-size", "scratch-offset", "scratch-size", "header-size", "write-align", "erase-size"]
+    },
+    "image-class": {"type": "string", "description": "Canonical nonzero UUID identifying compatible firmware."},
+    "boot-watchdog-ms": {"type": "integer", "description": "Inherited boot watchdog timeout in milliseconds.", "minimum": 1, "maximum": 300000, "default": 9000},
+    "hardware-protection": {"type": "boolean", "description": "Enable qualified hardware secure boot and flash encryption policy.", "default": false},
+    "iram-layout": {"type": "string", "description": "Linker fragment for qualified instruction RAM placement.", "minLength": 1},
+    "radio-firmware": {"type": "string", "description": "Radio firmware asset selection.", "enum": ["cyw43439", "cyw43439-bluetooth"]},
+    "math": {
+      "type": "object",
+      "description": "Floating point toolchain and execution policy.",
+      "properties": {
+        "library": {"type": "string", "description": "Math library provider.", "enum": ["toolchain"]},
+        "f32": {"type": "string", "description": "Single-precision execution.", "enum": ["hardware", "software"]},
+        "f64": {"type": "string", "description": "Double-precision execution.", "enum": ["hardware", "software"]},
+        "software-reason": {"type": "string", "description": "Reason for requesting software floating point.", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "memory": {
+      "type": "object",
+      "description": "Qualified separation of native kernel and application heaps.",
+      "properties": {
+        "kernel": {"type": "string", "description": "Kernel heap location.", "enum": ["internal"]},
+        "user": {"type": "string", "description": "Application heap location.", "enum": ["external"]}
+      },
+      "additionalProperties": false,
+      "required": ["kernel", "user"]
+    },
+    "cargo": {
+      "type": "object",
+      "description": "Additive ordinary Cargo feature requests.",
+      "properties": {
+        "default-features": {"type": "boolean", "description": "Enable application default Cargo features."},
+        "features": {
+          "type": "object",
+          "description": "Feature names to enabled or disabled requests.",
+          "additionalProperties": {"type": "boolean", "description": "Request this Cargo feature."}
+        }
+      },
+      "additionalProperties": false,
+      "x-nxrs-overlay": true
+    },
+    "metadata": {"type": "object", "description": "Product annotations. These entries have no build behavior.", "additionalProperties": true}
+  },
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "NXRS profile"
+}

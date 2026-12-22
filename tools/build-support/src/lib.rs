@@ -16,6 +16,7 @@ pub mod preparation;
 pub mod prepared_resource;
 pub mod profile;
 pub mod resolved;
+pub mod schema;
 pub mod source;
 pub mod source_transaction;
 
