@@ -418,7 +418,7 @@ fn typed_imu_profile(mode: &str) -> String {
          [devices.imu]\ncompatible = \"bosch,bmi270\"\nbus = \"sensor_bus\"\naddress = 104\n\
          [devices.imu.wake]\nkind = \"periodic\"\n\
          [aliases]\nimu = \"imu\"\n\
-         [imu]\nstack-bytes = 16384\n"
+"
     )
 }
 

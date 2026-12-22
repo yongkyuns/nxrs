@@ -89,13 +89,6 @@ fn render(
             ))
         }
     };
-    // The common generated factory signature carries the default budget even
-    // for devices without an acquisition worker.
-    let stack = if ["imu", "gnss"].contains(&capability) {
-        crate::profile::sensor_stack(capability, &profile.data[capability])?
-    } else {
-        crate::profile::sensor_stack("imu", &profile.data[capability])?
-    };
     let source = if let Some(playback) = profile
         .playback()
         .filter(|_| ["imu", "gnss"].contains(&capability))
@@ -104,11 +97,10 @@ fn render(
             &composition,
             profile.catalogs(),
             capability,
-            stack,
             playback,
         )?
     } else {
-        configuration::render_instances(&composition, profile.catalogs(), capability, stack)?
+        configuration::render_instances(&composition, profile.catalogs(), capability)?
     };
     Ok(Some((format!("{capability}_config.rs"), source)))
 }

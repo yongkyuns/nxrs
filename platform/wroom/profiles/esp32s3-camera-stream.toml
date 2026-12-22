@@ -12,7 +12,6 @@ normal = 90
 
 [detector]
 model = "pico"
-stack-bytes = 131072
 sample-ms = 500
 compute-core = 1
 

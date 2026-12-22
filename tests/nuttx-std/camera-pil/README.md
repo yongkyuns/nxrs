@@ -89,6 +89,11 @@ python3 tests/nuttx-std/camera-pil/run.py \
   --ffmpeg /path/to/ffmpeg --seconds 75 --output /path/to/results
 ```
 
+For a stack qualification, build with `--kconfig-enable SYSTEM_STACKMONITOR`
+and run with `--check-stack`. The native monitor observes the TLS and detector
+workers during the same recording. The check requires 15% free stack and warns
+below 20%.
+
 The runner measures source schedule and actual borrowed-frame cadence, encoded
 and decoded FPS, the replay-to-host decode latency estimate, fresh PICO observations,
 classification counts for independently labelled frames, per-core CPU use and

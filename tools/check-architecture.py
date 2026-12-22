@@ -556,6 +556,7 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
             compact = re.sub(r'\s+', '', source)
             if ('macro_rules!declare_device' not in compact
                     or 'static$name:Instance<' not in compact
+                    or '$stack' in compact
                     or '$open($binding,trace)' not in compact
                     or '<$sensor>::from_interface(' not in compact):
                 errors.append(f'{relative(nuttx)}: use canonical declarations and the checked-in typed resource factory')
@@ -563,7 +564,7 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
             runtime = re.sub(r'\s+', '', instance.read_text()) if instance.is_file() else ''
             if ('state:DeviceState' not in runtime or 'storage:Mutex<Option<device::Device<S>>>' not in runtime
                     or 'letdelivery=(sink,Retained(self));' not in runtime
-                    or 'session::start(self.stack_bytes,cancel,delivery,' not in runtime
+                    or 'session::start(session::ACQUISITION_STACK_BYTES,cancel,delivery,' not in runtime
                     or 'device::Device::open(config,self.irq_path,trace,&self.state,' not in runtime):
                 errors.append(f'{relative(instance)}: retain per-device storage and ownership through guarded worker retirement')
             for path in (nuttx, instance, instance.parent / 'device.rs'):
@@ -590,9 +591,9 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
             runtime = (hal / 'src/platform/nuttx/mod.rs').read_text()
             compact = re.sub(r'\s+', '', source)
             retirement = re.sub(r'\s+', '', runtime)
-            if ('static$name:Instance<' not in compact or '$stack' not in compact
+            if ('static$name:Instance<' not in compact or '$stack' in compact
                     or 'letdelivery=(sink,Retained(self));' not in retirement
-                    or 'session::start(self.stack_bytes,cancel,delivery,' not in retirement
+                    or 'session::start(session::ACQUISITION_STACK_BYTES,cancel,delivery,' not in retirement
                     or 'storage: Mutex<Option<Active<R>>>' not in runtime
                     or re.search(r'\bstatic\s+OWNED\b', runtime)):
                 errors.append(f'{relative(nuttx)}: GNSS must retain canonical state through guarded retirement')

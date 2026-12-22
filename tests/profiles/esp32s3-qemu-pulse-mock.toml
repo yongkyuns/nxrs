@@ -3,3 +3,8 @@ extends = "esp32s3-qemu-mock"
 
 [hal]
 pulse = "mock"
+
+
+[kconfig.values]
+SYSTEM_STACKMONITOR = true
+SYSTEM_STACKMONITOR_INTERVAL = 1

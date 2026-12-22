@@ -58,7 +58,7 @@ pub fn query(request: Value) -> Result<Value> {
             .detector()?
             .map(|d| {
                 let mut v =
-                    json!({"model":d.model,"stack-bytes":d.stack_bytes,"sample-ms":d.sample_ms});
+                    json!({"model":d.model,"sample-ms":d.sample_ms});
                 if let Some(c) = d.compute_core {
                     v["compute-core"] = json!(c);
                 }

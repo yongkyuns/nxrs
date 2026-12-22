@@ -46,10 +46,12 @@ pub fn open() -> Result<impl Capture, DeviceError> {
     open_device(None)
 }
 
-pub fn stream(stack_bytes: usize) -> Result<impl Stream, DeviceError> {
+pub fn stream() -> Result<impl Stream, DeviceError> {
     let cancel = Cancel::new(nuttx::pipe).map_err(|_| DeviceError::Io)?;
     let reader = cancel.reader.clone();
-    crate::worker::Buffered::start(cancel, stack_bytes, move || open_device(Some(reader)))
+    crate::worker::Buffered::start(cancel, crate::worker::CAPTURE_STACK_BYTES, move || {
+        open_device(Some(reader))
+    })
 }
 
 fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError> {

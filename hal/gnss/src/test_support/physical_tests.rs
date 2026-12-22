@@ -136,7 +136,6 @@ fn instance(id: &'static str) -> &'static Instance<Source> {
         id,
         "/dev/null",
         38400,
-        65536,
         |io| Source {
             io,
             epoch: 0,
@@ -151,7 +150,6 @@ fn aiding_instance() -> &'static Instance<Source> {
         "aided",
         "/dev/null",
         38400,
-        65536,
         |io| Source {
             io,
             epoch: 0,
@@ -166,7 +164,6 @@ fn artifact_instance() -> &'static Instance<Source> {
         "artifact-only",
         "/dev/null",
         38400,
-        65536,
         |io| Source {
             io,
             epoch: 0,

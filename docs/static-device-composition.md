@@ -167,7 +167,7 @@ timing remain target qualification, separate from source inspection.
 
 Audio supports one configured capture endpoint, identified as `audio`.
 `device::audio::audio()`, `primary_audio()` and profile-defined aliases refer to
-the same permanent `audio::Device`. Its `open()` and `stream(stack_bytes)` use
+the same permanent `audio::Device`. Its `open()` and `stream()` use
 the existing admission shared with `audio::open()` and `audio::stream()`. Stream
 acquisition occurs in the worker; admission errors remain stream results.
 Failed stop or Drop retains native buffers and admission for a later open to

@@ -135,7 +135,9 @@ compiled. See the [HAL implementation boundaries](../../docs/hal-platform-archit
 
 The report's `setting-sources` shows where each profile field was written.
 `build-policy` shows the selected NuttX build options and why they were selected;
-`resource-budgets` shows configured stack sizes and priorities. Use `--dry-run`
+`resource-budgets` shows native application entry stack sizes and priorities.
+Rust worker stacks are owned by the components that create them and measured in
+target diagnostics. Use `--dry-run`
 with the actual build flags to include command settings and startup overrides.
 `config show` also includes the resulting native stack settings. Runtime tests
 are still needed to measure actual stack use and workers configured in code.
@@ -397,7 +399,7 @@ fixed default accessors.
 
 Enable `audio` on `nxrs-device` and depend directly on `nxrs-audio` for its
 `Device`, `Capture` and `Stream` traits. `device::audio::primary_audio().open()`
-and `.stream(stack_bytes)` share the same microphone as the default audio
+and `.stream()` share the same microphone as the default audio
 functions. Add `audio_<name> = "audio"` under `[aliases]` in a composition v1
 profile to name that endpoint. The [audio guide](../../hal/audio/README.md)
 shows the complete profile and explains slot selection, asynchronous stream

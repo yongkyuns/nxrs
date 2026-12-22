@@ -13,7 +13,6 @@ use std::sync::Mutex;
 pub struct Instance<S: Imu + Send + 'static, R: 'static> {
     id: &'static str,
     irq_path: Option<&'static str>,
-    stack_bytes: usize,
     state: DeviceState,
     storage: Mutex<Option<device::Device<S>>>,
     open_resources: fn(Trace) -> Result<R, DeviceError>,
@@ -27,14 +26,12 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
     pub const fn new(
         id: &'static str,
         irq_path: Option<&'static str>,
-        stack_bytes: usize,
         open_resources: fn(Trace) -> Result<R, DeviceError>,
         initialize: fn(R, S::Settings) -> Result<S, Error>,
     ) -> Self {
         Self {
             id,
             irq_path,
-            stack_bytes,
             state: DeviceState::new(),
             storage: Mutex::new(None),
             open_resources,
@@ -72,7 +69,7 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
         let delivery = (sink, Retained(self));
         let cancel = readiness::Cancel::new(events::pipe).map_err(|_| DeviceError::Io)?;
         let wake = cancel.reader.clone();
-        session::start(self.stack_bytes, cancel, delivery, move |stop, emit| {
+        session::start(session::ACQUISITION_STACK_BYTES, cancel, delivery, move |stop, emit| {
             let mut storage = self.storage.lock().map_err(|_| DeviceError::Io)?;
             storage
                 .as_mut()

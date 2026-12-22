@@ -33,6 +33,7 @@ pub(crate) fn validate_authored(value: &Value, overlay: bool) -> Result<()> {
     let object = value.as_object().ok_or("profile must be a table")?;
     for (key, value) in object {
         match key.as_str() {
+            "imu" | "gnss" => return Err(format!("{key}: composition uses resources and devices for physical bindings. Acquisition stack budgets belong to the HAL.")),
             "roles" => return Err("rename roles to aliases".into()),
             "remove-roles" => return Err("rename remove-roles to remove-aliases".into()),
             "hal-features" => {

@@ -27,12 +27,6 @@ wake = { kind = "periodic" }
 compatible = "u-blox,neo-m9n"
 bus = "receiver_uart"
 
-[imu]
-stack-bytes = 4096
-
-[gnss]
-stack-bytes = 5376
-
 [console]
 device = "/dev/console"
 

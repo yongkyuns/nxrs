@@ -25,10 +25,8 @@ pub struct Composition {
     pub(crate) aliases: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     imu_implementation: Option<String>,
-    stack_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     gnss_implementation: Option<String>,
-    gnss_stack_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     simulation: Option<SimulationSpec>,
 }
@@ -106,7 +104,6 @@ pub struct ImuBinding<'a> {
     pub transport: ImuTransport,
     pub frequency: u32,
     pub irq_path: Option<&'a str>,
-    pub stack_bytes: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +111,6 @@ pub struct GnssBinding<'a> {
     pub implementation: &'a str,
     pub path: &'a str,
     pub baud: u32,
-    pub stack_bytes: u64,
 }
 
 impl Composition {
@@ -292,7 +288,6 @@ impl Composition {
             transport,
             frequency,
             irq_path,
-            stack_bytes: self.stack_bytes,
         })
     }
 
@@ -306,7 +301,6 @@ impl Composition {
             implementation: self.gnss_implementation.as_deref()?,
             path,
             baud: *baud,
-            stack_bytes: self.gnss_stack_bytes,
         })
     }
 
@@ -663,16 +657,8 @@ pub(crate) fn resolve_with_providers_and_origins(
         }
     }
     for sensor in ["imu", "gnss"] {
-        if data.get(sensor).is_some_and(|settings| {
-            !settings
-                .as_object()
-                .is_some_and(|fields| fields.keys().all(|key| key == "stack-bytes"))
-        }) {
-            return Err(diagnostic(
-                origins,
-                sensor,
-                "composition version 1 uses resources, devices and aliases for physical bindings. Only stack-bytes belongs here",
-            ));
+        if data.get(sensor).is_some() {
+            return Err(diagnostic(origins, sensor, "composition uses resources and devices for physical bindings; acquisition stack budgets belong to the HAL"));
         }
     }
     if let Some(bindings) = data["hal"].as_object() {
@@ -700,10 +686,6 @@ pub(crate) fn resolve_with_providers_and_origins(
             _ => {}
         }
     }
-    let stack_bytes = crate::profile::sensor_stack("imu", &data["imu"])
-        .map_err(|error| diagnostic(origins, "imu.stack-bytes", &error))?;
-    let gnss_stack_bytes = crate::profile::sensor_stack("gnss", &data["gnss"])
-        .map_err(|error| diagnostic(origins, "gnss.stack-bytes", &error))?;
     if header.mode == Mode::Simulation {
         return Ok(Some(Composition {
             version: header.version,
@@ -713,9 +695,7 @@ pub(crate) fn resolve_with_providers_and_origins(
             native_endpoints: BTreeMap::new(),
             aliases: BTreeMap::new(),
             imu_implementation: None,
-            stack_bytes,
             gnss_implementation: None,
-            gnss_stack_bytes,
             simulation,
         }));
     }
@@ -828,9 +808,7 @@ pub(crate) fn resolve_with_providers_and_origins(
         native_endpoints,
         aliases,
         imu_implementation,
-        stack_bytes,
         gnss_implementation,
-        gnss_stack_bytes,
         simulation,
     };
     graph.validate_instances(catalogs, origins)?;
@@ -1506,8 +1484,7 @@ mod tests {
             "composition": {"version":1, "mode":mode},
             "resources": {"i2c": {"kind":"i2c", "device":path, "frequency":400000}},
             "devices": {"imu": {"compatible":"bosch,bmi270", "bus":"i2c", "address":address, "wake":wake}},
-            "aliases": {"imu":"imu"},
-            "imu": {"stack-bytes":16384}
+            "aliases": {"imu":"imu"}
         })
     }
 
@@ -1549,7 +1526,7 @@ mod tests {
                 ])
             );
             let generated =
-                crate::configuration::render_instances(&graph, &catalogs, capability, 16384)
+                crate::configuration::render_instances(&graph, &catalogs, capability)
                     .unwrap();
             assert_eq!(
                 generated
@@ -1684,7 +1661,7 @@ mod tests {
         assert_eq!(names["spare"], "backup");
         assert_eq!(names["backup"], "backup");
         let generated =
-            crate::configuration::render_instances(&graph, &catalogs, "gnss", 16384).unwrap();
+            crate::configuration::render_instances(&graph, &catalogs, "gnss").unwrap();
         assert_eq!(generated.matches("declare_device!(").count(), 2);
         assert!(generated.contains("fn r#spare()"));
         let mut conflict = data.clone();
@@ -1816,7 +1793,6 @@ mod tests {
                 implementation: "NeoM9n",
                 path: "/dev/ttyS1",
                 baud: 38400,
-                stack_bytes: 16384
             }
         );
         assert_eq!(versioned.imu(), None);
@@ -1939,7 +1915,7 @@ mod tests {
             &fixture_catalogs(),
         )
         .unwrap_err()
-        .contains("Only stack-bytes"));
+        .contains("stack budgets belong to the HAL"));
     }
 
     #[test]
@@ -2017,8 +1993,7 @@ mod tests {
                 "resources": {"i2c": {"kind":"i2c", "device":"/dev/i2c0", "frequency":400000}},
                 "devices": {"imu": {"compatible":"bosch,bmi270", "bus":"i2c", "address":104, "wake":{"kind":"periodic"}}},
                 "aliases": {"imu":"imu"}
-            },
-            "imu": {"stack-bytes":16384}
+            }
         });
         assert!(resolve(&nested_legacy_shape, "nuttx", &fixture_catalogs()).is_err());
     }
@@ -2186,7 +2161,7 @@ mod tests {
             .unwrap_err()
             .contains("address"));
         let a = profile("hardware", "/dev/i2c0", 104, json!({"kind":"periodic"}));
-        let b = json!({"imu":{"stack-bytes":16384},"aliases":{"imu":"imu"},"devices":{"imu":{"wake":{"kind":"periodic"},"address":104,"bus":"i2c","compatible":"bosch,bmi270"}},"resources":{"i2c":{"frequency":400000,"device":"/dev/i2c0","kind":"i2c"}},"composition":{"mode":"hardware","version":1}});
+        let b = json!({"aliases":{"imu":"imu"},"devices":{"imu":{"wake":{"kind":"periodic"},"address":104,"bus":"i2c","compatible":"bosch,bmi270"}},"resources":{"i2c":{"frequency":400000,"device":"/dev/i2c0","kind":"i2c"}},"composition":{"mode":"hardware","version":1}});
         let a = serde_json::to_vec(&resolve(&a, "nuttx", &fixture_catalogs()).unwrap().unwrap())
             .unwrap();
         let b = serde_json::to_vec(&resolve(&b, "nuttx", &fixture_catalogs()).unwrap().unwrap())

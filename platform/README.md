@@ -53,7 +53,7 @@ for its required endpoint and aliases.
 
 Named microphone access uses the `audio` feature and a direct `nxrs-audio`
 dependency for its `Device`, `Capture` and `Stream` traits.
-`device::audio::primary_audio().open()` and `.stream(stack_bytes)` share admission
+`device::audio::primary_audio().open()` and `.stream()` share admission
 with the default audio functions. Streaming acquires inside its worker and
 reports startup errors through the stream. The [audio guide](../hal/audio/README.md)
 describes aliases, slot selection and retained ownership after failed cleanup.

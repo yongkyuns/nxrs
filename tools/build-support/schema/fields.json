@@ -213,22 +213,6 @@
       },
       "additionalProperties": false
     },
-    "imu": {
-      "type": "object",
-      "description": "IMU acquisition resource budget.",
-      "properties": {
-        "stack-bytes": {"type": "integer", "description": "Stack bytes per IMU acquisition worker.", "minimum": 3072, "maximum": 262144, "default": 16384}
-      },
-      "additionalProperties": false
-    },
-    "gnss": {
-      "type": "object",
-      "description": "GNSS acquisition resource budget.",
-      "properties": {
-        "stack-bytes": {"type": "integer", "description": "Stack bytes per GNSS acquisition worker.", "minimum": 3072, "maximum": 262144, "default": 16384}
-      },
-      "additionalProperties": false
-    },
     "camera": {
       "type": "object",
       "description": "Camera endpoint and bounded media resources.",
@@ -323,11 +307,10 @@
       "description": "PWM output and GPIO input observation.",
       "properties": {
         "pwm-device": {"type": "string", "description": "PWM device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
-        "input-device": {"type": "string", "description": "GPIO input device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
-        "stack-bytes": {"type": "integer", "description": "Pulse acquisition worker stack in bytes.", "minimum": 8192, "maximum": 262144}
+        "input-device": {"type": "string", "description": "GPIO input device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
       },
       "additionalProperties": false,
-      "required": ["pwm-device", "input-device", "stack-bytes"]
+      "required": ["pwm-device", "input-device"]
     },
     "console": {
       "type": "object",
@@ -344,7 +327,6 @@
       "description": "Vision model and execution budget. An empty table clears inherited detector configuration.",
       "properties": {
         "model": {"type": "string", "description": "Detector model.", "enum": ["vww", "pico"]},
-        "stack-bytes": {"type": "integer", "description": "Detector worker stack in bytes.", "minimum": 1, "maximum": 2147483647},
         "sample-ms": {"type": "integer", "description": "Requested detection period in milliseconds.", "minimum": 1, "maximum": 2147483647},
         "compute-core": {"type": "integer", "description": "PICO compute CPU index for supported NuttX targets.", "minimum": 0, "maximum": 31}
       },
@@ -363,8 +345,7 @@
       "type": "object",
       "description": "TLS memory budget.",
       "properties": {
-        "record-bytes": {"type": "integer", "description": "TLS record capacity in bytes.", "enum": [4096, 8192], "default": 4096},
-        "worker-stack-bytes": {"type": "integer", "description": "TLS worker stack in bytes.", "minimum": 16384, "maximum": 262144, "default": 65536}
+        "record-bytes": {"type": "integer", "description": "TLS record capacity in bytes.", "enum": [4096, 8192], "default": 4096}
       },
       "additionalProperties": false,
       "required": ["record-bytes"]

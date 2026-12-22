@@ -19,13 +19,12 @@ fn main() {
     nxrs_build_support::configure_hal().unwrap_or_else(|error| panic!("{error}"));
     let value = budget.as_ref().map_or("None".to_owned(), |b| {
         format!(
-            "Some(crate::ExecutionBudget {{ stack_bytes: {}, sample_interval_ms: {} }})",
-            b.stack_bytes, b.sample_ms
+            "Some({})", b.sample_ms
         )
     });
     std::fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("execution_budget.rs"),
-        format!("pub(super) const BUDGET: Option<crate::ExecutionBudget> = {value};\n"),
+        format!("pub(super) const SAMPLE_INTERVAL_MS: Option<u64> = {value};\n"),
     )
     .unwrap();
     compile_model::main();

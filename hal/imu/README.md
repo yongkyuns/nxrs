@@ -40,7 +40,9 @@ A device stays Busy through final delivery, sink destruction and resource cleanu
 Failed cleanup leaves that device faulted until restart, without affecting other
 devices. Drop requests cancellation; explicit `join()` establishes retirement.
 The shared acquisition worker implements `Session` directly. Static device storage
-is separate from thread stacks, cancellation state and OS allocations. Opening
+is separate from thread stacks, cancellation state and OS allocations. The HAL
+reserves 3,584 bytes for each 32-bit native or recorded acquisition worker,
+including its delivery callback. Opening
 uses typed function pointers; sample processing and ordinary sinks remain
 statically dispatched, without boxing or a runtime device registry.
 

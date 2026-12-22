@@ -37,11 +37,6 @@ impl Fusion {
                 defaults.publish_every_imu
             },
             fresh_for: crate::tracker::IMU_FRESH,
-            worker_stack_size: if cfg!(debug_assertions) {
-                defaults.worker_stack_size
-            } else {
-                60 * 1024
-            },
             ..defaults
         };
         let (service, inputs) = FusionService::with_config(config);

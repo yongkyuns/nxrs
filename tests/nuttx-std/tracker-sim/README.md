@@ -755,9 +755,11 @@ estimator before causing a terminal IMU failure. This checks filter replacement
 and estimate retirement on the same worker stack. It measures guest idle and fusion task time at scheduler switches
 using the monotonic timer, because the model's performance clock returned
 zero. The corrected run completed all 24,245 inputs without reset or loss.
-The fusion worker used 37,856 of 61,216 usable stack bytes, leaving 38.2%.
-Over the full window the guest CPU was 13.25% busy, of which 11.41% was fusion;
-its highest ten-second occupancy was 20.41%. The original binary failed at
+The fusion worker used 37,864 of 61,216 usable stack bytes, leaving 38.1%.
+The IMU worker used 1,844 of 3,360 bytes and the GNSS worker used 1,788 of
+5,920 bytes, leaving 45.1% and 69.8% respectively. Over the full window the
+guest CPU was 13.23% busy, of which 11.38% was fusion. Its highest ten-second
+occupancy was 20.41%. The original binary failed at
 full filter initialization around 86 seconds into replay. The fault status
 register was `0x00100000` (`STKOF`), and GDB identified the active covariance
 conditioning call. The fix reduced the persistent worker frame from 21,556

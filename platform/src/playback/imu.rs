@@ -7,8 +7,8 @@ pub use ::imu::construction::playback::unavailable_secondary;
 use ::imu::{construction::playback::Instance, Device};
 
 macro_rules! declare_device {
-    ($name:ident, $id:literal, $lane:literal, $stack:literal) => {
-        static $name: Instance = Instance::new($id, &PLAYBACK, $lane, $stack);
+    ($name:ident, $id:literal, $lane:literal) => {
+        static $name: Instance = Instance::new($id, &PLAYBACK, $lane);
     };
 }
 include!(concat!(env!("OUT_DIR"), "/imu_config.rs"));

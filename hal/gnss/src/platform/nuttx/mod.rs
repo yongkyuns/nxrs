@@ -318,7 +318,6 @@ pub struct Instance<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static
     path: &'static str,
     pps_path: Option<&'static str>,
     baud: u32,
-    stack_bytes: usize,
     state: AtomicU8,
     storage: Mutex<Option<Active<R>>>,
     construct: fn(Serial) -> R,
@@ -332,7 +331,6 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> Instance<R> {
         id: &'static str,
         path: &'static str,
         baud: u32,
-        stack_bytes: usize,
         construct: fn(Serial) -> R,
     ) -> Self {
         Self {
@@ -340,7 +338,6 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> Instance<R> {
             path,
             pps_path: None,
             baud,
-            stack_bytes,
             state: AtomicU8::new(0),
             storage: Mutex::new(None),
             construct,
@@ -399,7 +396,7 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
             };
         let stopping = control.as_ref().map(crate::aiding::Owner::stop_handle);
         let cancel = CommandWake(wake.clone());
-        let worker = session::start(self.stack_bytes, cancel, delivery, move |stop, emit| {
+        let worker = session::start(session::ACQUISITION_STACK_BYTES, cancel, delivery, move |stop, emit| {
             let trace = acquisition::probe::Trace::for_source("gnss", self.id);
             let mut storage = self.storage.lock().map_err(|_| DeviceError::Io)?;
             let device = storage.as_mut().ok_or(DeviceError::Io)?;

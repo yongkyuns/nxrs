@@ -53,7 +53,6 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `detector.compute-core` | integer. Minimum 0. Maximum 31 | PICO compute CPU index for supported NuttX targets. |
 | `detector.model` | string. Allowed vww, pico | Detector model. |
 | `detector.sample-ms` | integer. Minimum 1. Maximum 2147483647 | Requested detection period in milliseconds. |
-| `detector.stack-bytes` | integer. Minimum 1. Maximum 2147483647 | Detector worker stack in bytes. |
 | `devices` | object | Product-defined physical device IDs. Each device claims its endpoint once. |
 | `devices.*` | object | Named physical device. Its ID also names the generated Rust accessor. |
 | `devices.*.address` | integer. Allowed 52, 104, 105, 106, 107. Minimum 0. Maximum 127 | I²C seven-bit device address. |
@@ -72,8 +71,6 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `extends` | string | Parent profile name. Child settings override inherited settings. |
 | `flash` | object. Required fields device | Flash storage. |
 | `flash.device` | string | Registered NuttX device path. |
-| `gnss` | object | GNSS acquisition resource budget. |
-| `gnss.stack-bytes` | integer. Minimum 3072. Maximum 262144. Default 16384 | Stack bytes per GNSS acquisition worker. |
 | `hal` | object | Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability. |
 | `hal.audio` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.battery` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
@@ -103,8 +100,6 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hardware-protection` | boolean. Default false | Enable qualified hardware secure boot and flash encryption policy. |
 | `image` | string | Output firmware image filename. |
 | `image-class` | string | Canonical nonzero UUID identifying compatible firmware. |
-| `imu` | object | IMU acquisition resource budget. |
-| `imu.stack-bytes` | integer. Minimum 3072. Maximum 262144. Default 16384 | Stack bytes per IMU acquisition worker. |
 | `init` | object | Run the selected firmware entry point at NuttX startup. |
 | `init.args` | array of string. Default  | Bounded entry arguments. |
 | `init.console` | string. Allowed uart0 | Select startup console. |
@@ -144,10 +139,9 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `overlays` | array of string | Ordered overlay file paths relative to this profile. |
 | `playback` | object. Required fields dataset | Recorded IMU and GNSS device inputs for firmware qualification. |
 | `playback.dataset` | string | Recording file path relative to the declaring TOML file. |
-| `pulse` | object. Required fields pwm-device, input-device, stack-bytes | PWM output and GPIO input observation. |
+| `pulse` | object. Required fields pwm-device, input-device | PWM output and GPIO input observation. |
 | `pulse.input-device` | string | GPIO input device path. |
 | `pulse.pwm-device` | string | PWM device path. |
-| `pulse.stack-bytes` | integer. Minimum 8192. Maximum 262144 | Pulse acquisition worker stack in bytes. |
 | `radio-firmware` | string. Allowed cyw43439, cyw43439-bluetooth | Radio firmware asset selection. |
 | `requires-qemu` | boolean | Whether the selected configuration requires QEMU. |
 | `resources` | object | Product-defined resource IDs. Multiple devices may share a controller. |
@@ -171,7 +165,6 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `target-os` | array of string | Permitted target operating systems. |
 | `tls` | object. Required fields record-bytes | TLS memory budget. |
 | `tls.record-bytes` | integer. Allowed 4096, 8192. Default 4096 | TLS record capacity in bytes. |
-| `tls.worker-stack-bytes` | integer. Minimum 16384. Maximum 262144. Default 65536 | TLS worker stack in bytes. |
 | `touch` | object. Required fields device | Touch input endpoint. |
 | `touch.device` | string | Registered NuttX device path. |
 | `watchdog` | object. Required fields device | Native watchdog control. |

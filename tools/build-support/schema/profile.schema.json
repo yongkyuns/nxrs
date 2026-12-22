@@ -274,12 +274,6 @@
           "maximum": 2147483647,
           "minimum": 1,
           "type": "integer"
-        },
-        "stack-bytes": {
-          "description": "Detector worker stack in bytes.",
-          "maximum": 2147483647,
-          "minimum": 1,
-          "type": "integer"
         }
       },
       "type": "object"
@@ -525,20 +519,6 @@
       ],
       "type": "object"
     },
-    "gnss": {
-      "additionalProperties": false,
-      "description": "GNSS acquisition resource budget.",
-      "properties": {
-        "stack-bytes": {
-          "default": 16384,
-          "description": "Stack bytes per GNSS acquisition worker.",
-          "maximum": 262144,
-          "minimum": 3072,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
     "hal": {
       "additionalProperties": false,
       "description": "Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.",
@@ -782,20 +762,6 @@
     "image-class": {
       "description": "Canonical nonzero UUID identifying compatible firmware.",
       "type": "string"
-    },
-    "imu": {
-      "additionalProperties": false,
-      "description": "IMU acquisition resource budget.",
-      "properties": {
-        "stack-bytes": {
-          "default": 16384,
-          "description": "Stack bytes per IMU acquisition worker.",
-          "maximum": 262144,
-          "minimum": 3072,
-          "type": "integer"
-        }
-      },
-      "type": "object"
     },
     "init": {
       "additionalProperties": false,
@@ -1087,18 +1053,11 @@
           "description": "PWM device path.",
           "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$",
           "type": "string"
-        },
-        "stack-bytes": {
-          "description": "Pulse acquisition worker stack in bytes.",
-          "maximum": 262144,
-          "minimum": 8192,
-          "type": "integer"
         }
       },
       "required": [
         "pwm-device",
-        "input-device",
-        "stack-bytes"
+        "input-device"
       ],
       "type": "object"
     },
@@ -1391,13 +1350,6 @@
             4096,
             8192
           ],
-          "type": "integer"
-        },
-        "worker-stack-bytes": {
-          "default": 65536,
-          "description": "TLS worker stack in bytes.",
-          "maximum": 262144,
-          "minimum": 16384,
           "type": "integer"
         }
       },

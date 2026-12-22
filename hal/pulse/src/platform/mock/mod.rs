@@ -121,7 +121,6 @@ pub fn open<F: FnMut(Event) -> bool + Send + 'static>(sink: F) -> Result<impl Se
         },
         Cancel(shared),
         lease,
-        16384,
         sink,
     )
 }

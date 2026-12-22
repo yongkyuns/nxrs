@@ -48,12 +48,6 @@ kind = "periodic"
 [aliases]
 gnss = "navigation"
 
-[gnss]
-stack-bytes = 16384
-
-[imu]
-stack-bytes = 16384
-
 [kconfig.values]
 PIPES = true
 DEV_GPIO = true

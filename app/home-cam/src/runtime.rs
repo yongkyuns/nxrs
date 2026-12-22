@@ -273,10 +273,7 @@ pub fn run<C: Camera>(
                         .map_err(|e| Failure::Io("listener clone", e))?,
                     std::array::from_fn(|_| vec![0; BYTES]),
                     stream_service::Options::default(),
-                    TlsOptions {
-                        stack_bytes: tls::worker_stack_bytes(),
-                        poll_interval: Duration::from_millis(2),
-                    },
+                    TlsOptions::default(),
                     move || {
                         execution::configure_current(execution::Priority::Normal)
                             .map_err(|_| home_cam::Error::Worker)?;

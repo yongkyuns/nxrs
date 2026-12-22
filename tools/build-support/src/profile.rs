@@ -158,7 +158,6 @@ enum InputKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detector {
     pub model: String,
-    pub stack_bytes: usize,
     pub sample_ms: u64,
     pub compute_core: Option<u64>,
 }
@@ -332,12 +331,6 @@ fn device(v: &Value) -> bool {
     v.as_str().is_some_and(|s| {
         matches(s, r"^/dev/[A-Za-z0-9_/.-]{1,120}$") && !s.split('/').any(|p| p == "..")
     })
-}
-pub(crate) fn sensor_stack(capability: &str, value: &Value) -> Result<u64> {
-    let field = format!("{capability}.stack-bytes");
-    let stack = value.get("stack-bytes").unwrap_or_else(|| crate::schema::default_value(&field));
-    crate::schema::validate_field(&field, stack)?;
-    Ok(stack.as_u64().expect("validated stack bytes"))
 }
 
 #[derive(Default)]
@@ -1024,28 +1017,16 @@ impl Profile {
     /// consumes a capability, and per-device stacks must not be summed here.
     pub fn resource_budgets(&self) -> Result<Value> {
         let mut fields = serde_json::Map::new();
-        let mut insert = |field: &str, value: Value, default: Option<&str>| {
-            let origin = match default {
-                Some(rule) => json!({"kind":"default", "rule":rule}),
-                None => json!({"kind":"profile", "source":self.source_of(field), "field":field}),
-            };
+        let mut insert = |field: &str, value: Value| {
+            let origin = json!({"kind":"profile", "source":self.source_of(field), "field":field});
             fields.insert(field.into(), json!({"value":value, "origin":origin}));
         };
-        for capability in ["imu", "gnss"] {
-            if self.binding(capability) == "nuttx" {
-                let settings = &self.data[capability];
-                insert(&format!("{capability}.stack-bytes"), json!(sensor_stack(capability, settings)?),
-                    settings.get("stack-bytes").is_none().then_some("sensor acquisition stack per device"));
-            }
-        }
-        for owner in ["detector", "pulse", "init"] {
-            if let Some(value) = self.data[owner].get("stack-bytes") {
-                insert(&format!("{owner}.stack-bytes"), value.clone(), None);
-            }
+        if let Some(value) = self.data["init"].get("stack-bytes") {
+            insert("init.stack-bytes", value.clone());
         }
         for (owner, key) in [("init", "priority"), ("scheduling", "background"), ("scheduling", "normal")] {
             if let Some(value) = self.data[owner].get(key) {
-                insert(&format!("{owner}.{key}"), value.clone(), None);
+                insert(&format!("{owner}.{key}"), value.clone());
             }
         }
         Ok(json!({"scope":"Configured entry and profile budgets; excludes source-owned workers, linked instance counts and runtime measurements.",
@@ -1464,7 +1445,6 @@ impl Profile {
         }
         crate::schema::validate_field("detector", v)?;
         let model = v["model"].as_str().ok_or("detector.model is required")?;
-        let stack_bytes = v["stack-bytes"].as_u64().ok_or("detector.stack-bytes is required")? as usize;
         let sample_ms = v["sample-ms"].as_u64().ok_or("detector.sample-ms is required")?;
         let core = v["compute-core"].as_u64();
         if core.is_some() && (v["model"] != "pico" || self.binding("detector") != "nuttx") {
@@ -1472,7 +1452,6 @@ impl Profile {
         }
         Ok(Some(Detector {
             model: model.into(),
-            stack_bytes,
             sample_ms,
             compute_core: core,
         }))
@@ -1568,7 +1547,7 @@ impl Profile {
                 || pulse["pwm-device"] == pulse["input-device"]
             {
                 return Err(
-                    "pulse requires distinct PWM and input device paths and stack-bytes between 8192 and 262144".into(),
+                    "pulse requires distinct valid PWM and input device paths".into(),
                 );
             }
         } else if !pulse.is_null() {
@@ -1618,23 +1597,8 @@ impl Profile {
             }
         }
         let graph = self.composition()?;
-        match (
-            self.binding("gnss"),
-            self.data.get("gnss"),
-            graph.as_ref().and_then(Composition::gnss),
-        ) {
-            ("nuttx", None, None) => return Err("gnss requires device configuration".into()),
-            (provider, Some(_), _) if provider != "nuttx" => {
-                return Err("gnss device configuration requires its NuttX binding".into())
-            }
-            ("nuttx", Some(v), Some(_)) => {
-                sensor_stack("gnss", v)?;
-                crate::schema::validate_field("gnss", v)?;
-            }
-            ("nuttx", Some(_), None) => {
-                return Err("gnss requires a resolved device binding".into())
-            }
-            _ => {}
+        if self.binding("gnss") == "nuttx" && graph.as_ref().and_then(Composition::gnss).is_none() {
+            return Err("gnss requires device configuration".into());
         }
         Ok(())
     }
@@ -1725,7 +1689,7 @@ impl Profile {
             "settings" => env("SETTINGS_WRITE_QUIESCENCE", self.data["settings"]["write-quiescence"].as_str().unwrap_or("radio").into()),
             "tls" => {
                 env("TLS_RECORD_BYTES", self.tls_record_bytes()?.to_string());
-                env("TLS_WORKER_STACK_BYTES", self.data["tls"]["worker-stack-bytes"].as_u64().unwrap_or_else(|| crate::schema::default_value("tls.worker-stack-bytes").as_u64().unwrap()).to_string());
+
             }
             "detector" => {
                 if let Some(c) = self.detector()? {
@@ -1815,10 +1779,7 @@ impl Profile {
                             .into(),
                     );
                 }
-                env(
-                    "NXRS_PULSE_STACK_BYTES",
-                    self.data["pulse"]["stack-bytes"].to_string(),
-                );
+
             }
             "execution" if self.binding(capability) != "none" => {
                 if self.data.get("memory").is_some() {
@@ -2202,7 +2163,7 @@ mod tests {
         assert_eq!(pico.binding("camera"), "mock");
         assert_eq!(pico.binding("detector"), "none");
         assert!(pico.cargo_output(&root, "camera", "nuttx").unwrap().contains(&"cargo:rustc-env=CAMERA_JPEG_BUFFER_BYTES=16384".into()));
-        assert!(pico.cargo_output(&root, "tls", "nuttx").unwrap().contains(&"cargo:rustc-env=TLS_WORKER_STACK_BYTES=32768".into()));
+        assert!(!pico.cargo_output(&root, "tls", "nuttx").unwrap().iter().any(|line| line.contains("TLS_WORKER_STACK_BYTES")));
         pico.data["camera"]["width"] = json!(159);
         assert!(pico.validate_resources().is_err());
         pico.data["camera"]["width"] = json!(160);
@@ -2522,25 +2483,24 @@ mod tests {
     }
 
     #[test]
-    fn pulse_profiles_supply_distinct_endpoints_and_an_explicit_worker_stack() {
+    fn pulse_profiles_supply_distinct_endpoints_without_a_worker_stack() {
         let root = root();
-        for (name, pwm, input, stack) in [
-            ("esp32s3-peripherals", "/dev/pwm0", "/dev/gpio2", 16384),
-            ("pico2w-peripherals", "/dev/pwm7", "/dev/gpio14", 8192),
-            ("wroom-pulse", "/dev/pwm0", "/dev/gpio2", 16384),
-            ("pico2w-pulse", "/dev/pwm7", "/dev/gpio14", 8192),
+        for (name, pwm, input) in [
+            ("esp32s3-peripherals", "/dev/pwm0", "/dev/gpio2"),
+            ("pico2w-peripherals", "/dev/pwm7", "/dev/gpio14"),
+            ("wroom-pulse", "/dev/pwm0", "/dev/gpio2"),
+            ("pico2w-pulse", "/dev/pwm7", "/dev/gpio14"),
         ] {
             let profile = Profile::resolve(&root, name).unwrap();
             assert_eq!(profile.binding("pulse"), "nuttx");
             assert_eq!(
                 profile.data["pulse"],
-                json!({"pwm-device": pwm, "input-device": input, "stack-bytes": stack}),
+                json!({"pwm-device": pwm, "input-device": input}),
             );
             let output = profile.cargo_output(&root, "pulse", "nuttx").unwrap();
             for expected in [
                 format!("cargo:rustc-env=NXRS_PULSE_PWM_DEVICE={pwm}"),
                 format!("cargo:rustc-env=NXRS_PULSE_INPUT_DEVICE={input}"),
-                format!("cargo:rustc-env=NXRS_PULSE_STACK_BYTES={stack}"),
                 "cargo:rustc-cfg=platform=\"nuttx\"".into(),
             ] {
                 assert!(output.contains(&expected), "{name}: missing {expected}");
@@ -2559,7 +2519,7 @@ mod tests {
     #[test]
     fn pulse_resources_reject_missing_invalid_and_mismatched_bindings() {
         let base = Profile::resolve(&root(), "pico2w-peripherals").unwrap();
-        for field in ["pwm-device", "input-device", "stack-bytes"] {
+        for field in ["pwm-device", "input-device"] {
             let mut profile = base.clone();
             profile.data["pulse"].as_object_mut().unwrap().remove(field);
             assert!(profile.validate_resources().is_err(), "missing {field}");
@@ -2581,17 +2541,9 @@ mod tests {
                 assert!(profile.validate_resources().is_err(), "invalid {field}");
             }
         }
-        for invalid in [
-            json!(null),
-            json!(true),
-            json!(8191),
-            json!(262145),
-            json!(8192.5),
-        ] {
-            let mut profile = base.clone();
-            profile.data["pulse"]["stack-bytes"] = invalid;
-            assert!(profile.validate_resources().is_err());
-        }
+        let mut obsolete = base.clone();
+        obsolete.data["pulse"]["stack-bytes"] = json!(8192);
+        assert!(obsolete.validate_resources().is_err());
         let mut same_endpoint = base.clone();
         same_endpoint.data["pulse"]["input-device"] = base.data["pulse"]["pwm-device"].clone();
         assert!(same_endpoint.validate_resources().is_err());
@@ -2620,7 +2572,7 @@ mod tests {
         )
         .unwrap();
         let resources =
-            "[pulse]\npwm-device='/dev/pwm7'\ninput-device='/dev/gpio14'\nstack-bytes=8192\n";
+            "[pulse]\npwm-device='/dev/pwm7'\ninput-device='/dev/gpio14'\n";
         fs::write(
             profiles.join("base.toml"),
             format!("[hal]\npulse='nuttx'\n{resources}"),
@@ -2812,7 +2764,6 @@ mod tests {
             &pps.composition().unwrap().unwrap(),
             pps.catalogs(),
             "gnss",
-            16_384,
         )
         .unwrap();
         assert!(generated.contains("pps = \"/dev/gpio10\""));

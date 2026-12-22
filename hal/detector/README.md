@@ -58,8 +58,9 @@ notifications remain separate work.
 
 These are internal dependency features, not user-facing product switches or
 per-platform provider features. The camera-stream product profile selects PICO
-and its execution budget; the firmware frontend includes its dependencies
-automatically. Use `--platform esp32s3-camera-stream-vww` for VWW or
+and its sampling interval. The detector owns the 128 KiB PICO and 512 KiB
+VWW worker stack requirements. The firmware frontend includes the selected
+model dependencies automatically. Use `--platform esp32s3-camera-stream-vww` for VWW or
 `--platform esp32s3-camera-stream-video` for the video-only baseline. Products
 without a detector dependency include neither model. Explicit features remain
 available for standalone HAL qualification on the desktop OS profiles.

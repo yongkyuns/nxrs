@@ -61,10 +61,18 @@ for what the shell supports.
 without a plaintext fallback. Its output type is selected statically.
 
 TLS adds one worker and one injected frame handoff buffer to the three existing
-camera/output buffers. Product code supplies the stack budget and polling
-interval. Capture only tries the mailbox lock, copies outside it, and skips busy
+camera/output buffers. The TLS worker owns its default stack reservation and
+polling interval. On 32-bit release builds, the compact 4 KiB record
+configuration reserves 32 KiB and the full 8 KiB record configuration reserves
+64 KiB. Capture only tries the mailbox lock, copies outside it, and skips busy
 handoffs; TLS never borrows camera storage. HTTP/header storage is reused across
 connections. Detection metadata crosses the same bounded owned handoff.
+
+The CoreS3 full-record PIL stack measurement over a 75-second recording
+observed 21,904 of 65,304 usable TLS stack bytes and 36,112 of 130,840 usable
+PICO worker bytes. The full-record 32 KiB trial retained stack headroom but
+did not sustain the gateway stream. The full-record configuration retains
+its 64 KiB reservation pending sustained qualification at a smaller size.
 
 The initializer runs before capture on the TLS thread, where it must create the
 non-Send identity and supply approved DER certificates/CRL. Its certificate policy
@@ -127,8 +135,8 @@ usage using the normal authenticated network and gateway delivery path.
 
 The application obtains its dimensions and JPEG capacity from the camera
 profile (`width`, `height`, `jpeg-buffer-bytes`). The raw detector input
-budget is independent of the compressed JPEG buffers. The TLS profile supplies
-its worker stack reservation (`worker-stack-bytes`). Boot-update and inherited
+budget is independent of the compressed JPEG buffers. The TLS worker stack
+reservation is defined in the application code. Boot-update and inherited
 watchdog capabilities are admitted together when provided. Settings writes
 follow the selected native flash quiescence policy after network retirement.
 See the PIL guide for the compact Pico 2 W qualification profile and remaining

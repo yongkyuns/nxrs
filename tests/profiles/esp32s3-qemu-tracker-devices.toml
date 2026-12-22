@@ -62,12 +62,6 @@ imu_secondary = "module"
 battery = "fuel_gauge"
 touch_front = "touch"
 
-[gnss]
-stack-bytes = 6144
-
-[imu]
-stack-bytes = 3584
-
 [kconfig.values]
 PIPES = true
 SCHED_LPWORK = true

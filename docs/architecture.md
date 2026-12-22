@@ -71,6 +71,15 @@ or bounded crash path. Panic, OOM and ISR reporting require their own qualified
 resource and output behavior. A fatal path must not depend on successfully
 acquiring the resource whose failure it is reporting.
 
+A Rust worker's explicit stack reservation belongs to its owning HAL, service
+or application. Use the standard thread builder or shared acquisition helper.
+Share measured embedded defaults across targets with the same execution path. Model-specific
+requirements and differences in native ABI remain with the component that
+needs them. Profiles describe hardware and native application entry
+configuration. Ordinary Rust worker stacks require no generated configuration.
+Measure peak usage during representative operation, including faults and
+recovery. Use the existing 20% warning and 15% minimum headroom checks.
+
 Record budgets and acceptance evidence with the component. Distinguish startup
 from first use and steady state; include fault and cleanup cases. Use the
 existing allocation and scheduling fixtures, and compare full production
@@ -413,7 +422,8 @@ during network loss, and when inference fails.
 Ordinary Rust threads and a one-slot mutex/condition-variable mailbox implement
 execution. The owner only tries the mailbox lock and skips contention; it never
 spins on a partially published slot owned by a lower-priority worker. Product wiring supplies
-sample interval, stack capacity and an initializer for execution constraints.
+sample interval and an initializer for execution constraints. The selected detector
+model supplies its measured stack requirement.
 The NuttX qualification fixture sets a lower worker priority through a scalar
 target-header scheduler call; shared algorithms have no platform branch.
 Shutdown closes admission, finishes the bounded current inference and joins;

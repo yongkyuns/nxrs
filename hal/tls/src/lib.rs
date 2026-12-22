@@ -11,13 +11,6 @@ pub const RECORD_BYTES: usize = match option_env!("TLS_RECORD_BYTES") {
     None => 4096,
 };
 
-/// Stack reservation of the product's TLS I/O worker.
-pub fn worker_stack_bytes() -> usize {
-    option_env!("TLS_WORKER_STACK_BYTES")
-        .map(|value| value.parse().expect("validated TLS worker stack"))
-        .unwrap_or(65536)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Unsupported,

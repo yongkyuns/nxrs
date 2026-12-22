@@ -9,9 +9,9 @@ static RECORDING: Recording = Recording::new(
     1,
 );
 static IMU: imu::construction::playback::Instance =
-    imu::construction::playback::Instance::new("motion", &RECORDING, 0, 4096);
+    imu::construction::playback::Instance::new("motion", &RECORDING, 0);
 static GNSS: gnss::construction::playback::Instance =
-    gnss::construction::playback::Instance::new("navigation", &RECORDING, 5376);
+    gnss::construction::playback::Instance::new("navigation", &RECORDING);
 
 fn report(handle: &mut FusionHandle) {
     if let Some(snapshot) = handle.latest().unwrap() {
@@ -58,7 +58,6 @@ fn main() {
     // Match the normal single-IMU Motion Tracker release configuration.
     let freshness = Duration::from_millis(500);
     let (service, inputs) = FusionService::with_config(FusionConfig {
-        worker_stack_size: 60 * 1024,
         fresh_for: freshness,
         ..FusionConfig::default()
     });

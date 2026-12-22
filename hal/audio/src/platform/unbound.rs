@@ -7,7 +7,7 @@ pub fn open() -> Result<impl Capture, DeviceError> {
 
 pub const AVAILABLE: bool = false;
 
-pub fn stream(_: usize) -> Result<impl Stream, DeviceError> {
+pub fn stream() -> Result<impl Stream, DeviceError> {
     Err::<Unavailable, _>(DeviceError::Unsupported)
 }
 

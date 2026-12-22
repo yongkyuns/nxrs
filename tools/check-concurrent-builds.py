@@ -130,7 +130,7 @@ def expected_graph(case: str) -> dict:
         },
         "aliases": {"imu": "imu", "gnss": "navigation"},
         "imu_implementation": "Lsm6dso" if alternate else "Bmi270",
-        "gnss_implementation": "NeoM9n", "stack_bytes": 16384, "gnss_stack_bytes": 16384,
+        "gnss_implementation": "NeoM9n",
     }
 
 

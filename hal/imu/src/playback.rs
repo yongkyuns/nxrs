@@ -12,7 +12,6 @@ pub struct Instance {
     id: &'static str,
     recording: &'static Recording,
     index: usize,
-    stack_bytes: usize,
 }
 
 impl Instance {
@@ -20,13 +19,11 @@ impl Instance {
         id: &'static str,
         recording: &'static Recording,
         index: usize,
-        stack_bytes: usize,
     ) -> Self {
         Self {
             id,
             recording,
             index,
-            stack_bytes,
         }
     }
 }
@@ -71,7 +68,7 @@ impl crate::Device for Instance {
         let lease = self.recording.lease_imu(self.index).map_err(map_error)?;
         let endpoint = lease.endpoint();
         session::start(
-            self.stack_bytes,
+            session::ACQUISITION_STACK_BYTES,
             endpoint,
             (sink, lease),
             move |stop, emit| {

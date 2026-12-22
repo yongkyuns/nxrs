@@ -347,13 +347,28 @@ def boot(qemu: Path, image: Path, log: Path) -> dict:
         console.until('nsh>', 60)
         verify_identity(console.shell)
         console_cases(console, CONSOLE_CASES, results)
+        # The short functional commands retire the workers before a watermark
+        # can be read. Keep both owners active through several monitor samples.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tests/nuttx-std/tracker-sim'))
+        from stack_headroom import check_stack_headroom
+
+        console.shell('stackmonitor_start')
+        offset = len(console.raw)
+        output = console.shell('controller on wait 5000 stats')
+        status = console.shell('echo stack-result:$?')
+        if ('stopped: off' not in output or 'stack-result:0' not in status
+                or FATAL.search(console.raw)):
+            raise RuntimeError('controller failed during stack qualification')
+        stacks = check_stack_headroom(console.raw[offset:].replace(b'\r', b''),
+                                      {'pulse-input': 1})
+        console.shell('stackmonitor_stop')
         if console.process.poll() is not None:
             raise RuntimeError('emulator exited before test cleanup')
     finally:
         console.close()
     if digest(image) != before:
         raise RuntimeError('QEMU changed the build image despite snapshot mode')
-    return {'qemu_command': args, 'image_sha256': before, 'invocations': results,
+    return {'qemu_command': args, 'image_sha256': before, 'invocations': results, 'stack_peaks': stacks,
             'uname': 'NuttX', 'console_log': str(log.relative_to(ROOT)), 'result': 'passed'}
 
 

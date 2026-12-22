@@ -56,7 +56,10 @@ declares supported receiver/resource combinations. The composition crate in `pla
 constructs the concrete receiver and exports named `&'static impl gnss::Device`
 accessors. The HAL has no production UBX dependency. Each configured receiver
 has its own static storage and ownership/fault state; aliases share that object.
-Services receive the selected device through `GnssService::start_on`.
+Services receive the selected device through `GnssService::start_on`. The HAL
+reserves 6,144 bytes for each 32-bit native or recorded acquisition worker,
+including its delivery callback. The live receiver recovery qualification
+measured 4,528 of 5,912 usable bytes, leaving 23.4% headroom.
 
 The mock receiver also rejects competing opens with `Busy`. It stays owned through
 delivery and sink destruction after `request_stop()` or session drop. `join()`

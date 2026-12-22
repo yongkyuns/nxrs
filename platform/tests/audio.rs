@@ -17,7 +17,7 @@ fn unbound_audio_access_preserves_unsupported_capture_and_streaming() {
         Err(audio::DeviceError::Unsupported)
     ));
     assert!(matches!(
-        device::audio::primary_audio().stream(16 * 1024),
+        device::audio::primary_audio().stream(),
         Err(audio::DeviceError::Unsupported)
     ));
 }

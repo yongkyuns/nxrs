@@ -97,9 +97,9 @@ def expected_case(case):
             f'declare_device!({instance}, "{identifier}", ::r#{driver}::{model["implementation"]}'
             f'<resources::Bus{delay}>, resources::I2cResource, resources::open_i2c, '
             f'(resource::Config {{ path: "{model["path"]}", frequency: {model["frequency"]} }}, '
-            f'{model["address"]}), None, 16384, true);')
+            f'{model["address"]}), None, true);')
     declarations["gnss"] = ['declare_device!(PRIMARY_DEVICE, "navigation", ::r#ubx::NeoM9n<Serial>, '
-                            '"/dev/ttyS1", 38400, 16384, false);']
+                            '"/dev/ttyS1", 38400, false);']
     accessors = {"imu": {"imu": "PRIMARY_DEVICE", "primary_imu": "PRIMARY_DEVICE"},
                  "gnss": {"navigation": "PRIMARY_DEVICE", "primary_gnss": "PRIMARY_DEVICE"}}
     if case in MATRIX_CASES:
@@ -330,8 +330,8 @@ def validate_selection(evidence, case, revision):
         f"wrong {case} device model, bus or endpoint")
     require(graph["aliases"] == expected["aliases"], "wrong primary aliases")
     require(graph["resources"] == expected["resources"], "unexpected declared resource graph")
-    require(graph["stack_bytes"] == graph["gnss_stack_bytes"] == 16384,
-            "unexpected acquisition stack configuration")
+    require("stack_bytes" not in graph and "gnss_stack_bytes" not in graph,
+            "worker stack budgets belong to capability code")
     # Receipts preserve CLI spelling; the resolver interprets relative overlays
     # against the workspace and records canonical paths separately in profiles.
     # Apply that interpretation after relocating the recorded workspace, without

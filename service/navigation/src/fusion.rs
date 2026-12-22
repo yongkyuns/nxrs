@@ -15,6 +15,14 @@ use imu::ImuSample;
 use messaging::control::Notification;
 use messaging::{bounded, latest, Inbox, Sender};
 
+// One shared numerical stack for both estimators. Unoptimized numerical
+// frames require substantially more storage.
+const WORKER_STACK_BYTES: usize = if cfg!(debug_assertions) {
+    2 * 1024 * 1024
+} else {
+    60 * 1024
+};
+
 #[cfg(feature = "probe")]
 mod timing {
     use std::time::{Duration, Instant};
@@ -346,8 +354,6 @@ pub struct FusionConfig {
     pub publish_every_imu: u8,
     pub primary: sensor_fusion::Config,
     pub secondary: Option<sensor_fusion::Config>,
-    /// One shared numerical stack; persistent estimators are allocated at startup.
-    pub worker_stack_size: usize,
     pub fresh_for: Duration,
 }
 
@@ -360,13 +366,6 @@ impl Default for FusionConfig {
             publish_every_imu: 10,
             primary: sensor_fusion::Config::default(),
             secondary: None,
-            // Release reservation is a budget, not a measured target bound.
-            // Unoptimized numerical frames require substantially more storage.
-            worker_stack_size: if cfg!(debug_assertions) {
-                2 * 1024 * 1024
-            } else {
-                128 * 1024
-            },
             fresh_for: Duration::from_millis(500),
         }
     }
@@ -414,10 +413,6 @@ impl FusionService {
         assert!(
             !config.fresh_for.is_zero(),
             "fusion freshness must be nonzero"
-        );
-        assert!(
-            config.worker_stack_size > 0,
-            "fusion worker stack must be nonzero"
         );
         let (sender, inbox) = bounded(config.inbox_capacity);
         let (output, [reader]) = latest::empty();
@@ -470,7 +465,7 @@ impl FusionService {
         let stop = stopping.clone();
         let join = thread::Builder::new()
             .name("fusion-service".into())
-            .stack_size(self.config.worker_stack_size)
+            .stack_size(WORKER_STACK_BYTES)
             .spawn(move || {
                 let starting = Starting(self.ingress.clone());
                 let mut output_wake = OutputWake {

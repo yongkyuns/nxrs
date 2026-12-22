@@ -68,8 +68,8 @@ still open the same endpoints. Profiles must assign the endpoints to one owner.
 
 ## Provider boundary
 
-The NuttX provider consumes the profile's PWM endpoint, GPIO input endpoint and
-worker stack budget. It reuses `driver/pwm`, `driver/gpio` and the cancellable
+The NuttX provider consumes the profile's PWM and GPIO input endpoints. The
+HAL owns the acquisition worker stack reservation. It reuses `driver/pwm`, `driver/gpio` and the cancellable
 readiness path in `shared/acquisition`; it adds no native helper. Applications do
 not receive paths, descriptors, native requests or board names.
 
