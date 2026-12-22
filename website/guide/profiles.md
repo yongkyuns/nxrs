@@ -31,9 +31,11 @@ An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `r
 | --- | --- |
 | Cargo manifest | Packages, dependencies, and optional features |
 | Application firmware metadata | Binary, NuttX command, entry priority, and stack |
+| Native board `defconfig` | Shared board-wide NuttX defaults, validated before product settings |
 | Platform profile | OS, board, devices, resources, implementation bindings, and product feature requests |
 | Overlay | An ordered change to a base profile |
 | Profile or overlay `[kconfig.values]` | Explicit native settings checked by NuttX |
+| Profile or overlay `[kconfig.require]` | Assertions on the effective native configuration |
 | NuttX BSP and Kconfig | Native pin/controller configuration and device registration |
 
 A reusable driver implements a device protocol. The profile selects its physical instance and resource bindings. A service receives the resulting capability, while the application chooses how that service participates in the firmware.

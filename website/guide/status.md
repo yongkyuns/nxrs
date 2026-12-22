@@ -10,7 +10,7 @@ Before choosing NXRS for a product, check the exact behavior your design depends
 | Target integration | NuttX source builds, maintained Rust integration, native preparation, linking, and artifact checks | [Firmware tutorial](firmware.md) |
 | Concurrency | Standard-library threads and synchronization, bounded messaging helpers, and explicit owner lifetimes | [Services](services.md) |
 | Device access | Capability contracts, native providers, resource adapters, chip drivers, and named composition for supported device families | [Drivers and HALs](hardware.md) |
-| Configuration | Platform defaults, named profiles, inheritance, and ordered composition overlays | [Profiles](profiles.md) |
+| Configuration | Native board defaults, product profiles, Cargo feature selection, ordered overlays and strict effective Kconfig checks | [Profiles](profiles.md) |
 | Software I/O | Standard Rust file and socket APIs, plus optional camera replay and queued recording | [Networking and storage](io.md) |
 | Development tooling | Profile inspection, build records, host tests, selected target tests, and prepared Zed configuration | [Testing and debugging](testing.md) |
 
@@ -26,6 +26,8 @@ Existing validation includes host unit and integration tests, target build and A
 | Emulated target execution | [NuttX QEMU](../../docs/nuttx-qemu.md) |
 | Event delivery | [Channel performance](../../docs/std-channel-performance.md) |
 | Resource use | [Memory and image size](../../docs/rust-std-footprint.md) |
+| Multicore diagnostic timing | [Physical CoreS3 shared SYSTIMER measurements](../../docs/nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock) |
+| Recorded camera and navigation workloads | [Home Cam processor-in-the-loop](../../tests/nuttx-std/camera-pil/README.md), [Cortex-M33 recorded navigation](../../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression) |
 | Reference comparisons | [Same-board RTOS results](../../docs/rtos-comparison.md) |
 
 Start with the [performance guide](performance.md) to distinguish a result summary, a measurement method and a historical report. Each report records its tested configuration. Application-specific results are linked from [Examples](examples.md).
@@ -42,8 +44,8 @@ Run `cargo nxrs platforms` in the NXRS checkout to list the platform families. T
 | --- | --- | --- |
 | `linux`, `macos`, `windows` | Native host development and implemented host providers | OS-specific capability availability and prerequisites |
 | `wroom` | ESP32-S3 WROOM/Freenove NuttX products | The selected product, peripherals, memory, and boot configuration |
-| `cores3` | M5Stack CoreS3 NuttX configuration | The selected module/wiring and outstanding physical qualification |
-| `pico2w` | Pico 2 W / RP2350 NuttX configuration | The selected radio, device, and firmware feature set |
+| `cores3` | M5Stack CoreS3 NuttX configuration | Physical shared-clock validation passed. Recorded-video tests measured 6.34–9.97 decoded FPS with detection against a 10 FPS goal. Check the selected camera, sensor module and wiring. |
+| `pico2w` | Pico 2 W / RP2350 NuttX configuration | Recorded-frame TCP loopback and Wi-Fi video at steady 17 FPS passed on hardware. The corrected recorded-navigation path passes the Cortex-M33 emulator. A complete physical Pico navigation run remains open. |
 | `web` | Emscripten thread qualification | Worker/thread setup; hardware HALs remain unbound |
 
 The ESP32-S3 and ARM QEMU profiles are explicit qualification inputs, separate from board-family defaults. Browser threading is a separate execution path from a stock `wasm32-unknown-unknown` build; blocking firmware entry points do not run on the browser UI thread. See [Browser threads](../../docs/browser-threads.md).

@@ -46,6 +46,45 @@ lifetime (about 8.9 years). Boot notes before timer initialization have time
 zero. The product's CPU count remains in effect. Ordinary single-core builds
 can still select the Xtensa cycle counter for compute measurements.
 
+### Shared ESP32-S3 diagnostic clock
+
+How much does a timestamp cost when both ESP32-S3 cores record events? The
+native clock requests a fresh snapshot with one register write, waits for it
+to become valid, and reads high-low-high to tolerate concurrent snapshots
+across a low-word rollover. This keeps both cores on the same device clock
+without a recorder worker or additional clock state.
+
+On a physical CoreS3 at 240 MHz, the public `perf_gettime()` API measured:
+
+| Read condition | Before | Current |
+| --- | ---: | ---: |
+| One core, median | 198 cycles | 168 cycles (0.70 µs) |
+| Both cores, median | 216 cycles | 184 cycles (0.77 µs) |
+| Both cores, 99th percentile | 245 cycles | 189 cycles (0.79 µs) |
+
+The medians subtract the CCOUNT measurement bracket. The 99th percentile
+includes it. A matched counter routine took 186 cycles with a read-modify-write,
+168 with a direct write, and 156 with the routine inlined. IRAM placement had
+the same isolated median, so the optimized implementation remains in flash.
+The snapshot request and validity wait took 77 cycles, and the three counter
+reads took 57 cycles. The ideal five-transaction APB floor is 30 CPU cycles at
+80 MHz APB and 240 MHz CPU, before synchronization, ordering and instruction
+costs. The measured stages total about 134 cycles. The optimized timer
+functions add 60 linked instruction bytes with no new clock state.
+
+Two physical builds ran 12 million timestamp reads across the five measured
+variants, with no counter reversals and advancement checked against CCOUNT.
+The optimized public API also passed 11,806 ordered handoffs between the cores
+across an actual 32-bit low-word rollover. These counter microbenchmarks include
+normal interrupt activity. Establishing a worst-case latency bound and the cost
+of retaining full trace events requires separate measurements. The host
+regression and two-core QEMU checks cover snapshot validity, rollover and
+clock agreement.
+[Change and physical validation (#633)](https://github.com/yongkyuns/nxrs/pull/633)
+· [Native patch](upstream-patchsets.md#esp32-s3-periodic-clock-input).
+
+### Capture a diagnostic trace
+
 Motion Tracker's `esp32s3-qemu-tracker-diagnostics` fixture profile enables the
 option. For physical CoreS3 builds, use `cores3-tracker-diagnostics`.
 Diagnostic builds with the default NSH init allow background jobs, so you can

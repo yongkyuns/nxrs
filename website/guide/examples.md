@@ -19,6 +19,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Connect several services in one application | [Event-driven demo](../../docs/event-driven-demo.md) | Yes with its documented mock or simulation setup |
 | Use two devices on a shared bus | [CoreS3 second-sensor example](#add-a-second-sensor-on-cores3) | Build inspection is local; acquisition needs the configured devices |
 | Use real sensors with Motion Tracker | [CoreS3 and M135 setup](../../docs/m5stack-cores3.md) | CoreS3 K128 with M135. Pairing a phone and supplying satellite assistance are optional. |
+| Replay recorded navigation and verify stack headroom | [Motion Tracker Cortex-M33 qualification](../../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression) | Yes, with the emulated IMU/GNSS input and ARM QEMU target |
 | Follow a working camera pipeline | [IoT camera](#iot-camera) | Parts run on the host; full capture and delivery need the relevant hardware/services |
 
 Complete the [host setup](getting-started.md) and run the commands below from the NXRS root.
@@ -111,6 +112,13 @@ A connected logger or controller commonly needs device access, processing, persi
 ## IoT camera
 
 The existing [home-cam application](../../app/home-cam/) combines capture, detection, streaming, and gateway/client integration. Its [delivery reference](../../docs/camera-detection-delivery.md) describes the end-to-end protocol and ownership. Model-specific [evaluation results](../../docs/camera-detection-qualification.md) include streaming, accuracy, memory, and recovery tests.
+
+The [processor-in-the-loop test](../../tests/nuttx-std/camera-pil/README.md)
+feeds a repeatable raw recording into the ordinary camera codec and application
+runtime on CoreS3 or Pico 2 W. The physical board runs the codec, Wi-Fi and TLS
+delivery. The CoreS3 test also runs PICO detection. This measures the pipeline
+with controlled frame inputs. Qualify actual sensor capture and DMA for the
+selected board and camera separately.
 
 For a Matter integration, follow the [camera integration guide](../../gateway/matter/integration.md)
 for architecture diagrams and steps for Home Assistant, a custom Matter
