@@ -38,6 +38,7 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [Application interfaces](nxrs-interface-boundaries.svg) | Public capability contracts, private providers and ordinary Rust APIs |
 | [Build workflow](nxrs-build-workflow.svg) | Source inputs, selected dependencies, compilation and checked output |
 | [Profile composition](nxrs-profile-composition.svg) | Resources, physical devices, canonical instances and aliases |
+| [IMU profile and resource ownership](nxrs-imu-profile-ownership.svg) | The same IMU application with profile-selected chip, bus and wake resources |
 | [Owner event loop](nxrs-owner-event-loop.svg) | Bounded input, one wait, private state and synchronous handling |
 | [Owner lifecycle](nxrs-owner-lifecycle.svg) | Startup, cancellation, joined cleanup and retained failure ownership |
 | [Controller commands and shutdown](nxrs-controller-command.svg) | Bounded admission, completion tickets, and closing, draining and joining one command owner |

@@ -206,6 +206,57 @@ function profileComposition(p) {
 `);
 }
 
+function imuProfileOwnership(p) {
+  return guideFigure(p, 'IMU module ownership and profile selection',
+    'The application owns its event inbox and session handle and opens the primary IMU through the generated device bindings. The profile and ordered overlays select the chip, bus and wake source at build time. The profile resolver uses the BSP resource mapping to derive both the typed Rust endpoint bindings and native Kconfig requirements. The NuttX build combines these requirements and explicit profile settings with the board defconfig, runs olddefconfig, checks the effective configuration and compiles the selected upper halves. The generated device bindings create the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.', 1440, `
+  ${panel({ id: 'app', x: 24, y: 20, w: 352, h: 104, title: 'Application', lines: ['Owns inbox · session handle', 'Requests settings + sink'], accent: p.blue })}
+  ${panel({ id: 'profile', x: 424, y: 20, w: 352, h: 104, title: 'Profile + overlay', lines: ['Compatible · bus binding · wake', 'Kconfig values & requirements'], accent: p.orange })}
+  ${edge('profile', 'resolve', 'M600 124 V158', true)}
+  ${panel({ id: 'resolve', x: 424, y: 160, w: 352, h: 104, title: 'Resolved profile', lines: ['BSP resource mapping', 'Typed endpoints + Kconfig'] })}
+  ${edge('app', 'catalogue', 'M200 124 V312')}
+  ${label(216, 200, 'Named device', 'start')}
+  ${edge('resolve', 'catalogue', 'M510 264 V290 H320 V312', true)}
+  ${label(420, 283, 'Rust bindings')}
+  ${edge('resolve', 'native-config', 'M680 264 V312', true)}
+  ${panel({ id: 'catalogue', x: 24, y: 314, w: 352, h: 104, title: 'Generated device bindings', lines: ['nxrs-device · device::imu()', 'static Instance<S, R>'] })}
+  ${panel({ id: 'native-config', x: 424, y: 314, w: 352, h: 132, title: 'NuttX configuration', lines: ['Board defconfig + profile settings', 'olddefconfig → checked .config', 'Compile selected native drivers'] })}
+  ${edge('catalogue', 'hal', 'M200 418 V478')}
+  ${label(216, 452, 'open()', 'start')}
+  ${edge('native-config', 'nuttx', 'M776 380 H788 V954 H778', true)}
+
+  ${group(p, 'hal', 24, 480, 752, 419, 'IMU HAL (hal/imu) · active acquisition')}
+  ${panel({ id: 'session', x: 48, y: 529, w: 704, title: 'Instance + session', lines: ['Active device · lease · worker · cancel pipe · sink'], accent: p.blue })}
+  ${edge('session', 'chip', 'M219 617 V647')}
+  ${edge('session', 'wake', 'M581 617 V647')}
+  ${panel({ id: 'chip', x: 48, y: 649, w: 342, h: 104, title: 'Selected chip driver', lines: ['driver/bmi270 or driver/lsm6dso', 'Uses injected shared/delay'] })}
+  ${panel({ id: 'wake', x: 410, y: 649, w: 342, h: 104, title: 'Selected wake source', lines: ['BMI270: GPIO IRQ handle', 'LSM6DSO: periodic deadline'] })}
+  ${edge('chip', 'bus', 'M219 753 V783')}
+  ${label(235, 774, 'Owns', 'start')}
+  ${panel({ id: 'bus', x: 48, y: 785, w: 342, h: 100, title: 'Selected bus adapter', lines: ['driver/i2c or driver/spi', 'Owns File · bus Hz · SPI CS / mode'] })}
+  ${edge('bus', 'i2c-upper', 'M219 885 V915 H156 V933')}
+  ${edge('bus', 'spi-upper', 'M219 885 V915 H400 V933')}
+  ${label(313, 909, 'I²C or SPI')}
+  ${edge('wake', 'wake-upper', 'M581 753 V915 H644 V933')}
+
+  ${group(p, 'nuttx', 24, 935, 752, 459, 'NuttX · selected upper and lower halves')}
+  ${panel({ id: 'i2c-upper', x: 44, y: 985, w: 224, h: 129, title: 'I²C upper half', lines: ['CONFIG_I2C_DRIVER', '/dev/i2c0 · 400 kHz', 'I2CIOC_TRANSFER'] })}
+  ${panel({ id: 'spi-upper', x: 288, y: 985, w: 224, h: 129, title: 'SPI upper half', lines: ['CONFIG_SPI_DRIVER', '/dev/spi2 · 4 MHz', 'SPIIOC_TRANSFER'] })}
+  ${panel({ id: 'wake-upper', x: 532, y: 985, w: 224, h: 129, title: 'GPIO / timed wait', lines: ['CONFIG_DEV_GPIO', '/dev/gpio-sim-imu', 'or poll timeout'] })}
+  ${edge('i2c-upper', 'i2c-lower', 'M156 1114 V1148')}
+  ${edge('spi-upper', 'spi-lower', 'M400 1114 V1148')}
+  ${edge('wake-upper', 'wake-lower', 'M644 1114 V1148')}
+  ${panel({ id: 'i2c-lower', x: 44, y: 1150, w: 224, h: 104, title: 'I²C lower half', lines: ['Fixture: i2c_master_s', 'transfer()'], accent: p.orange })}
+  ${panel({ id: 'spi-lower', x: 288, y: 1150, w: 224, h: 104, title: 'SPI lower half', lines: ['Fixture: spi_dev_s', 'lock/select/exchange'], accent: p.orange })}
+  ${panel({ id: 'wake-lower', x: 532, y: 1150, w: 224, h: 104, title: 'Wake source', lines: ['Fixture GPIO edge', 'or NuttX timer'] })}
+  ${edge('i2c-lower', 'sensor', 'M156 1254 V1288')}
+  ${edge('spi-lower', 'sensor', 'M400 1254 V1288')}
+  ${panel({ id: 'sensor', x: 44, y: 1290, w: 468, title: 'Selected sensor model', lines: ['Fixture: BMI270 or LSM6DSO registers and FIFO'] })}
+  ${edge('sensor', 'wake-lower', 'M512 1334 H644 V1256')}
+  ${label(578, 1322, 'BMI270 IRQ', 'middle')}
+  ${label(400, 1421, 'Dashed: build-time selection. Solid: runtime access, ownership or signal.')}
+`);
+}
+
 function stackPaths(p) {
   const columns = [
     { id: 'rust', title: 'Rust path', x: 144, w: 230 },
@@ -755,6 +806,7 @@ const guideDiagrams = [
   ['nxrs-message-comparison', messageComparison],
   ['nxrs-build-workflow', buildWorkflow],
   ['nxrs-profile-composition', profileComposition],
+  ['nxrs-imu-profile-ownership', imuProfileOwnership],
   ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],

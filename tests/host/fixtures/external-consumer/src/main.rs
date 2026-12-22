@@ -59,7 +59,7 @@ fn main() {
 
     if std::env::args().any(|argument| argument == "--sensors") {
         let (send, receive) = mpsc::channel();
-        let mut imu = device::imu::primary_imu()
+        let mut imu = device::imu()
             .open_default(move |event| {
                 send.send(event).unwrap();
                 Ok(())

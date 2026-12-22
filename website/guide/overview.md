@@ -144,7 +144,7 @@ use imu::{Device, Event, Session};
 fn start_imu(
     sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
 ) -> Result<impl Session + Send, imu::DeviceError> {
-    device::imu::primary_imu().open_default(sink)
+    device::imu().open_default(sink)
 }
 ```
 

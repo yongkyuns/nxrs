@@ -70,7 +70,8 @@ establish concurrent-build isolation.
 
 ## Identity and retention scope
 
-`primary_imu()`, `imu()` and the `imu_primary_alias` profile alias all select the
+`device::imu()`, the generated `primary_imu()` and `imu()` accessors in
+`device::imu`, and the `imu_primary_alias` profile alias all select the
 same `PRIMARY_DEVICE`; `secondary()` selects the distinct `DEVICE_1`. The
 `imu_secondary` alias repeats that same secondary accessor mapping. The GNSS
 device name `navigation`, default `primary_gnss()` and `gnss_primary_alias`

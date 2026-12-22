@@ -729,7 +729,7 @@ with-imu = ["dep:catalogue", "catalogue/imu"]
     #[cfg(feature = "with-gnss")]
     let _ = catalogue::gnss::primary_gnss();
     #[cfg(feature = "with-imu")]
-    let _ = catalogue::imu::primary_imu();
+    let _ = catalogue::imu();
 }
 "#,
     );

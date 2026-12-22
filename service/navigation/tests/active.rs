@@ -14,7 +14,7 @@ static PRIMARY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn publication_open_failure_remains_terminal_after_the_callback_is_dropped() {
     let _primary = PRIMARY.lock().unwrap();
-    let device = device::imu::primary_imu();
+    let device = device::imu();
     let mut occupied = device.open_default(|_| Ok(())).unwrap();
     let (publisher, [mut owner, mut other]) = imu_service::publication::<2>(Duration::from_secs(1));
     assert_eq!(
@@ -34,7 +34,7 @@ fn sensor_services_publish_independently_without_navigation() {
     let _primary = PRIMARY.lock().unwrap();
     let (publisher, [mut reader]) = imu_service::publication::<1>(Duration::from_secs(1));
     let mut imu = ImuService::new()
-        .start_published_on(device::imu::primary_imu(), publisher, |_| Ok(()))
+        .start_published_on(device::imu(), publisher, |_| Ok(()))
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -105,7 +105,7 @@ fn retained_commands_and_ordered_navigation_share_existing_wait_points() {
     let wake = std::thread::current();
     let (mut imu, mut imu_control) = ImuService::new()
         .start_controlled_on(
-            device::imu::primary_imu(),
+            device::imu(),
             move |event| inputs.imu.accept(event),
             move || wake.unpark(),
         )
@@ -119,7 +119,7 @@ fn retained_commands_and_ordered_navigation_share_existing_wait_points() {
         )
         .unwrap();
     assert_eq!(
-        device::imu::primary_imu().open_default(|_| Ok(())).err(),
+        device::imu().open_default(|_| Ok(())).err(),
         Some(imu::DeviceError::Busy)
     );
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -184,7 +184,7 @@ fn retained_commands_and_ordered_navigation_share_existing_wait_points() {
     assert!(imu_control.status().unwrap().stats.produced > 0);
     assert!(gnss_control.status().unwrap().stats.produced > 0);
     assert!(fusion.stop().unwrap().inputs >= 2);
-    device::imu::primary_imu()
+    device::imu()
         .open_default(|_| Ok(()))
         .unwrap()
         .join()

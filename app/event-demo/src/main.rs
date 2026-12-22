@@ -148,7 +148,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut fusion = fusion.start_with_wake(move || wake.unpark())?;
     let wake = owner.clone();
     let (mut imu, mut imu_control) = match imu.start_controlled_on(
-        device::imu::primary_imu(),
+        device::imu(),
         move |event| inputs.imu.accept(event),
         move || wake.unpark(),
     ) {

@@ -37,7 +37,7 @@ fn observe(mut args: impl Iterator<Item = String>) -> io::Result<()> {
     let (sender, inbox) = messaging::bounded(1);
     let (publisher, [mut reader]) = publication::<1>(Duration::from_millis(500));
     let mut sensor = ImuService::new()
-        .start_published_on(device::imu::primary_imu(), publisher, move |event| {
+        .start_published_on(device::imu(), publisher, move |event| {
             if matches!(event.value, imu::Event::Failed(_)) {
                 let _ = sender.try_send(());
             }

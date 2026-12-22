@@ -31,6 +31,10 @@ cfg_if::cfg_if! {
     }
 }
 
+/// Default IMU selected by the profile. Named instances remain in `device::imu`.
+#[cfg(feature = "imu")]
+pub use self::imu::primary_imu as imu;
+
 #[cfg(feature = "gnss")]
 cfg_if::cfg_if! {
     if #[cfg(device_binding = "gnss:playback")] {

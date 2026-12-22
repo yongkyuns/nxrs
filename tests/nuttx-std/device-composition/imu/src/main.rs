@@ -33,7 +33,7 @@ fn join(id: &str, session: &mut Result<impl Session, DeviceError>) -> bool {
 }
 
 fn main() -> ExitCode {
-    let primary = black_box(device::imu::primary_imu());
+    let primary = black_box(device::imu());
     let secondary = black_box(device::imu::secondary());
     let primary_address = black_box(primary as *const _ as *const ());
     let secondary_address = black_box(secondary as *const _ as *const ());

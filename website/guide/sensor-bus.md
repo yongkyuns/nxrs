@@ -47,14 +47,22 @@ portable call at the centre of its `open` function, with `sink` representing the
 fixture's bounded event callback.
 
 ```rust,ignore
-device::imu::primary_imu().open(CONFIG, sink)
+device::imu().open(CONFIG, sink)
 ```
 
-The application uses the `Device` trait from `nxrs-imu` and the named accessor
-from `nxrs-device`. The compiler knows the concrete type behind that accessor.
+The application uses the `Device` trait from `nxrs-imu` and the default accessor
+from `nxrs-device`. A single IMU is selected automatically. For multiple IMUs,
+`[aliases] imu` chooses the default. The compiler knows the concrete type behind
+that accessor.
 The profile supplies the I²C address or SPI mode and chip select.
 The shared application requests a 100–110 Hz sampling rate, ±4 g and ±2000 dps.
 The HAL returns the applied settings for the selected device.
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-imu-profile-ownership.svg" alt="The resolved profile supplies both typed Rust device bindings and NuttX Kconfig settings for the selected IMU, bus and readiness source. The application opens the same named device. The HAL owns acquisition, the chip driver owns its bus adapter, and the adapter opens the NuttX file handle. I²C and SPI have distinct NuttX upper-half drivers and fixture lower-half callbacks that reach the same selected sensor model.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-imu-profile-ownership-dark.svg" alt="The resolved profile supplies both typed Rust device bindings and NuttX Kconfig settings for the selected IMU, bus and readiness source. The application opens the same named device. The HAL owns acquisition, the chip driver owns its bus adapter, and the adapter opens the NuttX file handle. I²C and SPI have distinct NuttX upper-half drivers and fixture lower-half callbacks that reach the same selected sensor model.">
+  <figcaption>Each build selects one chip, bus and wake source. The resolved profile lists devices, resources and aliases. The <a href="../../platform/nuttx/resources/esp32s3-devkit.toml">BSP resource mapping</a> derives both Rust endpoints and NuttX settings from it. For example, the I²C binding requires <code>CONFIG_I2C_DRIVER</code> and SPI requires <code>CONFIG_SPI_DRIVER</code> and <code>CONFIG_SPI_EXCHANGE</code>. The interrupt binding requires <code>CONFIG_DEV_GPIO</code>. The build verifies the effective <code>.config</code> after <code>olddefconfig</code>. In the demo <a href="../../tests/nuttx-std/imu-qemu/imu_bus.c">fixture lower halves</a> provide either I²C message transfers or SPI exchange and chip-select operations. A physical board registers hardware lower halves with pin settings from the selected profile. <a href="../../docs/assets/nxrs-imu-profile-ownership.svg">Open the system diagram</a>.</figcaption>
+</figure>
 
 ## Change the profile input
 
@@ -191,7 +199,7 @@ declare_device!(
 );
 ```
 
-Both files expose the same primary accessor.
+Both generated files expose the same default device reference.
 
 ```rust,ignore
 pub fn r#primary_imu() -> &'static impl super::Device {
@@ -199,7 +207,8 @@ pub fn r#primary_imu() -> &'static impl super::Device {
 }
 ```
 
-The [checked-in factory macro](../../platform/src/nuttx/imu.rs) constructs a
+The [generated device bindings](../../platform/src/lib.rs) re-export this function as
+`device::imu()`. The [checked-in factory macro](../../platform/src/nuttx/imu.rs) constructs a
 typed `Instance` from the selected driver and resource adapter. Both concrete
 BMI270 types implement the same [synchronous IMU contract](../../driver/peripheral/src/imu.rs).
 The HAL adapts those operations to its acquisition session and returns portable
@@ -304,7 +313,7 @@ Lsm6dsoSpi /dev/spi2 periodic
 The I²C replacement produces `Lsm6dso<resources::Bus>` in place of
 `Bmi270<resources::Bus, resources::Delay>`. The SPI replacement produces
 `Lsm6dsoSpi<resources::Spi>`. The build selects the `nxrs-device/lsm6dso`
-driver feature and the chosen bus feature. The same `primary_imu()` accessor
+driver feature and the chosen bus feature. The same `device::imu()` accessor
 exposes both chips through the IMU HAL.
 
 ### Run the replacement sensor in QEMU

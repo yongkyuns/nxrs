@@ -110,7 +110,7 @@ fn devices() -> io::Result<()> {
     println!("TRACKER_DEVICE touch");
     let (first_tx, first_rx) = std::sync::mpsc::sync_channel(2);
     let (second_tx, second_rx) = std::sync::mpsc::sync_channel(2);
-    let mut first = device::imu::primary_imu()
+    let mut first = device::imu()
         .open_default(events(first_tx))
         .map_err(error)?;
     let mut second = device::imu::secondary()

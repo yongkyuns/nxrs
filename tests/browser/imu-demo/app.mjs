@@ -144,7 +144,7 @@ function start() {
             if (data.phase === 'booting') state('booting', 'Booting NuttX…');
             if (data.phase === 'initializing') state('initializing', 'Initializing IMU…');
             if (data.phase === 'playing') state('playing', 'Playing recorded measurements…');
-            if (data.phase === 'complete') end('complete', 'Playback complete · guest exited successfully');
+            if (data.phase === 'complete') end('complete', 'Playback complete · firmware command succeeded');
         } else if (data.type === 'samples') {
             receive(data.samples);
         } else if (data.type === 'console') {

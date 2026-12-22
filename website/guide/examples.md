@@ -200,7 +200,7 @@ use `ls /dev` to check for `i2c0`, then run `dual_imu_demo`. It reports
 producing output while the other sensor's service is paused. See the
 [demo source](../../app/dual-imu-demo/src/main.rs).
 
-An app with an optional IMU can use `device::imu::primary_imu()` on a
+An app with an optional IMU can use `device::imu()` on a
 profile without an IMU binding. Keep the `imu` Cargo feature enabled and
 handle `imu::DeviceError::Unsupported` from
 `ImuService::start_on()`.

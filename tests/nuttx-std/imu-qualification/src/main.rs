@@ -224,7 +224,7 @@ fn main() -> ExitCode {
         (timing, opened)
     };
     #[cfg(not(feature = "probe"))]
-    let opened = device::imu::primary_imu().open(CONFIG, sink);
+    let opened = device::imu().open(CONFIG, sink);
     let (mut device, applied) = match opened {
         Ok(opened) => opened,
         Err(error) => return report("open_failed", 0, Duration::ZERO, seen, 0, Some(error)),

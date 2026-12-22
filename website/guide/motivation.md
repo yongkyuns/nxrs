@@ -44,7 +44,7 @@ See [Services and concurrency](services.md) for a runnable example and for the d
 
 Drivers implement device protocols, HALs expose hardware capabilities, services provide reusable behavior, and applications compose the system in a handwritten `main()`. Standard OS operations use `std` directly.
 
-Platform profiles supply device-tree-like composition: device instances, resources, implementations, and logical names are selected outside reusable application code. NuttX's BSP and native configuration continue to own pin setup and controller initialization.
+Platform profiles select device instances, resources, implementations, and logical names at build time, outside reusable application code. NuttX's BSP and native configuration continue to own pin setup and controller initialization.
 
 For example, an IoT controller can keep its command processing, record format, and connection policy while changing the physical device bindings for a new board revision. The application determines those behaviors; NXRS supplies the integration and component structure.
 

@@ -77,7 +77,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut fusion_b = fusion_b.start_with_wake(wake)?;
     let (mut handle_a, imu_a) = imu_a
         .start_controlled_on(
-            device::imu::primary_imu(),
+            device::imu(),
             move |event| inputs_a.imu.accept(event),
             || {},
         )

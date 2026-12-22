@@ -306,7 +306,7 @@ fn start_sensors(
     quiescent: &mut bool,
 ) -> Result<StartedSensors<impl time::Control>, Error> {
     use imu::Device as _;
-    let primary = device::imu::primary_imu();
+    let primary = device::imu();
     let secondary = device::imu::secondary();
     let primary_scale = primary
         .default_config()
