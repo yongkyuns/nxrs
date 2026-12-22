@@ -67,7 +67,9 @@ cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 
 After installing the [target prerequisites](website/guide/firmware.md#prepare-ubuntu), remove `--dry-run` to build the image. The [build workflow](website/guide/build-system.md) explains where to find the image and the record of its inputs.
 
-Use `cargo nxrs config --app event-demo --platform cores3` to search, review, and save native NuttX settings for a selected build. The [configuration guide](website/guide/profiles.md#configure-nuttx) covers prerequisites, shared fragment ownership, Save & sync, and scriptable checks. The next ordinary build consumes the saved settings.
+The native NuttX `defconfig` supplies board defaults. Profiles and overlays select product-specific hardware, Cargo features and native settings. NXRS validates authored board defaults and explicit product requirements against the effective NuttX configuration.
+
+Use `cargo nxrs config event_demo-cores3` to search, review, and save settings for a selected build. The [configuration guide](website/guide/profiles.md#configure-nuttx) covers setting ownership, Save & sync, and scriptable checks. The next ordinary build consumes the saved settings.
 
 ## Tests and evaluations
 
@@ -84,10 +86,11 @@ Start with the [performance guide](website/guide/performance.md) to choose a mea
 | --- | --- |
 | How do delivery, RAM and deadlines compare with Zephyr and Embassy? | [RTOS comparison results](docs/rtos-comparison.md) |
 | What do bounded Rust channels cost and how do they wait? | [Channel behavior and performance](docs/std-channel-performance.md) |
+| How much do shared timestamps cost on both ESP32-S3 cores? | [Shared SYSTIMER measurements](docs/nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock) |
 | What consumes RAM and flash as services are added? | [Memory and image size](docs/rust-std-footprint.md) |
 | Which tests can I run? | [Test and fixture index](tests/README.md) |
 
-Each summary states the tested workload, useful conclusion and measurement limits. Detailed historical experiments remain linked as evidence.
+Each summary states the tested workload, useful conclusion and measurement limits. The physical CoreS3 diagnostic clock now takes a median of 168 CPU cycles (0.70 µs) per isolated read, with ordered timestamps verified across both cores and a hardware counter rollover. See [current target validation](website/guide/status.md#completed-validation) for the latest camera and recorded-navigation qualifications.
 
 ## Documentation and examples
 
