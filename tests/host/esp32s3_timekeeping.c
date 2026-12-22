@@ -3,7 +3,8 @@
 #include <stdlib.h>
 
 static uint64_t counter, relatch;
-static unsigned low_reads, valid_waits;
+static unsigned low_reads, valid_waits, idle_status_reads;
+static bool snapshot_valid = true;
 static bool snapshot_pending, configuring;
 
 uint32_t getreg32(unsigned reg)
@@ -11,14 +12,26 @@ uint32_t getreg32(unsigned reg)
   switch (reg)
     {
       case SYSTIMER_UNIT0_OP_REG:
-        if (snapshot_pending && valid_waits) { valid_waits--; return 0; }
+        if (!snapshot_pending)
+          {
+            idle_status_reads++;
+            return snapshot_valid ? SYSTIMER_TIMER_UNIT0_VALUE_VALID : 0;
+          }
+        if (valid_waits)
+          {
+            valid_waits--;
+            return snapshot_valid ? SYSTIMER_TIMER_UNIT0_VALUE_VALID : 0;
+          }
         snapshot_pending = false;
+        snapshot_valid = true;
         return SYSTIMER_TIMER_UNIT0_VALUE_VALID;
       case SYSTIMER_UNIT0_VALUE_LO_REG:
+        assert(!snapshot_pending);
         low_reads++;
         if (relatch) { counter = relatch; relatch = 0; }
         return (uint32_t)counter;
       case SYSTIMER_UNIT0_VALUE_HI_REG:
+        assert(!snapshot_pending);
         return (uint32_t)(counter >> 32);
       default:
         abort();
@@ -37,6 +50,10 @@ void putreg32(uint32_t value, unsigned reg)
   if (reg == SYSTIMER_UNIT0_OP_REG)
     {
       assert(value & SYSTIMER_TIMER_UNIT0_UPDATE);
+      assert((value & ~(SYSTIMER_TIMER_UNIT0_UPDATE |
+                        SYSTIMER_TIMER_UNIT0_VALUE_VALID)) == 0);
+      if (value & SYSTIMER_TIMER_UNIT0_VALUE_VALID)
+        snapshot_valid = false;
       snapshot_pending = true;
     }
   else
@@ -96,6 +113,7 @@ int main(int argc, char **argv)
       valid_waits = 2;
       time_read(relatch);
       assert(low_reads == 2 && valid_waits == 0 && relatch == 0);
+      assert(idle_status_reads == 0);
       counter = 100;
       relatch = 101;
       low_reads = 0;

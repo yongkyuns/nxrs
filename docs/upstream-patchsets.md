@@ -245,12 +245,16 @@ SYSTIMER counter when `ESP32S3_SYSTIMER_PERF` is selected. This avoids combining
 per-CPU Xtensa CCOUNT values in a shared overflow epoch. The fixed 16 MHz
 counter supplies both CPUs and does not require a new timer or recorder worker.
 The host clock regression compiles the native implementation and checks boot
-reads, rollover of the low word, conversion and agreement with monotonic time.
+reads, the write-to-clear snapshot status, rollover of the low word, conversion
+and agreement with monotonic time. A direct snapshot write and an inlined
+counter read reduced the median cost of the matched CoreS3 read routine from
+186 to 156 cycles at 240 MHz. Placing that routine in IRAM gave the same
+single-core median, so it stays in flash. The measurement excluded the public
+`perf_gettime` wrapper.
 The two-core tracker emulator also checks advancement and timestamp agreement
 across task migrations. Three boots passed the fixture. This is a local patch
-for the pinned NuttX revision. Physical counter-access cost remains a device
-measurement. Remove the local patch when an upstream shared performance clock passes these
-checks.
+for the pinned NuttX revision. Remove the local patch when an upstream shared
+performance clock passes these checks.
 
 ### CoreS3 board ownership
 
