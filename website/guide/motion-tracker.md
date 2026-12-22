@@ -38,6 +38,33 @@ commands while the touchscreen and telemetry are active.
   <figcaption>The profile selects the resources for the same portable application. The sensor services keep acquisition handles, the UI reads normalized observations, and communications owns export and pairing. The native drivers and the emulated devices run beneath those interfaces. <a href="../../docs/assets/nxrs-motion-tracker-product.svg">Open the system diagram</a>.</figcaption>
 </figure>
 
+### How samples move between components
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-software.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and uses the connectivity service and BLE and TLS HALs.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-software-dark.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and uses the connectivity service and BLE and TLS HALs.">
+  <figcaption>Each path has an explicit owner and bounded delivery. The acquisition workers feed both the dashboard and the independent consumers directly. <a href="../../docs/assets/nxrs-motion-tracker-software.svg">Open the software diagram</a>.</figcaption>
+</figure>
+
+The [sensor wiring](../../app/motion-tracker/src/sensors.rs) connects callbacks
+on the HAL acquisition tasks to three reusable service paths.
+
+| Data contract | Delivery and consumer |
+| --- | --- |
+| Latest observations | [Telemetry publication](../../service/telemetry/src/observations.rs) retains current readings for the dashboard and communications. |
+| IMU and GNSS events | [Navigation fusion](../../service/navigation/src/fusion.rs) accepts events through a bounded inbox and computes estimates on one worker. |
+| Ordered measurements | [Telemetry capture](../../service/telemetry/src/export.rs) reserves a bounded pool when full-rate export is admitted. The communications worker drains it when exporting, with explicit loss and fault reporting. |
+
+The [application runtime](../../app/motion-tracker/src/runtime.rs) waits on its
+32-slot inbox for touch, link changes, sensor faults and clock samples. Raw
+measurements go directly to their consumers. Pairing and stop requests update
+retained communications state and wake the
+[communications worker](../../app/motion-tracker/src/communications.rs), which
+uses the connectivity service and the BLE and TLS HALs for the browser path.
+With suitable physical profiles, the same communications owner can also manage
+Wi-Fi or Cat-M connectivity and GNSS aiding. The app coordinates the lifecycle
+of these owners and joins their workers at shutdown.
+
 ### Follow the profile
 
 The [browser qualification profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml)
@@ -83,12 +110,8 @@ let primary = device::imu();
 let secondary = device::imu::secondary();
 ```
 
-The [sensor composition](../../app/motion-tracker/src/sensors.rs) passes these
-references to the IMU service. Each HAL owns its acquisition session and worker.
-Normalized samples flow to the observation publishers, fusion inputs and telemetry
-capture endpoints. The application event loop handles changes it owns, including
-touch, faults and clock updates. The [communications worker](../../app/motion-tracker/src/communications.rs)
-coordinates BLE pairing and streaming from the telemetry capture service.
+The sensor composition passes these references to the IMU service, wiring the
+portable endpoints shown above.
 
 On the [physical CoreS3 profile](../../platform/cores3/profiles/m5stack-cores3-dual-imu.toml),
 the default and secondary logical devices still select addresses `0x69` and `0x68`.

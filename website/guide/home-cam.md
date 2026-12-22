@@ -89,6 +89,32 @@ sequence and capture timestamp, and the exact JPEG payload. It then sends a
 preview record over the firmware console. The browser decodes that payload
 into pixels. The JPEG encoding and HTTP delivery took place in NuttX.
 
+### How capture, inference and streaming communicate
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-home-cam-software.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the stream service and TLS HAL to deliver video and metadata to a gateway.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-home-cam-software-dark.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the stream service and TLS HAL to deliver video and metadata to a gateway.">
+  <figcaption>On a physical camera, <code>LiveCamera</code> drives the capture session and transfers bounded copies to the independent output and inference workers. The browser fixture exercises the same capture and plain stream service through TCP loopback. <a href="../../docs/assets/nxrs-home-cam-software.svg">Open the software diagram</a>.</figcaption>
+</figure>
+
+The [Home Cam composition](../../app/home-cam/src/lib.rs) borrows the latest
+frame from the camera HAL. Each frame carries a sequence and capture timestamp.
+The two consumers have independent storage and progress requirements.
+
+- The [TLS output worker](../../app/home-cam/src/tls.rs) gains ownership of a
+  single copied JPEG and metadata when it is ready. Capture can continue while
+  the current image is being sent. The worker drives the stream service using
+  the TLS HAL over a TCP socket.
+- The optional [detection session](../../service/detection/src/inference/session.rs)
+  offers a bounded copy of a newly published image to a separate inference worker,
+  which calls the detector HAL synchronously. The session applies freshness and
+  confirmation policy to results and supplies observation metadata to the output.
+
+The production app polls the connectivity service for network state. The demo's
+plain `StreamOutput` runs the stream server on the caller's task using the
+loopback listener; it requires neither the TLS output worker nor the inference
+worker.
+
 ### Use a physical camera
 
 The [Freenove WROOM camera baseline](../../platform/wroom/profiles/esp32s3-camera.toml)
@@ -103,10 +129,9 @@ sensor and DMA. The [product entry](../../app/home-cam/src/main.rs) opens the
 profile-selected camera using `device::camera::primary_camera().open()`.
 
 The [production runtime](../../app/home-cam/src/runtime.rs) creates
-`LiveCamera::new_tls` after establishing connectivity. TLS owns its network
-worker and handoff buffer. An admitted detector receives a bounded copy and
-runs independently of capture. A gateway receives the authenticated media and
-publishes video and detection observations through the client delivery path.
+`LiveCamera::new_tls` after establishing connectivity. A gateway receives the
+authenticated media and publishes video and detection observations through the
+client delivery path.
 Follow the [camera delivery architecture](../../docs/camera-detection-delivery.md)
 for the identity of each frame and the [Home Cam setup](../../app/home-cam/README.md)
 for signing, enrollment, trusted time and updates.

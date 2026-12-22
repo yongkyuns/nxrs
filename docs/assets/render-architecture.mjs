@@ -334,6 +334,92 @@ function homeCamProduct(p) {
 `);
 }
 
+function trackerSoftware(p) {
+  return guideFigure(p, 'Motion Tracker software communication',
+    'The IMU and GNSS HAL acquisition workers deliver typed events directly to the sensor services on those same tasks. The services publish latest observations. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs.', 1070, `
+  ${group(p,'acquisition',24,20,752,296,'Acquisition tasks · HAL owns each device and worker')}
+  ${panel({id:'imu-hal',x:44,y:70,w:344,h:104,title:'IMU HAL ×2',lines:['FIFO drain on IRQ or timer','Typed imu::Event'],accent:p.blue})}
+  ${panel({id:'gnss-hal',x:412,y:70,w:344,h:104,title:'GNSS HAL',lines:['UART readiness · UBX parsing','Typed gnss::Event'],accent:p.blue})}
+  ${edge('imu-hal','imu-service','M216 174 V210')}
+  ${edge('gnss-hal','gnss-service','M584 174 V210')}
+  ${label(400,199,'Direct callbacks')}
+  ${panel({id:'imu-service',x:44,y:212,w:344,h:84,title:'IMU service',lines:['Publish latest sample']})}
+  ${panel({id:'gnss-service',x:412,y:212,w:344,h:84,title:'GNSS service',lines:['Publish fixes and status']})}
+  ${edge('imu-service','fanout','M216 296 V340 H268 V356')}
+  ${edge('gnss-service','fanout','M584 296 V340 H532 V356')}
+  ${panel({id:'fanout',x:160,y:358,w:480,h:84,title:'Publish and deliver typed events',lines:['Callbacks on the acquisition tasks']})}
+  ${panel({id:'fusion-inbox',x:44,y:532,w:224,h:92,title:'Navigation',lines:['Bounded fusion inbox'],accent:p.orange})}
+  ${panel({id:'latest',x:288,y:532,w:224,h:92,title:'Telemetry',lines:['Latest observations'],accent:p.orange})}
+  ${panel({id:'capture',x:532,y:532,w:224,h:92,title:'Telemetry',lines:['Ordered capture pool'],accent:p.orange})}
+  ${edge('fanout','fusion-inbox','M240 442 V464 H156 V530')}
+  ${edge('fanout','latest','M400 442 V530')}
+  ${edge('fanout','capture','M560 442 V464 H644 V530')}
+  ${label(168,501,'try_send','start')}
+  ${label(412,501,'publish','start')}
+  ${label(656,501,'record','start')}
+  ${panel({id:'fusion-worker',x:44,y:692,w:224,h:104,title:'Fusion worker',lines:['One computation task','Latest estimate → log'],accent:p.blue})}
+  ${panel({id:'app',x:288,y:692,w:224,h:142,title:'Application loop',lines:['32-slot event inbox','Dashboard and clock','Startup / shutdown'],accent:p.blue})}
+  ${panel({id:'comms',x:532,y:692,w:224,h:142,title:'Communications',lines:['App-owned worker','Pairs and streams','Reads capture + state'],accent:p.blue})}
+  ${edge('fusion-inbox','fusion-worker','M156 624 V690')}
+  ${edge('latest','app','M376 624 V690')}
+  ${edge('latest','comms','M424 624 V660 H600 V690')}
+  ${edge('capture','comms','M644 624 V690')}
+  ${edge('fusion-worker','app','M268 740 H286')}
+  ${edge('app','comms','M512 770 H530')}
+  ${edge('comms','app','M532 802 H514')}
+  ${panel({id:'ui-hal',x:288,y:902,w:224,h:104,title:'Display / touch HALs',lines:['Draw calls','Typed touch events']})}
+  ${panel({id:'radio',x:532,y:902,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS HALs','Browser BLE path']})}
+  ${edge('app','ui-hal','M364 834 V900')}
+  ${edge('ui-hal','app','M436 902 V836')}
+  ${edge('comms','radio','M644 834 V900')}
+  ${edge('fanout','app','M160 400 H12 V856 H278 V814 H286')}
+  ${label(28,430,'Fault / clock','start')}
+  ${label(28,449,'notices','start')}
+  ${label(400,1046,'App ↔ communications: pair / stop requests and link notices.')}
+`);
+}
+
+function homeCamSoftware(p) {
+  return guideFigure(p, 'Home Cam production software communication',
+    'A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the stream service and TLS HAL over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.', 1060, `
+  ${panel({id:'camera',x:44,y:24,w:344,h:129,title:'Camera HAL',lines:['CaptureSession · camera + codec','History and staging storage','Borrowed Frame with identity'],accent:p.blue})}
+  ${panel({id:'wifi',x:412,y:24,w:344,h:104,title:'Wi-Fi HAL',lines:['Station control and state','Native radio provider'],accent:p.blue})}
+  ${panel({id:'connectivity',x:412,y:166,w:344,h:104,title:'Connectivity service',lines:['Caller-polled network state','Online status and deadlines']})}
+  ${edge('wifi','connectivity','M584 128 V164')}
+  ${panel({id:'live',x:44,y:210,w:344,h:104,title:'Application · LiveCamera',lines:['Runtime polls capture and output','Owns lifecycle and recovery'],accent:p.blue})}
+  ${edge('camera','live','M216 153 V208')}
+  ${label(228,184,'Frame','start')}
+  ${edge('connectivity','live','M412 250 H390')}
+  ${panel({id:'handoff',x:44,y:372,w:344,h:129,title:'TLS output handoff',lines:['One owned JPEG + metadata','try_lock · send only when ready','Busy → keep latest capture'],accent:p.orange})}
+  ${panel({id:'detection',x:412,y:372,w:344,h:129,title:'Detection service session',lines:['Optional · caller-polled','Freshness and confirmation','Encodes observation metadata']})}
+  ${edge('live','handoff','M216 314 V370')}
+  ${edge('live','detection','M388 285 H584 V370')}
+  ${edge('detection','live','M412 394 H400 V326 H350 V316')}
+  ${label(596,310,'New frame','start')}
+  ${label(596,329,'+ identity','start')}
+  ${label(410,351,'Metadata','start')}
+  ${label(225,349,'JPEG + metadata','start')}
+  ${panel({id:'tls-worker',x:44,y:568,w:344,h:104,title:'TLS output worker',lines:['App-owned network task','Owns session and send progress'],accent:p.blue})}
+  ${panel({id:'inference-worker',x:412,y:568,w:344,h:104,title:'Inference worker',lines:['Service-owned · one image','No backlog of frames'],accent:p.blue})}
+  ${edge('handoff','tls-worker','M216 501 V566')}
+  ${label(228,537,'Transfer + wake','start')}
+  ${edge('detection','inference-worker','M520 501 V566')}
+  ${edge('inference-worker','detection','M680 568 V503')}
+  ${label(530,537,'Owned copy','start')}
+  ${label(690,536,'Result','start')}
+  ${panel({id:'stream',x:44,y:722,w:344,h:104,title:'Stream service',lines:['HTTP / MJPEG frame delivery','Outgoing buffer + metadata']})}
+  ${panel({id:'detector',x:412,y:722,w:344,h:104,title:'Detector HAL',lines:['Synchronous inference call','Model and compute provider']})}
+  ${edge('tls-worker','stream','M216 672 V720')}
+  ${edge('inference-worker','detector','M584 672 V720')}
+  ${panel({id:'tls',x:44,y:872,w:344,h:92,title:'TLS HAL',lines:['Encrypted TCP via std::net']})}
+  ${edge('stream','tls','M216 826 V870')}
+  ${panel({id:'gateway',x:412,y:872,w:344,h:92,title:'Gateway',lines:['External video + metadata receiver'],accent:p.orange})}
+  ${edge('tls','gateway','M388 918 H410')}
+  ${label(400,1010,'Production media path. The browser uses the plain loopback output.')}
+  ${label(400,1034,'Copies and worker ownership isolate capture from the two consumers.')}
+`);
+}
+
 function stackPaths(p) {
   const columns = [
     { id: 'rust', title: 'Rust path', x: 144, w: 230 },
@@ -886,6 +972,8 @@ const guideDiagrams = [
   ['nxrs-imu-profile-ownership', imuProfileOwnership],
   ['nxrs-motion-tracker-product', trackerProduct],
   ['nxrs-home-cam-product', homeCamProduct],
+  ['nxrs-motion-tracker-software', trackerSoftware],
+  ['nxrs-home-cam-software', homeCamSoftware],
   ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],
