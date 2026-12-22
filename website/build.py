@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_api import load_catalog, validate_artifact
 import tracker_demo
 import imu_demo
+import camera_demo
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = {'.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif'}
@@ -271,6 +272,12 @@ class Site:
                 raise ValueError('the sensor-bus guide must contain one IMU demo marker')
             embed = self.env.get_template('imu-demo.html').render(demo_url=self.url(imu_demo.ROUTE))
             content = content.replace(marker, embed)
+        if page['source'] == camera_demo.GUIDE:
+            marker = '<!-- home-cam-demo -->'
+            if content.count(marker) != 1:
+                raise ValueError('the Home Cam guide must contain one demo marker')
+            embed = self.env.get_template('camera-demo.html').render(demo_url=self.url(camera_demo.ROUTE))
+            content = content.replace(marker, embed)
         if page['section'] == 'Rust API reference':
             marker = '<!-- api-catalog -->'
             if content.count(marker) != 1:
@@ -331,6 +338,7 @@ class Site:
         self.discover()
         demo = tracker_demo.install(self.root, output) if tracker_demo.GUIDE in self.pages else None
         imu = imu_demo.install(self.root, output) if imu_demo.GUIDE in self.pages else None
+        camera = camera_demo.install(self.root, output) if camera_demo.GUIDE in self.pages else None
         for source, dest in self.media.items():
             target = output / dest
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -398,6 +406,8 @@ class Site:
             report['motion_tracker_demo'] = demo
         if imu:
             report['imu_demo'] = imu
+        if camera:
+            report['home_cam_demo'] = camera
         if self.api_manifest:
             report['rust_api'] = {key: self.api_manifest[key]
                                   for key in ('revision', 'dirty', 'toolchain', 'host', 'binding', 'features')}

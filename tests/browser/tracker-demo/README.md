@@ -1,19 +1,19 @@
 # Motion Tracker browser demo
 
 The static demo boots the production Motion Tracker in two-core NuttX on
-patched ESP-EMU. Drag down from the top bar of the guest display and tap
-**PAIR**. The browser worker decodes the guest's panel pixels with jsQR, connects
+patched ESP-EMU. Drag down from the top bar of the firmware display and tap
+**PAIR**. The browser worker decodes the firmware's panel pixels with jsQR, connects
 through its simulated H4 controller, discovers the GATT service, and runs a
 Mbed TLS Wasm client using the QR-derived PSK. The page shows samples received
-through the authenticated link. **Restart** creates a fresh guest and peer.
-Open **Serial console**, enter an NSH command such as `help`, and press
+through the authenticated link. **Restart** creates a fresh firmware instance and peer.
+Open **Firmware console**, enter an NSH command such as `help`, and press
 **Enter** or select **Send**. The demo starts the tracker in a separate
 NuttX task so the shell stays available over UART0.
 
 Serve the generated directory through HTTPS or `127.0.0.1` for Web Crypto.
 The included static server runs on Node.js. The ESP-EMU machine, GNSS model,
 H4 controller, GATT central, QR decoder and TLS client run in the page's worker.
-The board uses the QEMU qualification image's guest-side sensor and panel
+The board uses the QEMU qualification image's firmware-side sensor and panel
 models. The simulated link covers the tracker protocol with one central.
 Physical BLE behavior and CoreS3 peripheral timing remain unqualified.
 
@@ -47,14 +47,14 @@ node tests/browser/tracker-demo/verify.mjs "$out/standalone" "$out/standalone-ch
 ```
 
 Pass a Chromium executable as the third argument to use an installed browser.
-The test uses real pointer drags and clicks to switch guest tabs and start
+The test uses real pointer drags and clicks to switch dashboard tabs and start
 pairing. It checks three advancing samples from both IMUs and GNSS with two
 cores online, restarts and repeats the checks. It also
 checks a command and its response over NSH UART0 during live telemetry,
 then corrupts a decoded key and verifies that pairing fails with zero samples.
 The verifier serves local static assets with Node.js and rejects external
 requests and WebSockets. It writes a JSON report and a screenshot after
-pairing. The pairing key stays in the worker and guest memory.
+pairing. The pairing key stays in the worker and emulated device memory.
 
 The optional final `SITE_ARCHIVE` argument to the packager writes the generated
 dependencies used by the [NXRS tutorial](../../../website/guide/motion-tracker.md).

@@ -26,6 +26,7 @@
     ["troubleshooting", "Troubleshooting", "Resolve setup and runtime errors"],
     ["examples", "NXRS examples", "Learning programs and optional application examples"],
     ["motion-tracker", "Motion Tracker in the browser", "Drive a two-core NuttX dashboard and pair over a simulated BLE link"],
+    ["home-cam", "Home Cam in the browser", "Run the camera capture, JPEG encoding and stream pipeline in NuttX"],
     ["status", "Current status", "Implementation, validation and ongoing work"]
   ],
   "sections": [
@@ -34,7 +35,7 @@
     {"title": "Develop firmware", "pages": ["standard-library", "hardware", "services", "designing-applications", "controller", "pulse-controller", "io"]},
     {"title": "Configure and build", "pages": ["build-system", "profiles", "sensor-bus"]},
     {"title": "Test and debug", "pages": ["testing", "performance", "troubleshooting"]},
-    {"title": "Examples and status", "pages": ["examples", "motion-tracker", "status"]}
+    {"title": "Examples and status", "pages": ["examples", "motion-tracker", "home-cam", "status"]}
   ],
   "reference": [
     ["architecture.md", "Architecture"],

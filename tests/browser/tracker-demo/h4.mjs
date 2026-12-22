@@ -1,4 +1,4 @@
-// One simulated LE link. All traffic into the guest uses H4, ACL and ATT.
+// One simulated LE link. All traffic into the firmware uses H4, ACL and ATT.
 export const word = (bytes, offset = 0) => bytes[offset] | (bytes[offset + 1] << 8);
 export const le = value => [value & 255, value >>> 8];
 const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -138,7 +138,7 @@ export class H4Controller {
         this.#input.push(...bytes);
         while (this.#input.length >= 4) {
             const acl = this.#input[0] === 2;
-            if (!acl && this.#input[0] !== 1) throw new Error('Invalid guest H4 packet type');
+            if (!acl && this.#input[0] !== 1) throw new Error('Invalid firmware H4 packet type');
             const header = acl ? 5 : 4;
             if (this.#input.length < header) break;
             const length = header + (acl ? word(this.#input, 3) : this.#input[3]);

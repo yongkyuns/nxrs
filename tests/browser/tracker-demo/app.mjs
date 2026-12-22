@@ -88,7 +88,7 @@ function start() {
         case 'state': {
             const message = {
                 tracker: 'Starting Motion Tracker…', ready: 'Touchscreen ready',
-                pairing: 'Guest QR scanned. Pairing over BLE…', paired: 'Paired over BLE',
+                pairing: 'Firmware QR scanned. Pairing over BLE…', paired: 'Paired over BLE',
             }[data.phase];
             state(data.phase, message);
             break;

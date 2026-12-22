@@ -1,0 +1,41 @@
+# Compact Home Cam replay with the real NuttX TCP loopback on ESP32-S3.
+extends = "esp32s3-qemu-mock"
+hal = { camera = "mock" }
+
+[camera]
+jpeg-encoding = "software"
+width = 160
+height = 120
+jpeg-buffer-bytes = 16384
+
+[build]
+size-optimized = true
+
+[kconfig.values]
+NET = true
+NET_IPv4 = true
+NET_TCP = true
+NET_TCPPROTO_OPTIONS = true
+NET_TCP_WRITE_BUFFERS = true
+NET_LOOPBACK = true
+NET_SOCKOPTS = true
+NETDEV_LATEINIT = true
+SCHED_HPWORK = true
+NET_SEND_BUFSIZE = 8192
+NET_MAX_SEND_BUFSIZE = 8192
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+NSH_PIPELINE = false
+USEC_PER_TICK = 1000
+
+[kconfig.require]
+NET = true
+NET_IPv4 = true
+NET_TCP = true
+NET_TCPPROTO_OPTIONS = true
+NET_TCP_WRITE_BUFFERS = true
+NET_LOOPBACK = true
+NET_SOCKOPTS = true
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+USEC_PER_TICK = 1000

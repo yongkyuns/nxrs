@@ -84,6 +84,49 @@ def check_imu_demo(page, url, site, output):
     embed.locator('iframe').screenshot(path=str(output / 'imu-playback-mobile.png'))
 
 
+def check_camera_demo(page, url, output):
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    requested = []
+    def observe(request):
+        requested.append(urlsplit(request.url).path)
+    page.on('request', observe)
+    page.goto(url + 'guide/home-cam/', wait_until='networkidle')
+    embed = page.locator('.camera-demo')
+    embed.scroll_into_view_if_needed()
+    frame = page.frame_locator('.camera-demo iframe')
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
+    assert not any(path.endswith(('.bin', '.wasm', '/worker.mjs')) for path in requested), requested
+    page.remove_listener('request', observe)
+    sizes = []
+    for quality in ('60', '95'):
+        frame.locator('#quality').select_option(quality)
+        frame.locator('#run').click()
+        expect(frame.locator('#status')).to_have_attribute('data-phase', re.compile('complete|error'), timeout=150000)
+        expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete')
+        expect(frame.locator('#count')).to_have_text('40 / 40 frames')
+        expect(frame.locator('#console')).to_contain_text('PIL_QEMU_STOPPED')
+        expect(frame.locator('#console')).to_contain_text('NXRS_STATUS_0')
+        video = frame.locator('#video')
+        expect(video).to_have_attribute('data-sequence', re.compile(r'\d+'))
+        assert video.evaluate('''canvas => {
+            const pixels = canvas.getContext('2d').getImageData(0, 0, 160, 120).data;
+            return new Set(pixels).size > 32 && pixels[3] === 255;
+        }''')
+        sizes.append(int(re.sub(r'[^0-9]', '', frame.locator('#mean').inner_text())))
+    assert sizes[0] < sizes[1], sizes
+    embed.locator('iframe').screenshot(path=str(output / 'home-cam-desktop.png'))
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.reload(wait_until='networkidle')
+    embed.scroll_into_view_if_needed()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
+    frame.locator('#run').click()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'streaming', timeout=60000)
+    frame.locator('#stop').click()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'stopped')
+    assert frame.locator('main').evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
+    embed.locator('iframe').screenshot(path=str(output / 'home-cam-mobile.png'))
+
+
 def run(site: Path, prefix: str, output: Path) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     handler = partial(Handler, directory=str(site.resolve()), prefix=prefix)
@@ -326,7 +369,9 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('native rustdoc symbol search finds and opens an item in another crate')
 
             check_imu_demo(page, url, site, output)
-            report['checks'].append('inline IMU selectors, deferred firmware loading, four recorded guest runs, sample count and values, mobile stop')
+            check_camera_demo(page, url, output)
+            report['checks'].append('Home Cam firmware, JPEG decode and quality comparison, deferred loading and mobile stop')
+            report['checks'].append('inline IMU selectors, deferred firmware loading, four recorded firmware runs, sample count and values, mobile stop')
 
             page.set_viewport_size({'width': 390, 'height': 844})
             routes = ['', 'reference/', 'api/'] + [item['url'][len(prefix):] for item in guides]
@@ -344,6 +389,11 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                     frame = page.locator('.imu-demo iframe')
                     assert page.locator('iframe').count() == 1
                     assert frame.get_attribute('src') == prefix + 'demos/imu/'
+                    assert frame.get_attribute('loading') == 'lazy'
+                elif route == 'guide/home-cam/':
+                    frame = page.locator('.camera-demo iframe')
+                    assert page.locator('iframe').count() == 1
+                    assert frame.get_attribute('src') == prefix + 'demos/home-cam/'
                     assert frame.get_attribute('loading') == 'lazy'
                 else:
                     assert page.locator('iframe').count() == 0

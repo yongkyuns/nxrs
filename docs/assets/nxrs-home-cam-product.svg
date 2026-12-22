@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1260" viewBox="0 0 800 1260" role="img" aria-labelledby="title description">
+  <title id="title">Home Cam capture and stream ownership across profiles</title>
+  <desc id="description">The ESP32-S3 camera qualification profile chooses a compact software JPEG camera configuration and native TCP loopback; the physical WROOM profile chooses its camera controller, Wi-Fi and detector. Profile resolution supplies Rust camera settings and NuttX configuration. Home Cam LiveCamera owns the capture session and stream output. Capture owns its history and staging storage, and the stream service owns its outgoing frame. The browser firmware injects a borrowed YUYV recording at the Camera trait and the software encoder produces JPEG. The firmware streams that image over an actual NuttX TCP loopback socket to a test peer, which exposes the received bytes over UART to the browser. On hardware the camera HAL opens the video character device, whose native lower half owns sensor and DMA capture. Production output uses the TLS worker and TCP over the native Wi-Fi station; optional detection receives an independent bounded copy. The browser preview covers only the capture and cleartext loopback qualification path.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
+      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: #596B7D; font-size: 18px; }
+      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: #596B7D; font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="800" height="1260" rx="24" fill="#FCFDFE"/>
+
+  <g id="node-profile" data-panel="true">
+    <rect x="424" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="439" y="40" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="600" y="52" text-anchor="middle" class="label" font-size="22">Profile + overlays</text>
+    <text x="600" y="79" text-anchor="middle" class="subtitle">Camera format · codec · capabilities</text>
+    <text x="600" y="104" text-anchor="middle" class="subtitle">Native Kconfig requirements</text>
+  </g>
+  <g id="node-app" data-panel="true">
+    <rect x="24" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="39" y="40" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="200" y="52" text-anchor="middle" class="label" font-size="22">Home Cam core</text>
+    <text x="200" y="79" text-anchor="middle" class="subtitle">LiveCamera · capture + output</text>
+    <text x="200" y="104" text-anchor="middle" class="subtitle">Starts, polls and stops owners</text>
+  </g>
+  <path id="edge-profile-resolve" data-from="profile" data-to="resolve" d="M600 124 V158" class="edge" stroke-dasharray="4 6"/>
+  <g id="node-resolve" data-panel="true">
+    <rect x="424" y="160" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="600" y="192" text-anchor="middle" class="label" font-size="22">Resolved profile</text>
+    <text x="600" y="219" text-anchor="middle" class="subtitle">Camera binding + dimensions</text>
+    <text x="600" y="244" text-anchor="middle" class="subtitle">Native resource configuration</text>
+  </g>
+  <path id="edge-app-settings" data-from="app" data-to="settings" d="M200 124 V302" class="edge"/>
+  <path id="edge-resolve-settings" data-from="resolve" data-to="settings" d="M500 264 V284 H320 V302" class="edge" stroke-dasharray="4 6"/>
+  <path id="edge-resolve-config" data-from="resolve" data-to="config" d="M680 264 V302" class="edge" stroke-dasharray="4 6"/>
+  <g id="node-settings" data-panel="true">
+    <rect x="24" y="304" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="200" y="336" text-anchor="middle" class="label" font-size="22">Rust build inputs</text>
+    <text x="200" y="363" text-anchor="middle" class="subtitle">STREAM_BUDGET · camera provider</text>
+    <text x="200" y="388" text-anchor="middle" class="subtitle">Selected codec implementation</text>
+  </g>
+  <g id="node-config" data-panel="true">
+    <rect x="424" y="304" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="600" y="336" text-anchor="middle" class="label" font-size="22">NuttX configuration</text>
+    <text x="600" y="363" text-anchor="middle" class="subtitle">Board defconfig + profile settings</text>
+    <text x="600" y="388" text-anchor="middle" class="subtitle">olddefconfig → checked .config</text>
+  </g>
+  <path id="edge-settings-runtime" data-from="settings" data-to="runtime" d="M200 408 V446" class="edge"/>
+  <path id="edge-config-fixture" data-from="config" data-to="fixture" d="M776 356 H796 V742 H778" class="edge" stroke-dasharray="4 6"/>
+  <path id="edge-config-physical" data-from="config" data-to="physical" d="M776 356 H796 V978 H778" class="edge" stroke-dasharray="4 6"/>
+  <g id="group-runtime"><rect x="24" y="448" width="752" height="246" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="483" class="label" font-size="21">Shared Rust pipeline</text></g>
+  <g id="node-capture" data-panel="true">
+    <rect x="44" y="498" width="344" height="144" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="518" width="4" height="104" rx="2" fill="#73B9E2"/>
+    <text x="216" y="530" text-anchor="middle" class="label" font-size="22">Camera HAL</text>
+    <text x="216" y="557" text-anchor="middle" class="subtitle">CaptureSession</text>
+    <text x="216" y="582" text-anchor="middle" class="subtitle">History + capture staging</text>
+    <text x="216" y="607" text-anchor="middle" class="subtitle">Selected camera + JPEG codec</text>
+  </g>
+  <g id="node-stream" data-panel="true">
+    <rect x="412" y="498" width="344" height="144" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="427" y="518" width="4" height="104" rx="2" fill="#73B9E2"/>
+    <text x="584" y="530" text-anchor="middle" class="label" font-size="22">Stream service</text>
+    <text x="584" y="557" text-anchor="middle" class="subtitle">MJPEG server</text>
+    <text x="584" y="582" text-anchor="middle" class="subtitle">Outgoing frame buffer</text>
+    <text x="584" y="607" text-anchor="middle" class="subtitle">std::net socket</text>
+  </g>
+  <path id="edge-capture-stream" data-from="capture" data-to="stream" d="M388 570 H410" class="edge"/>
+  <path id="edge-capture-replay" data-from="capture" data-to="replay" d="M216 642 V710" class="edge"/>
+  <path id="edge-stream-loopback" data-from="stream" data-to="loopback" d="M584 642 V710" class="edge"/>
+  <g id="group-fixture"><rect x="24" y="712" width="752" height="232" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="747" class="label" font-size="21">Browser qualification · selected by the demo profile</text></g>
+  <g id="node-replay" data-panel="true">
+    <rect x="44" y="762" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="782" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="216" y="794" text-anchor="middle" class="label" font-size="22">Borrowed raw recording</text>
+    <text x="216" y="821" text-anchor="middle" class="subtitle">Replay implements Camera</text>
+    <text x="216" y="846" text-anchor="middle" class="subtitle">Software YUYV → JPEG</text>
+  </g>
+  <g id="node-loopback" data-panel="true">
+    <rect x="412" y="762" width="344" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="427" y="782" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="584" y="794" text-anchor="middle" class="label" font-size="22">NuttX TCP loopback</text>
+    <text x="584" y="821" text-anchor="middle" class="subtitle">CONFIG_NET_LOOPBACK</text>
+    <text x="584" y="846" text-anchor="middle" class="subtitle">Test peer receives actual JPEGs</text>
+  </g>
+  <path id="edge-loopback-browser" data-from="loopback" data-to="browser" d="M584 866 V892" class="edge"/>
+  <text x="584" y="916" text-anchor="middle" class="edge-label">UART preview → browser</text>
+  <g id="group-physical"><rect x="24" y="956" width="752" height="252" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="991" class="label" font-size="21">Physical Home Cam · board-selected providers</text></g>
+  <g id="node-video" data-panel="true">
+    <rect x="44" y="1006" width="344" height="129" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="216" y="1038" text-anchor="middle" class="label" font-size="22">NuttX video driver</text>
+    <text x="216" y="1065" text-anchor="middle" class="subtitle">/dev/video0 · VIDIOC_DQBUF</text>
+    <text x="216" y="1090" text-anchor="middle" class="subtitle">Sensor and capture DMA</text>
+    <text x="216" y="1115" text-anchor="middle" class="subtitle">Board-specific lower half</text>
+  </g>
+  <g id="node-wifi" data-panel="true">
+    <rect x="412" y="1006" width="344" height="129" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="584" y="1038" text-anchor="middle" class="label" font-size="22">TLS / TCP over Wi-Fi</text>
+    <text x="584" y="1065" text-anchor="middle" class="subtitle">TLS output worker</text>
+    <text x="584" y="1090" text-anchor="middle" class="subtitle">NuttX networking + station</text>
+    <text x="584" y="1115" text-anchor="middle" class="subtitle">Native radio driver</text>
+  </g>
+  <path id="edge-capture-video" data-from="capture" data-to="video" d="M44 570 H12 V1070 H42" class="edge"/>
+  <path id="edge-stream-wifi" data-from="stream" data-to="wifi" d="M756 570 H782 V1070 H758" class="edge"/>
+  <text x="400" y="1178" text-anchor="middle" class="edge-label">Production can also admit the independent detector worker.</text>
+  <text x="400" y="1238" text-anchor="middle" class="edge-label">Dashed: build-time selection. Solid: resource access and frame delivery.</text>
+
+</svg>
