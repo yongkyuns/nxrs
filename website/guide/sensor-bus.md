@@ -56,6 +56,12 @@ The profile supplies the I²C address or SPI mode and chip select.
 The shared application requests a 100–110 Hz sampling rate, ±4 g and ±2000 dps.
 The HAL returns the applied settings for the selected device.
 
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-imu-profile-ownership.svg" alt="A profile selects the IMU chip driver, bus adapter and readiness source at build time. The application opens the same named device. The HAL owns acquisition and cancellation, the chip driver owns its bus adapter, and the adapter owns the opened NuttX file handle.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-imu-profile-ownership-dark.svg" alt="A profile selects the IMU chip driver, bus adapter and readiness source at build time. The application opens the same named device. The HAL owns acquisition and cancellation, the chip driver owns its bus adapter, and the adapter owns the opened NuttX file handle.">
+  <figcaption>Each image selects one chip, one bus and one wake source. In this demo the bus endpoints and GPIO interrupt are emulated. On a physical board the profile selects the controller binding and its pin settings. <a href="../../docs/assets/nxrs-imu-profile-ownership.svg">Open the system diagram</a>.</figcaption>
+</figure>
+
 ## Change the profile input
 
 The existing [DevKit QEMU profile](../../tests/profiles/esp32s3-devkit-imu-qemu.toml)

@@ -206,6 +206,38 @@ function profileComposition(p) {
 `);
 }
 
+function imuProfileOwnership(p) {
+  return guideFigure(p, 'IMU module ownership and profile selection',
+    'The application owns its event inbox and session handle and opens the primary IMU through the device catalogue. A profile and its overlays select the chip, bus and wake source at build time. The catalogue creates the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The HAL owns either the BMI270 GPIO interrupt handle or the LSM6DSO periodic deadline. NuttX provides the registered bus and wake resources; the QEMU fixture models the controller and sensor without assigning physical pins. Each image selects one combination.', 956, `
+  ${panel({ id: 'app', x: 24, y: 20, w: 352, h: 104, title: 'Application', lines: ['Owns inbox · session handle', 'Requests settings + sink'], accent: p.blue })}
+  ${panel({ id: 'profile', x: 424, y: 20, w: 352, h: 104, title: 'Profile + overlay', lines: ['Compatible · bus binding', 'Address / CS · wake'], accent: p.orange })}
+  ${edge('app', 'catalogue', 'M200 124 V158')}
+  ${edge('profile', 'catalogue', 'M600 124 V158', true)}
+  ${label(216, 145, 'Named device', 'start')}
+  ${label(584, 145, 'Build time', 'end')}
+  ${panel({ id: 'catalogue', x: 120, y: 160, w: 560, title: 'Device catalogue (nxrs-device)', lines: ['primary_imu() · static Instance<S, R>'] })}
+  ${edge('catalogue', 'hal', 'M400 248 V283')}
+  ${label(416, 270, 'open()', 'start')}
+
+  ${group(p, 'hal', 24, 285, 752, 419, 'IMU HAL (hal/imu) · active acquisition')}
+  ${panel({ id: 'session', x: 48, y: 334, w: 704, title: 'Instance + session', lines: ['Active device · lease · worker · cancel pipe · sink'], accent: p.blue })}
+  ${edge('session', 'chip', 'M219 422 V452')}
+  ${edge('session', 'wake', 'M581 422 V452')}
+  ${panel({ id: 'chip', x: 48, y: 454, w: 342, h: 104, title: 'Selected chip driver', lines: ['driver/bmi270 or driver/lsm6dso', 'Uses injected shared/delay'] })}
+  ${panel({ id: 'wake', x: 410, y: 454, w: 342, h: 104, title: 'Selected wake source', lines: ['BMI270: GPIO IRQ handle', 'LSM6DSO: periodic deadline'] })}
+  ${edge('chip', 'bus', 'M219 558 V588')}
+  ${label(235, 579, 'Owns', 'start')}
+  ${panel({ id: 'bus', x: 48, y: 590, w: 342, h: 100, title: 'Selected bus adapter', lines: ['driver/i2c or driver/spi', 'Owns File · bus Hz · SPI CS / mode'] })}
+  ${edge('bus', 'nuttx', 'M219 690 V738')}
+  ${edge('wake', 'nuttx', 'M581 558 V738')}
+
+  ${group(p, 'nuttx', 24, 740, 752, 166, 'NuttX guest · virtual bus and GPIO')}
+  ${panel({ id: 'nuttx-bus', x: 48, y: 790, w: 342, h: 104, title: 'Bus endpoint', lines: ['/dev/i2c0 · 400 kHz', '/dev/spi2 · 4 MHz'] })}
+  ${panel({ id: 'nuttx-wake', x: 410, y: 790, w: 342, h: 104, title: 'Wake resource', lines: ['/dev/gpio-sim-imu', 'or kernel timed wait'] })}
+  ${label(400, 936, 'Dashed: build-time selection. Solid: runtime access or ownership.')}
+`);
+}
+
 function stackPaths(p) {
   const columns = [
     { id: 'rust', title: 'Rust path', x: 144, w: 230 },
@@ -755,6 +787,7 @@ const guideDiagrams = [
   ['nxrs-message-comparison', messageComparison],
   ['nxrs-build-workflow', buildWorkflow],
   ['nxrs-profile-composition', profileComposition],
+  ['nxrs-imu-profile-ownership', imuProfileOwnership],
   ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],
