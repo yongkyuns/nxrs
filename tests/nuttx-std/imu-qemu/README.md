@@ -41,6 +41,11 @@ recovery with six more samples. The I²C model checks address, native open and
 close. The SPI model checks transaction lock, chip select and wire framing.
 Each runner verifies the selected driver and bus, pass report and shell status.
 
+Every open must complete within one second of guest time. The test prints
+`IMU_OPEN_MS` on initial startup and recovery. This catches scheduler-tick
+rounding of the BMI270's microsecond register waits without modeling electrical
+bus transfer time.
+
 The [sensor-bus tutorial](../../../website/guide/sensor-bus.md) gives complete
 commands for all four native QEMU builds and for running the same firmware
 images with the browser ESP-EMU WebAssembly emulator. The existing ESP32-S3
