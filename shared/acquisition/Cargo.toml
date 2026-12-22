@@ -12,6 +12,7 @@ kind = "native-resource"
 name = "acquisition"
 
 [features]
+delay = ["dep:embedded-hal"]
 probe = ["dep:embedded-hal"]
 playback = []
 

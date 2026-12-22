@@ -388,8 +388,9 @@ The I²C adapter supports NuttX; host tests inject fake bus operations rather th
 selecting another production backend. Product profiles supply concrete resource bindings.
 The root `platform/` tree supplies product profiles, board setup and concrete
 device construction. Its shared `src/` catalogue binds the selected devices
-and resources. Reusable operations such as embedded-hal hardware delays belong
-to `driver/`, and acquisition and lifecycle belong to the HAL.
+and resources. Reusable device access belongs to `driver/`. Shared task timing
+and readiness support lives in `shared/acquisition`, and acquisition lifecycle
+belongs to the HAL.
 A profile's `[hal]` values name actual OS implementations:
 `linux`, `macos`, `windows`, or `nuttx`. The matching OS must equal Rust's
 `target_os`; a macOS profile cannot select Linux code. `mock` and `none` are

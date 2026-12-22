@@ -1,6 +1,4 @@
 //! Blocking hardware timing for synchronous embedded-hal drivers.
-#![forbid(unsafe_code)]
-
 use embedded_hal::delay::DelayNs;
 use std::time::Duration;
 

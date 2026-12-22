@@ -21,6 +21,11 @@ ready. `readiness::wait` retries interrupted waits. Timed callers recompute
 their remaining deadline after interruption. Read device state to confirm
 that data is available after a timer wakes the task.
 
+The optional `delay` feature supplies `embedded-hal::delay::DelayNs` for
+synchronous sensor setup using Rust thread sleep. The calling task blocks for
+the prescribed hardware interval, at the OS timer's resolution. Acquisition
+readiness and inter-task work use events or blocking readiness APIs.
+
 Explicit mock providers use the cancellable timer in `acquisition::mock`.
 The optional `probe` feature provides wake/drain timing and I²C/SPI
 transaction observers. The owning HAL selects the observation points and
