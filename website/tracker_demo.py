@@ -9,6 +9,11 @@ from pathlib import Path
 import shutil
 import tarfile
 
+if __package__:
+    from .demo_assets import install_runtime as install_demo_runtime
+else:
+    from demo_assets import install_runtime as install_demo_runtime
+
 
 GUIDE = 'website/guide/motion-tracker.md'
 ROUTE = 'demos/motion-tracker/'
@@ -91,8 +96,7 @@ def write_mapbox_config(destination: Path, token: str = '') -> None:
 
 
 def install_runtime(root: Path, destination: Path) -> None:
-    for name in RUNTIME:
-        shutil.copyfile(root / SOURCE / name, destination / name)
+    install_demo_runtime(root, destination, SOURCE, RUNTIME)
     shutil.copyfile(root / 'tests/browser/nuttx-sim/ram-uart.mjs', destination / 'ram-uart.mjs')
     write_mapbox_config(destination, os.environ.get('MAPBOX_PUBLIC_TOKEN', ''))
 

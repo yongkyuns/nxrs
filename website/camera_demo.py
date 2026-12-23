@@ -5,7 +5,12 @@ from pathlib import Path
 import shutil
 import tarfile
 
-import imu_demo
+if __package__:
+    from . import imu_demo
+    from .demo_assets import install_runtime as install_demo_runtime
+else:
+    import imu_demo
+    from demo_assets import install_runtime as install_demo_runtime
 
 GUIDE = 'website/guide/home-cam.md'
 ROUTE = 'demos/home-cam/'
@@ -41,7 +46,6 @@ def install(root: Path, output: Path) -> dict:
         raise ValueError('Home Cam firmware hash mismatch')
     if hashlib.sha256((output / imu_demo.ROUTE / 'esp_emu_bg.wasm').read_bytes()).hexdigest() != manifest['emulator_sha256']:
         raise ValueError('Home Cam emulator hash mismatch')
-    for name in RUNTIME:
-        shutil.copyfile(root / SOURCE / name, destination / name)
+    install_demo_runtime(root, destination, SOURCE, RUNTIME)
     return {'asset_archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
             'firmware_revision': manifest['firmware_revision'], 'firmware_sha256': manifest['firmware_sha256']}

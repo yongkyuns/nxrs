@@ -2,6 +2,7 @@
 """Browser checks for the static NXRS site, without external applications."""
 from __future__ import annotations
 import argparse
+import base64
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import threading
 from urllib.parse import urljoin, urlsplit
+from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
 
 
@@ -28,6 +30,33 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+def check_demo_theme(page, frame):
+    theme = page.locator('html').get_attribute('data-theme')
+    assert theme in ('light', 'dark')
+    for expected in (theme, 'dark' if theme == 'light' else 'light', theme):
+        if page.locator('html').get_attribute('data-theme') != expected:
+            page.locator('#theme-toggle').click()
+        expect(frame.locator('html')).to_have_attribute('data-theme', expected)
+        color = page.locator('html').evaluate("e => getComputedStyle(e).getPropertyValue('--bg')")
+        assert frame.locator('html').evaluate("e => getComputedStyle(e).getPropertyValue('--bg')") == color
+
+
+def tap_tracker_tab(page, frame, x):
+    panel = frame.locator('#panel')
+    panel.scroll_into_view_if_needed()
+    box = panel.bounding_box()
+    left, top, width, height = panel.evaluate('e => [e.clientLeft,e.clientTop,e.clientWidth,e.clientHeight]')
+    def point(x, y):
+        return box['x'] + left + (x + 0.5) * width / 320, box['y'] + top + (y + 0.5) * height / 240
+    page.mouse.move(*point(160, 6))
+    page.mouse.down()
+    page.mouse.move(*point(160, 65), steps=9)
+    page.mouse.up()
+    frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
+        .getImageData(38,33,1,1).data;return d[0]===82 && d[1]===255 && d[2]===165;}""", timeout=6000)
+    page.mouse.click(*point(x, 20))
+
+
 def check_imu_demo(page, url, site, output):
     manifest = json.loads((site / 'demos/imu/manifest.json').read_text())
     requested = []
@@ -42,6 +71,7 @@ def check_imu_demo(page, url, site, output):
     expect(frame.get_by_text('Firmware console', exact=True)).to_be_visible()
     expect(frame.locator('#sensor')).to_be_visible()
     expect(frame.locator('#bus')).to_be_visible()
+    check_demo_theme(page, frame)
     assert not any(path.endswith(('.bin', '.wasm', '/worker.mjs')) for path in requested), requested
     page.remove_listener('request', observe)
     frame.locator('#status').evaluate('''element => {
@@ -94,21 +124,6 @@ def check_tracker_roundtrip(page, url, output):
     panel = frame.locator('#panel')
     panel.scroll_into_view_if_needed()
 
-    def tap_tab(x):
-        panel.scroll_into_view_if_needed()
-        box = panel.bounding_box()
-        left, top, width, height = panel.evaluate('e => [e.clientLeft,e.clientTop,e.clientWidth,e.clientHeight]')
-        def point(x, y):
-            return box['x'] + left + (x + 0.5) * width / 320, box['y'] + top + (y + 0.5) * height / 240
-        page.mouse.move(*point(160, 6))
-        page.mouse.down()
-        page.mouse.move(*point(160, 65), steps=9)
-        page.mouse.up()
-        # The firmware draws a mint underline below its selected tab.
-        frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
-            .getImageData(38,33,1,1).data;return d[0]===82 && d[1]===255 && d[2]===165;}""", timeout=6000)
-        page.mouse.click(*point(x, 20))
-
     # The default is the complete firmware in NuttX SIM. Keep real-time
     # pacing through the touch/QR/ATT handshake, then accelerate the recording.
     expect(frame.locator('#scenario')).to_have_value('drive')
@@ -116,15 +131,19 @@ def check_tracker_roundtrip(page, url, output):
     assert not frame.locator('#sensor-readings').evaluate('e => e.open')
     assert abs(panel.bounding_box()['width'] - frame.locator('#route').bounding_box()['width']) < 2
     assert abs(panel.bounding_box()['height'] - frame.locator('#route').bounding_box()['height']) < 2
-    tap_tab(281)
+    tap_tracker_tab(page, frame, 281)
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
     expect(frame.locator('#cores')).to_have_attribute('data-count', '1')
     expect(frame.locator('#imu1-state')).to_have_text('Live', timeout=12000)
     expect(frame.locator('#gnss-state')).to_have_text('waiting')
+    before = int(frame.locator('#count').get_attribute('data-samples'))
+    check_demo_theme(page, frame)
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired')
+    assert int(frame.locator('#count').get_attribute('data-samples')) >= before
     frame.locator('#sensor-readings summary').click()
     expect(frame.locator('#imu1')).to_be_visible()
     frame.locator('#sensor-readings summary').click()
-    tap_tab(159)
+    tap_tracker_tab(page, frame, 159)
     frame.locator('#speed').fill('7')
     expect(frame.locator('#speed-value')).to_have_text('Max')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete', timeout=90000)
@@ -144,11 +163,14 @@ def check_tracker_roundtrip(page, url, output):
     expect(frame.locator('#position-status')).to_contain_text('Last fused position')
     assert route.evaluate("""canvas => {
         const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+        const colors=getComputedStyle(document.documentElement);
+        const fusedColor=parseInt(colors.getPropertyValue('--fused-track').trim().slice(1),16);
+        const rawColor=parseInt(colors.getPropertyValue('--raw-track').trim().slice(1),16);
         let fused=0,raw=0;
         for(let i=0;i<pixels.length;i+=4){
             const color=(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
-            if(color===0x086c65) fused++;
-            if(color===0xc44a13) raw++;
+            if(color===fusedColor) fused++;
+            if(color===rawColor) raw++;
         }
         return fused>20 && raw>20;
     }""")
@@ -166,10 +188,10 @@ def check_tracker_roundtrip(page, url, output):
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready', timeout=30000)
     expect(frame.locator('#cores')).to_have_attribute('data-count', '2')
     assert frame.locator('#sensor-readings').evaluate('e => e.open')
-    tap_tab(281)
+    tap_tracker_tab(page, frame, 281)
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
     expect(frame.locator('#count')).to_have_attribute('data-samples', re.compile(r'[1-9]\d*'), timeout=12000)
-    tap_tab(159)
+    tap_tracker_tab(page, frame, 159)
     frame.wait_for_function('() => Number(document.querySelector("#map-count").dataset.count) >= 4', timeout=35000)
     frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
         .getImageData(75,38,170,170).data;let n=0;const colors=new Set([0xc5df94,0xfffff7,0x8cb28c,0x7baeff]);
@@ -178,6 +200,100 @@ def check_tracker_roundtrip(page, url, output):
     frame.wait_for_function('n => Number(document.querySelector("#count").dataset.samples)>n', arg=before, timeout=12000)
     embed.locator('iframe').screenshot(path=str(output / 'tracker-map.png'))
     embed.locator('summary').click()
+
+
+def check_tracker_mapbox(browser, url, site, output):
+    # Exercise the actual pinned Mapbox renderer, but substitute a test style
+    # and local responses for live tiles, sessions and the public token.
+    source = (site / 'demos/motion-tracker/mapbox-view.mjs').read_text()
+    cdn = re.search(r"const cdn = '([^']+)';", source)[1]
+    assets = {}
+    for name in ('mapbox-gl.js', 'mapbox-gl.css'):
+        for attempt in range(2):
+            try:
+                with urlopen(cdn + name, timeout=20) as response:
+                    assets[name] = response.read()
+                break
+            except OSError:
+                if attempt:
+                    raise
+    token = 'pk.' + base64.urlsafe_b64encode(b'{"u":"nxrs-test","a":"test"}').decode().rstrip('=') + '.test'
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000}, color_scheme='dark')
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.add_init_script("""let gl; Object.defineProperty(window, 'mapboxgl', {
+        configurable: true, get: () => gl, set(value) {
+            gl=value; const NativeMap=value.Map;
+            value.Map=class extends NativeMap { constructor(...args) { super(...args); window.testMap=this; } };
+        }
+    });""")
+    styles = []
+    def intercept(route):
+        address = route.request.url
+        headers = {'Access-Control-Allow-Origin': '*'}
+        if address.startswith(cdn) and address.split('/')[-1] in assets:
+            name = address.split('/')[-1]
+            return route.fulfill(body=assets[name], headers=headers,
+                                 content_type='application/javascript' if name.endswith('.js') else 'text/css')
+        if '/styles/v1/' in address:
+            theme = 'dark' if 'dark-v11' in address else 'light'
+            assert f'{theme}-v11' in address, address
+            styles.append(theme)
+            return route.fulfill(headers=headers, json={'version': 8, 'sources': {}, 'layers': [
+                {'id': 'background', 'type': 'background', 'paint': {'background-color': '#262c32' if theme == 'dark' else '#edf1e6'}}]})
+        return route.fulfill(headers=headers, json={})
+    try:
+        page.route('https://api.mapbox.com/**', intercept)
+        page.route('https://events.mapbox.com/**', intercept)
+        page.route('**/mapbox-config.json', lambda route: route.fulfill(json={'token': token}))
+        page.goto(url + 'guide/motion-tracker/')
+        embed = page.locator('.tracker-demo')
+        embed.locator('summary').click()
+        frame = embed.locator('iframe').element_handle().content_frame()
+        expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready', timeout=30000)
+        expect(frame.locator('#mapbox-route')).to_have_attribute('data-ready', 'true', timeout=30000)
+        assert styles == ['dark'], styles
+        tap_tracker_tab(page, frame, 281)
+        expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
+        frame.locator('#speed').fill('6')
+        frame.wait_for_function('() => Number(document.querySelector("#route").dataset.fusedPoints)>3', timeout=30000)
+        frame.locator('#speed').fill('0')
+        before = int(frame.locator('#route').get_attribute('data-fused-points'))
+        frame.evaluate('() => { window.originalMap = testMap; }')
+        centered = r"""() => {const p=document.querySelector('#position-coordinates').textContent.match(/-?\d+\.\d+/g).map(Number), c=testMap.getCenter(); return Math.abs(c.lat-p[0])<0.00001&&Math.abs(c.lng-p[1])<0.00001}"""
+        frame.wait_for_function(centered)
+        for theme, color in (('light', '#086c65'), ('dark', '#38cfb3')):
+            page.locator('#theme-toggle').click()
+            expect(frame.locator('html')).to_have_attribute('data-theme', theme)
+            frame.wait_for_function("color => testMap.getLayer('fused-line') && testMap.getPaintProperty('fused-line','line-color') === color", arg=color)
+            expect(frame.locator('#mapbox-route')).to_have_attribute('data-ready', 'true')
+            assert frame.evaluate('testMap === originalMap')
+            assert int(frame.locator('#route').get_attribute('data-fused-points')) >= before
+            expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired')
+            frame.wait_for_function(centered)
+        assert styles == ['dark', 'light', 'dark'], styles
+        mapbox = frame.locator('#mapbox-route')
+        mapbox.scroll_into_view_if_needed()
+        box = mapbox.bounding_box()
+        x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x+80, y+40, steps=10)
+        page.mouse.up()
+        expect(frame.locator('#follow-position')).not_to_be_checked()
+        frame.locator('#follow-position').check()
+        frame.wait_for_function(centered)
+        frame.locator('#fit-route').click()
+        expect(frame.locator('#follow-position')).not_to_be_checked()
+        embed.locator('iframe').screenshot(path=str(output / 'tracker-mapbox-dark.png'))
+        frame.evaluate("testMap.fire('error', {error: new Error('network unavailable'), sourceId: 'test-tiles'})")
+        expect(mapbox).to_be_hidden()
+        assert int(frame.locator('#route').get_attribute('data-fused-points')) >= before
+        expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired')
+        assert not errors, errors
+    finally:
+        context.close()
 
 
 def check_camera_demo(page, url, output):
@@ -191,6 +307,7 @@ def check_camera_demo(page, url, output):
     embed.scroll_into_view_if_needed()
     frame = page.frame_locator('.camera-demo iframe')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready')
+    check_demo_theme(page, frame)
     assert not any(path.endswith(('.bin', '.wasm', '/worker.mjs')) for path in requested), requested
     page.remove_listener('request', observe)
     sizes = []
@@ -467,7 +584,13 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             check_imu_demo(page, url, site, output)
             check_camera_demo(page, url, output)
             check_tracker_roundtrip(page, url, output)
+            mapbox_browser = p.chromium.launch(**{**launch, 'args': [*launch['args'], '--enable-unsafe-swiftshader', '--use-angle=swiftshader']})
+            try:
+                check_tracker_mapbox(mapbox_browser, url, site, output)
+            finally:
+                mapbox_browser.close()
             report['checks'].append('Motion Tracker quick and recorded drive pairing, live sensor data and map replies rendered on the firmware display')
+            report['checks'].append('shared light/dark theme across all demos; real Mapbox renderer, position follow, live style switch and offline recovery')
             report['checks'].append('Home Cam firmware, JPEG decode and quality comparison, deferred loading and mobile stop')
             report['checks'].append('inline IMU selectors, deferred firmware loading, four recorded firmware runs, sample count and values, mobile stop')
 
@@ -564,7 +687,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             assert not external_requests, external_requests
             assert not failed_responses, failed_responses
             assert not errors, errors
-            report['checks'].append('no failed local resources or external application, script or fetch requests')
+            report['checks'].append('no failed local resources or external requests in default offline site and demo paths')
             context.close()
             browser.close()
         report['result'] = 'passed'

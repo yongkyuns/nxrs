@@ -1,7 +1,6 @@
 const root = document.documentElement;
 const base = document.body.dataset.base;
 const themeButton = document.querySelector('#theme-toggle');
-const media = matchMedia('(prefers-color-scheme: dark)');
 // Reference Markdown uses <picture> so the same artwork works on GitHub.
 // Preserve that fallback while making its sources follow the site's own theme.
 const themeSources = [...document.querySelectorAll('picture source[media]')]
@@ -18,13 +17,8 @@ function updateThemeButton() {
 themeButton.addEventListener('click', () => {
   root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
   try { localStorage.setItem('nxrs-theme', root.dataset.theme); } catch { /* Storage is optional. */ }
-  updateThemeButton();
 });
-media.addEventListener('change', () => {
-  let saved;
-  try { saved = localStorage.getItem('nxrs-theme'); } catch { /* Storage is optional. */ }
-  if (!saved) { root.dataset.theme = media.matches ? 'dark' : 'light'; updateThemeButton(); }
-});
+new MutationObserver(updateThemeButton).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 updateThemeButton();
 
 const menu = document.querySelector('#menu-toggle');

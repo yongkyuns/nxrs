@@ -1,12 +1,17 @@
 :root {
-  color-scheme: dark;
-  color: #ebf2f7;
-  background: #101820;
+  color: var(--ink);
+  background: var(--bg);
   font: 16px/1.5 system-ui, sans-serif;
-  --muted: #9aafbf;
-  --line: #2a3d4b;
-  --surface: #17232c;
+  --accent: #086c65;
+  --error: #a62e30;
+  --fused-track: #086c65;
+  --raw-track: #c44a13;
+}
+:root[data-theme="dark"] {
   --accent: #73e6c1;
+  --error: #ffaaaa;
+  --fused-track: #38cfb3;
+  --raw-track: #fb9860;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -45,19 +50,19 @@ canvas[data-interactive="true"] { cursor: crosshair; }
 .map-controls button { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
 .route-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.65rem; font-size: 0.75rem; }
 .route-legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
-.route-legend span::before { content: ""; width: 1rem; border-top: 3px solid #38cfb3; }
-.route-legend .raw-key::before { border-top: 3px dashed #fb9860; }
+.route-legend span::before { content: ""; width: 1rem; border-top: 3px solid var(--fused-track); }
+.route-legend .raw-key::before { border-top: 3px dashed var(--raw-track); }
 .position-status { font-size: 0.8rem; color: var(--muted); margin: 0.65rem 0 0; }
 #position-coordinates { margin: 0.15rem 0 0; white-space: normal; color: inherit; }
 
-button { font: inherit; font-size: 0.875rem; font-weight: 650; white-space: nowrap; padding: 0.55rem 0.85rem; border-radius: 7px; border: 1px solid var(--line); cursor: pointer; background: #253642; color: inherit; }
+button { font: inherit; font-size: 0.875rem; font-weight: 650; white-space: nowrap; padding: 0.55rem 0.85rem; border-radius: 7px; border: 1px solid var(--line); cursor: pointer; background: var(--surface-soft); color: inherit; }
 button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:disabled { cursor: default; opacity: 0.6; }
 .actions { margin-top: 0.6rem; }
 .actions p, .transport { font-size: 0.875rem; margin: 0; color: var(--muted); }
 #touch-help { color: var(--muted); font-size: 0.875rem; margin: 0.75rem 0 0; }
 #status[data-phase="paired"] { color: var(--accent); }
-#status[data-phase="error"] { color: #ffaaaa; }
+#status[data-phase="error"] { color: var(--error); }
 .readings { margin: 0; }
 #sensor-readings { margin: 0; color: inherit; }
 #sensor-readings summary { padding: 0.7rem 0; }
@@ -69,9 +74,9 @@ dd { margin: 0.35rem 0 0; overflow-wrap: anywhere; }
 .transport { padding-top: 1rem; border-top: 1px solid var(--line); }
 details { color: var(--muted); margin-top: 1.1rem; font-size: 0.875rem; }
 summary { cursor: pointer; }
-pre { max-height: 15rem; overflow: auto; white-space: pre-wrap; border: 1px solid var(--line); background: #0b131b; padding: 0.9rem; border-radius: 6px; }
+pre { max-height: 15rem; overflow: auto; white-space: pre-wrap; border: 1px solid var(--line); background: var(--surface-soft); padding: 0.9rem; border-radius: 6px; }
 .serial-entry { display: flex; gap: 0.5rem; margin-top: 0.35rem; }
-.serial-entry input { flex: 1; min-width: 0; font: 1rem ui-monospace, monospace; padding: 0.55rem 0.65rem; border: 1px solid var(--line); border-radius: 7px; color: #ebf2f7; background: #0b131b; }
+.serial-entry input { flex: 1; min-width: 0; font: 1rem ui-monospace, monospace; padding: 0.55rem 0.65rem; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--surface-soft); }
 .serial-entry input::placeholder { color: var(--muted); }
 .embedded main { width: calc(100% - 1.25rem); margin: 0.8rem auto; }
 .embedded header { margin-bottom: 1rem; }

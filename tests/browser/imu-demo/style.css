@@ -1,5 +1,5 @@
-:root{color-scheme:light dark;--bg:#f7fafc;--surface:#fff;--ink:#15283a;--muted:#526778;--line:#cbd7e0;--blue:#23658e;--x:#1775ab;--y:#bd541f;--z:#16806c;--console:#142432;--console-ink:#e1edf5}
-@media(prefers-color-scheme:dark){:root{--bg:#101820;--surface:#182430;--ink:#e6f0f6;--muted:#a6bbca;--line:#3c5060;--blue:#7ec4ec;--x:#71c9ff;--y:#ffa66d;--z:#5fdbbc;--console:#0b1117;--console-ink:#e1edf5}}
+:root{--x:#1775ab;--y:#bd541f;--z:#16806c;--console:#142432;--console-ink:#e1edf5}
+html[data-theme=dark]{--x:#71c9ff;--y:#ffa66d;--z:#5fdbbc;--console:#0b1117;--console-ink:#e1edf5}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,sans-serif}
 main{max-width:870px;margin:auto;padding:1rem 1.15rem}h1{font-size:1.55rem;letter-spacing:-.035em;margin:0}h2{font-size:1rem;margin:0 0 .3rem}h2 span,.tutorial-link{color:var(--muted);font-size:.85rem;font-weight:400}p{margin:.45rem 0 1rem}a{color:var(--blue)}
