@@ -57,11 +57,13 @@ host profiles return `Unsupported`; they do not acquire a microphone.
 ## Retirement and resource costs
 
 Capture retains ownership until stop, unsubscribe and buffer release succeed
-and its descriptors close. Call `Capture::stop` explicitly. Synchronous capture
-runs native controls on the calling task, so a driver ioctl that never returns
-cannot observe the supplied deadline. Drop saves an unfinished source without
-calling the driver. A later open retries that cleanup before admitting another
-owner, with the native operation outside the retention lock.
+and its descriptors close. Synchronous capture retires on scope exit. Call
+`Capture::stop` explicitly to observe retirement failures. Native controls run
+on the calling task and must return for the supplied deadline to be observed.
+Drop uses the existing 250 ms native stop retry budget for an active source
+and retains unfinished native resources. After a failed explicit stop, Drop
+retains the source for a later open to retry before admitting another owner,
+with native cleanup outside the retention lock.
 
 For callers that need bounded retirement, `Stream::stop` wakes capture and waits
 up to 500 ms for the existing worker (100 ms read and 250 ms native stop budgets,

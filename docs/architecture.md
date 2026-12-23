@@ -86,7 +86,8 @@ observe completion before releasing descriptors, callback state, buffers or
 admission. If completion cannot be established, retain those resources until
 the owner retires them or a device reset restores quiescence. Drop requests
 cancellation without joining a potentially stalled native owner. Synchronous
-native APIs document the blocking behavior accepted by their caller.
+native APIs use ordinary lifetime-based cleanup and document the blocking
+behavior accepted by their caller.
 
 Record budgets and acceptance evidence with the component. Distinguish startup
 from first use and steady state; include fault and cleanup cases. Use the

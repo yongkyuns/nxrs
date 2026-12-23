@@ -4,6 +4,7 @@ use std::cell::Cell;
 #[derive(Default)]
 struct Trace {
     busy: Cell<bool>,
+    busy_attempts: Cell<usize>,
     read_failure: Cell<Option<DeviceError>>,
     submit_failure: Cell<Option<usize>>,
     reads: Cell<usize>,
@@ -55,10 +56,13 @@ impl Source for Fake<'_> {
     fn retire(&mut self) -> Result<(), DeviceError> {
         self.0.retire_calls.set(self.0.retire_calls.get() + 1);
         if self.0.busy.get() {
-            Err(DeviceError::Busy)
-        } else {
-            Ok(())
+            return Err(DeviceError::Busy);
         }
+        if self.0.busy_attempts.get() > 0 {
+            self.0.busy_attempts.set(self.0.busy_attempts.get() - 1);
+            return Err(DeviceError::Busy);
+        }
+        Ok(())
     }
 
     fn retain_for_retry(self) {
@@ -131,7 +135,16 @@ fn retains_the_source_on_stop_timeout_then_releases_it_after_retry() {
 }
 
 #[test]
-fn retires_a_partial_start_and_quarantines_an_unfinished_drop() {
+fn retires_on_scope_exit_and_partial_start_and_retains_failed_retirement() {
+    let healthy = Trace::default();
+    healthy.busy_attempts.set(1);
+    {
+        let _capture = Session::open(Fake(&healthy)).unwrap();
+    }
+    assert_eq!(healthy.retire_calls.get(), 2);
+    assert!(healthy.dropped.get());
+    assert!(!healthy.retained.get());
+
     let partial = Trace::default();
     partial.submit_failure.set(Some(1));
     assert!(matches!(
@@ -146,9 +159,19 @@ fn retires_a_partial_start_and_quarantines_an_unfinished_drop() {
     let session = Session::open(Fake(&stuck)).unwrap();
     stuck.busy.set(true);
     drop(session);
-    assert_eq!(stuck.retire_calls.get(), 0);
+    assert!(stuck.retire_calls.get() >= 1);
     assert!(!stuck.dropped.get());
     assert!(stuck.retained.get());
+
+    let timed_out = Trace::default();
+    timed_out.busy.set(true);
+    {
+        let mut session = Session::open(Fake(&timed_out)).unwrap();
+        assert_eq!(session.stop(Instant::now()), Err(DeviceError::Timeout));
+    }
+    assert_eq!(timed_out.retire_calls.get(), 1);
+    assert!(timed_out.retained.get());
+    assert!(!timed_out.dropped.get());
 }
 
 #[test]

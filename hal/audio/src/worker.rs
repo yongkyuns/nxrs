@@ -1,5 +1,5 @@
 //! Signal-driven DMA draining, independent of a slow or preempted consumer.
-use crate::{Block, Capture, DeviceError, Stream, SAMPLES_PER_BLOCK};
+use crate::{session::STOP_TIMEOUT, Block, Capture, DeviceError, Stream, SAMPLES_PER_BLOCK};
 use acquisition::{Wake, Worker};
 use std::{
     sync::{atomic::Ordering, Arc, Mutex, TryLockError},
@@ -7,7 +7,6 @@ use std::{
 };
 
 const READ_TIMEOUT: Duration = Duration::from_millis(100);
-const STOP_TIMEOUT: Duration = Duration::from_millis(250);
 const RETIRE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Worker reservation for native capture, including the wider host ABI.

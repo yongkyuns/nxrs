@@ -225,20 +225,7 @@ pub fn run<C: Camera>(
             }
             if trial.is_none() {
                 match ssh::start() {
-                    Ok(session) => {
-                        maintenance = session;
-                        if let Some(session) = maintenance.as_mut() {
-                            if let Err(error) = session.wait_ready() {
-                                eprintln!("SSH unavailable: {error}");
-                                // Even a child that has not registered yet must
-                                // retire before the product can release Wi-Fi.
-                                session.request_stop();
-                                if session.is_retired() {
-                                    maintenance = None;
-                                }
-                            }
-                        }
-                    }
+                    Ok(session) => maintenance = session,
                     Err(error) => eprintln!("SSH unavailable: {error}"),
                 }
             }
@@ -333,22 +320,20 @@ pub fn run<C: Camera>(
             })
         })();
         // Reap the maintenance task before releasing Wi-Fi or modifying flash.
-        let ssh_stopped = if let Some(mut session) = maintenance {
-            let stopped = session.stop().map_err(|e| Failure::Io("SSH stop", e));
-            if stopped.is_err() && !session.is_retired() {
-                // Native SSH may still own sockets or a maintenance shell.
-                // Quarantine the radio owner as well, until device reset.
-                std::mem::forget(network);
-                return stopped;
+        if let Some(mut session) = maintenance {
+            if let Err(error) = session.stop() {
+                if !session.is_retired() {
+                    // Native SSH may still own sockets or a maintenance shell.
+                    // Quarantine the radio owner as well, until device reset.
+                    std::mem::forget(network);
+                    return Err(Failure::Io("SSH stop", error));
+                }
+                eprintln!("SSH exited: {error}");
             }
-            stopped
-        } else {
-            Ok(())
-        };
+        }
         let retired = network
             .stop()
             .map_err(|e| Failure::Connectivity("Wi-Fi stop", e));
-        ssh_stopped?;
         let outcome = operation?;
         retired?;
         match outcome {

@@ -2,6 +2,7 @@ use crate::{Capture, DeviceError, Frame, SAMPLES_PER_BLOCK};
 use std::time::{Duration, Instant};
 
 pub(crate) const BUFFER_COUNT: usize = 2;
+pub(crate) const STOP_TIMEOUT: Duration = Duration::from_millis(250);
 
 // I²S provides two little-endian 32-bit slots with the signed PCM in their
 // most significant bits. Retain the signed high 16 bits of the chosen slot.
@@ -51,22 +52,13 @@ impl<S: Source> Session<S> {
             retiring: false,
             fault: None,
         };
-        let result = (|| {
-            let source = session
-                .source
-                .as_mut()
-                .expect("new session owns its source");
-            source.start()?;
-            for index in 0..BUFFER_COUNT {
-                source.submit(index)?;
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            // Roll back on the execution owner, where the native operation
-            // already runs. Drop only quarantines incomplete retirement.
-            let _ = session.stop(Instant::now());
-            return Err(error);
+        let source = session
+            .source
+            .as_mut()
+            .expect("new session owns its source");
+        source.start()?;
+        for index in 0..BUFFER_COUNT {
+            source.submit(index)?;
         }
         Ok(session)
     }
@@ -142,9 +134,12 @@ impl<S: Source> Capture for Session<S> {
 
 impl<S: Source> Drop for Session<S> {
     fn drop(&mut self) {
+        // Ordinary capture uses the same retirement operation as explicit stop.
+        // An earlier explicit stop already spent its budget.
+        if self.source.is_some() && !self.retiring {
+            let _ = self.stop(Instant::now() + STOP_TIMEOUT);
+        }
         if let Some(source) = self.source.take() {
-            // Never enter a potentially blocking native ioctl in Drop.
-            // Keep the source and its exclusive admission together.
             source.retain_for_retry();
         }
     }

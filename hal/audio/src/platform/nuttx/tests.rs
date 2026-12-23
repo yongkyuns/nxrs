@@ -284,7 +284,7 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
         STATE.1.notify_all();
     }
     let until = Instant::now() + Duration::from_secs(5);
-    let mut fresh = loop {
+    let fresh = loop {
         match open() {
             Ok(capture) => break capture,
             Err(DeviceError::Busy) if Instant::now() < until => {
@@ -293,7 +293,7 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
             _ => panic!("the detached audio owner did not retire"),
         }
     };
-    fresh.stop(Instant::now()).unwrap();
+    drop(fresh);
     assert_eq!(state().buffers, 0);
     assert!(!state().reserved);
     drop(Lease::acquire().expect("completed retirement releases admission"));
