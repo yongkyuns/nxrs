@@ -11,9 +11,18 @@ Drag down from the top bar of the firmware display and tap **PAIR**. The
 browser worker decodes the actual panel pixels into the QR-derived PSK,
 connects via the simulated H4 controller, discovers the GATT service and
 runs the Mbed TLS Wasm client. Open **MAP** to exchange recorded geographic
-or illustrative mock tiles over the authenticated link. **Accelerate after
-pairing** lets the SIM drive advance at maximum speed and can be toggled
-without restarting. **Restart** creates a fresh firmware instance and peer.
+or illustrative mock tiles over the authenticated link. The **Playback speed** slider controls the SIM drive after pairing,
+from real time (1×) through 100× or maximum available speed. Changing the
+speed adjusts how long the host waits between simulation steps without
+restarting the firmware or changing its virtual clock. The Paired Phone map
+plots the optional fused position returned by the firmware as well as its raw
+GNSS fixes, using the bundled
+NXM5 tile data. It breaks traces when their respective sources are unavailable
+or timestamps are discontinuous, and retains a bounded history for the final
+route overview. With `MAPBOX_PUBLIC_TOKEN` set during the website build, the
+interactive Mapbox view follows the device and supports pan, zoom and route
+overview. GitHub Pages receives the public token from its Actions secret at
+packaging time. **Restart** creates a fresh firmware instance and peer.
 
 With the live ESP32-S3 models selected, the firmware console accepts NSH
 commands via UART0 while the separate tracker task runs. Both scenarios use
@@ -21,7 +30,9 @@ the shared native I²C/SPI fixture, native RAM-backed settings and browser
 peer components. The worker-specific adapters carry UART and mailbox data.
 `tracker-peer.mjs` owns the shared browser pairing and map behavior, and
 `../nuttx-sim/ram-uart.mjs` supplies the generic RAM UART transport for SIM.
-Physical BLE behavior and CoreS3 peripheral timing need board tests.
+The central uses ATT read/write transport and real TLS. The notification-based
+phone transport, physical BLE behavior and CoreS3 peripheral timing need their
+own qualification.
 
 Serve the generated directory through HTTPS or `127.0.0.1` for Web Crypto.
 The two workloads run in browser workers and need no external relay.
@@ -127,3 +138,9 @@ active took 10.43 s median of three complete Chromium runs on the Mac
 run. Each processed 431,290 fusion inputs and produced 25,089 fusion outputs
 with zero continuity resets, queue drops or rejected measurements. These are host playback
 throughput measurements.
+
+With fused-position export and the companion map active, three maximum-speed
+runs took 10.51–10.76 s. In each run, 181 telemetry summaries included a valid
+fused position while raw GNSS was unavailable. The runtime speed regression
+checks rate changes against the firmware's IMU sequence and verifies full
+sensor delivery after switching to maximum speed.

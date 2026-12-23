@@ -1,6 +1,9 @@
+import { CompanionMap } from './companion-map.mjs';
+
 const element = id => document.getElementById(id);
 const panel = element('panel');
 const paint = panel.getContext('2d');
+const companionMap = new CompanionMap(element('route'), element('position-status'), element('position-coordinates'));
 const status = element('status');
 const transport = element('transport');
 const serial = element('serial');
@@ -13,7 +16,9 @@ let samples;
 let mapReplies;
 let recording;
 const scenario = element('scenario');
-const fast = element('fast');
+const speed = element('speed');
+const rates = [1, 2, 5, 10, 20, 50, 100, Infinity];
+const playbackRate = () => rates[Number(speed.value)];
 let pointerId = null;
 let lastPoint;
 let serialOutput = '';
@@ -56,6 +61,7 @@ function renderTelemetry(data) {
     sample(data.imu[0], 'imu1', acceleration);
     sample(data.imu[1], 'imu2', acceleration);
     sample(data.gnss, 'gnss', source => `${source.lat_deg.toFixed(6)}°, ${source.lon_deg.toFixed(6)}°`);
+    companionMap.update(data);
     if (recording && data.imu[0].state === 'live') {
         const elapsed = Math.min(recording.duration, (data.imu[0].seq - 1) * recording.period);
         element('replay').value = elapsed / recording.duration;
@@ -65,6 +71,7 @@ function renderTelemetry(data) {
     clearTimeout(freshness);
     freshness = setTimeout(() => {
         for (const id of readings) sample({ state: 'Stale' }, id);
+        companionMap.unavailable();
         transport.textContent = 'Waiting for fresh BLE telemetry';
     }, 2500);
 }
@@ -74,6 +81,7 @@ function failed(message) {
     worker = undefined;
     clearTimeout(freshness);
     for (const id of readings) sample({ state: '' }, id);
+    companionMap.unavailable();
     transport.textContent = 'Link unavailable';
     state('error', message);
 }
@@ -91,6 +99,9 @@ function start() {
     mapReplies = 0;
     recording = undefined;
     const drive = scenario.value === 'drive';
+    companionMap.reset();
+    element('companion-map').hidden = !drive;
+    element('sensor-readings').open = !drive;
     element('engine').textContent = drive ? 'WebAssembly · NuttX SIM' : 'ESP32-S3 · NuttX';
     element('serial-form').hidden = drive;
     for (const id of ['replay-row', 'speed-label', 'drive-help']) element(id).hidden = !drive;
@@ -111,7 +122,7 @@ function start() {
     const url = new URL(drive ? './sim-worker.mjs' : './worker.mjs', import.meta.url);
     if (drive) {
         url.searchParams.set('mode', 'drive');
-        if (fast.checked) url.searchParams.set('pacing', 'fast');
+        url.searchParams.set('rate', String(playbackRate()));
     }
     const active = new Worker(url, { type: 'module' });
     worker = active;
@@ -141,6 +152,7 @@ function start() {
         case 'console': renderSerial(data.output); break;
         case 'sample': renderTelemetry(data.sample); break;
         case 'recording': recording = data; break;
+        case 'map-assets': companionMap.load(data.map, data.bytes); break;
         case 'tile':
             if (!data.available) {
                 element('map-tile').textContent = 'Map unavailable for this position';
@@ -154,6 +166,7 @@ function start() {
         case 'complete':
             clearTimeout(freshness);
             state('complete', 'Recording complete');
+            companionMap.complete();
             element('replay').value = 1;
             if (recording) {
                 const duration = formatTime(recording.duration);
@@ -208,10 +221,14 @@ panel.addEventListener('lostpointercapture', event => release(event, lastPoint))
 
 element('restart').addEventListener('click', start);
 scenario.addEventListener('change', start);
-fast.addEventListener('change', () => {
-    if (scenario.value === 'drive' && worker && status.dataset.phase !== 'complete') {
-        worker.postMessage({ type: 'pacing', fast: fast.checked });
-    } else start();
+speed.addEventListener('input', () => {
+    const rate = playbackRate();
+    const label = rate === Infinity ? 'Max' : `${rate}×`;
+    element('speed-value').value = label;
+    speed.setAttribute('aria-valuetext', label);
+    if (scenario.value === 'drive' && status.dataset.phase !== 'complete') {
+        worker?.postMessage({ type: 'pacing', rate });
+    }
 });
 serial.closest('details').addEventListener('toggle', event => {
     if (event.currentTarget.open) serial.scrollTop = serial.scrollHeight;

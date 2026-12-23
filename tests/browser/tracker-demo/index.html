@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://api.mapbox.com/mapbox-gl-js/; style-src 'self' https://api.mapbox.com/mapbox-gl-js/; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' https://api.mapbox.com https://events.mapbox.com; object-src 'none'; base-uri 'self'">
   <title>Motion Tracker · Browser demo</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
@@ -24,8 +24,12 @@
         <option value="drive" selected>Recorded drive (NuttX SIM, 35:48)</option>
         <option value="quick">Live sensor models (ESP32-S3)</option>
       </select>
-      <label id="speed-label" title="Change playback speed without restarting" hidden><input id="fast" type="checkbox"> Accelerate after pairing</label>
-      <p id="drive-help" hidden>GNSS starts after 1:44 and has two long outages. The clock follows the recording.
+      <div id="speed-label" class="speed" hidden>
+        <label for="speed">Playback speed</label>
+        <input id="speed" type="range" min="0" max="7" step="1" value="0" aria-valuetext="1×" aria-describedby="drive-help">
+        <output id="speed-value" for="speed">1×</output>
+      </div>
+      <p id="drive-help" hidden>GNSS starts after 1:44 and has two long outages. The selected speed takes effect after pairing. Change it anytime during playback.
         Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
     </div>
     <div class="layout">
@@ -42,16 +46,34 @@
       </section>
       <section aria-labelledby="telemetry-title">
         <div class="section-head">
-          <h2 id="telemetry-title">Browser companion</h2>
+          <h2 id="telemetry-title">Paired Phone</h2>
           <span id="count" class="numeric">0 samples</span>
         </div>
-        <dl class="readings">
-          <div><dt>IMU 1 <span id="imu1-state"></span></dt><dd id="imu1">—</dd></div>
-          <div><dt>IMU 2 <span id="imu2-state"></span></dt><dd id="imu2">—</dd></div>
-          <div><dt>GNSS <span id="gnss-state"></span></dt><dd id="gnss">—</dd></div>
-          <div id="replay-row" hidden><dt>Recording <span id="replay-time">0:00 / 35:48</span></dt><dd><progress id="replay" max="1" value="0"></progress></dd></div>
-          <div><dt><b id="map-title">Mock map replies</b> <span id="map-count" data-count="0">0 sent</span></dt><dd id="map-tile">Open MAP on the device after pairing.</dd></div>
+        <div id="companion-map" hidden>
+          <div class="route-map">
+            <canvas id="route" width="480" height="360" aria-label="Map of the firmware's fused trajectory and raw GNSS fixes" aria-describedby="route-legend position-status position-coordinates"></canvas>
+            <div id="mapbox-route" aria-label="Interactive Mapbox map" hidden></div>
+          </div>
+          <div id="map-controls" class="map-controls" hidden>
+            <label><input id="follow-position" type="checkbox" checked> Follow device</label>
+            <button id="fit-route" type="button">Show route</button>
+          </div>
+          <div id="route-legend" class="route-legend"><span class="fused-key">Fused position</span><span class="raw-key">Raw GNSS</span></div>
+          <p id="position-status" class="position-status">Waiting for map and position</p>
+          <p id="position-coordinates" class="numeric">—</p>
+        </div>
+        <dl id="replay-row" class="readings" hidden>
+          <div><dt>Recording <span id="replay-time">0:00 / 35:48</span></dt><dd><progress id="replay" max="1" value="0"></progress></dd></div>
         </dl>
+        <details id="sensor-readings">
+          <summary>Sensor readings and map replies</summary>
+          <dl class="readings">
+            <div><dt>IMU 1 <span id="imu1-state"></span></dt><dd id="imu1">—</dd></div>
+            <div><dt>IMU 2 <span id="imu2-state"></span></dt><dd id="imu2">—</dd></div>
+            <div><dt>GNSS <span id="gnss-state"></span></dt><dd id="gnss">—</dd></div>
+            <div><dt><b id="map-title">Mock map replies</b> <span id="map-count" data-count="0">0 sent</span></dt><dd id="map-tile">Open MAP on the device after pairing.</dd></div>
+          </dl>
+        </details>
         <p class="transport" id="transport">Waiting for pairing</p>
       </section>
     </div>

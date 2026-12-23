@@ -19,7 +19,7 @@ pub use export::{
 };
 #[cfg(feature = "ble")]
 pub use radio::{BleServices, BleStatus, BleView};
-pub use snapshot::{reading_status, Reading, Snapshot};
+pub use snapshot::{reading_status, Position, Reading, Snapshot};
 pub use wire::write_usb;
 
 pub mod observations;

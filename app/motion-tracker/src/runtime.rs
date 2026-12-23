@@ -296,6 +296,7 @@ struct StartedSensors<C> {
     required: Result<(), Error>,
     clock: Option<clock::Clock<C>>,
     fusion: fusion::Fusion,
+    position: Option<navigation::PositionReader>,
 }
 
 // Release setup temporaries before drawing or servicing the event loop.
@@ -335,8 +336,8 @@ fn start_sensors(
         [display_readings, readings],
     ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
     let gnss_publisher = gnss.expect("GNSS publication configured");
-    let (fusion, fusion_inputs) =
-        fusion::Fusion::start(secondary_present).map_err(Error::Fusion)?;
+    let (fusion, fusion_inputs, position) =
+        fusion::Fusion::start(secondary_present, reserve_export).map_err(Error::Fusion)?;
     let mut sensors = Sensors::new(display_readings, fusion_inputs);
     *quiescent = false;
     let mut required = Ok(());
@@ -395,6 +396,7 @@ fn start_sensors(
         required,
         clock,
         fusion,
+        position,
     })
 }
 
@@ -447,6 +449,7 @@ fn track(
         required,
         mut clock,
         mut fusion,
+        position,
     } = start_sensors(
         &events,
         connectivity::ble::AVAILABLE && (options.ble || screen.is_some()),
@@ -472,6 +475,7 @@ fn track(
     let mut telemetry = Some(Telemetry::new(
         readings,
         capture,
+        position,
         interval,
         logs,
         sensors.take_gnss_aiding(),

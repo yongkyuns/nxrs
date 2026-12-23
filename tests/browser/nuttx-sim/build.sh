@@ -21,7 +21,15 @@ for item in nuttx nuttx-apps; do
     [[ $item != nuttx-apps ]] || destination=apps
     mkdir "$out/$destination"
     revision=$(git -C "$root" rev-parse "HEAD:external/$item")
-    git -C "$root/external/$item" archive "$revision" | tar -xf - -C "$out/$destination"
+    # A linked worktree may have an empty submodule checkout. Its common Git
+    # directory still contains the pinned source objects.
+    source="$root/external/$item"
+    if [[ -e "$source/.git" ]]; then
+        git -C "$source" archive "$revision" | tar -xf - -C "$out/$destination"
+    else
+        common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+        git --git-dir="$common/modules/external/$item" archive "$revision" | tar -xf - -C "$out/$destination"
+    fi
 done
 # The private archive may be inside the NXRS checkout. Stop Git from finding
 # the parent repository while applying patches or identifying the source tree.

@@ -9,7 +9,7 @@ use super::{
     publication::Publisher,
     wire,
 };
-use crate::Snapshot;
+use crate::{Position, Snapshot};
 use connectivity::ble::Listener;
 use maps::wire::{Key, Receiver, Response};
 use std::io::{self, Read, Write};
@@ -369,21 +369,34 @@ impl<'a, L: Listener> Output<'a, L> {
     /// queued frames and capture epoch. The listener remains available to accept
     /// another peer, and [`Self::view`] reflects the disconnected state. The
     /// caller continues capture retirement and decides when to end this session.
-    // Keep per-turn protocol scratch out of the caller's retained frame; the
-    // caller can perform another TLS handshake between BLE service turns.
-    #[inline(never)]
     pub fn service(
         &mut self,
         capture: &mut Capture,
         now: Instant,
         wanted: Option<Key>,
     ) -> Option<Response> {
+        self.service_with_position(capture, now, wanted, || None)
+    }
+
+    /// Like [Self::service], with a caller-supplied qualified position.
+    /// Read the position only when encoding a new summary, so a waiting
+    /// summary never retains a stale position while export is backpressured.
+    // Keep per-turn protocol scratch out of the caller's retained frame; the
+    // caller can perform another TLS handshake between BLE service turns.
+    #[inline(never)]
+    pub fn service_with_position(
+        &mut self,
+        capture: &mut Capture,
+        now: Instant,
+        wanted: Option<Key>,
+        position: impl FnOnce() -> Option<Position>,
+    ) -> Option<Response> {
         self.tile.retain(wanted);
         if let Some(last) = self.last_export_service.as_mut() {
             self.max_service_gap = self.max_service_gap.max(now.duration_since(*last));
             *last = now;
         }
-        let error = match self.poll(capture, now, wanted) {
+        let error = match self.poll(capture, now, wanted, position) {
             Ok(response) => return response,
             Err(error) => error,
         };
@@ -412,6 +425,7 @@ impl<'a, L: Listener> Output<'a, L> {
         capture: &mut Capture,
         now: Instant,
         wanted: Option<Key>,
+        position: impl FnOnce() -> Option<Position>,
     ) -> io::Result<Option<Response>> {
         let mut response = None;
         self.pairing.poll(now)?;
@@ -446,13 +460,15 @@ impl<'a, L: Listener> Output<'a, L> {
                             snapshot,
                             capture.scales(),
                             requested_tile,
+                            position(),
                         )?;
                         self.advertised_tile = requested_tile;
                         Ok(frame)
                     })?
                 } else {
                     self.publication.service(conn, now, expires, |snapshot| {
-                        let frame = wire::ble_frame(snapshot, requested_tile)?;
+                        let frame =
+                            wire::ble_frame_with_position(snapshot, requested_tile, position())?;
                         self.advertised_tile = requested_tile;
                         Ok(frame)
                     })?

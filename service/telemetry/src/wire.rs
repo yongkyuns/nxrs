@@ -1,5 +1,5 @@
 //! Transport-independent snapshots.
-use crate::{Reading, Snapshot, reading_status};
+use crate::{reading_status, Position, Reading, Snapshot};
 use maps::Key;
 use std::fmt::{self, Write};
 use std::io;
@@ -105,6 +105,7 @@ fn encode(
     tile: Option<Key>,
     extended_time: bool,
     relay: bool,
+    position: Option<Position>,
 ) -> fmt::Result {
     out.write_str("{\"v\":1,")?;
     if relay {
@@ -146,12 +147,33 @@ fn encode(
     if let Some(key) = tile {
         write!(out, ",\"tile\":[{},{},{}]", key.zoom.level(), key.x, key.y)?;
     }
-    if scales.is_some() && out.write_str(",\"syslog_version\":1}\n").is_ok() {
-        return Ok(());
+    const SYSLOG_END: &str = ",\"syslog_version\":1}\n";
+    let end = if scales.is_some() && out.bytes().len() + SYSLOG_END.len() <= 768 {
+        SYSLOG_END
+    } else {
+        "}\n"
+    };
+    // Reserve the existing summary suffix before adding optional position.
+    // This is the longest permitted field with an unsigned 64-bit timestamp,
+    // fixed seven-place coordinates within their geodetic ranges and either
+    // IMU number. No scratch buffer or partial optional write is needed.
+    const MAX_POSITION: usize = ",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}".len();
+    if let Some(position) = position.filter(|position| {
+        (-90.0..=90.0).contains(&position.latitude_deg)
+            && (-180.0..=180.0).contains(&position.longitude_deg)
+            && (1..=2).contains(&position.imu)
+            && out.bytes().len() + MAX_POSITION + end.len() <= 768
+    }) {
+        write!(
+            out,
+            ",\"position\":{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}}}",
+            position.timestamp_us,
+            FixedDecimal(position.latitude_deg),
+            FixedDecimal(position.longitude_deg),
+            position.imu,
+        )?;
     }
-    // Text::write_str is atomic on capacity failure. Preserve the original
-    // bounded summary when optional capability metadata would not fit.
-    out.write_str("}\n")
+    out.write_str(end)
 }
 
 fn build(
@@ -160,10 +182,19 @@ fn build(
     tile: Option<Key>,
     extended_time: bool,
     relay: bool,
+    position: Option<Position>,
 ) -> io::Result<Text<768>> {
     let mut frame = Text::<768>::new();
-    encode(&mut frame, snapshot, scales, tile, extended_time, relay)
-        .map_err(|_| io::ErrorKind::InvalidData)?;
+    encode(
+        &mut frame,
+        snapshot,
+        scales,
+        tile,
+        extended_time,
+        relay,
+        position,
+    )
+    .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(frame)
 }
 
@@ -237,11 +268,22 @@ pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYT
 }
 
 pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
-    build(snapshot, None, None, true, false)
+    build(snapshot, None, None, true, false, None)
 }
 
 pub fn ble_frame(snapshot: &Snapshot, tile: Option<Key>) -> io::Result<Text<768>> {
-    build(snapshot, None, tile, false, false)
+    build(snapshot, None, tile, false, false, None)
+}
+
+pub(crate) fn ble_frame_with_position(
+    snapshot: &Snapshot,
+    tile: Option<Key>,
+    position: Option<Position>,
+) -> io::Result<Text<768>> {
+    if position.is_none() {
+        return ble_frame(snapshot, tile);
+    }
+    build(snapshot, None, tile, false, false, position)
 }
 
 pub fn export_frame(
@@ -249,7 +291,7 @@ pub fn export_frame(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, false)
+    build(snapshot, Some(scales), tile, false, false, None)
 }
 
 pub fn write_usb(output: &mut impl io::Write, snapshot: &Snapshot) -> io::Result<()> {
@@ -262,8 +304,9 @@ pub(crate) fn export_frame_with_relay(
     snapshot: &Snapshot,
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
+    position: Option<Position>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, true)
+    build(snapshot, Some(scales), tile, false, true, position)
 }
 
 #[cfg(test)]
@@ -430,6 +473,44 @@ mod tests {
     }
 
     #[test]
+    fn qualified_position_is_distinct_from_raw_gnss_and_invalid_values_are_omitted() {
+        let snapshot = Snapshot {
+            imu: [Reading::Waiting; 2],
+            gnss: Reading::Stale,
+            clock: None,
+        };
+        let position = Position {
+            timestamp_us: u64::MAX,
+            latitude_deg: -90.0,
+            longitude_deg: -180.0,
+            imu: 2,
+        };
+        let frame = ble_frame_with_position(&snapshot, None, Some(position)).unwrap();
+        let line = std::str::from_utf8(frame.bytes()).unwrap();
+        assert!(line.contains("\"gnss\":{\"state\":\"stale\"}"));
+        assert!(line.ends_with(",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}}\n"));
+        let legacy = ble_frame(&snapshot, None).unwrap();
+        for invalid in [
+            Position {
+                latitude_deg: f64::NAN,
+                ..position
+            },
+            Position {
+                longitude_deg: 180.1,
+                ..position
+            },
+            Position { imu: 0, ..position },
+        ] {
+            assert_eq!(
+                ble_frame_with_position(&snapshot, None, Some(invalid))
+                    .unwrap()
+                    .bytes(),
+                legacy.bytes(),
+            );
+        }
+    }
+
+    #[test]
     fn optional_syslog_advertisement_does_not_break_a_nearly_full_summary() {
         let sample = imu::ImuSample {
             sequence: u64::MAX,
@@ -460,11 +541,44 @@ mod tests {
         let tile = Key::new(Default::default(), 262_143, 262_143).unwrap();
         let frame = export_frame(&snapshot, scales, Some(tile)).unwrap();
         let line = std::str::from_utf8(frame.bytes()).unwrap();
+        let position = Position {
+            timestamp_us: u64::MAX,
+            latitude_deg: -90.0,
+            longitude_deg: -180.0,
+            imu: 2,
+        };
+        // At exactly 768 bytes the existing tile and syslog metadata must
+        // survive unchanged, even when a valid position is available.
+        let exact = " ".repeat(768 - line.len());
+        let mut limited = Text::<768>::new();
+        limited.write_str(&exact).unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            Some(scales),
+            Some(tile),
+            false,
+            false,
+            Some(position),
+        )
+        .unwrap();
+        assert_eq!(limited.bytes().len(), 768);
+        assert_eq!(&limited.bytes()[exact.len()..], frame.bytes());
+
         let body = line.strip_suffix(",\"syslog_version\":1}\n").unwrap();
         let prefix = " ".repeat(768 - body.len() - 2);
         let mut limited = Text::<768>::new();
         limited.write_str(&prefix).unwrap();
-        encode(&mut limited, &snapshot, Some(scales), Some(tile), false, false).unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            Some(scales),
+            Some(tile),
+            false,
+            false,
+            Some(position),
+        )
+        .unwrap();
         let line = std::str::from_utf8(&limited.bytes()[prefix.len()..]).unwrap();
         assert_eq!(line, format!("{body}}}\n"));
     }

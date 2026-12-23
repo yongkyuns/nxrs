@@ -2,6 +2,7 @@
 
 use navigation::{
     EstimatorConfig, FusionConfig, FusionHandle, FusionInputs, FusionService, FusionStats,
+    PositionReader,
 };
 use std::io;
 use std::time::{Duration, Instant};
@@ -17,7 +18,10 @@ pub(super) struct Fusion {
 impl Fusion {
     // Keep setup and the retained snapshot off the small display-task frame.
     #[inline(never)]
-    pub(super) fn start(secondary_present: bool) -> io::Result<(Self, FusionInputs)> {
+    pub(super) fn start(
+        secondary_present: bool,
+        publish_position: bool,
+    ) -> io::Result<(Self, FusionInputs, Option<PositionReader>)> {
         let defaults = FusionConfig::default();
         let config = FusionConfig {
             secondary: secondary_present.then(EstimatorConfig::default),
@@ -39,7 +43,12 @@ impl Fusion {
             fresh_for: crate::tracker::IMU_FRESH,
             ..defaults
         };
-        let (service, inputs) = FusionService::with_config(config);
+        let (mut service, inputs) = FusionService::with_config(config);
+        let position = if publish_position {
+            service.position_reader()
+        } else {
+            None
+        };
         let handle = service.start()?;
         Ok((
             Self {
@@ -47,6 +56,7 @@ impl Fusion {
                 next_log: Instant::now(),
             },
             inputs,
+            position,
         ))
     }
 

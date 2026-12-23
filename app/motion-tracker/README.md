@@ -891,6 +891,20 @@ in Unix milliseconds after the first valid GNSS UTC solution, or `null`
 before that. All three outputs share one UTC offset for the run, anchored to
 the first valid GNSS UTC solution and its device timestamp. An offset anchored
 to a UART reception includes UART latency.
+BLE summaries may additionally contain a `position` object with
+`timestamp_us` (the selected estimate's physical epoch), `lat_deg`, `lon_deg`
+and the one-based `imu` number. The navigation owner supplies only its
+fresh, aligned and usable selected estimate, including during a receiver
+outage while that estimate remains qualified. The raw `gnss` reading
+continues to describe the receiver. The communications owner reads the latest
+position when encoding a summary and omits it when unavailable or when
+the optional field would exceed the existing 768-byte frame. Binary sensor
+recordings, USB and cellular summary layouts are unchanged. The position
+reader uses one additional setup-time triple buffer (estimated 320 bytes on
+CoreS3 from its payload and cache alignment), reserved only with BLE export.
+It adds no worker or runtime allocation. Physical stack and heap high-water
+for this addition remain to be measured.
+
 Binary recordings encode the same monotonic timestamps at millisecond resolution.
 
 The notification dashboard advertises `imu_scale_bits`. It contains one

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 from pathlib import Path
 import shutil
 import tarfile
@@ -27,7 +29,7 @@ FILES = {
 RUNTIME = (
     'index.html', 'style.css', 'app.mjs', 'worker.mjs', 'h4.mjs',
     'gnss.mjs', 'panel.mjs', 'secure-stream.mjs', 'map-tile.mjs', 'touchscreen.mjs',
-    'sim-worker.mjs', 'tracker-peer.mjs', 'wire-bytes.mjs',
+    'sim-worker.mjs', 'tracker-peer.mjs', 'companion-map.mjs', 'mapbox-view.mjs', 'wire-bytes.mjs',
 )
 
 
@@ -80,10 +82,19 @@ def install_recorded_drive(root: Path, destination: Path, *, sim_archive: Path |
             'sim_drive_archive_sha256': hashlib.sha256(sim_archive.read_bytes()).hexdigest()}
 
 
+def write_mapbox_config(destination: Path, token: str = '') -> None:
+    # The published map is a browser client. Only a public Mapbox token may
+    # enter its generated configuration; empty keeps the bundled map offline.
+    if token and not re.fullmatch(r'pk\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+', token):
+        raise ValueError('Mapbox browser configuration requires a public token (pk.)')
+    (destination / 'mapbox-config.json').write_text(json.dumps({'token': token}) + '\n')
+
+
 def install_runtime(root: Path, destination: Path) -> None:
     for name in RUNTIME:
         shutil.copyfile(root / SOURCE / name, destination / name)
     shutil.copyfile(root / 'tests/browser/nuttx-sim/ram-uart.mjs', destination / 'ram-uart.mjs')
+    write_mapbox_config(destination, os.environ.get('MAPBOX_PUBLIC_TOKEN', ''))
 
 
 def install(root: Path, output: Path, *, sim_archive: Path | None = None) -> dict:

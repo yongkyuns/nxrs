@@ -1,5 +1,7 @@
 // Offline map replies using the NXM5 format in shared/map/src/wire.rs.
-const side = 170;
+export const side = 170;
+const rowBytes = side / 2;
+const tileData = 14 + 32 + side;
 const palette = [0xc6f2, 0x8d91, 0xfffe, 0x7d7f];
 
 function tileHeader(key, size = 14) {
@@ -72,4 +74,50 @@ export function recordedTiles(index, bytes) {
         }
         return bytes.subarray(offset, offset + length);
     };
+}
+
+// Decode the same validated palette/scanline format consumed by the firmware.
+// The companion uses the recorded replies directly, including packed rows.
+export function decodeTile(response, key) {
+    const header = tileHeader(key);
+    if (response.length < tileData || response[13] !== 0
+        || header.subarray(0, 13).some((byte, index) => response[index] !== byte)) {
+        throw new Error('Invalid recorded map response');
+    }
+    const wire = new DataView(response.buffer, response.byteOffset, response.byteLength);
+    const colors = Array.from({ length: 16 }, (_, i) => {
+        const rgb = wire.getUint16(14 + i * 2);
+        return [
+            ((rgb >> 11) * 255) / 31,
+            (((rgb >> 5) & 63) * 255) / 63,
+            ((rgb & 31) * 255) / 31, 255,
+        ];
+    });
+    const rgba = new Uint8ClampedArray(side * side * 4);
+    let offset = tileData;
+    let pixel = 0;
+    for (let row = 0; row < side; row++) {
+        const length = response[46 + row];
+        if (!length || length > rowBytes || offset + length > response.length) {
+            throw new Error('Invalid recorded map scanline');
+        }
+        const end = pixel + side * 4;
+        for (let i = 0; i < length; i++) {
+            const byte = response[offset++];
+            if (length === rowBytes) {
+                rgba.set(colors[byte >> 4], pixel);
+                rgba.set(colors[byte & 15], pixel + 4);
+                pixel += 8;
+            } else {
+                const run = (byte >> 4) + 1;
+                if (pixel + run * 4 > end) throw new Error('Invalid recorded map run');
+                for (let j = 0; j < run; j++, pixel += 4) {
+                    rgba.set(colors[byte & 15], pixel);
+                }
+            }
+        }
+        if (pixel !== end) throw new Error('Incomplete recorded map scanline');
+    }
+    if (offset !== response.length) throw new Error('Trailing recorded map bytes');
+    return rgba;
 }
