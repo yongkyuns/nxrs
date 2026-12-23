@@ -23,8 +23,8 @@ WORLD = 1 << ZOOM
 PALETTE = (0xE8EAE0, 0xB2CE99, 0x9EC8D9, 0xB1AAA0, 0xFFFFF5, 0xFFCB80, 0xB8A795)
 HEADER = struct.Struct('<8sHH7IQQQ')
 GNSS = struct.Struct('<I3d9f')
-SYMBOLS = {'tracker_pixels', 'tracker_colors', 'tracker_frame_sequence', 'tracker_model_error',
-           'tracker_touch_input', 'tracker_touch_reads', 'tracker_panel_center', 'tracker_center_colors'}
+SYMBOLS = {'tracker_panel_rgb565', 'tracker_frame_sequence', 'tracker_model_error',
+           'tracker_touch_input', 'tracker_touch_reads'}
 
 
 def digest(data):
