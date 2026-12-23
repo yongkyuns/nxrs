@@ -39,13 +39,15 @@ public struct TrackerTelemetry: Decodable, Sendable {
         public let latitude: Double
         public let longitude: Double
         public let imu: Int
+        public let headingDegrees: UInt16?
 
         enum CodingKeys: String, CodingKey {
-            case timestampUS = "timestamp_us", latitude = "lat_deg", longitude = "lon_deg", imu
+            case timestampUS = "timestamp_us", latitude = "lat_deg", longitude = "lon_deg", imu, headingDegrees = "heading_deg"
         }
 
         public var valid: Bool {
             (-90...90).contains(latitude) && (-180...180).contains(longitude) && (1...2).contains(imu)
+                && (headingDegrees.map { $0 < 360 } ?? true)
         }
     }
 

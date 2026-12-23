@@ -158,13 +158,21 @@ impl FusionSnapshot {
 
     fn position(&self) -> Option<PositionPublication> {
         let index = self.selected_imu?;
-        let solution = self.selected()?.solution?;
+        let selected = self.selected()?;
+        let solution = selected.solution?;
+        let [w, x, y, z] = solution.car_to_ned_wxyz;
+        // Rotate the car's forward axis into horizontal north/east. Defer
+        // atan2 until a consumer actually requests the low-rate heading.
+        let forward_ned = selected
+            .yaw_ready
+            .then_some([1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z)]);
         Some(PositionPublication {
             position: SelectedPosition {
                 timestamp_us: solution.timestamp_us,
                 latitude_deg: solution.latitude_deg,
                 longitude_deg: solution.longitude_deg,
                 imu_index: index,
+                forward_ned,
             },
             expires: self.expires[index]?,
             generation: self.generations[index],
@@ -191,6 +199,22 @@ pub struct SelectedPosition {
     pub longitude_deg: f64,
     /// Zero-based IMU lane selected by the navigation owner.
     pub imu_index: usize,
+    forward_ned: Option<[f32; 2]>,
+}
+
+impl SelectedPosition {
+    /// Qualified forward heading, clockwise from geodetic north, in whole
+    /// degrees. A nearly vertical forward axis has no horizontal heading.
+    /// Called at telemetry cadence, outside the estimator's publication path.
+    pub fn heading_degrees(&self) -> Option<u16> {
+        let [north, east] = self.forward_ned?;
+        let horizontal = north * north + east * east;
+        if !horizontal.is_finite() || horizontal < 1.0e-6 {
+            return None;
+        }
+        let degrees = east.atan2(north).to_degrees().rem_euclid(360.0);
+        Some((degrees.round() as u16) % 360)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1219,8 +1243,29 @@ mod integration_tests {
                 latitude_deg: 43.0,
                 longitude_deg: -79.0,
                 imu_index: 1,
+                forward_ned: Some([1.0, 0.0]),
             })
         );
+        assert_eq!(reader.latest().unwrap().heading_degrees(), Some(0));
+        let mut turned = ready();
+        turned.solution.as_mut().unwrap().car_to_ned_wxyz = [
+            std::f32::consts::FRAC_1_SQRT_2,
+            0.0,
+            0.0,
+            std::f32::consts::FRAC_1_SQRT_2,
+        ];
+        snapshot.estimates[1] = Some(turned);
+        publisher.publish(snapshot.position());
+        assert_eq!(reader.latest().unwrap().heading_degrees(), Some(90));
+        turned.solution.as_mut().unwrap().car_to_ned_wxyz = [
+            std::f32::consts::FRAC_1_SQRT_2,
+            0.0,
+            std::f32::consts::FRAC_1_SQRT_2,
+            0.0,
+        ];
+        snapshot.estimates[1] = Some(turned);
+        publisher.publish(snapshot.position());
+        assert_eq!(reader.latest().unwrap().heading_degrees(), None);
         // A read never falls back to the other lane while the owner has
         // not yet published a new selection.
         service.ingress.generation[1].store(1, Ordering::Release);

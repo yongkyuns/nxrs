@@ -48,7 +48,7 @@ struct MapTrack: Equatable {
     init(route: [MapPoint], showCurrent: Bool) {
         self.route = route
         if showCurrent, var last = route.last {
-            if !last.startsSegment {
+            if last.heading == nil && !last.startsSegment {
                 var candidates: [MapPoint] = []
                 for previous in route.dropLast().suffix(8).reversed() {
                     candidates.append(previous)

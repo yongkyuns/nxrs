@@ -38,7 +38,7 @@ final class TrackerRecordingTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let position = try JSONDecoder().decode(TrackerTelemetry.Position.self, from: Data(
-            #"{"timestamp_us":110000,"lat_deg":45.1,"lon_deg":-76.1,"imu":2}"#.utf8))
+            #"{"timestamp_us":110000,"lat_deg":45.1,"lon_deg":-76.1,"imu":2,"heading_deg":37}"#.utf8))
         let saved: TrackerRecording.Saved = try await withCheckedThrowingContinuation { continuation in
             let recorder = TrackerRecording(directory: folder) { continuation.resume(with: $0) }
             recorder.append([imu, .fix(sequence: 3, receivedMS: 110, latitude: 45, longitude: -76, speed: 2)])
@@ -52,6 +52,7 @@ final class TrackerRecordingTests: XCTestCase {
         XCTAssertEqual(playback.duration, 0.05, accuracy: 0.0001)
         XCTAssertEqual(playback.raw.first?.latitude, 45)
         XCTAssertEqual(playback.fused.first?.latitude, 45.1)
+        XCTAssertEqual(playback.fused.first?.headingDegrees, 37)
         XCTAssertTrue(playback.points(playback.fused, at: 0).isEmpty)
         XCTAssertEqual(playback.points(playback.fused, at: 0.02).count, 1)
         XCTAssertEqual(try playback.motion(in: saved.url, at: 0), [imu])

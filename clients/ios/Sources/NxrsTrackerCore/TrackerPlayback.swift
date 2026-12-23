@@ -6,6 +6,14 @@ public struct TrackerPlayback: Sendable {
         public let timeMS: UInt64
         public let latitude: Double
         public let longitude: Double
+        public let headingDegrees: UInt16?
+
+        public init(timeMS: UInt64, latitude: Double, longitude: Double, headingDegrees: UInt16? = nil) {
+            self.timeMS = timeMS
+            self.latitude = latitude
+            self.longitude = longitude
+            self.headingDegrees = headingDegrees
+        }
     }
 
     public let startMS: UInt64
@@ -143,7 +151,8 @@ public struct TrackerPlayback: Sendable {
                 }
             case "position":
                 guard let value = row.position, value.valid else { throw CocoaError(.fileReadCorruptFile) }
-                fused.append(Point(timeMS: value.timestampUS / 1000, latitude: value.latitude, longitude: value.longitude))
+                fused.append(Point(timeMS: value.timestampUS / 1000, latitude: value.latitude, longitude: value.longitude,
+                                    headingDegrees: value.headingDegrees))
             case "interruption":
                 guard !paused else { throw CocoaError(.fileReadCorruptFile) }
                 paused = true

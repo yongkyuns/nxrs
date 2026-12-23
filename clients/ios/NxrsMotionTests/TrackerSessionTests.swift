@@ -30,6 +30,8 @@ import XCTest
         XCTAssertNil(origin.course(from: origin))
         XCTAssertEqual(try XCTUnwrap(north.course(from: origin)), 0, accuracy: 0.01)
         XCTAssertEqual(try XCTUnwrap(east.course(from: origin)), 90, accuracy: 0.01)
+        let fused = MapPoint(latitude: east.latitude, longitude: east.longitude, heading: 270)
+        XCTAssertEqual(MapTrack(route: [origin, fused], showCurrent: true).point?.heading, 270)
     }
 
     func testFusedTrackClearsWhenDashboardExpires() throws {

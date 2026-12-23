@@ -18,6 +18,14 @@ No source is truncated. The three export versions and existing browser/collector
 formats retain their byte layout and source identifiers. More sources require a
 deliberate protocol extension.
 
+The optional BLE `position` object carries the aligned estimator position,
+its microsecond timestamp and selected IMU. Its `heading_deg` value is the
+vehicle's forward heading clockwise from north, rounded to 0–359 degrees.
+Heading is omitted when the forward direction is unqualified or when the
+existing 768-byte summary has insufficient room. The position and existing
+map/diagnostic fields retain priority. It does not extend the binary sensor
+export or the collector packet.
+
 ## Choose delivery operations
 
 The default feature set is empty. Core APIs include `wire`, `export`, `Capture`,

@@ -415,8 +415,10 @@ limited to the open GNSS viewport.
 Pair in Nxrs Motion and leave the app open on the
 phone. It uses its internet connection to fetch the visible tile and
 returns it over the existing authenticated BLE/TLS connection. The iPhone
-can use Wi-Fi or mobile data. Older companion clients can continue to read
-telemetry from the tracker.
+can use Wi-Fi or mobile data. A qualified navigation estimate supplies its
+own position, source timestamp and forward heading clockwise from north.
+The companion displays this separately from the raw GNSS position. The
+heading is optional so older clients and bounded summaries remain compatible.
 
 ### Direct Wi-Fi
 

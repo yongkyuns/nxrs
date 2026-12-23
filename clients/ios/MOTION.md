@@ -15,9 +15,11 @@ and requires no camera gateway enrollment.
 3. On **Live**, enable iPhone location if you want your phone on the map.
    Blue is the iPhone, teal the qualified fused tracker estimate, and orange
    the receiver's raw GNSS fix. The phone arrow uses its available true
-   heading or course. Tracker arrows indicate direction of travel calculated
-   from successive valid positions, with a dot when direction is unavailable.
-   The current firmware does not transmit the tracker attitude heading.
+   heading or course. The fused marker uses the qualified vehicle heading
+   supplied by the navigation estimator. With older firmware, or when
+   heading is unavailable, the marker uses the course inferred from recent
+   positions. The raw GNSS marker also uses the inferred course. A dot
+   indicates that direction is unavailable.
 4. Tap **Start recording** when full-rate export is live. The screen stays
    awake while connected. Check the received and missed counters and expand
    **Live graphs** to inspect acceleration and angular velocity.
@@ -61,7 +63,8 @@ for device setup, pairing and transport limits.
 The existing `nxrs-motion-tracker` v1 NDJSON header, sensor rows, source
 sequences, common monotonic/UTC timestamps and completion footer are retained.
 Optional `position` rows contain the qualified navigation estimate and its
-original microsecond timestamp. Sensor writing remains on the bounded writer
+original microsecond timestamp, including the optional heading in degrees
+clockwise from north. Sensor writing remains on the bounded writer
 queue independently of rendering or telephone network progress. Playback scans
 files off the UI thread, indexes raw IMU ranges and bounds retained map points.
 

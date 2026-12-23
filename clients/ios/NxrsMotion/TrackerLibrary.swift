@@ -261,7 +261,8 @@ struct TrackerPlaybackView: View {
             let window = playback.points(points, at: elapsed)
             let route = window.enumerated().map { index, point in
                 let gap = index > 0 && point.timeMS - window[index - 1].timeMS > 3_000
-                return MapPoint(latitude: point.latitude, longitude: point.longitude, startsSegment: gap)
+                return MapPoint(latitude: point.latitude, longitude: point.longitude,
+                                heading: point.headingDegrees.map(Double.init), startsSegment: gap)
             }
             return MapTrack(route: route, showCurrent: true)
         }

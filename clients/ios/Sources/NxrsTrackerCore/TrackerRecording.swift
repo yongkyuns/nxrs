@@ -87,8 +87,14 @@ public final class TrackerRecording: @unchecked Sendable {
         working = directory.appendingPathComponent(".\(id).partial")
         queue.async {
             do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+                #if os(iOS)
                 try Data().write(to: self.working, options: [.withoutOverwriting, .completeFileProtection])
+                #else
+                try Data().write(to: self.working, options: .withoutOverwriting)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: self.working.path)
+                #endif
                 var privateDirectory = directory
                 var attributes = URLResourceValues()
                 attributes.isExcludedFromBackup = true

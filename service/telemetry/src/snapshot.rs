@@ -11,6 +11,8 @@ pub struct Position {
     pub latitude_deg: f64,
     pub longitude_deg: f64,
     pub imu: u8,
+    /// Qualified vehicle heading clockwise from north, in degrees (0–359).
+    pub heading_deg: Option<u16>,
 }
 
 /// Two IMU channels and one GNSS receiver, as defined by the telemetry wire

@@ -174,7 +174,7 @@ struct TrackerPresentation: Sendable {
         snapshot.active = true
         snapshot.exporting = true
         snapshot.rawFixFresh = true
-        let data = Data((#"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":37.5664,"lon_deg":126.9769,"speed_mps":4.8},"position":{"timestamp_us":5000000,"lat_deg":37.5666,"lon_deg":126.9775,"imu":1}}"# + "\n").utf8)
+        let data = Data((#"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":37.5664,"lon_deg":126.9769,"speed_mps":4.8},"position":{"timestamp_us":5000000,"lat_deg":37.5666,"lon_deg":126.9775,"imu":1,"heading_deg":25}}"# + "\n").utf8)
         var frames = TrackerExportFrames()
         try? frames.receive(data, snapshot: { snapshot.reading = $0 }, measurement: { _ in })
         for i in 0..<500 {
@@ -190,7 +190,7 @@ struct TrackerPresentation: Sendable {
                                          latitude: 37.5653 + Double(i) * 0.0001,
                                          longitude: 126.9769, speed: 4.8))
             if let position = try? JSONDecoder().decode(TrackerTelemetry.Position.self, from: Data(
-                "{\"timestamp_us\":\(i * 500_000),\"lat_deg\":\(37.5655 + Double(i) * 0.0001),\"lon_deg\":126.9775,\"imu\":1}".utf8)) {
+                "{\"timestamp_us\":\(i * 500_000),\"lat_deg\":\(37.5655 + Double(i) * 0.0001),\"lon_deg\":126.9775,\"imu\":1,\"heading_deg\":25}".utf8)) {
                 snapshot.fusedRoute.append(position)
             }
         }

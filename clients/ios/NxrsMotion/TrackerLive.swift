@@ -32,7 +32,8 @@ struct TrackerLive: View {
         let route = tracker.fusedRoute
         let points = route.enumerated().map { index, point in
             let gap = index > 0 && point.timestampUS &- route[index - 1].timestampUS > 3_000_000
-            return MapPoint(latitude: point.latitude, longitude: point.longitude, startsSegment: gap)
+            return MapPoint(latitude: point.latitude, longitude: point.longitude,
+                            heading: point.headingDegrees.map(Double.init), startsSegment: gap)
         }
         return MapTrack(route: points, showCurrent: tracker.active && tracker.reading?.position != nil)
     }
@@ -100,11 +101,12 @@ struct TrackerLive: View {
                         }
                     }
                 HStack(spacing: 0) {
-                    positionStatus(.phone, available: location.point != nil, title: "iPhone")
+                    positionStatus(.phone, point: location.point, title: "iPhone", directionLabel: "Direction")
                     Divider().frame(height: 30)
-                    positionStatus(.fused, available: fused.point != nil, title: "Fused")
+                    positionStatus(.fused, point: fused.point, title: "Fused",
+                                   directionLabel: tracker.reading?.position?.headingDegrees != nil ? "Heading" : "Course")
                     Divider().frame(height: 30)
-                    positionStatus(.gnss, available: raw.point != nil, title: "Raw GNSS")
+                    positionStatus(.gnss, point: raw.point, title: "Raw GNSS", directionLabel: "Course")
                 }.padding(.vertical, 14)
             }.background(Color(uiColor: .secondarySystemGroupedBackground)).clipShape(RoundedRectangle(cornerRadius: 20))
             HStack {
@@ -118,13 +120,18 @@ struct TrackerLive: View {
         }
     }
 
-    private func positionStatus(_ source: MapSource, available: Bool, title: String) -> some View {
+    private func positionStatus(_ source: MapSource, point: MapPoint?, title: String, directionLabel: String) -> some View {
         VStack(spacing: 5) {
             HStack(spacing: 5) {
                 Circle().fill(Color(uiColor: source.color)).frame(width: 7, height: 7)
                 Text(title).font(.caption.weight(.semibold))
             }
-            Text(available ? "Available" : "No fix").font(.caption2).foregroundStyle(.secondary)
+            if let heading = point?.heading {
+                Text("\(directionLabel) \(Int(heading.rounded()) % 360)°")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            } else {
+                Text(point != nil ? "Available" : "No fix").font(.caption2).foregroundStyle(.secondary)
+            }
         }.frame(maxWidth: .infinity)
     }
 

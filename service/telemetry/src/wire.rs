@@ -166,12 +166,21 @@ fn encode(
     }) {
         write!(
             out,
-            ",\"position\":{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}}}",
+            ",\"position\":{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}",
             position.timestamp_us,
             FixedDecimal(position.latitude_deg),
             FixedDecimal(position.longitude_deg),
             position.imu,
         )?;
+        // The optional heading may never displace an admitted position,
+        // existing metadata or the terminating newline.
+        const MAX_HEADING: usize = ",\"heading_deg\":359".len();
+        if let Some(heading) = position.heading_deg.filter(|heading| {
+            *heading < 360 && out.bytes().len() + MAX_HEADING + 1 + end.len() <= 768
+        }) {
+            write!(out, ",\"heading_deg\":{heading}")?;
+        }
+        out.write_char('}')?;
     }
     out.write_str(end)
 }
@@ -484,11 +493,45 @@ mod tests {
             latitude_deg: -90.0,
             longitude_deg: -180.0,
             imu: 2,
+            heading_deg: None,
         };
         let frame = ble_frame_with_position(&snapshot, None, Some(position)).unwrap();
         let line = std::str::from_utf8(frame.bytes()).unwrap();
         assert!(line.contains("\"gnss\":{\"state\":\"stale\"}"));
+        let heading = Position {
+            heading_deg: Some(359),
+            ..position
+        };
+        let with_heading = ble_frame_with_position(&snapshot, None, Some(heading)).unwrap();
+        assert!(std::str::from_utf8(with_heading.bytes())
+            .unwrap()
+            .contains("\"heading_deg\":359"));
+        let invalid_heading = Position {
+            heading_deg: Some(360),
+            ..position
+        };
+        assert_eq!(
+            ble_frame_with_position(&snapshot, None, Some(invalid_heading))
+                .unwrap()
+                .bytes(),
+            frame.bytes()
+        );
+
         assert!(line.ends_with(",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}}\n"));
+        let prefix = " ".repeat(768 - frame.bytes().len());
+        let mut limited = Text::<768>::new();
+        limited.write_str(&prefix).unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            None,
+            None,
+            false,
+            false,
+            Some(heading),
+        )
+        .unwrap();
+        assert_eq!(&limited.bytes()[prefix.len()..], frame.bytes());
         let legacy = ble_frame(&snapshot, None).unwrap();
         for invalid in [
             Position {
@@ -546,6 +589,7 @@ mod tests {
             latitude_deg: -90.0,
             longitude_deg: -180.0,
             imu: 2,
+            heading_deg: None,
         };
         // At exactly 768 bytes the existing tile and syslog metadata must
         // survive unchanged, even when a valid position is available.

@@ -121,6 +121,8 @@ def stage(path, fixture):
                     finite(position["lat_deg"], -90, 90)
                     finite(position["lon_deg"], -180, 180)
                     integer(position["imu"], 1, 2)
+                    if position.get("heading_deg") is not None:
+                        integer(position["heading_deg"], 0, 359)
                     continue
                 source = row.get("source")
                 if paused or source not in SOURCES or kind != ("gnss" if source == "gnss" else "imu"):

@@ -627,6 +627,7 @@ fn serve(
                             latitude_deg: selected.latitude_deg,
                             longitude_deg: selected.longitude_deg,
                             imu: (selected.imu_index + 1) as u8,
+                            heading_deg: selected.heading_degrees(),
                         })
                     });
                     let poll = now + ACTIVE_POLL;

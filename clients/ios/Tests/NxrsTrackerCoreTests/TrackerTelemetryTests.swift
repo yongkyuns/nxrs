@@ -6,13 +6,14 @@ import XCTest
 
 final class TrackerTelemetryTests: XCTestCase {
     func testFusedPositionIsIndependentAndPhoneCollectorUsesExistingSummary() throws {
-        let line = #"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"},"position":{"timestamp_us":123000,"lat_deg":45,"lon_deg":-76,"imu":2}}"# + "\n"
+        let line = #"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"},"position":{"timestamp_us":123000,"lat_deg":45,"lon_deg":-76,"imu":2,"heading_deg":275}}"# + "\n"
         var frames = TrackerExportFrames()
         var reading: TrackerTelemetry?
         try frames.receive(Data(line.utf8), snapshot: { reading = $0 }, measurement: { _ in })
         let snapshot = try XCTUnwrap(reading)
         XCTAssertEqual(snapshot.position?.latitude, 45)
         XCTAssertEqual(snapshot.position?.imu, 2)
+        XCTAssertEqual(snapshot.position?.headingDegrees, 275)
         XCTAssertEqual(snapshot.gnss.state, .stale)
         let bytes = try snapshot.collectorSummary()
         XCTAssertEqual(bytes.last, 10)
