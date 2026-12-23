@@ -23,9 +23,8 @@ mutual TLS, inference and gateway publication have their own
 
 <!-- home-cam-demo -->
 
-The small black and white strip at the top of the preview is the fixture's
-image-identity marker, used in the recorded-video tests. The clip repeats as
-capture progresses. The displayed mean measures received JPEG bytes, and each
+The clip repeats as capture progresses. The preview uses the complete recorded
+image without the picture marker used in frame-identity qualification. The displayed mean measures received JPEG bytes, and each
 sequence identifies a published image. Browser playback timing includes the
 emulator and UART preview path, so use the native measurements for throughput.
 

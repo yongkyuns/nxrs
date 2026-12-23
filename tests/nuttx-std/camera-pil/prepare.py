@@ -33,7 +33,7 @@ def marked(frame, index, width=WIDTH):
     return data
 
 
-def prepare(video, output, start, frames, crop=None, ffmpeg="ffmpeg", width=WIDTH, height=HEIGHT, flash_offset=FLASH_OFFSET):
+def prepare(video, output, start, frames, crop=None, ffmpeg="ffmpeg", width=WIDTH, height=HEIGHT, flash_offset=FLASH_OFFSET, image_marker=True):
     if not 108 <= width <= 640 or width % 2 or not 16 <= height <= 480:
         raise ValueError("Recording dimensions must admit the image marker and YUYV pairs")
     frame_bytes = width * height * 2
@@ -62,12 +62,13 @@ def prepare(video, output, start, frames, crop=None, ffmpeg="ffmpeg", width=WIDT
         file.write(bytes(indices))
         file.write(b"\0" * (data_offset - HEADER.size - len(indices)))
         for frame, index in unique.items():
-            file.write(marked(frame, index, width))
+            file.write(marked(frame, index, width) if image_marker else frame)
     manifest = {
         "version": 3, "source": video.name, "source_sha256": hashlib.sha256(video.read_bytes()).hexdigest(),
         "sha256": hashlib.sha256(output.read_bytes()).hexdigest(), "start_seconds": start,
         "crop": crop, "width": width, "height": height, "fps": FPS,
         "frames": frames, "unique_frames": len(unique), "cache_bytes": cache_bytes,
+        "image_marker": image_marker,
         "data_offset": data_offset, "format": "yuyv422", "range": "full", "frame_bytes": frame_bytes,
         "flash_offset": flash_offset, "bytes": output.stat().st_size,
     }
@@ -86,5 +87,7 @@ if __name__ == "__main__":
     parser.add_argument("--width", type=int, default=WIDTH)
     parser.add_argument("--height", type=int, default=HEIGHT)
     parser.add_argument("--flash-offset", type=lambda value: int(value, 0), default=FLASH_OFFSET)
+    parser.add_argument("--no-image-marker", action="store_true", help="Keep the recorded pixels intact for visual playback")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.video, args.output, args.start, args.frames, args.crop, args.ffmpeg, args.width, args.height, args.flash_offset)))
+    print(json.dumps(prepare(args.video, args.output, args.start, args.frames, args.crop, args.ffmpeg,
+                             args.width, args.height, args.flash_offset, image_marker=not args.no_image_marker)))

@@ -35,6 +35,8 @@ def install(root: Path, output: Path) -> dict:
     manifest = json.loads((destination / 'manifest.json').read_text())
     if (manifest['width'], manifest['height'], manifest['jpeg_bytes'], manifest['frames']) != (160, 120, 16384, 40):
         raise ValueError('unexpected Home Cam preview configuration')
+    if manifest['recording'].get('image_marker') is not False:
+        raise ValueError('Home Cam preview requires unmarked recorded frames')
     if hashlib.sha256((destination / 'firmware.bin').read_bytes()).hexdigest() != manifest['firmware_sha256']:
         raise ValueError('Home Cam firmware hash mismatch')
     if hashlib.sha256((output / imu_demo.ROUTE / 'esp_emu_bg.wasm').read_bytes()).hexdigest() != manifest['emulator_sha256']:

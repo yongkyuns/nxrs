@@ -23,6 +23,8 @@ def package(build, recording, results, opencv_license, archive):
             metadata['width'], metadata['height'], metadata['frames'], metadata['fps']) != (
             source['source_sha256'], source['start_seconds'], source['crop'], 160, 120, 20, 17):
         raise ValueError('unexpected source recording for the camera demo')
+    if metadata.get('image_marker') is not False:
+        raise ValueError('browser preview requires unmarked recorded frames')
     recorded = recording.read_bytes()
     if hashlib.sha256(recorded).hexdigest() != metadata['sha256'] or recorded not in firmware:
         raise ValueError('firmware does not contain the recorded raw frames')
