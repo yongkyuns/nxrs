@@ -1,5 +1,5 @@
 import pb from './esp_cosim_pb.js';
-import { word, le } from './h4.mjs';
+import { word, le } from './wire-bytes.mjs';
 
 const { EmulatorMessage, ProtoVersion } = pb.esp_cosim.v1;
 const text = new TextDecoder();

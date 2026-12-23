@@ -65,11 +65,17 @@ tar -xzf "$qr_archive" -C "$build" package/dist/jsQR.js package/LICENSE
 cp "$build/package/dist/jsQR.js" "$out/"
 cp "$patch/esp_emu.js" "$patch/esp_emu_bg.wasm" "$patch/browser_devices.js" "$out/"
 cp "$www/vendor/esp_cosim_pb.js" "$firmware/nuttx.merged.bin" "$out/"
-for file in index.html style.css app.mjs worker.mjs h4.mjs gnss.mjs panel.mjs secure-stream.mjs map-tile.mjs touchscreen.mjs serve.mjs; do
-  cp "$src/$file" "$out/"
-done
-mkdir -p "$out/drive"
-tar -xzf "$root/website/examples/motion-tracker/recorded-drive.tar.gz" -C "$out/drive"
+# Use the same runtime and recorded asset validation as the documentation site.
+python3 - "$root" "$out" <<'PYTHON'
+from pathlib import Path
+import sys
+root, out = map(Path, sys.argv[1:])
+sys.path.insert(0, str(root / "website"))
+import tracker_demo
+tracker_demo.install_runtime(root, out)
+tracker_demo.install_recorded_drive(root, out)
+PYTHON
+cp "$src/serve.mjs" "$out/"
 mkdir -p "$out/licenses"
 cp "$www/pkg/LICENSE" "$out/licenses/ESP-EMU.txt"
 cp "$sdk/LICENSE" "$out/licenses/Mbed-TLS.txt"

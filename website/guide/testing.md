@@ -9,11 +9,12 @@ A host test can reproduce a parser error quickly. A board test can show whether 
 | Does this algorithm, parser, or state machine behave correctly? | Portable unit tests | Behavior for the tested inputs |
 | Does an owner handle overload, cancellation, and restart? | Host component/lifecycle tests | The tested ownership and failure paths |
 | Are target features, native headers, and symbols compatible? | A selected NuttX build and ABI checks | The selected image compiles, links, and passes its build checks |
-| Does the program execute inside NuttX? | NuttX simulator | Kernel and fixture behavior when NuttX runs as a program on the host |
+| Does the app handle controlled device inputs? | Capability HAL fixture | Behavior against typed mock or recorded inputs on the selected runtime |
+| Does the program execute inside NuttX? | NuttX simulator | Kernel and native device fixture behavior when NuttX runs on the host or in WebAssembly |
 | Does the target image boot and execute? | QEMU | Startup and behavior on the emulated target and its modeled devices |
 | Does the device work with the actual wiring and timing? | Physical board tests | The measured configuration and workload on that board |
 
-Keep these results distinct. Host or emulator success cannot establish physical I/O operation, interrupt timing, or stack headroom on another target.
+Keep these results distinct. The [device emulation guide](emulation.md) shows which layers execute in each case and how device models are reused. Physical I/O operation, device interrupt timing and stack headroom require measurements on the selected hardware.
 
 ## Run the host checks
 
@@ -77,7 +78,7 @@ Use synchronization or controlled injected failures to reach these states. A sle
 
 ## Build and run firmware
 
-Start with the [ESP32-S3 QEMU walkthrough](firmware.md) to check the firmware image and shell entry with a small program. Use the [NuttX simulator guide](../../docs/nuttx-sim.md) when you need its host-native kernel fixtures. For an integration or a different emulated target, choose the matching [QEMU qualification](../../docs/nuttx-qemu.md).
+Start with the [ESP32-S3 QEMU walkthrough](firmware.md) to check the firmware image and shell entry with a small program. Use the [NuttX simulator guide](../../docs/nuttx-sim.md) when you need its host-native or browser kernel fixtures. For an integration or a different emulated target, choose the matching [QEMU qualification](../../docs/nuttx-qemu.md).
 
 The first-firmware runner checks source creation, a host run, a target boot, a greeting edit, and the worker extension. Each step names the image and checks the application output and exit status. For your own application, begin with an equally small witness before adding the full device workload.
 

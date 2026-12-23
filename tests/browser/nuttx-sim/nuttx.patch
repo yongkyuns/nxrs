@@ -1,0 +1,613 @@
+diff --git a/arch/Kconfig b/arch/Kconfig
+index 3de2bd2..93772d5 100644
+--- a/arch/Kconfig
++++ b/arch/Kconfig
+@@ -103,19 +103,19 @@ config ARCH_RISCV
+ 
+ config ARCH_SIM
+ 	bool "Simulation"
+-	select ARCH_HAVE_BACKTRACE
+-	select ARCH_HAVE_MULTICPU if !CONFIG_WINDOWS_NATIVE
++	select ARCH_HAVE_BACKTRACE if !HOST_WASM
++	select ARCH_HAVE_MULTICPU if !CONFIG_WINDOWS_NATIVE && !HOST_WASM
+ 	select ARCH_HAVE_RTC_SUBSECONDS
+ 	select ARCH_HAVE_SERIAL_TERMIOS
+ 	select ARCH_HAVE_SYSCALL_HOOKS
+ 	select ARCH_HAVE_TICKLESS
+ 	select ARCH_HAVE_POWEROFF
+-	select ARCH_HAVE_VFORK if !HOST_WINDOWS
+-	select ARCH_HAVE_SETJMP
++	select ARCH_HAVE_VFORK if !HOST_WINDOWS && !HOST_WASM
++	select ARCH_HAVE_SETJMP if !HOST_WASM
+ 	select ARCH_HAVE_CUSTOMOPT
+ 	select ARCH_HAVE_TCBINFO
+ 	select ARCH_HAVE_TEXT_HEAP
+-	select ARCH_SETJMP_H
++	select ARCH_SETJMP_H if !HOST_WASM
+ 	select ALARM_ARCH
+ 	select ONESHOT
+ 	select ONESHOT_COUNT
+diff --git a/arch/sim/Kconfig b/arch/sim/Kconfig
+index 70b1f3c..2cfab62 100644
+--- a/arch/sim/Kconfig
++++ b/arch/sim/Kconfig
+@@ -29,6 +29,10 @@ config HOST_ARM64
+ 	select ARCH_64BIT if !SIM_M32
+ 	select ARCH_HAVE_STACKCHECK
+ 
++config HOST_WASM
++	bool "WebAssembly"
++	select ARCH_HAVE_RNG
++
+ endchoice # Host CPU Type
+ 
+ config ARCH_CHIP
+@@ -162,6 +166,7 @@ config SIM_WALLTIME_SLEEP
+ 
+ config SIM_WALLTIME_SIGNAL
+ 	bool "Execute the simulation using a host timer"
++	depends on !HOST_WASM
+ 	---help---
+ 		Run the NuttX simulation using a host timer that delivers periodic SIGALRM
+ 		events at a tick rate specified by CONFIG_USEC_PER_TICK. Enabling this option
+diff --git a/arch/sim/include/setjmp.h b/arch/sim/include/setjmp.h
+index 3c25257..437fb44 100644
+--- a/arch/sim/include/setjmp.h
++++ b/arch/sim/include/setjmp.h
+@@ -129,6 +129,17 @@
+ #  define JB_FLAG1            17
+ #  define JB_ERRNO            18
+ 
++#elif defined(CONFIG_HOST_WASM)
++
++#  define XCPTCONTEXT_REGS 7
++#  define XCPTCONTEXT_SIZE (4 * XCPTCONTEXT_REGS)
++#  define JB_FIBER 0
++#  define JB_SP 1
++#  define JB_PC 2
++#  define JB_FLAG 3
++#  define JB_ERRNO 5
++#  define JB_FP 6
++
+ #elif defined(CONFIG_HOST_ARM64)
+ 
+ #  define XCPTCONTEXT_REGS    34
+diff --git a/arch/sim/include/types.h b/arch/sim/include/types.h
+index 76ac26d..efc1c2b 100644
+--- a/arch/sim/include/types.h
++++ b/arch/sim/include/types.h
+@@ -133,7 +133,11 @@ typedef unsigned int       _size_t;
+  * up_irq_save()
+  */
+ 
++#ifdef CONFIG_HOST_WASM
++typedef _uint32_t          irqstate_t;
++#else
+ typedef _uint64_t          irqstate_t;
++#endif
+ 
+ #endif /* __ASSEMBLY__ */
+ 
+diff --git a/arch/sim/src/Makefile b/arch/sim/src/Makefile
+index fbd900d..e34dbf2 100644
+--- a/arch/sim/src/Makefile
++++ b/arch/sim/src/Makefile
+@@ -338,6 +338,17 @@ ifeq ($(CONFIG_SIM_VIDEO_ENCODER),y)
+   CFLAGS += -D_STDINT_H
+ endif
+ 
++ifeq ($(CONFIG_HOST_WASM),y)
++  CSRCS := $(filter-out sim_initialstate.c sim_switchcontext.c sim_exit.c sim_doirq.c sim_saveusercontext.c sim_checkhostfstypes.c,$(CSRCS))
++  CSRCS += sim_wasm_random.c $(WASM_SIM_FIXTURE_SRCS)
++  LINKSRCS := sim_head.c sim_wasm_context.c
++  LINKOBJS := $(LINKSRCS:.c=$(OBJEXT))
++  REQUIREDOBJS := $(LINKOBJS)
++  HOSTSRCS := sim_wasm_host.c sim_errno.c $(WASM_SIM_HOST_SRCS)
++  STDLIBS :=
++  LDLINKFLAGS :=
++endif
++
+ COBJS = $(CSRCS:.c=$(OBJEXT))
+ HOSTCOBJS = $(HOSTSRCS:.c=$(OBJEXT))
+ HOSTMOBJS = $(HOSTMSRCS:.m=$(OBJEXT))
+@@ -366,7 +377,7 @@ EXTRA_LIB_DEPS := $(wildcard $(filter-out -%,$(EXTRA_LIBS)))
+ 
+ # Override in Make.defs if linker is not 'ld'
+ 
+-ifneq ($(CONFIG_HOST_MACOS),y)
++ifeq ($(CONFIG_HOST_MACOS)$(CONFIG_HOST_WASM),)
+   ARCHSCRIPT += nuttx.ld
+   LDSTARTGROUP ?= --start-group
+   LDENDGROUP ?= --end-group
+@@ -484,8 +495,12 @@ endef
+ nuttx$(EXEEXT): libarch$(LIBEXT) board/libboard$(LIBEXT) $(HEADOBJ) $(LINKOBJS) $(HOSTOBJS) nuttx-names.dat $(EXTRA_LIB_DEPS) $(addprefix $(TOPDIR)$(DELIM)staging$(DELIM),$(LINKLIBS))
+ 	$(Q) echo "LD:  nuttx$(EXEEXT)"
+ 	$(Q) $(LD) -r $(LDLINKFLAGS) $(RELPATHS) $(EXTRA_LIBPATHS) $(EXTRALINKCMDS) \
+-	     -o nuttx.rel $(REQUIREDOBJS) $(LDSTARTGROUP) $(RELLIBS) $(EXTRA_LIBS) $(LDENDGROUP)
++	     -o nuttx.rel $(REQUIREDOBJS) $(LDSTARTGROUP) $(RELLIBS) $(EXTRA_LIBS) $(LDENDGROUP) $(WASM_APP_LIBS)
+ ifneq ($(CONFIG_HOST_MACOS),y)
++ifeq ($(CONFIG_HOST_WASM),y)
++	$(Q) python3 $(WASM_SIM_RENAME) nuttx.rel nuttx-names.dat
++	$(Q) "$(CC)" -O2 -sASYNCIFY -sALLOW_MEMORY_GROWTH -sSTACK_SIZE=262144 -sEXIT_RUNTIME=1 -sMODULARIZE=1 -sEXPORT_ES6=1 -o $(TOPDIR)/nuttx.mjs nuttx.rel $(HOSTOBJS)
++else
+ 	$(Q) $(OBJCOPY) --redefine-syms=nuttx-names.dat nuttx.rel
+ 	$(Q) $(CC) $(CFLAGS) -Wl,-verbose 2>&1 | \
+ 	     sed -e '/====/,/====/!d;//d' \
+@@ -504,6 +519,8 @@ endif
+ ifneq ($(CONFIG_SIM_CUSTOM_DATA_SECTION),"")
+ 	$(Q) sed -i '/\.data *:/i $(subst ",, $(CONFIG_SIM_CUSTOM_DATA_SECTION))' nuttx.ld
+ endif
++endif
++ifneq ($(CONFIG_HOST_WASM),y)
+ ifeq ($(CONFIG_ALLSYMS)$(CONFIG_MM_KASAN_GLOBAL),)
+ 	$(if $(CONFIG_HAVE_CXX),\
+ 	$(Q) "$(CXX)" $(CFLAGS) $(LDFLAGS) -o $(TOPDIR)/$@ $(HEADOBJ) nuttx.rel $(HOSTOBJS) $(STDLIBS),\
+@@ -523,6 +540,8 @@ endif
+ 
+ # This is part of the top-level export target
+ 
++endif
++
+ export_startup: sim_head.o $(HOSTOBJS) nuttx-names.dat
+ 	cp sim_head.o $(HOSTOBJS) ${EXPORT_DIR}/startup
+ 	cp nuttx-names.dat ${EXPORT_DIR}/libs
+diff --git a/arch/sim/src/sim/sim_head.c b/arch/sim/src/sim/sim_head.c
+index dc625cd..8948362 100644
+--- a/arch/sim/src/sim/sim_head.c
++++ b/arch/sim/src/sim/sim_head.c
+@@ -28,7 +28,9 @@
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
++#ifndef CONFIG_HOST_WASM
+ #include <setjmp.h>
++#endif
+ #include <syslog.h>
+ #include <assert.h>
+ #include <string.h>
+@@ -163,7 +165,11 @@ noprofile_function const char *__ubsan_default_options(void)
+  *
+  ****************************************************************************/
+ 
++#ifdef CONFIG_HOST_WASM
++int main(int argc, char **argv)
++#else
+ int main(int argc, char **argv, char **envp)
++#endif
+ {
+   int i;
+ 
+diff --git a/arch/sim/src/sim/sim_internal.h b/arch/sim/src/sim/sim_internal.h
+index 9f25683..c018cec 100644
+--- a/arch/sim/src/sim/sim_internal.h
++++ b/arch/sim/src/sim/sim_internal.h
+@@ -192,8 +192,13 @@ extern struct kwork_wqueue_s *g_work_queue;
+  * Public Function Prototypes
+  ****************************************************************************/
+ 
++#ifdef CONFIG_HOST_WASM
++uint32_t up_irq_save(void);
++void up_irq_restore(uint32_t flags);
++#else
+ uint64_t up_irq_save(void);
+ void up_irq_restore(uint64_t flags);
++#endif
+ 
+ /* Context switching */
+ 
+diff --git a/arch/sim/src/sim/sim_releasestack.c b/arch/sim/src/sim/sim_releasestack.c
+index 63e6c79..19d10bf 100644
+--- a/arch/sim/src/sim/sim_releasestack.c
++++ b/arch/sim/src/sim/sim_releasestack.c
+@@ -62,9 +62,20 @@
+ 
+ void up_release_stack(struct tcb_s *dtcb, uint8_t ttype)
+ {
+-  /* Is there a stack allocated? */
++  /* The active WebAssembly fiber must finish unwinding before its stack
++   * and continuation can be freed. Other SIM targets keep their native
++   * stack release behavior.
++   */
+ 
++#ifdef CONFIG_HOST_WASM
++  extern bool host_fiber_release(void *, void *);
++  void *stack = (dtcb->flags & TCB_FLAG_FREE_STACK) ? dtcb->stack_alloc_ptr : NULL;
++  bool deferred = host_fiber_release((void *)dtcb->xcp.regs[JB_FIBER], stack);
++  dtcb->xcp.regs[JB_FIBER] = 0;
++  if (stack && !deferred)
++#else
+   if (dtcb->stack_alloc_ptr && (dtcb->flags & TCB_FLAG_FREE_STACK))
++#endif
+     {
+       kumm_free(dtcb->stack_alloc_ptr);
+     }
+diff --git a/arch/sim/src/sim/sim_tcbinfo.c b/arch/sim/src/sim/sim_tcbinfo.c
+index e62bd12..0fc8aa7 100644
+--- a/arch/sim/src/sim/sim_tcbinfo.c
++++ b/arch/sim/src/sim/sim_tcbinfo.c
+@@ -119,6 +119,8 @@ static const uint16_t g_reg_offs[] =
+   UINT16_MAX,
+   UINT16_MAX,
+ };
++#elif defined(CONFIG_HOST_WASM)
++static const uint16_t g_reg_offs[] = {UINT16_MAX};
+ #elif defined(CONFIG_HOST_ARM)
+ static const uint16_t g_reg_offs[] =
+ {
+diff --git a/arch/sim/src/sim/sim_wasm_context.c b/arch/sim/src/sim/sim_wasm_context.c
+new file mode 100644
+index 0000000..ef74a27
+--- /dev/null
++++ b/arch/sim/src/sim/sim_wasm_context.c
+@@ -0,0 +1,115 @@
++/* Prototype for a single-core NuttX SIM using Emscripten fibers. */
++#include <nuttx/config.h>
++#include <nuttx/arch.h>
++#include <nuttx/kmalloc.h>
++#include <nuttx/irq.h>
++#include <string.h>
++#include "sched/sched.h"
++#include "task/task.h"
++
++#include "sim_internal.h"
++
++extern void *host_fiber_init(void *stack, size_t size, void (*entry)(void));
++extern void host_fiber_swap(void *next);
++extern bool host_fiber_release(void *context, void *stack);
++extern void *host_fiber_collect(void);
++extern uintptr_t host_stack_end(void);
++extern uintptr_t host_stack_base(void);
++
++static void collect_stack(void)
++{
++  void *stack = host_fiber_collect();
++  if (stack != NULL)
++    {
++      kumm_free(stack);
++    }
++}
++
++static void start_task(void)
++{
++  collect_stack();
++  up_irq_restore(0);
++  this_task()->start();
++}
++
++void up_initial_state(struct tcb_s *tcb)
++{
++  /* A restarted task retains its kernel stack but needs a new continuation. */
++  if (host_fiber_release((void *)tcb->xcp.regs[JB_FIBER], NULL))
++    {
++      host_abort(1);
++    }
++  memset(&tcb->xcp, 0, sizeof(tcb->xcp));
++  if (tcb->pid == IDLE_PROCESS_ID)
++    {
++      tcb->stack_alloc_ptr = (void *)host_stack_end();
++      tcb->stack_base_ptr = tcb->stack_alloc_ptr;
++      tcb->adj_stack_size = host_stack_base() - host_stack_end();
++      tcb->xcp.regs[JB_FIBER] = (uintptr_t)host_fiber_init(NULL, 0, NULL);
++      return;
++    }
++
++  tcb->xcp.regs[JB_FIBER] = (uintptr_t)host_fiber_init(tcb->stack_base_ptr,
++                                                      tcb->adj_stack_size,
++                                                      start_task);
++  tcb->xcp.regs[JB_FLAG] = UINT32_MAX;
++  tcb->xcp.regs[JB_SP] = (uintptr_t)tcb->stack_base_ptr + tcb->adj_stack_size;
++}
++
++static void switch_fiber(struct tcb_s *next)
++{
++  restore_critical_section(next, this_cpu());
++  g_running_tasks[this_cpu()] = next;
++  up_irq_restore(next->xcp.regs[JB_FLAG]);
++  host_errno_set(next->xcp.regs[JB_ERRNO]);
++  host_fiber_swap((void *)next->xcp.regs[JB_FIBER]);
++  collect_stack();
++}
++
++void up_switch_context(struct tcb_s *next, struct tcb_s *previous)
++{
++  if (up_interrupt_context())
++    {
++      up_set_current_regs(next->xcp.regs);
++      return;
++    }
++
++  previous->xcp.regs[JB_FLAG] = up_irq_flags();
++  previous->xcp.regs[JB_ERRNO] = host_errno_get();
++  previous->xcp.regs[JB_SP] = up_getsp();
++  nxsched_switch_context(previous, next);
++  switch_fiber(next);
++}
++
++void up_exit(int status)
++{
++  nxtask_exit();
++  switch_fiber(this_task());
++  host_abort(1);
++  __builtin_unreachable();
++}
++
++int up_saveusercontext(void *regs)
++{
++  memset(regs, 0, XCPTCONTEXT_SIZE);
++  ((xcpt_reg_t *)regs)[JB_SP] = up_getsp();
++  return 0;
++}
++
++void *sim_doirq(int irq, void *context)
++{
++  struct tcb_s *previous = g_running_tasks[this_cpu()];
++  up_set_current_regs(previous->xcp.regs);
++  irq_dispatch(irq, previous->xcp.regs);
++  up_set_current_regs(NULL);
++  if (previous != this_task())
++    {
++      up_switch_context(this_task(), previous);
++    }
++  return NULL;
++}
++
++void sim_unlock(void)
++{
++  sched_unlock();
++}
+diff --git a/arch/sim/src/sim/sim_wasm_host.c b/arch/sim/src/sim/sim_wasm_host.c
+new file mode 100644
+index 0000000..ebfbd53
+--- /dev/null
++++ b/arch/sim/src/sim/sim_wasm_host.c
+@@ -0,0 +1,187 @@
++/* Host-side primitives for the WebAssembly SIM prototype. */
++#include <emscripten.h>
++#include <emscripten/fiber.h>
++#include <emscripten/stack.h>
++#include <stdint.h>
++#include <stdbool.h>
++#include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++#include <errno.h>
++#include <time.h>
++#include "sim_internal.h"
++
++#define ASYNC_STACK_SIZE (64 * 1024)
++struct fiber
++{
++  emscripten_fiber_t context;
++  void (*entry)(void);
++  void *kernel_stack;
++  unsigned char async_stack[ASYNC_STACK_SIZE];
++};
++
++/* All contexts execute on one browser worker. A retired context cannot
++ * free its own stack until the next context has resumed. */
++static struct fiber *current;
++static struct fiber *retired;
++static uint64_t virtual_ns;
++static uint32_t irq_mask;
++static double last_yield;
++static uint64_t rtc_start;
++volatile void *g_current_regs[1];
++
++static void run_fiber(void *arg)
++{
++  struct fiber *fiber = arg;
++  fiber->entry();
++  abort();
++}
++
++void *host_fiber_init(void *stack, size_t size, void (*entry)(void))
++{
++  struct fiber *fiber = calloc(1, sizeof(*fiber));
++  if (!fiber)
++    abort();
++  fiber->entry = entry;
++  if (entry)
++    emscripten_fiber_init(&fiber->context, run_fiber, fiber, stack, size,
++                          fiber->async_stack, sizeof(fiber->async_stack));
++  else
++    {
++      emscripten_fiber_init_from_current_context(&fiber->context,
++                            fiber->async_stack, sizeof(fiber->async_stack));
++      current = fiber;
++    }
++  return fiber;
++}
++
++void host_fiber_swap(void *next)
++{
++  struct fiber *previous = current;
++  current = next;
++  emscripten_fiber_swap(&previous->context, &current->context);
++}
++
++bool host_fiber_release(void *context, void *stack)
++{
++  struct fiber *fiber = context;
++  if (!fiber)
++    return false;
++  if (fiber == current)
++    {
++      if (retired)
++        abort();
++      retired = fiber;
++      fiber->kernel_stack = stack;
++      return true;
++    }
++  free(fiber);
++  return false;
++}
++
++void *host_fiber_collect(void)
++{
++  if (!retired)
++    return NULL;
++  void *stack = retired->kernel_stack;
++  free(retired);
++  retired = NULL;
++  return stack;
++}
++
++uintptr_t host_stack_end(void) { return emscripten_stack_get_end(); }
++uintptr_t host_stack_base(void) { return emscripten_stack_get_base(); }
++uint32_t up_irq_flags(void) { return irq_mask; }
++uint32_t up_irq_save(void) { uint32_t old = irq_mask; irq_mask = UINT32_MAX; return old; }
++void up_irq_restore(uint32_t flags) { irq_mask = flags; }
++void up_irq_enable(void) { irq_mask = 0; }
++void up_enable_irq(int irq) { abort(); }
++void up_disable_irq(int irq) { abort(); }
++void host_irqinitialize(void) { }
++int up_cpu_index(void) { return 0; }
++
++int host_inittimer(void)
++{
++  struct timespec now;
++  if (clock_gettime(CLOCK_REALTIME, &now))
++    return -errno;
++  virtual_ns = 0;
++  rtc_start = (uint64_t)now.tv_sec * 1000000000ull + now.tv_nsec;
++  last_yield = emscripten_get_now();
++  return 0;
++}
++uint64_t host_gettime(bool rtc) { return virtual_ns + (rtc ? rtc_start : 0); }
++/* The host may inspect device mailboxes only at an idle boundary. */
++EM_JS(int, service_devices, (double millis), {
++  return Module['simService'] ? Module['simService'](millis, HEAPU8) : -1;
++});
++
++EM_ASYNC_JS(void, yield_to_host, (int delay), {
++  if (Module['simYield']) {
++    await Module['simYield'](delay);
++  } else {
++    await new Promise(resolve => setTimeout(resolve, delay));
++  }
++});
++
++EM_JS(int, host_entropy_available, (void), {
++  return typeof globalThis.crypto?.getRandomValues === 'function';
++});
++
++EM_JS(int, host_entropy_fill, (unsigned char *buffer, unsigned int length), {
++  if (typeof globalThis.crypto?.getRandomValues !== 'function') return 0;
++  try {
++    for (let offset = 0; offset < length; offset += 65536) {
++      globalThis.crypto.getRandomValues(HEAPU8.subarray(buffer + offset,
++                                        buffer + Math.min(length, offset + 65536)));
++    }
++    return 1;
++  } catch {
++    return 0;
++  }
++});
++
++/* SIM calls this from idle. Advance only to the next requested tick and
++ * yield periodically so the browser can render and handle worker messages. */
++void host_sleepuntil(uint64_t nsec)
++{
++  if (nsec > virtual_ns)
++    virtual_ns = nsec;
++  int delay = service_devices((double)virtual_ns / 1000000.0);
++  if (delay >= 0 || emscripten_get_now() - last_yield >= 8.0)
++    {
++      yield_to_host(delay > 0 ? delay : 0);
++      last_yield = emscripten_get_now();
++    }
++}
++void host_sleep(uint64_t nsec) { host_sleepuntil(virtual_ns + nsec); }
++void host_set_timeratio(int ratio) { }
++int host_timerirq(void) { return -ENOSYS; }
++int host_settimer(uint64_t nsec) { return -ENOSYS; }
++
++void host_abort(int status)
++{
++  fflush(stdout);
++  EM_ASM({
++    if (typeof postMessage === 'function') {
++      postMessage({type: 'firmware-exit', status: $0});
++    }
++  }, status);
++  exit(status);
++}
++void *host_allocheap(size_t size, bool exec) { return malloc(size); }
++void host_freeheap(void *mem) { free(mem); }
++void host_uart_start(void) { }
++int host_uart_open(const char *path) { return -ENOSYS; }
++int host_uart_openpty(const char *path) { return -ENOSYS; }
++void host_uart_close(int fd) { }
++int host_uart_puts(int fd, const char *buf, size_t count)
++{
++  return (int)fwrite(buf, 1, count, stdout);
++}
++int host_uart_gets(int fd, char *buf, size_t count) { return 0; }
++bool host_uart_checkin(int fd) { return false; }
++bool host_uart_checkout(int fd) { return true; }
++int host_uart_setcflag(int fd, unsigned int flags) { return -ENOSYS; }
++int host_uart_getcflag(int fd, unsigned int *flags) { return -ENOSYS; }
++void host_trace(const char *text) { puts(text); fflush(stdout); }
+diff --git a/arch/sim/src/sim/sim_wasm_random.c b/arch/sim/src/sim/sim_wasm_random.c
+new file mode 100644
+index 0000000..9365e51
+--- /dev/null
++++ b/arch/sim/src/sim/sim_wasm_random.c
+@@ -0,0 +1,35 @@
++/* Browser entropy device for the WebAssembly SIM target. */
++#include <nuttx/config.h>
++#include <nuttx/fs/fs.h>
++#include <nuttx/random.h>
++#include <nuttx/arch.h>
++#include <assert.h>
++#include <errno.h>
++#include <stdbool.h>
++
++extern int host_entropy_available(void);
++extern int host_entropy_fill(unsigned char *buffer, unsigned int length);
++
++bool sim_entropy_available(void)
++{
++  return host_entropy_available() != 0;
++}
++
++#ifdef CONFIG_DEV_RANDOM
++static ssize_t random_read(FAR struct file *filep, FAR char *buffer,
++                           size_t length)
++{
++  return host_entropy_fill((unsigned char *)buffer, length) ?
++         (ssize_t)length : -EIO;
++}
++
++static const struct file_operations g_random_ops =
++{
++  .read = random_read,
++};
++
++void devrandom_register(void)
++{
++  DEBUGVERIFY(register_driver("/dev/random", &g_random_ops, 0444, NULL));
++}
++#endif
+diff --git a/boards/sim/sim/sim/scripts/Make.defs b/boards/sim/sim/sim/scripts/Make.defs
+index 5f2ed04..5dd87ff 100644
+--- a/boards/sim/sim/sim/scripts/Make.defs
++++ b/boards/sim/sim/sim/scripts/Make.defs
+@@ -152,7 +152,7 @@ else
+   # On macOS, keep the default PIC/PIE-compatible code generation.
+   # Adding -fno-pic (which implies -mdynamic-no-pic on Apple clang) makes
+   # the final PIE link emit "PIE disabled. Absolute addressing ..." warnings.
+-  ifneq ($(CONFIG_HOST_MACOS),y)
++  ifeq ($(CONFIG_HOST_MACOS)$(CONFIG_HOST_WASM),)
+     ARCHCFLAGS += -fno-pic
+     ARCHCXXFLAGS += -fno-pic
+     ifeq ($(CONFIG_HOST_X86_64),y)
+@@ -341,7 +341,7 @@ else ifeq ($(CONFIG_HOST_MACOS)$(CONFIG_HOST_X86_64),yy)
+   # -no_pie is deprecated for newer macOS deployment targets, and the
+   # PIC/PIE-compatible code generation above lets the PIE link succeed.
+ 
+-else ifeq ($(CONFIG_HOST_MACOS)$(CONFIG_HOST_ARM64),)
++else ifeq ($(CONFIG_HOST_MACOS)$(CONFIG_HOST_ARM64)$(CONFIG_HOST_WASM),)
+   # To compile 64-bit Sim, adding no-pie is necessary to prevent linking errors
+   # but this may cause other issues on Ubuntu 20.
+   # NOTE: HOST_ARM64 is also excluded -- Ubuntu/Debian arm64 toolchains ship

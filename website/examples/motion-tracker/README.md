@@ -3,7 +3,9 @@
 `assets.tar.gz` supplies the generated files for the
 [Motion Tracker tutorial](../../guide/motion-tracker.md). The site build
 extracts a fixed set of assets and copies the current browser demo source.
-It records the archive and firmware hashes in `build-report.json`.
+It also installs the recorded drive SIM firmware from `sim-drive.tar.gz` and
+recorded map assets. It records the archive and firmware hashes in
+`build-report.json`.
 
 The firmware was built with `esp32s3-esp-emu-tracker` and the H4 dashboard
 startup, with `NXRS_TARGET_C_FLAGS=-DTRACKER_DEMO_AUTOSTART` to start the
@@ -26,11 +28,23 @@ bundle and the generated site before publishing changes to the demo.
 
 ## Recorded drive assets
 
-`recorded-drive.tar.gz` is loaded only when the recorded-drive option is
-selected. It contains the complete playback image, its display symbols, map
-responses for the route and the filtered OpenStreetMap data used to render them.
-Its manifest records the original sample counts, timing, file hashes and
-source revisions. The site build validates these hashes before publication.
+`sim-drive.tar.gz` contains the current browser-recorded firmware, compiled
+for WebAssembly NuttX SIM, and a manifest binding its files to the recording
+hash. The site validates that hash against the map bundle and verifies the
+firmware file sizes and hashes before publication.
+
+Build and verify the complete tracker through the
+[SIM tracker wrapper](../../../tests/browser/tracker-demo/README.md#build-the-recorded-drive).
+After the verification passes, replace the published archive with
+`target/nuttx-wasm-tracker/sim-drive.tar.gz`.
+
+`recorded-drive.tar.gz` retains the prior complete ESP32-S3 playback image,
+display symbols, map responses and filtered OpenStreetMap data. Its manifest
+records the original sample counts, timing, file hashes and source revisions.
+The site copies the map data and recording metadata for the SIM drive while
+retaining the original ESP32-S3 recorded image in the source archive.
+
+### Earlier instruction-emulated recording and map preparation
 
 The recorded image reserves a 150 KiB RGB565 framebuffer in emulated PSRAM.
 The LCD fixture copies complete SPI pixel rows to it, and the browser converts
@@ -43,7 +57,8 @@ during the initial geographic map exchange. ESP-EMU execution accounted for
 about 99% of wall time before the change. A fourfold larger emulation batch
 made almost no difference. These rates vary with workload and browser host.
 
-Prepare the complete recording following the
+To rebuild the earlier image or refresh the matching recording and maps,
+prepare the complete recording following the
 [playback instructions](../../../tools/sensor-playback.md) (no window), then
 build with the recorded drive profile and its playback overlay.
 
@@ -77,3 +92,8 @@ python3 tests/browser/tracker-demo/prepare-drive.py \
     --dataset-license /path/to/imu_gnss_fusion/LICENSE \
     --archive website/examples/motion-tracker/recorded-drive.tar.gz
 ```
+
+
+When the recording changes, also rebuild and verify the current SIM drive
+with the same overlay. Its manifest must match the recording hash in the
+updated map archive.

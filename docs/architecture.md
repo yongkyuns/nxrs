@@ -124,6 +124,22 @@ device boundary based on the path the test needs to exercise.
   behind its bus protocol. Microduck's [QEMU UART peer](../tests/microduck-dynamixel/README.md#close-the-loop-with-mujoco)
   exercises packet parsing, request/reply deadlines and recovery.
 
+Execution environment and device boundary are separate choices. CPU instruction
+emulation executes a target image on a modeled MCU. NuttX SIM compiles the
+kernel and firmware for a host runtime while retaining the NuttX device and
+POSIX interfaces. Both can use the same device models at a lower-half
+interface or an attached peer at a bus protocol boundary. A capability fixture
+can instead supply typed measurements on either runtime or on physical hardware.
+Keep model state and protocol behavior reusable, with native registration,
+virtual clocks and host transport adapters specific to their execution
+environment. A profile or fixture connects them without changing the
+application's HAL contracts.
+
+The [device emulation guide](../website/guide/emulation.md) illustrates these
+choices and their test coverage. The browser Motion Tracker demonstrates the
+combined approach: single-core NuttX SIM with recorded sensor HAL sessions and
+modeled native display, touch and BLE devices.
+
 Home Cam's [recorded-video PIL test](../tests/nuttx-std/camera-pil/README.md)
 injects an immutable raw camera source through the camera borrowing contract so
 the target performs the product's JPEG encoding, detection and network work with

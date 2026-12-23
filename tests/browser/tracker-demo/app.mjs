@@ -24,7 +24,7 @@ function state(phase, message) {
     status.dataset.phase = phase;
     status.textContent = message;
     panel.dataset.interactive = ['ready', 'pairing', 'paired'].includes(phase);
-    command.disabled = send.disabled = phase === 'booting' || phase === 'error';
+    command.disabled = send.disabled = ['booting', 'complete', 'error'].includes(phase);
     if (phase === 'pairing') status.dataset.qrScanned = 'true';
 }
 
@@ -43,6 +43,11 @@ function sample(source, id, value) {
     else delete element(id).dataset.sequence;
 }
 
+function formatTime(us) {
+    const seconds = Math.floor(us / 1000000);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 function renderTelemetry(data) {
     samples++;
     element('count').textContent = `${samples} ${samples === 1 ? 'sample' : 'samples'}`;
@@ -53,12 +58,8 @@ function renderTelemetry(data) {
     sample(data.gnss, 'gnss', source => `${source.lat_deg.toFixed(6)}°, ${source.lon_deg.toFixed(6)}°`);
     if (recording && data.imu[0].state === 'live') {
         const elapsed = Math.min(recording.duration, (data.imu[0].seq - 1) * recording.period);
-        const format = us => {
-            const seconds = Math.floor(us / 1000000);
-            return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-        };
         element('replay').value = elapsed / recording.duration;
-        element('replay-time').textContent = `${format(elapsed)} / ${format(recording.duration)}`;
+        element('replay-time').textContent = `${formatTime(elapsed)} / ${formatTime(recording.duration)}`;
     }
     transport.textContent = 'Authenticated · TLS 1.2 PSK over GATT';
     clearTimeout(freshness);
@@ -90,6 +91,8 @@ function start() {
     mapReplies = 0;
     recording = undefined;
     const drive = scenario.value === 'drive';
+    element('engine').textContent = drive ? 'WebAssembly · NuttX SIM' : 'ESP32-S3 · NuttX';
+    element('serial-form').hidden = drive;
     for (const id of ['replay-row', 'speed-label', 'drive-help']) element(id).hidden = !drive;
     element('replay').value = 0;
     element('replay-time').textContent = '0:00 / 35:48';
@@ -105,7 +108,7 @@ function start() {
     transport.textContent = 'Waiting for pairing';
     state('booting', 'Booting NuttX…');
 
-    const url = new URL('./worker.mjs', import.meta.url);
+    const url = new URL(drive ? './sim-worker.mjs' : './worker.mjs', import.meta.url);
     if (drive) {
         url.searchParams.set('mode', 'drive');
         if (fast.checked) url.searchParams.set('pacing', 'fast');
@@ -147,6 +150,20 @@ function start() {
             element('map-count').dataset.count = mapReplies;
             element('map-count').textContent = `${mapReplies} sent`;
             element('map-tile').textContent = `Zoom ${data.key[0]} · tile ${data.key[1]}, ${data.key[2]}`;
+            break;
+        case 'complete':
+            clearTimeout(freshness);
+            state('complete', 'Recording complete');
+            element('replay').value = 1;
+            if (recording) {
+                const duration = formatTime(recording.duration);
+                element('replay-time').textContent = `${duration} / ${duration}`;
+            }
+            for (const id of readings) element(`${id}-state`).textContent = 'Finished';
+            transport.textContent = 'Recording complete · BLE session closed';
+            break;
+        case 'firmware-exit':
+            if (status.dataset.phase !== 'complete') failed(`Firmware exited (status ${data.status})`);
             break;
         case 'error': failed(data.message); break;
         }
@@ -191,7 +208,11 @@ panel.addEventListener('lostpointercapture', event => release(event, lastPoint))
 
 element('restart').addEventListener('click', start);
 scenario.addEventListener('change', start);
-fast.addEventListener('change', start);
+fast.addEventListener('change', () => {
+    if (scenario.value === 'drive' && worker && status.dataset.phase !== 'complete') {
+        worker.postMessage({ type: 'pacing', fast: fast.checked });
+    } else start();
+});
 serial.closest('details').addEventListener('toggle', event => {
     if (event.currentTarget.open) serial.scrollTop = serial.scrollHeight;
 });

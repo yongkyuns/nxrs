@@ -1,31 +1,32 @@
 # Motion Tracker browser demo
 
-The static demo boots the production Motion Tracker in two-core NuttX on
-patched ESP-EMU. Drag down from the top bar of the firmware display and tap
-**PAIR**. The browser worker decodes the firmware's panel pixels with jsQR, connects
-through its simulated H4 controller, discovers the GATT service, and runs a
-Mbed TLS Wasm client using the QR-derived PSK. The page shows samples received
-through the authenticated link. Open the tracker's **MAP** tab after pairing.
-The browser supplies offline mock tiles to requested coordinates over the same
-connection, and the firmware renders them on its display. **Restart** creates a
-fresh firmware instance and peer.
-Select **Recorded drive (35:48)** to load the full recorded firmware and
-geographic OpenStreetMap tiles. Pair again and open the map tab. The standalone
-packager stages the [recorded drive archive](../../../website/examples/motion-tracker/README.md)
-alongside the quick demo.
+The browser demo runs the production Motion Tracker in either single-core
+WebAssembly NuttX SIM or two-core NuttX on patched ESP-EMU. The default
+**Recorded drive (NuttX SIM, 35:48)** uses both IMU and GNSS HAL playback
+sessions with native display, touch, settings and BLE device interfaces.
+**Live sensor models (ESP32-S3)** uses modeled I²C IMUs and a UART UBX peer
+under CPU instruction emulation.
 
-Open **Firmware console**, enter an NSH command such as `help`, and press
-**Enter** or select **Send**. The demo starts the tracker in a separate
-NuttX task so the shell stays available over UART0.
+Drag down from the top bar of the firmware display and tap **PAIR**. The
+browser worker decodes the actual panel pixels into the QR-derived PSK,
+connects via the simulated H4 controller, discovers the GATT service and
+runs the Mbed TLS Wasm client. Open **MAP** to exchange recorded geographic
+or illustrative mock tiles over the authenticated link. **Accelerate after
+pairing** lets the SIM drive advance at maximum speed and can be toggled
+without restarting. **Restart** creates a fresh firmware instance and peer.
+
+With the live ESP32-S3 models selected, the firmware console accepts NSH
+commands via UART0 while the separate tracker task runs. Both scenarios use
+the shared native I²C/SPI fixture, native RAM-backed settings and browser
+peer components. The worker-specific adapters carry UART and mailbox data.
+`tracker-peer.mjs` owns the shared browser pairing and map behavior, and
+`../nuttx-sim/ram-uart.mjs` supplies the generic RAM UART transport for SIM.
+Physical BLE behavior and CoreS3 peripheral timing need board tests.
 
 Serve the generated directory through HTTPS or `127.0.0.1` for Web Crypto.
-The included static server runs on Node.js. The ESP-EMU machine, GNSS model,
-H4 controller, GATT central, QR decoder and TLS client run in the page's worker.
-The board uses the QEMU qualification image's firmware-side sensor and panel
-models. The simulated link covers the tracker protocol with one central.
-Physical BLE behavior and CoreS3 peripheral timing remain unqualified.
+The two workloads run in browser workers and need no external relay.
 
-## Build and serve
+## Build the live ESP32-S3 models
 
 Use the two-core build and ESP-EMU patch from the
 [ESP-EMU pairing qualification](../esp32s3-preemption/README.md#motion-tracker-ble-pairing).
@@ -47,7 +48,7 @@ node "$out/standalone/serve.mjs" "$out/standalone" 8785
 
 Open `http://127.0.0.1:8785/`. Static hosting of the same directory also works.
 
-## Verify in Chromium
+## Verify the ESP32-S3 scenario in Chromium
 
 With Node.js and Playwright installed, run:
 
@@ -80,3 +81,49 @@ directory. Chromium loads the deployed firmware and assets directly.
 ```sh
 node tests/browser/tracker-demo/verify.mjs https://yongkyuns.github.io/nxrs/ "$out/pages-chromium.json"
 ```
+
+
+## Build the recorded drive
+
+Use the [WebAssembly SIM toolchain and port](../nuttx-sim/README.md).
+Prepare the full recording from the matching source dataset. The wrapper checks
+that its hash matches the bundled map assets before building the firmware.
+
+```sh
+python3 tools/prepare-sensor-playback.py --source ~/Dev/imu_gnss_fusion
+
+tests/browser/tracker-demo/sim/build.sh target/nuttx-wasm-tracker \
+  target/playback/covered-parking-urban-drive-gnss-outage-001.toml
+
+python3 -m http.server 8762 --bind 127.0.0.1 \
+  --directory target/nuttx-wasm-tracker/site/demos/motion-tracker
+```
+
+Open `http://127.0.0.1:8762/`. The wrapper prepares the same runtime used by
+the documentation site and creates `target/nuttx-wasm-tracker/sim-drive.tar.gz`.
+After verification, replace the published
+[SIM drive archive](../../../website/examples/motion-tracker/README.md)
+with the generated archive.
+
+With Python Playwright and Chromium installed, verify the complete run:
+
+```sh
+python3 tests/browser/tracker-demo/sim/verify.py \
+  target/nuttx-wasm-tracker/site/demos/motion-tracker --repeat 3
+```
+
+The verifier drives pointer actions, pairing, speed changes, native SPI display,
+map replies and complete recorded sensor counts. It checks NuttX task restart
+and semaphore behavior and verifies 431,290 fusion inputs with zero queue drops
+or continuity resets. The current tracker treats finite sensor-session
+exhaustion as a fault, so the verifier expects exit status 1 after the full
+recording finishes.
+
+The earlier matched instruction emulator run took 9 min 42 s for the recording
+with the full display, touch and BLE path active. The initial headless SIM
+prototype completed it in 1.877 s median. Full SIM with all browser peripherals
+active took 10.43 s median of three complete Chromium runs on the Mac
+(10.36–10.52 s), with 88 map replies and 2,181–2,182 telemetry messages per
+run. Each processed 431,290 fusion inputs and produced 25,089 fusion outputs
+with zero continuity resets, queue drops or rejected measurements. These are host playback
+throughput measurements.
