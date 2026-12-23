@@ -33,17 +33,21 @@ diff --git a/include/nuttx/board.h b/include/nuttx/board.h
  
  #include <nuttx/compiler.h>
  
-@@ -833,9 +834,18 @@
+@@ -833,9 +834,22 @@
  
  #ifdef CONFIG_BOARD_CRASHDUMP_CUSTOM
  struct tcb_s;
-+#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
-+noreturn_function
-+#endif
  void board_crashdump(uintptr_t sp, FAR struct tcb_s *tcb,
                       FAR const char *filename, int lineno,
                       FAR const char *msg, FAR void *regs);
 +#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++/* Record the caller context before entering the ordinary panic path. */
++
++void board_crashdump_early(uintptr_t pc, uintptr_t sp, FAR struct tcb_s *tcb,
++                           FAR const char *filename, int lineno,
++                           FAR const char *msg, FAR void *regs)
++  noreturn_function;
++
 +/* An infallible allocation failed. Record the requested size and reset. */
 +
 +void board_alloc_failure(size_t size, uintptr_t pc) noreturn_function;
@@ -67,17 +71,24 @@ diff --git a/sched/misc/assert.c b/sched/misc/assert.c
  #elif !defined(CONFIG_BOARD_CRASHDUMP_NONE)
  
    /* Dump core information */
-@@ -847,6 +849,14 @@
-   FAR struct tcb_s *rtcb = running_task();
+@@ -847,6 +849,20 @@
+-  FAR struct tcb_s *rtcb = running_task();
++  FAR struct tcb_s *rtcb;
    struct panic_notifier_s notifier_data;
    irqstate_t flags;
 +
 +#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
-+  /* The board records and resets directly, without waiting for other CPUs
-+   * or attempting panic-time logging. The original registers may be NULL.
-+   */
++  /* Mask local scheduling before sampling the CPU and running task. */
 +
-+  board_crashdump(up_getsp(), rtcb, filename, linenum, msg, regs);
++  up_irq_save();
++#endif
++
++  rtcb = running_task();
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  /* Capture the assertion caller if there is no saved exception context. */
++
++  board_crashdump_early((uintptr_t)__builtin_return_address(0) - 1,
++                        up_getsp(), rtcb, filename, linenum, msg, regs);
 +#endif
  
    if (OSINIT_IS_PANIC())
@@ -246,7 +257,7 @@ diff --git a/sched/misc/crashdump.c b/sched/misc/crashdump.c
 new file mode 100644
 --- /dev/null
 +++ b/sched/misc/crashdump.c
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,222 @@
 +/* sched/misc/crashdump.c
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -350,7 +361,8 @@ new file mode 100644
 +  uint32_t fields;
 +  uint32_t hash;
 +
-+  up_irq_save();
++  /* Both entry points mask local interrupts before capturing context. */
++
 +  cpu = this_cpu();
 +  slot = up_crashdump_slot(cpu);
 +  if (!(slot.record->header & CRASH_REPORTED) && crash_valid(slot, cpu))
@@ -390,13 +402,12 @@ new file mode 100644
 +  __builtin_unreachable();
 +}
 +
-+void board_crashdump(uintptr_t sp, struct tcb_s *tcb,
-+                     const char *filename, int linenum,
-+                     const char *msg, void *regs)
++void board_crashdump_early(uintptr_t pc, uintptr_t sp, struct tcb_s *tcb,
++                           const char *filename, int linenum,
++                           const char *msg, void *regs)
 +{
 +  enum crash_kind kind = CRASH_ASSERT;
 +  uint32_t detail = linenum;
-+  uintptr_t pc = (uintptr_t)__builtin_return_address(0);
 +  uint32_t exception = regs ? up_crashdump_context(regs, &pc, &sp) : 0;
 +
 +  if (msg && strcmp(msg, "stack margin overwritten") == 0)
@@ -423,6 +434,7 @@ new file mode 100644
 +
 +void board_alloc_failure(size_t size, uintptr_t pc)
 +{
++  up_irq_save();
 +  save_crash(CRASH_ALLOC, size, pc, up_getsp(), running_task(), "");
 +}
 +

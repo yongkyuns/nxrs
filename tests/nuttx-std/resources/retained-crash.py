@@ -42,7 +42,7 @@ def check_record(result, case, *, reset_reason=3, text_fields=True):
     return matches[0]
 
 
-def exercise(qemu, image, output, machine):
+def exercise(qemu, image, output, machine, nm):
     # Single-threaded TCG preserves two guest cores while serializing emulator
     # reset events. Parallel TCG intermittently leaves the peer in old code.
     arm = machine == 'mps2-an521'
@@ -58,6 +58,14 @@ def exercise(qemu, image, output, machine):
                     '-drive', f'file={image.resolve()},if=mtd,format=raw']
         cases = FAULT_CASES
         boot_marker = RESET_REASON
+    abort_range = None
+    if nm:
+        elf = image if arm else image.parent / 'nuttx'
+        symbols = subprocess.check_output([nm, '-S', '--defined-only', elf], text=True)
+        match = re.search(r'^([0-9a-fA-F]+) ([0-9a-fA-F]+) [tT] abort$', symbols, re.M)
+        assert match, 'abort symbol is missing from the exact firmware ELF'
+        start, size = (int(x, 16) for x in match.groups())
+        abort_range = range(start, start + size)
     with output.open('wb') as log, subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, bufsize=0) as proc, selectors.DefaultSelector() as sel:
@@ -98,6 +106,10 @@ def exercise(qemu, image, output, machine):
                 assert boot_marker.search(result), result[-4000:]
                 last[case[1]] = check_record(result, case, reset_reason=None if arm else 3,
                                              text_fields=not arm)
+                if case[0] == 'abort' and abort_range is not None:
+                    pc = int(last[case[1]][5], 16)
+                    assert pc in abort_range, f'Native abort caller PC {pc:#x} lies outside abort'
+                    print('PASS: native abort caller PC resolves to abort', flush=True)
                 normal = run('retained_crash fallible')
                 assert b'Fallible allocation recovered' in normal and not boot_marker.search(normal), normal
             reset = run('reboot')
@@ -122,5 +134,6 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--qemu', default='qemu-system-xtensa')
     parser.add_argument('--machine', choices=['esp32s3', 'mps2-an521'], default='esp32s3')
+    parser.add_argument('--nm', help='target nm to verify the native abort caller address')
     args = parser.parse_args()
-    exercise(args.qemu, args.image, args.output, args.machine)
+    exercise(args.qemu, args.image, args.output, args.machine, args.nm)

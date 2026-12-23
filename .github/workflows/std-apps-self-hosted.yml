@@ -414,7 +414,7 @@ jobs:
             --out "$output" 2>&1 | tee "$output/build.log"
           python3 tests/nuttx-std/resources/retained-crash.py \
             --machine mps2-an521 --qemu "$(command -v qemu-system-arm)" \
-            --image "$output/nuttx/nuttx" --output "$output/console.log"
+            --nm arm-none-eabi-nm --image "$output/nuttx/nuttx" --output "$output/console.log"
       - name: Capture and verify stopped QEMU heap and task observations
         if: matrix.app == 'std-demo'
         shell: bash

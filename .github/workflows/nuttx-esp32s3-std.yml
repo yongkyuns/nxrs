@@ -180,7 +180,7 @@ jobs:
             --target-c-source tests/nuttx-std/resources/stack-margin-fault.c \
             --out target/retained-crash 2>&1 | tee target/retained-crash-build.log
           python3 tests/nuttx-std/resources/retained-crash.py \
-            --image target/retained-crash/nuttx/nuttx.merged.bin \
+            --nm xtensa-esp-elf-nm --image target/retained-crash/nuttx/nuttx.merged.bin \
             --output target/retained-crash/console.log
       - name: Retain source, ABI, firmware and execution evidence
         if: always()
