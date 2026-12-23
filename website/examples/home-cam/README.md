@@ -33,7 +33,8 @@ python3 tests/nuttx-std/camera-pil/prepare.py "$inputs/vtest.avi" \
 NXRS_PIL_RECORDING="$PWD/$inputs/recording.bin" \
   cargo nxrs build --manifest-path tests/nuttx-std/camera-pil/qemu/Cargo.toml \
     --profile esp32s3-qemu-camera-pil --stack-size 32768 --priority 100 --out "$out"
-python3 tests/browser/home-cam-demo/verify_native.py "$out" "${out}-native"
+python3 tests/browser/home-cam-demo/verify_native.py "$out" "${out}-native" \
+  --recording "$inputs/recording.bin"
 python3 tests/browser/home-cam-demo/package.py --build "$out" \
   --recording "$inputs/recording.bin" --results "${out}-native" \
   --opencv-license "$inputs/opencv-license.txt" \

@@ -147,11 +147,12 @@ NXRS_PIL_RECORDING=/path/to/recording.bin \
     --profile esp32s3-qemu-camera-pil --stack-size 32768 --priority 100 \
     --out target/home-cam-browser
 python3 tests/browser/home-cam-demo/verify_native.py \
-  target/home-cam-browser target/home-cam-browser-native
+  target/home-cam-browser target/home-cam-browser-native --recording /path/to/recording.bin
 ```
 
 The native verifier boots the same flash image for all three quality choices,
-requires 40 ordered JPEGs per run and checks the firmware's successful shutdown.
+requires 40 ordered JPEGs per run, compares the top eight image rows with the
+raw recording, and checks the firmware's successful shutdown.
 The browser test runs the published image, decodes the received JPEGs, compares
 mean frame sizes and exercises stopping. The asset manifest records the firmware
 revision and hashes. For physical results, see the recorded-video
