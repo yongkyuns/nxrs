@@ -32,7 +32,19 @@ pub fn pair<'a>(
     product: &'static str,
     wake: Wake,
 ) -> Result<Output<'a, impl Listener>, PairingError> {
-    Output::start(listen(services, wake)?, identity, product)
+    pair_with_key(identity, services, product, wake, None)
+}
+
+/// Like `pair`, optionally use a caller-owned commissioned key for this lease.
+/// The second value requests QR presentation after a physical pairing action.
+pub fn pair_with_key<'a>(
+    identity: &'a tls::Identity,
+    services: BleServices,
+    product: &'static str,
+    wake: Wake,
+    key: Option<(&[u8; 32], bool)>,
+) -> Result<Output<'a, impl Listener>, PairingError> {
+    Output::start_with_key(listen(services, wake)?, identity, product, key)
 }
 
 struct Receive<'a, 'tls, T: tls::Stream> {
@@ -234,12 +246,22 @@ impl<'a, L: Listener> Output<'a, L> {
         identity: &'a tls::Identity,
         product: &'static str,
     ) -> Result<Self, PairingError> {
+        Self::start_with_key(listener, identity, product, None)
+    }
+
+    pub fn start_with_key(
+        listener: L,
+        identity: &'a tls::Identity,
+        product: &'static str,
+        key: Option<(&[u8; 32], bool)>,
+    ) -> Result<Self, PairingError> {
+        let expires = Instant::now() + Duration::from_secs(3600);
+        let pairing = match key {
+            Some((key, reveal)) => Pairing::with_key(listener, identity, key, expires, reveal)?,
+            None => Pairing::new(listener, identity, expires)?,
+        };
         Ok(Self {
-            pairing: Pairing::new(
-                listener,
-                identity,
-                Instant::now() + Duration::from_secs(3600),
-            )?,
+            pairing,
             product,
             tile: Receiver::default(),
             relay: relay::Relay::default(),

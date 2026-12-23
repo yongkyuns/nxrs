@@ -21,6 +21,8 @@ pub(super) enum Error {
     TouchJoin(touch::Error),
     CommunicationsStop(CommunicationsError),
     SettingsSave(settings::Error),
+    PairingSettings(crate::pairing::Error),
+    AlreadyRunning,
 }
 
 impl From<io::Error> for Error {
@@ -51,6 +53,13 @@ impl fmt::Display for Error {
             Self::TouchJoin(error) => write!(output, "join touch: {error:?}"),
             Self::CommunicationsStop(error) => write!(output, "stop communications: {error}"),
             Self::SettingsSave(error) => write!(output, "save tracker settings: {error:?}"),
+            Self::PairingSettings(crate::pairing::Error::Store(error)) => {
+                write!(output, "tracker pairing storage: {error:?}")
+            }
+            Self::PairingSettings(crate::pairing::Error::Entropy(error)) => {
+                write!(output, "tracker pairing entropy: {error:?}")
+            }
+            Self::AlreadyRunning => output.write_str("motion tracker already running"),
         }
     }
 }

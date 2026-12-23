@@ -29,10 +29,24 @@ and requires no camera gateway enrollment.
 
 A successful pairing saves the key and peripheral identifier in the iPhone's
 device-only Keychain. Reopening the app reconnects automatically while the
-firmware still accepts that key. The CoreS3's current pairing lasts one hour
-and is recreated when its firmware restarts. Scan again when that key changes.
-Keep the app open during capture; temporary radio loss retries with up to a 30-second backoff.
-Use **Device → Forget tracker** to remove the saved pairing.
+firmware still accepts that key. Each BLE transport lease lasts one hour.
+When the tracker uses an admitted persistent credential provider, it prepares
+its pairing key before acquisition and reuses it on restart. The QR code
+appears only when first requested or when the local Pair control is opened.
+After a lease expires, the tracker
+advertises again with its saved key. Temporary pairing remains available
+on profiles without a credential provider.
+
+The phone retries radio loss with a backoff of up to 30 seconds and can
+authenticate the saved key if the tracker advertises with a different
+CoreBluetooth identifier. Keep the app open during capture. To remove only the
+phone's saved key, open **Device → Forget tracker**. To revoke the tracker's
+persistent key, stop the tracker and run `motion_tracker --forget-pairing`
+before starting it again. The next setup generates a fresh key.
+
+The development CoreS3 profile explicitly permits unencrypted named settings.
+The default profile requires protected credential custody, which is not yet
+qualified on NuttX. See the [credential policy](../../docs/security.md).
 
 Backgrounding pauses Bluetooth and marks a recording interrupted. The phone
 resumes when foregrounded. Loss and interruptions remain explicit in the archive.
@@ -52,8 +66,9 @@ The Device tab supports two independent endpoints.
   connection with TLS 1.3 and the configured SHA-256 certificate fingerprint.
   Enter the collector IPv4 address, port, fingerprint and report interval.
   Reconnect to apply the settings. This uses the same v1 summary schema as the
-  firmware's direct collector, omits an upload backlog, and leaves raw
-  recordings local. A tracker-only cellular subscription is unnecessary.
+  firmware's direct collector. Its network work runs independently from BLE,
+  with one pending summary task and one in-flight send. Raw recordings stay
+  local. A tracker-only cellular subscription is unnecessary.
 
 See [the firmware guide](../../app/motion-tracker/README.md#live-iphone-data-over-bluetooth)
 for device setup, pairing and transport limits.

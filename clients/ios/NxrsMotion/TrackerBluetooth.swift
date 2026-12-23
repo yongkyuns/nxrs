@@ -65,6 +65,39 @@ struct TrackerNotificationStream {
     }
 }
 
+/// A saved CoreBluetooth identifier is a discovery hint. The TLS pairing key
+/// is the identity proof and can authenticate a tracker with a new address.
+struct TrackerDiscovery {
+    enum Action: Equatable { case connect, deferCandidate, ignore }
+    var preferred: UUID?
+    private(set) var alternate: UUID?
+    private var rejected: [UUID] = []
+
+    mutating func beginScan(preferred: UUID?) {
+        self.preferred = preferred
+        alternate = nil
+    }
+
+    mutating func offer(_ id: UUID) -> Action {
+        guard !rejected.contains(id) else { return .ignore }
+        if preferred == nil || preferred == id { return .connect }
+        guard alternate == nil else { return .ignore }
+        alternate = id
+        return .deferCandidate
+    }
+
+    mutating func reject(_ id: UUID) {
+        guard !rejected.contains(id) else { return }
+        if rejected.count == 4 { rejected.removeFirst() }
+        rejected.append(id)
+    }
+
+    mutating func authenticated() {
+        alternate = nil
+        rejected = []
+    }
+}
+
 enum TrackerRecordingState: Sendable {
     case idle, recording, saving, saved(TrackerRecording.Saved), empty, failed
 }
@@ -258,13 +291,14 @@ private final class TrackerUpdates: @unchecked Sendable {
     }
 }
 
-/// All transport and decoding state is confined to the same serial queue.
-/// CoreBluetooth and Network framework deliver their callbacks on that queue.
+/// BLE transport and decoding share one serial queue. The optional IP
+/// collector owns its own queue and accepts a bounded summary handoff.
 final class TrackerConnection: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.nxrs.tracker.bluetooth", qos: .userInitiated)
     private let updates: TrackerUpdates
     private let authenticated: @MainActor @Sendable (TrackerPairing, UUID) -> Void
     private var attempt = UUID()
+    private var collectorConfiguration: TrackerCollector.Configuration?
     private var collector: TrackerCollector?
 
     #if DEBUG
@@ -363,6 +397,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var tlsClient: NWConnection?
     private var pairingKey: [UInt8]?
     private var pairedTracker: UUID?
+    private var discovery = TrackerDiscovery()
     private var foreground = true
     private var retries = 0
     private var frames = TrackerExportFrames()
@@ -400,13 +435,10 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                collector configuration: TrackerCollector.Configuration? = nil, attempt: UUID = UUID()) {
         stop()
         self.attempt = attempt
-        collector = nil
         presentation.collectorStatus = "Off"
         if let configuration {
             guard configuration.valid else { presentation.status = "Invalid collector settings"; return }
-            collector = TrackerCollector(configuration: configuration, queue: queue) { [weak self] status in
-                self?.presentation.collectorStatus = status
-            }
+            collectorConfiguration = configuration
             presentation.collectorStatus = "Waiting for tracker"
         }
         #if DEBUG
@@ -450,11 +482,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             connectAfterDisconnect = true
             return
         }
-        if let pairedTracker, let peer = central.retrievePeripherals(withIdentifiers: [pairedTracker]).first {
-            connect(central, to: peer)
-        } else {
-            central.scanForPeripherals(withServices: Self.services)
-        }
+        discovery.beginScan(preferred: pairedTracker)
+        central.scanForPeripherals(withServices: Self.services)
     }
 
     private func connect(_ central: CBCentralManager, to peer: CBPeripheral) {
@@ -506,10 +535,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         presentation.active = false
         pairingKey = nil
         pairedTracker = nil
+        discovery = TrackerDiscovery()
         requiresExport = false
         retries = 0
         retireConnection()
-        collector = nil
+        collectorConfiguration = nil
         presentation.collectorStatus = "Off"
         if let accepted {
             presentation.history = accepted
@@ -533,7 +563,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     private func recover(_ message: String) {
-        guard pairedTracker != nil else {
+        guard pairedTracker != nil || retries < 3 else {
             stop(message)
             return
         }
@@ -555,7 +585,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         presentation.reading = nil
         presentation.fusedRoute = []
         collector?.stop()
-        if collector != nil { presentation.collectorStatus = "Waiting for tracker" }
+        collector = nil
+        if collectorConfiguration != nil { presentation.collectorStatus = "Waiting for tracker" }
         lastReading = nil
         lastStreamData = nil
         lastExportData = nil
@@ -724,6 +755,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                     return
                 }
                 self.pairedTracker = self.peripheral?.identifier
+                self.discovery.authenticated()
                 if let peer = self.pairedTracker, let key = self.pairingKey {
                     let pairing = TrackerPairing(key: key.map { String(format: "%02x", $0) }.joined(), peer: peer)
                     let notify = self.authenticated
@@ -736,11 +768,20 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 }
                 self.receiveTelemetry(client, token: token)
             case .failed(let error):
-                if case .tls = error, self.retries >= 3 {
-                    self.stop("Tracker authentication failed. Scan a new pairing code.")
-                } else {
-                    self.recover("Tracker authentication or connection failed")
+                if case .tls = error,
+                   let candidate = self.peripheral?.identifier {
+                    if candidate == self.pairedTracker, self.retries >= 3 {
+                        self.stop("Tracker authentication failed. Scan a new pairing code.")
+                        return
+                    }
+                    // A wrong-address peer cannot block discovery of a
+                    // genuine tracker that changed its Bluetooth identifier.
+                    if candidate != self.pairedTracker {
+                        self.discovery.reject(candidate)
+                        self.requiresExport = false
+                    }
                 }
+                self.recover("Tracker authentication or connection failed")
             default: break
             }
         }
@@ -821,7 +862,18 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 if presentation.fusedRoute.count > 600 { presentation.fusedRoute.removeFirst() }
                 if !recordingPaused { recording?.append(position: position) }
             }
-            collector?.offer(newest)
+            if let configuration = collectorConfiguration {
+                if collector == nil {
+                    let token = generation
+                    collector = TrackerCollector(configuration: configuration) { [weak self] status in
+                        self?.dispatch { connection in
+                            guard connection.generation == token else { return }
+                            connection.presentation.collectorStatus = status
+                        }
+                    }
+                }
+                collector?.offer(newest)
+            }
             lastReading = now
             requestExport(telemetry: newest, at: now)
             if let tlsClient { updateTile(newest.tile, client: tlsClient, token: generation) }
@@ -1063,12 +1115,27 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard central === manager, foreground, presentation.active, self.peripheral == nil, disconnectingPeer == nil,
-              pairedTracker == nil || peripheral.identifier == pairedTracker else { return }
-        if (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.contains(Self.exportService.uuid) == true {
-            requiresExport = true
+        guard central === manager, foreground, presentation.active, self.peripheral == nil, disconnectingPeer == nil else { return }
+        let exportOffered = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?
+            .contains(Self.exportService.uuid) == true
+        switch discovery.offer(peripheral.identifier) {
+        case .connect:
+            if exportOffered { requiresExport = true }
+            connect(central, to: peripheral)
+        case .deferCandidate:
+            let token = generation
+            // Let the last authenticated peer advertise first. If its
+            // address changed on reboot, authenticate another candidate
+            // with the saved key instead of waiting on a stale identifier.
+            queue.asyncAfter(deadline: .now() + .seconds(2)) { [weak self, weak central, peripheral] in
+                guard let self, let central, self.generation == token, self.foreground,
+                      self.presentation.active, self.peripheral == nil,
+                      self.disconnectingPeer == nil, central === self.manager else { return }
+                self.requiresExport = exportOffered
+                self.connect(central, to: peripheral)
+            }
+        case .ignore: break
         }
-        connect(central, to: peripheral)
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

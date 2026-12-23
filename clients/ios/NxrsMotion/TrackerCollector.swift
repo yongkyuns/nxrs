@@ -6,7 +6,7 @@ import Security
 
 /// Phone-owned IP route for the existing one-way collector protocol. One
 /// in-flight summary, no backlog and no dependency on BLE acknowledgment.
-final class TrackerCollector {
+final class TrackerCollector: @unchecked Sendable {
     struct Configuration: Equatable, Sendable {
         let host: String
         let port: UInt16
@@ -21,20 +21,35 @@ final class TrackerCollector {
 
     private let queue: DispatchQueue
     private let configuration: Configuration
-    private let update: (String) -> Void
+    private let update: @Sendable (String) -> Void
+    private let offerSlot = DispatchSemaphore(value: 1)
     private var connection: NWConnection?
     private var next = ContinuousClock.now
     private var ready = false
     private var inFlight: UUID?
+    private var stopped = false
 
-    init(configuration: Configuration, queue: DispatchQueue, update: @escaping (String) -> Void) {
+    init(configuration: Configuration,
+         queue: DispatchQueue = DispatchQueue(label: "org.nxrs.tracker.collector", qos: .utility),
+         update: @escaping @Sendable (String) -> Void) {
         self.configuration = configuration
         self.queue = queue
         self.update = update
     }
 
-    func offer(_ summary: TrackerTelemetry) {
-        guard configuration.valid, inFlight == nil, ContinuousClock.now >= next else { return }
+    /// Never wait for the IP queue or enqueue more than one summary task.
+    @discardableResult
+    func offer(_ summary: TrackerTelemetry) -> Bool {
+        guard offerSlot.wait(timeout: .now()) == .success else { return false }
+        queue.async { [self] in
+            defer { offerSlot.signal() }
+            send(summary)
+        }
+        return true
+    }
+
+    private func send(_ summary: TrackerTelemetry) {
+        guard !stopped, configuration.valid, inFlight == nil, ContinuousClock.now >= next else { return }
         if connection == nil { connect(); return }
         guard ready, let connection, let payload = try? summary.collectorSummary() else { return }
         let sendID = UUID()
@@ -87,12 +102,19 @@ final class TrackerCollector {
     }
 
     private func failed() {
-        stop()
+        close()
         next = max(next, .now + .seconds(5))
         update("Collector unavailable · retrying")
     }
 
     func stop() {
+        queue.async { [self] in
+            stopped = true
+            close()
+        }
+    }
+
+    private func close() {
         connection?.cancel()
         connection = nil
         ready = false

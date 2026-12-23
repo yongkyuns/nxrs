@@ -213,6 +213,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
                 expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-tracker-development-pairing"] = expected["m5stack-cores3-dual-imu"]
                 expected["cores3-radio-rapid-replay"] = expected["cores3-main-radio-replay"]
                 expected["m5stack-cores3-stamp-catm"] = {
                     **expected["m5stack-cores3-dual-imu"], "cellular": "nuttx",

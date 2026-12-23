@@ -1,4 +1,5 @@
 import Foundation
+import NxrsTrackerCore
 import UIKit
 import XCTest
 @testable import NxrsMotion
@@ -7,6 +8,21 @@ import XCTest
     private let dashboard = Data(("""
         {"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":45,"lon_deg":-76,"speed_mps":2}}
         """ + "\n").utf8)
+
+    func testRememberedPeerIsPreferredAndRejectedAlternateDoesNotBlockChangedAddress() {
+        let old = UUID(), new = UUID(), unrelated = UUID()
+        var discovery = TrackerDiscovery()
+        discovery.beginScan(preferred: old)
+        XCTAssertEqual(discovery.offer(unrelated), .deferCandidate)
+        XCTAssertEqual(discovery.offer(old), .connect)
+        discovery.reject(unrelated)
+        discovery.beginScan(preferred: old)
+        XCTAssertEqual(discovery.offer(unrelated), .ignore)
+        XCTAssertEqual(discovery.offer(new), .deferCandidate)
+        discovery.authenticated()
+        discovery.beginScan(preferred: new)
+        XCTAssertEqual(discovery.offer(new), .connect)
+    }
 
     func testPairingSurvivesNewStoreAndForgetRemovesIt() throws {
         let service = "org.nxrs.motion.tests.\(UUID())"
@@ -21,6 +37,22 @@ import XCTest
         XCTAssertEqual(restored.key, key)
         try store.remove()
         XCTAssertNil(try TrackerPairingStore(service: service).read())
+    }
+
+    func testCollectorOffersNeverQueueBehindASlowIPWorker() throws {
+        let summary = try JSONDecoder().decode(TrackerTelemetry.self, from: dashboard)
+        let worker = DispatchQueue(label: "org.nxrs.tracker.tests.collector")
+        worker.suspend()
+        let collector = TrackerCollector(configuration: .init(
+            host: "127.0.0.1", port: 1, pin: String(repeating: "a", count: 64), interval: 1
+        ), queue: worker, update: { _ in })
+        XCTAssertTrue(collector.offer(summary))
+        for _ in 0..<100 {
+            XCTAssertFalse(collector.offer(summary))
+        }
+        collector.stop()
+        worker.resume()
+        worker.sync {}
     }
 
     func testMapBearingUsesNorthAndRejectsStationaryPoints() throws {
