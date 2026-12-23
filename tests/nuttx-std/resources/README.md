@@ -101,3 +101,42 @@ PYTHONPATH=tests python3 tests/nuttx-std/resources/retained-crash-device.py \
 The suite deliberately reconnects once to test retained history. It also arms
 the actual watchdog for three seconds and leaves it unfed. Verify the target
 USB port before running. Restore and verify the original flash after testing.
+
+### Cortex-M33 compact record in SIL
+
+The MPS2-AN521 fixture uses one CPU and the shared four-word record. It uses
+reserved simulated RAM to exercise retention across QEMU resets, and runs the
+same native Cortex-M33 exception capture used by RP2350.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
+  --target mps2_an521_retained_crash --bin retained-crash \
+  --command retained_crash --stack-size 8192 \
+  --target-c-source tests/nuttx-std/resources/stack-margin-fault.c \
+  --target-c-source tests/nuttx-std/resources/compact-crash-storage.c \
+  --out target/mps2-retained-crash
+python3 tests/nuttx-std/resources/retained-crash.py \
+  --machine mps2-an521 --qemu qemu-system-arm \
+  --image target/mps2-retained-crash/nuttx/nuttx \
+  --output target/mps2-retained-crash/console.log
+```
+
+### Pico 2 W hardware
+
+Use the same physical build command with `--target pico2w_retained_crash`.
+The two-core profile enables POWMAN crash retention and the RP2350 watchdog.
+Back up and verify all flash using `picotool` in BOOTSEL, then program the
+qualification image at `0x10000000`. Use the actual Pico USB console port.
+
+```sh
+PYTHONPATH=tests python3 tests/nuttx-std/resources/retained-crash-device.py \
+  --board pico2w --port /dev/cu.usbmodem01 \
+  --output target/pico2w-retained-crash/console
+```
+
+The runner reconnects to USB CDC after reset and checks the same failure kinds,
+CPU, detail, PID and execution addresses. It expects the native forced reset
+reason for software failures and timer expiry for the watchdog. The Pico's
+compact record retains numeric context. Physical qualification is pending,
+including both-core reboot recovery and POWMAN retention. Restore and verify
+the original flash after the test.

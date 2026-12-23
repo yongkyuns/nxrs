@@ -1,0 +1,42 @@
+# Fatal reporting with real RP2350 reset and watchdog hardware.
+extends = "pico2w-std-qualification"
+cpus = 2
+hal = { watchdog = "nuttx" }
+
+[watchdog]
+device = "/dev/watchdog0"
+mode = "runtime"
+
+[kconfig.values]
+SMP = true
+ARCH_INTERRUPTSTACK = 2048
+BOARDCTL = true
+BOARDCTL_RESET = true
+BOARDCTL_RESET_CAUSE = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
+STACKCHECK_MARGIN = 256
+WATCHDOG = true
+WATCHDOG_AUTOMONITOR = false
+WATCHDOG_PANIC_NOTIFIER = false
+SYSLOG_CONSOLE = false
+SYSLOG_DEFAULT = false
+SYSLOG_CDCACM = false
+RAMLOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+RAMLOG_BUFSIZE = 4104
+SYSLOG_DEVPATH = '"/dev/kmsg"'
+
+[kconfig.require]
+SMP = true
+ARCH_INTERRUPTSTACK = 2048
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2
+STACKCHECK_MARGIN = 256
+BOARDCTL_RESET_CAUSE = true
+WATCHDOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+SYSLOG_DEVPATH = '"/dev/kmsg"'
