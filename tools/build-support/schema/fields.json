@@ -352,12 +352,12 @@
     },
     "settings": {
       "type": "object",
-      "description": "Persistent settings write policy.",
+      "description": "Persistent settings and credential custody policy.",
       "properties": {
-        "write-quiescence": {"type": "string", "description": "Radio quiescence policy during flash writes.", "enum": ["radio", "none"]}
+        "write-quiescence": {"type": "string", "description": "NuttX radio quiescence policy during flash writes.", "enum": ["radio", "none"], "default": "radio"},
+        "credential-custody": {"type": "string", "description": "Require a qualified protected credential provider or explicitly permit unprotected development storage.", "enum": ["protected", "development-unprotected"], "default": "protected"}
       },
-      "additionalProperties": false,
-      "required": ["write-quiescence"]
+      "additionalProperties": false
     },
     "mcuboot": {
       "type": "object",

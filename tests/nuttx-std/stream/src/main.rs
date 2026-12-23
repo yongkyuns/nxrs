@@ -780,7 +780,7 @@ pub(crate) mod device {
         };
         stage("credential_reader");
         let mut profile_store = if startup_mode {
-            Some(settings::open().map_err(|error| format!("settings open {error:?}"))?)
+            Some(settings::open_credentials().map_err(|error| format!("settings open {error:?}"))?)
         } else {
             None
         };

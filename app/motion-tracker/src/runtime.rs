@@ -11,6 +11,7 @@ use messaging::{bounded, Sender};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use telemetry::observations::{publication, Observation, ObservationPublishers, ObservationReader};
 use telemetry::{Capture, CapturePublisher, CaptureView, Endpoint};
@@ -26,6 +27,38 @@ struct Options {
     relays: Relays,
     aiding: Option<AidingConfig>,
     zoom: Option<Zoom>,
+}
+
+// A WPA2 passphrase plus optional CRLF fits in 65 bytes. Reserve an
+// extra byte to reject an oversized provisioning file before retaining it.
+fn read_password(mut input: impl Read) -> io::Result<Arc<str>> {
+    let mut bytes = [0; 66];
+    let result = (|| {
+        let mut length = 0;
+        while length < bytes.len() {
+            match input.read(&mut bytes[length..]) {
+                Ok(0) => break,
+                Ok(count) => length += count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        if length == bytes.len() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let text =
+            std::str::from_utf8(&bytes[..length]).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        let text = text.strip_suffix('\r').unwrap_or(text);
+        if !(8..=63).contains(&text.len())
+            || !text.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Arc::from(text))
+    })();
+    bytes.fill(0);
+    result
 }
 
 impl Options {
@@ -187,29 +220,12 @@ impl Options {
                 if wifi_open == file.is_some() {
                     return Err(io::ErrorKind::InvalidInput.into());
                 }
-                let mut password = String::new();
-                if let Some(path) = file {
-                    std::fs::File::open(path)?
-                        .take(66)
-                        .read_to_string(&mut password)?;
-                    if password.len() > 65 {
-                        return Err(io::ErrorKind::InvalidInput.into());
-                    }
-                    if password.ends_with('\n') {
-                        password.pop();
-                    }
-                    if password.ends_with('\r') {
-                        password.pop();
-                    }
+                if ssid.is_empty() || ssid.len() > 32 {
+                    return Err(io::ErrorKind::InvalidInput.into());
                 }
-                if ssid.is_empty()
-                    || ssid.len() > 32
-                    || (!wifi_open
-                        && (!(8..=63).contains(&password.len())
-                            || !password.bytes().all(|byte| (0x20..=0x7e).contains(&byte))))
-                {
-                    return Err(io::Error::from(io::ErrorKind::InvalidInput));
-                }
+                let password = file
+                    .map(|path| read_password(std::fs::File::open(path)?))
+                    .transpose()?;
                 if cellular_apn.is_some()
                     && !connectivity::configured(connectivity::Route::Cellular)
                 {
@@ -217,7 +233,7 @@ impl Options {
                 }
                 IpConfig::Wifi {
                     ssid,
-                    password: (!wifi_open).then_some(password),
+                    password,
                     cellular_apn,
                 }
             }
@@ -855,6 +871,35 @@ fn report_battery() -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wifi_passphrase_file_is_bounded_and_restart_shares_storage() {
+        let mut maximum = [b'x'; 65];
+        maximum[63..].copy_from_slice(b"\r\n");
+        let password = read_password(&maximum[..]).unwrap();
+        assert_eq!(password.len(), 63);
+        let ip = IpConfig::Wifi {
+            ssid: "fixture".into(),
+            password: Some(Arc::clone(&password)),
+            cellular_apn: None,
+        };
+        let IpConfig::Wifi {
+            password: Some(cloned),
+            ..
+        } = ip.clone()
+        else {
+            panic!("missing password");
+        };
+        assert!(Arc::ptr_eq(&password, &cloned));
+        for invalid in [
+            &b""[..],
+            &b"short"[..],
+            &[b'x'; 66][..],
+            &b"bad\0password"[..],
+        ] {
+            assert!(read_password(invalid).is_err());
+        }
+    }
 
     #[test]
     fn wifi_mode_and_permission_to_use_both_bearers_are_explicit() {

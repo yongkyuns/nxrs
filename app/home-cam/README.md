@@ -22,8 +22,12 @@ and refuses legacy empty passwords whose intent is ambiguous. For USB
 commissioning, a protected password has a length of 8–63 bytes. A length byte
 of 255 explicitly selects an open network, followed only by the SSID.
 The commissioning tool emits this form for an intentionally empty password.
-Ordinary settings storage and readback do not provide encrypted credential
-custody or secure deletion.
+Wi-Fi and bootstrap records use `settings::open_credentials()`. The default
+custody requirement is protected storage; current WROOM and CoreS3 development
+profiles explicitly allow existing unencrypted NVS records. A failed or
+inaccessible store prevents commissioning and network startup. Exact readback
+and logical deletion do not establish physical erasure. See
+[credential custody](../../docs/security.md).
 
 Capture, the TLS writer and PICO use the existing workers. The TLS writer and
 inference use the profile's normal scheduling priority. Detection accepts only
