@@ -94,7 +94,7 @@ joined communications worker restart does not duplicate its backing buffer.
 | --- | --- |
 | Wi-Fi passphrase | Product network configuration; borrowed for association. Home Cam persists after a successful join and radio retirement. Motion Tracker accepts a bounded private provisioning file. |
 | Gateway bootstrap token | Home Cam commissioning record; the enrollment implementation supplies it only to the pinned TLS bootstrap exchange. |
-| BLE pairing secret | Connectivity pairing owner; volatile, expiring, and replaced when pairing restarts. |
+| BLE pairing secret | Connectivity pairing owner; volatile, expiring, and replaced when pairing restarts. An authenticated connection has a fresh lifetime identity on every handshake. |
 | Device TLS private key | TLS HAL; volatile SDK-owned key, used through the existing identity handle. Enrollment issues short-lived public certificates. |
 | Peer trust | Product enrollment and pinned endpoint policy; invalid identity, trust or time fails closed. |
 
