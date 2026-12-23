@@ -251,7 +251,6 @@ class Guest:
         self.samples = []
         self.gnss = None
         self.publish_fix = True
-        self.gnss_has_fix = True
         self.moving_fix = {}
         self.tow_ms = 0
 
@@ -284,8 +283,7 @@ class Guest:
                 self.samples.append(json.loads(text[start:]))
                 if self.gnss and self.gnss.rate == 1 and self.publish_fix:
                     self.tow_ms += 500
-                    self.gnss.wire.sendall(self.gnss.fix_packet(
-                        self.tow_ms, valid_fix=self.gnss_has_fix, **self.moving_fix))
+                    self.gnss.wire.sendall(self.gnss.fix_packet(self.tow_ms, **self.moving_fix))
 
     def command(self, command):
         self.process.stdin.write(f'{command}\n'.encode())
@@ -797,7 +795,8 @@ async def scenario(guest, panel, phone, args):
             check_live(resumed)
             assert resumed['imu'][0]['seq'] > sample['imu'][0]['seq']
             print('PASS: dashboard and sensors continue while the BLE peer pauses reads', flush=True)
-            guest.gnss_has_fix = False
+            previous_fix = guest.moving_fix
+            guest.moving_fix = {**previous_fix, 'valid_fix': False}
             try:
                 async with asyncio.timeout(5):
                     while (sample := await secure.sample())['gnss']['state'] != 'stale':
@@ -805,7 +804,7 @@ async def scenario(guest, panel, phone, args):
                     check_stale(sample)
                     await panel.wait_pixel(90, 50, 0x1126)  # fallback plot
             finally:
-                guest.gnss_has_fix = True
+                guest.moving_fix = previous_fix
             async with asyncio.timeout(5):
                 while (sample := await secure.sample())['gnss']['state'] != 'live':
                     check_imus(sample)

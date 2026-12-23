@@ -17,6 +17,7 @@ from coexist import (HEAP_PEAK_BUDGET, HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION,
                      validate_tracker_heap_cycles)
 from dashboard import BluetoothLink, Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
 from run import TERMINATE_ID, control
+from sensors import NeoM9n
 # Keep the existing CI entry point; these also run without BLE dependencies.
 from test_fusion_playback import FusionPlaybackTests
 from test_stack_headroom import StackHeadroomTests
@@ -206,6 +207,20 @@ class ExportQualificationTests(unittest.TestCase):
 
 
 class StartupDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_console_reports_preserve_receiver_fix_options(self):
+        for options in ({}, {'replay': True, 'utc': None, 'valid_fix': False}):
+            with self.subTest(options=options):
+                stdout = asyncio.StreamReader()
+                wire = Mock()
+                guest = Guest(SimpleNamespace(stdout=stdout), io.BytesIO())
+                guest.gnss = NeoM9n(wire)
+                guest.gnss.rate = 1
+                guest.moving_fix = options
+                stdout.feed_data(b'{"v":1,"gnss":{"state":"waiting"}}\n')
+                stdout.feed_eof()
+                await guest.read_console()
+                wire.sendall.assert_called_once_with(NeoM9n.fix_packet(500, **options))
+
     async def test_first_fatal_exception_stops_without_waiting_for_eof(self):
         stdout = asyncio.StreamReader()
         log = io.BytesIO()
