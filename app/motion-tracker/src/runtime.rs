@@ -43,6 +43,7 @@ impl Options {
         let mut apn = None;
         let mut wifi_ssid = None;
         let mut wifi_password_file = None;
+        let mut wifi_open = false;
         let mut collector = None;
         let mut pin = None;
         let mut report_interval = None;
@@ -69,6 +70,7 @@ impl Options {
                 "--cellular-apn" => apn = Some(value(&mut args)?),
                 "--wifi-ssid" => wifi_ssid = Some(value(&mut args)?),
                 "--wifi-password-file" => wifi_password_file = Some(value(&mut args)?),
+                "--wifi-open" => wifi_open = true,
                 "--collector" => collector = Some(value(&mut args)?),
                 "--collector-pin" => pin = Some(value(&mut args)?),
                 "--cellular-report-secs" | "--collector-report-secs" => {
@@ -140,7 +142,9 @@ impl Options {
         };
         options.relays.map = match (tile_relay, tile_pin) {
             (None, None) => None,
-            (Some(address), Some(pin)) if apn.is_none() => Some(Endpoint::parse(&address, &pin)?),
+            (Some(address), Some(pin)) if apn.is_none() || wifi_ssid.is_some() => {
+                Some(Endpoint::parse(&address, &pin)?)
+            }
             (Some(_), Some(_)) => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -151,7 +155,7 @@ impl Options {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "--map-relay and --map-pin require each other",
-                ))
+                ));
             }
         };
         options.relays.time = match (time_relay, time_pin) {
@@ -172,13 +176,16 @@ impl Options {
         }
         let metered = apn.is_some();
         options.ip = match (apn, wifi_ssid, wifi_password_file) {
-            (Some(apn), None, None) => IpConfig::Cellular { apn },
-            (None, Some(ssid), file) => {
+            (Some(apn), None, None) if !wifi_open => IpConfig::Cellular { apn },
+            (cellular_apn, Some(ssid), file) => {
                 if !connectivity::configured(connectivity::Route::Wifi) {
                     return Err(io::Error::new(
                         io::ErrorKind::Unsupported,
                         "Wi-Fi is unavailable",
                     ));
+                }
+                if wifi_open == file.is_some() {
+                    return Err(io::ErrorKind::InvalidInput.into());
                 }
                 let mut password = String::new();
                 if let Some(path) = file {
@@ -195,17 +202,31 @@ impl Options {
                         password.pop();
                     }
                 }
-                if ssid.is_empty() || ssid.len() > 32 || password.len() > 63 {
+                if ssid.is_empty()
+                    || ssid.len() > 32
+                    || (!wifi_open
+                        && (!(8..=63).contains(&password.len())
+                            || !password.bytes().all(|byte| (0x20..=0x7e).contains(&byte))))
+                {
                     return Err(io::Error::from(io::ErrorKind::InvalidInput));
                 }
-                IpConfig::Wifi { ssid, password }
+                if cellular_apn.is_some()
+                    && !connectivity::configured(connectivity::Route::Cellular)
+                {
+                    return Err(io::ErrorKind::Unsupported.into());
+                }
+                IpConfig::Wifi {
+                    ssid,
+                    password: (!wifi_open).then_some(password),
+                    cellular_apn,
+                }
             }
-            (None, None, None) => IpConfig::System,
+            (None, None, None) if !wifi_open => IpConfig::System,
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "choose cellular or Wi-Fi; a password file requires --wifi-ssid",
-                ))
+                    "a Wi-Fi password file requires --wifi-ssid",
+                ));
             }
         };
         options.collector = collector;
@@ -269,7 +290,7 @@ fn sensor_event(
 
 pub(super) const USAGE: &[&str] = &[
     "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble]",
-    "  [--cellular-apn APN | --wifi-ssid SSID [--wifi-password-file PATH]]",
+    "  [--cellular-apn APN] [--wifi-ssid SSID (--wifi-open | --wifi-password-file PATH)]",
     "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
@@ -834,6 +855,41 @@ fn report_battery() -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wifi_mode_and_permission_to_use_both_bearers_are_explicit() {
+        let parse = |args: &[&str]| Options::parse(args.iter().map(ToString::to_string));
+        assert!(parse(&["--wifi-open"]).is_err());
+        assert!(parse(&["--wifi-ssid", "fixture"]).is_err());
+        assert!(parse(&[
+            "--wifi-ssid",
+            "fixture",
+            "--wifi-open",
+            "--wifi-password-file",
+            "missing"
+        ])
+        .is_err());
+        if connectivity::configured(connectivity::Route::Wifi)
+            && connectivity::configured(connectivity::Route::Cellular)
+        {
+            let options = parse(&[
+                "--wifi-ssid",
+                "fixture",
+                "--wifi-open",
+                "--cellular-apn",
+                "fixture",
+            ])
+            .unwrap();
+            assert!(matches!(
+                options.ip,
+                IpConfig::Wifi {
+                    password: None,
+                    cellular_apn: Some(_),
+                    ..
+                }
+            ));
+        }
+    }
 
     #[test]
     fn tracking_and_battery_commands_need_no_fusion_option() {

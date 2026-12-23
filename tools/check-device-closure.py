@@ -497,11 +497,12 @@ def inspection_tools(e, run=command):
             "Rust link invocation belongs to another target output")
     downloads = hash_list(e.read("downloads.sha256"))
     installer = e.root / "tools/install-qemu-tools.sh"
-    match = re.search(r"fetch_unpack gcc \\\n[^\n]+\n\s+([0-9a-f]{64})", installer.read_text())
-    require(match is not None, "cannot read the checked-in compiler archive pin")
+    pins = set(re.findall(r"^\s*gcc_digest=([0-9a-f]{64})$", installer.read_text(), re.MULTILINE))
+    require(pins, "cannot read the checked-in compiler archive pins")
     archive = e.workspace / "target/qemu-tools/gcc.tar.xz"
-    require(downloads.get(str(archive)) == match[1], "wrong compiler archive download receipt")
-    e.verified(archive, match[1])
+    archive_digest = downloads.get(str(archive))
+    require(archive_digest in pins, "wrong compiler archive download receipt")
+    e.verified(archive, archive_digest)
     tools, identities = {}, {}
     for suffix in ("ld", "readelf", "nm"):
         path = e.mapped(linker.with_name("xtensa-esp32s3-elf-" + suffix))
@@ -509,7 +510,7 @@ def inspection_tools(e, run=command):
         tools[suffix] = path
         identities[suffix] = {"path": str(path), "sha256": digest(path),
                               "version": run([path, "--version"]).splitlines()[0]}
-    identities["archive_sha256"] = match[1]
+    identities["archive_sha256"] = archive_digest
     identities["installer_sha256"] = digest(installer)
     return tools, identities
 

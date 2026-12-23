@@ -58,7 +58,11 @@ pub(crate) mod device {
         }
         home_cam::network::Profile::new(
             &ssid[..ssid_length as usize],
-            &password[..password_length as usize],
+            if password_length == 0 {
+                connectivity::WifiAuth::Open
+            } else {
+                connectivity::WifiAuth::Wpa2Personal(&password[..password_length as usize])
+            },
         )
         .map_err(|_| "invalid credentials".into())
     }

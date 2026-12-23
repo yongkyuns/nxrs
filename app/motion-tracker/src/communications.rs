@@ -11,7 +11,7 @@ use crate::error::CommunicationsError as Error;
 use aiding::Aiding;
 pub(super) use aiding::Config as AidingConfig;
 use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
-use connectivity::Session as _;
+use connectivity::{Route, RoutePolicy, Session as _, WifiAuth};
 use maps::wire::Response;
 use maps::{Key, Tile};
 pub(super) use remote::Relays;
@@ -23,24 +23,49 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use telemetry::observations::ObservationReader;
-use telemetry::{radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Position, Snapshot};
+use telemetry::{
+    radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Position, Snapshot,
+};
 pub use uplink::Collector;
 
 #[derive(Clone)]
 pub enum IpConfig {
     System,
-    Wifi { ssid: String, password: String },
-    Cellular { apn: String },
+    Wifi {
+        ssid: String,
+        password: Option<String>,
+        cellular_apn: Option<String>,
+    },
+    Cellular {
+        apn: String,
+    },
 }
 
 impl IpConfig {
     fn selected(&self, ingress: bool) -> connectivity::Config<'_> {
         match self {
             Self::System => connectivity::Config::System,
-            Self::Wifi { ssid, password } => connectivity::Config::Wifi {
-                ssid: ssid.as_bytes(),
-                password: password.as_bytes(),
-            },
+            Self::Wifi {
+                ssid,
+                password,
+                cellular_apn,
+            } => {
+                let auth = password.as_ref().map_or(WifiAuth::Open, |password| {
+                    WifiAuth::Wpa2Personal(password.as_bytes())
+                });
+                match cellular_apn {
+                    Some(apn) => connectivity::Config::WifiCellular {
+                        ssid: ssid.as_bytes(),
+                        auth,
+                        apn,
+                        ingress,
+                    },
+                    None => connectivity::Config::Wifi {
+                        ssid: ssid.as_bytes(),
+                        auth,
+                    },
+                }
+            }
             Self::Cellular { apn } => connectivity::Config::Cellular { apn, ingress },
         }
     }
@@ -454,7 +479,7 @@ fn run(
             connectivity::open(connectivity::Config::Offline, wake).map_err(Error::Connectivity)?
         }
     };
-    let result = serve(shared, &config, route, &mut link, telemetry, notify);
+    let result = serve(shared, &config, &mut link, telemetry, notify);
     let stopped = link.stop().map_err(Error::Connectivity);
     result.and(stopped)
 }
@@ -462,7 +487,6 @@ fn run(
 fn serve(
     shared: &Mutex<Shared>,
     config: &Config,
-    route: connectivity::Route,
     ip: &mut impl connectivity::Session,
     telemetry: &mut Telemetry,
     notify: &mut impl FnMut(),
@@ -482,7 +506,6 @@ fn serve(
     }
     let mut requests = remote::Requests::new(config.relays, Instant::now(), config.names.product);
     let mut next_radio = Instant::now();
-    let mut link_generation = 0_u64;
     let mut pairing_failed = false;
     let mut command = config.pair_on_start.then_some(Pairing::Start);
     let mut collector = config
@@ -494,7 +517,7 @@ fn serve(
         + usize::from(collector.is_some())
         + usize::from(config.relays.map.is_some() || config.relays.time.is_some());
     let tls = || identity::get(&identity, connections, tls::open);
-    let mut route_status = None;
+    let mut route_status = [None; 2];
     let mut reported_failure = false;
 
     let result = loop {
@@ -517,38 +540,35 @@ fn serve(
         // The IP owner retains any fault alongside its route generation.
         let _ = ip.poll(now);
         let ingress = ip.take_ingress();
-        let link = ip.state();
-        let link_changed = link.generation != link_generation;
-        link_generation = link.generation;
-        let egress = link.egress().ok();
-        let ip_route_online = egress.is_some();
-        if !config.relays.phone_time
-            && (link_changed || !ip_route_online)
-            && requests.retire_aiding()
-        {
+        // The product permits cellular summaries and bounded assistance, but
+        // map tiles may use only Wi-Fi, system IP or the explicitly paired phone.
+        let routes = ip.routes();
+        let summary_route = routes.admit(RoutePolicy::AnyConfigured);
+        let map_route = routes.admit(RoutePolicy::WifiOrSystem);
+        let aiding_route = summary_route;
+        if requests.set_routes(map_route, aiding_route) {
             if let Some(seed) = aiding.as_mut() {
                 seed.unavailable(now);
             }
         }
-        if route != connectivity::Route::System && route_status != Some(link.status) {
-            let name = if route == connectivity::Route::Cellular {
-                "cellular"
-            } else {
-                "wifi"
-            };
-            log::info!("{} {name} {:?}", config.names.product, link.status);
-            if link.ready() && egress.is_none() {
-                log::warn!(
-                    "{} {name} has no bindable IP interface",
-                    config.names.product
-                );
+        for (link, previous) in routes.states().zip(&mut route_status) {
+            if matches!(link.route, Route::Wifi | Route::Cellular) && *previous != Some(link.status)
+            {
+                let name = if link.route == Route::Cellular {
+                    "cellular"
+                } else {
+                    "wifi"
+                };
+                log::info!("{} {name} {:?}", config.names.product, link.status);
+                if link.ready() && !link.bindable() {
+                    log::warn!(
+                        "{} {name} has no bindable IP interface",
+                        config.names.product
+                    );
+                }
             }
-            route_status = Some(link.status);
+            *previous = Some(link.status);
         }
-        if link_changed {
-            requests.set_ip_route(None);
-        }
-        requests.set_ip_route(egress);
         if radio.as_mut().is_some_and(|output| output.expire(now)) {
             capture.finish();
             radio = None;
@@ -634,7 +654,7 @@ fn serve(
             notify();
         }
         if let Some(output) = collector.as_mut() {
-            output.service(link, ingress, now, tls, || snapshot(now));
+            output.service(summary_route, ingress, now, tls, || snapshot(now));
         }
         if let Some(seed) = aiding.as_mut() {
             // Receiver UTC retires time-only initialization; orbital assistance
@@ -645,7 +665,7 @@ fn serve(
         let time_route_online = if config.relays.phone_time {
             radio.as_ref().is_some_and(radio::Output::relay_ready)
         } else {
-            ip_route_online
+            aiding_route.is_some()
         };
         let phone_can_open =
             config.relays.phone_time && radio.as_ref().is_some_and(radio::Output::relay_available);
@@ -679,7 +699,8 @@ fn serve(
             Some(Reply::TimeStarted) => {
                 if let Some(seed) = aiding.as_mut() {
                     seed.source_started(
-                        config.relays.phone_time || route == connectivity::Route::Cellular,
+                        config.relays.phone_time
+                            || aiding_route.is_some_and(|route| route.route() == Route::Cellular),
                     );
                 }
             }
@@ -758,7 +779,7 @@ fn serve(
         }
         if let Some(deadline) = collector
             .as_ref()
-            .and_then(|output| output.next_service(link, Instant::now() + ACTIVE_POLL))
+            .and_then(|output| output.next_service(summary_route, Instant::now() + ACTIVE_POLL))
         {
             wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }

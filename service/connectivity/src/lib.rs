@@ -12,7 +12,8 @@ mod ip;
 pub use error::{Error, ErrorKind};
 #[cfg(feature = "ip")]
 pub use ip::{
-    configured, open, open_cellular, open_wifi, Config, Egress, LinkState, Route, Session, Status,
+    configured, open, open_cellular, open_wifi, AdmittedRoute, Config, LinkState, Route,
+    RoutePolicy, Routes, Session, Status, WifiAuth,
 };
 
 #[cfg(feature = "cellular")]

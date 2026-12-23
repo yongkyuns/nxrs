@@ -78,8 +78,9 @@ class DeviceClosureFixture(unittest.TestCase):
         archive.write_bytes(b"test compiler archive")
         installer = self.root / "tools/install-qemu-tools.sh"
         installer.parent.mkdir()
-        installer.write_text("fetch_unpack gcc \\\n  https://fixture.invalid/gcc.tar.xz \\\n  "
-                             + CHECK.digest(archive) + "\n")
+        installer.write_text("case host in\nLinux:x86_64)\n  gcc_digest="
+                             + CHECK.digest(archive) + "\n;;\nDarwin:arm64)\n  gcc_digest="
+                             + "f" * 64 + "\n;;\nesac\n")
         for suffix in ("ld", "nm", "readelf"):
             tool = self.root / ("target/qemu-tools/gcc/bin/xtensa-esp32s3-elf-" + suffix)
             tool.parent.mkdir(parents=True, exist_ok=True)
