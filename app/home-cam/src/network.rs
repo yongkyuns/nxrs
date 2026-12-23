@@ -1,6 +1,6 @@
 //! One versioned Wi-Fi profile. Load/save only with the radio and camera idle.
 use connectivity::WifiAuth;
-use settings::Store;
+use settings::CredentialStore;
 use wifi::{Command, Credentials, Passphrase, Ssid};
 
 const KEY: &str = "camera.wifi";
@@ -38,13 +38,21 @@ impl Profile {
         Ok(profile)
     }
 
-    pub fn credentials(&self) -> (&[u8], WifiAuth<'_>) {
+    fn credentials(&self) -> (&[u8], WifiAuth<'_>) {
         let auth = if self.length == 0 {
             WifiAuth::Open
         } else {
             WifiAuth::Wpa2Personal(&self.password[..self.length])
         };
         (self.ssid.as_bytes(), auth)
+    }
+
+    pub fn open_station(
+        &self,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<impl connectivity::Session, connectivity::Error> {
+        let (ssid, auth) = self.credentials();
+        connectivity::open_wifi(ssid, auth, wake)
     }
 
     pub fn command(&self) -> Result<Command, wifi::Error> {
@@ -61,12 +69,21 @@ impl Profile {
         })
     }
 
-    pub fn load(store: &mut impl Store) -> Result<Option<Self>, Error> {
+    pub fn load(store: &mut impl CredentialStore) -> Result<Option<Self>, Error> {
         let mut bytes = [0; MAX_RECORD];
-        let Some(length) = store.get(KEY, &mut bytes).map_err(Error::Store)? else {
-            return Ok(None);
-        };
-        let bytes = bytes.get(..length).ok_or(Error::InvalidProfile)?;
+        let result = store
+            .get(KEY, &mut bytes)
+            .map_err(Error::Store)
+            .and_then(|length| {
+                length
+                    .map(|n| Self::decode(bytes.get(..n).ok_or(Error::InvalidProfile)?))
+                    .transpose()
+            });
+        bytes.fill(0);
+        result
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let (header, mode) = match bytes.get(..4) {
             // Legacy protected records have an unambiguous migration. An old
             // empty password may be missing or intentionally open. Refuse it.
@@ -87,12 +104,12 @@ impl Profile {
             1 => WifiAuth::Wpa2Personal(password),
             _ => return Err(Error::InvalidProfile),
         };
-        Self::new(&bytes[header..end], auth).map(Some)
+        Self::new(&bytes[header..end], auth)
     }
 
     /// Call after a successful join and joined radio retirement. Readback is
     /// checked; power-loss durability remains a property of the native store.
-    pub fn save(&self, store: &mut impl Store) -> Result<(), Error> {
+    pub fn save(&self, store: &mut impl CredentialStore) -> Result<(), Error> {
         let mut bytes = [0; MAX_RECORD];
         bytes[..4].copy_from_slice(b"NWP2");
         bytes[4] = self.ssid.as_bytes().len() as u8;
@@ -102,19 +119,19 @@ impl Profile {
         bytes[7..end].copy_from_slice(self.ssid.as_bytes());
         bytes[end..end + self.length].copy_from_slice(&self.password[..self.length]);
         let value = &bytes[..end + self.length];
-        store.set(KEY, value).map_err(Error::Store)?;
         let mut observed = [0; MAX_RECORD];
-        let length = store.get(KEY, &mut observed).map_err(Error::Store)?;
-        if length != Some(value.len()) || &observed[..value.len()] != value {
-            return Err(Error::Store(settings::Error::Io));
-        }
-        Ok(())
+        let result = store
+            .replace_checked(KEY, value, &mut observed)
+            .map_err(Error::Store);
+        bytes.fill(0);
+        result
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use settings::Store;
     #[derive(Default)]
     struct Memory(Option<Vec<u8>>, Option<settings::Error>, usize);
     impl Store for Memory {
@@ -144,6 +161,11 @@ mod tests {
         fn remove(&mut self, _: &str) -> Result<(), settings::Error> {
             self.0 = None;
             Ok(())
+        }
+    }
+    impl CredentialStore for Memory {
+        fn protection(&self) -> settings::CredentialProtection {
+            settings::CredentialProtection::UnprotectedDevelopment
         }
     }
     #[test]

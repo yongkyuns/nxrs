@@ -85,14 +85,58 @@ test startup, unavailable/unseeded/error states and fail-closed recovery.
 Wi-Fi association requires explicit Open or WPA2 Personal admission. A missing,
 empty or malformed protected passphrase is a configuration failure. The
 connectivity service passes typed credentials to the radio provider. Home Cam
-retains its versioned Wi-Fi record in ordinary settings and Motion Tracker
-keeps the provisioned material for its runtime and joined worker restart.
-These are software-managed credentials. The settings API provides no
-encryption or secure deletion guarantee, and the current firmware provides no
-hardware-backed custody claim. Temporary association and native SDK copies
-remain part of the exposure. Protected persistent identity, reset, credential
-rotation and physical custody qualification remain tracked under #658, #35
-and #37.
+opens `settings::open_credentials()` before commissioning and loads its
+versioned Wi-Fi and bootstrap records through that handle. Motion Tracker
+keeps a provisioned Wi-Fi passphrase in a shared runtime-owned value, so a
+joined communications worker restart does not duplicate its backing buffer.
+
+| Material | Owner and lifetime |
+| --- | --- |
+| Wi-Fi passphrase | Product network configuration; borrowed for association. Home Cam persists after a successful join and radio retirement. Motion Tracker accepts a bounded private provisioning file. |
+| Gateway bootstrap token | Home Cam commissioning record; the enrollment implementation supplies it only to the pinned TLS bootstrap exchange. |
+| BLE pairing secret | Connectivity pairing owner; volatile, expiring, and replaced when pairing restarts. |
+| Device TLS private key | TLS HAL; volatile SDK-owned key, used through the existing identity handle. Enrollment issues short-lived public certificates. |
+| Peer trust | Product enrollment and pinned endpoint policy; invalid identity, trust or time fails closed. |
+
+Ordinary `settings::Store` retains non-secret preferences. The credential
+provider has a separate admission contract:
+
+| Selected custody | Guarantee |
+| --- | --- |
+| Default `protected`, macOS Keychain | OS-managed encrypted file-based Keychain and its access policy; an inaccessible or locked item returns an error. [Apple Keychain guidance](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains). |
+| Default `protected`, NuttX or no provider | Opening the credential store fails before reading the ordinary settings partition. |
+| Explicit `development-unprotected`, NuttX | Existing named records in unencrypted NVS. WROOM and CoreS3 development Home Cam profiles retain their installed format. |
+| Hardware-backed custody | Pending physical qualification under #35 and #34. |
+
+A missing record is distinguishable from a failed read. Home Cam writes
+require exact readback; existing legacy protected Wi-Fi records remain readable without a
+boot write, and ambiguous empty legacy passwords are rejected. Rotation and
+logical deletion use the selected provider, with radio quiescence retained
+where required. Readback alone does not establish power-loss durability or
+rollback resistance. Temporary Rust buffers are cleared where practical;
+native SDK, operating-system and physical-storage copies may remain. The
+macOS provider uses the selected default Keychain, with interaction disabled
+in each query. No hardware-backed key or secure deletion guarantee is made.
+
+Loss of a persisted record requires explicit commissioning again. An invalid
+record or denied store access stops startup. Ownership transfer and durable
+revocation/reset policy remain dependent on #35 and #37. Provisioning of
+encrypted ESP32-S3 storage remains a hardware qualification item; the
+[Espressif flash encryption prerequisites](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/security/flash-encryption.html)
+include provisioned hardware security state. No production identities or
+eFuse state are changed by the credential API.
+
+**Qualification.** The isolated macOS Keychain test covers creation, rotation,
+bounded readback, locked access, recovery and deletion. Matched ESP32-S3
+target builds with identical native configurations reduced linked flash by
+756 bytes for WROOM Home Cam and 768 bytes for CoreS3 Motion Tracker, with
+unchanged static RAM (178,860 B and 213,524 B, respectively). The changes use
+the existing workers and no extra persistent records. Commissioning reserves
+a 269-byte input buffer during startup; Motion Tracker reads at most 66 bytes
+into a local buffer and retains one shared passphrase allocation. Existing
+worker stack reservations are unchanged. Physical peak heap and stack usage,
+protected storage, interrupted writes and hardware key custody remain
+unqualified for this change.
 
 ## FIPS 140-3 applicability
 

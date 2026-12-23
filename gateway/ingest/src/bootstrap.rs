@@ -194,14 +194,14 @@ pub fn initialize(config: &Config) -> Result<()> {
     let bootstrap_cert = configuration(bootstrap.self_signed(&bootstrap_key))?;
     let mut token = Zeroizing::new([0; 32]);
     configuration(getrandom::fill(&mut *token))?;
-    let commission = Commission {
-        gateway: settings.listen,
-        certificate_sha256: Sha256::digest(bootstrap_cert.der()).into(),
-        token: *token,
-        site: names.site_id.clone(),
-        camera: names.camera_id.clone(),
-        gateway_id: names.gateway_id.clone(),
-    };
+    let commission = configuration(Commission::new(
+        settings.listen,
+        Sha256::digest(bootstrap_cert.der()).into(),
+        *token,
+        names.site_id.clone(),
+        names.camera_id.clone(),
+        names.gateway_id.clone(),
+    ))?;
     for (name, bytes) in [
         ("ca.pem", ca_cert.pem().into_bytes()),
         ("ca.key", ca_key.serialize_pem().into_bytes()),

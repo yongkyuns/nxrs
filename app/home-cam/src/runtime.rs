@@ -201,7 +201,9 @@ pub fn run<C: Camera>(
         Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
     };
     let budget = detector::execution_budget();
-    let mut store = Some(settings::open().map_err(|e| Failure::Settings("settings open", e))?);
+    let mut store = Some(
+        settings::open_credentials().map_err(|e| Failure::Settings("credential store open", e))?,
+    );
     let mut settings = commissioning::load(
         store.as_mut().ok_or(Failure::State("missing store"))?,
         console::open,
@@ -220,9 +222,10 @@ pub fn run<C: Camera>(
         } else {
             None
         };
-        let (ssid, auth) = settings.wifi.credentials();
         let owner = std::thread::current();
-        let mut network = connectivity::open_wifi(ssid, auth, move || owner.unpark())
+        let mut network = settings
+            .wifi
+            .open_station(move || owner.unpark())
             .map_err(|error| Failure::Connectivity("Wi-Fi open", error))?;
         let mut maintenance = None;
         let operation: Result<Outcome, Failure> = (|| {

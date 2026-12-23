@@ -13,6 +13,7 @@ record-bytes = 4096
 
 [settings]
 write-quiescence = "none"
+credential-custody = "development-unprotected"
 
 [console]
 device = "/dev/ttyACM0"

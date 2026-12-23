@@ -27,6 +27,11 @@ size-optimized = true
 [watchdog]
 device = "/dev/watchdog2"
 
+# Existing development boards have no qualified protected credential store.
+[settings]
+write-quiescence = "radio"
+credential-custody = "development-unprotected"
+
 [wifi]
 interface = "wlan0"
 exclusive-station = true
