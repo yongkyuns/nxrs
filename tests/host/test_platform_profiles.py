@@ -374,6 +374,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                            "ESP32S3_INSTRUCTION_CACHE_LINE_SIZE=32", "ESP32S3_DATA_CACHE_64KB=y",
                            "ESP32S3_DATA_CACHE_LINE_SIZE=32", "ESPRESSIF_WIFI_BT_COEXIST=y", "ESPRESSIF_BLE=y")
         self.assertNotEqual(native_settings(product).get("BLUETOOTH_CNTRL_HOST_FLOW_DISABLE"), "y")
+        self.assert_native(native_settings(product), "BOARD_CRASHDUMP_EARLY=y",
+                           "BOARD_RESET_ON_ASSERT=2")
 
     def test_cores3_tracker_selects_distinct_devices_on_the_shared_bus(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
@@ -416,6 +418,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertNotEqual(config.get(counter), 'y')
         self.assertEqual(control['cpus'], 1)
         self.assertNotIn('compute-core', control['detector'])
+        for profile in (signed, maintenance, PLATFORM_CONFIG.resolve('m5stack-cores3-camera')):
+            self.assert_native(native_settings(profile), 'BOARD_CRASHDUMP_EARLY=y',
+                               'BOARD_RESET_ON_ASSERT=2')
 
     def test_cargo_frontend_help_is_successful(self):
         output = self.cargo_firmware("--help").stdout

@@ -14,6 +14,26 @@ const BACKTRACE_PATCHED: &str = "444af64ad4e1d390093ca653cda58b0fc012c33b";
 const BACKTRACE_PATCH: &str = "std-trace-only-backtrace.patch";
 const BACKTRACE_DIFF: &[u8] =
     include_bytes!("../../../upstream/rust-std/patches/0018-trace-only-backtrace-no-cwd.patch");
+const ALLOC_FAILURE: &str = "alloc/src/alloc.rs";
+const ALLOC_FAILURE_PATCH: &str = "std-immediate-allocation-failure.patch";
+const ALLOC_FAILURE_DIFF: &[u8] = include_bytes!(
+    "../../../upstream/rust-std/patches/0019-nuttx-immediate-allocation-failure.patch"
+);
+
+fn allocation_blobs(sdk: &str) -> (&'static str, &'static str) {
+    if sdk == "esp-1.100.0.0" {
+        (
+            "2174c7df32fcd22f56a3efdddd3dc3b4a403b3cf",
+            "e6cc1886e5c728149b97e7a2c9aa6ece79ae3fcd",
+        )
+    } else {
+        (
+            "1bb17abbe661e561121cb9abd5256f97405e1588",
+            "3bc96a38a2bc425b106d641a85d4fa1cec7749d7",
+        )
+    }
+}
+
 fn blob(path: &Path) -> Result<String> {
     // Hash exact bytes without Git path conversion or checkout filters. Rust
     // can open canonical Windows paths that Git for Windows cannot accept.
@@ -143,6 +163,7 @@ fn inputs(sdk: &str) -> Result<SdkInputs> {
     // retain their frozen patch set and are not relabeled as hardened.
     if current {
         spec.files.push((BACKTRACE, BACKTRACE_ORIGINAL));
+        spec.files.push((ALLOC_FAILURE, allocation_blobs(sdk).0));
     }
     Ok(spec)
 }
@@ -210,6 +231,10 @@ pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<Path
         }
         let patches = match path {
             BACKTRACE => vec![("0018-trace-only-backtrace-no-cwd.patch", BACKTRACE_PATCH)],
+            ALLOC_FAILURE => vec![(
+                "0019-nuttx-immediate-allocation-failure.patch",
+                ALLOC_FAILURE_PATCH,
+            )],
             "std/src/rt.rs" => vec![(
                 if spec.current {
                     "0013-current-nuttx-main-thread-once.patch"
@@ -420,9 +445,46 @@ pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<Path
     )?;
     Ok(destination)
 }
-/// Current SDKs must contain the reviewed raw-backtrace source, including reuse.
-/// Comparison SDKs are fixture inputs, never an alternative product backend.
-/// Their marker survives sharing/copying the toolchain independently of its receipt.
+/// Require the exact reviewed source and patch, including when a shared SDK
+/// bypasses preparation.
+fn validate_reviewed_patch(
+    sysroot: &Path,
+    receipt: &Path,
+    sdk: &str,
+    path: &str,
+    blobs: (&str, &str),
+    patch: (&str, &[u8]),
+) -> Result<()> {
+    let ledger = crate::read_json(receipt)?;
+    let path = format!("{LIBRARY}/{path}");
+    let expected = json!({"source_path":path,"original_blob":blobs.0,
+        "patched_blob":blobs.1,"patches":[patch.0]});
+    let records = ledger["files"]
+        .as_array()
+        .ok_or("missing SDK source ledger")?;
+    let selected = records
+        .iter()
+        .filter(|r| r["source_path"] == path)
+        .collect::<Vec<_>>();
+    let patch_hash = crate::hash_bytes(patch.1);
+    if ledger["sdk"] != sdk
+        || selected != [&expected]
+        || ledger["patchset_sha256"][patch.0] != patch_hash
+        || hash(&receipt.parent().ok_or("SDK receipt parent")?.join(patch.0))? != patch_hash
+    {
+        return Err(format!(
+            "stale or unverified SDK patch {}; prepare a fresh private SDK",
+            patch.0
+        ));
+    }
+    let root = sysroot.canonicalize().map_err(|e| e.to_string())?;
+    let source = root.join(path).canonicalize().map_err(|e| e.to_string())?;
+    if !source.starts_with(&root) {
+        return Err("SDK source escaped its private copy".into());
+    }
+    expect(&source, blobs.1)
+}
+
 pub fn validate_application(
     sysroot: &Path,
     receipt: &Path,
@@ -431,39 +493,22 @@ pub fn validate_application(
 ) -> Result<()> {
     let ledger = crate::read_json(receipt)?;
     if inputs(sdk)?.current {
-        // A shared SDK bypasses preparation. Require the same reviewed source
-        // and patch evidence here so an older shared cache cannot omit the fix.
-        let path = format!("{LIBRARY}/{BACKTRACE}");
-        let expected = json!({"source_path":path,"original_blob":BACKTRACE_ORIGINAL,
-            "patched_blob":BACKTRACE_PATCHED,"patches":[BACKTRACE_PATCH]});
-        let records = ledger["files"]
-            .as_array()
-            .ok_or("missing SDK source ledger")?;
-        let selected = records
-            .iter()
-            .filter(|r| r["source_path"] == path)
-            .collect::<Vec<_>>();
-        let patch_hash = crate::hash_bytes(BACKTRACE_DIFF);
-        if ledger["sdk"] != sdk
-            || selected != [&expected]
-            || ledger["patchset_sha256"][BACKTRACE_PATCH] != patch_hash
-            || hash(
-                &receipt
-                    .parent()
-                    .ok_or("SDK receipt parent")?
-                    .join(BACKTRACE_PATCH),
-            )? != patch_hash
-        {
-            return Err(
-                "stale or unverified trace-only backtrace SDK; prepare a fresh private SDK".into(),
-            );
-        }
-        let root = sysroot.canonicalize().map_err(|e| e.to_string())?;
-        let source = root.join(path).canonicalize().map_err(|e| e.to_string())?;
-        if !source.starts_with(&root) {
-            return Err("SDK backtrace source escaped its private copy".into());
-        }
-        expect(&source, BACKTRACE_PATCHED)?;
+        validate_reviewed_patch(
+            sysroot,
+            receipt,
+            sdk,
+            BACKTRACE,
+            (BACKTRACE_ORIGINAL, BACKTRACE_PATCHED),
+            (BACKTRACE_PATCH, BACKTRACE_DIFF),
+        )?;
+        validate_reviewed_patch(
+            sysroot,
+            receipt,
+            sdk,
+            ALLOC_FAILURE,
+            allocation_blobs(sdk),
+            (ALLOC_FAILURE_PATCH, ALLOC_FAILURE_DIFF),
+        )?;
     }
     let marker = sysroot.join("nxrs-std-comparison.json");
     let Some(comparison) = ledger.get("comparison") else {
@@ -767,10 +812,25 @@ fn main() {
         apply_dependency_patch(&root, &patch, &temp.0, BACKTRACE_PATCH).unwrap();
         let patched = read(&source).unwrap();
         let receipt = temp.0.join("std-patch.json");
-        let manifest = temp.0.join("Cargo.toml");
         let record = json!({"source_path":format!("{LIBRARY}/{BACKTRACE}"),
             "original_blob":BACKTRACE_ORIGINAL,"patched_blob":BACKTRACE_PATCHED,"patches":[BACKTRACE_PATCH]});
         for sdk in ["esp-1.100.0.0", "nightly-2026-11-26"] {
+            let validate = || {
+                validate_reviewed_patch(
+                    &root,
+                    &receipt,
+                    sdk,
+                    BACKTRACE,
+                    (BACKTRACE_ORIGINAL, BACKTRACE_PATCHED),
+                    (BACKTRACE_PATCH, BACKTRACE_DIFF),
+                )
+            };
+            assert!(
+                inputs(sdk)
+                    .unwrap()
+                    .files
+                    .contains(&(ALLOC_FAILURE, allocation_blobs(sdk).0))
+            );
             assert!(
                 inputs(sdk)
                     .unwrap()
@@ -779,7 +839,13 @@ fn main() {
             );
             let ledger = json!({"sdk":sdk,"files":[record],"patchset_sha256":{BACKTRACE_PATCH:crate::hash_bytes(BACKTRACE_DIFF)}});
             write_json(&receipt, &ledger).unwrap();
-            validate_application(&root, &receipt, &manifest, sdk).unwrap();
+            validate().unwrap();
+            // The prior backtrace-only shared SDK is now insufficient for a product.
+            assert!(
+                validate_application(&root, &receipt, &temp.0.join("Cargo.toml"), sdk)
+                    .unwrap_err()
+                    .contains(ALLOC_FAILURE_PATCH)
+            );
             for (field, value) in [
                 ("sdk", json!(null)),
                 ("sdk", json!("esp-1.90.0.0")),
@@ -796,10 +862,7 @@ fn main() {
                 let mut changed = ledger.clone();
                 changed[field] = value;
                 write_json(&receipt, &changed).unwrap();
-                assert!(
-                    validate_application(&root, &receipt, &manifest, sdk).is_err(),
-                    "{field}"
-                );
+                assert!(validate().is_err(), "{field}");
             }
             write_json(&receipt, &ledger).unwrap();
             for text in [
@@ -808,26 +871,24 @@ fn main() {
                 patched.replace('\n', "\r\n"),
             ] {
                 fs::write(&source, text).unwrap();
-                assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+                assert!(validate().is_err());
             }
             fs::write(&source, &patched).unwrap();
             let copied_patch = temp.0.join(BACKTRACE_PATCH);
             fs::write(&copied_patch, "changed patch").unwrap();
-            assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+            assert!(validate().is_err());
             fs::remove_file(&copied_patch).unwrap();
-            assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+            assert!(validate().is_err());
             fs::write(&copied_patch, BACKTRACE_DIFF).unwrap();
-            validate_application(&root, &receipt, &manifest, sdk).unwrap();
+            validate().unwrap();
             fs::remove_file(&source).unwrap();
-            assert!(validate_application(&root, &receipt, &manifest, sdk).is_err());
+            assert!(validate().is_err());
             #[cfg(unix)]
             {
                 let outside = temp.0.join("outside-backtrace.rs");
                 fs::write(&outside, &patched).unwrap();
                 std::os::unix::fs::symlink(&outside, &source).unwrap();
-                assert!(validate_application(&root, &receipt, &manifest, sdk)
-                    .unwrap_err()
-                    .contains("escaped"));
+                assert!(validate().unwrap_err().contains("escaped"));
                 fs::remove_file(&source).unwrap();
             }
             fs::write(&source, &patched).unwrap();

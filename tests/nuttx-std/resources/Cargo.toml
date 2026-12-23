@@ -19,3 +19,9 @@ name = "ao-stack-stress"
 path = "src/bin/ao-stack-stress.rs"
 test = false
 bench = false
+
+[[bin]]
+name = "retained-crash"
+path = "src/bin/retained-crash.rs"
+test = false
+bench = false

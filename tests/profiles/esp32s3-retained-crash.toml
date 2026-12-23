@@ -1,0 +1,18 @@
+# Warm-reset fatal-path qualification with the native two-core kernel.
+extends = "esp32s3-qemu-mock"
+cpus = 2
+
+[kconfig.values]
+BOARDCTL = true
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
+STACKCHECK_MARGIN = 256
+SMP = true
+
+[kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2
+STACKCHECK_MARGIN = 256
+SMP = true

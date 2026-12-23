@@ -167,7 +167,8 @@
       "0196-camera-completion-sequence.patch",
       "0197-rp23xx-config-storage.patch",
       "0198-rp23xx-preserve-rom-xip-read-mode.patch",
-      "0199-esp32s3-shared-perf-clock.patch"
+      "0199-esp32s3-shared-perf-clock.patch",
+      "0200-retained-esp32s3-crashdump.patch"
     ]
   },
   "mcuboot": {

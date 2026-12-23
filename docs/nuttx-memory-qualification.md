@@ -2,6 +2,67 @@
 
 A Rust allocator counter can tell you what a Rust operation requested. It cannot show how much heap NuttX reclaimed, or how close a worker came to exhausting its stack. This qualification uses NuttX’s process filesystem diagnostics on a Cortex-M33/MPS2 image to measure those operating-system resources. [Rust allocator measurements](memory-qualification.md) cover the complementary application view.
 
+## Retained crash reporting
+
+A fatal failure can happen when normal logging, network output or the heap is
+unusable. The CoreS3 Motion Tracker and CoreS3/Freenove Home Cam product profiles
+select the native NuttX early board crashdump and reset on a fatal assertion. The record is
+written using the chip's existing no-load RTC SRAM section and reported through
+NuttX syslog during the next boot. The crash path does no formatted output,
+ordinary logging, heap allocation or inter-core locking. Each CPU owns one
+64-byte record (128 bytes of RTC SRAM for two CPUs), committed with a checksum
+and a final validity word. Record creation precedes normal panic notifiers and
+peer-CPU rendezvous. A second fault on the same CPU before the report preserves
+the initiating record. There is no recorder task or new application queue.
+
+The record contains the CPU, task ID and up to 16 bytes of its name, saved PC
+and stack pointer, and a failure kind and detail. Native assertions include the
+available source basename and line. The scheduler's stack-margin assertion
+retains its configured margin. The current Rust immediate-abort allocation
+path supplies the requested bytes, and an immediate Rust panic records the
+actual Xtensa exception and PC. Resolve the PC against the exact firmware ELF
+with the target `addr2line`; an illegal-instruction exception alone does not
+identify the Rust source operation. Ordinary fallible reservations and native
+allocation requests keep their recoverable error contracts. Diagnostic builds
+that explicitly retain ordinary Rust panic formatting can still encounter its
+logging, TLS and allocation dependencies before reaching native abort.
+
+The chip reset reason is reported separately, using the existing ESP32-S3
+reset-reason source. Hardware watchdog reset causes can be observed without a
+software crash record. A watchdog that resets the device before code can run
+cannot supply a reliable PC or task ID. RTC SRAM retention is for warm resets
+while its power domain remains intact. Full power loss, inaccessible memory,
+a fault before the recorder can execute and physical reset timing are outside
+this qualification. The record is consumed after boot reporting, after which
+ordinary RAMLOG retention and telemetry delivery apply. Stack-margin reporting
+requires an enabled margin check, as in the diagnostic and qualification profiles.
+
+The [retained crash SIL fixture](../tests/nuttx-std/resources/retained-crash.py)
+uses the normal `cargo nxrs build` entry and the ESP32-S3 QEMU image. It executes
+actual Rust fallible and infallible allocations, panic, explicit abort, and
+corruption of the configured 256-byte margin through the native scheduler.
+It verifies the current task, cause, detail, nonzero context addresses and CPU
+after reboot, then performs a normal software reset and checks for stale data.
+Both guest cores run with single-threaded TCG to avoid the pinned emulator's
+parallel-translation warm-reset hang. This exercises kernel and native reset
+behavior, without qualifying physical simultaneous faults. In the pinned QEMU
+build, MWDT and RTC watchdog tests reported active timers with zero remaining
+time and did not reset. Prior physical watchdog reset-cause qualification is
+recorded in the [peripheral tests](../tests/nuttx-std/peripherals/README.md).
+The fatal-record path is ESP32-S3-specific; other targets retain their existing
+native reset-cause and diagnostic behavior until their retention backend is
+qualified.
+
+A matched two-core Motion Tracker QEMU firmware build with BLE, cellular TLS,
+display and navigation enabled used the current SDK and immediate-abort Rust
+policy in both images. Enabling the early record changes the linked flash from
+860,823 to 858,343 bytes and static resident RAM from 150,260 to 147,436 bytes,
+including the 128-byte RTC record. The packaged image shrank by 992 bytes.
+The non-returning native callback reduces `_assert` from 926 to 96 linked
+bytes and removes 864 bytes of unused register-dump storage. No application stack reservation or heap pool changes were needed.
+These are ELF and packaged-image measurements; they do not measure stack peaks
+or fault latency on physical devices.
+
 ## Diagnostic builds
 
 Add this to a flat NuttX product profile that uses the default allocator.

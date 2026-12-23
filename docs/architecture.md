@@ -70,6 +70,8 @@ fixed `fmt::Write` sink can avoid output allocation, but arbitrary `Display`,
 or bounded crash path. Panic, OOM and ISR reporting require their own qualified
 resource and output behavior. A fatal path must not depend on successfully
 acquiring the resource whose failure it is reporting.
+See the [NuttX retained crash reporting](nuttx-memory-qualification.md#retained-crash-reporting)
+contract and fault-injection test for qualified native reset paths.
 
 A Rust worker's explicit stack reservation belongs to its owning HAL, service
 or application. Use the standard thread builder or shared acquisition helper.

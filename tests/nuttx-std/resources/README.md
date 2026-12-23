@@ -59,3 +59,29 @@ poll. `ppoll` remains forbidden because its signal ABI is unqualified. Raw
 `SIG_IGN` is still mismatched and contained by the std startup correction. The
 `fcntl` descriptor-sanitization fallback remains in use; this remains
 patched-SDK qualification.
+
+## Retained crash reporting on ESP32-S3
+
+The separate `retained-crash` command exercises actual fatal software resets
+on two guest CPUs. Its ordinary Rust entry requests an impossible but legal
+allocation, panics, calls `abort`, or corrupts the scheduler's configured
+256-byte stack margin. A legal fallible allocation must return an error and
+leave the kernel running. After every fatal reset the console must report the
+correct task, CPU and cause, and return to NuttShell. The last ordinary reboot
+must produce no stale record.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
+  --target esp32s3_retained_crash --bin retained-crash \
+  --command retained_crash --stack-size 8192 \
+  --target-c-source tests/nuttx-std/resources/stack-margin-fault.c \
+  --out target/retained-crash
+python3 tests/nuttx-std/resources/retained-crash.py \
+  --image target/retained-crash/nuttx/nuttx.merged.bin \
+  --output target/retained-crash/console.log
+```
+
+Use the pinned ESP32-S3 QEMU tools. The runner uses single-threaded TCG with
+both guest cores enabled, preserving the guest reset and RTC memory. See the
+[retained crash reporting contract](../../../docs/nuttx-memory-qualification.md#retained-crash-reporting)
+for the native watchdog and physical qualification limits.

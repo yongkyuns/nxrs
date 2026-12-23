@@ -1,0 +1,374 @@
+Subject: [PATCH] retain ESP32-S3 fatal context across warm reset
+
+Use the early board crashdump contract before ordinary panic output.
+
+diff --git a/boards/Kconfig b/boards/Kconfig
+--- a/boards/Kconfig
++++ b/boards/Kconfig
+@@ -5568,6 +5568,16 @@
+ 
+ endchoice # BOARD crashdump method
+ 
++config BOARD_CRASHDUMP_EARLY
++	bool "Record fatal failures before panic output"
++	default n
++	depends on BOARD_CRASHDUMP_CUSTOM && BUILD_FLAT
++	depends on BOARD_RESET_ON_ASSERT = 2
++	---help---
++		The board provides a bounded crashdump that records and resets before
++		panic notifiers, logging or shutdown can depend on failed resources.
++		It also provides board_alloc_failure and board_crashdump_report.
++
+ config BOARD_COREDUMP_DEVPATH
+ 	string "Save Core Dump data with device PATH"
+ 	depends on BOARD_COREDUMP_BLKDEV || BOARD_COREDUMP_MTDDEV
+diff --git a/include/nuttx/board.h b/include/nuttx/board.h
+--- a/include/nuttx/board.h
++++ b/include/nuttx/board.h
+@@ -91,6 +91,7 @@
+ 
+ #include <stdint.h>
+ #include <stdbool.h>
++#include <stddef.h>
+ 
+ #include <nuttx/compiler.h>
+ 
+@@ -833,9 +834,18 @@
+ 
+ #ifdef CONFIG_BOARD_CRASHDUMP_CUSTOM
+ struct tcb_s;
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++noreturn_function
++#endif
+ void board_crashdump(uintptr_t sp, FAR struct tcb_s *tcb,
+                      FAR const char *filename, int lineno,
+                      FAR const char *msg, FAR void *regs);
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++/* An infallible allocation failed. Record the requested size and reset. */
++
++void board_alloc_failure(size_t size, uintptr_t pc) noreturn_function;
++void board_crashdump_report(void);
++#endif
+ #endif
+ 
+ /****************************************************************************
+diff --git a/sched/misc/assert.c b/sched/misc/assert.c
+--- a/sched/misc/assert.c
++++ b/sched/misc/assert.c
+@@ -787,8 +787,10 @@
+ 
+   syslog_flush();
+ 
+-#ifdef CONFIG_BOARD_CRASHDUMP_CUSTOM
++#if defined(CONFIG_BOARD_CRASHDUMP_CUSTOM)
++#  ifndef CONFIG_BOARD_CRASHDUMP_EARLY
+   board_crashdump(up_getsp(), rtcb, filename, linenum, msg, regs);
++#  endif
+ #elif !defined(CONFIG_BOARD_CRASHDUMP_NONE)
+ 
+   /* Dump core information */
+@@ -847,6 +849,14 @@
+   FAR struct tcb_s *rtcb = running_task();
+   struct panic_notifier_s notifier_data;
+   irqstate_t flags;
++
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  /* The board records and resets directly, without waiting for other CPUs
++   * or attempting panic-time logging. The original registers may be NULL.
++   */
++
++  board_crashdump(up_getsp(), rtcb, filename, linenum, msg, regs);
++#endif
+ 
+   if (OSINIT_IS_PANIC())
+     {
+diff --git a/arch/xtensa/src/common/xtensa_assert.c b/arch/xtensa/src/common/xtensa_assert.c
+--- a/arch/xtensa/src/common/xtensa_assert.c
++++ b/arch/xtensa/src/common/xtensa_assert.c
+@@ -75,6 +75,7 @@
+ 
+   /* We get here when a un-dispatch-able, irrecoverable exception occurs */
+ 
++#ifndef CONFIG_BOARD_CRASHDUMP_EARLY
+   board_autoled_on(LED_ASSERTION);
+ 
+   /* Flush any buffered SYSLOG data (from prior to the panic) */
+@@ -84,6 +85,7 @@
+   _alert("Unhandled Exception %d task: %s\n", xptcode,
+          get_task_name(running_task()));
+ 
++#endif
+   PANIC_WITH_REGS("panic", regs);  /* Should not return */
+   for (; ; );
+ }
+@@ -178,6 +180,7 @@
+ 
+   /* We get here when a un-dispatch-able, irrecoverable exception occurs */
+ 
++#ifndef CONFIG_BOARD_CRASHDUMP_EARLY
+   board_autoled_on(LED_ASSERTION);
+ 
+   /* Flush any buffered SYSLOG data (from prior to the error) */
+@@ -187,6 +190,7 @@
+   _alert("User Exception: EXCCAUSE=%04x task: %s\n",
+          exccause, get_task_name(running_task()));
+ 
++#endif
+   PANIC_WITH_REGS("user panic", regs); /* Should not return */
+   for (; ; );
+ }
+diff --git a/drivers/drivers_initialize.c b/drivers/drivers_initialize.c
+--- a/drivers/drivers_initialize.c
++++ b/drivers/drivers_initialize.c
+@@ -24,6 +24,7 @@
+  * Included Files
+  ****************************************************************************/
+ 
++#include <nuttx/board.h>
+ #include <nuttx/clk/clk_provider.h>
+ #include <nuttx/crypto/crypto.h>
+ #include <nuttx/devfreq.h>
+@@ -121,6 +122,9 @@
+   /* Register devices */
+ 
+   syslog_initialize();
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  board_crashdump_report();
++#endif
+ 
+ #ifdef CONFIG_SERIAL_RTT
+   serial_rtt_initialize();
+diff --git a/libs/libc/stdlib/lib_abort.c b/libs/libc/stdlib/lib_abort.c
+--- a/libs/libc/stdlib/lib_abort.c
++++ b/libs/libc/stdlib/lib_abort.c
+@@ -28,6 +28,8 @@
+ 
+ #include <stdlib.h>
+ #include <pthread.h>
++#include <assert.h>
++#include <nuttx/board.h>
+ 
+ /****************************************************************************
+  * Public Functions
+@@ -68,5 +70,19 @@
+    * _exit() will close all open files and terminate the thread.
+    */
+ 
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  PANIC_WITH_REGS("abort", NULL);
++#endif
+   _exit(EXIT_FAILURE);
+ }
++
++/* Called by the NuttX Rust immediate-abort allocation error handler. */
++
++void nuttx_alloc_failure(size_t size)
++{
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  board_alloc_failure(size, (uintptr_t)__builtin_return_address(0) - 1);
++#else
++  __builtin_trap();
++#endif
++}
+diff --git a/arch/xtensa/src/esp32s3/Make.defs b/arch/xtensa/src/esp32s3/Make.defs
+--- a/arch/xtensa/src/esp32s3/Make.defs
++++ b/arch/xtensa/src/esp32s3/Make.defs
+@@ -34,6 +34,10 @@
+ CHIP_CSRCS += esp32s3_rtc_gpio.c esp32s3_libc_stubs.c esp32s3_spi_timing.c
+ 
+ # Configuration-dependent ESP32-S3 files
++
++ifeq ($(CONFIG_BOARD_CRASHDUMP_EARLY),y)
++CHIP_CSRCS += esp32s3_crashdump.c
++endif
+ 
+ ifneq ($(CONFIG_ARCH_IDLE_CUSTOM),y)
+ CHIP_CSRCS += esp32s3_idle.c
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_crashdump.c b/arch/xtensa/src/esp32s3/esp32s3_crashdump.c
+new file mode 100644
+--- /dev/null
++++ b/arch/xtensa/src/esp32s3/esp32s3_crashdump.c
+@@ -0,0 +1,183 @@
++/* arch/xtensa/src/esp32s3/esp32s3_crashdump.c
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <nuttx/config.h>
++#include <nuttx/arch.h>
++#include <nuttx/board.h>
++#include <nuttx/sched.h>
++#include <syslog.h>
++#include <stdint.h>
++#include <string.h>
++
++#include "sched/sched.h"
++#include "xtensa.h"
++#include "esp32s3_reset_reasons.h"
++
++#define CRASH_MAGIC 0x43525331u
++
++/* RTC SRAM is outside the general heap and is not initialized on a warm
++ * reset. Each CPU has private storage, so a fault cannot wait for its peer.
++ * Words are committed last with a checksum to reject interrupted writes.
++ */
++
++enum crash_kind
++{
++  CRASH_ASSERT = 1,
++  CRASH_EXCEPTION,
++  CRASH_STACK_MARGIN,
++  CRASH_ABORT,
++  CRASH_ALLOC
++};
++
++struct crash_record
++{
++  uint32_t magic;
++  uint32_t kind;
++  uint32_t detail;
++  uint32_t pc;
++  uint32_t sp;
++  uint32_t pid;
++  char task[16];
++  char source[20];
++  uint32_t checksum;
++};
++
++static volatile struct crash_record g_crash[CONFIG_SMP_NCPUS]
++  __attribute__((section(".rtc.bss"), aligned(4)));
++
++static uint32_t crash_checksum(const volatile struct crash_record *record)
++{
++  const volatile uint8_t *bytes = (const volatile uint8_t *)record;
++  uint32_t hash = CRASH_MAGIC;
++  unsigned int i;
++
++  for (i = sizeof(record->magic); i < offsetof(struct crash_record, checksum); i++)
++    {
++      hash = (hash ^ bytes[i]) * 16777619u;
++    }
++
++  return hash;
++}
++
++static bool crash_valid(const volatile struct crash_record *record)
++{
++  return record->magic == CRASH_MAGIC &&
++         record->kind >= CRASH_ASSERT && record->kind <= CRASH_ALLOC &&
++         record->checksum == crash_checksum(record);
++}
++
++static void copy_text(volatile char *dest, size_t size, const char *text)
++{
++  unsigned int i;
++  for (i = 0; i < size; i++)
++    {
++      dest[i] = *text;
++      if (*text != '\0')
++        {
++          text++;
++        }
++    }
++}
++
++static void noreturn_function save_crash(enum crash_kind kind, uint32_t detail, uintptr_t pc,
++                       uintptr_t sp, struct tcb_s *tcb, const char *source)
++{
++  volatile struct crash_record *record;
++  const char *name = tcb ? get_task_name(tcb) : "";
++
++  up_irq_save();
++  record = &g_crash[this_cpu()];
++  if (crash_valid(record))
++    {
++      /* Preserve the initiating failure if startup crashes before reporting. */
++      up_systemreset();
++    }
++
++  record->magic = 0;
++  __asm__ __volatile__("memw" ::: "memory");
++  record->kind = kind;
++  record->detail = detail;
++  record->pc = pc;
++  record->sp = sp;
++  record->pid = tcb ? (uint32_t)tcb->pid : UINT32_MAX;
++  copy_text(record->task, sizeof(record->task), name);
++  copy_text(record->source, sizeof(record->source), source);
++
++  record->checksum = crash_checksum(record);
++  __asm__ __volatile__("memw" ::: "memory");
++  record->magic = CRASH_MAGIC;
++  __asm__ __volatile__("memw" ::: "memory");
++  up_systemreset();
++  __builtin_unreachable();
++}
++
++void board_crashdump(uintptr_t sp, struct tcb_s *tcb,
++                     const char *filename, int linenum,
++                     const char *msg, void *regs)
++{
++  uint32_t *context = regs;
++  enum crash_kind kind = CRASH_ASSERT;
++  uint32_t detail = linenum;
++  const char *source = filename ? filename : "";
++  const char *separator = strrchr(source, '/');
++  if (separator)
++    {
++      source = separator + 1;
++    }
++
++  if (msg && strcmp(msg, "stack margin overwritten") == 0)
++    {
++      kind = CRASH_STACK_MARGIN;
++#ifdef CONFIG_STACKCHECK_MARGIN
++      detail = CONFIG_STACKCHECK_MARGIN;
++#endif
++    }
++  else if (msg && strcmp(msg, "abort") == 0)
++    {
++      kind = CRASH_ABORT;
++      detail = 0;
++    }
++  else if (up_interrupt_context() && context && msg &&
++           (strcmp(msg, "user panic") == 0 || strcmp(msg, "panic") == 0))
++    {
++      kind = CRASH_EXCEPTION;
++      detail = context[REG_EXCCAUSE];
++    }
++
++  save_crash(kind, detail, context ? context[REG_PC] : (uintptr_t)__builtin_return_address(0),
++             context ? context[REG_A1] : sp, tcb, source);
++}
++
++void board_alloc_failure(size_t size, uintptr_t pc)
++{
++  save_crash(CRASH_ALLOC, size, pc, up_getsp(), running_task(), "");
++  __builtin_unreachable();
++}
++
++void board_crashdump_report(void)
++{
++  unsigned int cpu;
++  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
++    {
++      volatile struct crash_record *record = &g_crash[cpu];
++      if (crash_valid(record))
++        {
++          const char *kind = record->kind == CRASH_ALLOC ? "allocation" :
++                             record->kind == CRASH_STACK_MARGIN ? "stack-margin" :
++                             record->kind == CRASH_EXCEPTION ? "exception" :
++                             record->kind == CRASH_ABORT ? "abort" : "assert";
++          syslog(LOG_ERR, "Previous crash: %s detail=%lu cpu=%u pid=%ld "
++                 "task=%.16s pc=%08lx sp=%08lx source=%.20s\n", kind,
++                 (unsigned long)record->detail, cpu, (long)record->pid,
++                 (const char *)record->task, (unsigned long)record->pc,
++                 (unsigned long)record->sp, (const char *)record->source);
++        }
++
++      record->magic = 0;
++    }
++
++  /* Hardware reset reasons survive a watchdog that cannot run a handler. */
++
++  syslog(LOG_INFO, "ESP32-S3 reset reason: %u\n", esp32s3_reset_reasons(0));
++}
