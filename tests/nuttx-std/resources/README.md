@@ -137,6 +137,6 @@ PYTHONPATH=tests python3 tests/nuttx-std/resources/retained-crash-device.py \
 The runner reconnects to USB CDC after reset and checks the same failure kinds,
 CPU, detail, PID and execution addresses. It expects the native forced reset
 reason for software failures and timer expiry for the watchdog. The Pico's
-compact record retains numeric context. Physical qualification is pending,
-including both-core reboot recovery and POWMAN retention. Restore and verify
-the original flash after the test.
+compact record retains numeric context. Two complete physical runs verified
+both-core reboot recovery, POWMAN retention and watchdog expiry. Restore and
+verify the original flash after the test.

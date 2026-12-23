@@ -71,6 +71,9 @@ def exercise(port, output, board):
 
     try:
         boot = boot_log(console)
+        if pico and oracle['RECORD'].search(boot):
+            reset('reboot', 'initial-reboot')
+            boot = boot_log(console)
         assert oracle['RESET_REASON'].search(boot) and not oracle['RECORD'].search(boot), boot
         fallible(console)
         ps = console.shell('ps')
@@ -82,7 +85,7 @@ def exercise(port, output, board):
         console = connect(port, output, 'remaining-faults')
         boot = boot_log(console)
         reason = oracle['RESET_REASON'].search(boot)
-        if reason is None:
+        if pico or reason is None:
             reset('reboot', 'history-reboot')
             boot = boot_log(console)
             reason = oracle['RESET_REASON'].search(boot)

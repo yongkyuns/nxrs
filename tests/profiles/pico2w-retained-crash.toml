@@ -3,6 +3,9 @@ extends = "pico2w-std-qualification"
 cpus = 2
 hal = { watchdog = "nuttx" }
 
+[build]
+panic-immediate-abort = true
+
 [watchdog]
 device = "/dev/watchdog0"
 mode = "runtime"

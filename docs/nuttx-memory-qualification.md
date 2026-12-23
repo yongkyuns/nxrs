@@ -8,8 +8,8 @@ A fatal failure can occur when normal logging, network output or the heap is
 unusable. NuttX can retain a small record before panic notifiers, logging or
 peer-CPU rendezvous, reset the system, and report the record through syslog at
 boot. The CoreS3 Motion Tracker and CoreS3/Freenove Home Cam profiles select
-this early board crashdump. The RP2350 backend is available in its qualification
-profile while physical qualification is pending.
+this early board crashdump. The Pico 2 W qualification profile enables the
+RP2350 backend and both cores.
 
 The native recorder in `sched/misc/crashdump.c` shares fault classification,
 checksums, commit ordering and boot reporting. The target supplies retained
@@ -47,7 +47,9 @@ reset uses the watchdog's forced reset and the same reset-domain selection as
 watchdog expiry to reset both processors. RP2350 SMP also requires the SRAM
 MPU mapping on each core to make exclusive atomic operations visible to the
 global monitor. NXRS backports the [NuttX SMP correction](https://github.com/apache/nuttx/pull/21092)
-from upstream. See the [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf)
+from upstream. The RP2350 interrupt initialization colors both interrupt
+stacks on CPU 0 before IRQs are enabled or CPU 1 starts. This gives the
+native interrupt-stack margin check valid unused-stack markers. See the [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf)
 for the scratch registers and reset domains.
 
 The hardware reset reason describes the most recent reset. An expiry that
@@ -83,13 +85,21 @@ the next ordinary reboot.
   both last records and subsequent fallible allocations succeeded. The current
   shared implementation has passed SIL. Physical CoreS3 retesting of the new
   slot layout remains pending.
-- The two-core Pico 2 W qualification image builds through the normal NXRS
-  path with a 256-byte margin and native watchdog. The first physical SMP
-  image did not enumerate USB. The corrected build includes the upstream SRAM
-  mapping and a chip-wide native forced reset. A physical BOOTSEL reconnect is
-  needed to install and test that build. Earlier physical Pico 2 W watchdog
-  expiry already reported `MainWatchdog` through `boot::reset_cause()` in the
-  [peripheral tests](../tests/nuttx-std/peripherals/README.md).
+- Two complete physical Pico 2 W runs passed the fault suite with both cores
+  enabled, a 256-byte margin, 2 KiB interrupt stacks and immediate-abort Rust
+  policy. The 8 MiB OOM and stack-margin corruption ran on CPU 1. Panic
+  (`CFSR=65536`) and explicit abort ran on CPU 0. Each forced hardware reset
+  reported reason 2 and the expected compact record. An additional normal
+  reboot preserved the OOM history. The three-second watchdog expiry reported
+  reason 1 and preserved both preceding records. The final ordinary reboot
+  retained the two records as history, and fallible allocations succeeded
+  after every reset. The fixture image occupies 153,872 flash bytes and
+  24,600 static RAM bytes. The retained slots occupy 32 bytes of POWMAN
+  registers. During startup diagnosis the IRQ margin assertion exposed
+  uncolored interrupt stacks. Initializing both stacks before IRQ delivery
+  resolved the boot failure with the guard enabled. Earlier physical Pico 2 W
+  watchdog expiry also reported `MainWatchdog` through `boot::reset_cause()` in
+  the [peripheral tests](../tests/nuttx-std/peripherals/README.md).
 
 A matched two-core Motion Tracker QEMU firmware build with BLE, cellular TLS,
 display and navigation enabled used the current SDK and immediate-abort Rust
