@@ -135,12 +135,16 @@ impl<S: Imu> Device<S> {
                 match drained {
                     Ok(Some(count)) => {
                         snapshot_retries = 0;
-                        self.signal.drained(count)?;
+                        // An asserted IRQ with an empty FIFO may be transient.
+                        // Retry at the delivery cadence within the same deadline.
+                        let pending = self.signal.drained()?;
                         let now = Instant::now();
                         if count != 0 {
                             progress_deadline = now + progress_window;
                         } else if now >= progress_deadline {
                             return Err(DeviceError::SampleTimeout);
+                        } else if pending && !self.signal.retry(wake, period, progress_deadline)? {
+                            break;
                         }
                     }
                     Ok(None) => break,

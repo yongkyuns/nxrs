@@ -235,6 +235,13 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa \
             --qemu-data target/tracker-qemu \
             --log target/tracker-devices/devices.log
+          # Timing fault injection uses guest wall time so host scheduling
+          # cannot turn ordinary peer delays into accelerated-time silence.
+          python3 tests/nuttx-std/tracker-sim/run.py \
+            target/tracker-devices/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa \
+            --qemu-data target/tracker-qemu \
+            --gnss-readiness --wall-clock --log target/tracker-devices/gnss-jitter.log
       - name: Qualify ESP32-S3 periodic clock adjustment
         run: |
           source target/qemu-tools/environment.sh

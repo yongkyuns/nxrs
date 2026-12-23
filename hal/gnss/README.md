@@ -76,6 +76,11 @@ The UART worker combines the existing aiding deadline with a source-progress
 deadline of four navigation intervals, with a one-second minimum. A new valid
 fix or no-fix report renews the window independently of sink admission. Repeated
 epochs, satellite/time-only reports and aiding traffic leave the deadline intact.
+A duplicate no-fix report for an already accepted position epoch is ignored.
+The window tolerates delayed and fragmented reports and intermittent corrupt
+frames if a new navigation epoch arrives before the progress check. At the
+deadline, the worker allows one final bounded, nonblocking read so a partial
+frame can finish after a delayed wake. The deadline itself is unchanged.
 Loss of reports ends the session with `ReportTimeout`. Rejected frames without
 a fresh navigation report end it with `InvalidData`. A valid no-fix stream can
 continue throughout a GNSS signal outage. Cleanup preserves the original stream

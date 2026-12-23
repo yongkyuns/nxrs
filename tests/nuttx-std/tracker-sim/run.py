@@ -232,11 +232,12 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
     gnss = NeoM9n(peer)
     console = process.stdout.fileno()
     cursor = 0
+    jitter_step = 0
     for wire in (modem_wire, gnss_wire):
         wire.settimeout(1)
 
     def until(pattern):
-        nonlocal cursor
+        nonlocal cursor, jitter_step
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline and len(transcript) <= 1024 * 1024:
             if match := re.search(pattern, transcript[cursor:], re.M):
@@ -264,6 +265,20 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
             # Send the test fix once the guest has opened the event stream.
             if not gnss.fix_sent and b'\nTRACKER_GNSS_READY\n' in transcript:
                 gnss.send_fix()
+            if jitter_step == 0 and b'\nTRACKER_GNSS_JITTER 1\n' in transcript:
+                corrupt = bytearray(gnss.fix_packet(2000, replay=True))
+                corrupt[-1] ^= 1
+                gnss_wire.sendall(
+                    gnss.fix_packet(1000, replay=True) +
+                    gnss.fix_packet(1000, replay=True, valid_fix=False) +
+                    corrupt +
+                    gnss.fix_packet(3000, replay=True, valid_fix=False))
+                jitter_step = 1
+            if jitter_step == 1 and b'\nTRACKER_GNSS_JITTER 2\n' in transcript:
+                packet = gnss.fix_packet(5000, replay=True)
+                gnss_wire.sendall(packet[:40])
+                gnss_wire.sendall(packet[40:])
+                jitter_step = 2
         raise TimeoutError(f'NuttX console did not produce {pattern!r}')
 
     def send(command):
@@ -286,6 +301,8 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
     assert not re.search(rb'PANIC|panicked at|Assertion failed', transcript), transcript
     assert re.findall(rb'^TRACKER_GNSS_PROGRESS_TIMEOUT$', transcript, re.M) == [b'TRACKER_GNSS_PROGRESS_TIMEOUT']
     if gnss_readiness:
+        assert jitter_step == 2
+        assert re.findall(rb'^TRACKER_GNSS_JITTER PASS$', transcript, re.M) == [b'TRACKER_GNSS_JITTER PASS']
         assert peer.dropped and gnss.fix_sent and gnss.writes == [1, 7, 1, 7, 1, 7], gnss.writes
         assert gnss.navigation == (1000, 1) and gnss.satellite_rate == 0
         elapsed_ms, = re.findall(rb'^TRACKER_GNSS_TIMEOUT (\d+) ms$', transcript, re.M)

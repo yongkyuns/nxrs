@@ -34,6 +34,7 @@ struct Fake {
     irq_silent: bool,
     periodic_wake: bool,
     repeat_periodic: bool,
+    fill_on_wait: bool,
     ambiguous_lengths: u8,
     registrations: usize,
     unregisters: usize,
@@ -64,6 +65,7 @@ impl Fake {
             irq_silent: false,
             periodic_wake: false,
             repeat_periodic: false,
+            fill_on_wait: false,
             ambiguous_lengths: 0,
             registrations: 0,
             unregisters: 0,
@@ -169,6 +171,12 @@ pub(super) mod ffi {
         if silent {
             assert!(timeout >= 0);
             std::thread::sleep(std::time::Duration::from_millis(timeout as u64));
+            let mut fake = FAKE.lock().unwrap();
+            if std::mem::take(&mut fake.fill_on_wait) {
+                // The timeout won the wake race, but an IRQ is now pending.
+                fake.irq_wake = true;
+                fake.fifo.extend_from_slice(&[0; 12]);
+            }
             Ok(Readiness::Timeout)
         } else {
             Ok(Readiness::Cancelled)
@@ -181,6 +189,10 @@ pub(super) mod ffi {
         };
         if wake {
             std::thread::sleep(std::time::Duration::from_millis(timeout as u64));
+            let mut fake = FAKE.lock().unwrap();
+            if std::mem::take(&mut fake.fill_on_wait) {
+                fake.fifo.extend_from_slice(&[0; 12]);
+            }
         }
         Ok(wake)
     }
@@ -786,14 +798,15 @@ fn silent_irq_and_periodic_empty_fifo_timeout_and_release_resources() {
     use std::time::{Duration, Instant};
     let _serial = SERIAL.lock().unwrap();
     let file = DeviceFile::new();
-    for (irq, expected) in [
-        (Some(file.path()), DeviceError::InterruptTimeout),
-        (None, DeviceError::SampleTimeout),
+    for (irq, asserted, expected) in [
+        (Some(file.path()), false, DeviceError::InterruptTimeout),
+        (Some(file.path()), true, DeviceError::SampleTimeout),
+        (None, false, DeviceError::SampleTimeout),
     ] {
         reset();
         {
             let mut fake = FAKE.lock().unwrap();
-            fake.irq_asserted = false;
+            fake.irq_asserted = asserted;
             fake.irq_silent = true;
             fake.repeat_periodic = true;
         }
@@ -814,6 +827,38 @@ fn silent_irq_and_periodic_empty_fifo_timeout_and_release_resources() {
         assert_eq!(FAKE.lock().unwrap().registrations, 0);
         // Cleanup releases the lease for an explicit recovery attempt.
         drop(acquire_bmi270(binding(file.path(), irq), default_config()).unwrap());
+        assert_state(State::Available);
+    }
+}
+
+#[test]
+fn transient_empty_irq_and_notification_at_deadline_deliver() {
+    let _serial = SERIAL.lock().unwrap();
+    let file = DeviceFile::new();
+    for asserted in [true, false] {
+        reset();
+        let device =
+            acquire_bmi270(binding(file.path(), Some(file.path())), default_config()).unwrap();
+        {
+            let mut fake = FAKE.lock().unwrap();
+            fake.irq_asserted = asserted;
+            fake.irq_silent = !asserted;
+            fake.periodic_wake = asserted;
+            fake.fill_on_wait = true;
+        }
+        let mut delivered = false;
+        run(
+            device,
+            &AtomicBool::new(false),
+            &File::open(file.path()).unwrap(),
+            &mut |event| {
+                assert!(matches!(event, crate::Event::Sample(_)));
+                delivered = true;
+                false
+            },
+        )
+        .unwrap();
+        assert!(delivered);
         assert_state(State::Available);
     }
 }
@@ -905,7 +950,7 @@ mod diagnostics {
                 &File::open(file.path()).unwrap(),
                 &mut |_| true
             ),
-            Err(crate::DeviceError::Io), // The fake IRQ stays asserted after an empty drain.
+            Ok(()), // The fake cancels the deferred retry after an empty drain.
         );
         assert_eq!(
             Arc::strong_count(&events),

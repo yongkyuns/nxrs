@@ -249,6 +249,14 @@ bool imu_fixture_ready(void)
   return ready;
 }
 
+int imu_fixture_force_irq(bool high)
+{
+  irqstate_t flags = enter_critical_section();
+  int ret = bus_ready() ? sensor_force_irq(high) : -EINVAL;
+  leave_critical_section(flags);
+  return ret;
+}
+
 static int push(const int16_t (*samples)[6], size_t count, bool full)
 {
   irqstate_t flags = enter_critical_section();

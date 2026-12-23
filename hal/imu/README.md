@@ -53,10 +53,14 @@ the driver still checks its FIFO. Late wakes coalesce and empty FIFOs emit nothi
 The native worker allows four applied delivery intervals with a minimum window
 of 250 ms for forward progress after acquisition begins delivering samples. The
 first-use window is at least two seconds to accommodate device and shared-bus
-startup while other capabilities are being configured. A missed IRQ produces `InterruptTimeout` and a
-periodic FIFO that remains empty produces `SampleTimeout`. Only drained samples
-refresh the deadline, independently of sink admission and snapshot retries. The
-same wait remains cancellable. The HAL terminates and cleans up the failed
+startup while other capabilities are being configured. A missing IRQ at the deadline produces
+`InterruptTimeout`. An asserted IRQ with an empty FIFO can be transient, so the
+worker retries at the delivery cadence up to the existing progress deadline.
+An interrupt or periodic FIFO that remains empty produces `SampleTimeout`.
+Before declaring a timeout, the IRQ path checks pending readiness and the
+periodic path may perform a final drain. Only actual samples refresh the
+deadline, independently of sink admission and snapshot retries. The wait
+remains cancellable. The HAL terminates and cleans up the failed
 session. The caller can reopen after successful cleanup. Failed cleanup
 quarantines the device. The original acquisition fault remains in `join()`.
 This adds one deadline to the existing worker and requires no new allocation,

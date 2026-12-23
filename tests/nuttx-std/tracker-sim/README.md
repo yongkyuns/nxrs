@@ -58,11 +58,17 @@ joining allows reopening while the old session value remains alive. The
 ESP32-S3 QEMU workflow runs this fixture through the native FT5x06/input driver;
 physical touchscreen timing remains separate qualification.
 
-Pass `--gnss-readiness` to run the focused UART readiness and report-progress checks
+Pass `--gnss-readiness --wall-clock` to run the focused UART readiness and report-progress checks
 on the same image.
 The UART1 receiver model withholds a configuration readback after applying the
 new rate. The guest verifies the one-second timeout, restores the original
-rate, and reopens the receiver in the same boot. A separate native NuttX FIFO
+rate, and reopens the receiver in the same boot. The focused mode checks
+delayed reports at 1.4 and 2 second intervals, a duplicate fix, a conflicting
+no-fix report for the accepted epoch, a corrupt checksum, a new no-fix epoch,
+and a split valid fix. The guest must receive the expected reports with no
+terminal fault until the peer deliberately stops sending. Use wall-clock timing
+for this peer-driven jitter test to leave the host time to respond. The normal
+accelerated fixture still checks UART silence. A separate native NuttX FIFO
 is filled to `EAGAIN` to verify that buffered input cannot satisfy a write-only
 poll and that draining the FIFO restores write readiness.
 

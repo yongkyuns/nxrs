@@ -41,7 +41,12 @@ both the event and repeated joins report it. It then leaves the
 FIFO empty and the interrupt low, checks `InterruptTimeout` for BMI270 or
 `SampleTimeout` for LSM6DSO, and verifies recovery with six more samples. The I²C model checks address, native open and
 close. The SPI model checks transaction lock, chip select and wire framing.
-Each runner verifies the selected driver and bus, pass report and shell status.
+A further test delivers three bursts separated by 120 and 180 ms delays.
+The interrupt model temporarily asserts an empty FIFO's IRQ and then holds
+it high permanently. The short gap must recover, while a persistent empty
+FIFO must produce `SampleTimeout`. After the fault, reopen, verify another burst and cancel the
+session. Each runner verifies the selected driver and bus, pass reports and
+shell status.
 
 Every open must complete within one second of guest time. The test prints
 `IMU_OPEN_MS` on initial startup and recovery. This catches scheduler-tick

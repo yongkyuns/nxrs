@@ -96,6 +96,9 @@ ambiguity surfaces as a timeout. Hardware overflow and I/O faults still end
 the session immediately. Each physical acquisition owner bounds the absence of
 useful source progress through its existing wait. An IMU refreshes this deadline
 on actual samples and GNSS on new navigation epochs, including no-fix reports.
+Allow scheduling jitter and transient empty or invalid input within the
+cadence-derived window. Check pending readiness before declaring a timeout;
+a spurious asserted IRQ can retry at the existing delivery cadence.
 Loss of device progress terminates the stream with a typed fault and follows the
 normal cleanup and retained terminal-result contract. No extra monitoring task
 or service polling loop is needed. Reading freshness remains independent of retries.

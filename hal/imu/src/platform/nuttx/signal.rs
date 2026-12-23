@@ -53,10 +53,11 @@ impl Signal {
                 }
                 if !ready.unwrap_or(false) {
                     loop {
+                        let timeout = timeout_ms(progress_deadline);
                         match events::poll(
                             irq.file().as_raw_fd(),
                             Some(cancel.as_raw_fd()),
-                            timeout_ms(progress_deadline),
+                            timeout,
                         ) {
                             Ok(events::Readiness::Cancelled) => return Ok(None),
                             Ok(events::Readiness::Device) => break,
@@ -64,7 +65,10 @@ impl Signal {
                             Err(error) if error.kind() == ErrorKind::Interrupted => {}
                             Err(_) => return Err(DeviceError::Io),
                         }
-                        if Instant::now() >= progress_deadline {
+                        // A notification may have arrived while the task was
+                        // waking from the timed wait. Check pending readiness once
+                        // with a zero timeout before declaring the missing IRQ.
+                        if timeout == 0 {
                             return Err(DeviceError::InterruptTimeout);
                         }
                     }
@@ -81,10 +85,10 @@ impl Signal {
                 let Some(now) = wait_until(cancel, (*next_deadline).min(progress_deadline))? else {
                     return Ok(None);
                 };
-                let due = advance_periodic_deadline(next_deadline, *period, now)
-                    .ok_or(DeviceError::SampleTimeout)?;
+                // If the progress deadline falls between scheduled drains,
+                // make one final read before deciding that the FIFO is empty.
                 Ok(Some(Wake {
-                    periodic_deadline: Some(due),
+                    periodic_deadline: advance_periodic_deadline(next_deadline, *period, now),
                 }))
             }
         }
@@ -103,25 +107,20 @@ impl Signal {
         // The FIFO may keep the watermark asserted after the edge was acknowledged.
         // Retry at the normal delivery cadence even if another edge never arrives.
         let deadline = (Instant::now() + interval).min(progress_deadline);
-        let Some(now) = wait_until(cancel, deadline)? else {
+        if wait_until(cancel, deadline)?.is_none() {
             return Ok(false);
-        };
-        if now >= progress_deadline {
-            return Err(DeviceError::SampleTimeout);
         }
         *ready = Some(true);
         Ok(true)
     }
 
-    pub(super) fn drained(&mut self, count: usize) -> Result<(), DeviceError> {
+    pub(super) fn drained(&mut self) -> Result<bool, DeviceError> {
         if let Self::Interrupt { irq, ready } = self {
             let high = irq.read().map_err(gpio_error)?;
             *ready = Some(high);
-            if high && count == 0 {
-                return Err(DeviceError::Io);
-            }
+            return Ok(high);
         }
-        Ok(())
+        Ok(false)
     }
 
     pub(super) fn close(&mut self) -> Result<(), DeviceError> {

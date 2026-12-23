@@ -24,6 +24,7 @@ enum Input {
     Invalid,
     NoFix,
     RepeatedNoFix,
+    LateSplit,
 }
 static INPUT_MODE: Mutex<Input> = Mutex::new(Input::Fix);
 static FAIL_RESTORE: AtomicBool = AtomicBool::new(false);
@@ -141,7 +142,14 @@ impl Receiver for Source {
                 }));
                 return Ok(());
             }
-            Input::Fix => {}
+            Input::LateSplit if self.epoch == 0 => {
+                // Model a worker dispatched late with only a partial report
+                // in the first bounded read.
+                std::thread::sleep(Duration::from_millis(1_100));
+                self.epoch = 1;
+                return Ok(());
+            }
+            Input::Fix | Input::LateSplit => {}
         }
         self.epoch += 1;
         emit(Ok(Report::Fix(Measurement {
@@ -359,7 +367,7 @@ fn navigation_progress_distinguishes_no_fix_silence_and_invalid_frames() {
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), expected);
         assert_eq!(session.join(), Err(expected));
     }
-    *INPUT_MODE.lock().unwrap() = Input::Fix;
+    *INPUT_MODE.lock().unwrap() = Input::LateSplit;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let mut session = device
         .open(move |event| {
@@ -368,7 +376,7 @@ fn navigation_progress_distinguishes_no_fix_silence_and_invalid_frames() {
         })
         .unwrap();
     assert!(matches!(
-        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        rx.recv_timeout(Duration::from_secs(3)).unwrap(),
         crate::Event::Fix(_)
     ));
     session.join().unwrap();

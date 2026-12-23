@@ -14,6 +14,7 @@ unsafe extern "C" {
     fn imu_fixture_install() -> i32;
     fn imu_fixture_ready() -> bool;
     fn imu_fixture_push(overflow: bool) -> i32;
+    fn imu_fixture_force_irq(high: bool) -> i32;
     fn imu_fixture_idle() -> bool;
 }
 
@@ -71,7 +72,7 @@ fn publish(overflow: bool) {
     assert_eq!(unsafe { imu_fixture_push(overflow) }, 0);
 }
 
-fn check_sample(sample: ImuSample, index: u64, applied: AppliedConfig) {
+fn check_sample(sample: ImuSample, index: u64, sequence: u64, applied: AppliedConfig) {
     let index_f = index as f32;
     let expected_accel = [
         -4096.0 - 256.0 * index_f,
@@ -83,7 +84,7 @@ fn check_sample(sample: ImuSample, index: u64, applied: AppliedConfig) {
         -2048.0 - 128.0 * index_f,
         512.0 + 64.0 * index_f,
     ];
-    assert_eq!(sample.sequence, index + 1);
+    assert_eq!(sample.sequence, sequence);
     assert_eq!(sample.sample_interval_us, applied.delivery_interval_us);
     // Independent fixture expectations for the two chips' native sensitivities.
     let (accel_scale, gyro_scale, capture_time) = match applied.rate_millihz {
@@ -111,15 +112,14 @@ fn finish(session: &mut impl Session, expected: Result<(), DeviceError>) {
     assert!(unsafe { imu_fixture_idle() });
 }
 
-fn sample_burst(applied: AppliedConfig, expect_silence: bool) {
-    let (mut session, inbox) = open(applied);
+fn receive_burst(inbox: &Inbox<Event>, applied: AppliedConfig, offset: u64) {
     publish(false);
     let mut previous = None;
     for index in 0..FRAMES {
         let Event::Sample(sample) = inbox.wait(Some(DEADLINE)).expect("FIFO sample") else {
             panic!("unexpected IMU fault");
         };
-        check_sample(sample, index, applied);
+        check_sample(sample, index, offset + index + 1, applied);
         if let Some(timestamp) = previous.replace(sample.timestamp_us) {
             if sample.is_capture_time {
                 assert_eq!(
@@ -131,6 +131,11 @@ fn sample_burst(applied: AppliedConfig, expect_silence: bool) {
             }
         }
     }
+}
+
+fn sample_burst(applied: AppliedConfig, expect_silence: bool) {
+    let (mut session, inbox) = open(applied);
+    receive_burst(&inbox, applied, 0);
     if expect_silence {
         // After actual samples, the steady-state deadline is much shorter
         // than the first-use allowance.
@@ -150,6 +155,38 @@ fn sample_burst(applied: AppliedConfig, expect_silence: bool) {
         inbox.try_recv().is_err(),
         "unexpected event after the FIFO burst"
     );
+}
+
+fn jitter_bursts(applied: AppliedConfig) {
+    let (mut session, inbox) = open(applied);
+    receive_burst(&inbox, applied, 0);
+    // A rising edge may precede usable FIFO contents, or remain high briefly.
+    // The periodic fixture experiences the same empty-FIFO interval.
+    wait_fixture_ready();
+    assert_eq!(unsafe { imu_fixture_force_irq(true) }, 0);
+    thread::sleep(Duration::from_millis(70));
+    assert_eq!(unsafe { imu_fixture_force_irq(false) }, 0);
+    thread::sleep(Duration::from_millis(50));
+    receive_burst(&inbox, applied, FRAMES);
+    thread::sleep(Duration::from_millis(180));
+    receive_burst(&inbox, applied, 2 * FRAMES);
+
+    // A permanently asserted empty IRQ must still terminate at the existing
+    // progress deadline. It may not spin or fail at the first empty drain.
+    wait_fixture_ready();
+    let started = Instant::now();
+    assert_eq!(unsafe { imu_fixture_force_irq(true) }, 0);
+    assert_eq!(
+        inbox.wait(Some(Duration::from_secs(1))),
+        Ok(Event::Failed(DeviceError::SampleTimeout))
+    );
+    assert!(started.elapsed() >= Duration::from_millis(180));
+    finish(&mut session, Err(DeviceError::SampleTimeout));
+    let (mut reopened, inbox) = open(applied);
+    receive_burst(&inbox, applied, 0);
+    reopened.request_stop().unwrap();
+    finish(&mut reopened, Ok(()));
+    println!("IMU_JITTER PASS samples=24 fault=SampleTimeout");
 }
 
 fn main() {
@@ -187,5 +224,6 @@ fn main() {
     // Prove the lease is available for another complete acquisition.
     sample_burst(applied, false);
 
+    jitter_bursts(applied);
     println!("IMU_QEMU PASS samples=12 overflow=1 reopens=3");
 }

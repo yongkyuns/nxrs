@@ -413,6 +413,7 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
                 let mut progress_deadline = Instant::now()
                     .checked_add(progress_window)
                     .ok_or(DeviceError::InvalidData)?;
+                let mut final_read_pending = true;
                 while !stop.load(Ordering::Acquire) {
                     let deadline = control.as_ref().and_then(crate::aiding::Owner::deadline)
                         .map_or(progress_deadline, |deadline| deadline.min(progress_deadline));
@@ -481,12 +482,18 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
                         progress_deadline = now
                             .checked_add(progress_window)
                             .ok_or(DeviceError::InvalidData)?;
+                        final_read_pending = true;
                     } else if now >= progress_deadline {
-                        return Err(if invalid_since_progress {
-                            DeviceError::InvalidData
-                        } else {
-                            DeviceError::ReportTimeout
-                        });
+                        // A frame can straddle the bounded read at a late
+                        // wake. Give queued data one more nonblocking read.
+                        // Neither noise nor an incomplete frame renews the deadline.
+                        if !core::mem::replace(&mut final_read_pending, false) {
+                            return Err(if invalid_since_progress {
+                                DeviceError::InvalidData
+                            } else {
+                                DeviceError::ReportTimeout
+                            });
+                        }
                     }
                     if let Some(control) = &mut control {
                         if control

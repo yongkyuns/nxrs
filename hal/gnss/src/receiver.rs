@@ -39,7 +39,11 @@ impl<R: Protocol> Receiver<R> {
                 let report = match event {
                     Ok(Report::Fix(report)) => report,
                     Ok(Report::NoFix { epoch_ms }) => {
-                        if self.last_no_fix_epoch != Some(epoch_ms) {
+                        // A second report for an already accepted fix must
+                        // not invalidate that epoch or renew source progress.
+                        if self.last_epoch != Some(epoch_ms)
+                            && self.last_no_fix_epoch != Some(epoch_ms)
+                        {
                             self.last_no_fix_epoch = Some(epoch_ms);
                             emit(Ok(Event::NoFix));
                         }

@@ -43,6 +43,8 @@ def verify(text, status, sensor_name, bus):
         f"IMU_PROGRESS_FAULT {progress_fault}"]
     assert [line for line in text.splitlines() if line.startswith("IMU_STEADY_PROGRESS_FAULT ")] == [
         f"IMU_STEADY_PROGRESS_FAULT {progress_fault}"]
+    assert [line for line in text.splitlines() if line.startswith("IMU_JITTER ")] == [
+        "IMU_JITTER PASS samples=24 fault=SampleTimeout"], text
     reports = [line for line in text.splitlines() if line.startswith("IMU_QEMU ")]
     assert reports == [REPORT], text
     assert re.findall(r"^NXRS_STATUS_([0-9]+)\s*$", status, re.M) == ["0"], status
