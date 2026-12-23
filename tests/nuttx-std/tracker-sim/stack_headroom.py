@@ -12,8 +12,9 @@ STACK_MINIMUM_PERCENT = 15
 STACK_ROW = re.compile(rb'(?m)^[ \t]*(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]+([\w-]+)[ \t]*$')
 
 
-def check_stack_headroom(console, required=STACK_TASKS):
+def check_stack_headroom(console, required=STACK_TASKS, *, after_exit=False):
     peaks = {}
+    incomplete = set()
     complete = False
     for snapshot in re.split(rb'(?m)^PID +SIZE +USED +THREAD NAME\n', console)[1:]:
         tasks = Counter()
@@ -24,10 +25,18 @@ def check_stack_headroom(console, required=STACK_TASKS):
             if name not in required:
                 continue
             size, used = int(size), int(used)
-            assert 0 < used <= size, f'{name}: invalid stack sample {used}/{size} B'
             key = (pid, name)
             capacity, peak = peaks.get(key, (size, 0))
             assert size == capacity, f'{name}: stack size changed for TID {int(pid)}'
+            assert key not in incomplete, f'{name}: sample after incomplete retirement row'
+            # The native monitor initializes StackUsed to zero. A task can
+            # retire between reading StackSize and StackUsed from procfs.
+            # Accept that terminal partial row only after a confirmed exit
+            # and a valid earlier observation of the same task and size.
+            if after_exit and used == 0 and key in peaks:
+                incomplete.add(key)
+                continue
+            assert 0 < used <= size, f'{name}: invalid stack sample {used}/{size} B'
             peaks[key] = size, max(peak, used)
             tasks[name] += 1
         complete |= tasks == required
