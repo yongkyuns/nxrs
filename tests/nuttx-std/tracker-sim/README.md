@@ -429,6 +429,11 @@ Physical CoreS3 qualification remains a separate gate.
 
 For a five-minute export soak with three PPP outages and the repeated complete
 lifecycle checks, pass `--export --export-seconds 300 --ppp-reconnects 3 --timeout 660`.
+
+The same coexistence firmware supports `--source-faults --wall-clock`. The
+fixture keeps both IMUs active, sends valid GNSS no-fix epochs, restores position
+reports, then withholds UART reports. It verifies the reported source fault,
+the two healthy IMUs, and recovery by reopening the tracker.
 The runner repeats the fault sequence and checks that the export catches up
 after each minute. CI runs one sequence.
 

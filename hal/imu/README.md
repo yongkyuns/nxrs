@@ -66,8 +66,10 @@ quarantines the device. The original acquisition fault remains in `join()`.
 This adds one deadline to the existing worker and requires no new allocation,
 worker or queue. Host register-model tests cover both kinds of silence and reopen.
 The QEMU IMU fixture checks the real native poll path for each sensor/bus variant.
-Both I²C wake modes passed the first-use and steady-state timeout and reopen tests. Matched product size
-measurements for the combined sensor checks are in the [GNSS HAL guide](../gnss/README.md).
+Both I²C wake modes passed first-use and steady-state timeout, transient
+empty FIFO, delayed bursts, persistent empty FIFO and reopen tests. The
+jitter case delivered 24 samples including the recovery burst. Matched
+product size measurements are in the [GNSS HAL guide](../gnss/README.md).
 Physical timeout margins and peak stack usage require target qualification.
 NuttX handles interrupt entry; Rust message delivery runs in task context.
 Resource packages own native ABI glue; this HAL contains no C/FFI implementation.
