@@ -38,9 +38,10 @@ CPU's record. This preserves context if a second reset discards RAMLOG before
 delivery. The scheduler's stack-margin assertion retains its configured margin,
 and an immediate Rust allocation failure retains the requested bytes. A Rust
 panic records the Xtensa exception or the Cortex-M33 configurable fault status
-and saved PC. Resolve addresses against the exact firmware ELF with the target
-`addr2line`. Standard fallible allocation requests retain their normal error
-contracts.
+and saved PC. For assertions with no saved exception registers, retain the
+assertion caller address. Resolve addresses against the exact firmware ELF
+with the target `addr2line`. Standard fallible allocation requests retain
+their normal error contracts.
 
 The RP2350 `SYSRESETREQ` register resets the requesting core. The native system
 reset uses the watchdog's forced reset and the same reset-domain selection as
@@ -78,14 +79,12 @@ the next ordinary reboot.
   The fixture substitutes a reserved 16-byte QEMU memory area for the POWMAN
   registers. Its kernel is single-core and its hardware watchdog is outside
   this test.
-- Two physical CoreS3 runs with the preceding 64-byte-per-core implementation
+- Physical CoreS3 runs, including a repeat with the shared 60-byte slots,
   passed OOM on CPU 1, panic on CPU 0, stack-margin corruption on CPU 1, abort on
   CPU 0 and three-second MWDT0 expiry (reset reason 7). The recorded OOM
   survived an intervening USB reset (reason 21). The normal reboot preserved
-  both last records and subsequent fallible allocations succeeded. The current
-  shared implementation has passed SIL. Physical CoreS3 retesting of the new
-  slot layout remains pending.
-- Two complete physical Pico 2 W runs passed the fault suite with both cores
+  both last records and subsequent fallible allocations succeeded.
+- Three complete physical Pico 2 W runs passed the fault suite with both cores
   enabled, a 256-byte margin, 2 KiB interrupt stacks and immediate-abort Rust
   policy. The 8 MiB OOM and stack-margin corruption ran on CPU 1. Panic
   (`CFSR=65536`) and explicit abort ran on CPU 0. Each forced hardware reset
@@ -101,19 +100,21 @@ the next ordinary reboot.
   watchdog expiry also reported `MainWatchdog` through `boot::reset_cause()` in
   the [peripheral tests](../tests/nuttx-std/peripherals/README.md).
 
+The final caller-address correction passed both SIL suites with an additional
+ELF symbol check and the complete physical fault sequence on both boards.
+The abort record on each target resolved to the native `abort` function in
+its exact firmware ELF. Both original flash images were restored and verified.
+
 A matched two-core Motion Tracker QEMU firmware build with BLE, cellular TLS,
 display and navigation enabled used the current SDK and immediate-abort Rust
-policy in both images. The initial early-record implementation changed the linked flash from
-860,823 to 858,343 bytes and static resident RAM from 150,260 to 147,436 bytes,
-including the original 128-byte RTC record. The packaged image shrank by 992 bytes.
-The non-returning native callback reduces `_assert` from 926 to 96 linked
-bytes and removes 864 bytes of unused register-dump storage. No application stack reservation or heap pool changes were needed.
-A matched build with the shared recorder measured 858,519 linked flash bytes
-and 147,428 static RAM bytes, a change of +176 and -8 bytes over the initial
-implementation. The two-core BLE and PPP/TLS coexistence SIL test completed
-43.43 seconds with gap-free export of both IMUs and GNSS through PPP loss and
-collector reconnection. These are ELF and packaged-image measurements; they do
-not measure stack peaks or fault latency on physical devices.
+policy in both images. The shared recorder reduced linked flash from 860,823
+to 858,519 bytes and static resident RAM from 150,260 to 147,428 bytes,
+including the 120-byte retained RTC record. The final packaged image occupies
+909,644 bytes. The non-returning native callback removes unused register-dump
+storage and panic-output paths. Application stack reservations and heap pools
+are unchanged. The two-core BLE and PPP/TLS coexistence SIL test verifies
+gap-free export of both IMUs and GNSS through PPP loss and collector
+reconnection. The footprint figures describe the ELF and packaged image.
 
 ## Diagnostic builds
 
