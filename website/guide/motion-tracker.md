@@ -1,41 +1,145 @@
 # Motion Tracker in the browser
 
-You can try the Motion Tracker dashboard and its pairing flow without a CoreS3. The browser runs a two-core NuttX guest for ESP32-S3. The guest draws the dashboard, and the telemetry panel reads sensor data from its authenticated, simulated Bluetooth LE link.
+How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The recorded drive runs the application on single-core NuttX SIM compiled to WebAssembly, so you can replay a long drive in seconds. The live sensor scenario boots two-core NuttX firmware for ESP32-S3. Both draw the actual firmware dashboard and exchange sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
 
-Use the demo to follow the display and telemetry paths together. Physical sensors and radio behavior need separate board tests.
+Use the demo to follow the sensor, display and telemetry paths together, then see how the profile selects their underlying NuttX resources. The [device emulation guide](emulation.md) explains the differences between these execution environments. Physical sensors and radio behavior need separate board tests.
 
 If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-cores3.md). That reference also links the iPhone pairing steps and the relay for live GNSS aiding.
 
 ## Try the tracker
 
-1. Open **Start browser demo** and wait for **2 cores active** and
-   **Touchscreen ready**.
+1. Open **Start browser demo** and leave **Recorded drive (NuttX SIM, 35:48)**
+   selected. Wait for **1 core active** and **Touchscreen ready**.
 2. Drag down from the small bar at the top of the device display. Tap **IMU 2**.
    Drag down again and tap **GNSS** to switch plots.
-3. Drag down again and tap **PAIR**. The guest opens its pairing screen and
+3. Drag down again and tap **PAIR**. The firmware opens its pairing screen and
    generates a QR code. The browser companion reads that code and connects
    automatically.
 4. Check **Paired over BLE** and watch the sample count advance. Both IMUs
-   and GNSS should show **Live**. Their readings come from the modeled devices.
+   should show **Live**. GNSS waits for the first recorded fix.
+5. Drag down and tap **MAP**. The companion serves geographic tiles rendered
+   from [OpenStreetMap](https://www.openstreetmap.org/copyright) road, park and
+   water data along the recorded route. Select **Accelerate after pairing**
+   to advance through the recording, preserving the recorded sensor timing on
+   the device clock. Turn the switch off to return to real time.
+
+The full recording contains 213,790 IMU measurements and 3,710 GNSS fixes.
+Both IMU instances replay the same measured stream through their own sensor
+sessions. GNSS initially waits 1:44 for its first fix, then has outages of
+128 and 59 seconds. You can observe how the dashboard responds as GNSS goes
+stale and recovers. The full recording took 10.43 seconds median in the Mac
+Chromium verification, about 56 times faster than the previous
+instruction-emulated replay.
+
+For a short run with live device models, select **Live sensor models
+(ESP32-S3)** under **Sensor data**. Wait for **2 cores active**, pair and open
+**MAP**. Both IMUs and GNSS will report modeled measurements, and the map
+shows illustrative tiles. Changing the sensor data selection boots the
+other firmware image.
 
 <!-- motion-tracker-demo -->
 
-**Restart** boots a fresh guest and clears the browser connection. Close the
+**Restart** boots fresh firmware and clears the browser connection. Close the
 demo to stop the emulator.
 
 ### Use the NuttX shell
 
-Open **Serial console**, type `help` or `ps` in **NSH command**, then press
+In **Live sensor models (ESP32-S3)**, open **Firmware console**, type `help` or `ps` in **NSH command**, then press
 **Enter** or select **Send**. The output appears above the command field.
 The demo starts the tracker as a separate NuttX task, so you can run shell
-commands while the touchscreen and telemetry are active.
+commands while the touchscreen and telemetry are active. The recorded SIM
+drive runs its tracker entry directly and displays its firmware console output.
 
 ## What runs where
 
-<figure>
-  <img src="../../docs/assets/nxrs-motion-tracker-browser.svg" alt="An ESP32-S3 flash image boots two NuttX cores inside ESP-EMU. The browser worker connects the touchscreen, GNSS and BLE peers to the guest." width="1180" height="704">
-  <figcaption>The same two-core qualification image boots in QEMU and in ESP-EMU. In the browser, a worker connects the emulated board to the page and to its local peripheral models. <a href="../../docs/assets/nxrs-motion-tracker-browser.svg">Open the architecture diagram</a>.</figcaption>
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-product.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor services, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-product-dark.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor services, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
+  <figcaption>The quick ESP32-S3 profile selects the resources for the same portable application. The sensor services keep acquisition handles, the UI reads normalized observations, and communications owns export and pairing. The native drivers and the emulated devices run beneath those interfaces. <a href="../../docs/assets/nxrs-motion-tracker-product.svg">Open the system diagram</a>.</figcaption>
 </figure>
+
+### How samples move between components
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-software.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and exchanges map requests and replies using the connectivity service and BLE and TLS HALs.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-software-dark.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and exchanges map requests and replies using the connectivity service and BLE and TLS HALs.">
+  <figcaption>Each path has an explicit owner and bounded delivery. The acquisition workers feed both the dashboard and the independent consumers directly. <a href="../../docs/assets/nxrs-motion-tracker-software.svg">Open the software diagram</a>.</figcaption>
+</figure>
+
+The [sensor wiring](../../app/motion-tracker/src/sensors.rs) connects callbacks
+on the HAL acquisition tasks to three reusable service paths.
+
+| Data contract | Delivery and consumer |
+| --- | --- |
+| Latest observations | [Telemetry publication](../../service/telemetry/src/observations.rs) retains current readings for the dashboard and communications. |
+| IMU and GNSS events | [Navigation fusion](../../service/navigation/src/fusion.rs) accepts events through a bounded inbox and computes estimates on one worker. |
+| Ordered measurements | [Telemetry capture](../../service/telemetry/src/export.rs) reserves a bounded pool when full-rate export is admitted. The communications worker drains it when exporting, with explicit loss and fault reporting. |
+
+The [application runtime](../../app/motion-tracker/src/runtime.rs) waits on its
+32-slot inbox for touch, link changes, sensor faults and clock samples. Raw
+measurements go directly to their consumers. Pairing and stop requests update
+retained communications state and wake the
+[communications worker](../../app/motion-tracker/src/communications.rs), which
+uses the connectivity service and the BLE and TLS HALs for the browser path.
+With suitable physical profiles, the same communications owner can also manage
+Wi-Fi or Cat-M connectivity and GNSS aiding. The app coordinates the lifecycle
+of these owners and joins their workers at shutdown.
+
+### Follow the profile
+
+The quick [browser qualification profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml)
+inherits the [modeled devices](../../tests/profiles/esp32s3-qemu-tracker-devices.toml)
+and [H4 dashboard configuration](../../tests/profiles/esp32s3-qemu-tracker-dashboard.toml).
+The two BMI270 devices share one bus and have separate addresses. The aliases
+choose the default and secondary devices.
+
+```toml
+[resources.sensor_bus]
+binding = "qemu_i2c"
+frequency = 400000
+
+[devices.onboard]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[devices.module]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x68
+wake = { kind = "periodic" }
+
+[aliases]
+imu = "onboard"
+imu_secondary = "module"
+```
+
+The [BSP mapping](../../platform/nuttx/resources/esp32s3-devkit.toml) translates
+`qemu_i2c` to `/dev/i2c0` and native `CONFIG_I2C_DRIVER`. The UART binding
+selects `/dev/ttyS1` for GNSS, and the dashboard profile enables the
+`CONFIG_BLUETOOTH_UART_SHIM` H4 controller on UART2. The profile also selects
+`/dev/input0` and `/dev/spi2` for touch and display. The build combines these
+requirements with the board defconfig and validates the resolved `.config`.
+
+In the current [application runtime](../../app/motion-tracker/src/runtime.rs),
+Rust code opens the same logical devices regardless of the board wiring.
+
+```rust,ignore
+let primary = device::imu();
+let secondary = device::imu::secondary();
+```
+
+The sensor composition passes these references to the IMU service, wiring the
+portable endpoints shown above.
+
+On the [physical CoreS3 profile](../../platform/cores3/profiles/m5stack-cores3-dual-imu.toml),
+the default and secondary logical devices still select addresses `0x69` and `0x68`.
+The [board baseline](../../platform/cores3/profile.toml) selects the actual I²C0
+controller and its SDA/SCL pins. The NuttX BSP initializes the hardware and
+registers the endpoint. The browser fixture uses a modeled `i2c_master_s` lower
+half, and the BLE connection uses UART2 rather than the physical radio.
+The [IMU bus tutorial](sensor-bus.md) follows each I²C transaction in detail.
 
 ### Build an ESP32-S3 image
 
@@ -43,67 +147,113 @@ The [Motion Tracker application](../../app/motion-tracker/) is ordinary Rust.
 It uses NXRS capability HALs and the Rust standard library built for
 `xtensa-esp32s3-nuttx`. The
 [qualification profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml)
-selects two guest cores and the NuttX device bindings. The
+selects two emulated cores and the NuttX device bindings. The
 [startup fixture](../../tests/nuttx-std/tracker-sim/dashboard_init.c) registers
 modeled board resources and attaches the NuttX H4 lower half to `/dev/ttyS2`.
 For the interactive image, it launches the tracker before entering NuttShell.
 The result is a merged ESP32-S3 flash image containing the application,
-NuttX and board setup. See [Building for NuttX](firmware.md).
+NuttX and board setup. The published image retains its [recorded source revision](../examples/motion-tracker/README.md).
+See [Building for NuttX](firmware.md).
+
+From the NXRS checkout, use the existing ESP32-S3 build and supply the two
+qualification sources that register the modeled devices and start the dashboard.
+
+```sh
+NXRS_TARGET_C_FLAGS=-DTRACKER_DEMO_AUTOSTART \
+  cargo nxrs build motion_tracker-esp32s3_esp_emu_tracker \
+    --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+    --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+    --out target/tracker-browser
+```
+
+The build directory contains `resolved-profile.json`, `provider-selection.json`
+and `nuttx/.config`. Compare the device names and aliases in the resolved profile
+with the native configuration. The flash image is `nuttx/nuttx.merged.bin`.
 
 ESP-EMU itself is compiled to WebAssembly. It loads the flash image and
 executes the Xtensa instructions and ROM boot path. NuttX starts CPU 1 and
-owns guest scheduling, timers, interrupts, threads, and device access. The
+owns scheduling, timers, interrupts, threads, and device access. The
 browser worker advances the emulated machine in bounded batches and yields
 between them so it can service the peripherals and post frames to the page.
-The two active CPUs are guest cores. The separate
+The two active CPUs belong to the emulated ESP32-S3. The separate
 [preemption witness](../../tests/browser/esp32s3-preemption/README.md)
-checks timer and inter-core interruption of a non-yielding guest task.
+checks timer and inter-core interruption of a non-yielding firmware task.
+
+### Run the recorded drive in NuttX SIM
+
+The [WebAssembly SIM qualification profile](../../tests/profiles/nuttx-wasm-tracker-qualification.toml)
+selects the NuttX capabilities for the recorded drive. A
+[playback overlay](../../tools/sensor-playback.md) supplies the original
+measurement sequence through the IMU and GNSS HAL session contracts. The same
+application, Rust standard library and NuttX kernel run in a browser worker.
+NuttX advances its virtual clock at idle, allowing the recording to progress
+rapidly while retaining the sample timing. The driver path still uses the native
+I²C, SPI, touch and settings interfaces. The Bluetooth host exchanges H4 packets
+through a native RAM UART.
+
+The [SIM build and verification](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive)
+describe the experimental WebAssembly target. The qualification processed
+431,290 fusion inputs, reported zero continuity resets or queue drops and
+returned 88 map replies. CPU-specific instructions, multicore preemption and
+physical device timing require the corresponding QEMU or board test.
 
 ### Move a contact through NuttX
 
-The canvas scales browser pointer coordinates to the guest's 320 × 240 display.
+The canvas scales browser pointer coordinates to the firmware's 320 × 240 display.
 Pointer capture keeps a drag attached to the canvas when the pointer leaves
 its edge. The worker queues press, move and release states, coalesces pending
-moves and waits for the guest's polling counter before advancing to the next
-state. This gives the guest a chance to observe a quick click as a press and
+moves and waits for the firmware's polling counter before advancing to the next
+state. This gives the firmware a chance to observe a quick click as a press and
 a release. [Pointer Events](https://www.w3.org/TR/pointerevents3/#pointer-capture)
 
 The ESP-EMU patch writes one aligned word to the address of the touch fixture
-symbol from the firmware ELF. The [FT6336 board model](../../tests/nuttx-std/tracker-sim/devices.c)
+symbol from the firmware ELF. NuttX SIM exposes the same mailbox through
+its WebAssembly memory. The [FT6336 board model](../../tests/nuttx-std/tracker-sim/devices.c)
 reports that contact through its I²C register response. NuttX's FT5x06 driver
 polls the model and the touch HAL delivers the event to the Rust tracker.
 The tracker recognizes the gesture, selects the tab, and redraws over its
-SPI display path. The worker reads a completed RGB565 panel frame from guest
+SPI display path. The worker reads a completed RGB565 panel frame from emulated
 RAM and copies it to the browser canvas. The tab bar, plots and QR are all
-rendered by the guest.
+rendered by the firmware.
 
-### Pair and read telemetry
+### Pair and exchange data
 
-Tapping **PAIR** tells the guest to advertise its GATT service and draw a QR
-with a fresh pre-shared key. The ESP-EMU patch supplies the guest's simulated
-RNG register with Web Crypto. The browser worker decodes the guest's actual
+Tapping **PAIR** tells the firmware to advertise its GATT service and draw a QR
+with a fresh pre-shared key. In both execution environments, the simulated
+entropy source uses Web Crypto through the selected backend. The browser worker decodes the firmware's actual
 pixels, discovers the tracker service and its read and write characteristics,
 then starts a TLS 1.2 PSK session with a Mbed TLS WebAssembly client.
 The [browser package](../../tests/browser/tracker-demo/README.md) documents
 the third-party inputs.
 
 The worker's controller and central exchange HCI H4 packets with the NuttX
-Bluetooth host through emulated UART2. UART interrupts reach NuttX through
-the ESP32-S3 interrupt matrix. The GATT characteristics carry encrypted TLS
+Bluetooth host through emulated UART2 in the quick demo or the RAM UART in
+the recorded drive. The ESP32-S3 interrupt matrix handles the quick demo
+UART interrupts. The GATT characteristics carry encrypted TLS
 records. The browser displays readings only after the client authenticates
 and decrypts the stream. The report counter and source sequences demonstrate
 that further samples arrive on the same connection.
 
+When the MAP tab requests a tile, its coordinates arrive in an authenticated
+sensor summary. The [browser tile fixture](../../tests/browser/tracker-demo/map-tile.mjs)
+constructs an offline illustrative tile using the shared
+[map response format](../../shared/map/src/wire.rs). The companion sends it
+through the same TLS session and GATT write characteristic. The firmware
+receives, validates and displays the tile. The companion's map reply counter
+records completed writes. In the recorded drive the same companion sends
+pre-rendered map tiles using that wire format. The map tiles and full recording
+are available locally in the site bundle.
+
 ### Connect the sensor models
 
-| Guest path | Demo input or output |
-| --- | --- |
-| NSH UART0 | The browser sends submitted lines to the guest and displays its serial output. |
-| IMU and battery I²C | The board fixture answers for two BMI270s and an AXP2101. The IMU X readings have opposite signs so you can distinguish the sources. |
-| GNSS UART1 | A browser model responds to u-blox configuration commands and sends periodic UBX fixes. |
-| Touch I²C and display SPI | The FT6336 model supplies contact state. The LCD model records the pixels the app writes. |
-| BLE UART2 | The browser controller and central carry the tracker GATT service and TLS pairing traffic. |
-| Settings | The qualification board registers a RAM-backed settings device. Restart creates a fresh guest. |
+| Firmware path | Quick ESP32-S3 demo | Recorded NuttX SIM drive |
+| --- | --- | --- |
+| Console | NSH UART0 input and serial output | Firmware console output |
+| IMU | I²C fixture models two BMI270s with opposite X readings | Two HAL playback sessions |
+| GNSS | UART1 peer answers configuration commands and sends UBX fixes | HAL playback session with recorded fixes and gaps |
+| Battery, touch and display | I²C AXP2101 and FT6336 models, SPI LCD model | Same native device models |
+| BLE | Emulated UART2 H4 controller | RAM UART H4 controller, same browser peer |
+| Settings | RAM-backed settings device | RAM-backed settings device |
 
 On a physical CoreS3, the [hardware profile](../../docs/m5stack-cores3.md)
 builds the same Rust application and Xtensa target with its own board and
@@ -113,20 +263,21 @@ on-board tests.
 
 ## Rebuild and verify
 
-Follow the [firmware and emulator instructions](../../tests/browser/esp32s3-preemption/README.md#motion-tracker-ble-pairing)
+For the quick demo, follow the [firmware and emulator instructions](../../tests/browser/esp32s3-preemption/README.md#motion-tracker-ble-pairing)
 to build the image and patch ESP-EMU. The
 [browser packager](../../tools/build-tracker-browser-demo.sh) cross-compiles
 the browser TLS client and stages the firmware, emulator and local scripts.
-The [website build](../README.md) serves those assets at the same origin and
-loads them when the demo opens. The browser needs a secure origin such as
-HTTPS or loopback. [Web Cryptography API](https://w3c.github.io/webcrypto/)
+For the recorded drive, use the [SIM build](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive)
+with the matching playback overlay. The [website build](../README.md) serves
+the assets at the same origin and loads them when the demo opens. The browser
+needs a secure origin such as HTTPS or loopback.
+[Web Cryptography API](https://w3c.github.io/webcrypto/)
 
-The [Chromium verifier](../../tests/browser/tracker-demo/verify.mjs) drives
-real pointer actions. It checks the guest-rendered selection indicators,
-initiates pairing from the guest, and requires advancing authenticated IMU
-and GNSS samples with both cores active. It also submits an NSH command while
-telemetry is live and checks the guest's reply. It repeats the flow after
-restarting the guest and verifies that a corrupted QR key yields zero samples. The
-verification uses Chromium and a Node static server. Python is used for
-build preparation. The running demo and browser verification require no
-Python process, BLE relay or external service.
+The quick demo [Chromium verifier](../../tests/browser/tracker-demo/verify.mjs) drives
+real pointer actions. It checks the firmware-rendered selection indicators,
+initiates pairing from the firmware, and requires advancing authenticated IMU
+and GNSS samples with both cores active. It checks that a requested mock map
+tile reaches the firmware display and telemetry advances afterward. It also submits an NSH command while
+telemetry is live and checks the firmware's reply. It repeats the flow after
+restarting the firmware and verifies that a corrupted QR key yields zero samples. The
+verification uses Chromium and a Node static server. The [SIM verifier](../../tests/browser/tracker-demo/sim/verify.py) exercises real pointer actions, pairing, playback speed changes, map exchange, native display output and complete recorded sensor counts. Both browser workloads use the local firmware and map assets without an external relay.

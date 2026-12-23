@@ -19,7 +19,7 @@ unsigned 16-bit type used by the pinned Espressif GCC 16.2 toolchain and NuttX
 headers. The compiled gate checks its size, alignment and signedness; a native
 toolchain with a different wide-character model is rejected.
 
-Current SDK context patches are 0013–0018. The native channel and parker
+Current SDK context patches are 0013–0019. The native channel and parker
 implementation bodies are unchanged. Explicit preparation of the older SDKs
 remains available for the frozen compiler/std proposals; it does not relabel
 those proposals or their measured results as current-toolchain qualification.
@@ -28,6 +28,16 @@ These are compatibility fixes for the selected NuttX ABI. The channel and
 parking implementations below make separate choices about RTOS scheduling and
 handoff costs. Upstream [bounded channels](https://doc.rust-lang.org/std/sync/mpsc/)
 already provide a preallocated buffer of fixed size.
+
+## Immediate allocation failure
+
+The [NuttX allocation failure patch](patches/0019-nuttx-immediate-allocation-failure.patch)
+passes the requested byte count to the native fatal handler in current
+NuttX `panic=immediate-abort` builds. The handler avoids Rust formatting,
+allocation error hooks and the ordinary logging path. A fallible allocation
+still returns its normal error. Legacy comparison SDKs keep their pinned
+sources. The patched source and receipt are checked when reusing a private SDK.
+See [retained crash reporting](../../docs/nuttx-memory-qualification.md#retained-crash-reporting).
 
 ## Raw-address backtraces
 

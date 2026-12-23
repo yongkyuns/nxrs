@@ -3,6 +3,7 @@
 #include <builtin/builtin.h>
 #include <errno.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 
 int maintenance_spawn(void)
@@ -14,8 +15,14 @@ int maintenance_spawn(void)
 
 int maintenance_reaped(int pid)
 {
-  int found = waitpid(pid, NULL, WNOHANG);
-  return found < 0 ? (errno == EINTR ? 0 : -errno) : found;
+  int status;
+  int found = waitpid(pid, &status, WNOHANG);
+  if (found <= 0)
+    {
+      return found < 0 && errno != EINTR ? -errno : 0;
+    }
+
+  return WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS ? 1 : 2;
 }
 
 const char *maintenance_hostkey(void)

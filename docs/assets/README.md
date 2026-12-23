@@ -33,11 +33,17 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [Shutdown wait cycle](nxrs-shutdown-wait-cycle.svg) | The dependency between join, a blocked send and the only queue consumer |
 | [Latency boundaries](nxrs-latency-boundaries.svg) | Acquisition, queue delivery and useful output; elapsed time versus CPU time |
 | [Message comparison](nxrs-message-comparison.svg) | Same-board stream p99, generated from the recorded physical results |
+| [Device emulation levels](nxrs-emulation-levels.svg) | CPU instruction, NuttX SIM and capability HAL execution boundaries |
+| [Shared emulation models](nxrs-emulation-model-reuse.svg) | Reusing native device and browser peer models across runtime bridges |
 | [Architecture overview](nxrs-architecture.svg) | Profiles, reusable firmware and the parallel std/peripheral routes to NuttX |
 | [Six call paths into NuttX](nxrs-stack-paths.svg) | Networking, UART, storage, IMU, LED, and threads across the Rust and native boundaries |
 | [Application interfaces](nxrs-interface-boundaries.svg) | Public capability contracts, private providers and ordinary Rust APIs |
 | [Build workflow](nxrs-build-workflow.svg) | Source inputs, selected dependencies, compilation and checked output |
 | [Profile composition](nxrs-profile-composition.svg) | Resources, physical devices, canonical instances and aliases |
+| [Motion Tracker profile and resource ownership](nxrs-motion-tracker-product.svg) | The dashboard and BLE example from generated configuration to the sensor and radio resources |
+| [Home Cam profile and resource ownership](nxrs-home-cam-product.svg) | Shared camera pipeline, browser fixture and physical resource bindings |
+| [Motion Tracker software communication](nxrs-motion-tracker-software.svg) | Typed acquisition events, latest observations, bounded fusion input, ordered export and app control |
+| [Home Cam software communication](nxrs-home-cam-software.svg) | Capture, independent stream and inference workers, network state and metadata |
 | [IMU profile and resource ownership](nxrs-imu-profile-ownership.svg) | The same IMU application with profile-selected chip, bus and wake resources |
 | [Owner event loop](nxrs-owner-event-loop.svg) | Bounded input, one wait, private state and synchronous handling |
 | [Owner lifecycle](nxrs-owner-lifecycle.svg) | Startup, cancellation, joined cleanup and retained failure ownership |

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'">
+  <title>Home Cam firmware playback · NXRS</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+<main>
+  <header class="standalone-heading"><h1>Home Cam firmware playback</h1><p>Choose a JPEG quality and run the camera pipeline on NuttX.</p></header>
+  <div class="controls">
+    <label>JPEG quality <select id="quality"><option value="60">60</option><option value="81" selected>81</option><option value="95">95</option></select></label>
+    <button type="button" id="run" disabled>Run firmware</button>
+    <button type="button" id="stop" disabled>Stop</button>
+  </div>
+  <div class="status-row"><p id="status" role="status" data-phase="loading">Loading firmware details…</p><output id="count">0 frames</output></div>
+  <progress id="progress" value="0" max="40" aria-label="Playback progress"></progress>
+  <section class="preview">
+    <canvas id="video" width="160" height="120" role="img" aria-label="JPEG image received from the Home Cam firmware"></canvas>
+    <dl>
+      <div><dt>Frame sequence</dt><dd id="sequence">—</dd></div>
+      <div><dt>Frame size</dt><dd id="size">—</dd></div>
+      <div><dt>Mean received size</dt><dd id="mean">—</dd></div>
+      <div><dt>Resolution</dt><dd>160 × 120</dd></div>
+    </dl>
+  </section>
+  <details><summary>Firmware console</summary><pre id="console" aria-label="Firmware console"></pre></details>
+  <p class="tutorial-link"><a href="../../guide/home-cam/">View the firmware tutorial</a></p>
+</main>
+</body>
+</html>

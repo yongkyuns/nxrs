@@ -2,7 +2,7 @@ import createTls from './tls-client.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function streamTracker(att, key, onAuthenticated, onSample) {
+export async function streamTracker(att, key, onAuthenticated, onSample, onTile, tileReply, wait = delay) {
     let incoming = [];
     let outgoing = [];
     const tls = await createTls({
@@ -29,13 +29,23 @@ export async function streamTracker(att, key, onAuthenticated, onSample) {
             if (!outgoing.length) return;
             const bytes = Uint8Array.from(outgoing);
             outgoing = [];
-            await att.write(bytes);
+            await att.write(bytes, async () => {
+                await drain();
+                await wait(12);
+            });
         };
         const receive = async () => {
             const data = await att.read();
             if (incoming.length + data.length > 16384) throw new Error('TLS receive buffer exhausted');
             incoming.push(...data);
-            if (!data.length) await delay(12);
+            if (!data.length) await wait(12);
+            return data.length !== 0;
+        };
+        // The legacy firmware consumes incoming map bytes only after queued
+        // telemetry is drained. Empty its egress between TLS records so large
+        // tiles cannot fill the ingress while the firmware waits on output.
+        const drain = async () => {
+            while (await receive()) { /* bounded by the TLS receive buffer */ }
         };
 
         const deadline = performance.now() + 10000;
@@ -47,9 +57,25 @@ export async function streamTracker(att, key, onAuthenticated, onSample) {
             await receive();
         }
 
+        // The same TLS connection carries outbound map responses. Keep one
+        // bounded transfer, and retry a blocked write with the same bytes.
+        const send = async bytes => {
+            const deadline = performance.now() + 20000;
+            for (let offset = 0; offset < bytes.length;) {
+                const chunk = bytes.subarray(offset, offset + 512);
+                tls.HEAPU8.set(chunk, tls._peer_plaintext());
+                const count = result(tls._peer_write(chunk.length), 'write');
+                await flush();
+                offset += count;
+                if (performance.now() >= deadline) throw new Error('Map response timed out');
+                if (!count || offset < bytes.length) await drain();
+            }
+        };
+
         onAuthenticated();
         const decoder = new TextDecoder('utf-8', { fatal: true });
         let line = '';
+        let requestedTile;
         for (;;) {
             const size = result(tls._peer_read(), 'read');
             await flush();
@@ -67,6 +93,16 @@ export async function streamTracker(att, key, onAuthenticated, onSample) {
                     throw new Error('Invalid tracker telemetry');
                 }
                 onSample(sample);
+                if (!sample.tile) requestedTile = undefined;
+                else {
+                    const tile = sample.tile.join('/');
+                    if (tile !== requestedTile) {
+                        const reply = tileReply(sample.tile);
+                        await send(reply);
+                        requestedTile = tile;
+                        onTile(sample.tile, reply[13] === 0);
+                    }
+                }
             }
             if (line.length > 768) throw new Error('Tracker telemetry line exceeded its limit');
         }

@@ -22,10 +22,12 @@
     ["profiles", "Profiles and overlays", "Select devices, resources and target settings"],
     ["sensor-bus", "Switch an IMU from I²C to SPI", "Follow profile-selected Rust types and run four sensor and bus combinations in QEMU or the browser"],
     ["testing", "Testing and debugging", "Host, firmware and on-board tests"],
+    ["emulation", "Device emulation and simulation", "Choose CPU instruction, NuttX SIM, or HAL-level fixtures"],
     ["performance", "Performance and memory", "Understand results and measure your workload"],
     ["troubleshooting", "Troubleshooting", "Resolve setup and runtime errors"],
     ["examples", "NXRS examples", "Learning programs and optional application examples"],
-    ["motion-tracker", "Motion Tracker in the browser", "Drive a two-core NuttX dashboard and pair over a simulated BLE link"],
+    ["motion-tracker", "Motion Tracker in the browser", "Drive a NuttX dashboard, pair over BLE, and accelerate recorded sensor playback"],
+    ["home-cam", "Home Cam in the browser", "Run the camera capture, JPEG encoding and stream pipeline in NuttX"],
     ["status", "Current status", "Implementation, validation and ongoing work"]
   ],
   "sections": [
@@ -33,8 +35,8 @@
     {"title": "Understand NXRS", "pages": ["motivation", "overview", "interfaces"]},
     {"title": "Develop firmware", "pages": ["standard-library", "hardware", "services", "designing-applications", "controller", "pulse-controller", "io"]},
     {"title": "Configure and build", "pages": ["build-system", "profiles", "sensor-bus"]},
-    {"title": "Test and debug", "pages": ["testing", "performance", "troubleshooting"]},
-    {"title": "Examples and status", "pages": ["examples", "motion-tracker", "status"]}
+    {"title": "Test and debug", "pages": ["testing", "emulation", "performance", "troubleshooting"]},
+    {"title": "Examples and status", "pages": ["examples", "motion-tracker", "home-cam", "status"]}
   ],
   "reference": [
     ["architecture.md", "Architecture"],

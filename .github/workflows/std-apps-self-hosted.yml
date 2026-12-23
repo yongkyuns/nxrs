@@ -25,6 +25,7 @@ on:
       - 'platform/*/profiles/**'
       - 'tests/profiles/mock.toml'
       - 'tests/profiles/mps2-an521-mock.toml'
+      - 'tests/profiles/mps2-an521-retained-crash.toml'
       - 'tests/profiles/pico2-mock.toml'
       - 'tests/profiles/esp32s3-qemu-mock.toml'
       - 'tools/platform_config.py'
@@ -76,6 +77,7 @@ on:
       - 'platform/*/profiles/**'
       - 'tests/profiles/mock.toml'
       - 'tests/profiles/mps2-an521-mock.toml'
+      - 'tests/profiles/mps2-an521-retained-crash.toml'
       - 'tests/profiles/pico2-mock.toml'
       - 'tests/profiles/esp32s3-qemu-mock.toml'
       - 'tools/platform_config.py'
@@ -397,6 +399,22 @@ jobs:
           APP: ${{ matrix.app }}
         run: |
           python3 tests/host/run-std-apps-nuttx.py --qemu "$(command -v qemu-system-arm)" --app "$APP" --image "target/firmware/$APP/mps2-an521-mock/nuttx/nuttx" --log "target/firmware/$APP/mps2-an521-mock/console.log"
+      - name: Verify compact retained crash records on Cortex-M33
+        if: matrix.app == 'std-demo'
+        shell: bash
+        run: |
+          set -euo pipefail
+          output=target/firmware/std-demo/mps2-an521-retained-crash
+          mkdir -p "$output"
+          cargo +1.100.0 nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
+            --target mps2_an521_retained_crash --bin retained-crash \
+            --command retained_crash --stack-size 8192 \
+            --target-c-source tests/nuttx-std/resources/stack-margin-fault.c \
+            --target-c-source tests/nuttx-std/resources/compact-crash-storage.c \
+            --out "$output" 2>&1 | tee "$output/build.log"
+          python3 tests/nuttx-std/resources/retained-crash.py \
+            --machine mps2-an521 --qemu "$(command -v qemu-system-arm)" \
+            --nm arm-none-eabi-nm --image "$output/nuttx/nuttx" --output "$output/console.log"
       - name: Capture and verify stopped QEMU heap and task observations
         if: matrix.app == 'std-demo'
         shell: bash

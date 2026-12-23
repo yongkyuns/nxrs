@@ -24,6 +24,16 @@ interface = "wlan0"
 exclusive-station = true
 
 [kconfig.values]
+BOARDCTL = true
+# A fatal error is recorded in RTC SRAM before resetting the board.
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
 # Clear inherited settings that do not apply to this product.
 OTHER_SERIAL_CONSOLE = "default"
 UART0_SERIAL_CONSOLE = "default"
+
+[kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2

@@ -1,7 +1,6 @@
 """Keep one authenticated BLE stream open across loss of the tracker's PPP link."""
 import argparse
 import asyncio
-import base64
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -15,6 +14,7 @@ from bumble.device import Peer
 from bumble.gatt import GATT_CLIENT_CHARACTERISTIC_CONFIGURATION_DESCRIPTOR
 
 from dashboard import SecureStream, Stream, connect, pump, run, wait_until, connect_map_export, luminance
+from qtest import RamUart
 import tile_fixture
 from sensors import check_fix, check_live
 from stack_headroom import STACK_TASKS, check_stack_headroom
@@ -143,16 +143,16 @@ async def stop_stack_monitor(guest):
             await asyncio.sleep(0.05)
 
 
-async def check_stack_guard(guest, panel):
-    base = await panel.word('tracker_console_stack_base')
+async def check_stack_guard(guest, memory):
+    base = await memory.word('tracker_console_stack_base')
     # The adjusted stack base follows TLS data; the guard consists of uint32_t words.
     assert base and base % 4 == 0, f'missing or unaligned console stack base: {base:#x}'
     # Xtensa checks the frame-aligned range inside the configured margin.
     last_word = ((base + STACK_GUARD_BYTES) & ~15) - 4
-    assert int(await panel.query(f'readl {last_word:#x}'), 16) == 0xdeadbeef, (
+    assert await memory.read_word_at(last_word) == 0xdeadbeef, (
         'console stack margin was already touched before the control')
     offset = len(guest.buffer)
-    await panel.query(f'writel {last_word:#x} 0')
+    await memory.write_word_at(last_word, 0)
     guest.command('echo stack-guard-control')
     await wait_until(
         lambda: STACK_GUARD_ASSERTION.search(guest.buffer[offset:]),
@@ -202,15 +202,15 @@ def check_heap_rows(rows):
     return rows
 
 
-async def read_active_heap(panel):
-    request = await panel.word('tracker_heap_ready') + 1
-    assert not await panel.word('tracker_heap_error'), 'heap observer failed to schedule'
-    await panel.query(f'writel {panel.addresses["tracker_heap_request"]:#x} {request}')
+async def read_active_heap(memory):
+    request = await memory.word('tracker_heap_ready') + 1
+    assert not await memory.word('tracker_heap_error'), 'heap observer failed to schedule'
+    await memory.write_word_at(memory.addresses['tracker_heap_request'], request)
     async with asyncio.timeout(5):
-        while await panel.word('tracker_heap_ready') != request:
-            assert not await panel.word('tracker_heap_error'), 'heap observer failed to schedule'
+        while await memory.word('tracker_heap_ready') != request:
+            assert not await memory.word('tracker_heap_error'), 'heap observer failed to schedule'
             await asyncio.sleep(0.05)
-    values = struct.unpack('<14I', await panel.read('tracker_heap_rows', 56))
+    values = struct.unpack('<14I', await memory.read('tracker_heap_rows', 56))
     return check_heap_rows({'Kmem': HeapRow(*values[:7]), 'Umem': HeapRow(*values[7:])})
 
 
@@ -254,51 +254,6 @@ def validate_tracker_heap_cycles(baseline, warm, checked):
             assert row.nfree <= warm[name].nfree, f'{name} cycle {index}: free block count increased'
     assert all(snapshot['Umem'].maxfree >= EXPORT_HEAP_FLOOR for snapshot in [warm, *checked]), (
         'largest free block cannot accommodate the next BLE export capture allocation')
-
-
-class RamUart:
-    """Host end of two native NuttX RAM UART rings, accessed via QEMU qtest."""
-
-    def __init__(self, panel):
-        self.panel = panel
-        self.tx = panel.addresses['tracker_hci_buffers']
-        self.rx = self.tx + RAM_UART_SIZE + 8
-        self.inbound = bytearray()
-
-    def on_packet(self, packet):
-        self.inbound.extend(packet)
-        assert len(self.inbound) <= 2 * RAM_UART_SIZE, 'controller overran its staging buffer'
-
-    async def read(self, address, length):
-        return base64.b64decode(await self.panel.query(f'b64read {address:#x} {length}'), validate=True)
-
-    async def offsets(self, ring):
-        write, read = struct.unpack('<II', await self.read(ring + RAM_UART_SIZE, 8))
-        assert write < RAM_UART_SIZE and read < RAM_UART_SIZE, (write, read)
-        return write, read
-
-    async def describe_rings(self):
-        tx, rx = await self.offsets(self.tx), await self.offsets(self.rx)
-        return f'RAM UART offsets (write, read): guest TX {tx}, guest RX {rx}'
-
-    async def serve(self, receive):
-        while True:
-            write, read = await self.offsets(self.tx)
-            count = min((write - read) % RAM_UART_SIZE, RAM_UART_SIZE - read)
-            if count:
-                packet = await self.read(self.tx + read, count)
-                await self.panel.query(f'writel {self.tx + RAM_UART_SIZE + 4:#x} {(read + count) % RAM_UART_SIZE}')
-                receive(packet)
-            if self.inbound:
-                write, read = await self.offsets(self.rx)
-                if write == read:
-                    length = min(len(self.inbound), RAM_UART_SIZE - 1, RAM_UART_SIZE - write)
-                    encoded = base64.b64encode(self.inbound[:length]).decode()
-                    await self.panel.query(f'b64write {self.rx + write:#x} {length} {encoded}')
-                    await self.panel.query(f'writel {self.rx + RAM_UART_SIZE:#x} {(write + length) % RAM_UART_SIZE}')
-                    del self.inbound[:length]
-            if not count:
-                await asyncio.sleep(0.0005)
 
 
 class OutageStamp(TcpStamp):
@@ -373,10 +328,10 @@ class Scenario:
         self.collector_closures = []
         self.resources = {'active': {}, 'joined': {}, 'stacks': {}}
 
-    async def attach(self, panel, modem_reader, modem_writer, receive_hci, tasks):
+    async def attach(self, memory, modem_reader, modem_writer, receive_hci, tasks):
         host_reader, host_writer = await asyncio.open_connection(sock=self.ethernet)
         self.stamp = OutageStamp(Stream(modem_writer), Stream(host_writer), self.server.server_address[1])
-        hci = RamUart(panel)
+        hci = RamUart(memory, memory.addresses['tracker_hci_buffers'], RAM_UART_SIZE)
 
         async def receive_ethernet():
             try:
@@ -437,7 +392,7 @@ class Scenario:
                 floor = guest.samples[-1]['imu'][0]['received_ms'] + INTERVAL_MS
                 await wait_until(lambda: guest.samples[-1]['imu'][0]['received_ms'] >= floor,
                                  'source progress between heap observations')
-            window.append(await read_active_heap(panel))
+            window.append(await read_active_heap(panel.memory))
             check_active_heap(window[-1])
         for name in ('Kmem', 'Umem'):
             rows = [sample[name] for sample in window]
@@ -458,9 +413,9 @@ class Scenario:
         self.resources['stacks'][label] = check_stack_headroom(bytes(guest.buffer[offset:]), COEXIST_STACK_TASKS)
 
     async def sample_export(self, guest, panel, phone, key, seconds, reconnects):
-        panel_work = panel.addresses['tracker_panel_work_us']
-        await panel.query(f'writel {panel_work:#x} 0x7d0')
-        busy_before = await panel.word('tracker_panel_busy_rows')
+        panel_work = panel.memory.addresses['tracker_panel_work_us']
+        await panel.memory.write_word_at(panel_work, 0x7d0)
+        busy_before = await panel.memory.word('tracker_panel_busy_rows')
 
         before = self.collector_samples[1]['imu1_received_ms']
         previous = None
@@ -480,8 +435,8 @@ class Scenario:
         assert self.collector_samples[collector_connection]['imu1_received_ms'] > before
         assert len(self.tls_connections) == 1 + reconnects
         assert collector_connection not in {number for number, _ in self.collector_closures}
-        assert await panel.word('tracker_panel_busy_rows') > busy_before
-        await panel.query(f'writel {panel_work:#x} 0')
+        assert await panel.memory.word('tracker_panel_busy_rows') > busy_before
+        await panel.memory.write_word_at(panel_work, 0)
         print('PASS: full-rate export reconnected with the same pairing key and continuing cellular TLS', flush=True)
         await panel.wait_pixel(275, 33, 0x57f4)
         await panel.tap(275, 20)
@@ -919,9 +874,9 @@ class Scenario:
                     active[f'live-recovered-{cycle}'] for cycle in range(2, args.ppp_reconnects + 1)])
                 print(f'PASS: {args.ppp_reconnects - 1} recoveries stayed within warm active heap ranges', flush=True)
             await self.check_heap_recovery(guest, panel, phone, key, args.timeout)
-            await panel.query(f'writel {panel.addresses["tracker_heap_request"]:#x} 0xffffffff')
+            await panel.memory.write_word_at(panel.memory.addresses['tracker_heap_request'], 0xffffffff)
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
-            await check_stack_guard(guest, panel)
+            await check_stack_guard(guest, panel.memory)
             return
         stamp.begin_hold()
         await wait_until(lambda: stamp.held_tcp, 'cellular TLS data to stall before pairing')

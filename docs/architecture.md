@@ -70,6 +70,8 @@ fixed `fmt::Write` sink can avoid output allocation, but arbitrary `Display`,
 or bounded crash path. Panic, OOM and ISR reporting require their own qualified
 resource and output behavior. A fatal path must not depend on successfully
 acquiring the resource whose failure it is reporting.
+See the [NuttX retained crash reporting](nuttx-memory-qualification.md#retained-crash-reporting)
+contract and fault-injection test for qualified native reset paths.
 
 A Rust worker's explicit stack reservation belongs to its owning HAL, service
 or application. Use the standard thread builder or shared acquisition helper.
@@ -79,6 +81,15 @@ needs them. Profiles describe hardware and native application entry
 configuration. Ordinary Rust worker stacks require no generated configuration.
 Measure peak usage during representative operation, including faults and
 recovery. Use the existing 20% warning and 15% minimum headroom checks.
+
+An owner that executes native I/O on a worker must keep the caller's retirement
+wait bounded, even when the native operation stalls. Cancel explicitly and
+observe completion before releasing descriptors, callback state, buffers or
+admission. If completion cannot be established, retain those resources until
+the owner retires them or a device reset restores quiescence. Drop requests
+cancellation without joining a potentially stalled native owner. Synchronous
+native APIs use ordinary lifetime-based cleanup and document the blocking
+behavior accepted by their caller.
 
 Record budgets and acceptance evidence with the component. Distinguish startup
 from first use and steady state; include fault and cleanup cases. Use the
@@ -114,6 +125,22 @@ device boundary based on the path the test needs to exercise.
 - **Bus boundary.** To cover the real driver or native I/O, emulate the device
   behind its bus protocol. Microduck's [QEMU UART peer](../tests/microduck-dynamixel/README.md#close-the-loop-with-mujoco)
   exercises packet parsing, request/reply deadlines and recovery.
+
+Execution environment and device boundary are separate choices. CPU instruction
+emulation executes a target image on a modeled MCU. NuttX SIM compiles the
+kernel and firmware for a host runtime while retaining the NuttX device and
+POSIX interfaces. Both can use the same device models at a lower-half
+interface or an attached peer at a bus protocol boundary. A capability fixture
+can instead supply typed measurements on either runtime or on physical hardware.
+Keep model state and protocol behavior reusable, with native registration,
+virtual clocks and host transport adapters specific to their execution
+environment. A profile or fixture connects them without changing the
+application's HAL contracts.
+
+The [device emulation guide](../website/guide/emulation.md) illustrates these
+choices and their test coverage. The browser Motion Tracker demonstrates the
+combined approach: single-core NuttX SIM with recorded sensor HAL sessions and
+modeled native display, touch and BLE devices.
 
 Home Cam's [recorded-video PIL test](../tests/nuttx-std/camera-pil/README.md)
 injects an immutable raw camera source through the camera borrowing contract so

@@ -49,6 +49,8 @@ pub trait Capture {
 
     /// Stop delivery and release the endpoint once buffers have retired.
     /// A timeout retains ownership. Call stop again to finish retirement.
+    /// Native synchronous controls must themselves return for this deadline
+    /// to be observed. Use `stream` to isolate them from the caller.
     fn stop(&mut self, until: Instant) -> Result<(), DeviceError>;
 }
 
@@ -62,7 +64,8 @@ pub trait Stream {
     /// blocks. Sample offsets identify gaps, and a terminal error is sticky.
     fn take(&mut self) -> Result<Option<Block>, DeviceError>;
 
-    /// Cancel the native wait and join before surrendering the capture owner.
+    /// Cancel capture and wait at most 500 ms for the worker. A timeout
+    /// retains the native owner; retry stop to observe completion.
     fn stop(&mut self) -> Result<(), DeviceError>;
 }
 

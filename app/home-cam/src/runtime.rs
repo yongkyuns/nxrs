@@ -320,8 +320,16 @@ pub fn run<C: Camera>(
             })
         })();
         // Reap the maintenance task before releasing Wi-Fi or modifying flash.
-        if let Some(session) = maintenance {
-            session.stop().map_err(|e| Failure::Io("SSH stop", e))?;
+        if let Some(mut session) = maintenance {
+            if let Err(error) = session.stop() {
+                if !session.is_retired() {
+                    // Native SSH may still own sockets or a maintenance shell.
+                    // Quarantine the radio owner as well, until device reset.
+                    std::mem::forget(network);
+                    return Err(Failure::Io("SSH stop", error));
+                }
+                eprintln!("SSH exited: {error}");
+            }
         }
         let retired = network
             .stop()

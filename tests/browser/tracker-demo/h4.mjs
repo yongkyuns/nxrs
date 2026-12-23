@@ -1,6 +1,5 @@
-// One simulated LE link. All traffic into the guest uses H4, ACL and ATT.
-export const word = (bytes, offset = 0) => bytes[offset] | (bytes[offset + 1] << 8);
-export const le = value => [value & 255, value >>> 8];
+// One simulated LE link. All traffic into the firmware uses H4, ACL and ATT.
+import { word, le } from './wire-bytes.mjs';
 const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
 const trackerUuid = [0x00, 0x34, 0x3f, 0x2d, 0x57, 0xc4, 0x4f, 0xbe,
                      0xb7, 0x49, 0x55, 0xa9, 0x6e, 0xde, 0xb1, 0x3c];
@@ -138,7 +137,7 @@ export class H4Controller {
         this.#input.push(...bytes);
         while (this.#input.length >= 4) {
             const acl = this.#input[0] === 2;
-            if (!acl && this.#input[0] !== 1) throw new Error('Invalid guest H4 packet type');
+            if (!acl && this.#input[0] !== 1) throw new Error('Invalid firmware H4 packet type');
             const header = acl ? 5 : 4;
             if (this.#input.length < header) break;
             const length = header + (acl ? word(this.#input, 3) : this.#input[3]);
@@ -172,7 +171,9 @@ class AttClient {
         if (!pending) return;
         if (pdu[0] === pending.response) pending.resolve(pdu.slice(1));
         else if (pdu[0] === 1 && pdu[1] === pending.request) {
-            pending.reject(new Error(`ATT request ${pdu[1]} failed with status ${pdu[4]}`));
+            const error = new Error(`ATT request ${pdu[1]} failed with status ${pdu[4]}`);
+            error.attStatus = pdu[4];
+            pending.reject(error);
         } else pending.reject(new Error(`Unexpected ATT response ${pdu[0]}`));
     }
 
@@ -215,9 +216,21 @@ class AttClient {
         if (!this.#rx || !this.#tx) throw new Error('Tracker RX/TX characteristics missing');
     }
 
-    async write(bytes) {
+    async write(bytes, onBlocked) {
         for (let i = 0; i < bytes.length; i += 20) {
-            await this.#request([0x12, ...le(this.#rx), ...bytes.subarray(i, i + 20)], 0x13);
+            const packet = [0x12, ...le(this.#rx), ...bytes.subarray(i, i + 20)];
+            for (let retries = 0;; retries++) {
+                try {
+                    await this.#request(packet, 0x13);
+                    break;
+                } catch (error) {
+                    // NuttX rejects a full ingress queue before admitting the
+                    // packet. Read pending egress before retrying, as the
+                    // physical companion does. Never replay a timed-out write.
+                    if (error.attStatus !== 0x0e || retries === 32) throw error;
+                    await onBlocked();
+                }
+            }
         }
     }
 

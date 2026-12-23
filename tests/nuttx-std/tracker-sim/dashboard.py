@@ -1,7 +1,6 @@
 """Run the production dashboard with NuttX drivers and an independent BLE peer."""
 import argparse
 import asyncio
-import base64
 from collections import deque
 from dataclasses import replace
 import json
@@ -31,6 +30,7 @@ from PIL import Image
 import zxingcpp
 
 from run import listener
+from qtest import QTestMemory
 import tile_fixture
 from sensors import NeoM9n, check_imus, check_live, check_stale
 
@@ -306,39 +306,22 @@ async def wait_until(predicate, label, timeout=10):
 
 
 class Panel:
-    def __init__(self, reader, writer, addresses):
-        self.reader = reader
-        self.writer = writer
-        self.addresses = addresses
-        self.command_lock = asyncio.Lock()
-
-    async def query(self, command):
-        async with self.command_lock:
-            self.writer.write((command + '\n').encode())
-            response = await asyncio.wait_for(self.reader.readline(), 2)
-        assert response.startswith(b'OK'), response[:128]
-        return response[2:].strip()
-
-    async def word(self, symbol):
-        return int(await self.query(f'readl {self.addresses[symbol]:#x}'), 16)
-
-    async def read(self, symbol, count):
-        response = await self.query(f'b64read {self.addresses[symbol]:#x} {count}')
-        return base64.b64decode(response, validate=True)
+    def __init__(self, memory):
+        self.memory = memory
 
     async def capture(self):
-        pairing_only = 'tracker_pairing_pixels' in self.addresses
+        pairing_only = 'tracker_pairing_pixels' in self.memory.addresses
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            sequence = await self.word('tracker_frame_sequence')
+            sequence = await self.memory.word('tracker_frame_sequence')
             if sequence and sequence % 2 == 0:
                 if pairing_only:
-                    packed = await self.read('tracker_pairing_pixels', WIDTH * HEIGHT // 8)
+                    packed = await self.memory.read('tracker_pairing_pixels', WIDTH * HEIGHT // 8)
                 else:
-                    packed = await self.read('tracker_pixels', WIDTH * HEIGHT // 2)
-                    colors = await self.read('tracker_colors', 32)
-                if sequence == await self.word('tracker_frame_sequence'):
-                    assert await self.word('tracker_model_error') == 0
+                    packed = await self.memory.read('tracker_pixels', WIDTH * HEIGHT // 2)
+                    colors = await self.memory.read('tracker_colors', 32)
+                if sequence == await self.memory.word('tracker_frame_sequence'):
+                    assert await self.memory.word('tracker_model_error') == 0
                     if pairing_only:
                         return Image.frombytes('1', (WIDTH, HEIGHT), packed).convert('L')
                     grayscale = [luminance(color) for color, in struct.iter_unpack('<H', colors)]
@@ -349,10 +332,10 @@ class Panel:
 
     async def touch(self, x, y, event):
         value = x | y << 16 | event << 30
-        await self.query(f'writel {self.addresses["tracker_touch_input"]:#x} {value:#x}')
-        reads = await self.word('tracker_touch_reads')
+        await self.memory.write_word_at(self.memory.addresses['tracker_touch_input'], value)
+        reads = await self.memory.word('tracker_touch_reads')
         deadline = time.monotonic() + 2
-        while await self.word('tracker_touch_reads') - reads < 2:
+        while await self.memory.word('tracker_touch_reads') - reads < 2:
             if time.monotonic() >= deadline:
                 raise TimeoutError('touch controller poll')
             await asyncio.sleep(0.002)
@@ -981,7 +964,8 @@ async def run(args, log, exercise=scenario, attach_controller=None):
                 gps_reader, gps_writer = await asyncio.open_connection(sock=gps_socket)
                 peer_reader, peer_writer = await asyncio.open_connection(sock=peer_socket)
                 q_reader, q_writer = await asyncio.open_unix_connection(path / 'qtest')
-                panel = Panel(q_reader, q_writer, addresses)
+                memory = QTestMemory(q_reader, q_writer, addresses)
+                panel = Panel(memory)
                 guest.gnss = NeoM9n(Stream(gps_writer))
                 tasks.append(asyncio.create_task(pump(gps_reader, guest.gnss.receive)))
                 link = guest.ble_link = BluetoothLink()
@@ -991,7 +975,7 @@ async def run(args, log, exercise=scenario, attach_controller=None):
                     tasks.append(asyncio.create_task(pump(peer_reader, source.parser.feed_data)))
                 else:
                     controller_wire = await attach_controller(
-                        panel, peer_reader, peer_writer, source.parser.feed_data, tasks)
+                        memory, peer_reader, peer_writer, source.parser.feed_data, tasks)
                 guest.controller = H4Controller('NuttX H4', source, controller_wire, link=link, public_address=TRACKER)
                 central = PhoneController('test phone', link=link, public_address='F0:F1:F2:F3:F4:02')
                 phone = Device.with_hci('test phone', Address('F0:F1:F2:F3:F4:A2'), central, central)

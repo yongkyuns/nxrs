@@ -1,0 +1,9 @@
+@import url('../imu/style.css');
+.controls{grid-template-columns:minmax(8rem,1fr) auto auto}
+.status-row{margin-top:1rem}
+.preview{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:1rem;align-items:center;padding:.7rem;border:1px solid var(--line);border-radius:8px;background:var(--surface);margin-bottom:.8rem}
+.preview canvas{width:100%;height:auto;aspect-ratio:4/3;background:#101820;image-rendering:pixelated;border-radius:4px}
+.preview dl{display:grid;grid-template-columns:1fr;gap:.55rem;margin:0}
+.preview dl>div{min-width:0;border-bottom:1px solid var(--line);padding-bottom:.35rem}
+.preview dl>div:last-child{border:0;padding:0}
+@media(max-width:570px){.controls{grid-template-columns:1fr 1fr}.controls label{grid-column:1/-1}.preview{grid-template-columns:1fr;padding:.55rem}.preview dl{grid-template-columns:1fr 1fr}.preview canvas{height:auto}}

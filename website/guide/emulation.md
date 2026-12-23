@@ -1,0 +1,69 @@
+# Device emulation and simulation
+
+Which parts of your firmware need to run to reproduce a fault? A recorded sensor session can exercise an application's data processing. A modeled I²C device can also exercise its chip driver. A CPU emulator can boot a target image and test its interrupt handling. NXRS uses all three approaches, with different costs and coverage.
+
+Choose the smallest execution environment and device boundary that exercise the behavior you need to verify. The production app keeps its normal capability interfaces, ownership and lifecycle. Profiles and test overlays select the device models and resources.
+
+## Choose an execution level
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-emulation-levels.svg" alt="Three firmware stacks. CPU instruction emulation runs the application, services, capability HALs, chip and bus drivers, and NuttX kernel above MCU and device models. NuttX SIM runs these same layers above SIM device models. A HAL-level test uses application and services above a mock or replay HAL and the selected runtime.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-emulation-levels-dark.svg" alt="Three firmware stacks. CPU instruction emulation runs the application, services, capability HALs, chip and bus drivers, and NuttX kernel above MCU and device models. NuttX SIM runs these same layers above SIM device models. A HAL-level test uses application and services above a mock or replay HAL and the selected runtime.">
+  <figcaption>Each stack illustrates a different place to introduce controlled inputs. Orange marks the modeled boundary. Other resources in the same image can use different boundaries. <a href="../../docs/assets/nxrs-emulation-levels.svg">Open the execution diagram</a>.</figcaption>
+</figure>
+
+| Approach | Use it to verify | Trade-offs |
+| --- | --- | --- |
+| CPU instruction emulation (QEMU or ESP-EMU) | Target image boot, CPU-specific code, interrupt and scheduler interactions, native ABI, modeled peripheral I/O | Runs the actual target instructions. Execution and device emulation consume host time. Coverage depends on the MCU and peripheral models. |
+| NuttX SIM (native or WebAssembly) | NuttX scheduler, synchronization, POSIX calls, resource ownership, chip protocols and native driver interfaces | Compiles for the host CPU or WebAssembly and avoids instruction-by-instruction simulation. Device models supply lower-level inputs. The current browser port has one simulated CPU and a virtual clock advancing at idle. |
+| Capability HAL fixture (mock or replay) | Application and service contracts, data processing, overload, faults and lifecycle, using controlled typed inputs | Fast, portable and repeatable. The selected mock or replay capability supplies data at its public API, skipping its physical device protocol and driver path. |
+| Physical board | Actual pin wiring, bus bandwidth, device interrupts, CPU cycles, memory use, radio operation and persistent storage | Measures the deployed configuration. Requires hardware and a defined workload. |
+
+A capability fixture can run on a physical board, in a CPU emulator, in NuttX SIM or in a host test. These are independent choices. The full Motion Tracker browser replay, for example, runs NuttX SIM with the sensor replay HALs and real NuttX display, touch and BLE interfaces.
+
+In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. To qualify MCU register-level controller behavior, use a peripheral model that supports the production MCU driver or a physical board.
+
+The [testing guide](testing.md) also describes portable unit tests, build and ABI checks, which address narrower parts of a firmware change.
+
+## Reuse the models
+
+Keep device behavior independent of its connection to the execution environment. A model can own a register image, FIFO, response bytes or a panel frame. Its transport adapter supplies the particular memory, bus or UART operations. The model can then serve a second runtime where the same device contract is available.
+
+<figure class="architecture-art">
+  <img class="theme-light" src="../../docs/assets/nxrs-emulation-model-reuse.svg" alt="Shared native device fixture source is compiled into either a CPU-emulated image or a NuttX SIM image. Each image connects through an execution-specific memory and UART bridge to shared browser H4, TLS, panel and touch peers.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-emulation-model-reuse-dark.svg" alt="Shared native device fixture source is compiled into either a CPU-emulated image or a NuttX SIM image. Each image connects through an execution-specific memory and UART bridge to shared browser H4, TLS, panel and touch peers.">
+  <figcaption>The tracker fixtures demonstrate reuse both inside NuttX and on the host. The dashed connections select the same source at build time. The bridges connect device memory and UART traffic to the same browser components. <a href="../../docs/assets/nxrs-emulation-model-reuse.svg">Open the device model diagram</a>.</figcaption>
+</figure>
+
+The [Motion Tracker native device fixture](../../tests/nuttx-std/tracker-sim/devices.c) registers modeled devices through the normal NuttX lower-half interfaces, including I²C, SPI and settings storage. Native SIM, QEMU and browser firmware builds reuse that fixture source.
+
+The [native H4 UART helper](../../tests/nuttx-std/tracker-sim/h4_uart.h) shares registration and the RAM ring layout. The [QEMU host adapter](../../tests/nuttx-std/tracker-sim/qtest.py) supplies memory and UART access through QTest, while the [WebAssembly RAM UART adapter](../../tests/browser/nuttx-sim/ram-uart.mjs) carries bytes using the same ring format. Higher-level device peers can consume the resulting byte stream independently of the memory-access mechanism.
+
+In the browser, the shared [tracker peer](../../tests/browser/tracker-demo/tracker-peer.mjs) connects the H4 controller, display and touchscreen components to the app protocol. The [browser SIM port](../../tests/browser/nuttx-sim/README.md) handles the kernel's task contexts and host clock separately from these models.
+
+Use test profiles and overlays to choose device instances and resources. Keep model state, injected failures, transport endpoints and expected results in the test fixtures. Drivers, HALs and services retain their existing typed contracts and lifecycle rules. Record which model and boundary a test actually exercises.
+
+## See the performance difference
+
+The [Motion Tracker demo](motion-tracker.md) is an example of selecting a shallower execution environment for a long recording. Its quick scenario uses the two-core ESP32-S3 instruction emulator. Its recorded drive uses single-core NuttX SIM compiled to WebAssembly and supplies both IMU sessions and GNSS through the playback HALs. Display, touch, BLE and TLS still execute through the firmware.
+
+On the Mac, the full 35-minute 48-second recording took the following wall-clock time in Chromium.
+
+| Test configuration | Elapsed time |
+| --- | ---: |
+| ESP32-S3 instruction emulator with dashboard and simulated BLE | 9 min 42 s |
+| NuttX SIM with complete dashboard and simulated BLE | 10.43 s median of three runs |
+
+The full SIM demo processed 431,290 fusion inputs, produced 25,089 fusion outputs with zero continuity resets or queue drops, and exchanged 88 map replies over BLE/TLS. It completed the recording about 56 times faster than the previous full instruction emulator. The tests exercise a mixed set of modeled boundaries. Their elapsed playback time measures browser simulation throughput. Physical board cycle counts, interrupt deadlines, electrical timing and radio behavior require matched board measurements.
+
+See the [reproducible firmware build and playback verification](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive) for the commands and further scope.
+
+## Pick a fixture to start
+
+- [Build firmware for QEMU](firmware.md) to boot a target image and explore the NuttX shell.
+- [Native NuttX SIM qualification](../../docs/nuttx-sim.md) runs modeled devices and fault/recovery scenarios on a host.
+- [Sensor playback](../../tools/sensor-playback.md) provides recorded measurements through normal capability sessions, including on physical hardware.
+- [IMU bus tutorial](sensor-bus.md) runs the same application with different sensor drivers and bus fixtures.
+- [Processor-in-the-loop controller test](../../tests/microduck-pil/README.md) closes the loop between a physical controller and a host dynamics model.
+
+Use the selected target's resource checks and [performance measurement guidance](performance.md) before making hardware budget claims. Record exact profile and overlay order, source revisions, model inputs, admitted sample counts, simulated duration and observed wall time so later tests can reproduce the result.

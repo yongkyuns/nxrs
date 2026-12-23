@@ -267,6 +267,11 @@ kind = "abi"
 reason = "RP23xx bounded hardware RNG admission."
 
 [[bridge]]
+path = "hal/tls/src/platform/nuttx/ffi/chips/sim/rng.c"
+kind = "abi"
+reason = "WebAssembly SIM host RNG admission; NuttX owns the random device."
+
+[[bridge]]
 path = "hal/tls/src/platform/nuttx/ffi/chips/unbound/rng.c"
 kind = "abi"
 reason = "Default entropy admission for chips without a qualified provider."

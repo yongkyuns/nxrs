@@ -2,6 +2,7 @@
 """Run the full tracker against an independent local TLS collector over PPP."""
 from bisect import bisect_left
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -289,6 +290,9 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin, r
     recovered_at = None
     frame_count = 160 if reject else 300
     started_at = time.monotonic()
+    # The collector certificate is generated at test startup. Advance the
+    # receiver clock on the guest timeline from within its validity window.
+    utc_start = datetime.now(timezone.utc) + timedelta(seconds=5)
     for wire in (modem, gnss_wire):
         wire.settimeout(1)
 
@@ -312,7 +316,9 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin, r
                 if line.startswith(b'{"v":1,'):
                     usb.append(bytes(line) + b'\n')
                     if gnss.rate == 1 and len(usb) % 4 == 1:
-                        gnss_wire.sendall(gnss.fix_packet(len(usb) * REPORT_INTERVAL_MS))
+                        tow_ms = len(usb) * REPORT_INTERVAL_MS
+                        gnss_wire.sendall(gnss.fix_packet(
+                            tow_ms, replay=True, utc=utc_start + timedelta(milliseconds=tow_ms)))
                 elif line.endswith(b'cellular Retrying(LinkLost)') and silent_at is not None:
                     assert detected_at_usb is None, 'unexpected additional PPP link loss'
                     detected_at_usb = len(usb)

@@ -15,8 +15,8 @@ Supply a bounded task-context wake callback that signals the existing event
 owner. Call `poll` on a wake or at `next_service()`. Startup code can
 use `wait_ready` with its own wait primitive. Read the retained state and
 generation to retire connections when an owned link is lost or replaced.
-A terminal polling failure remains visible in `state()`, and teardown still
-advances and joins native work. `Error::kind()` supplies the same portable
+A terminal polling failure remains visible in `state()`. Explicit stop waits
+for native retirement within the owning HAL's budget. `Error::kind()` supplies the same portable
 classification on every profile while retaining inline typed provider causes
 for diagnostics.
 
@@ -31,6 +31,21 @@ The Wi-Fi provider publishes its selected interface index before Ready.
 Cellular publishes its dynamically allocated PPP interface together with its
 online address and generation. On NuttX a profile that admits managed TCP
 routing enables `CONFIG_NET_BINDTODEVICE`.
+
+The cellular HAL's 12-second stop deadline covers the SIM7080 guard times
+and command deadlines (10.2 seconds total, plus scheduling margin). It closes
+the existing cancellation pipe and waits for the PPP worker. On timeout the
+route is unavailable and the UART, TUN resources and exclusive modem admission
+remain owned by that worker. Retry stop to observe retirement. Drop cancels
+without joining; successful late cleanup permits a new session. An unverified
+return to command mode, a failed native UART/TUN close or worker failure
+quarantines the modem until reset.
+The host lifecycle test injects a stuck native operation, verifies cancellation,
+retained admission, late completion and permanent failure. The existing PPP
+QEMU fixture exercises the actual modem protocol and TLS recovery. A matched
+Motion Tracker QEMU upload build linked 944,679 bytes of flash (+312 bytes)
+and 94,452 bytes of static RAM (zero increase). The existing cellular worker
+retains its 15 KiB stack reservation.
 
 The Wi-Fi HAL handles disassociation, rejoin and recovery, and the cellular
 HAL handles PPP negotiation and redial. There is no additional service thread.

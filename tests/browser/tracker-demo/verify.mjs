@@ -53,6 +53,7 @@ async function launch({ wrongKey = false } = {}) {
         assert(demo, 'missing tracker demo frame');
         await demo.waitForURL(demoUrl, { waitUntil: 'domcontentloaded' });
     }
+    await demo.locator("#scenario").selectOption("quick");
     return { context, page, demo, requests, invalid };
 }
 
@@ -95,7 +96,7 @@ async function panelPoint(demo, x, y) {
     const bounds = await canvas.boundingBox();
     const metrics = await canvas.evaluate(element => [element.clientLeft, element.clientTop,
                                                       element.clientWidth, element.clientHeight]);
-    assert(bounds && metrics[2] && metrics[3], 'guest touchscreen not visible');
+    assert(bounds && metrics[2] && metrics[3], 'firmware touchscreen not visible');
     return [bounds.x + metrics[0] + (x + 0.5) * metrics[2] / 320,
             bounds.y + metrics[1] + (y + 0.5) * metrics[3] / 240];
 }
@@ -123,24 +124,24 @@ async function tap(page, demo, x, y) {
     await page.mouse.click(...await panelPoint(demo, x, y));
 }
 
-async function startGuestPairing(page, demo) {
+async function startPairing(page, demo) {
     await waitPhase(demo, 'ready');
     assert.equal(await demo.locator('#count').getAttribute('data-samples'), '0');
     assert.equal(await demo.locator('#cores').getAttribute('data-count'), '2');
     assert.equal(await demo.locator('#status').getAttribute('data-qr-scanned'), null);
 
-    await revealTabs(page, demo, 40);
-    await tap(page, demo, 118, 20);
+    await revealTabs(page, demo, 38);
+    await tap(page, demo, 99, 20);
     await expectPixel(demo, 0, 0, 0x0883);
-    await revealTabs(page, demo, 118);
-    await tap(page, demo, 195, 20);
+    await revealTabs(page, demo, 99);
+    await tap(page, demo, 220, 20);
     await expectPixel(demo, 0, 0, 0x0883);
-    await revealTabs(page, demo, 195);
-    await tap(page, demo, 275, 20);
+    await revealTabs(page, demo, 220);
+    await tap(page, demo, 281, 20);
 }
 
 async function checkConsole(demo, submit) {
-    await demo.getByText('Serial console', { exact: true }).click();
+    await demo.getByText('Firmware console', { exact: true }).click();
     const command = demo.getByLabel('NSH command');
     await command.fill('echo NXRS_UART0_OK');
     if (submit === 'Enter') await command.press('Enter');
@@ -148,11 +149,11 @@ async function checkConsole(demo, submit) {
     await demo.waitForFunction(() => document.getElementById('serial').textContent.includes('\nNXRS_UART0_OK\nnsh> '),
                                null, { timeout: 6000 });
     assert(!/\x1b/.test(await demo.locator('#serial').textContent()));
-    await demo.getByText('Serial console', { exact: true }).click();
+    await demo.getByText('Firmware console', { exact: true }).click();
 }
 
 async function checkPairing(page, demo, submit) {
-    await startGuestPairing(page, demo);
+    await startPairing(page, demo);
     await waitPhase(demo, 'paired');
     assert.equal(await demo.locator('#status').getAttribute('data-qr-scanned'), 'true');
     const samples = [];
@@ -164,7 +165,39 @@ async function checkPairing(page, demo, submit) {
         samples.push(sample);
     }
     assert.equal(await demo.locator('#transport').textContent(), 'Authenticated · TLS 1.2 PSK over GATT');
-    return samples;
+    await revealTabs(page, demo, 220);
+    await tap(page, demo, 159, 20);
+    await demo.waitForFunction(() => Number(document.getElementById('map-count').dataset.count) >= 4,
+                               null, { timeout: 35000 });
+    // Verify the complete map on the actual SPI display. The four mock
+    // palette colors should cover the square except for the position marker.
+    await demo.waitForFunction(() => {
+        const pixels = document.getElementById('panel').getContext('2d').getImageData(75, 38, 170, 170).data;
+        const colors = new Set([0xc5df94, 0xfffff7, 0x8cb28c, 0x7baeff]);
+        let matching = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+            if (colors.has((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2])) matching++;
+        }
+        return matching > 28000;
+    }, null, { timeout: 35000 });
+    const afterMap = await capture(demo, sequences);
+    assert(!/insufficient tile storage/.test(await demo.locator('#serial').textContent()));
+    await demo.getByText('Firmware console', { exact: true }).click();
+    const command = demo.getByLabel('NSH command');
+    await command.fill('ps');
+    await command.press('Enter');
+    await demo.waitForFunction(() => document.getElementById('serial').textContent.includes('BT_Conn_Tx'),
+                               null, { timeout: 6000 });
+    const output = await demo.locator('#serial').textContent();
+    const stacks = Object.fromEntries(['BT_HCI_Tx', 'BT_Conn_Tx'].map(name => {
+        const match = output.match(new RegExp(`(\\d+)\\s+(\\d+)\\s+\\d+\\.\\d+%!?\\s+${name}`));
+        assert(match, `missing stack data for ${name}`);
+        const [, size, used] = match.map(Number);
+        assert(size - used >= 512, `${name} stack headroom ${size - used}`);
+        return [name, {size, used}];
+    }));
+    await demo.getByText('Firmware console', { exact: true }).click();
+    return { samples, afterMap, mapReplies: Number(await demo.locator('#map-count').getAttribute('data-count')), stacks };
 }
 
 try {
@@ -189,7 +222,7 @@ try {
     let wrongKey;
     if (!published) {
         const negative = await launch({ wrongKey: true });
-        await startGuestPairing(negative.page, negative.demo);
+        await startPairing(negative.page, negative.demo);
         await waitPhase(negative.demo, 'error');
         wrongKey = await negative.demo.locator('#status').textContent();
         assert.match(wrongKey, /TLS handshake failed|BLE disconnected|ATT request (10|18) failed with status 14/);
@@ -200,13 +233,17 @@ try {
 
     const assets = [...new Set(requests)].map(request => new URL(request).pathname).sort();
     const report = { chromium: browser.version(), tutorial, site: published ? url : undefined,
-                     tabs: ['IMU 1', 'IMU 2', 'GNSS'],
-                     samples, restarted, nsh: { command: 'echo NXRS_UART0_OK', output: 'NXRS_UART0_OK' },
+                     tabs: ['IMU 1', 'IMU 2', 'GNSS', 'MAP'],
+                     samples: samples.samples, restarted: restarted.samples,
+                     map: { first: { replies: samples.mapReplies, after: samples.afterMap, stacks: samples.stacks },
+                            restarted: { replies: restarted.mapReplies, after: restarted.afterMap, stacks: restarted.stacks } },
+                     nsh: { command: 'echo NXRS_UART0_OK', output: 'NXRS_UART0_OK' },
                      wrongKey, assets };
     await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
-    console.log(`Chromium ${report.chromium}, both guest cores active`);
-    console.log('PASS: guest touch drags and taps switched tabs and started QR pairing');
-    console.log('PASS: three advancing TLS-authenticated BLE snapshots before and after restart');
+    console.log(`Chromium ${report.chromium}, both emulated cores active`);
+    console.log('PASS: dashboard touch drags and taps switched tabs and started QR pairing');
+    console.log('PASS: advancing TLS-authenticated BLE snapshots and all four tiles rendered before and after restart');
+    console.log('PASS: BLE native workers retained at least 512 bytes of stack headroom');
     console.log('PASS: NSH executed browser commands and returned a fresh prompt during live telemetry');
     if (wrongKey) console.log(`PASS: corrupted QR key rejected (${wrongKey}), zero samples`);
     console.log(`PASS: ${assets.length} same-origin static assets, no external requests or WebSockets`);

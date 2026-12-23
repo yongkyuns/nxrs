@@ -4,6 +4,9 @@
 use std::{fmt, net::Ipv4Addr};
 
 mod platform;
+
+#[cfg(any(platform = "nuttx", all(test, unix)))]
+mod session;
 pub use platform::{
     connect, connect_managed, connect_managed_wake, connect_managed_with_ingress, LINK_AVAILABLE,
 };
@@ -33,7 +36,7 @@ impl fmt::Display for Error {
             Self::Timeout => "cellular connection timed out",
             Self::LinkLost => "the cellular link was lost",
             Self::Io => "cellular I/O failed",
-            Self::RecoveryRequired => "the modem did not return to command mode",
+            Self::RecoveryRequired => "cellular teardown requires device recovery",
         })
     }
 }
@@ -78,7 +81,8 @@ impl LinkState {
     }
 }
 
-/// One exclusive link. Dropping or stopping it joins its worker and removes the IP interface.
+/// One exclusive link. Stop waits for retirement with a deadline. Drop requests
+/// cancellation; the worker retains the interface and admission until retired.
 /// `connect_managed` retries recoverable failures and notifies its caller from
 /// the worker after the new state has been published.
 pub trait Session {
@@ -102,6 +106,7 @@ pub trait Session {
         false
     }
 
-    /// Join teardown and report the terminal failure, if any.
+    /// Request stop and wait up to the native retirement budget (12 seconds
+    /// for the NuttX modem). Timeout retains ownership; retry to join.
     fn stop(&mut self) -> Result<(), Error>;
 }

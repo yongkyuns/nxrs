@@ -1,0 +1,18 @@
+# Recorded navigation on the browser's larger emulated ESP32-S3 module.
+extends = "esp32s3-esp-emu-tracker"
+
+[kconfig.values]
+ARCH_CHIP_ESP32S3WROOM1N8R8 = true
+ESP32S3_SPIRAM = true
+ESP32S3_SPIRAM_MODE_OCT = true
+ESP32S3_SPIRAM_TYPE_ESPPSRAM64 = true
+ESP32S3_SPIRAM_SPEED_40M = true
+ESP32S3_SPIRAM_USER_HEAP = true
+ESP32S3_SPIRAM_COMMON_HEAP = false
+XTENSA_EXTMEM_BSS = true
+
+[kconfig.require]
+ESP32S3_FLASH_8M = true
+ESP32S3_SPIRAM = true
+ESP32S3_SPIRAM_USER_HEAP = true
+XTENSA_EXTMEM_BSS = true

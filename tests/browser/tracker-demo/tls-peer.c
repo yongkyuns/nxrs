@@ -116,6 +116,17 @@ EMSCRIPTEN_KEEPALIVE int peer_read(void)
   return ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE ? 0 : ret;
 }
 
+EMSCRIPTEN_KEEPALIVE int peer_write(size_t size)
+{
+  if (size == 0 || size > sizeof(plaintext))
+    {
+      return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+  int ret = mbedtls_ssl_write(&session, plaintext, size);
+  return ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE ? 0 : ret;
+}
+
 EMSCRIPTEN_KEEPALIVE void peer_close(void)
 {
   mbedtls_ssl_free(&session);

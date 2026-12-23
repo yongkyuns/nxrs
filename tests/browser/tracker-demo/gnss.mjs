@@ -1,5 +1,5 @@
 import pb from './esp_cosim_pb.js';
-import { word, le } from './h4.mjs';
+import { word, le } from './wire-bytes.mjs';
 
 const { EmulatorMessage, ProtoVersion } = pb.esp_cosim.v1;
 const text = new TextDecoder();
@@ -106,7 +106,7 @@ export class GnssReceiver {
         const rate = this.#rates.get(pvtKey);
         if (rate === 1 && cycles >= this.#nextFix) {
             const periodMs = this.#measurementMs * this.#navigationCycles;
-            // Delay the first fix until the guest finishes configuring NAV-PVT.
+            // Delay the first fix until the firmware finishes configuring NAV-PVT.
             if (this.#nextFix) {
                 const payload = new Uint8Array(92);
                 const view = new DataView(payload.buffer);

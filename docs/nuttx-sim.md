@@ -2,7 +2,10 @@
 
 NuttX `sim` runs the kernel as a host process. Nxrs has a native Apple Silicon
 tracker test using Rust `std`, and a separate Linux x86-64 compatibility fixture
-for camera, recording and monitoring.
+for camera, recording and monitoring. The browser Motion Tracker also runs
+the NuttX kernel and Rust standard library compiled to WebAssembly. See the
+[emulation guide](../website/guide/emulation.md) for the coverage of each
+execution environment.
 
 ## Native tracker on Apple Silicon
 
@@ -37,7 +40,21 @@ python3 tests/nuttx-std/tracker-sim/native.py target/nuttx-sim-tracker/nuttx/nut
 
 The build checks the native Rust/C ABI and confirms application imports such as
 POSIX I/O, polling and pthreads resolve inside NuttX. Use the ESP32-S3 QEMU
-scenario for the dashboard and BLE session, and hardware for physical timing.
+scenario for target-specific execution and hardware for physical timing.
+
+## WebAssembly SIM
+
+The browser Motion Tracker fixture runs the unchanged application, Rust
+standard library and NuttX kernel on a single simulated CPU. Its clock
+advances at idle through the next scheduled device or timer event. The
+tracker's recorded IMU and GNSS sessions supply the original sample sequence.
+Native display, touch, settings and BLE device interfaces use the shared device
+models and browser peers.
+
+The [WebAssembly SIM port](../tests/browser/nuttx-sim/README.md) describes the separate
+SIM target and toolchain. The [tracker build and verification](../tests/browser/tracker-demo/README.md#build-the-recorded-drive)
+record the complete dashboard replay measurements. Physical memory layout, multicore preemption and peripheral
+interrupt timing require their own qualification.
 
 ## Linux x86-64 compatibility fixture
 

@@ -15,6 +15,8 @@ on:
       - 'external/nuttx'
       - 'external/nuttx-apps'
       - 'upstream/nuttx/**'
+      - 'upstream/rust-std/patches/**'
+      - 'tests/profiles/esp32s3-retained-crash.toml'
       - 'upstream/mcuboot/**'
       - 'tests/host/mcuboot_trailer_nor.c'
       - 'tests/host/mcuboot_native_erase.c'
@@ -167,6 +169,19 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/run.py --image target/nuttx-esp32s3-std/nuttx/nuttx --esp32-image target/nuttx-esp32s3-std/nuttx/nuttx.merged.bin --output target/nuttx-esp32s3-std
+      - name: Verify retained fatal causes through warm resets
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
+            --target esp32s3_retained_crash --bin retained-crash \
+            --command retained_crash --stack-size 8192 \
+            --target-c-source tests/nuttx-std/resources/stack-margin-fault.c \
+            --out target/retained-crash 2>&1 | tee target/retained-crash-build.log
+          python3 tests/nuttx-std/resources/retained-crash.py \
+            --nm xtensa-esp-elf-nm --image target/retained-crash/nuttx/nuttx.merged.bin \
+            --output target/retained-crash/console.log
       - name: Retain source, ABI, firmware and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -195,4 +210,10 @@ jobs:
             target/audio-device/nuttx/nuttx.map
             target/audio-device/nuttx/nuttx.bin
             target/audio-device/nuttx/.config
+            target/retained-crash-build.log
+            target/retained-crash/console.log
+            target/retained-crash/resolved.config
+            target/retained-crash/std-patch.json
+            target/retained-crash/provenance.txt
+            target/retained-crash/nuttx/nuttx
           if-no-files-found: warn

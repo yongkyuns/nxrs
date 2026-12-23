@@ -1,38 +1,20 @@
 import init, { WasmEmulator } from './esp_emu.js';
-import './jsQR.js';
-import symbols from './symbols.mjs';
-import { H4Controller } from './h4.mjs';
+import { mockTile } from './map-tile.mjs';
+import { TrackerPeer } from './tracker-peer.mjs';
 import { GnssReceiver } from './gnss.mjs';
-import { width, height, readPanel, wordAt } from './panel.mjs';
-import { streamTracker } from './secure-stream.mjs';
 import { Touchscreen } from './touchscreen.mjs';
 
 const encoder = new TextEncoder();
-const h4 = new H4Controller();
-let phase = 'booting';
 let failed = false;
-
-function report(state) {
-    phase = state;
-    postMessage({ type: 'state', phase });
-}
-
 function fail(error) {
     failed = true;
     postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
 }
 
-async function pair(psk) {
-    report('pairing');
-    try {
-        const central = h4.connect();
-        await central.discover();
-        await streamTracker(central, psk, () => report('paired'), sample => {
-            postMessage({ type: 'sample', sample });
-        });
-    } finally {
-        psk.fill(0);
-    }
+async function download(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Download failed (${path}, ${response.status})`);
+    return response;
 }
 
 async function boot() {
@@ -40,8 +22,10 @@ async function boot() {
     const machine = new WasmEmulator('esp32s3');
     machine.load_default_rom();
     machine.set_boot_from_rom(true);
-    const response = await fetch('./nuttx.merged.bin');
-    if (!response.ok) throw new Error(`Firmware download failed (${response.status})`);
+    const [{ default: symbols }, response] = await Promise.all([
+        import('./symbols.mjs'), download('./nuttx.merged.bin'),
+    ]);
+    const peer = new TrackerPeer(mockTile, { onError: fail });
     machine.load_firmware(new Uint8Array(await response.arrayBuffer()));
     const gnss = new GnssReceiver(machine);
     const touch = new Touchscreen(machine, symbols);
@@ -49,8 +33,6 @@ async function boot() {
     const started = performance.now();
     let nextPanel = started;
     let nextStatus = started;
-    let lastFrame = 0;
-    let lastQrScan = 0;
     let bootOutput = '';
     let booted = false;
 
@@ -59,7 +41,7 @@ async function boot() {
         try {
             touch.service();
             const output = machine.run_until(1000000);
-            const reply = h4.exchange(machine.uart2_output());
+            const reply = peer.h4.exchange(machine.uart2_output());
             if (reply.length) machine.uart2_input(reply);
             gnss.service();
             if (output) postMessage({ type: 'console', output });
@@ -73,42 +55,21 @@ async function boot() {
                 if (bootOutput.includes('nsh>')) {
                     if (machine.num_harts() !== 2) throw new Error('NuttX reached the shell without both cores');
                     booted = true;
-                    report('tracker');
+                    peer.report('tracker');
                 }
             }
 
             if (booted && now >= nextPanel) {
                 nextPanel = now + 50;
-                const sequence = wordAt(machine, symbols.tracker_frame_sequence);
-                if (wordAt(machine, symbols.tracker_model_error)) throw new Error('Guest LCD model reported an error');
-                const newFrame = sequence > lastFrame;
-                const scan = h4.trackerAdvertising && sequence > lastQrScan;
-                if (sequence % 2 === 0 && (newFrame || (phase === 'ready' && scan))) {
-                    const frame = readPanel(machine, symbols);
-                    if (phase === 'tracker') report('ready');
-                    // The guest may finish painting before its advertising
-                    // command reaches H4. Scan that same frame once both are ready.
-                    if (phase === 'ready' && scan) {
-                        lastQrScan = sequence;
-                        const code = globalThis.jsQR(frame, width, height, { inversionAttempts: 'dontInvert' });
-                        if (code && /^NXRS1:[0-9A-F]{64}$/.test(code.data)) {
-                            const key = Uint8Array.from(code.data.slice(6).match(/../g), byte => parseInt(byte, 16));
-                            pair(key).catch(fail);
-                        }
-                    }
-                    if (newFrame) {
-                        lastFrame = sequence;
-                        postMessage({ type: 'frame', buffer: frame.buffer }, [frame.buffer]);
-                    }
-                }
+                peer.servicePanel(machine, symbols);
             }
 
             if (now >= nextStatus) {
                 nextStatus = now + 100;
                 postMessage({ type: 'device', cores: machine.num_harts(),
-                              h4Tx: h4.txBytes, h4Rx: h4.rxBytes });
+                              h4Tx: peer.h4.txBytes, h4Rx: peer.h4.rxBytes });
             }
-            if ((phase === 'booting' || phase === 'tracker') && now - started > 20000) {
+            if ((peer.phase === 'booting' || peer.phase === 'tracker') && now - started > 20000) {
                 throw new Error(booted ? 'The tracker did not draw a frame' : 'NuttX boot timed out');
             }
             const ahead = machine.cycles() / (1000 * machine.cycles_per_us()) - (now - started);
@@ -121,7 +82,7 @@ async function boot() {
 
     onmessage = ({ data }) => {
         if (failed || !booted) return;
-        if (data.type === 'touch' && ['ready', 'pairing', 'paired'].includes(phase)) {
+        if (data.type === 'touch' && ['ready', 'pairing', 'paired'].includes(peer.phase)) {
             touch.enqueue(data);
         } else if (data.type === 'command' && typeof data.command === 'string'
                    && /^[ -~]{1,62}$/.test(data.command)) {

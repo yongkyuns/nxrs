@@ -46,6 +46,11 @@ device = "/dev/watchdog0"
 mode = "runtime"
 
 [kconfig.values]
+# A fatal error is recorded in RTC SRAM before resetting the board.
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
 ESP32S3_SPIRAM_MODE_QUAD = true
 ESP32S3_SPIRAM_USER_HEAP = true
 ESP32S3_FLASH_FREQ_80M = true
@@ -200,6 +205,8 @@ ESP32S3_SPIRAM_MODE_OCT = "default"
 ESPRESSIF_GPIO_IRQ = "default"
 
 [kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2
 BUILD_FLAT = true
 SYSLOG_BUFFER = true
 SYSLOG_CONSOLE = false

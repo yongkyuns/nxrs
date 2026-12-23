@@ -237,9 +237,11 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-devices"] = tracker
                 expected["esp32s3-qemu-tracker-dashboard"] = {**tracker, "ble": "nuttx", "tls": "nuttx"}
                 expected["esp32s3-esp-emu-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
+                expected["esp32s3-esp-emu-tracker-drive"] = expected["esp32s3-esp-emu-tracker"]
                 expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
+                expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
                     expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
@@ -255,6 +257,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 }
                 expected["cores3-camera-pil"] = expected["m5stack-cores3-camera"]
                 expected["mps2-an521-camera-pil"] = {"camera": "mock", "imu": "mock", "gnss": "mock"}
+                expected["esp32s3-qemu-camera-pil"] = expected["mps2-an521-camera-pil"]
                 expected["pico2w-camera-loopback"] = {"camera": "mock"}
                 expected["pico2w-camera-pil"] = {
                     "camera": "mock",
@@ -263,6 +266,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["pico2w-tracker-playback"] = dict.fromkeys(
                     ("imu", "gnss", "wifi", "ble", "tls", "console", "execution", "syslog"), "nuttx",
                 )
+                expected["cores3-retained-crash"] = {"imu": "none", "gnss": "none", "watchdog": "nuttx"}
+                expected["mps2-an521-retained-crash"] = {"imu": "none", "gnss": "none"}
+                expected["pico2w-retained-crash"] = {"watchdog": "nuttx"}
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
@@ -372,6 +378,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                            "ESP32S3_INSTRUCTION_CACHE_LINE_SIZE=32", "ESP32S3_DATA_CACHE_64KB=y",
                            "ESP32S3_DATA_CACHE_LINE_SIZE=32", "ESPRESSIF_WIFI_BT_COEXIST=y", "ESPRESSIF_BLE=y")
         self.assertNotEqual(native_settings(product).get("BLUETOOTH_CNTRL_HOST_FLOW_DISABLE"), "y")
+        self.assert_native(native_settings(product), "BOARD_CRASHDUMP_EARLY=y",
+                           "BOARD_RESET_ON_ASSERT=2")
 
     def test_cores3_tracker_selects_distinct_devices_on_the_shared_bus(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
@@ -414,6 +422,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertNotEqual(config.get(counter), 'y')
         self.assertEqual(control['cpus'], 1)
         self.assertNotIn('compute-core', control['detector'])
+        for profile in (signed, maintenance, PLATFORM_CONFIG.resolve('m5stack-cores3-camera')):
+            self.assert_native(native_settings(profile), 'BOARD_CRASHDUMP_EARLY=y',
+                               'BOARD_RESET_ON_ASSERT=2')
 
     def test_cargo_frontend_help_is_successful(self):
         output = self.cargo_firmware("--help").stdout
@@ -547,7 +558,8 @@ class FirmwareFrontendTests(unittest.TestCase):
             config = native_settings(PLATFORM_CONFIG.resolve(name))
             enabled = name in ("pico2w-wifi", "pico2w-ble", "pico2w-radio", "pico2w-mpsc",
                                "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse",
-                               "pico2w-camera-loopback", "pico2w-camera-pil", "pico2w-tracker-playback")
+                               "pico2w-camera-loopback", "pico2w-camera-pil", "pico2w-tracker-playback",
+                               "pico2w-retained-crash")
             self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
             if enabled:
                 for symbol in ("BOARD_USBDEV_BOOTLOADER", "CDCACM_1200BPS_BOOTLOADER"):

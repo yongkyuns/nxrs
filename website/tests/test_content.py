@@ -111,7 +111,7 @@ class ContentTests(unittest.TestCase):
         layout = (ROOT / 'website/layout.html').read_text()
         script = (ROOT / 'website/static/site.js').read_text()
         self.assertIn("frame-src 'none'", layout)
-        self.assertIn("route in ('guide/motion-tracker/', 'guide/sensor-bus/') %}frame-src 'self'", layout)
+        self.assertIn("route in ('guide/motion-tracker/', 'guide/sensor-bus/', 'guide/home-cam/') %}frame-src 'self'", layout)
         self.assertNotIn('<iframe', layout.lower())
         tracker = (ROOT / 'website/tracker-demo.html').read_text()
         self.assertIn('data-src="{{ demo_url }}"', tracker)
@@ -120,6 +120,9 @@ class ContentTests(unittest.TestCase):
         self.assertIn('src="{{ demo_url }}"', imu)
         self.assertIn('loading="lazy"', imu)
         self.assertNotIn('<details', imu)
+        camera = (ROOT / 'website/camera-demo.html').read_text()
+        self.assertIn('src="{{ demo_url }}"', camera)
+        self.assertIn('loading="lazy"', camera)
         self.assertNotRegex(script, r'createElement\([\'\"]iframe[\'\"]\)')
 
 

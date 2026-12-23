@@ -13,11 +13,21 @@
   <main>
     <header>
       <div>
-        <p class="board">ESP32-S3 · NuttX</p>
+        <p class="board" id="engine">WebAssembly · NuttX SIM</p>
         <h1>Motion Tracker</h1>
       </div>
       <button id="restart" type="button">Restart</button>
     </header>
+    <div class="scenario">
+      <label for="scenario">Sensor data</label>
+      <select id="scenario">
+        <option value="drive" selected>Recorded drive (NuttX SIM, 35:48)</option>
+        <option value="quick">Live sensor models (ESP32-S3)</option>
+      </select>
+      <label id="speed-label" title="Change playback speed without restarting" hidden><input id="fast" type="checkbox"> Accelerate after pairing</label>
+      <p id="drive-help" hidden>GNSS starts after 1:44 and has two long outages. The clock follows the recording.
+        Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
+    </div>
     <div class="layout">
       <section aria-labelledby="display-title">
         <div class="section-head">
@@ -32,20 +42,22 @@
       </section>
       <section aria-labelledby="telemetry-title">
         <div class="section-head">
-          <h2 id="telemetry-title">BLE telemetry</h2>
+          <h2 id="telemetry-title">Browser companion</h2>
           <span id="count" class="numeric">0 samples</span>
         </div>
         <dl class="readings">
           <div><dt>IMU 1 <span id="imu1-state"></span></dt><dd id="imu1">—</dd></div>
           <div><dt>IMU 2 <span id="imu2-state"></span></dt><dd id="imu2">—</dd></div>
           <div><dt>GNSS <span id="gnss-state"></span></dt><dd id="gnss">—</dd></div>
+          <div id="replay-row" hidden><dt>Recording <span id="replay-time">0:00 / 35:48</span></dt><dd><progress id="replay" max="1" value="0"></progress></dd></div>
+          <div><dt><b id="map-title">Mock map replies</b> <span id="map-count" data-count="0">0 sent</span></dt><dd id="map-tile">Open MAP on the device after pairing.</dd></div>
         </dl>
         <p class="transport" id="transport">Waiting for pairing</p>
       </section>
     </div>
     <details>
-      <summary>Serial console</summary>
-      <pre id="serial" aria-label="NuttX UART0 output"></pre>
+      <summary>Firmware console</summary>
+      <pre id="serial" aria-label="Firmware standard output"></pre>
       <form id="serial-form">
         <label for="serial-command">NSH command</label>
         <div class="serial-entry">

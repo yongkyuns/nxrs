@@ -1,0 +1,25 @@
+diff --git a/lib/rustlib/src/rust/library/alloc/src/alloc.rs b/lib/rustlib/src/rust/library/alloc/src/alloc.rs
+--- a/lib/rustlib/src/rust/library/alloc/src/alloc.rs
++++ b/lib/rustlib/src/rust/library/alloc/src/alloc.rs
+@@ -684,7 +684,20 @@
+         core::intrinsics::const_eval_select((layout,), ct_error, rt_error)
+     }
+ 
+-    #[cfg(panic = "immediate-abort")]
++    #[cfg(all(panic = "immediate-abort", target_os = "nuttx"))]
++    {
++        fn rt_fatal(layout: Layout) -> ! {
++            unsafe extern "C" {
++                fn nuttx_alloc_failure(size: usize) -> !;
++            }
++            // The native fatal handler records the size without using the
++            // allocator or Rust's ordinary formatting and hooks.
++            unsafe { nuttx_alloc_failure(layout.size()) }
++        }
++        core::intrinsics::const_eval_select((layout,), ct_error, rt_fatal)
++    }
++
++    #[cfg(all(panic = "immediate-abort", not(target_os = "nuttx")))]
+     ct_error(layout)
+ }
+ 
