@@ -352,10 +352,12 @@ outside the row to hide it.
 
 Each IMU tab plots the three axes of **Accel** or **Gyro** for the last
 12 seconds, sampled for display at up to 5 Hz. Readings use the sensor's
-own coordinate frame. **GNSS** plots up to 96 recent fixes on an offline,
-north-up grid with a distance scale, current coordinates and ground speed.
-Loss of fix breaks the trail. This view works without internet access.
-The GNSS view overlays a street map when a tile is available.
+own coordinate frame. **MAP** plots up to 96 recent positions on a north-up grid with a distance
+scale, current coordinates and ground speed. It prefers the qualified fused
+estimate and falls back to live GNSS. The trace retains about 19 seconds of
+fused motion at its 5 Hz display sampling rate. Loss of position or a change
+of source breaks the trail. When a tile is available, MAP overlays a street map.
+The **GNSS** tab shows receiver quality and satellite signals.
 
 The dashboard samples the latest observation from each sensor when it redraws
 or publishes telemetry. Touch events and sensor faults have their own inbox.
@@ -367,7 +369,7 @@ restores it.
 
 ## GNSS street map
 
-Open **GNSS** with a live fix. When a source is available, the screen shows
+Open **MAP** with a usable navigation estimate or a live GNSS fix. When a source is available, the screen shows
 an OpenStreetMap view with the current position and recent trail. The
 offline route plot remains available during fix loss, tile loading, and
 network outages.
@@ -376,7 +378,7 @@ The tracker starts at zoom 18. Use `--map-zoom 17`, `--map-zoom 16`, or
 `--map-zoom 15` for a wider view. Each step up halves the width and
 height of geographic coverage. Higher zooms use the same bytes per tile
 and can cross more tile boundaries while moving.
-The viewport centers on the current GNSS fix even when the tracker is
+The viewport centers on the selected position even when the tracker is
 stationary. A neighboring tile becomes eligible for download as soon as
 it enters the viewport, before the tracker crosses into it. When the
 tracker is moving, it gives the tile ahead priority after loading the tile
@@ -898,7 +900,12 @@ fresh, aligned and usable selected estimate, including during a receiver
 outage while that estimate remains qualified. The raw `gnss` reading
 continues to describe the receiver. The communications owner reads the latest
 position when encoding a summary and omits it when unavailable or when
-the optional field would exceed the existing 768-byte frame. Binary sensor
+the optional field would exceed the existing 768-byte frame. A compatible
+read/write BLE client can subscribe to compact 10 Hz position frames using the
+[telemetry protocol](../../service/telemetry/README.md#compact-position-stream).
+Each 100 Hz IMU lane publishes its estimate every ten samples. The display
+reads the existing freshness-checked navigation snapshot, with no added worker
+or reader buffers. Binary sensor
 recordings, USB and cellular summary layouts are unchanged. The position
 reader uses one additional setup-time triple buffer (estimated 320 bytes on
 CoreS3 from its payload and cache alignment), reserved only with BLE export.

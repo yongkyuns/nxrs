@@ -12,6 +12,7 @@ const send = element('serial-send');
 const readings = ['imu1', 'imu2', 'gnss'];
 let worker;
 let freshness;
+let positionFreshness;
 let samples;
 let mapReplies;
 let recording;
@@ -71,7 +72,7 @@ function renderTelemetry(data) {
     clearTimeout(freshness);
     freshness = setTimeout(() => {
         for (const id of readings) sample({ state: 'Stale' }, id);
-        companionMap.unavailable();
+        companionMap.summaryUnavailable();
         transport.textContent = 'Waiting for fresh BLE telemetry';
     }, 2500);
 }
@@ -80,6 +81,7 @@ function failed(message) {
     worker?.terminate();
     worker = undefined;
     clearTimeout(freshness);
+    clearTimeout(positionFreshness);
     for (const id of readings) sample({ state: '' }, id);
     companionMap.unavailable();
     transport.textContent = 'Link unavailable';
@@ -89,6 +91,7 @@ function failed(message) {
 function start() {
     worker?.terminate();
     clearTimeout(freshness);
+    clearTimeout(positionFreshness);
     pointerId = null;
     delete status.dataset.qrScanned;
     paint.clearRect(0, 0, panel.width, panel.height);
@@ -143,7 +146,7 @@ function start() {
             break;
         case 'device': {
             const core = element('cores');
-            core.textContent = `${data.cores} ${data.cores === 1 ? 'core' : 'cores'} active`;
+            core.textContent = `${data.cores} ${drive ? 'simulated' : 'emulated'} ${data.cores === 1 ? 'core' : 'cores'}`;
             core.dataset.count = data.cores;
             core.dataset.h4Tx = data.h4Tx;
             core.dataset.h4Rx = data.h4Rx;
@@ -151,6 +154,11 @@ function start() {
         }
         case 'console': renderSerial(data.output); break;
         case 'sample': renderTelemetry(data.sample); break;
+        case 'position':
+            companionMap.updatePosition(data.position);
+            clearTimeout(positionFreshness);
+            positionFreshness = setTimeout(() => companionMap.positionUnavailable(), 1000);
+            break;
         case 'recording': recording = data; break;
         case 'map-assets': companionMap.load(data.map, data.bytes); break;
         case 'tile':
@@ -165,6 +173,7 @@ function start() {
             break;
         case 'complete':
             clearTimeout(freshness);
+            clearTimeout(positionFreshness);
             state('complete', 'Recording complete');
             companionMap.complete();
             element('replay').value = 1;

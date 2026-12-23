@@ -40,7 +40,7 @@ export class TrackerPeer {
             }, sample => {
                 this.samples++;
                 postMessage({ type: 'sample', sample });
-            }, (key, available) => {
+            }, position => postMessage({ type: 'position', position }), (key, available) => {
                 if (available) this.tiles++;
                 postMessage({ type: 'tile', key, available });
             }, this.#tileReply, this.#wait);

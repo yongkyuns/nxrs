@@ -9,7 +9,7 @@ If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-
 ## Try the tracker
 
 1. Open **Start browser demo** and leave **Recorded drive (NuttX SIM, 35:48)**
-   selected. Wait for **1 core active** and **Touchscreen ready**.
+   selected. Wait for **1 simulated core** and **Touchscreen ready**.
 2. Drag down from the small bar at the top of the device display. Tap **IMU 2**.
    Drag down again and tap **GNSS** to switch plots.
 3. Drag down again and tap **PAIR**. The firmware opens its pairing screen and
@@ -28,22 +28,25 @@ The full recording contains 213,790 IMU measurements and 3,710 GNSS fixes.
 Both IMU instances replay the same measured stream through their own sensor
 sessions. GNSS initially waits 1:44 for its first fix, then has outages of
 128 and 59 seconds. You can observe how the dashboard responds as GNSS goes
-stale and recovers. The Paired Phone map plots the firmware's qualified
-fused position alongside raw GNSS fixes, using the same local geographic tiles.
+stale and recovers. The device's **MAP** view uses the qualified fused position
+and falls back to live GNSS until fusion is ready. The Paired Phone receives
+compact fused-position updates at a target of 10 Hz of device time and plots
+them alongside raw GNSS fixes. Slow connections may skip updates. Arrows show direction of travel from consecutive positions.
+Both maps use the same local geographic tiles.
 A fused trace can continue while GNSS is unavailable if the estimator still
 publishes a valid position. Gaps in either source end that trace segment, and
 the completed map retains the reported positions for comparison. On the published
 site, the interactive Mapbox view follows the fused position and matches the
-documentation site’s light or dark theme. Pan or zoom to
-pause following, re-enable **Follow device** to return to the current position,
+documentation site’s light or dark theme. Zoom while following to keep the
+position centered. Pan to pause following, re-enable **Follow device** to return to the current position,
 or select **Show route** to see the recorded path. The bundled map remains
 available offline or when Mapbox cannot load.
-With maximum speed selected, the complete recording and companion map
-took about 11 seconds in the Mac Chromium verification, about 54 times
-faster than the previous instruction-emulated replay.
+The single-core SIM environment accelerates this replay. The physical CoreS3
+Motion Tracker profile selects two CPUs; the live sensor scenario also runs
+two emulated CPUs.
 
 For a short run with live device models, select **Live sensor models
-(ESP32-S3)** under **Sensor data**. Wait for **2 cores active**, pair and open
+(ESP32-S3)** under **Sensor data**. Wait for **2 emulated cores**, pair and open
 **MAP**. Both IMUs and GNSS will report modeled measurements, and the map
 shows illustrative tiles. Changing the sensor data selection boots the
 other firmware image.
@@ -204,8 +207,7 @@ through a native RAM UART.
 
 The [SIM build and verification](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive)
 describe the experimental WebAssembly target. The qualification processed
-431,290 fusion inputs, reported zero continuity resets or queue drops and
-returned 88 map replies. CPU-specific instructions, multicore preemption and
+431,290 fusion inputs and reported zero continuity resets or queue drops. CPU-specific instructions, multicore preemption and
 physical device timing require the corresponding QEMU or board test.
 
 ### Move a contact through NuttX

@@ -20,6 +20,37 @@ const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
 const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
+// Single-byte subscription at a legacy input frame boundary. Existing map
+// replies begin with NXM5, and older peers never send this tag.
+const POSITION_REQUEST: u8 = 0xa7;
+const POSITION_INTERVAL: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+struct PositionStream {
+    next: Option<Instant>,
+}
+
+impl PositionStream {
+    fn enable(&mut self, now: Instant) {
+        self.next.get_or_insert(now);
+    }
+
+    fn due(&self, now: Instant) -> bool {
+        self.next.is_some_and(|next| now >= next)
+    }
+
+    fn sent(&mut self, now: Instant) {
+        // Preserve the cadence, skipping missed slots instead of queuing a burst.
+        self.next = self.next.map(|next| {
+            let scheduled = next + POSITION_INTERVAL;
+            if scheduled <= now {
+                now + POSITION_INTERVAL
+            } else {
+                scheduled
+            }
+        });
+    }
+}
 use text::Text;
 
 use connectivity::ble::{listen, Pairing, Wake};
@@ -225,6 +256,7 @@ pub struct Output<'a, L: Listener> {
     max_service_gap: Duration,
     publication: Publisher<Snapshot, Text<768>>,
     drained: bool,
+    position_stream: PositionStream,
 }
 
 impl<'a, L: Listener> Output<'a, L> {
@@ -249,6 +281,7 @@ impl<'a, L: Listener> Output<'a, L> {
             max_service_gap: Duration::ZERO,
             publication: Publisher::default(),
             drained: false,
+            position_stream: PositionStream::default(),
         })
     }
     /// Current BLE pairing/connection state for presentation. A disconnected
@@ -312,6 +345,9 @@ impl<'a, L: Listener> Output<'a, L> {
             if let Some(deadline) = self.export.next.filter(|deadline| *deadline > now) {
                 wake = wake.min(deadline);
             }
+        }
+        if let Some(deadline) = self.position_stream.next.filter(|&deadline| deadline > now) {
+            wake = wake.min(deadline);
         }
         wake.min(self.pairing.expires())
     }
@@ -379,8 +415,7 @@ impl<'a, L: Listener> Output<'a, L> {
     }
 
     /// Like [Self::service], with a caller-supplied qualified position.
-    /// Read the position only when encoding a new summary, so a waiting
-    /// summary never retains a stale position while export is backpressured.
+    /// Read the latest qualified position only when admitting an output frame.
     // Keep per-turn protocol scratch out of the caller's retained frame; the
     // caller can perform another TLS handshake between BLE service turns.
     #[inline(never)]
@@ -389,7 +424,7 @@ impl<'a, L: Listener> Output<'a, L> {
         capture: &mut Capture,
         now: Instant,
         wanted: Option<Key>,
-        position: impl FnOnce() -> Option<Position>,
+        position: impl FnMut() -> Option<Position>,
     ) -> Option<Response> {
         self.tile.retain(wanted);
         if let Some(last) = self.last_export_service.as_mut() {
@@ -416,6 +451,7 @@ impl<'a, L: Listener> Output<'a, L> {
         self.advertised_tile = None;
         self.export = Export::default();
         self.drained = false;
+        self.position_stream = PositionStream::default();
         self.publication = Publisher::default();
         None
     }
@@ -425,7 +461,7 @@ impl<'a, L: Listener> Output<'a, L> {
         capture: &mut Capture,
         now: Instant,
         wanted: Option<Key>,
-        position: impl FnOnce() -> Option<Position>,
+        mut position: impl FnMut() -> Option<Position>,
     ) -> io::Result<Option<Response>> {
         let mut response = None;
         self.pairing.poll(now)?;
@@ -467,8 +503,12 @@ impl<'a, L: Listener> Output<'a, L> {
                     })?
                 } else {
                     self.publication.service(conn, now, expires, |snapshot| {
-                        let frame =
-                            wire::ble_frame_with_position(snapshot, requested_tile, position())?;
+                        let frame = wire::ble_frame_with_position(
+                            snapshot,
+                            requested_tile,
+                            position(),
+                            true,
+                        )?;
                         self.advertised_tile = requested_tile;
                         Ok(frame)
                     })?
@@ -496,9 +536,30 @@ impl<'a, L: Listener> Output<'a, L> {
                 };
                 response = if self.export.relay_requested() {
                     receive_phone(&mut input, &mut self.tile, &mut self.relay, wanted)?
-                } else {
+                } else if notifications {
                     self.tile.poll(&mut input, wanted)?
+                } else {
+                    receive_legacy(
+                        &mut input,
+                        &mut self.tile,
+                        &mut self.position_stream,
+                        wanted,
+                        now,
+                    )?
                 };
+            }
+            // Share the existing publisher with the low-rate full dashboard.
+            // A tile read always gets its turn before admitting a position frame.
+            if !notifications
+                && self.drained
+                && self.position_stream.due(now)
+                && self
+                    .publication
+                    .try_frame(expires.min(now + Duration::from_secs(1)), || {
+                        Ok(Some(wire::position_frame(position())?))
+                    })?
+            {
+                self.position_stream.sent(now);
             }
             if notifications && !self.relay.send(conn)? {
                 self.export.service(capture, conn, now)?;
@@ -572,6 +633,28 @@ impl<'a, L: Listener> Output<'a, L> {
             })
     }
 }
+fn receive_legacy(
+    connection: &mut impl Read,
+    tile: &mut Receiver,
+    stream: &mut PositionStream,
+    wanted: Option<Key>,
+    now: Instant,
+) -> io::Result<Option<Response>> {
+    if !tile.at_response_boundary() {
+        return tile.poll(connection, wanted);
+    }
+    let mut tag = [0];
+    if relay::read(connection, &mut tag)? == 0 {
+        return Ok(None);
+    }
+    if tag[0] == POSITION_REQUEST {
+        stream.enable(now);
+        Ok(None)
+    } else {
+        tile.poll(&mut io::Cursor::new(tag).chain(connection), wanted)
+    }
+}
+
 fn receive_phone(
     connection: &mut impl Read,
     tile: &mut Receiver,
@@ -640,6 +723,44 @@ mod tests {
                 io::ErrorKind::InvalidData
             );
         }
+    }
+
+    #[test]
+    fn position_subscription_preserves_tile_framing_and_skips_missed_slots() {
+        let now = Instant::now();
+        let mut stream = PositionStream::default();
+        assert!(!stream.due(now));
+        let key = Key {
+            zoom: maps::Zoom::default(),
+            x: 1,
+            y: 2,
+        };
+        let input = [&[POSITION_REQUEST][..], &key.request(), &[1]].concat();
+        let mut input = input.as_slice();
+        let mut tile = Receiver::default();
+        assert!(
+            receive_legacy(&mut input, &mut tile, &mut stream, Some(key), now)
+                .unwrap()
+                .is_none()
+        );
+        assert!(stream.due(now));
+        stream.sent(now);
+        assert!(!stream.due(now + Duration::from_millis(99)));
+        assert!(stream.due(now + Duration::from_millis(100)));
+        let late = now + Duration::from_secs(1);
+        stream.sent(late);
+        assert!(!stream.due(late));
+        assert!(stream.due(late + POSITION_INTERVAL));
+        let mut found = false;
+        while !input.is_empty() {
+            if let Some(Response::Unavailable(actual)) =
+                receive_legacy(&mut input, &mut tile, &mut stream, Some(key), now).unwrap()
+            {
+                assert_eq!(actual, key);
+                found = true;
+            }
+        }
+        assert!(found);
     }
 
     #[test]

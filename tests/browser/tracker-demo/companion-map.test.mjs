@@ -57,9 +57,10 @@ test('fused and raw traces preserve independent availability and source gaps', (
     add(summary(4_000_000));
     assert.equal(raw.segments, 2);
     assert.equal(fused.segments, 1);
-    add(summary(5_000_000, 2));
+    add(summary(4_000_000, 2)); // selection can change at the same epoch
+    assert.equal(fused.latest.imu, 2);
     assert.equal(fused.segments, 2);
-    add(summary(4_000_000, 2)); // backwards
+    add(summary(3_000_000, 2)); // backwards
     assert.equal(fused.latest, null);
     add(summary(6_000_000, 2));
     assert.equal(fused.segments, 3);
@@ -77,6 +78,7 @@ test('long replay retains a bounded history with a valid segment start', () => {
     for (let i = 0; i < 5000; i++) trace.push(fusedPoint(summary(i * 1000)), 16);
     assert.ok(trace.points.length <= 4096);
     assert.equal(trace.points[0].start, true);
+    assert.equal(trace.points[0].time, 0);
     assert.equal(trace.latest.time, 4999000);
 });
 
@@ -102,10 +104,27 @@ test('Mapbox geometry preserves separate segments and current availability', () 
     for (const time of [1_000_000, 2_000_000, 6_000_000]) {
         trace.push(fusedPoint(summary(time)), 16);
     }
-    const data = routeFeatures(trace.points, trace.latest);
-    assert.deepEqual(data.features.map(f => f.geometry.type), ['LineString', 'Point', 'Point']);
+    const data = routeFeatures(trace.points);
+    assert.deepEqual(data.features.map(f => f.geometry.type), ['LineString', 'Point']);
     assert.deepEqual(data.features[0].geometry.coordinates, [[-79.7, 43.4], [-79.7, 43.4]]);
-    assert.equal(data.features.at(-1).properties.current, true);
     trace.push(null, 16);
-    assert.ok(routeFeatures(trace.points, trace.latest).features.every(f => !f.properties.current));
+    assert.deepEqual(routeFeatures(trace.points), data);
+});
+
+test('course follows accumulated displacement and resets across a gap', () => {
+    const trace = new RouteTrace();
+    const add = (time, lat, lon) => trace.push({time, lat, lon, imu: 1}, 16);
+    add(100_000, 43.4, -79.7);
+    assert.equal(trace.latest.heading, null);
+    add(200_000, 43.400001, -79.7);
+    assert.equal(trace.latest.heading, null);
+    add(300_000, 43.40002, -79.7);
+    assert.ok(Math.abs(trace.latest.heading) < 0.1);
+    add(400_000, 43.40002, -79.69997);
+    assert.ok(Math.abs(trace.latest.heading - 90) < 0.1);
+    add(500_000, 43.40002, -79.69997);
+    assert.ok(Math.abs(trace.latest.heading - 90) < 0.1);
+    trace.push(null, 16);
+    add(600_000, 43.4, -79.7);
+    assert.equal(trace.latest.heading, null);
 });

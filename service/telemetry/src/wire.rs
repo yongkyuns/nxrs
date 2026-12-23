@@ -98,6 +98,40 @@ fn timestamp_json(
     Ok(())
 }
 
+const MAX_POSITION: usize = ",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}".len();
+
+fn valid_position(position: &Position) -> bool {
+    (-90.0..=90.0).contains(&position.latitude_deg)
+        && (-180.0..=180.0).contains(&position.longitude_deg)
+        && (1..=2).contains(&position.imu)
+}
+
+fn position_json(out: &mut impl Write, position: Position) -> fmt::Result {
+    write!(
+        out,
+        "{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}}}",
+        position.timestamp_us,
+        FixedDecimal(position.latitude_deg),
+        FixedDecimal(position.longitude_deg),
+        position.imu
+    )
+}
+
+#[cfg(feature = "ble")]
+pub(crate) fn position_frame(position: Option<Position>) -> io::Result<Text<768>> {
+    let mut frame = Text::<768>::new();
+    let result = (|| -> fmt::Result {
+        frame.write_str("{\"v\":1,\"kind\":\"position\",\"position\":")?;
+        match position.filter(valid_position) {
+            Some(position) => position_json(&mut frame, position)?,
+            None => frame.write_str("null")?,
+        }
+        frame.write_str("}\n")
+    })();
+    result.map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(frame)
+}
+
 fn encode(
     out: &mut Text<768>,
     snapshot: &Snapshot,
@@ -105,7 +139,7 @@ fn encode(
     tile: Option<Key>,
     extended_time: bool,
     relay: bool,
-    position: Option<Position>,
+    position: (Option<Position>, bool),
 ) -> fmt::Result {
     out.write_str("{\"v\":1,")?;
     if relay {
@@ -153,25 +187,17 @@ fn encode(
     } else {
         "}\n"
     };
-    // Reserve the existing summary suffix before adding optional position.
-    // This is the longest permitted field with an unsigned 64-bit timestamp,
-    // fixed seven-place coordinates within their geodetic ranges and either
-    // IMU number. No scratch buffer or partial optional write is needed.
-    const MAX_POSITION: usize = ",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}".len();
-    if let Some(position) = position.filter(|position| {
-        (-90.0..=90.0).contains(&position.latitude_deg)
-            && (-180.0..=180.0).contains(&position.longitude_deg)
-            && (1..=2).contains(&position.imu)
-            && out.bytes().len() + MAX_POSITION + end.len() <= 768
-    }) {
-        write!(
-            out,
-            ",\"position\":{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}}}",
-            position.timestamp_us,
-            FixedDecimal(position.latitude_deg),
-            FixedDecimal(position.longitude_deg),
-            position.imu,
-        )?;
+    // Preserve the full dashboard and the optional position under its frame limit.
+    let (position, position_stream) = position;
+    let position = position.filter(valid_position);
+    const CAPABILITY: &str = ",\"position_stream\":10";
+    if position_stream && out.bytes().len() + CAPABILITY.len() + end.len() <= 768 {
+        out.write_str(CAPABILITY)?;
+    }
+    if let Some(position) = position.filter(|_| out.bytes().len() + MAX_POSITION + end.len() <= 768)
+    {
+        out.write_str(",\"position\":")?;
+        position_json(out, position)?;
     }
     out.write_str(end)
 }
@@ -183,6 +209,7 @@ fn build(
     extended_time: bool,
     relay: bool,
     position: Option<Position>,
+    position_stream: bool,
 ) -> io::Result<Text<768>> {
     let mut frame = Text::<768>::new();
     encode(
@@ -192,7 +219,7 @@ fn build(
         tile,
         extended_time,
         relay,
-        position,
+        (position, position_stream),
     )
     .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(frame)
@@ -268,22 +295,28 @@ pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYT
 }
 
 pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
-    build(snapshot, None, None, true, false, None)
+    build(snapshot, None, None, true, false, None, false)
 }
 
 pub fn ble_frame(snapshot: &Snapshot, tile: Option<Key>) -> io::Result<Text<768>> {
-    build(snapshot, None, tile, false, false, None)
+    build(snapshot, None, tile, false, false, None, false)
 }
 
 pub(crate) fn ble_frame_with_position(
     snapshot: &Snapshot,
     tile: Option<Key>,
     position: Option<Position>,
+    position_stream: bool,
 ) -> io::Result<Text<768>> {
-    if position.is_none() {
-        return ble_frame(snapshot, tile);
-    }
-    build(snapshot, None, tile, false, false, position)
+    build(
+        snapshot,
+        None,
+        tile,
+        false,
+        false,
+        position,
+        position_stream,
+    )
 }
 
 pub fn export_frame(
@@ -291,7 +324,7 @@ pub fn export_frame(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, false, None)
+    build(snapshot, Some(scales), tile, false, false, None, false)
 }
 
 pub fn write_usb(output: &mut impl io::Write, snapshot: &Snapshot) -> io::Result<()> {
@@ -306,7 +339,7 @@ pub(crate) fn export_frame_with_relay(
     tile: Option<Key>,
     position: Option<Position>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, true, position)
+    build(snapshot, Some(scales), tile, false, true, position, false)
 }
 
 #[cfg(test)]
@@ -485,7 +518,7 @@ mod tests {
             longitude_deg: -180.0,
             imu: 2,
         };
-        let frame = ble_frame_with_position(&snapshot, None, Some(position)).unwrap();
+        let frame = ble_frame_with_position(&snapshot, None, Some(position), false).unwrap();
         let line = std::str::from_utf8(frame.bytes()).unwrap();
         assert!(line.contains("\"gnss\":{\"state\":\"stale\"}"));
         assert!(line.ends_with(",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}}\n"));
@@ -502,12 +535,70 @@ mod tests {
             Position { imu: 0, ..position },
         ] {
             assert_eq!(
-                ble_frame_with_position(&snapshot, None, Some(invalid))
+                ble_frame_with_position(&snapshot, None, Some(invalid), false)
                     .unwrap()
                     .bytes(),
                 legacy.bytes(),
             );
         }
+    }
+
+    #[cfg(feature = "ble")]
+    #[test]
+    fn compact_position_stream_is_opt_in_and_bounded() {
+        let snapshot = Snapshot {
+            imu: [Reading::Waiting; 2],
+            gnss: Reading::Waiting,
+            clock: None,
+        };
+        let position = Position {
+            timestamp_us: 123_000,
+            latitude_deg: 43.4,
+            longitude_deg: -79.7,
+            imu: 1,
+        };
+        let frame = ble_frame_with_position(&snapshot, None, None, true).unwrap();
+        assert!(std::str::from_utf8(frame.bytes())
+            .unwrap()
+            .contains("\"position_stream\":10"));
+        assert!(
+            !std::str::from_utf8(ble_frame(&snapshot, None).unwrap().bytes())
+                .unwrap()
+                .contains("position_stream")
+        );
+        // A full summary can advertise the subscription even when the optional
+        // position itself would exceed the frame limit.
+        let mut limited = Text::<768>::new();
+        let empty = ble_frame(&snapshot, None).unwrap();
+        limited
+            .write_str(&" ".repeat(768 - empty.bytes().len() - ",\"position_stream\":10".len()))
+            .unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            None,
+            None,
+            false,
+            false,
+            (Some(position), true),
+        )
+        .unwrap();
+        assert_eq!(limited.bytes().len(), 768);
+        let line = std::str::from_utf8(limited.bytes()).unwrap();
+        assert!(line.contains("\"position_stream\":10"));
+        assert!(!line.contains("\"position\":"));
+        assert_eq!(position_frame(Some(position)).unwrap().bytes(),
+            b"{\"v\":1,\"kind\":\"position\",\"position\":{\"timestamp_us\":123000,\"lat_deg\":43.4000000,\"lon_deg\":-79.7000000,\"imu\":1}}\n");
+        assert_eq!(
+            position_frame(None).unwrap().bytes(),
+            b"{\"v\":1,\"kind\":\"position\",\"position\":null}\n"
+        );
+        assert_eq!(
+            position_frame(Some(Position { imu: 0, ..position }))
+                .unwrap()
+                .bytes(),
+            position_frame(None).unwrap().bytes()
+        );
     }
 
     #[test]
@@ -559,7 +650,7 @@ mod tests {
             Some(tile),
             false,
             false,
-            Some(position),
+            (Some(position), false),
         )
         .unwrap();
         assert_eq!(limited.bytes().len(), 768);
@@ -576,7 +667,7 @@ mod tests {
             Some(tile),
             false,
             false,
-            Some(position),
+            (Some(position), false),
         )
         .unwrap();
         let line = std::str::from_utf8(&limited.bytes()[prefix.len()..]).unwrap();

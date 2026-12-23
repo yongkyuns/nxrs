@@ -616,6 +616,7 @@ fn track(
                     view.link,
                     &snapshot,
                     now,
+                    fusion.solution().map_err(Error::Fusion)?,
                     || sensors.satellites(now),
                     |wanted| communications.as_ref().and_then(|links| links.map(wanted)),
                 ) {

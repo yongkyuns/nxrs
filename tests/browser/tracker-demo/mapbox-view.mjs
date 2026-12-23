@@ -28,7 +28,7 @@ function loadLibrary() {
 const coordinate = point => [point.lon, point.lat];
 const mapStyle = theme => `mapbox://styles/mapbox/${theme === 'dark' ? 'dark' : 'light'}-v11`;
 
-export function routeFeatures(points, current) {
+export function routeFeatures(points) {
     const features = [];
     let segment = [];
     function flush() {
@@ -36,7 +36,7 @@ export function routeFeatures(points, current) {
         const geometry = segment.length === 1
             ? { type: 'Point', coordinates: segment[0] }
             : { type: 'LineString', coordinates: segment };
-        features.push({ type: 'Feature', properties: { current: false }, geometry });
+        features.push({ type: 'Feature', properties: {}, geometry });
         segment = [];
     }
     for (const point of points) {
@@ -44,8 +44,6 @@ export function routeFeatures(points, current) {
         segment.push(coordinate(point));
     }
     flush();
-    if (current) features.push({ type: 'Feature', properties: { current: true },
-        geometry: { type: 'Point', coordinates: coordinate(current) } });
     return { type: 'FeatureCollection', features };
 }
 
@@ -55,6 +53,8 @@ export class MapboxView {
     #timeout;
     #points = [];
     #center;
+    #markers = {};
+    #routeEnds = {};
     #theme = document.documentElement.dataset.theme;
     ready = false;
 
@@ -77,6 +77,8 @@ export class MapboxView {
     reset() {
         ++this.#generation;
         clearTimeout(this.#timeout);
+        for (const marker of Object.values(this.#markers)) marker.remove();
+        this.#markers = {};
         this.#map?.remove();
         this.#map = undefined;
         this.ready = false;
@@ -116,9 +118,15 @@ export class MapboxView {
                 style: mapStyle(this.#theme), center, zoom: 15,
                 projection: 'mercator', attributionControl: true });
             map.addControl(new gl.NavigationControl(), 'top-right');
-            for (const event of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart']) {
-                map.on(event, e => { if (e.originalEvent) this.follow.checked = false; });
-            }
+            map.on('dragstart', e => {
+                if (e.originalEvent && (e.originalEvent.touches?.length ?? 1) === 1 && !map.isZooming()) this.follow.checked = false;
+            });
+            map.on('zoomend', () => {
+                if (this.follow.checked && this.ready) {
+                    this.#center = undefined;
+                    this.redraw();
+                }
+            });
             map.on('error', e => {
                 const status = e.error?.status;
                 // Recover the bundled map if credentials or a map source fail.
@@ -131,19 +139,20 @@ export class MapboxView {
                 const colors = getComputedStyle(document.documentElement);
                 const fused = colors.getPropertyValue('--fused-track').trim();
                 const raw = colors.getPropertyValue('--raw-track').trim();
-                for (const [id, color, width] of [['fused', fused, 5], ['raw', raw, 3]]) {
-                    map.addSource(id, { type: 'geojson', data: routeFeatures([], null) });
+                for (const [id, color, width] of [['fused', fused, 3], ['raw', raw, 1.8]]) {
+                    map.addSource(id, { type: 'geojson', data: routeFeatures([]) });
                     const paint = { 'line-color': color, 'line-width': width };
                     if (id === 'raw') paint['line-dasharray'] = [2, 2];
                     map.addLayer({ id: `${id}-line`, source: id, type: 'line', paint });
                 }
-                for (const [id, color, radius] of [['fused', fused, 7], ['raw', raw, 4]]) {
+                for (const [id, color] of [['fused', fused], ['raw', raw]]) {
                     map.addLayer({ id: `${id}-position`, source: id, type: 'circle',
                         filter: ['==', ['geometry-type'], 'Point'], paint: {
-                            'circle-color': color, 'circle-radius': ['case', ['get', 'current'], radius, 2],
+                            'circle-color': color, 'circle-radius': 2,
                             'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5,
                         } });
                 }
+                this.#routeEnds = {};
                 this.ready = true;
                 this.container.dataset.ready = 'true';
                 this.controls.hidden = false;
@@ -154,13 +163,42 @@ export class MapboxView {
 
     render(fusedPoints, rawPoints, fused, raw) {
         if (!this.ready) return;
-        this.#points = [...fusedPoints, ...rawPoints];
-        this.#map.getSource('fused').setData(routeFeatures(fusedPoints, fused));
-        this.#map.getSource('raw').setData(routeFeatures(rawPoints, raw));
+        let changed = false;
+        for (const [kind, points] of [['fused', fusedPoints], ['raw', rawPoints]]) {
+            const end = points.at(-1);
+            if (this.#routeEnds[kind] !== end) {
+                this.#map.getSource(kind).setData(routeFeatures(points));
+                this.#routeEnds[kind] = end;
+                changed = true;
+            }
+        }
+        if (changed) this.#points = [...fusedPoints, ...rawPoints];
         const target = fused ?? raw;
-        if (this.follow.checked && target && (target.lat !== this.#center?.lat || target.lon !== this.#center?.lon)) {
+        if (this.follow.checked && target && !this.#map.isZooming() && (target.lat !== this.#center?.lat || target.lon !== this.#center?.lon)) {
             this.#map.jumpTo({ center: coordinate(target) });
             this.#center = target;
         }
+        this.#updateMarker('fused', fused);
+        this.#updateMarker('raw', raw);
+    }
+
+    #updateMarker(kind, point) {
+        let marker = this.#markers[kind];
+        if (!point) {
+            if (marker) marker.getElement().hidden = true;
+            return;
+        }
+        if (!marker) {
+            const element = document.createElement('div');
+            element.className = `map-position ${kind}`;
+            element.setAttribute('role', 'img');
+            element.setAttribute('aria-label', kind === 'fused' ? 'Fused position' : 'Raw GNSS position');
+            marker = this.#markers[kind] = new globalThis.mapboxgl.Marker({ element, rotationAlignment: 'map', pitchAlignment: 'map' });
+            marker.setLngLat(coordinate(point)).addTo(this.#map);
+        }
+        const element = marker.getElement();
+        element.hidden = false;
+        element.dataset.heading = point.heading !== null;
+        marker.setLngLat(coordinate(point)).setRotation(point.heading ?? 0);
     }
 }

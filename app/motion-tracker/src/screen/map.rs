@@ -1,5 +1,47 @@
 //! Product travel thresholds used to prioritize visible map downloads.
-use maps::{Direction, Position};
+use crate::tracker::Reading;
+use maps::{Direction, Position, Zoom};
+
+#[derive(Clone, Copy)]
+pub(super) struct Fix {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub speed: f32,
+    pub epoch: u64,
+    pub imu: Option<usize>,
+}
+
+impl Fix {
+    pub(super) fn select(
+        solution: Option<(usize, navigation::Solution)>,
+        gnss: Reading<gnss::GnssFix>,
+    ) -> Option<Self> {
+        if let Some((imu, solution)) = solution {
+            let [north, east, _] = solution.velocity_ned_mps;
+            return Some(Self {
+                latitude: solution.latitude_deg,
+                longitude: solution.longitude_deg,
+                speed: north.hypot(east),
+                epoch: solution.timestamp_us,
+                imu: Some(imu),
+            });
+        }
+        let Reading::Live(fix) = gnss else {
+            return None;
+        };
+        Some(Self {
+            latitude: fix.latitude_deg,
+            longitude: fix.longitude_deg,
+            speed: fix.speed_mps,
+            epoch: fix.sequence,
+            imu: None,
+        })
+    }
+
+    pub(super) fn project(self, zoom: Zoom) -> Option<Position> {
+        Position::project(self.latitude, self.longitude, zoom)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct DirectionHint {

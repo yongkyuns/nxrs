@@ -162,7 +162,7 @@ sensor capture; it does not claim complete native logs. If its archive queue
 is full, a diagnostic chunk is dropped without ending sensor recording. Chunk
 sequence gaps can therefore also reflect client admission or route changes;
 they do not quantify native overwrites. The legacy browser
-dashboard does not request syslog and its protocol remains unchanged.
+dashboard does not request syslog.
 
 Diagnostic frames share BLE bandwidth and service turns with sensor export.
 The owner services export before offering a diagnostic. A pending frame or a
@@ -182,6 +182,26 @@ The existing QEMU tracker fixtures keep their explicit console diagnostic
 bindings; their stderr-based scenario checks do not qualify the production
 CoreS3 RAMLOG route. The HAL's native-source controls and the matched full
 production image build provide separate evidence for that route.
+
+## Compact position stream
+
+A legacy read/write GATT client can opt into compact position frames on its
+existing authenticated byte stream. A dashboard summary advertising
+`"position_stream":10` admits the single input byte `0xa7` between map
+responses. The client sends it once per connection. The device then offers
+newline-delimited `{"v":1,"kind":"position","position":...}` frames every
+100 ms of device time. The position uses the summary's existing coordinates,
+epoch and IMU fields, or is `null` when navigation is unavailable.
+
+Frames share the existing 768-byte publisher with summaries. Pending bytes
+finish before another frame is admitted; missed position slots are skipped,
+and map reads and periodic summaries retain their service turns. A compact
+frame that remains incomplete for one second retires the session to avoid
+delivering indefinitely stale data. The stream
+adds one deadline per paired session and no worker, queue or retained frame
+buffer. Notification-based recording and older clients keep their existing
+protocol. Physical radio latency and stack high-water for the new opt-in
+stream remain to be measured.
 
 ## Execution and resource ownership
 

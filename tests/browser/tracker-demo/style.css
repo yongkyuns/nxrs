@@ -45,6 +45,11 @@ canvas[data-interactive="true"] { cursor: crosshair; }
 #mapbox-route[data-ready="true"] { visibility: visible; }
 #mapbox-route canvas { border: 0; border-radius: 0; background: none; image-rendering: auto; }
 #mapbox-route button { padding: 0; border: 0; }
+.map-position { width: 24px; height: 24px; color: var(--fused-track); pointer-events: none; z-index: 1; }
+.map-position.raw { width: 15px; height: 15px; color: var(--raw-track); z-index: 2; }
+.map-position::before, .map-position::after { content: ""; position: absolute; inset: 0; background: white; clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); }
+.map-position::after { inset: 2px; background: currentColor; }
+.map-position[data-heading="false"]::before, .map-position[data-heading="false"]::after { clip-path: circle(35%); }
 .map-controls { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.55rem; font-size: 0.8rem; }
 .map-controls input { accent-color: var(--accent); }
 .map-controls button { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
