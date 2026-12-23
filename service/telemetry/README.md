@@ -258,3 +258,7 @@ frame starts with `A6`, a kind (1 open, 2 data, 3 close), a nonzero big-endian
 four address bytes and a two-byte port. Both ends send 1–512 data bytes per
 frame or an empty close. IDs prevent late bytes from entering a later stream.
 The caller owns its application deadlines and end-to-end relay authentication.
+The current BLE connection identity is available through
+`Output::authenticated_peer()`. Retiring or expiring the connection closes
+its inner relay and discards unread buffered relay bytes; an ordered peer
+CLOSE still permits already received bytes to drain.

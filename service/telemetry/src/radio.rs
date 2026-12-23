@@ -294,6 +294,12 @@ impl<'a, L: Listener> Output<'a, L> {
         self.pairing.live()
     }
 
+    /// Current authenticated BLE connection lifetime; absent when the
+    /// temporary pairing grant expires or the connection retires.
+    pub fn authenticated_peer(&self) -> Option<std::num::NonZeroU32> {
+        self.pairing.authenticated_peer()
+    }
+
     /// An authenticated export peer has enabled the relay protocol.
     pub fn relay_ready(&self) -> bool {
         self.pairing.live() && self.export.relay_requested()
@@ -319,7 +325,12 @@ impl<'a, L: Listener> Output<'a, L> {
     /// Whether the one-hour session lifetime has elapsed. The caller retires
     /// this output and finishes capture before opening a replacement session.
     pub fn expire(&mut self, now: Instant) -> bool {
-        self.pairing.expire(now)
+        if self.pairing.expire(now) {
+            self.relay.reset();
+            true
+        } else {
+            false
+        }
     }
 
     /// Whether an accepted transport needs polling, including TLS negotiation.
@@ -432,7 +443,8 @@ impl<'a, L: Listener> Output<'a, L> {
             *last = now;
         }
         let error = match self.poll(capture, now, wanted, position) {
-            Ok(response) => return response,
+            Ok(response) if !self.pairing.expire(Instant::now().max(now)) => return response,
+            Ok(_) => io::ErrorKind::TimedOut.into(),
             Err(error) => error,
         };
         self.pairing.retire();

@@ -253,7 +253,13 @@ impl Relay {
 
     pub fn reset(&mut self) {
         if let Some(pipe) = self.pipe.take() {
-            pipe.borrow_mut().closed = true;
+            let mut pipe = pipe.borrow_mut();
+            pipe.closed = true;
+            // This is connection retirement, rather than an ordered peer
+            // CLOSE. A retained inner stream must not deliver buffered data.
+            pipe.read = 0;
+            pipe.received = 0;
+            pipe.size = 0;
         }
         self.header_len = 0;
         self.remaining = 0;
@@ -338,6 +344,22 @@ mod tests {
         assert_eq!(suffix.len(), 7 + CHUNK);
         assert!(relay.send(&mut suffix).unwrap());
         assert_eq!(&suffix[7 + CHUNK..], &[TAG, CLOSE, 0, 0, 0, 1, 0, 0]);
+        assert!(relay.has_slot());
+    }
+
+    #[test]
+    fn retiring_a_peer_discards_buffered_relay_bytes() {
+        let mut relay = Relay::default();
+        let address = "192.0.2.2:8444".parse().unwrap();
+        let mut old = relay.open(address).unwrap();
+        relay.send(&mut Vec::new()).unwrap();
+        feed(&mut relay, &[TAG, DATA, 0, 0, 0, 1, 0, 1, 123]);
+        relay.reset();
+        assert_eq!(old.read(&mut [0]).unwrap(), 0);
+        assert_eq!(
+            old.write(&[1]).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
         assert!(relay.has_slot());
     }
 

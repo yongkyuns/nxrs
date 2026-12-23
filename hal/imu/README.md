@@ -50,11 +50,32 @@ The HAL owns readiness and cancellation through NuttX GPIO and shared acquisitio
 helpers. A configured IRQ failure never falls back to a timer. An explicitly
 unwired device uses a sampling-rate-derived periodic wake, which is only a hint:
 the driver still checks its FIFO. Late wakes coalesce and empty FIFOs emit nothing.
+The native worker allows four applied delivery intervals with a minimum window
+of 250 ms for forward progress after acquisition begins delivering samples. The
+first-use window is at least two seconds to accommodate device and shared-bus
+startup while other capabilities are being configured. A missing IRQ at the deadline produces
+`InterruptTimeout`. An asserted IRQ with an empty FIFO can be transient, so the
+worker retries at the delivery cadence up to the existing progress deadline.
+An interrupt or periodic FIFO that remains empty produces `SampleTimeout`.
+Before declaring a timeout, the IRQ path checks pending readiness and the
+periodic path may perform a final drain. Only actual samples refresh the
+deadline, independently of sink admission and snapshot retries. The wait
+remains cancellable. The HAL terminates and cleans up the failed
+session. The caller can reopen after successful cleanup. Failed cleanup
+quarantines the device. The original acquisition fault remains in `join()`.
+This adds one deadline to the existing worker and requires no new allocation,
+worker or queue. Host register-model tests cover both kinds of silence and reopen.
+The QEMU IMU fixture checks the real native poll path for each sensor/bus variant.
+Both I²C wake modes passed first-use and steady-state timeout, transient
+empty FIFO, delayed bursts, persistent empty FIFO and reopen tests. The
+jitter case delivered 24 samples including the recovery burst. Matched
+product size measurements are in the [GNSS HAL guide](../gnss/README.md).
+Physical timeout margins and peak stack usage require target qualification.
 NuttX handles interrupt entry; Rust message delivery runs in task context.
 Resource packages own native ABI glue; this HAL contains no C/FFI implementation.
 
 `probe` enables optional tracing. Ordinary builds use zero-sized tracing and
-unwrapped resources, with no observer checks or timing reads. The catalogue's
+unwrapped resources, with no observer checks or diagnostic timing reads. The catalogue's
 `device::probe::open_configured` selects a physical device and activates an
 observer. Shared timing events and bus wrappers live in `acquisition::probe`;
 the catalogue reexports `Timing` for diagnostic callers. Sensor-reference setup remains

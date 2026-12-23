@@ -1,10 +1,23 @@
-use crate::{Error, Store};
+use crate::{CredentialProtection, CredentialStore, Error, Store};
 use std::{fs::File, os::fd::AsRawFd};
 
 #[allow(unsafe_code)]
 mod ffi;
 
 pub fn open() -> Result<impl Store, Error> {
+    open_nvs()
+}
+
+/// Until the protected flash storage path is qualified, only an explicit
+/// development profile may admit the existing plaintext record partition.
+pub fn open_credentials() -> Result<impl CredentialStore, Error> {
+    if option_env!("SETTINGS_CREDENTIAL_CUSTODY") != Some("development-unprotected") {
+        return Err(Error::Unsupported);
+    }
+    open_nvs()
+}
+
+fn open_nvs() -> Result<Nvs, Error> {
     std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -15,15 +28,14 @@ pub fn open() -> Result<impl Store, Error> {
 
 struct Nvs(File);
 
-fn key(value: &str) -> Result<[u8; 32], Error> {
-    if value.is_empty()
-        || value.len() > 31
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    {
-        return Err(Error::InvalidInput);
+impl CredentialStore for Nvs {
+    fn protection(&self) -> CredentialProtection {
+        CredentialProtection::UnprotectedDevelopment
     }
+}
+
+fn key(value: &str) -> Result<[u8; 32], Error> {
+    crate::validate_key(value)?;
     let mut bytes = [0; 32];
     bytes[..value.len()].copy_from_slice(value.as_bytes());
     Ok(bytes)

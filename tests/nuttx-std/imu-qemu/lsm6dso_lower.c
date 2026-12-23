@@ -118,6 +118,13 @@ static void encode_word(uint8_t *word, uint8_t sensor, uint8_t slot,
     }
 }
 
+int sensor_force_irq(bool high)
+{
+  /* This fixture uses periodic FIFO readiness, without an IRQ. */
+  (void)high;
+  return 0;
+}
+
 int sensor_push(const int16_t (*samples)[6], size_t count, bool full)
 {
   /* Verify 104 Hz, +/-4 g, +/-2000 dps and continuous tagged FIFO. */

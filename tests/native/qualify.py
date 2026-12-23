@@ -1,4 +1,4 @@
-"""Qualify real replay, recording and UDP with unset, mock and host profiles."""
+"""Qualify native camera, file, UDP and macOS credential storage paths."""
 from pathlib import Path
 import os
 import subprocess
@@ -16,6 +16,13 @@ def main() -> None:
         print(f"Native camera qualification: NXRS_PLATFORM={profile or '<unset>'}", flush=True)
         subprocess.run(
             ["cargo", "test", "--locked", "-p", "nxrs-native-integration"],
+            cwd=root, env=env, check=True, timeout=300,
+        )
+
+    if host == "macos":
+        env["NXRS_PLATFORM"] = "macos-credentials"
+        subprocess.run(
+            ["cargo", "test", "--locked", "-p", "nxrs-settings", "--lib"],
             cwd=root, env=env, check=True, timeout=300,
         )
 

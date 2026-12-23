@@ -579,7 +579,8 @@ fn ram_configuration_is_acknowledged_read_back_and_restored() {
             ..Stream::default()
         };
         let mut receiver = Receiver::new(Driver::new(stream).with_uart_baud(baud));
-        receiver.source.configure(deadline()).unwrap();
+        assert_eq!(receiver.source.configure(deadline()).unwrap(),
+            Duration::from_millis(u64::from(period_ms)));
         assert_eq!(receiver.source.io().rate, 1);
         assert_eq!(receiver.source.io().satellite_rate, satellite_rate.unwrap_or(4));
         receiver.source.restore(deadline()).unwrap();
@@ -694,6 +695,7 @@ fn no_fix_is_delivered_without_ending_acquisition() {
         .io_mut()
         .input
         .extend(frame(1, 7, &unavailable));
+    receiver.source.io_mut().input.extend(frame(1, 7, &unavailable));
     receiver.source.io_mut().input.extend(frame(1, 7, &pvt(3)));
     let mut events = Vec::new();
     while !receiver.source.io().input.is_empty() {

@@ -17,6 +17,16 @@ use std::{
 static SERIAL: Mutex<()> = Mutex::new(());
 static FAIL_CONFIG: AtomicBool = AtomicBool::new(false);
 static FAIL_READ: AtomicBool = AtomicBool::new(false);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Input {
+    Fix,
+    Silent,
+    Invalid,
+    NoFix,
+    RepeatedNoFix,
+    LateSplit,
+}
+static INPUT_MODE: Mutex<Input> = Mutex::new(Input::Fix);
 static FAIL_RESTORE: AtomicBool = AtomicBool::new(false);
 static HOLD_AID: AtomicBool = AtomicBool::new(false);
 static ARTIFACT_WAITING: AtomicBool = AtomicBool::new(false);
@@ -95,11 +105,11 @@ impl Receiver for Source {
         self.pending = false;
         Ok(())
     }
-    fn configure(&mut self, _: Instant) -> Result<(), Error> {
+    fn configure(&mut self, _: Instant) -> Result<Duration, Error> {
         if FAIL_CONFIG.swap(false, Ordering::AcqRel) {
             Err(Error::Io)
         } else {
-            Ok(())
+            Ok(Duration::from_millis(100))
         }
     }
     fn restore(&mut self, _: Instant) -> Result<(), Error> {
@@ -115,6 +125,31 @@ impl Receiver for Source {
     ) -> Result<(), Error> {
         if FAIL_READ.swap(false, Ordering::AcqRel) {
             return Err(Error::Io);
+        }
+        let input = *INPUT_MODE.lock().unwrap();
+        match input {
+            Input::Silent => return Ok(()),
+            Input::Invalid => {
+                emit(Err(Error::InvalidData));
+                return Ok(());
+            }
+            Input::NoFix | Input::RepeatedNoFix => {
+                if input == Input::NoFix {
+                    self.epoch += 1;
+                }
+                emit(Ok(Report::NoFix {
+                    epoch_ms: self.epoch,
+                }));
+                return Ok(());
+            }
+            Input::LateSplit if self.epoch == 0 => {
+                // Model a worker dispatched late with only a partial report
+                // in the first bounded read.
+                std::thread::sleep(Duration::from_millis(1_100));
+                self.epoch = 1;
+                return Ok(());
+            }
+            Input::Fix | Input::LateSplit => {}
         }
         self.epoch += 1;
         emit(Ok(Report::Fix(Measurement {
@@ -268,6 +303,102 @@ fn terminal_backpressure_retains_the_device_until_join() {
     assert!(matches!(device.open(|_| Ok(())), Err(DeviceError::Busy)));
     assert_eq!(session.join(), Err(DeviceError::Io));
     device.open(|_| Ok(())).unwrap().join().unwrap();
+}
+
+#[test]
+fn navigation_progress_distinguishes_no_fix_silence_and_invalid_frames() {
+    let _lock = SERIAL.lock().unwrap();
+    let device = instance("progress");
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    *INPUT_MODE.lock().unwrap() = Input::NoFix;
+    let mut session = device
+        .open(move |event| match tx.try_send(event) {
+            Ok(()) => Ok(()),
+            Err(std::sync::mpsc::TrySendError::Full(value)) => Err(crate::Rejected {
+                value,
+                error: crate::DeliveryError::Full,
+            }),
+            Err(std::sync::mpsc::TrySendError::Disconnected(value)) => Err(crate::Rejected {
+                value,
+                error: crate::DeliveryError::Closed,
+            }),
+        })
+        .unwrap();
+    // The fixture's advertised cadence has a one-second progress window.
+    // Keep a no-fix stream alive beyond that window, independent of sink pressure.
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        crate::Event::NoFix
+    );
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(!session.is_finished());
+    // Freeze the navigation epoch. Repeated valid-looking frames must not
+    // renew progress. The existing terminal delivery path survives a full sink.
+    *INPUT_MODE.lock().unwrap() = Input::RepeatedNoFix;
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        match rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap()
+        {
+            crate::Event::NoFix => {}
+            crate::Event::Failed(error) => {
+                assert_eq!(error, DeviceError::ReportTimeout);
+                break;
+            }
+            event => panic!("unexpected event: {event:?}"),
+        }
+    }
+    assert_eq!(session.join(), Err(DeviceError::ReportTimeout));
+    for (mode, expected) in [
+        (Input::Silent, DeviceError::ReportTimeout),
+        (Input::Invalid, DeviceError::InvalidData),
+    ] {
+        *INPUT_MODE.lock().unwrap() = mode;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let mut session = device
+            .open(move |event| {
+                if let crate::Event::Failed(error) = event {
+                    tx.send(error).unwrap();
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), expected);
+        assert_eq!(session.join(), Err(expected));
+    }
+    *INPUT_MODE.lock().unwrap() = Input::LateSplit;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let mut session = device
+        .open(move |event| {
+            let _ = tx.try_send(event);
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+        crate::Event::Fix(_)
+    ));
+    session.join().unwrap();
+
+    *INPUT_MODE.lock().unwrap() = Input::Silent;
+    FAIL_RESTORE.store(true, Ordering::Release);
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let mut session = device
+        .open(move |event| {
+            if let crate::Event::Failed(error) = event {
+                tx.send(error).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+        DeviceError::ReportTimeout
+    );
+    assert_eq!(session.join(), Err(DeviceError::ReportTimeout));
+    *INPUT_MODE.lock().unwrap() = Input::Fix;
+    assert!(matches!(device.open(|_| Ok(())), Err(DeviceError::Io)));
 }
 
 #[test]

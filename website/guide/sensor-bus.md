@@ -240,17 +240,18 @@ log should contain the corresponding line and the same pass report.
 
 ```text
 IMU_FIXTURE sensor=bmi270 bus=i2c path=/dev/i2c0
-IMU_QEMU PASS samples=12 overflow=1 reopens=2
+IMU_QEMU PASS samples=12 overflow=1 reopens=3
 ```
 
 ```text
 IMU_FIXTURE sensor=bmi270 bus=spi path=/dev/spi2
-IMU_QEMU PASS samples=12 overflow=1 reopens=2
+IMU_QEMU PASS samples=12 overflow=1 reopens=3
 ```
 
 Both images exercise the same modelled sensor registers, FIFO measurements,
-interrupt-driven acquisition, overflow reporting, cleanup and reopen. The fixture
-checks physical units, sample sequences and nominal 100 Hz capture spacing.
+interrupt-driven acquisition, overflow and source-progress fault reporting,
+cleanup and reopen. The fixture checks physical units, sample sequences and
+nominal 100 Hz capture spacing.
 This demonstrates the composition and driver logic before a physical board is
 available.
 
@@ -330,10 +331,10 @@ python3 "$fixture/run.py" target/imu-lsm6dso-spi --sensor lsm6dso --bus spi
 ```text
 IMU_FIXTURE sensor=lsm6dso bus=i2c path=/dev/i2c0
 IMU_RATE rate_millihz=104000
-IMU_QEMU PASS samples=12 overflow=1 reopens=2
+IMU_QEMU PASS samples=12 overflow=1 reopens=3
 IMU_FIXTURE sensor=lsm6dso bus=spi path=/dev/spi2
 IMU_RATE rate_millihz=104000
-IMU_QEMU PASS samples=12 overflow=1 reopens=2
+IMU_QEMU PASS samples=12 overflow=1 reopens=3
 ```
 
 All four images exercise the production device and HAL paths, using the same
@@ -341,7 +342,8 @@ application, test workload, and normalized measurement checks. The BMI270
 model verifies 100 Hz capture timestamps and GPIO readiness. The LSM6DSO model
 supplies tagged FIFO words and verifies the periodic drain path at 104 Hz. The
 current LSM6DSO driver reports reception timestamps, which a single FIFO burst
-can share. Both models verify FIFO overflow, stop, join and reopen.
+can share. Both models verify FIFO overflow, source-progress timeouts, stop,
+join and reopen.
 
 ## Run the images in a browser
 

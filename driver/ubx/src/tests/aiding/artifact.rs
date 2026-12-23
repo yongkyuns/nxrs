@@ -624,6 +624,7 @@ fn nav_satellite_and_pulse_reports_continue_during_pacing_and_orbit_partial_writ
         driver
             .read_available(|report| match report.unwrap() {
                 Report::Fix(_) => fixes += 1,
+                Report::NoFix { .. } => panic!("expected a position fix"),
                 Report::Time(_) => times += 1,
                 Report::Pulse(value) => {
                     assert_eq!(value, Some(TimePulse::Gps(1_000)));

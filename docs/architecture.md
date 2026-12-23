@@ -281,13 +281,17 @@ contract, so gateway ingest can read it with the camera-side server disabled.
 
 `camera::capture::Session` owns frame validation, fixed history and stop.
 The [connectivity service](../service/connectivity/README.md) exposes one
-IP session interface for system-managed networking, Wi-Fi and cellular, plus
+IP session interface for system-managed networking and one or both managed
+Wi-Fi and cellular bearers, plus
 authenticated, expiring BLE byte streams. Wi-Fi and cellular HALs own native link
-recovery. The application chooses the route and supplies credentials,
-endpoints and permission to use metered links. It injects a bounded wake endpoint for its
-existing owner. The service retains readiness, terminal faults, route
-generation and deadlines. Explicitly selected IP bearers publish their actual
-interface index, and outbound dials bind that interface before connecting.
+recovery. The application configures the available bearers and supplies credentials,
+endpoints and per-operation route permission. It injects a bounded wake endpoint for its
+existing owner. The service retains readiness, terminal faults, route identity and deadlines.
+Each admitted route includes its session lifetime and generation. The caller
+retires affected pending and authenticated connections when admission changes.
+Managed IP bearers publish their actual interface index, and outbound dials
+bind that interface before connecting. Wi-Fi has deterministic preference
+when both managed links are eligible.
 The OS-managed route permits the ordinary OS route. Profiles enable
 the optional Wi-Fi and cellular adapters only when their HAL is bound.
 Home Cam composes the station session with streaming and detection.
@@ -301,7 +305,11 @@ APIs. A one-IMU observation reader adapts to the fixed wire schema with the
 unused slot waiting.
 
 Motion Tracker owns its communications worker, collector dial/retry and
-phone/IP routing for maps and GNSS assistance. It supplies BLE UUIDs, source
+phone/IP protocol operations for maps and GNSS assistance. It selects from
+one route snapshot per turn. Summaries and bounded assistance may use
+configured cellular, while direct map transfers require Wi-Fi or explicitly
+selected system routing. An independent authenticated phone relay is outside
+IP selection. It supplies BLE UUIDs, source
 rates, capture budgets, summary cadence and permitted endpoints. It reserves
 the export pool only when the selected provider supports BLE peripheral
 operation. The worker advances BLE and pending TCP connections using bounded
@@ -675,7 +683,7 @@ provider module as a public namespace.
 | --- | --- | --- | --- |
 | `ImuService` | `imu` | `nxrs-imu` | Private provider selected by the profile |
 | `app/home-cam` | `camera` | `nxrs-camera` | Private provider selected by the profile |
-| `app/home-cam` | `settings` | `nxrs-settings` | Settings storage for Wi-Fi and gateway enrollment, backed by NuttX named records |
+| `app/home-cam` | `settings` | `nxrs-settings` | Credential custody for versioned Wi-Fi and enrollment records; provider protection is explicit |
 
 IMU, GNSS and audio use `shared/acquisition` internally to start, wake and join
 workers. Their HALs own sample delivery, overload behavior and resource cleanup.

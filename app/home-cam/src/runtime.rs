@@ -21,6 +21,15 @@ fn now(origin: Instant) -> u64 {
     origin.elapsed().as_millis() as u64
 }
 
+/// The TLS worker already retires its connections on an offline epoch. Report
+/// one offline turn when the station recovered between two observations, so
+/// a new interface lifetime cannot inherit pending media or control access.
+fn media_online(previous: &mut connectivity::LinkState, current: connectivity::LinkState) -> bool {
+    let replaced = previous.ready() && *previous != current;
+    *previous = current;
+    current.ready() && !replaced
+}
+
 enum Outcome {
     SaveWifi,
     Retry,
@@ -192,7 +201,9 @@ pub fn run<C: Camera>(
         Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
     };
     let budget = detector::execution_budget();
-    let mut store = Some(settings::open().map_err(|e| Failure::Settings("settings open", e))?);
+    let mut store = Some(
+        settings::open_credentials().map_err(|e| Failure::Settings("credential store open", e))?,
+    );
     let mut settings = commissioning::load(
         store.as_mut().ok_or(Failure::State("missing store"))?,
         console::open,
@@ -211,9 +222,10 @@ pub fn run<C: Camera>(
         } else {
             None
         };
-        let (ssid, password) = settings.wifi.credentials();
         let owner = std::thread::current();
-        let mut network = connectivity::open_wifi(ssid, password, move || owner.unpark())
+        let mut network = settings
+            .wifi
+            .open_station(move || owner.unpark())
             .map_err(|error| Failure::Connectivity("Wi-Fi open", error))?;
         let mut maintenance = None;
         let operation: Result<Outcome, Failure> = (|| {
@@ -298,6 +310,7 @@ pub fn run<C: Camera>(
                     live.enable_microphone(origin)
                         .map_err(|e| Failure::Product("microphone authorization", e))?;
                 }
+                let mut previous_link = network.state();
                 run_live(
                     live,
                     |_| {
@@ -305,7 +318,7 @@ pub fn run<C: Camera>(
                             .poll(Instant::now())
                             .map_err(|e| Failure::Connectivity("Wi-Fi", e))?;
                         Ok((
-                            network.state().ready(),
+                            media_online(&mut previous_link, network.state()),
                             network
                                 .next_service()
                                 .map(|at| at.saturating_duration_since(origin).as_millis() as u64),
@@ -415,6 +428,20 @@ mod tests {
     use super::*;
     use camera::{Capture, DeviceError, Format};
     use std::cell::Cell;
+
+    #[test]
+    fn a_replaced_ready_route_inserts_one_offline_media_epoch() {
+        let first = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        let mut second = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        let mut previous = first.state();
+        assert!(media_online(&mut previous, first.state()));
+        assert!(!media_online(&mut previous, second.state()));
+        assert!(media_online(&mut previous, second.state()));
+        second.stop().unwrap();
+        assert!(!media_online(&mut previous, second.state()));
+        let third = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        assert!(media_online(&mut previous, third.state()));
+    }
 
     struct FailingRead<'a> {
         retired: &'a Cell<u32>,

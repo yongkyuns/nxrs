@@ -25,7 +25,7 @@ def provision(console, packet, credentials, observe=None):
             return
         if line == 'NXRS_WIFI_CREDENTIALS_READY':
             ssid, password = credentials
-            data = bytes((len(ssid), len(password))) + ssid + password
+            data = bytes((len(ssid), len(password) if password else 255)) + ssid + password
             if console.write(data) != len(data):
                 raise RuntimeError('incomplete Wi-Fi write')
             console.flush()
