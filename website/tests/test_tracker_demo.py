@@ -6,6 +6,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from website.tracker_demo import write_mapbox_config
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "tracker_sim_package", ROOT / "tests/browser/tracker-demo/sim/package.py")
@@ -34,3 +36,15 @@ class TrackerSimPackageTests(unittest.TestCase):
             recording.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "changed after"):
                 PACKAGE.recording_digest(firmware, digest)
+
+
+class TrackerMapboxTests(unittest.TestCase):
+    def test_only_public_token_can_be_published(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)
+            write_mapbox_config(destination)
+            self.assertEqual(json.loads((destination / 'mapbox-config.json').read_text()), {'token': ''})
+            write_mapbox_config(destination, 'pk.example.public')
+            self.assertEqual(json.loads((destination / 'mapbox-config.json').read_text()), {'token': 'pk.example.public'})
+            with self.assertRaisesRegex(ValueError, 'public token'):
+                write_mapbox_config(destination, 'sk.example.private')

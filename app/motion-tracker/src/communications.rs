@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use telemetry::observations::ObservationReader;
-use telemetry::{radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Snapshot};
+use telemetry::{radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Position, Snapshot};
 pub use uplink::Collector;
 
 #[derive(Clone)]
@@ -157,6 +157,7 @@ struct Shared {
 pub struct Telemetry {
     pub readings: ObservationReader<2>,
     pub capture: Capture,
+    position: Option<navigation::PositionReader>,
     pub interval: Duration,
     logs: crate::diagnostics::Logs,
     // The GNSS session outlives a joined communications restart. Keep its
@@ -168,6 +169,7 @@ impl Telemetry {
     pub fn new(
         readings: ObservationReader<2>,
         capture: Capture,
+        position: Option<navigation::PositionReader>,
         interval: Duration,
         logs: crate::diagnostics::Logs,
         aiding: Option<gnss::AidingHandle>,
@@ -181,6 +183,7 @@ impl Telemetry {
         Self {
             readings,
             capture,
+            position,
             interval,
             logs,
             aiding,
@@ -471,6 +474,7 @@ fn serve(
     let readings = &mut telemetry.readings;
     let logs = &mut telemetry.logs;
     let mut snapshot = |now| Telemetry::snapshot_from(readings, &capture_view, now);
+    let position = &mut telemetry.position;
     let mut radio: Option<radio::Output<'_, _>> = None;
     let aiding = &mut telemetry.aiding;
     if let Some(seed) = aiding.as_mut() {
@@ -596,7 +600,15 @@ fn serve(
             Some(output) => {
                 let capture_changed = capture.take_ready();
                 if output.take_ready() || capture_changed || now >= next_radio {
-                    phone_tile = output.service(capture, now, phone_request);
+                    phone_tile = output.service_with_position(capture, now, phone_request, || {
+                        let selected = position.as_mut()?.latest()?;
+                        Some(Position {
+                            timestamp_us: selected.timestamp_us,
+                            latitude_deg: selected.latitude_deg,
+                            longitude_deg: selected.longitude_deg,
+                            imu: (selected.imu_index + 1) as u8,
+                        })
+                    });
                     let poll = now + ACTIVE_POLL;
                     next_radio = if phone_request.is_some() {
                         output.next_service(now, poll)

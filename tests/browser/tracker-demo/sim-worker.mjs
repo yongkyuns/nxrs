@@ -5,7 +5,8 @@ import { Touchscreen } from './touchscreen.mjs';
 import { wordAt } from './panel.mjs';
 import { recordedTiles } from './map-tile.mjs';
 
-let fast = new URL(import.meta.url).searchParams.get('pacing') === 'fast';
+let requestedRate = Number(new URL(import.meta.url).searchParams.get('rate') ?? 1);
+let activeRate = 1;
 const schedule = new MessageChannel();
 let heap, symbols, touch, peer, uart;
 let virtualMs = 0;
@@ -52,10 +53,16 @@ function service(millis, memory) {
         nextStatus = now + 100;
         postMessage({ type: 'device', cores: 1, h4Tx: peer.h4.txBytes, h4Rx: peer.h4.rxBytes, touchReads: wordAt(machine, symbols.tracker_touch_reads), sequence: wordAt(machine, symbols.tracker_frame_sequence) });
     }
-    // Leave time for the user to open the map after pairing, then advance
-    // every kernel tick as quickly as possible. Ordinary mode stays interactive.
-    if (origin !== undefined && (!fast || pairedAt === undefined || millis < pairedAt + 3000)) {
-        const ahead = millis - pacedFrom - (now - wallOrigin);
+    // Keep pairing interactive. Changing rate only changes host pacing, so
+    // the kernel continues to advance through every original sensor deadline.
+    if (origin !== undefined) {
+        const rate = pairedAt === undefined || millis < pairedAt + 3000 ? 1 : requestedRate;
+        if (rate !== activeRate) {
+            activeRate = rate;
+            pacedFrom = millis;
+            wallOrigin = now;
+        }
+        const ahead = (millis - pacedFrom) / activeRate - (now - wallOrigin);
         if (ahead >= 4) return Math.ceil(ahead);
     }
     return wake ? 0 : -1;
@@ -85,11 +92,7 @@ function trace(line) {
 
 onmessage = ({ data }) => {
     if (touch && data.type === 'touch') touch.enqueue(data);
-    else if (data.type === 'pacing') {
-        fast = data.fast === true;
-        pacedFrom = virtualMs;
-        wallOrigin = performance.now();
-    }
+    else if (data.type === 'pacing' && data.rate >= 1) requestedRate = data.rate;
 };
 
 async function boot() {
@@ -103,6 +106,9 @@ async function boot() {
         wait, onPaired: () => { pairedAt = virtualMs; }, onError: fail,
     });
     postMessage({ type: 'recording', duration: manifest.time.duration_us, period: manifest.time.imu_period_us });
+    // Share the same local tile corpus with the companion map. The worker
+    // retains its original bytes for firmware replies.
+    postMessage({ type: 'map-assets', map: manifest.map, bytes: tiles });
     await createNuttX({
         print: trace, printErr: trace,
         trackerDevices(addresses) {

@@ -90,6 +90,7 @@ fn telemetry() -> (
         Some(Telemetry {
             readings,
             capture,
+            position: None,
             interval: Duration::from_millis(500),
             logs: crate::diagnostics::Logs::open().unwrap(),
             aiding: None,
