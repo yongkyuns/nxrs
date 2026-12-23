@@ -108,6 +108,35 @@ def check_tracker_roundtrip(page, url, output):
             .getImageData(38,33,1,1).data;return d[0]===82 && d[1]===255 && d[2]===165;}""", timeout=6000)
         page.mouse.click(*point(x, 20))
 
+    # The default is the complete firmware in NuttX SIM. Keep real-time
+    # pacing through the touch/QR/ATT handshake, then accelerate the recording.
+    expect(frame.locator('#scenario')).to_have_value('drive')
+    tap_tab(281)
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
+    expect(frame.locator('#cores')).to_have_attribute('data-count', '1')
+    expect(frame.locator('#imu1-state')).to_have_text('Live', timeout=12000)
+    expect(frame.locator('#gnss-state')).to_have_text('waiting')
+    tap_tab(159)
+    frame.locator('#fast').check()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete', timeout=90000)
+    assert int(frame.locator('#count').get_attribute('data-samples')) >= 2100
+    assert int(frame.locator('#map-count').get_attribute('data-count')) >= 80
+    expect(frame.locator('#replay-time')).to_have_text('35:48 / 35:48')
+    expect(frame.locator('#imu1-state')).to_have_text('Finished')
+    expect(frame.locator('#serial')).to_contain_text('stopped inputs=431290 outputs=25089 continuity_resets=0')
+    # Verify the final actual LCD pixels use the geographic map palette.
+    frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
+        .getImageData(75,38,170,170).data;let n=0, roads=0;
+        const colors=new Set([0xefebe6,0xb5ce9c,0x9ccade,0xb5aaa5,0xfffff7,0xffca84,0xbda694]);
+        for(let i=0;i<d.length;i+=4){const c=(d[i]<<16)|(d[i+1]<<8)|d[i+2];
+            if(colors.has(c))n++;if(c===0xffca84 || c===0xb5aaa5)roads++;}
+        return n>28000 && roads>100;}""", timeout=6000)
+    embed.locator('iframe').screenshot(path=str(output / 'tracker-recorded-map.png'))
+
+    # Exercise the instruction-emulated sensor and radio devices too.
+    frame.locator('#scenario').select_option('quick')
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready', timeout=30000)
+    expect(frame.locator('#cores')).to_have_attribute('data-count', '2')
     tap_tab(281)
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
     expect(frame.locator('#count')).to_have_attribute('data-samples', re.compile(r'[1-9]\d*'), timeout=12000)
@@ -119,30 +148,6 @@ def check_tracker_roundtrip(page, url, output):
     before = int(frame.locator('#count').get_attribute('data-samples'))
     frame.wait_for_function('n => Number(document.querySelector("#count").dataset.samples)>n', arg=before, timeout=12000)
     embed.locator('iframe').screenshot(path=str(output / 'tracker-map.png'))
-
-    # The alternate image plays the full recorded drive. Accelerate only host
-    # pacing; the firmware still reads the recorded epochs in sequence.
-    frame.locator('#scenario').select_option('drive')
-    frame.locator('#fast').check()
-    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready', timeout=30000)
-    tap_tab(281)
-    expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
-    expect(frame.locator('#imu1-state')).to_have_text('Live', timeout=12000)
-    expect(frame.locator('#gnss-state')).to_have_text('waiting')
-    tap_tab(159)
-    expect(frame.locator('#gnss')).to_contain_text('43.47', timeout=180000)
-    frame.wait_for_function('() => Number(document.querySelector("#map-count").dataset.count) >= 4', timeout=90000)
-    # Verify the actual LCD pixels use the geographic map palette and contain
-    # both road geometry and the surrounding land.
-    frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
-        .getImageData(75,38,170,170).data;let n=0, roads=0;
-        const colors=new Set([0xefebe6,0xb5ce9c,0x9ccade,0xb5aaa5,0xfffff7,0xffca84,0xbda694]);
-        for(let i=0;i<d.length;i+=4){const c=(d[i]<<16)|(d[i+1]<<8)|d[i+2];
-            if(colors.has(c))n++;if(c===0xffca84 || c===0xb5aaa5)roads++;}
-        return n>20000 && roads>100;}""", timeout=35000)
-    before = int(frame.locator('#count').get_attribute('data-samples'))
-    frame.wait_for_function('n => Number(document.querySelector("#count").dataset.samples)>n', arg=before, timeout=12000)
-    embed.locator('iframe').screenshot(path=str(output / 'tracker-recorded-map.png'))
     embed.locator('summary').click()
 
 

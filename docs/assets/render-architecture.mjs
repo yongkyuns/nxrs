@@ -963,7 +963,62 @@ function messageComparison(p) {
 `);
 }
 
+function emulationLevels(p) {
+  const columns = [
+    { id: 'cpu', x: 20, title: 'CPU instruction', layers: [
+      ['App + services', p.blue], ['Capability HALs', p.blue],
+      ['Chip + bus drivers', p.blue], ['NuttX kernel', p.blue],
+      ['MCU + devices', p.orange],
+    ] },
+    { id: 'sim', x: 282, title: 'NuttX SIM', layers: [
+      ['App + services', p.blue], ['Capability HALs', p.blue],
+      ['Chip + bus drivers', p.blue], ['NuttX kernel', p.blue],
+      ['SIM devices', p.orange],
+    ] },
+    { id: 'hal', x: 544, title: 'HAL-level fixture', layers: [
+      ['App + services', p.blue], ['HAL mock / replay', p.orange],
+      ['Selected runtime', p.blue],
+    ] },
+  ];
+  return guideFigure(p, 'Where emulation enters the firmware stack',
+    'The CPU instruction and NuttX SIM examples run the same application, service, HAL and driver logic with the NuttX kernel. CPU instruction emulation models the target processor and devices; SIM supplies device models through its host execution environment. A HAL-level fixture supplies typed capability inputs to the application and services on a selected host or target runtime. Individual resources may use different test boundaries.', 460, `
+  ${columns.map(({ id, x, title, layers }) => `
+    <text x="${x + 118}" y="40" text-anchor="middle" class="label" font-size="22">${title}</text>
+    ${layers.map(([title, accent], i) => {
+      const y = 58 + i * 72;
+      const node = `${id}-${i}`;
+      return `${panel({ id: node, x, y, w: 236, h: 56, title, accent })}
+    ${i < layers.length - 1 ? edge(node, `${id}-${i+1}`, `M${x+118} ${y+56} V${y+70}`) : ''}`;
+    }).join('\n')}
+  `).join('\n')}
+  <rect x="44" y="430" width="6" height="18" rx="3" fill="${p.blue}"/>
+  ${label(60, 444, 'Production execution', 'start')}
+  <rect x="430" y="430" width="6" height="18" rx="3" fill="${p.orange}"/>
+  ${label(446, 444, 'Emulated device boundary', 'start')}
+`);
+}
+
+function emulationModelReuse(p) {
+  return guideFigure(p, 'Share device behavior across execution environments',
+    'The same native fixture source is compiled into an instruction-emulated firmware image or a NuttX SIM image. Each execution environment has its own bridge to device memory and UART. The bridges carry data between the real kernel and shared browser peers for touch, display and the Bluetooth controller. The application and its HAL APIs remain the same.', 482, `
+  ${panel({ id: 'models', x: 146, y: 20, w: 508, h: 82, title: 'Shared device fixture source', lines: ['I²C registers · SPI panel · settings'], accent: p.orange })}
+  ${edge('models', 'cpu', 'M290 102 V126 H202 V148', true)}
+  ${edge('models', 'sim', 'M510 102 V126 H598 V148', true)}
+  ${panel({ id: 'cpu', x: 24, y: 150, w: 356, title: 'CPU emulator image', lines: ['NuttX + compiled fixture'], accent: p.blue })}
+  ${panel({ id: 'sim', x: 420, y: 150, w: 356, title: 'NuttX SIM image', lines: ['NuttX + same fixture'], accent: p.blue })}
+  ${edge('cpu', 'cpu-bridge', 'M202 238 V268')}
+  ${edge('sim', 'sim-bridge', 'M598 238 V268')}
+  ${panel({ id: 'cpu-bridge', x: 24, y: 270, w: 356, title: 'CPU emulator bridge', lines: ['Emulated memory · UART'] })}
+  ${panel({ id: 'sim-bridge', x: 420, y: 270, w: 356, title: 'SIM host bridge', lines: ['Mailbox memory · RAM UART'] })}
+  ${edge('cpu-bridge', 'peer', 'M202 358 V376 H290 V396')}
+  ${edge('sim-bridge', 'peer', 'M598 358 V376 H510 V396')}
+  ${panel({ id: 'peer', x: 146, y: 398, w: 508, h: 72, title: 'Shared browser peer', lines: ['H4 controller · TLS · panel · touch'], accent: p.orange })}
+`);
+}
+
 const guideDiagrams = [
+  ['nxrs-emulation-levels', emulationLevels],
+  ['nxrs-emulation-model-reuse', emulationModelReuse],
   ['nxrs-queue-deadline', queueDeadline],
   ['nxrs-shutdown-wait-cycle', shutdownWaitCycle],
   ['nxrs-latency-boundaries', latencyBoundaries],

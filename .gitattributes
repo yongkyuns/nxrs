@@ -1,5 +1,6 @@
 # Patch context deliberately preserves upstream whitespace byte-for-byte.
 upstream/**/*.patch -text -whitespace
+tests/browser/nuttx-sim/nuttx.patch -text -whitespace
 
 # The pinned upstream source fixture must match the patch preimage on every host.
 tests/nuttx-std/backtrace/upstream-backtrace.rs -text

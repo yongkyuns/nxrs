@@ -1,0 +1,10 @@
+[package]
+name = "prepare-wasm-prototype"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+nxrs-build-support = { path = "@ROOT@/tools/build-support" }
+serde_json = "1"
+
+[workspace]
+resolver = "3"

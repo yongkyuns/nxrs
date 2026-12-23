@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include "h4_uart.h"
 
 #if defined(CONFIG_ESP32S3_SPIRAM_USER_HEAP) && defined(CONFIG_RAM_UART)
 #  include <malloc.h>
@@ -173,18 +174,7 @@ volatile uintptr_t tracker_console_stack_base;
 #endif
 
 #ifdef CONFIG_RAM_UART
-#include <stddef.h>
-#include <nuttx/serial/uart_ram.h>
-
 struct uart_rambuf_s tracker_hci_buffers[2];
-_Static_assert(offsetof(struct uart_rambuf_s, wroff) == CONFIG_RAM_UART_BUFSIZE &&
-               offsetof(struct uart_rambuf_s, rdoff) == CONFIG_RAM_UART_BUFSIZE + 4 &&
-               sizeof(struct uart_rambuf_s) == CONFIG_RAM_UART_BUFSIZE + 8,
-               "RAM UART layout must match the qtest peer");
-#endif
-#ifdef CONFIG_BLUETOOTH_UART_SHIM
-#include <nuttx/wireless/bluetooth/bt_uart.h>
-#include <nuttx/wireless/bluetooth/bt_uart_shim.h>
 #endif
 
 #if defined(CONFIG_NET_TUN) && defined(CONFIG_NET_BINDTODEVICE) && \
@@ -375,7 +365,7 @@ int tracker_sim_init(int argc, char *argv[])
   if (ret >= 0)
     {
       stage = "register RAM UART";
-      ret = uart_ram_register(hci, tracker_hci_buffers, false);
+      ret = h4_ram_uart_register(hci, tracker_hci_buffers);
     }
 #else
   const char *hci = "/dev/ttyS2";
@@ -383,8 +373,7 @@ int tracker_sim_init(int argc, char *argv[])
   if (ret >= 0)
     {
       stage = "register H4 controller";
-      struct btuart_lowerhalf_s *lower = btuart_shim_getdevice(hci);
-      ret = lower ? btuart_register(lower) : -ENODEV;
+      ret = h4_uart_register(hci);
     }
 
 #endif

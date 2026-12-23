@@ -13,6 +13,8 @@ ROUTE = 'demos/motion-tracker/'
 SOURCE = 'tests/browser/tracker-demo'
 ARCHIVE = 'website/examples/motion-tracker/assets.tar.gz'
 DRIVE_ARCHIVE = 'website/examples/motion-tracker/recorded-drive.tar.gz'
+SIM_ARCHIVE = 'website/examples/motion-tracker/sim-drive.tar.gz'
+SIM_FILES = {'nuttx.mjs', 'nuttx.wasm', 'manifest.json'}
 DRIVE_FILES = {'firmware.bin', 'symbols.mjs', 'tiles.bin', 'manifest.json',
                'osm-data.json.gz', 'map-query.txt', 'imu_gnss_fusion-LICENSE.txt'}
 FILES = {
@@ -25,11 +27,12 @@ FILES = {
 RUNTIME = (
     'index.html', 'style.css', 'app.mjs', 'worker.mjs', 'h4.mjs',
     'gnss.mjs', 'panel.mjs', 'secure-stream.mjs', 'map-tile.mjs', 'touchscreen.mjs',
+    'sim-worker.mjs', 'tracker-peer.mjs', 'wire-bytes.mjs',
 )
 
 
 def extract(archive: Path, destination: Path, files: set[str]) -> None:
-    destination.mkdir(parents=True)
+    destination.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, 'r:gz') as bundle:
         members = bundle.getmembers()
         if (len(members) != len(files) or {member.name for member in members} != files
@@ -42,11 +45,9 @@ def extract(archive: Path, destination: Path, files: set[str]) -> None:
                 shutil.copyfileobj(data, out)
 
 
-def install(root: Path, output: Path) -> dict:
-    archive = root / ARCHIVE
+def install_recorded_drive(root: Path, destination: Path, *, sim_archive: Path | None = None) -> dict:
     drive_archive = root / DRIVE_ARCHIVE
-    destination = output / ROUTE
-    extract(archive, destination, FILES)
+    sim_archive = sim_archive or root / SIM_ARCHIVE
     drive = destination / 'drive'
     extract(drive_archive, drive, DRIVE_FILES)
     manifest = json.loads((drive / 'manifest.json').read_text())
@@ -60,11 +61,39 @@ def install(root: Path, output: Path) -> dict:
     if (manifest['streams']['imu']['rows'], manifest['streams']['gnss']['rows'],
             manifest['time']['duration_us']) != (213790, 3710, 2148502716):
         raise ValueError('recorded drive is incomplete')
+    sim = destination / 'sim'
+    extract(sim_archive, sim, SIM_FILES)
+    sim_manifest = json.loads((sim / 'manifest.json').read_text())
+    if (sim_manifest['schema'] != 1 or set(sim_manifest['files']) != SIM_FILES - {'manifest.json'}
+            or sim_manifest['recording_sha256'] != manifest['recording']['sha256']):
+        raise ValueError('SIM firmware and recorded drive assets differ')
+    for name, expected in sim_manifest['files'].items():
+        data = (sim / name).read_bytes()
+        if len(data) != expected['bytes'] or hashlib.sha256(data).hexdigest() != expected['sha256']:
+            raise ValueError(f'SIM firmware asset mismatch: {name}')
+    # The earlier instruction-emulation build stays in its source archive as
+    # benchmark evidence. Only its map and recording metadata are needed here.
+    for name in ('firmware.bin', 'symbols.mjs'):
+        (drive / name).unlink()
+    return {'recorded_drive_archive_sha256': hashlib.sha256(drive_archive.read_bytes()).hexdigest(),
+            'recorded_drive_firmware_sha256': sim_manifest['files']['nuttx.wasm']['sha256'],
+            'sim_drive_archive_sha256': hashlib.sha256(sim_archive.read_bytes()).hexdigest()}
+
+
+def install_runtime(root: Path, destination: Path) -> None:
     for name in RUNTIME:
         shutil.copyfile(root / SOURCE / name, destination / name)
+    shutil.copyfile(root / 'tests/browser/nuttx-sim/ram-uart.mjs', destination / 'ram-uart.mjs')
+
+
+def install(root: Path, output: Path, *, sim_archive: Path | None = None) -> dict:
+    archive = root / ARCHIVE
+    destination = output / ROUTE
+    extract(archive, destination, FILES)
+    install_runtime(root, destination)
     shutil.copyfile(root / 'tests/browser/esp32s3-preemption/browser_devices.js',
                     destination / 'browser_devices.js')
+    drive = install_recorded_drive(root, destination, sim_archive=sim_archive)
     return {'asset_archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
             'firmware_sha256': hashlib.sha256((destination / 'nuttx.merged.bin').read_bytes()).hexdigest(),
-            'recorded_drive_archive_sha256': hashlib.sha256(drive_archive.read_bytes()).hexdigest(),
-            'recorded_drive_firmware_sha256': manifest['files']['firmware.bin']['sha256']}
+            **drive}

@@ -53,6 +53,7 @@ async function launch({ wrongKey = false } = {}) {
         assert(demo, 'missing tracker demo frame');
         await demo.waitForURL(demoUrl, { waitUntil: 'domcontentloaded' });
     }
+    await demo.locator("#scenario").selectOption("quick");
     return { context, page, demo, requests, invalid };
 }
 

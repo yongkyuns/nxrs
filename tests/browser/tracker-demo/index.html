@@ -13,7 +13,7 @@
   <main>
     <header>
       <div>
-        <p class="board">ESP32-S3 · NuttX</p>
+        <p class="board" id="engine">WebAssembly · NuttX SIM</p>
         <h1>Motion Tracker</h1>
       </div>
       <button id="restart" type="button">Restart</button>
@@ -21,10 +21,10 @@
     <div class="scenario">
       <label for="scenario">Sensor data</label>
       <select id="scenario">
-        <option value="quick">Quick demo</option>
-        <option value="drive">Recorded drive (35:48)</option>
+        <option value="drive" selected>Recorded drive (NuttX SIM, 35:48)</option>
+        <option value="quick">Live sensor models (ESP32-S3)</option>
       </select>
-      <label id="speed-label" title="Changing playback speed restarts the recording" hidden><input id="fast" type="checkbox"> Run as fast as possible</label>
+      <label id="speed-label" title="Change playback speed without restarting" hidden><input id="fast" type="checkbox"> Accelerate after pairing</label>
       <p id="drive-help" hidden>GNSS starts after 1:44 and has two long outages. The clock follows the recording.
         Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
     </div>
@@ -57,7 +57,7 @@
     </div>
     <details>
       <summary>Firmware console</summary>
-      <pre id="serial" aria-label="NuttX UART0 output"></pre>
+      <pre id="serial" aria-label="Firmware standard output"></pre>
       <form id="serial-form">
         <label for="serial-command">NSH command</label>
         <div class="serial-entry">

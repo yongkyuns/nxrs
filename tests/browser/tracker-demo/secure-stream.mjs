@@ -2,7 +2,7 @@ import createTls from './tls-client.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function streamTracker(att, key, onAuthenticated, onSample, onTile, tileReply) {
+export async function streamTracker(att, key, onAuthenticated, onSample, onTile, tileReply, wait = delay) {
     let incoming = [];
     let outgoing = [];
     const tls = await createTls({
@@ -31,14 +31,14 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onTile,
             outgoing = [];
             await att.write(bytes, async () => {
                 await drain();
-                await delay(12);
+                await wait(12);
             });
         };
         const receive = async () => {
             const data = await att.read();
             if (incoming.length + data.length > 16384) throw new Error('TLS receive buffer exhausted');
             incoming.push(...data);
-            if (!data.length) await delay(12);
+            if (!data.length) await wait(12);
             return data.length !== 0;
         };
         // The legacy firmware consumes incoming map bytes only after queued

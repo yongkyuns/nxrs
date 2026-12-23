@@ -2,7 +2,7 @@
 
 A portable unit test can check the recorder or packet format. An emulated firmware run also exercises Cargo startup, NuttX configuration, and the connections among capture, storage, and telemetry. The recorded ESP32-S3 QEMU test runs those components through an ordinary Rust `main()` under the patched NuttX `std` runtime.
 
-The profile selects emulated resources. Physical camera, radio, and timing claims need separate hardware evidence. For a first emulated build, start with [Building for NuttX](../website/guide/firmware.md).
+The profile selects emulated resources. Physical camera, radio, and timing claims need separate hardware evidence. For a first emulated build, start with [Building for NuttX](../website/guide/firmware.md). The [device emulation guide](../website/guide/emulation.md) compares target-instruction execution with NuttX SIM and capability-level fixtures.
 
 <a id="current-result"></a>
 

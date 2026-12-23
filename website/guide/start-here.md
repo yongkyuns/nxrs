@@ -37,7 +37,7 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 
 ## Test and evaluate
 
-Use [Testing and debugging](testing.md) to decide what to test on the host, in an emulator, or on a board. [Performance and memory](performance.md) links measured results and helps you choose a workload. If you already have an error, start with [Troubleshooting](troubleshooting.md).
+Use [Testing and debugging](testing.md) to decide what to test on the host, in an emulator, or on a board. The [device emulation guide](emulation.md) compares the available firmware execution environments and device boundaries. [Performance and memory](performance.md) links measured results and helps you choose a workload. If you already have an error, start with [Troubleshooting](troubleshooting.md).
 
 ## Read background or examples
 

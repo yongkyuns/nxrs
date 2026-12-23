@@ -93,6 +93,8 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
             ("xtensa-esp32s3-elf-gcc", "xtensa-esp32s3-elf-ar", vec!["-mlongcalls"])
         } else if target == "aarch64-nuttx-sim-darwin" {
             ("cc", "ar", vec!["-arch", "arm64", "-U__APPLE__", "-fvisibility=hidden"])
+        } else if target == "wasm32-nuttx-sim" {
+            ("emcc", "emar", vec![])
         } else {
             return Err("Unsupported NuttX TLS target".into());
         };

@@ -1,6 +1,5 @@
 // One simulated LE link. All traffic into the firmware uses H4, ACL and ATT.
-export const word = (bytes, offset = 0) => bytes[offset] | (bytes[offset + 1] << 8);
-export const le = value => [value & 255, value >>> 8];
+import { word, le } from './wire-bytes.mjs';
 const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
 const trackerUuid = [0x00, 0x34, 0x3f, 0x2d, 0x57, 0xc4, 0x4f, 0xbe,
                      0xb7, 0x49, 0x55, 0xa9, 0x6e, 0xde, 0xb1, 0x3c];

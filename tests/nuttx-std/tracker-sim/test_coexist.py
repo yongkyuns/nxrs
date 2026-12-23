@@ -1,4 +1,5 @@
 import asyncio
+import base64
 from dataclasses import replace
 import io
 import json
@@ -16,6 +17,7 @@ from coexist import (HEAP_PEAK_BUDGET, HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION,
                      export_duration_met, export_rates, read_active_heap, stop_stack_monitor, validate_active_heaps,
                      validate_tracker_heap_cycles)
 from dashboard import BluetoothLink, Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
+from qtest import QTestMemory, RamUart
 from run import TERMINATE_ID, control
 # Keep the existing CI entry point; these also run without BLE dependencies.
 from test_fusion_playback import FusionPlaybackTests
@@ -81,12 +83,41 @@ class HeapObservationTests(unittest.IsolatedAsyncioTestCase):
     async def test_waits_for_native_snapshot_and_decodes_both_heaps(self):
         k = (200_000, 60_000, 140_000, 100_000, 130_000, 20, 3)
         u = (8_000_000, 200_000, 7_800_000, 400_000, 7_700_000, 30, 4)
-        panel = SimpleNamespace(addresses={'tracker_heap_request': 0x100},
-                                word=AsyncMock(side_effect=[0, 0, 1]), query=AsyncMock(),
-                                read=AsyncMock(return_value=struct.pack('<14I', *k, *u)))
-        self.assertEqual(await read_active_heap(panel), {'Kmem': HeapRow(*k), 'Umem': HeapRow(*u)})
-        panel.query.assert_awaited_once_with('writel 0x100 1')
-        panel.read.assert_awaited_once_with('tracker_heap_rows', 56)
+        memory = SimpleNamespace(addresses={'tracker_heap_request': 0x100},
+                                 word=AsyncMock(side_effect=[0, 0, 1]), write_word_at=AsyncMock(),
+                                 read=AsyncMock(return_value=struct.pack('<14I', *k, *u)))
+        self.assertEqual(await read_active_heap(memory), {'Kmem': HeapRow(*k), 'Umem': HeapRow(*u)})
+        memory.write_word_at.assert_awaited_once_with(0x100, 1)
+        memory.read.assert_awaited_once_with('tracker_heap_rows', 56)
+
+
+class RamUartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_wraparound_and_publish_offsets_after_data(self):
+        def data_reply(data):
+            return b'OK ' + base64.b64encode(data) + b'\n'
+
+        reader = SimpleNamespace(readline=AsyncMock(side_effect=[
+            data_reply(struct.pack('<II', 2, 6)), data_reply(b'ab'), b'OK\n',
+            data_reply(struct.pack('<II', 7, 7)), b'OK\n', b'OK\n',
+            data_reply(struct.pack('<II', 2, 0)), data_reply(b'cd'), b'OK\n',
+            data_reply(struct.pack('<II', 0, 0)), b'OK\n', b'OK\n',
+        ]))
+        writer = Mock()
+        uart = RamUart(QTestMemory(reader, writer, {}), 0x100, 8)
+        uart.on_packet(b'xyz')
+        with self.assertRaisesRegex(AssertionError, 'staging buffer'):
+            uart.on_packet(bytes(14))
+        received = []
+        self.assertEqual(await uart.exchange(received.append), 2)
+        self.assertEqual(await uart.exchange(received.append), 2)
+        self.assertEqual(received, [b'ab', b'cd'])
+        self.assertFalse(uart.inbound)
+        self.assertEqual(writer.write.call_args_list, [call(command + b'\n') for command in (
+            b'b64read 0x108 8', b'b64read 0x106 2', b'writel 0x10c 0x0',
+            b'b64read 0x118 8', b'b64write 0x117 1 eA==', b'writel 0x118 0x0',
+            b'b64read 0x108 8', b'b64read 0x100 2', b'writel 0x10c 0x2',
+            b'b64read 0x118 8', b'b64write 0x110 2 eXo=', b'writel 0x118 0x2',
+        )])
 
 
 class StackMonitorRetirementTests(unittest.IsolatedAsyncioTestCase):

@@ -1,0 +1,36 @@
+"""Verify that the published SIM image is tied to the build's recorded input."""
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "tracker_sim_package", ROOT / "tests/browser/tracker-demo/sim/package.py")
+PACKAGE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(PACKAGE)
+
+
+class TrackerSimPackageTests(unittest.TestCase):
+    def test_recording_must_match_build_receipt_and_still_be_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            recording = build / "recording.bin"
+            recording.write_bytes(b"recorded samples")
+            digest = hashlib.sha256(recording.read_bytes()).hexdigest()
+            receipt = {
+                "target": "wasm32-nuttx-sim", "profile": "nuttx-wasm-tracker-qualification",
+                "cli_overlays": [str(build / "recording.toml")],
+                "data": {"playback": {"dataset": "recording.bin"}},
+                "dependencies": [{"path": str(recording.resolve()), "sha256": digest}],
+            }
+            (build / "resolved-profile.json").write_text(json.dumps(receipt))
+            firmware = build / "nuttx"
+            self.assertEqual(PACKAGE.recording_digest(firmware, digest), digest)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                PACKAGE.recording_digest(firmware, "0" * 64)
+            recording.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "changed after"):
+                PACKAGE.recording_digest(firmware, digest)
