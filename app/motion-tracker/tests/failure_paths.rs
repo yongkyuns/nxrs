@@ -249,6 +249,7 @@ fn settings_errors() {
             "save tracker settings: BufferTooSmall",
         ),
         (settings::Error::Full, "save tracker settings: Full"),
+        (settings::Error::Corrupt, "save tracker settings: Corrupt"),
         (settings::Error::Io, "save tracker settings: Io"),
     ] {
         let error = Error::SettingsSave(cause);

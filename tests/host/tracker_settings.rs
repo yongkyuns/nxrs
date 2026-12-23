@@ -12,7 +12,7 @@ mod error;
 #[path = "../../app/motion-tracker/src/preferences.rs"]
 mod preferences;
 
-use nxrs_allocation_probe::{Tracking, begin_measurement};
+use nxrs_allocation_probe::{begin_measurement, Tracking};
 use preferences::Interval;
 use std::alloc::System;
 use std::fmt::Write as _;
@@ -218,6 +218,15 @@ fn main() {
                 ["open-full-default", "open-full-explicit", "save-full"],
             ),
             (
+                Error::Corrupt,
+                "save tracker settings: Corrupt",
+                [
+                    "open-corrupt-default",
+                    "open-corrupt-explicit",
+                    "save-corrupt",
+                ],
+            ),
+            (
                 Error::Io,
                 "save tracker settings: Io",
                 ["open-io-default", "open-io-explicit", "save-io"],
@@ -275,9 +284,9 @@ fn main() {
         after.report(before, "motion-tracker", "previous-wrapper-control", phase);
         drop(old);
     }
-    println!("SETTINGS_POLICY cases=50 zero_call_windows={zero_call_windows} controls=2");
+    println!("SETTINGS_POLICY cases=56 zero_call_windows={zero_call_windows} controls=2");
     assert_eq!(
-        zero_call_windows, 50,
+        zero_call_windows, 56,
         "preferences must not allocate fault wrappers"
     );
 }

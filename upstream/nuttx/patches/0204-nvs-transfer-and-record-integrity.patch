@@ -1,0 +1,198 @@
+diff --git a/drivers/mtd/mtd_config_nvs.c b/drivers/mtd/mtd_config_nvs.c
+--- a/drivers/mtd/mtd_config_nvs.c
++++ b/drivers/mtd/mtd_config_nvs.c
+@@ -295,7 +295,7 @@
+                          FAR const void *data, size_t len)
+ {
+   off_t offset;
+-  int rc;
++  ssize_t rc;
+ 
+   offset = fs->blocksize * (addr >> NVS_ADDR_BLOCK_SHIFT);
+   offset += addr & NVS_ADDR_OFFS_MASK;
+@@ -306,7 +306,16 @@
+   rc = MTD_BWRITE(fs->mtd, offset / fs->progsize, len / fs->progsize, data);
+ #endif
+ 
+-  return rc < 0 ? rc : 0;
++  if (rc < 0)
++    {
++      return rc;
++    }
++
++#ifdef CONFIG_MTD_BYTE_WRITE
++  return (size_t)rc == len ? 0 : -EIO;
++#else
++  return (size_t)rc == len / fs->progsize ? 0 : -EIO;
++#endif
+ }
+ 
+ /****************************************************************************
+@@ -316,7 +325,7 @@
+ static int nvs_flash_brd(FAR struct nvs_fs *fs, off_t offset,
+                          FAR void *data, size_t len)
+ {
+-  int rc;
++  ssize_t rc;
+ 
+ #ifdef CONFIG_MTD_BYTE_WRITE
+   rc = MTD_READ(fs->mtd, offset, len, data);
+@@ -342,11 +351,20 @@
+            */
+ 
+           memset(data, ~fs->erasestate, len);
+-          rc = 0;
+-        }
+-    }
+-
+-  return rc < 0 ? rc : 0;
++          return 0;
++        }
++    }
++
++  if (rc < 0)
++    {
++      return rc;
++    }
++
++#ifdef CONFIG_MTD_BYTE_WRITE
++  return (size_t)rc == len ? 0 : -EIO;
++#else
++  return (size_t)rc == len / fs->progsize ? 0 : -EIO;
++#endif
+ }
+ 
+ /****************************************************************************
+@@ -619,11 +637,9 @@
+ {
+   size_t len = nvs_align_up(fs, entry->key_len + entry->len);
+   uint32_t data_begin = addr + entry->key_len;
+-  uint32_t data_end = data_begin + entry->len;
+   uint8_t buf[NVS_BUFFER_SIZE(fs)];
+   size_t buf_size = nvs_align_down(fs, sizeof(buf));
+   uint32_t hash = NVS_HASH_INITIAL_VALUE;
+-  uint8_t data_crc8 = 0;
+   int rc;
+ 
+   while (len)
+@@ -648,12 +664,6 @@
+             {
+               return -EBADMSG;
+             }
+-
+-          uint32_t end_addr = MIN(data_end, addr + bytes_to_copy);
+-          uint32_t begin_addr = MAX(data_begin, addr);
+-
+-          data_crc8 = crc8part(buf + (begin_addr - addr),
+-                               end_addr - begin_addr, data_crc8);
+         }
+ 
+       rc = nvs_flash_data_wrt(fs, buf, bytes_to_copy);
+@@ -666,7 +676,11 @@
+       addr += bytes_to_copy;
+     }
+ 
+-  return data_crc8 == entry->data_crc8 ? 0 : -EBADMSG;
++  /* Preserve the original checksum. A damaged payload must remain
++   * identifiable so reads can report the corruption after collection.
++   */
++
++  return 0;
+ }
+ 
+ /****************************************************************************
+@@ -1112,6 +1126,7 @@
+   if (rc < 0)
+     {
+       ferr("Write ate failed, rc=%d\n", rc);
++      return rc;
+     }
+ 
+   nvs_block_advance(fs, &fs->ate_wra);
+@@ -1738,10 +1753,19 @@
+ 
+       if (wlk_ate->id == hash_id && nvs_ate_valid(fs, wlk_ate))
+         {
+-          if ((wlk_ate->key_len == key_size)
+-              && (!nvs_flash_block_cmp(fs,
++          rc = 1;
++          if (wlk_ate->key_len == key_size)
++            {
++              rc = nvs_flash_block_cmp(fs,
+                                        (rd_addr & NVS_ADDR_BLOCK_MASK) +
+-                                       wlk_ate->offset, key, key_size)))
++                                       wlk_ate->offset, key, key_size);
++              if (rc < 0)
++                {
++                  return rc;
++                }
++            }
++
++          if (rc == 0)
+             {
+               /* It is old or deleted, return -ENOENT */
+ 
+@@ -1789,7 +1813,7 @@
+           return rc;
+         }
+ 
+-      if (len >= wlk_ate->len && wlk_ate->data_crc8 != fs->erasestate)
++      if (len >= wlk_ate->len)
+         {
+           /* Do not compute CRC for partial reads as CRC won't match */
+ 
+@@ -1798,8 +1822,11 @@
+             {
+               ferr("Invalid data crc: %" PRIx8 ", wlk_ate->data_crc8: "
+                    "%" PRIx8 "\n", data_crc8, wlk_ate->data_crc8);
+-              nvs_expire_ate(fs, hist_addr);
+-              return -EIO;
++              /* Keep the key and its checksum so subsequent reads report
++               * corruption until the caller replaces or removes it.
++               */
++
++              return -EBADMSG;
+             }
+         }
+     }
+@@ -1906,10 +1933,19 @@
+ 
+       if (wlk_ate->id == hash_id && nvs_ate_valid(fs, wlk_ate))
+         {
+-          if ((wlk_ate->key_len == key_size)
+-              && !nvs_flash_block_cmp(fs,
+-                                      (rd_addr & NVS_ADDR_BLOCK_MASK) +
+-                                      wlk_ate->offset, key, key_size))
++          rc = 1;
++          if (wlk_ate->key_len == key_size)
++            {
++              rc = nvs_flash_block_cmp(fs,
++                                       (rd_addr & NVS_ADDR_BLOCK_MASK) +
++                                       wlk_ate->offset, key, key_size);
++              if (rc < 0)
++                {
++                  return rc;
++                }
++            }
++
++          if (rc == 0)
+             {
+               prev_found = true;
+               break;
+@@ -1984,9 +2020,15 @@
+           rd_addr += wlk_ate->offset + wlk_ate->key_len;
+           rc = nvs_flash_block_cmp(fs, rd_addr, pdata->configdata,
+                                    pdata->len);
+-          if (rc <= 0)
++          if (rc < 0)
+             {
+               return rc;
++            }
++
++          if (rc == 0 &&
++              wlk_ate->data_crc8 == crc8(pdata->configdata, pdata->len))
++            {
++              return 0;
+             }
+         }
+     }

@@ -243,6 +243,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
+                expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
                 for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
                     expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
                 expected["m5stack-cores3-camera-hardware"] = dict.fromkeys(

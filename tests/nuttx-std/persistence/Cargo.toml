@@ -1,0 +1,16 @@
+[package]
+name = "nxrs-persistence-qualification"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-settings = { path = "../../../hal/settings" }
+
+[package.metadata.nxrs]
+qualification-only = true
+required-capabilities = ["settings"]
+
+[package.metadata.nxrs.firmware]
+command = "persistence_qualification"
+stack-size = 16384
