@@ -95,7 +95,7 @@ returns joint targets. The viewer advances after each reply, and each update
 still represents 20 ms of simulated time. Pass `--pace` to measure strict
 wall-clock deadlines. On macOS, use the venv's `mjpython` for the viewer.
 
-In reply-driven mode, a CoreS3 with a headless Mac averaged 50.03 Hz over
+Before TLS command admission, in reply-driven mode a CoreS3 with a headless Mac averaged 50.03 Hz over
 1,700 steering-and-idle updates and 48.85 Hz over 3,000 sustained-steering
 updates.
 
@@ -133,8 +133,30 @@ The single `m5stack-cores3-microduck` profile enables the native BLE peripheral
 and selects 120 MHz quad PSRAM, 40 MHz flash, separate internal and external
 heaps, and prepared weights. The [PIL overlay](../profiles/microduck-pil.overlay.toml)
 adds the USB console, TLS provider and hardware random source, serial terminal
-and RAM syslog settings, and short-packet USB TX. It leaves Wi-Fi disabled. The same base profile without the overlay is
-the 50 Hz deterministic controller build. Motion Tracker uses its own profile.
+and RAM syslog settings, and short-packet USB TX. It leaves Wi-Fi disabled.
+The same base profile without the overlay is the 50 Hz deterministic controller
+build. Motion Tracker uses its own profile.
+
+The matched CoreS3 PIL builds use the same effective NuttX configuration,
+size optimization, pins, clocks, and model. The baseline is the earlier
+one-byte BLE command implementation at `84aba4d6`.
+
+| Firmware resource | Baseline | Authenticated | Increase |
+| --- | ---: | ---: | ---: |
+| Linked flash bytes | 2,808,205 | 2,918,529 | 110,324 |
+| Packaged image bytes | 2,812,792 | 2,949,712 | 136,920 |
+| Static RAM bytes | 102,728 | 104,920 | 2,192 |
+| BLE command worker stack reservation | 6 KiB | 19 KiB | 13 KiB |
+
+The TLS owner reserves 17,824 bytes for one admitted SDK connection and its
+shared scratch workspace, plus the 1 KiB retry buffer and smaller native
+setup allocations. The profile uses external RAM for the user heap. These
+figures are link measurements and requested runtime reservations. Native TLS
+loopback tests with an independent OpenSSL PSK peer verify wrong-key rejection,
+command expiry, old-request rejection after reconnect, and fresh admission.
+The native MuJoCo suite also passes standing, walking and turning against the
+independent ONNX reference. Sustained 50 Hz timing, heap/stack peaks, and real BLE
+command latency with TLS enabled still need physical CoreS3 measurement.
 
 The PIL command reserves a 20 KiB stack for either mode. When separate heaps are
 available, startup copies the 791,584-byte model to PSRAM and caches the first

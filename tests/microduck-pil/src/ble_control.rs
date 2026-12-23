@@ -88,9 +88,11 @@ impl Commands {
 
     pub(crate) fn velocity(&mut self) -> [f32; 3] {
         let stamp = self.shared.command.load(Ordering::Acquire);
-        let elapsed = milliseconds(self.epoch, Instant::now()).saturating_sub(stamp >> 3);
+        let now = Instant::now();
+        let elapsed = milliseconds(self.epoch, now).saturating_sub(stamp >> 3);
+        let valid = elapsed < LEASE_MS && now < self.epoch + PAIRING_LIFETIME;
         if stamp & 7 != 0
-            && elapsed >= LEASE_MS
+            && !valid
             && self
                 .shared
                 .command
@@ -99,7 +101,7 @@ impl Commands {
         {
             self.expired += 1;
         }
-        let code = if elapsed < LEASE_MS { stamp & 7 } else { 0 };
+        let code = if valid { stamp & 7 } else { 0 };
         self.applied[code as usize] += 1;
         match code {
             1 => [0.25, 0.0, 0.0],
@@ -298,7 +300,11 @@ fn receive<L: Listener>(
             }
             if let Some(pending) = request.as_mut() {
                 match pending.progress(connection, now) {
-                    Ok(Some(command)) if pairing.authenticated_peer() == peer && peer.is_some() => {
+                    Ok(Some(command))
+                        if pairing.authenticated_peer() == peer
+                            && peer.is_some()
+                            && Instant::now() < pairing.expires() =>
+                    {
                         shared.command.store(command, Ordering::Release);
                         counts.received += 1;
                         request = None;
@@ -418,6 +424,13 @@ mod tests {
         commands.shared.command.store(1, Ordering::Release);
         assert_eq!(commands.velocity(), [0.25, 0.0, 0.0]);
         commands.shared.command.store(0, Ordering::Release);
+        assert_eq!(commands.velocity(), [0.0; 3]);
+        commands.epoch = Instant::now().checked_sub(PAIRING_LIFETIME).unwrap();
+        let stamp = milliseconds(commands.epoch, Instant::now());
+        commands
+            .shared
+            .command
+            .store(stamp << 3 | 2, Ordering::Release);
         assert_eq!(commands.velocity(), [0.0; 3]);
     }
 
