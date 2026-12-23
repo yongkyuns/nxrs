@@ -7,6 +7,8 @@ pub enum DeviceError {
     Unsupported,
     Busy,
     Timeout,
+    /// No new navigation report arrived within the configured cadence.
+    ReportTimeout,
     Full,
     Io,
     InvalidData,

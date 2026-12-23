@@ -235,6 +235,13 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa \
             --qemu-data target/tracker-qemu \
             --log target/tracker-devices/devices.log
+          # Use wall-clock timing for peer-driven jitter to avoid amplifying
+          # host scheduling delays into guest-time UART silence.
+          python3 tests/nuttx-std/tracker-sim/run.py \
+            target/tracker-devices/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa \
+            --qemu-data target/tracker-qemu \
+            --gnss-readiness --wall-clock --log target/tracker-devices/gnss-jitter.log
       - name: Qualify ESP32-S3 periodic clock adjustment
         run: |
           source target/qemu-tools/environment.sh
@@ -351,6 +358,11 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --tiles --tile-write-loss --timeout 140 --log target/tracker-coexist-sim/tiles.log
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --source-faults --timeout 80 --log target/tracker-coexist-sim/source-faults.log
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: yongkyuns/imu_gnss_fusion
@@ -502,6 +514,7 @@ jobs:
             target/tracker-coexist-sim/provider-selection.json
             target/tracker-coexist-sim/*tiles*.log
             target/tracker-coexist-sim/coexist.log
+            target/tracker-coexist-sim/source-faults.log
             target/tracker-coexist-sim/coexist.resources.json
             target/tracker-fusion-input/*.json
             target/tracker-fusion-input/*.toml

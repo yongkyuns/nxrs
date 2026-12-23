@@ -39,6 +39,7 @@ static uint32_t sensor_ticks;
 static bool uploading;
 static bool overflow;
 static bool irq_enabled;
+static bool forced_irq;
 static pin_interrupt_t irq_handler;
 
 static void reset_sensor(void)
@@ -52,6 +53,7 @@ static void reset_sensor(void)
   fifo_count = 0;
   sensor_ticks = 0;
   overflow = false;
+  forced_irq = false;
 }
 
 static bool int1_high(void)
@@ -166,7 +168,7 @@ static int gpio_read(struct gpio_dev_s *dev, bool *high)
 {
   (void)dev;
   irqstate_t flags = enter_critical_section();
-  *high = int1_high();
+  *high = forced_irq || int1_high();
   leave_critical_section(flags);
   return 0;
 }
@@ -185,6 +187,10 @@ static int gpio_enable(struct gpio_dev_s *dev, bool enable)
   (void)dev;
   irqstate_t flags = enter_critical_section();
   irq_enabled = enable;
+  if (!enable)
+    {
+      forced_irq = false;
+    }
   leave_critical_section(flags);
   return 0;
 }
@@ -216,6 +222,20 @@ bool sensor_ready(void)
 {
   /* Observe the upper half's waiter without retaining the pollfd. */
   return int1.fds[0] != NULL;
+}
+
+int sensor_force_irq(bool high)
+{
+  if (high && (!irq_enabled || irq_handler == NULL || int1.fds[0] == NULL))
+    {
+      return -EINVAL;
+    }
+  forced_irq = high;
+  if (high)
+    {
+      irq_handler(&int1, 0);
+    }
+  return 0;
 }
 
 int sensor_push(const int16_t (*samples)[6], size_t count, bool full)
@@ -255,7 +275,7 @@ int sensor_push(const int16_t (*samples)[6], size_t count, bool full)
 
 bool sensor_idle(void)
 {
-  return !irq_enabled && fifo_count == 0 &&
+  return !irq_enabled && !forced_irq && fifo_count == 0 &&
          int1.fds[0] == NULL && int1.register_count == 0 &&
          registers[POWER_CTRL] == 0 && registers[INT_MAP] == 0 &&
          (registers[INT1_CONFIG] & 8) == 0;

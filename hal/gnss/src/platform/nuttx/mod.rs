@@ -7,7 +7,7 @@ use crate::test_support::{events, ffi};
 use crate::{receiver::Receiver, DeviceError, Event, Session};
 #[cfg(not(test))]
 use acquisition::nuttx as events;
-use acquisition::Wake;
+use acquisition::{readiness::timeout_ms, Wake};
 use core::sync::atomic::{AtomicU8, Ordering};
 use peripheral::gnss::Receiver as Protocol;
 use pps_line::PpsLine;
@@ -98,16 +98,6 @@ impl Drop for ControlledSession {
     }
 }
 
-fn timeout_ms(deadline: Option<Instant>) -> i32 {
-    deadline.map_or(-1, |deadline| {
-        deadline
-            .saturating_duration_since(Instant::now())
-            .as_nanos()
-            .div_ceil(1_000_000)
-            .min(i32::MAX as u128) as i32
-    })
-}
-
 struct UseGuard(&'static AtomicU8);
 impl Drop for UseGuard {
     fn drop(&mut self) {
@@ -149,10 +139,10 @@ impl Serial {
     // Only setup and rollback block on the descriptor. Streaming and aiding
     // use the worker's ordinary readiness wait and nonblocking I/O. The one
     // active receiver owns all I/O, including each readiness-to-read interval.
-    fn transaction<R: Protocol + AsMut<Self>>(
+    fn transaction<R: Protocol + AsMut<Self>, T>(
         source: &mut R,
-        operation: impl FnOnce(&mut R, Instant) -> Result<(), peripheral::gnss::Error>,
-    ) -> Result<(), peripheral::gnss::Error> {
+        operation: impl FnOnce(&mut R, Instant) -> Result<T, peripheral::gnss::Error>,
+    ) -> Result<T, peripheral::gnss::Error> {
         let deadline = Instant::now() + TRANSACTION_BUDGET;
         source.as_mut().transaction_deadline = Some(deadline);
         let result = operation(source, deadline);
@@ -178,7 +168,7 @@ fn transfer(
             result => return result,
         }
         loop {
-            let timeout = timeout_ms(Some(deadline));
+            let timeout = timeout_ms(deadline);
             if timeout == 0 {
                 return Err(io::ErrorKind::TimedOut.into());
             }
@@ -214,6 +204,7 @@ impl Write for Serial {
 }
 struct Active<R: Protocol + AsRef<Serial> + AsMut<Serial>> {
     receiver: Receiver<R>,
+    progress_window: Duration,
     pps: Option<PpsLine>,
     cleaned: bool,
 }
@@ -290,23 +281,38 @@ fn acquire<R: Protocol + AsRef<Serial> + AsMut<Serial>>(
         _guard: guard,
         transaction_deadline: None,
     });
-    let configured = Serial::transaction(&mut source, Protocol::configure).and_then(|()| {
+    let configured = Serial::transaction(&mut source, Protocol::configure).and_then(|interval| {
+        // Allow four navigation reports, with a minimum one-second window.
+        if interval.is_zero() {
+            return Err(peripheral::gnss::Error::InvalidData);
+        }
+        let window = interval
+            .checked_mul(4)
+            .ok_or(peripheral::gnss::Error::InvalidData)?
+            .max(Duration::from_secs(1));
+        if Instant::now().checked_add(window).is_none() {
+            return Err(peripheral::gnss::Error::InvalidData);
+        }
         if pps.is_some() {
             Serial::transaction(&mut source, Protocol::enable_time_pulse)?;
         }
-        Ok(())
+        Ok(window)
     });
-    if let Err(error) = configured {
-        if Serial::transaction(&mut source, Protocol::restore).is_err() {
-            state.store(2, Ordering::Release);
+    let progress_window = match configured {
+        Ok(window) => window,
+        Err(error) => {
+            if Serial::transaction(&mut source, Protocol::restore).is_err() {
+                state.store(2, Ordering::Release);
+            }
+            if let Some(line) = &mut pps {
+                let _ = line.unregister();
+            }
+            return Err(crate::receiver::map_error(error));
         }
-        if let Some(line) = &mut pps {
-            let _ = line.unregister();
-        }
-        return Err(crate::receiver::map_error(error));
-    }
+    };
     Ok(Active {
         receiver: Receiver::new(source),
+        progress_window,
         pps,
         cleaned: false,
     })
@@ -400,25 +406,39 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
             let trace = acquisition::probe::Trace::for_source("gnss", self.id);
             let mut storage = self.storage.lock().map_err(|_| DeviceError::Io)?;
             let device = storage.as_mut().ok_or(DeviceError::Io)?;
+            // A new no-fix navigation report still proves receiver progress.
+            let progress_window = device.progress_window;
+            let mut invalid_since_progress = false;
             let result = (|| {
+                let mut progress_deadline = Instant::now()
+                    .checked_add(progress_window)
+                    .ok_or(DeviceError::InvalidData)?;
+                let mut final_read_pending = true;
                 while !stop.load(Ordering::Acquire) {
+                    let deadline = control.as_ref().and_then(crate::aiding::Owner::deadline)
+                        .map_or(progress_deadline, |deadline| deadline.min(progress_deadline));
                     match events::poll_io(
                         device.receiver.source.as_ref().port.file.as_raw_fd(),
                         wake.reader.as_raw_fd(),
                         control.as_ref().is_some_and(crate::aiding::Owner::writable),
-                        timeout_ms(control.as_ref().and_then(crate::aiding::Owner::deadline)),
+                        timeout_ms(deadline),
                     ) {
                         Ok(events::Readiness::Cancelled) => {
                             wake.drain().map_err(|_| DeviceError::Io)?
                         }
                         Ok(events::Readiness::Device | events::Readiness::Timeout) => {}
-                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                            if Instant::now() < deadline {
+                                continue;
+                            }
+                        }
                         Err(_) => return Err(DeviceError::Io),
                     }
                     if stop.load(Ordering::Acquire) {
                         break;
                     }
                     let mut connected = true;
+                    let mut progressed = false;
                     trace.wake(None);
                     if let Some(line) = &device.pps {
                         if let Some((sequence, time)) =
@@ -438,10 +458,16 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
                                         if matches!(&event, Event::Fix(_)) {
                                             trace.instant("fix_received");
                                         }
+                                        if matches!(&event, Event::Fix(_) | Event::NoFix) {
+                                            progressed = true;
+                                            invalid_since_progress = false;
+                                        }
                                         emit(event)
                                     }
-                                    Err(DeviceError::Busy) => true,
-                                    Err(_) => emit(Event::InvalidFrame),
+                                    Err(_) => {
+                                        invalid_since_progress = true;
+                                        emit(Event::InvalidFrame)
+                                    }
                                 };
                             }
                         })
@@ -451,11 +477,29 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
                     if !connected {
                         break;
                     }
+                    let now = Instant::now();
+                    if progressed {
+                        progress_deadline = now
+                            .checked_add(progress_window)
+                            .ok_or(DeviceError::InvalidData)?;
+                        final_read_pending = true;
+                    } else if now >= progress_deadline {
+                        // A frame can straddle the bounded read at a late
+                        // wake. Give queued data one more nonblocking read.
+                        // Neither noise nor an incomplete frame renews the deadline.
+                        if !core::mem::replace(&mut final_read_pending, false) {
+                            return Err(if invalid_since_progress {
+                                DeviceError::InvalidData
+                            } else {
+                                DeviceError::ReportTimeout
+                            });
+                        }
+                    }
                     if let Some(control) = &mut control {
                         if control
                             .advance(
                                 &mut device.receiver.source,
-                                std::time::Instant::now(),
+                                now,
                                 acquisition::monotonic_us(),
                             )
                             .map_err(crate::receiver::map_error)?
@@ -482,7 +526,8 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> crate::Device
                     let _ = emit(Event::AidingReady);
                 }
             }
-            device.cleanup().and(cancelled).and(result)
+            let cleanup = device.cleanup();
+            result.and(cancelled).and(cleanup)
         })
         .map_err(|_| DeviceError::Io)?;
         Ok(ControlledSession {

@@ -8,6 +8,7 @@ use peripheral::gnss::{Receiver as Protocol, Report};
 pub(crate) struct Receiver<R> {
     pub(crate) source: R,
     last_epoch: Option<u64>,
+    last_no_fix_epoch: Option<u64>,
     last_time_epoch: Option<u64>,
     sequence: u64,
     last_timestamp: Option<u64>,
@@ -18,6 +19,7 @@ impl<R: Protocol> Receiver<R> {
         Self {
             source,
             last_epoch: None,
+            last_no_fix_epoch: None,
             last_time_epoch: None,
             sequence: 0,
             last_timestamp: None,
@@ -36,6 +38,17 @@ impl<R: Protocol> Receiver<R> {
             .read_available(|event| {
                 let report = match event {
                     Ok(Report::Fix(report)) => report,
+                    Ok(Report::NoFix { epoch_ms }) => {
+                        // A second report for an already accepted fix must
+                        // not invalidate that epoch or renew source progress.
+                        if self.last_epoch != Some(epoch_ms)
+                            && self.last_no_fix_epoch != Some(epoch_ms)
+                        {
+                            self.last_no_fix_epoch = Some(epoch_ms);
+                            emit(Ok(Event::NoFix));
+                        }
+                        return;
+                    }
                     Ok(Report::Time(report)) => {
                         if self.last_time_epoch != Some(report.epoch_ms) {
                             self.last_time_epoch = Some(report.epoch_ms);
@@ -73,7 +86,6 @@ impl<R: Protocol> Receiver<R> {
                         ))));
                         return;
                     }
-                    Err(peripheral::gnss::Error::NoFix) => return emit(Ok(Event::NoFix)),
                     Err(error) => return emit(Err(map_error(error))),
                 };
                 if self.last_epoch == Some(report.epoch_ms) {
@@ -135,8 +147,9 @@ pub(crate) fn map_error(error: peripheral::gnss::Error) -> DeviceError {
     match error {
         peripheral::gnss::Error::Io => DeviceError::Io,
         peripheral::gnss::Error::Timeout => DeviceError::Timeout,
-        peripheral::gnss::Error::InvalidData => DeviceError::InvalidData,
-        peripheral::gnss::Error::NoFix => DeviceError::Busy,
+        peripheral::gnss::Error::InvalidData | peripheral::gnss::Error::NoFix => {
+            DeviceError::InvalidData
+        }
     }
 }
 

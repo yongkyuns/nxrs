@@ -68,8 +68,45 @@ waits for release.
 The reusable `driver/ubx` crate runs M9 protocol transactions over an injected
 byte stream. It uses `kinavis-ubx` for NAV-PVT decoding and configuration codecs.
 It checks the wire checksum and summarizes the variable-length NAV-SAT report
-one satellite at a time, using fixed storage. The HAL suppresses repeated fix
-epochs. [kinavis-ubx](https://github.com/KINAVIS/kinavis)
+one satellite at a time, using fixed storage. The HAL suppresses repeated fix and
+no-fix epochs. [kinavis-ubx](https://github.com/KINAVIS/kinavis)
+
+The receiver returns the verified navigation interval during configuration.
+The UART worker combines the existing aiding deadline with a source-progress
+deadline of four navigation intervals, with a one-second minimum. A new valid
+fix or no-fix report renews the window independently of sink admission. Repeated
+epochs, satellite/time-only reports and aiding traffic leave the deadline intact.
+A duplicate no-fix report for an already accepted position epoch is ignored.
+The window tolerates delayed and fragmented reports and intermittent corrupt
+frames if a new navigation epoch arrives before the progress check. At the
+deadline, the worker allows one final bounded, nonblocking read so a partial
+frame can finish after a delayed wake. The deadline itself is unchanged.
+Loss of reports ends the session with `ReportTimeout`. Rejected frames without
+a fresh navigation report end it with `InvalidData`. A valid no-fix stream can
+continue throughout a GNSS signal outage. Cleanup preserves the original stream
+fault and quarantines the device if restoration fails. No worker, queue or
+allocation is added by this check. Host tests cover silence, corrupt data,
+repeated epochs, no-fix operation, cancellation and reopen. The existing QEMU
+fixture checks a live UART that stops sending navigation reports. The
+coexistence product fixture also verifies that no-fix reports make the position
+stale, a valid position recovers on the same session, and UART silence marks
+GNSS as failed while both IMUs remain live. Reopening the joined tracker
+restores all three sources.
+A matched two-core Motion Tracker QEMU build against main `c9f75c0d` uses
+`esp32s3-qemu-tracker-smp` with the existing probe overlay. The combined
+progress checks and jitter handling add 1,652 bytes of linked flash, 56 bytes
+of packaged image and 32 bytes of static RAM. The effective native
+configuration and thread-stack reservations are identical. The footprint
+and Xtensa stack-layout checks pass. During the two-core full-rate export
+window the kernel heap peak was 32,552 bytes in both builds, and the PSRAM
+heap peak changed from 292,344 to 292,328 bytes. The smallest measured
+acquisition stack headroom was 21.8% for GNSS and 31.7% for IMU. Both
+builds exceeded the existing single-core kernel heap gate on the two-core
+profile. The ordinary coexistence profile passed the unchanged heap gates,
+full-rate BLE export and PPP recovery, three checked restart cycles and
+the stack-margin fault test. Its minimum GNSS and IMU stack headroom was
+22.3% and 32.7%, respectively. Physical timing and stack margins still
+require hardware qualification.
 
 Acquisition enables UART1 NAV-PVT every navigation epoch **in RAM only**. It
 spaces NAV-SAT reports at least three seconds apart according to the UART

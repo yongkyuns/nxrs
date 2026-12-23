@@ -7,6 +7,10 @@ pub enum DeviceError {
     Unsupported,
     Busy,
     Timeout,
+    /// No configured interrupt arrived before the source progress deadline.
+    InterruptTimeout,
+    /// The device did not produce measurements within its expected cadence.
+    SampleTimeout,
     Full,
     Io,
     InvalidData,

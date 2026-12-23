@@ -1,5 +1,5 @@
 //! Synchronous GNSS receiver protocol, without acquisition or host timestamps.
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub mod aiding;
 
@@ -105,6 +105,10 @@ pub enum TimePulse {
 
 pub enum Report<'a> {
     Fix(Measurement),
+    /// A valid navigation epoch with no usable position solution.
+    NoFix {
+        epoch_ms: u64,
+    },
     Time(TimeReport),
     /// A checked report, available while searching for a fix as well.
     Satellites(SatelliteReport<'a>),
@@ -153,12 +157,14 @@ pub trait Receiver {
     fn cancel_aiding(&mut self) -> Result<(), Error> {
         Ok(())
     }
-    fn configure(&mut self, deadline: Instant) -> Result<(), Error>;
+    /// Configure streaming and return the verified, nonzero navigation report
+    /// interval, including reports with no position fix.
+    fn configure(&mut self, deadline: Instant) -> Result<Duration, Error>;
     fn enable_time_pulse(&mut self, _: Instant) -> Result<(), Error> {
         Err(Error::InvalidData)
     }
     fn restore(&mut self, deadline: Instant) -> Result<(), Error>;
     /// Read at most one bounded chunk. Invalid frames are recoverable events;
-    /// transport failures terminate the call. NoFix is not a corrupt frame.
+    /// transport failures terminate the call. Report::NoFix is valid progress.
     fn read_available(&mut self, emit: impl FnMut(Result<Report<'_>, Error>)) -> Result<(), Error>;
 }
