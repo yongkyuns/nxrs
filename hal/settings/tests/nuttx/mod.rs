@@ -57,4 +57,26 @@ fn native_read_bounds_missing_io_and_write_failures() {
         assert_eq!(store.set("camera.wifi", b"value"), expected);
         assert_eq!(store.remove("camera.wifi"), expected);
     }
+    STATUS.store(0, SeqCst);
+    LENGTH.store(4, SeqCst);
+    let prior = CALLS.load(SeqCst);
+    assert_eq!(
+        store.replace_checked("camera.wifi", b"test", &mut [0; 3]),
+        Err(Error::BufferTooSmall)
+    );
+    assert_eq!(CALLS.load(SeqCst), prior);
+    let mut scratch = [0; 4];
+    assert_eq!(
+        store.replace_checked("camera.wifi", b"test", &mut scratch),
+        Err(Error::Io)
+    );
+    assert_eq!(scratch, [0; 4]);
+    assert_eq!(CALLS.load(SeqCst), prior + 2);
+}
+
+#[test]
+fn protected_requirement_rejects_unqualified_nvs_before_opening_device() {
+    if option_env!("SETTINGS_CREDENTIAL_CUSTODY") != Some("development-unprotected") {
+        assert!(matches!(open_credentials(), Err(Error::Unsupported)));
+    }
 }

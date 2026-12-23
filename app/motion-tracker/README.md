@@ -43,7 +43,9 @@ already configured Wi-Fi connection works without opening a radio session.
 
 - `--wifi-ssid NAME --wifi-password-file PATH` joins a WPA2 Personal network.
   An intentionally open network requires `--wifi-ssid NAME --wifi-open`.
-  Missing or empty protected credentials are rejected.
+  Missing or empty protected credentials are rejected. The runtime retains one
+  shared passphrase value for joined communications worker restarts. The file
+  is provisioned externally and needs its own access protection.
 - `--cellular-apn APN` selects a managed PPP link.
 - `--collector IPv4:PORT --collector-pin SHA256` enables pinned TLS summaries
   on the selected IP route. `--collector-report-secs` controls that cadence.

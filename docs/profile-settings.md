@@ -88,7 +88,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.led` | string. Allowed none, mock, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.pulse` | string. Allowed none, mock, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.rtc` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
-| `hal.settings` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
+| `hal.settings` | string. Allowed none, nuttx, macos | Provider name. The value none leaves a capability unbound. |
 | `hal.ssh` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.storage` | string. Allowed none, mock, linux, macos, windows, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.syslog` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
@@ -156,8 +156,9 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `scheduling` | object. Required fields background, normal | Qualified worker priority policy. |
 | `scheduling.background` | integer. Minimum 1. Maximum 255 | Background priority. |
 | `scheduling.normal` | integer. Minimum 1. Maximum 255 | Normal priority. It must be above background. |
-| `settings` | object. Required fields write-quiescence | Persistent settings write policy. |
-| `settings.write-quiescence` | string. Allowed radio, none | Radio quiescence policy during flash writes. |
+| `settings` | object | Persistent settings and credential custody policy. |
+| `settings.credential-custody` | string. Allowed protected, development-unprotected. Default protected | Require a qualified protected credential provider or explicitly permit unprotected development storage. |
+| `settings.write-quiescence` | string. Allowed radio, none. Default radio | NuttX radio quiescence policy during flash writes. |
 | `simulation` | object. Required fields seed, endpoints | Coordinated host sensor simulation. |
 | `simulation.endpoints` | array of string | Active simulated capability endpoints. |
 | `simulation.seed` | integer. Minimum 0 | Scenario seed. |

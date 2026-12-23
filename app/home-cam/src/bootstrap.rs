@@ -1,7 +1,7 @@
 //! Camera policy for a commissioned gateway; TLS and crypto remain in the HAL.
 use crate::{RefreshStep, TimeChannel, TlsIdentity};
-use settings::Store;
 pub use enrollment::Commission;
+use settings::CredentialStore;
 use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddrV4, UdpSocket},
@@ -25,26 +25,27 @@ pub type TimeSource = Box<
     ) -> Result<tls::TimeLease, tls::Error>,
 >;
 
-pub fn load(store: &mut impl Store) -> Result<Option<Commission>, settings::Error> {
+pub fn load(store: &mut impl CredentialStore) -> Result<Option<Commission>, settings::Error> {
     let mut bytes = [0; Commission::MAX_BYTES];
-    store
-        .get(KEY, &mut bytes)?
-        .map(|n| {
-            let value = bytes.get(..n).ok_or(settings::Error::BufferTooSmall)?;
-            Commission::decode(value).map_err(|_| settings::Error::InvalidInput)
-        })
-        .transpose()
+    let result = store.get(KEY, &mut bytes).and_then(|length| {
+        length
+            .map(|n| {
+                let value = bytes.get(..n).ok_or(settings::Error::BufferTooSmall)?;
+                Commission::decode(value).map_err(|_| settings::Error::InvalidInput)
+            })
+            .transpose()
+    });
+    bytes.fill(0);
+    result
 }
 /// Commission before network startup, with no radio/camera resources active.
-pub fn provision(store: &mut impl Store, bytes: &[u8]) -> Result<Commission, settings::Error> {
+pub fn provision(
+    store: &mut impl CredentialStore,
+    bytes: &[u8],
+) -> Result<Commission, settings::Error> {
     let commission = Commission::decode(bytes).map_err(|_| settings::Error::InvalidInput)?;
-    store.set(KEY, bytes)?;
     let mut observed = [0; Commission::MAX_BYTES];
-    if store.get(KEY, &mut observed)? != Some(bytes.len())
-        || observed.get(..bytes.len()) != Some(bytes)
-    {
-        return Err(settings::Error::Io);
-    }
+    store.replace_checked(KEY, bytes, &mut observed)?;
     Ok(commission)
 }
 
@@ -311,9 +312,9 @@ fn request(
         step,
     };
     match kind {
-        Request::Time => enrollment::request(&mut transport, &commission.token, &[]),
-        Request::Enroll(csr) => enrollment::request(&mut transport, &commission.token, csr),
-        Request::Renew(csr) => enrollment::renew(&mut transport, &commission.token, csr),
+        Request::Time => commission.request(&mut transport, &[]),
+        Request::Enroll(csr) => commission.request(&mut transport, csr),
+        Request::Renew(csr) => commission.renew(&mut transport, csr),
     }
     .map_err(|_| tls::Error::Io)?;
     let (epoch, bytes) = enrollment::read_response(&mut transport).map_err(|_| tls::Error::Io)?;

@@ -9,7 +9,7 @@ name = "settings"
 
 [package.metadata.nxrs]
 kind = "hal-capability"
-platforms = ["nuttx"]
+platforms = ["nuttx", "macos"]
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

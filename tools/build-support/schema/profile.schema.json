@@ -670,7 +670,8 @@
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",
-            "nuttx"
+            "nuttx",
+            "macos"
           ],
           "type": "string"
         },
@@ -1271,10 +1272,20 @@
     },
     "settings": {
       "additionalProperties": false,
-      "description": "Persistent settings write policy.",
+      "description": "Persistent settings and credential custody policy.",
       "properties": {
+        "credential-custody": {
+          "default": "protected",
+          "description": "Require a qualified protected credential provider or explicitly permit unprotected development storage.",
+          "enum": [
+            "protected",
+            "development-unprotected"
+          ],
+          "type": "string"
+        },
         "write-quiescence": {
-          "description": "Radio quiescence policy during flash writes.",
+          "default": "radio",
+          "description": "NuttX radio quiescence policy during flash writes.",
           "enum": [
             "radio",
             "none"
@@ -1282,9 +1293,6 @@
           "type": "string"
         }
       },
-      "required": [
-        "write-quiescence"
-      ],
       "type": "object"
     },
     "simulation": {

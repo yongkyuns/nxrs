@@ -17,39 +17,65 @@ pub struct Commission {
     /// Last-known endpoint; an unspecified IP requests LAN discovery only.
     pub gateway: std::net::SocketAddrV4,
     pub certificate_sha256: [u8; 32],
-    pub token: [u8; 32],
+    token: [u8; 32],
     pub site: String,
     pub camera: String,
     pub gateway_id: String,
 }
 impl Commission {
     pub const MAX_BYTES: usize = 4 + 6 + 64 + 3 * 65;
-    pub fn encode(&self) -> io::Result<Vec<u8>> {
+    pub fn new(
+        gateway: std::net::SocketAddrV4,
+        certificate_sha256: [u8; 32],
+        token: [u8; 32],
+        site: String,
+        camera: String,
+        gateway_id: String,
+    ) -> io::Result<Self> {
+        let commission = Self {
+            gateway,
+            certificate_sha256,
+            token,
+            site,
+            camera,
+            gateway_id,
+        };
+        commission.validate()?;
+        Ok(commission)
+    }
+
+    fn validate(&self) -> io::Result<()> {
         if self.gateway.port() == 0
             || !(self.gateway.ip().is_unspecified()
                 || self.gateway.ip().is_private()
                 || self.gateway.ip().is_loopback())
             || self.certificate_sha256 == [0; 32]
             || self.token == [0; 32]
+            || [&self.site, &self.camera, &self.gateway_id]
+                .iter()
+                .any(|name| !identifier(name))
         {
             return Err(invalid());
         }
-        let mut out = b"NXC1".to_vec();
+        Ok(())
+    }
+    pub fn encode(&self) -> io::Result<Vec<u8>> {
+        self.validate()?;
+        let mut out = Vec::with_capacity(
+            4 + 6 + 64 + 3 + self.site.len() + self.camera.len() + self.gateway_id.len(),
+        );
+        out.extend_from_slice(b"NXC1");
         out.extend_from_slice(&self.gateway.ip().octets());
         out.extend_from_slice(&self.gateway.port().to_be_bytes());
         out.extend_from_slice(&self.certificate_sha256);
         out.extend_from_slice(&self.token);
         for name in [&self.site, &self.camera, &self.gateway_id] {
-            if !identifier(name) {
-                return Err(invalid());
-            }
             out.push(name.len() as u8);
             out.extend_from_slice(name.as_bytes());
         }
         Ok(out)
     }
     pub fn decode(mut bytes: &[u8]) -> io::Result<Self> {
-        let original = bytes;
         if bytes.len() < 74 || bytes.len() > Self::MAX_BYTES || take(&mut bytes, 4)? != b"NXC1" {
             return Err(invalid());
         }
@@ -69,10 +95,17 @@ impl Commission {
             camera: name()?,
             gateway_id: name()?,
         };
-        if !bytes.is_empty() || result.encode()? != original {
+        if !bytes.is_empty() {
             return Err(invalid());
         }
+        result.validate()?;
         Ok(result)
+    }
+    pub fn request(&self, output: &mut impl Write, csr: &[u8]) -> io::Result<()> {
+        request(output, &self.token, csr)
+    }
+    pub fn renew(&self, output: &mut impl Write, csr: &[u8]) -> io::Result<()> {
+        renew(output, &self.token, csr)
     }
     pub fn own_uri(&self) -> String {
         format!("urn:nxrs:camera:{}:{}", self.site, self.camera)
@@ -174,17 +207,20 @@ impl Enrollment {
     }
 }
 
-pub fn request(output: &mut impl Write, token: &[u8; 32], csr: &[u8]) -> io::Result<()> {
+fn request(output: &mut impl Write, token: &[u8; 32], csr: &[u8]) -> io::Result<()> {
     write_request(output, MAGIC, token, csr)
 }
-pub fn renew(output: &mut impl Write, token: &[u8; 32], csr: &[u8]) -> io::Result<()> {
+fn renew(output: &mut impl Write, token: &[u8; 32], csr: &[u8]) -> io::Result<()> {
     if csr.is_empty() {
         return Err(invalid());
     }
     write_request(output, RENEW_MAGIC, token, csr)
 }
 fn write_request(
-    output: &mut impl Write, magic: &[u8; 4], token: &[u8; 32], csr: &[u8],
+    output: &mut impl Write,
+    magic: &[u8; 4],
+    token: &[u8; 32],
+    csr: &[u8],
 ) -> io::Result<()> {
     if csr.len() > MAX_CSR {
         return Err(invalid());

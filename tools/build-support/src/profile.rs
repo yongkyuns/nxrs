@@ -1489,11 +1489,20 @@ impl Profile {
         self.tls_record_bytes()?;
         self.camera_stream_budget()?;
         if let Some(value) = self.data.get("settings") {
-            if self.binding("settings") != "nuttx" || crate::schema::validate_field("settings", value).is_err() {
-                return Err("invalid persistent settings write policy".into());
+            let binding = self.binding("settings");
+            if binding == "none" || crate::schema::validate_field("settings", value).is_err() {
+                return Err("invalid persistent settings policy".into());
+            }
+            if value.get("write-quiescence").is_some() && binding != "nuttx" {
+                return Err("flash write quiescence requires NuttX settings".into());
             }
             if value["write-quiescence"] == "none" && self.data["kconfig"]["require"]["RP23XX_FLASH_MTD_SAFE_XIP"] != "y" {
                 return Err("settings without radio quiescence require qualified native safe-XIP flash writes".into());
+            }
+            if value["credential-custody"] == "development-unprotected"
+                && (binding != "nuttx" || self.data["hardware-protection"] == true)
+            {
+                return Err("unprotected credential storage requires an unprotected NuttX development profile".into());
             }
         }
         self.cellular_uart()?;
@@ -1686,7 +1695,10 @@ impl Profile {
             "boot" if self.binding(capability) == "nuttx" && self.data.get("mcuboot").is_some() => {
                 env("BOOT_UPDATE_CONTROL", "1".into());
             }
-            "settings" => env("SETTINGS_WRITE_QUIESCENCE", self.data["settings"]["write-quiescence"].as_str().unwrap_or("radio").into()),
+            "settings" => {
+                env("SETTINGS_WRITE_QUIESCENCE", self.data["settings"]["write-quiescence"].as_str().unwrap_or("radio").into());
+                env("SETTINGS_CREDENTIAL_CUSTODY", self.data["settings"]["credential-custody"].as_str().unwrap_or("protected").into());
+            }
             "tls" => {
                 env("TLS_RECORD_BYTES", self.tls_record_bytes()?.to_string());
 
@@ -2208,6 +2220,33 @@ mod tests {
             .contains(&"cargo:rustc-env=TLS_RECORD_BYTES=8192".to_owned()));
         camera.data["tls"]["record-bytes"] = json!(16384);
         assert!(camera.validate_resources().is_err());
+    }
+
+    #[test]
+    fn credential_custody_defaults_to_protected_and_development_is_explicit() {
+        let root = root();
+        for (name, os, expected) in [
+            ("esp32s3-camera-stream-startup", "nuttx", "development-unprotected"),
+            ("m5stack-cores3-camera", "nuttx", "development-unprotected"),
+            ("pico2w-camera-pil", "nuttx", "development-unprotected"),
+            ("macos-credentials", "macos", "protected"),
+            ("esp32s3-camera-stream-protected-build", "nuttx", "protected"),
+        ] {
+            let mut profile = Profile::resolve(&root, name).unwrap();
+            assert!(profile.cargo_output(&root, "settings", os).unwrap().contains(
+                &format!("cargo:rustc-env=SETTINGS_CREDENTIAL_CUSTODY={expected}")
+            ));
+            if expected == "development-unprotected" {
+                profile.data["hardware-protection"] = json!(true);
+                assert!(profile.validate_resources().unwrap_err().contains("unprotected credential storage"));
+            }
+            if os == "macos" {
+                profile.data["settings"] = json!({"credential-custody": "protected"});
+                assert!(profile.validate_resources().is_ok());
+                profile.data["settings"]["credential-custody"] = json!("development-unprotected");
+                assert!(profile.validate_resources().unwrap_err().contains("unprotected credential storage"));
+            }
+        }
     }
 
     #[test]

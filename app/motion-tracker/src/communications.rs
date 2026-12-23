@@ -33,7 +33,7 @@ pub enum IpConfig {
     System,
     Wifi {
         ssid: String,
-        password: Option<String>,
+        password: Option<Arc<str>>,
         cellular_apn: Option<String>,
     },
     Cellular {
