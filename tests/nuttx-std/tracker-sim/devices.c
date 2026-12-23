@@ -190,7 +190,13 @@ static int replay_length(unsigned int index, uint8_t *data)
 #define HEIGHT 240
 
 /* An odd sequence means that a full-panel redraw is in progress. */
-#ifdef TRACKER_PAIRING_PANEL
+#if defined(TRACKER_DEMO_RECORDED)
+/* The recorded browser image has PSRAM. Preserve the complete SPI pixel
+ * stream in a fixed framebuffer so the host can decode RGB565 directly.
+ */
+uint8_t tracker_panel_rgb565[WIDTH * HEIGHT * 2]
+  __attribute__((section(".ext_ram.bss")));
+#elif defined(TRACKER_PAIRING_PANEL)
 /* The aiding fixture decodes QR codes. Keep a single bit per pixel so the
  * virtual LCD's storage does not consume the heap used by GNSS downloads.
  */
@@ -228,7 +234,7 @@ static unsigned int read_be16(const uint8_t *bytes)
   return ((unsigned int)bytes[0] << 8) | bytes[1];
 }
 
-#ifndef TRACKER_PAIRING_PANEL
+#if !defined(TRACKER_PAIRING_PANEL) && !defined(TRACKER_DEMO_RECORDED)
 static unsigned int make_index(uint16_t rgb, uint16_t *palette,
                                unsigned int *count, unsigned int capacity,
                                unsigned int *last_color)
@@ -253,6 +259,7 @@ static unsigned int make_index(uint16_t rgb, uint16_t *palette,
 }
 #endif
 
+#ifndef TRACKER_DEMO_RECORDED
 static bool store_pixel(uint16_t rgb, unsigned int index,
                         unsigned int *last_colors)
 {
@@ -300,6 +307,7 @@ static bool store_pixel(uint16_t rgb, unsigned int index,
 #endif
   return true;
 }
+#endif
 
 static void draw_pixels(const uint8_t *bytes, size_t size)
 {
@@ -313,7 +321,7 @@ static void draw_pixels(const uint8_t *bytes, size_t size)
       tracker_frame_sequence++;
       full_repaint = g_x == 0 && g_last_column == WIDTH - 1 &&
                      (g_y == 0 || g_y == 8 || g_y == 40);
-#ifndef TRACKER_PAIRING_PANEL
+#if !defined(TRACKER_PAIRING_PANEL) && !defined(TRACKER_DEMO_RECORDED)
       if (full_repaint && g_y == 0)
         {
           /* A complete frame replaces all indices in both palettes. */
@@ -325,6 +333,44 @@ static void draw_pixels(const uint8_t *bytes, size_t size)
 #endif
     }
 
+#ifdef TRACKER_DEMO_RECORDED
+  /* SPI supplies big-endian RGB565. Copy contiguous address-window rows
+   * verbatim; the browser decodes the completed framebuffer.
+   */
+  if ((size & 1) != 0 || g_column > g_x || g_x > g_last_column ||
+      g_last_column >= WIDTH || g_page > g_y || g_last_page >= HEIGHT ||
+      g_y > g_last_page)
+    {
+      tracker_model_error = 1;
+      return;
+    }
+
+  for (size_t pixels = size / 2; pixels != 0; )
+    {
+      if (g_y > g_last_page)
+        {
+          tracker_model_error = 1;
+          return;
+        }
+
+      size_t count = g_last_column - g_x + 1;
+      if (count > pixels)
+        {
+          count = pixels;
+        }
+
+      memcpy(tracker_panel_rgb565 + (g_y * WIDTH + g_x) * 2,
+             bytes, count * 2);
+      bytes += count * 2;
+      pixels -= count;
+      g_x += count;
+      if (g_x > g_last_column)
+        {
+          g_x = g_column;
+          g_y++;
+        }
+    }
+#else
   unsigned int colors[2] = {0};
   for (size_t i = 0; i + 1 < size; i += 2)
     {
@@ -346,6 +392,7 @@ static void draw_pixels(const uint8_t *bytes, size_t size)
           g_y++;
         }
     }
+#endif
 
   if (!full_repaint || g_y == HEIGHT)
     {

@@ -21,6 +21,18 @@ function rgb565(color) {
 }
 
 export function readPanel(machine, symbols) {
+    if (symbols.tracker_panel_rgb565 !== undefined) {
+        const pixels = readBytes(machine, symbols.tracker_panel_rgb565, width * height * 2);
+        const rgba = new Uint8ClampedArray(width * height * 4);
+        for (let i = 0, offset = 0; i < pixels.length; i += 2, offset += 4) {
+            const color = (pixels[i] << 8) | pixels[i + 1];
+            rgba[offset] = ((color >> 11) * 255) / 31;
+            rgba[offset + 1] = (((color >> 5) & 63) * 255) / 63;
+            rgba[offset + 2] = ((color & 31) * 255) / 31;
+            rgba[offset + 3] = 255;
+        }
+        return rgba;
+    }
     const side = 170;
     const mapX = 75;
     const mapY = 38;
