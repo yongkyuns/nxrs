@@ -7,6 +7,10 @@ navigation-period-ms = 500
 
 # Allow the inherited dashboard profile to use SMP.
 [kconfig.values]
+# Use the qualified BLE worker stacks from the tracker coexistence fixture.
+BLUETOOTH_TXCMD_STACKSIZE = 2560
+BLUETOOTH_TXCONN_STACKSIZE = 3072
+STACK_COLORATION = true
 # Clear inherited settings that do not apply to this product.
 SMP = "default"
 

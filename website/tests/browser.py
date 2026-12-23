@@ -84,6 +84,44 @@ def check_imu_demo(page, url, site, output):
     embed.locator('iframe').screenshot(path=str(output / 'imu-playback-mobile.png'))
 
 
+def check_tracker_roundtrip(page, url, output):
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    page.goto(url + 'guide/motion-tracker/')
+    embed = page.locator('.tracker-demo')
+    embed.locator('summary').click()
+    frame = embed.locator('iframe').element_handle().content_frame()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready', timeout=30000)
+    panel = frame.locator('#panel')
+    panel.scroll_into_view_if_needed()
+
+    def tap_tab(x):
+        box = panel.bounding_box()
+        left, top, width, height = panel.evaluate('e => [e.clientLeft,e.clientTop,e.clientWidth,e.clientHeight]')
+        def point(x, y):
+            return box['x'] + left + (x + 0.5) * width / 320, box['y'] + top + (y + 0.5) * height / 240
+        page.mouse.move(*point(160, 6))
+        page.mouse.down()
+        page.mouse.move(*point(160, 65), steps=9)
+        page.mouse.up()
+        # The firmware draws a mint underline below its selected tab.
+        frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
+            .getImageData(38,33,1,1).data;return d[0]===82 && d[1]===255 && d[2]===165;}""", timeout=6000)
+        page.mouse.click(*point(x, 20))
+
+    tap_tab(281)
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
+    expect(frame.locator('#count')).to_have_attribute('data-samples', re.compile(r'[1-9]\d*'), timeout=12000)
+    tap_tab(159)
+    frame.wait_for_function('() => Number(document.querySelector("#map-count").dataset.count) >= 4', timeout=35000)
+    frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
+        .getImageData(75,38,170,170).data;let n=0;const colors=new Set([0xc5df94,0xfffff7,0x8cb28c,0x7baeff]);
+        for(let i=0;i<d.length;i+=4)if(colors.has((d[i]<<16)|(d[i+1]<<8)|d[i+2]))n++;return n>28000;}""", timeout=35000)
+    before = int(frame.locator('#count').get_attribute('data-samples'))
+    frame.wait_for_function('n => Number(document.querySelector("#count").dataset.samples)>n', arg=before, timeout=12000)
+    embed.locator('iframe').screenshot(path=str(output / 'tracker-map.png'))
+    embed.locator('summary').click()
+
+
 def check_camera_demo(page, url, output):
     page.set_viewport_size({'width': 1440, 'height': 1000})
     requested = []
@@ -370,6 +408,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             check_imu_demo(page, url, site, output)
             check_camera_demo(page, url, output)
+            check_tracker_roundtrip(page, url, output)
+            report['checks'].append('Motion Tracker pairing, live sensor data and mock map reply rendered on the firmware display')
             report['checks'].append('Home Cam firmware, JPEG decode and quality comparison, deferred loading and mobile stop')
             report['checks'].append('inline IMU selectors, deferred firmware loading, four recorded firmware runs, sample count and values, mobile stop')
 

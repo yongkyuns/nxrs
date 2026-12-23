@@ -20,7 +20,7 @@ FILES = {
 }
 RUNTIME = (
     'index.html', 'style.css', 'app.mjs', 'worker.mjs', 'h4.mjs',
-    'gnss.mjs', 'panel.mjs', 'secure-stream.mjs', 'touchscreen.mjs',
+    'gnss.mjs', 'panel.mjs', 'secure-stream.mjs', 'map-tile.mjs', 'touchscreen.mjs',
 )
 
 

@@ -29,7 +29,7 @@ async function pair(psk) {
         await central.discover();
         await streamTracker(central, psk, () => report('paired'), sample => {
             postMessage({ type: 'sample', sample });
-        });
+        }, key => postMessage({ type: 'tile', key }));
     } finally {
         psk.fill(0);
     }

@@ -65,7 +65,7 @@ tar -xzf "$qr_archive" -C "$build" package/dist/jsQR.js package/LICENSE
 cp "$build/package/dist/jsQR.js" "$out/"
 cp "$patch/esp_emu.js" "$patch/esp_emu_bg.wasm" "$patch/browser_devices.js" "$out/"
 cp "$www/vendor/esp_cosim_pb.js" "$firmware/nuttx.merged.bin" "$out/"
-for file in index.html style.css app.mjs worker.mjs h4.mjs gnss.mjs panel.mjs secure-stream.mjs touchscreen.mjs serve.mjs; do
+for file in index.html style.css app.mjs worker.mjs h4.mjs gnss.mjs panel.mjs secure-stream.mjs map-tile.mjs touchscreen.mjs serve.mjs; do
   cp "$src/$file" "$out/"
 done
 mkdir -p "$out/licenses"

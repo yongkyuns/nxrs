@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="1070" viewBox="0 0 800 1070" role="img" aria-labelledby="title description">
   <title id="title">Motion Tracker software communication</title>
-  <desc id="description">The IMU and GNSS HAL acquisition workers deliver typed events directly to the sensor services on those same tasks. The services publish latest observations. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs.</desc>
+  <desc id="description">The IMU and GNSS HAL acquisition workers deliver typed events directly to the sensor services on those same tasks. The services publish latest observations. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs to exchange sensor data and map requests and responses.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -127,14 +127,15 @@
 
     <text x="644" y="934" text-anchor="middle" class="label" font-size="22">Connectivity service</text>
     <text x="644" y="961" text-anchor="middle" class="subtitle">BLE / TLS HALs</text>
-    <text x="644" y="986" text-anchor="middle" class="subtitle">Browser BLE path</text>
+    <text x="644" y="986" text-anchor="middle" class="subtitle">Sensor export ↔ maps</text>
   </g>
   <path id="edge-app-ui-hal" data-from="app" data-to="ui-hal" d="M364 834 V900" class="edge"/>
   <path id="edge-ui-hal-app" data-from="ui-hal" data-to="app" d="M436 902 V836" class="edge"/>
-  <path id="edge-comms-radio" data-from="comms" data-to="radio" d="M644 834 V900" class="edge"/>
+  <path id="edge-comms-radio" data-from="comms" data-to="radio" d="M600 834 V900" class="edge"/>
+  <path id="edge-radio-comms" data-from="radio" data-to="comms" d="M688 902 V836" class="edge"/>
   <path id="edge-fanout-app" data-from="fanout" data-to="app" d="M160 400 H12 V856 H278 V814 H286" class="edge"/>
   <text x="28" y="430" text-anchor="start" class="edge-label">Fault / clock</text>
   <text x="28" y="449" text-anchor="start" class="edge-label">notices</text>
-  <text x="400" y="1046" text-anchor="middle" class="edge-label">App ↔ communications: pair / stop requests and link notices.</text>
+  <text x="400" y="1046" text-anchor="middle" class="edge-label">App ↔ communications: pair / stop, link notices and map exchange.</text>
 
 </svg>

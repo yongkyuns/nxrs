@@ -336,7 +336,7 @@ function homeCamProduct(p) {
 
 function trackerSoftware(p) {
   return guideFigure(p, 'Motion Tracker software communication',
-    'The IMU and GNSS HAL acquisition workers deliver typed events directly to the sensor services on those same tasks. The services publish latest observations. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs.', 1070, `
+    'The IMU and GNSS HAL acquisition workers deliver typed events directly to the sensor services on those same tasks. The services publish latest observations. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs to exchange sensor data and map requests and responses.', 1070, `
   ${group(p,'acquisition',24,20,752,296,'Acquisition tasks · HAL owns each device and worker')}
   ${panel({id:'imu-hal',x:44,y:70,w:344,h:104,title:'IMU HAL ×2',lines:['FIFO drain on IRQ or timer','Typed imu::Event'],accent:p.blue})}
   ${panel({id:'gnss-hal',x:412,y:70,w:344,h:104,title:'GNSS HAL',lines:['UART readiness · UBX parsing','Typed gnss::Event'],accent:p.blue})}
@@ -368,14 +368,15 @@ function trackerSoftware(p) {
   ${edge('app','comms','M512 770 H530')}
   ${edge('comms','app','M532 802 H514')}
   ${panel({id:'ui-hal',x:288,y:902,w:224,h:104,title:'Display / touch HALs',lines:['Draw calls','Typed touch events']})}
-  ${panel({id:'radio',x:532,y:902,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS HALs','Browser BLE path']})}
+  ${panel({id:'radio',x:532,y:902,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS HALs','Sensor export ↔ maps']})}
   ${edge('app','ui-hal','M364 834 V900')}
   ${edge('ui-hal','app','M436 902 V836')}
-  ${edge('comms','radio','M644 834 V900')}
+  ${edge('comms','radio','M600 834 V900')}
+  ${edge('radio','comms','M688 902 V836')}
   ${edge('fanout','app','M160 400 H12 V856 H278 V814 H286')}
   ${label(28,430,'Fault / clock','start')}
   ${label(28,449,'notices','start')}
-  ${label(400,1046,'App ↔ communications: pair / stop requests and link notices.')}
+  ${label(400,1046,'App ↔ communications: pair / stop, link notices and map exchange.')}
 `);
 }
 

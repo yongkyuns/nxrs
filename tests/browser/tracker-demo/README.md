@@ -5,7 +5,10 @@ patched ESP-EMU. Drag down from the top bar of the firmware display and tap
 **PAIR**. The browser worker decodes the firmware's panel pixels with jsQR, connects
 through its simulated H4 controller, discovers the GATT service, and runs a
 Mbed TLS Wasm client using the QR-derived PSK. The page shows samples received
-through the authenticated link. **Restart** creates a fresh firmware instance and peer.
+through the authenticated link. Open the tracker's **MAP** tab after pairing.
+The browser supplies offline mock tiles to requested coordinates over the same
+connection, and the firmware renders them on its display. **Restart** creates a
+fresh firmware instance and peer.
 Open **Firmware console**, enter an NSH command such as `help`, and press
 **Enter** or select **Send**. The demo starts the tracker in a separate
 NuttX task so the shell stays available over UART0.
@@ -22,7 +25,8 @@ Physical BLE behavior and CoreS3 peripheral timing remain unqualified.
 Use the two-core build and ESP-EMU patch from the
 [ESP-EMU pairing qualification](../esp32s3-preemption/README.md#motion-tracker-ble-pairing).
 Build the demo image with `NXRS_TARGET_C_FLAGS=-DTRACKER_DEMO_AUTOSTART` and
-`dashboard_init.c` so the tracker starts alongside NSH.
+`dashboard_init.c` so the tracker starts alongside NSH. The mock tiles use a
+small palette compatible with the compact display model.
 Use Emscripten, CMake and the Xtensa `nm` in `PATH`. The build verifies the
 existing Mbed TLS 4.3.0 archive pin and the jsQR 1.4.0 npm archive pin. All
 runtime dependencies are copied into the generated directory. [Mbed TLS 4.3.0](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-4.3.0) · [jsQR](https://github.com/cozmo/jsQR)
@@ -49,7 +53,11 @@ node tests/browser/tracker-demo/verify.mjs "$out/standalone" "$out/standalone-ch
 Pass a Chromium executable as the third argument to use an installed browser.
 The test uses real pointer drags and clicks to switch dashboard tabs and start
 pairing. It checks three advancing samples from both IMUs and GNSS with two
-cores online, restarts and repeats the checks. It also
+cores online, verifies that all four mock tiles fill the actual firmware display and sensor
+summaries continue, then restarts and repeats the checks. The compact profile
+uses the qualified BLE worker stack reservations; `ps` measured 816 of 2,296
+usable bytes for BT HCI Tx and 880 of 2,808 for BT Conn Tx during a full map
+exchange. The verifier checks their stack headroom. It also
 checks a command and its response over NSH UART0 during live telemetry,
 then corrupts a decoded key and verifies that pairing fails with zero samples.
 The verifier serves local static assets with Node.js and rejects external
