@@ -2,6 +2,7 @@ use crate::{Capture, DeviceError, Frame, SAMPLES_PER_BLOCK};
 use std::time::{Duration, Instant};
 
 pub(crate) const BUFFER_COUNT: usize = 2;
+pub(crate) const STOP_TIMEOUT: Duration = Duration::from_millis(250);
 
 // I²S provides two little-endian 32-bit slots with the signed PCM in their
 // most significant bits. Retain the signed high 16 bits of the chosen slot.
@@ -133,12 +134,13 @@ impl<S: Source> Capture for Session<S> {
 
 impl<S: Source> Drop for Session<S> {
     fn drop(&mut self) {
-        if let Some(mut source) = self.source.take() {
-            if source.retire().is_err() {
-                // A failed retirement can leave native memory and callbacks
-                // live. Keep the source and its exclusive admission together.
-                source.retain_for_retry();
-            }
+        // Ordinary capture uses the same retirement operation as explicit stop.
+        // An earlier explicit stop already spent its budget.
+        if self.source.is_some() && !self.retiring {
+            let _ = self.stop(Instant::now() + STOP_TIMEOUT);
+        }
+        if let Some(source) = self.source.take() {
+            source.retain_for_retry();
         }
     }
 }

@@ -112,6 +112,8 @@ int main(void)
    {
      pthread_t thread;assert(pthread_create(&thread,NULL,owner,NULL)==0);
      int client=await_connection();
+     assert(dropbear_service_ready(7));
+     assert(!dropbear_service_ready(90));
      for(unsigned i=0;atomic_load(&sessions)<(int)(round+1)&&i<500;i++)usleep(1000);
      assert(atomic_load(&sessions)==(int)(round+1));
      assert(connect_server()<0); /* Listener closes while transport is owned. */
@@ -142,6 +144,22 @@ int main(void)
  assert(!dropbear_service_stopping());
  dropbear_service_cancel_owner(92);
  assert(dropbear_service_stopping());dropbear_service_finish(next,0);
+ dropbear_service_forget_owner(92);
+ /* Cancellation before the child registers is observed at begin. */
+ dropbear_service_cancel_owner(93); task_id=93;
+ assert(dropbear_service_begin(&next)==0);
+ assert(dropbear_service_stopping());
+ dropbear_service_phase(next,DROPBEAR_LISTENING);
+ assert(!dropbear_service_ready(93));
+ dropbear_service_finish(next,0);
+ int setup_before_cancel=setup_calls;
+ assert(dropbear_utility_main(1,start)==EXIT_SUCCESS);
+ assert(setup_calls==setup_before_cancel && connect_server()<0);
+ dropbear_service_forget_owner(93);
+ assert(dropbear_service_begin(&next)==0);
+ dropbear_service_phase(next,DROPBEAR_LISTENING);
+ assert(dropbear_service_ready(93));
+ dropbear_service_finish(next,0);
  dropbear_service_status();
  assert(retired>=4);unlink("hostkey");assert(chdir("/")==0);assert(rmdir(directory)==0);
  return 0;

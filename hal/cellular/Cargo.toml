@@ -21,3 +21,6 @@ ppproto = { path = "../../vendor/ppproto", version = "=0.2.1" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }
+
+[dev-dependencies]
+nxrs-acquisition = { path = "../../shared/acquisition" }

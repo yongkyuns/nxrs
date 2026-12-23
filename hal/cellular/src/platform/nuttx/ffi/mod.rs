@@ -4,7 +4,10 @@ use std::ffi::{c_char, c_int};
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::net::Ipv4Addr;
-use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+use std::os::{
+    fd::{AsRawFd, IntoRawFd},
+    unix::fs::OpenOptionsExt,
+};
 
 pub fn open(path: &str) -> io::Result<File> {
     // SAFETY: this returns the target O_NONBLOCK constant and retains no data.
@@ -14,6 +17,14 @@ pub fn open(path: &str) -> io::Result<File> {
         .write(true)
         .custom_flags(flag)
         .open(path)
+}
+
+/// The standard File destructor cannot report a failed native close. Transfer
+/// the descriptor once; NuttX invalidates it even if driver teardown fails.
+pub fn close_file(file: File) -> io::Result<()> {
+    // SAFETY: into_raw_fd transfers the single owned descriptor. Never retry
+    // close on its numeric fd after failure, since it may have been reused.
+    check(unsafe { close(file.into_raw_fd()) })
 }
 
 pub fn raw(uart: &File) -> io::Result<()> {
@@ -96,6 +107,7 @@ fn check(result: c_int) -> io::Result<()> {
 }
 
 unsafe extern "C" {
+    fn close(fd: c_int) -> c_int;
     fn cellular_nonblock() -> c_int;
     fn cellular_raw(fd: c_int) -> c_int;
     fn cellular_poll(uart: c_int, tun: c_int, stop: c_int, interest: c_int, ms: c_int) -> c_int;

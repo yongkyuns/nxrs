@@ -23,6 +23,7 @@ use std::{
         Arc,
     },
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 /// Microseconds on the clock shared by acquisition workers. Independent device
@@ -88,6 +89,9 @@ impl<C: Wake, E: Copy + Send + 'static, S: Send + Sync + 'static> Worker<C, E, S
     pub fn is_finished(&self) -> bool {
         self.join.as_ref().is_none_or(JoinHandle::is_finished)
     }
+    pub fn is_stopping(&self) -> bool {
+        self.state.stopping.load(Ordering::Acquire)
+    }
     pub fn state(&self) -> &S {
         &self.state.caller
     }
@@ -96,6 +100,18 @@ impl<C: Wake, E: Copy + Send + 'static, S: Send + Sync + 'static> Worker<C, E, S
             self.result = Some(join.join().unwrap_or(Err(panic_error)));
         }
         self.result.unwrap_or(Ok(()))
+    }
+
+    /// Wait for completion without surrendering the handle on timeout.
+    pub fn join_until(&mut self, until: Instant, panic_error: E) -> Option<Result<(), E>> {
+        if self
+            .join
+            .as_ref()
+            .is_some_and(|join| !wait_finished(join, until))
+        {
+            return None;
+        }
+        Some(self.join(panic_error))
     }
 
     /// Join completed work even if its cancellation source has failed. If a
@@ -108,6 +124,19 @@ impl<C: Wake, E: Copy + Send + 'static, S: Send + Sync + 'static> Worker<C, E, S
         self.join(io_error)
     }
 }
+/// Used only during retirement. Sleep between checks so the owner can run,
+/// even when the waiting caller has a higher scheduling priority.
+pub fn wait_finished<T>(worker: &JoinHandle<T>, until: Instant) -> bool {
+    while !worker.is_finished() {
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+    true
+}
+
 fn wake(cancel: &impl Wake) -> io::Result<()> {
     loop {
         match cancel.wake() {

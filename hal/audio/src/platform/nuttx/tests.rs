@@ -18,6 +18,8 @@ struct State {
     descriptors: Vec<i32>,
     hold_submit: bool,
     submitted: bool,
+    hold_stop: bool,
+    stop_entered: bool,
 }
 
 static STATE: LazyLock<(Mutex<State>, Condvar)> =
@@ -98,6 +100,15 @@ extern "C" fn audio_capture_start(_: i32) -> i32 {
 extern "C" fn audio_capture_stop(_: i32) -> i32 {
     still_owned();
     let mut state = state();
+    state.stop_entered = true;
+    STATE.1.notify_all();
+    let (mut state, _) = STATE
+        .1
+        .wait_timeout_while(state, Duration::from_secs(10), |s| s.hold_stop)
+        .unwrap();
+    if state.hold_stop {
+        return -1;
+    }
     if state.stop_result == 0 {
         state.running = false;
     }
@@ -133,7 +144,7 @@ extern "C" fn audio_capture_submit(_: i32, _: usize) -> i32 {
     STATE.1.notify_all();
     let (state, _) = STATE
         .1
-        .wait_timeout_while(state, Duration::from_secs(2), |state| state.hold_submit)
+        .wait_timeout_while(state, Duration::from_secs(10), |state| state.hold_submit)
         .unwrap();
     if state.hold_submit {
         -1
@@ -175,7 +186,8 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
     }
 
     state().stop_result = 0;
-    drop(open().expect("a new open retries retained cleanup first"));
+    let mut reopened = open().expect("a new open retries retained cleanup first");
+    reopened.stop(Instant::now()).unwrap();
     assert_eq!(state().buffers, 0);
     assert!(!state().reserved);
 
@@ -205,6 +217,10 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
     }
     assert_eq!(competing.stop(), Err(DeviceError::Busy));
     drop(competing);
+    assert_eq!(stream.stop(), Err(DeviceError::Timeout));
+    assert!(matches!(stream.take(), Err(DeviceError::Closed)));
+    assert!(matches!(open(), Err(DeviceError::Busy)));
+    assert_eq!(state().buffers, BUFFER_COUNT);
     {
         let mut state = state();
         state.stop_result = -1;
@@ -217,9 +233,67 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
     still_owned();
     assert_eq!(state().buffers, BUFFER_COUNT);
 
-    state().stop_result = 0;
-    let mut reopened = open().unwrap();
-    reopened.stop(Instant::now()).unwrap();
+    {
+        let mut state = state();
+        state.stop_result = 0;
+        state.hold_stop = true;
+        state.stop_entered = false;
+    }
+    let reopening = std::thread::spawn(|| {
+        let mut reopened = open().unwrap();
+        reopened.stop(Instant::now()).unwrap();
+    });
+    let (entered, _) = STATE
+        .1
+        .wait_timeout_while(state(), Duration::from_secs(5), |s| !s.stop_entered)
+        .unwrap();
+    assert!(entered.stop_entered);
+    drop(entered);
+    // A retry owns the retained source but must not hold the slot's mutex
+    // across the native operation. Other callers still see Busy.
+    assert!(matches!(open(), Err(DeviceError::Busy)));
+    {
+        let mut state = state();
+        state.hold_stop = false;
+        STATE.1.notify_all();
+    }
+    reopening.join().unwrap();
+    assert_eq!(state().buffers, 0);
+    assert!(!state().reserved);
+    // The native STOP ioctl itself may stall after capture starts. A dropped
+    // stream must leave the worker and its DMA buffers owned until it returns.
+    {
+        let mut state = state();
+        state.hold_stop = true;
+        state.stop_entered = false;
+    }
+    let mut stuck = super::stream().unwrap();
+    let (entered, _) = STATE
+        .1
+        .wait_timeout_while(state(), Duration::from_secs(5), |s| !s.stop_entered)
+        .unwrap();
+    assert!(entered.stop_entered);
+    drop(entered);
+    assert_eq!(stuck.stop(), Err(DeviceError::Timeout));
+    drop(stuck);
+    assert!(matches!(open(), Err(DeviceError::Busy)));
+    assert_eq!(state().buffers, BUFFER_COUNT);
+    {
+        let mut state = state();
+        state.hold_stop = false;
+        STATE.1.notify_all();
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    let fresh = loop {
+        match open() {
+            Ok(capture) => break capture,
+            Err(DeviceError::Busy) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(1))
+            }
+            _ => panic!("the detached audio owner did not retire"),
+        }
+    };
+    drop(fresh);
     assert_eq!(state().buffers, 0);
     assert!(!state().reserved);
     drop(Lease::acquire().expect("completed retirement releases admission"));
