@@ -20,6 +20,11 @@ and requires no camera gateway enrollment.
    heading is unavailable, the marker uses the course inferred from recent
    positions. The raw GNSS marker also uses the inferred course. A dot
    indicates that direction is unavailable.
+   Follow defaults to the fused tracker position, falling back to raw GNSS
+   when the estimate is unavailable. Tap a source label to follow that marker,
+   or toggle following to explore the map. A far-away iPhone location does
+   not force the tracker map to zoom out. Negotiated compact position frames
+   update the live marker and recording independently of the 1 Hz dashboard.
 4. Tap **Start recording** when full-rate export is live. The screen stays
    awake while connected. Check the received and missed counters and expand
    **Live graphs** to inspect acceleration and angular velocity.

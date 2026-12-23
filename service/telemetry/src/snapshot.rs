@@ -3,7 +3,7 @@
 pub use crate::observations::Reading;
 use crate::ClockAnchor;
 
-/// Optional qualified navigation estimate in a BLE summary. Coordinates are
+/// Optional qualified navigation estimate in BLE telemetry. Coordinates are
 /// distinct from the receiver's raw GNSS fix, and the IMU number is one-based.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Position {

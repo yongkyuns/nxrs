@@ -151,6 +151,11 @@ struct TrackerMap: UIViewRepresentable {
     let tracks: [MapSource: MapTrack]
     let recenter: Int
     var follows = false
+    var preferredSource: MapSource = .fused
+
+    static func followedSource(in tracks: [MapSource: MapTrack], preferred: MapSource) -> MapSource? {
+        ([preferred, .fused, .gnss, .phone]).first { tracks[$0]?.point != nil }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -180,39 +185,32 @@ struct TrackerMap: UIViewRepresentable {
                 map.removeAnnotation(pin)
             }
             if previous?.route != track.route {
-                if let overlays = owner.routes.removeValue(forKey: source) { map.removeOverlays(overlays) }
-                var lines: [MKPolyline] = []
-                var segment: [CLLocationCoordinate2D] = []
-                for point in track.route {
-                    if point.startsSegment {
-                        if segment.count > 1 { lines.append(MKPolyline(coordinates: segment, count: segment.count)) }
-                        segment.removeAll(keepingCapacity: true)
+                if track.route.isEmpty {
+                    if let overlay = owner.routes.removeValue(forKey: source) { map.removeOverlay(overlay) }
+                } else if let overlay = owner.routes[source] {
+                    overlay.replace(track.route)
+                    if let renderer = map.renderer(for: overlay) as? RouteRenderer {
+                        renderer.invalidatePath()
+                        renderer.setNeedsDisplay()
                     }
-                    segment.append(point.coordinate)
+                } else {
+                    let overlay = RouteOverlay(source: source, route: track.route)
+                    owner.routes[source] = overlay
+                    map.addOverlay(overlay)
                 }
-                if segment.count > 1 { lines.append(MKPolyline(coordinates: segment, count: segment.count)) }
-                owner.routes[source] = lines
-                map.addOverlays(lines)
             }
         }
-        let outside = owner.pins.values.contains { !map.visibleMapRect.insetBy(dx: map.visibleMapRect.width * 0.1, dy: map.visibleMapRect.height * 0.1).contains(MKMapPoint($0.coordinate)) }
-        if !owner.centered || owner.recenter != recenter || (follows && outside) {
-            let coordinates = owner.pins.values.map(\.coordinate)
-            let routePoints = owner.tracks.values.flatMap { $0.route.suffix(20).map(\.coordinate) }
-            let visibleCoordinates = coordinates + routePoints
-            if !coordinates.isEmpty {
-                owner.centered = true
-                owner.recenter = recenter
-                if visibleCoordinates.count == 1 {
-                    map.setRegion(.init(center: coordinates[0], latitudinalMeters: 350, longitudinalMeters: 350), animated: false)
-                } else {
-                    let rect = visibleCoordinates.reduce(MKMapRect.null) { rect, coordinate in
-                        let point = MKMapPoint(coordinate)
-                        return rect.union(MKMapRect(x: point.x - 350, y: point.y - 350, width: 700, height: 700))
-                    }
-                    map.setVisibleMapRect(rect, edgePadding: .init(top: 50, left: 50, bottom: 50, right: 50), animated: false)
-                }
-            }
+        guard let source = Self.followedSource(in: tracks, preferred: preferredSource),
+              let point = tracks[source]?.point else { return }
+        if !owner.centered || owner.recenter != recenter || (follows && owner.focus != source) {
+            owner.centered = true
+            owner.recenter = recenter
+            owner.focus = source
+            owner.followedPoint = point
+            map.setRegion(.init(center: point.coordinate, latitudinalMeters: 350, longitudinalMeters: 350), animated: false)
+        } else if follows && (owner.followedPoint?.latitude != point.latitude || owner.followedPoint?.longitude != point.longitude) {
+            owner.followedPoint = point
+            map.setCenter(point.coordinate, animated: false)
         }
     }
 
@@ -248,14 +246,16 @@ struct TrackerMap: UIViewRepresentable {
             // estimates coincide. All centers stay at their measured coordinates.
             let diameter: CGFloat
             switch pin.source {
-            case .phone: diameter = 46; zPriority = .min
-            case .gnss: diameter = 40; zPriority = .defaultUnselected
-            case .fused: diameter = 30; zPriority = .max
+            case .phone: diameter = 30; zPriority = .min
+            case .gnss: diameter = 26; zPriority = .defaultUnselected
+            case .fused: diameter = 20; zPriority = .max
             }
             bounds.size = CGSize(width: diameter, height: diameter)
             layer.cornerRadius = diameter / 2
+            layer.borderWidth = 1.5
+            layer.shadowRadius = 2
             symbol.transform = .identity
-            symbol.frame = bounds.insetBy(dx: 6, dy: 6)
+            symbol.frame = bounds.insetBy(dx: 3, dy: 3)
             backgroundColor = pin.source.color
             symbol.image = UIImage(systemName: pin.heading == nil ? "circle.fill" : "location.north.fill")
             symbol.transform = CGAffineTransform(rotationAngle: (pin.heading ?? 0) * .pi / 180)
@@ -263,12 +263,45 @@ struct TrackerMap: UIViewRepresentable {
         }
     }
 
+    /// Keep one overlay per source while MapKit's drawing threads see complete
+    /// immutable route snapshots. Updating a path never removes the other trace.
+    final class RouteOverlay: NSObject, MKOverlay {
+        let source: MapSource
+        let boundingMapRect = MKMapRect.world
+        var coordinate: CLLocationCoordinate2D { MKMapPoint(x: boundingMapRect.midX, y: boundingMapRect.midY).coordinate }
+        private let lock = NSLock()
+        private var route: [MapPoint]
+
+        init(source: MapSource, route: [MapPoint]) {
+            self.source = source
+            self.route = route
+        }
+
+        func replace(_ points: [MapPoint]) { lock.withLock { route = points } }
+        func snapshot() -> [MapPoint] { lock.withLock { route } }
+    }
+
+    final class RouteRenderer: MKOverlayPathRenderer {
+        override func createPath() {
+            guard let route = overlay as? RouteOverlay else { return }
+            let line = CGMutablePath()
+            for (index, point) in route.snapshot().enumerated() {
+                let coordinate = self.point(for: MKMapPoint(point.coordinate))
+                if index == 0 || point.startsSegment { line.move(to: coordinate) }
+                else { line.addLine(to: coordinate) }
+            }
+            path = line
+        }
+    }
+
     final class Coordinator: NSObject, MKMapViewDelegate {
         var tracks: [MapSource: MapTrack] = [:]
         var pins: [MapSource: Pin] = [:]
-        var routes: [MapSource: [MKPolyline]] = [:]
+        var routes: [MapSource: RouteOverlay] = [:]
         var centered = false
         var recenter = -1
+        var focus: MapSource?
+        var followedPoint: MapPoint?
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             guard let pin = annotation as? Pin else { return nil }
@@ -279,9 +312,9 @@ struct TrackerMap: UIViewRepresentable {
             return view
         }
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-            guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
-            let renderer = MKPolylineRenderer(polyline: line)
-            renderer.strokeColor = routes.first(where: { $0.value.contains(where: { $0 === line }) })?.key.color ?? .systemGray
+            guard let route = overlay as? RouteOverlay else { return MKOverlayRenderer(overlay: overlay) }
+            let renderer = RouteRenderer(overlay: route)
+            renderer.strokeColor = route.source.color
             renderer.lineWidth = 3
             return renderer
         }

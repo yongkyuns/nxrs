@@ -140,6 +140,7 @@ struct TrackerTransportProbe: Codable, Sendable {
 struct TrackerPresentation: Sendable {
     var status = "Disconnected"
     var reading: TrackerTelemetry?
+    var position: TrackerTelemetry.Position?
     var active = false
     var history = TrackerHistory()
     var exporting = false
@@ -210,6 +211,7 @@ struct TrackerPresentation: Sendable {
         let data = Data((#"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":37.5664,"lon_deg":126.9769,"speed_mps":4.8},"position":{"timestamp_us":5000000,"lat_deg":37.5666,"lon_deg":126.9775,"imu":1,"heading_deg":25}}"# + "\n").utf8)
         var frames = TrackerExportFrames()
         try? frames.receive(data, snapshot: { snapshot.reading = $0 }, measurement: { _ in })
+        snapshot.position = snapshot.reading?.position
         for i in 0..<500 {
             for source in 0..<2 {
                 let phase = Float(i) * 0.11 + Float(source)
@@ -233,6 +235,7 @@ struct TrackerPresentation: Sendable {
 
     var status: String { presentation.status }
     var reading: TrackerTelemetry? { presentation.reading }
+    var position: TrackerTelemetry.Position? { presentation.position }
     var active: Bool { presentation.active }
     var history: TrackerHistory { presentation.history }
     var exporting: Bool { presentation.exporting }
@@ -446,6 +449,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var lastPlot: ContinuousClock.Instant?
     private var notifying = false
     private var requestedExport = false
+    private var positionsRequested = false
     private var notificationStream = TrackerNotificationStream()
     private var acknowledgementPending = false
     private var acknowledgementRetryAt: ContinuousClock.Instant?
@@ -466,6 +470,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var generation = UUID()
     private var relayTimer: DispatchSourceTimer?
     private var lastReading: ContinuousClock.Instant?
+    private var lastPosition: ContinuousClock.Instant?
+    private var lastPositionTimestamp: UInt64?
     private var lastStreamData: ContinuousClock.Instant?
     private var lastExportData: ContinuousClock.Instant?
     private var lastRawFix: ContinuousClock.Instant?
@@ -642,11 +648,14 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private func retireConnection() {
         generation = UUID()
         presentation.reading = nil
+        presentation.position = nil
         presentation.fusedRoute = []
         collector?.stop()
         collector = nil
         if collectorConfiguration != nil { presentation.collectorStatus = "Waiting for tracker" }
         lastReading = nil
+        lastPosition = nil
+        lastPositionTimestamp = nil
         lastStreamData = nil
         lastExportData = nil
         lastRawFix = nil
@@ -694,6 +703,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         relaySending = false
         notifying = false
         requestedExport = false
+        positionsRequested = false
         notificationStream = TrackerNotificationStream()
         acknowledgementPending = false
         acknowledgementRetryAt = nil
@@ -792,6 +802,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         if let last = lastRawFix, last.duration(to: now) > .seconds(3), presentation.rawFixFresh {
             presentation.rawFixFresh = false
         }
+        if let last = lastPosition, last.duration(to: now) > .seconds(3), presentation.position != nil {
+            presentation.position = nil
+        }
         if let last = lastReading, last.duration(to: now) > .seconds(4), presentation.reading != nil {
             presentation.reading = nil
             if !notifying { presentation.status = "Waiting for tracker data" }
@@ -860,6 +873,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     func receiveAuthenticatedData(_ data: Data, at now: ContinuousClock.Instant) -> Bool {
         var newest: TrackerTelemetry?
         var measurements: [TrackerMeasurement] = []
+        var positions: [TrackerTelemetry.Position?] = []
         var chunks: [TrackerSyslog] = []
         let recorder = recording
         var relayFrames: [TrackerRelayFrame] = []
@@ -868,7 +882,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             try frames.receive(data, snapshot: { newest = $0 },
                                measurement: { measurements.append($0) },
                                relay: { relayFrames.append($0) },
-                               syslog: { if recorder != nil { chunks.append($0) } })
+                               syslog: { if recorder != nil { chunks.append($0) } },
+                               position: { positions.append($0) })
             terminal = nil
         } catch TrackerFrames.FrameError.captureOverflow {
             terminal = "Sensor export incomplete. Tracker buffer filled."
@@ -916,11 +931,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         }
         if let newest {
             presentation.reading = newest
-            if let position = newest.position, position.timestampUS != presentation.fusedRoute.last?.timestampUS {
-                presentation.fusedRoute.append(position)
-                if presentation.fusedRoute.count > 600 { presentation.fusedRoute.removeFirst() }
-                if !recordingPaused { recording?.append(position: position) }
-            }
+            if !positionsRequested { acceptPosition(newest.position, at: now) }
             if let configuration = collectorConfiguration {
                 if collector == nil {
                     let token = generation
@@ -937,6 +948,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             requestExport(telemetry: newest, at: now)
             if let tlsClient { updateTile(newest.tile, client: tlsClient, token: generation) }
         }
+        for position in positions { acceptPosition(position, at: now) }
         for frame in relayFrames where negotiatedAiding { receiveAiding(frame) }
         if capture.hasGaps {
             presentation.status = "Sensor export incomplete. Samples missing."
@@ -944,6 +956,20 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             presentation.status = notifying ? "Secure connection" : "Dashboard only"
         }
         return true
+    }
+
+    private func acceptPosition(_ position: TrackerTelemetry.Position?, at now: ContinuousClock.Instant) {
+        lastPosition = position == nil ? nil : now
+        if presentation.position != position { presentation.position = position }
+        guard let position, position.timestampUS != lastPositionTimestamp else { return }
+        lastPositionTimestamp = position.timestampUS
+        // The marker and archive retain every distinct estimate. Keep the
+        // on-map trail at two points per second for a bounded five-minute view.
+        if presentation.fusedRoute.last.map({ position.timestampUS &- $0.timestampUS >= 500_000 }) ?? true {
+            presentation.fusedRoute.append(position)
+            if presentation.fusedRoute.count > 600 { presentation.fusedRoute.removeFirst() }
+        }
+        if !recordingPaused { recording?.append(position: position) }
     }
 
     private func requestExport(telemetry: TrackerTelemetry, at now: ContinuousClock.Instant) {
@@ -960,7 +986,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             request = telemetry.exportVersion == 2 ? TrackerExportFrames.compactRequest : TrackerExportFrames.request
         }
         let token = generation
-        let negotiated = telemetry.syslogVersion == 1 ? TrackerExportFrames.includingSyslog(request) : request
+        var negotiated = telemetry.syslogVersion == 1 ? TrackerExportFrames.includingSyslog(request) : request
+        if telemetry.positionVersion == 1 {
+            negotiated = TrackerExportFrames.includingPositions(negotiated)
+            positionsRequested = true
+        }
         tlsClient.send(content: negotiated, completion: .contentProcessed { [weak self] error in
             guard let self, self.generation == token, error != nil else { return }
             self.recover("Could not request sensor export")

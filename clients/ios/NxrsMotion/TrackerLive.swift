@@ -12,6 +12,7 @@ struct TrackerLive: View {
     @State private var quantity = MotionGraph.Quantity.acceleration
     @State private var showSensors = false
     @State private var follows = true
+    @State private var focus: MapSource = .fused
     @State private var recordingStarted: Date?
 
     private var raw: MapTrack {
@@ -37,7 +38,15 @@ struct TrackerLive: View {
             return MapPoint(latitude: point.latitude, longitude: point.longitude,
                             heading: point.headingDegrees.map(Double.init), startsSegment: gap)
         }
-        return MapTrack(route: points, showCurrent: tracker.active && tracker.reading?.position != nil)
+        guard tracker.active, let position = tracker.position else {
+            return MapTrack(route: points, showCurrent: false)
+        }
+        let marker = MapPoint(latitude: position.latitude, longitude: position.longitude,
+                              heading: position.headingDegrees.map(Double.init),
+                              startsSegment: route.last.map { position.timestampUS &- $0.timestampUS > 3_000_000 } ?? true)
+        var track = MapTrack(route: route.last?.timestampUS == position.timestampUS ? points : points + [marker], showCurrent: true)
+        track.route = points
+        return track
     }
 
     private var live: Bool {
@@ -90,7 +99,7 @@ struct TrackerLive: View {
     private var mapCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 0) {
-                TrackerMap(tracks: [.phone: MapTrack(point: location.point), .fused: fused, .gnss: raw], recenter: recenter, follows: follows)
+                TrackerMap(tracks: [.phone: MapTrack(point: location.point), .fused: fused, .gnss: raw], recenter: recenter, follows: follows, preferredSource: focus)
                     .frame(height: 300)
                     .overlay(alignment: .topTrailing) {
                         Button { follows.toggle(); if follows { recenter += 1 } } label: {
@@ -107,7 +116,7 @@ struct TrackerLive: View {
                     positionStatus(.phone, point: location.point, title: "iPhone", directionLabel: "Direction")
                     Divider().frame(height: 30)
                     positionStatus(.fused, point: fused.point, title: "Fused",
-                                   directionLabel: tracker.reading?.position?.headingDegrees != nil ? "Heading" : "Course")
+                                   directionLabel: tracker.position?.headingDegrees != nil ? "Heading" : "Course")
                     Divider().frame(height: 30)
                     positionStatus(.gnss, point: raw.point, title: "Raw GNSS", directionLabel: "Course")
                 }.padding(.vertical, 14)
@@ -138,6 +147,9 @@ struct TrackerLive: View {
                     .accessibilityIdentifier("position-status-\(source.rawValue)")
             }
         }.frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { focus = source; follows = true; recenter += 1 }
+            .accessibilityAddTraits(focus == source && follows ? .isSelected : [])
     }
 
     private var recordingCard: some View {

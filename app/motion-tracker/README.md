@@ -801,9 +801,17 @@ the live dashboard.
    If the phone needs to scan again, tap **Pair** on the CoreS3 after it
    disconnects. The board opens the menu automatically.
 
-The CoreS3 sends the latest dashboard snapshot at up to 1 Hz. Current iPhone
+The CoreS3 sends the latest dashboard snapshot at up to 1 Hz. A newer phone
+can negotiate independent compact navigation updates at up to 10 Hz, bounded
+by the selected estimator's actual publication cadence. Current iPhone
 builds use the notification service and request binary sensor data after
-TLS pairing. The authenticated notification stream carries both record types.
+TLS pairing. The authenticated notification stream carries dashboard, sensor
+and optional position updates.
+The matched 390-second CoreS3 replay builds for compact position delivery add
+652 bytes of linked flash text and 16 bytes of read-only data, with unchanged
+static RAM. The communications owner retains the additional 29-byte frame
+allowance and cadence state in its existing worker. Physical sustained
+position rate and stack high-water measurements remain separate qualification.
 Between dashboard snapshots it waits on BLE progress and transport deadlines.
 With older firmware, the app shows **Dashboard only**. Earlier clients can
 still read the dashboard using the original service and 20-byte GATT reads.

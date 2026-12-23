@@ -182,7 +182,40 @@ fn encode(
         }
         out.write_char('}')?;
     }
+    const POSITION_ADVERTISEMENT: &str = ",\"position_version\":1";
+    if relay
+        && scales.is_some()
+        && out.bytes().len() + POSITION_ADVERTISEMENT.len() + end.len() <= 768
+    {
+        out.write_str(POSITION_ADVERTISEMENT)?;
+    }
     out.write_str(end)
+}
+
+/// Fixed-width, separately negotiated navigation update. A zero IMU number
+/// means unavailable; all remaining bytes in that frame are zero.
+pub const POSITION_FRAME_BYTES: usize = 29;
+
+pub fn position_frame(position: Option<Position>) -> [u8; POSITION_FRAME_BYTES] {
+    let mut frame = [0; POSITION_FRAME_BYTES];
+    frame[0] = 0xa7;
+    frame[1] = 1;
+    if let Some(position) = position.filter(|value| {
+        (1..=2).contains(&value.imu)
+            && (-90.0..=90.0).contains(&value.latitude_deg)
+            && (-180.0..=180.0).contains(&value.longitude_deg)
+    }) {
+        frame[2] = position.imu;
+        frame[3..11].copy_from_slice(&position.timestamp_us.to_le_bytes());
+        frame[11..19].copy_from_slice(&position.latitude_deg.to_le_bytes());
+        frame[19..27].copy_from_slice(&position.longitude_deg.to_le_bytes());
+        let heading = position
+            .heading_deg
+            .filter(|heading| *heading < 360)
+            .unwrap_or(u16::MAX);
+        frame[27..29].copy_from_slice(&heading.to_le_bytes());
+    }
+    frame
 }
 
 fn build(
@@ -479,6 +512,36 @@ mod tests {
         assert!(json.contains("\"tile\":[18,123456,234567]"));
         assert!(json.contains("\"received_ms\":120014"));
         assert!(!json.contains("time_source"));
+        let navigation = build(
+            &snapshot,
+            Some([Some([0x3c23_d70a; 2]); 2]),
+            None,
+            false,
+            true,
+            None,
+        )
+        .unwrap();
+        let json = std::str::from_utf8(navigation.bytes()).unwrap();
+        assert!(json.contains("\"position_version\":1"));
+        assert!(json.contains("\"syslog_version\":1"));
+        let legacy_navigation = build(
+            &snapshot,
+            Some([Some([0x3c23_d70a; 2]); 2]),
+            Some(tile),
+            false,
+            true,
+            Some(Position {
+                timestamp_us: 120_000_000,
+                latitude_deg: -45.1,
+                longitude_deg: -76.1,
+                imu: 1,
+                heading_deg: Some(270),
+            }),
+        )
+        .unwrap();
+        let json = std::str::from_utf8(legacy_navigation.bytes()).unwrap();
+        assert!(json.contains("\"syslog_version\":1"));
+        assert!(json.contains("\"heading_deg\":270"));
     }
 
     #[test]

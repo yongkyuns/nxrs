@@ -73,9 +73,35 @@ import XCTest
         for angle in stride(from: 0, to: 360, by: 7) {
             pin.heading = Double(angle)
             view.configure(pin)
-            XCTAssertEqual(symbol.bounds.width, 18, accuracy: 0.001)
-            XCTAssertEqual(symbol.bounds.height, 18, accuracy: 0.001)
+            XCTAssertEqual(symbol.bounds.width, 14, accuracy: 0.001)
+            XCTAssertEqual(symbol.bounds.height, 14, accuracy: 0.001)
         }
+    }
+
+    func testFollowPrefersTrackerAndAllowsSelectingDistantPhone() {
+        let point = MapPoint(latitude: 45, longitude: -76)
+        let phone = MapPoint(latitude: 37.5, longitude: 127)
+        var tracks: [MapSource: MapTrack] = [.phone: .init(point: phone), .fused: .init(point: point), .gnss: .init(point: point)]
+        XCTAssertEqual(TrackerMap.followedSource(in: tracks, preferred: .fused), .fused)
+        XCTAssertEqual(TrackerMap.followedSource(in: tracks, preferred: .phone), .phone)
+        tracks[.fused] = .init()
+        XCTAssertEqual(TrackerMap.followedSource(in: tracks, preferred: .fused), .gnss)
+    }
+
+    func testRouteRendererUpdatesTheSameOverlay() throws {
+        let origin = MapPoint(latitude: 45, longitude: -76)
+        let first = MapPoint(latitude: 45.001, longitude: -76)
+        let second = MapPoint(latitude: 45.002, longitude: -75.999)
+        let route = TrackerMap.RouteOverlay(source: .fused, route: [origin, first])
+        let renderer = TrackerMap.RouteRenderer(overlay: route)
+        renderer.createPath()
+        let previous = try XCTUnwrap(renderer.path).boundingBox
+        route.replace([origin, first, second])
+        renderer.invalidatePath()
+        renderer.createPath()
+        XCTAssertTrue(renderer.overlay === route)
+        XCTAssertNotEqual(try XCTUnwrap(renderer.path).boundingBox, previous)
+        XCTAssertEqual(route.snapshot().count, 3)
     }
 
     func testPlaybackClearsStaleGNSSAndRestartsTheRouteAfterAnOutage() async throws {
@@ -114,8 +140,36 @@ import XCTest
         XCTAssertEqual(tracker.presentation.fusedRoute.count, 1)
         XCTAssertTrue(tracker.refreshTelemetry(at: start.advanced(by: .seconds(6))))
         XCTAssertNil(tracker.presentation.reading)
+        XCTAssertNil(tracker.presentation.position)
         tracker.stop()
         XCTAssertTrue(tracker.presentation.fusedRoute.isEmpty)
+    }
+
+    func testFastPositionUpdatesAreIndependentOfDashboardAndThinOnlyTheMapTrail() {
+        let tracker = TrackerConnection(present: { _ in })
+        let start = ContinuousClock.now
+        XCTAssertTrue(tracker.receiveAuthenticatedData(dashboard, at: start))
+        for tick in 0..<60 {
+            var frame = Data([0xa7, 1, 1])
+            func append<T: FixedWidthInteger>(_ value: T) {
+                var word = value.littleEndian
+                withUnsafeBytes(of: &word) { frame.append(contentsOf: $0) }
+            }
+            append(UInt64(tick * 100_000))
+            append((45.0 + Double(tick) * 0.00001).bitPattern)
+            append(Double(-76).bitPattern)
+            append(UInt16(90))
+            let at = start.advanced(by: .milliseconds(tick * 100))
+            let first = tick * 10
+            XCTAssertTrue(tracker.receiveAuthenticatedData(batch(first..<first+5) + batch(first+5..<first+10) + frame, at: at))
+            XCTAssertTrue(tracker.refreshTelemetry(at: at))
+            XCTAssertEqual(tracker.presentation.position?.timestampUS, UInt64(tick * 100_000))
+        }
+        XCTAssertNil(tracker.presentation.reading, "Dashboard freshness is independent of position updates")
+        XCTAssertEqual(tracker.presentation.fusedRoute.count, 12)
+        XCTAssertEqual(tracker.presentation.position?.timestampUS, 5_900_000)
+        XCTAssertTrue(tracker.refreshTelemetry(at: start.advanced(by: .seconds(10))))
+        XCTAssertNil(tracker.presentation.position)
     }
 
     func testTwoMinutesOfSensorBatchesKeepWorkingAfterTheDashboardExpires() throws {

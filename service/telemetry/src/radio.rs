@@ -18,6 +18,9 @@ use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
+const POSITION_REQUEST: u8 = 0x40;
+const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST;
+const POSITION_INTERVAL: Duration = Duration::from_millis(100);
 const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 use text::Text;
@@ -70,12 +73,14 @@ struct Export {
     request_len: usize,
     version: Option<Version>,
     syslog: bool,
+    positions: bool,
     pending_start: bool,
-    bytes: [u8; MAX_BYTES],
+    bytes: [u8; MAX_BYTES + wire::POSITION_FRAME_BYTES],
     len: usize,
     sent: usize,
     next: Option<Instant>,
     summary_after: Option<Instant>,
+    position_after: Option<Instant>,
 }
 
 impl Default for Export {
@@ -85,12 +90,14 @@ impl Default for Export {
             request_len: 0,
             version: None,
             syslog: false,
+            positions: false,
             pending_start: false,
-            bytes: [0; MAX_BYTES],
+            bytes: [0; MAX_BYTES + wire::POSITION_FRAME_BYTES],
             len: 0,
             sent: 0,
             next: None,
             summary_after: None,
+            position_after: None,
         }
     }
 }
@@ -101,7 +108,7 @@ impl Export {
     }
 
     fn relay_requested(&self) -> bool {
-        self.request[REQUEST_LEN - 1] & !SYSLOG_REQUEST == TIMED_WITH_RELAY
+        self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS == TIMED_WITH_RELAY
     }
 
     fn read_request(&mut self, stream: &mut impl Read) -> io::Result<()> {
@@ -117,16 +124,17 @@ impl Export {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 if self.requested() {
-                    // The high bit opts into diagnostic JSON; the lower bits
-                    // still select the unchanged sensor-batch wire version.
+                    // Optional diagnostics and position updates leave the
+                    // selected sensor-batch wire version unchanged.
                     let request = self.request[REQUEST_LEN - 1];
-                    self.version = Some(match request & !SYSLOG_REQUEST {
+                    self.version = Some(match request & !REQUEST_FLAGS {
                         TIMED_WITH_RELAY => Version::Timed,
                         version => {
                             Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
                         }
                     });
                     self.syslog = request & SYSLOG_REQUEST != 0;
+                    self.positions = request & POSITION_REQUEST != 0;
                     self.pending_start = true;
                 }
             }
@@ -143,6 +151,7 @@ impl Export {
         self.pending_start = false;
         self.next = Some(now + self.version.unwrap().batch_interval());
         self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
+        self.position_after = self.positions.then_some(now);
         Ok(true)
     }
 
@@ -192,6 +201,7 @@ impl Export {
         capture: &mut Capture,
         stream: &mut impl Write,
         now: Instant,
+        position: impl FnOnce() -> Option<Position>,
     ) -> io::Result<()> {
         if self.write_pending(stream)? {
             return Ok(());
@@ -200,7 +210,8 @@ impl Export {
             return Ok(());
         };
         let version = self.version.unwrap();
-        if let Some(batch) = capture.take(&mut self.bytes, now >= deadline, version)? {
+        let sensor_bytes = (&mut self.bytes[..MAX_BYTES]).try_into().unwrap();
+        if let Some(batch) = capture.take(sensor_bytes, now >= deadline, version)? {
             self.len = batch.len;
             self.next = (!batch.terminal).then(|| {
                 if capture.batch_ready() {
@@ -213,6 +224,19 @@ impl Export {
                 // The terminal key is now owned by this immutable wire frame.
                 // Pool retirement does not destroy it during partial writes.
                 capture.finish();
+            } else if let Some(due) = self.position_after.filter(|due| now >= *due) {
+                // Coalesce navigation with an already admitted sensor batch.
+                // Never wait, reserve another queue slot, or sample while
+                // the previous immutable suffix is still being written.
+                let frame = wire::position_frame(position());
+                self.bytes[self.len..self.len + frame.len()].copy_from_slice(&frame);
+                self.len += frame.len();
+                let next = due + POSITION_INTERVAL;
+                self.position_after = Some(if next > now {
+                    next
+                } else {
+                    now + POSITION_INTERVAL
+                });
             }
             self.write_pending(stream)?;
         }
@@ -401,8 +425,8 @@ impl<'a, L: Listener> Output<'a, L> {
     }
 
     /// Like [Self::service], with a caller-supplied qualified position.
-    /// Read the position only when encoding a new summary, so a waiting
-    /// summary never retains a stale position while export is backpressured.
+    /// Read the position only when admitting a summary or a negotiated sensor
+    /// batch. A waiting frame never retains an extra position queue.
     // Keep per-turn protocol scratch out of the caller's retained frame; the
     // caller can perform another TLS handshake between BLE service turns.
     #[inline(never)]
@@ -411,7 +435,7 @@ impl<'a, L: Listener> Output<'a, L> {
         capture: &mut Capture,
         now: Instant,
         wanted: Option<Key>,
-        position: impl FnOnce() -> Option<Position>,
+        position: impl FnMut() -> Option<Position>,
     ) -> Option<Response> {
         self.tile.retain(wanted);
         if let Some(last) = self.last_export_service.as_mut() {
@@ -447,7 +471,7 @@ impl<'a, L: Listener> Output<'a, L> {
         capture: &mut Capture,
         now: Instant,
         wanted: Option<Key>,
-        position: impl FnOnce() -> Option<Position>,
+        mut position: impl FnMut() -> Option<Position>,
     ) -> io::Result<Option<Response>> {
         let mut response = None;
         self.pairing.poll(now)?;
@@ -482,7 +506,11 @@ impl<'a, L: Listener> Output<'a, L> {
                             snapshot,
                             capture.scales(),
                             requested_tile,
-                            position(),
+                            if self.export.positions || !self.export.requested() {
+                                None
+                            } else {
+                                position()
+                            },
                         )?;
                         self.advertised_tile = requested_tile;
                         Ok(frame)
@@ -523,7 +551,7 @@ impl<'a, L: Listener> Output<'a, L> {
                 };
             }
             if notifications && !self.relay.send(conn)? {
-                self.export.service(capture, conn, now)?;
+                self.export.service(capture, conn, now, position)?;
             }
         }
         Ok(response)
@@ -785,23 +813,107 @@ mod tests {
             gnss.record(fix(sequence));
         }
         let resumed = now + Duration::from_millis(240);
-        export.service(&mut capture, &mut peer, resumed).unwrap();
+        export
+            .service(&mut capture, &mut peer, resumed, || None)
+            .unwrap();
         assert_eq!(frames(&peer.output).len(), 1);
         assert_eq!(export.next, Some(resumed));
 
         let active_poll = resumed + Duration::from_millis(15);
         export
-            .service(&mut capture, &mut peer, active_poll)
+            .service(&mut capture, &mut peer, active_poll, || None)
             .unwrap();
         assert_eq!(frames(&peer.output).len(), 2);
         assert_eq!(export.next, Some(active_poll));
 
         let complete = active_poll + Duration::from_millis(15);
-        export.service(&mut capture, &mut peer, complete).unwrap();
+        export
+            .service(&mut capture, &mut peer, complete, || None)
+            .unwrap();
         assert_eq!(frames(&peer.output).len(), 3);
         assert_eq!(
             export.next,
             Some(complete + Version::Timed.batch_interval())
+        );
+    }
+
+    #[test]
+    fn negotiated_positions_share_sensor_batches_and_respect_partial_writes() {
+        let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
+        let now = Instant::now();
+        let mut export = Export::default();
+        let mut peer = Peer::request(Version::Timed);
+        *peer.incoming.back_mut().unwrap() |= POSITION_REQUEST;
+        request(&mut export, &mut peer);
+        assert!(export.positions);
+        assert!(export.start(&mut capture, now).unwrap());
+        for sequence in 0..16 {
+            gnss.record(fix(sequence));
+        }
+        let estimate = Position {
+            timestamp_us: 123456,
+            latitude_deg: 45.25,
+            longitude_deg: -76.5,
+            imu: 1,
+            heading_deg: Some(270),
+        };
+        peer.steps.push_back(WriteStep::Limit(3));
+        export
+            .service(&mut capture, &mut peer, now, || Some(estimate))
+            .unwrap();
+        peer.steps.push_back(WriteStep::Block);
+        export
+            .service(&mut capture, &mut peer, now, || {
+                panic!("partial write sampled again")
+            })
+            .unwrap();
+        export
+            .service(&mut capture, &mut peer, now, || {
+                panic!("empty batch sampled")
+            })
+            .unwrap();
+        let first = peer.output.len() - wire::POSITION_FRAME_BYTES;
+        assert_eq!(decode(&peer.output[..first], [None; 2]).len(), 16);
+        assert_eq!(&peer.output[first..], &wire::position_frame(Some(estimate)));
+        assert_eq!(peer.output[first], 0xa7);
+        assert_eq!(peer.output[first + 2], 1);
+        assert_eq!(
+            u64::from_le_bytes(peer.output[first + 3..first + 11].try_into().unwrap()),
+            123456
+        );
+
+        let before = peer.output.len();
+        for sequence in 16..32 {
+            gnss.record(fix(sequence));
+        }
+        export
+            .service(
+                &mut capture,
+                &mut peer,
+                now + Duration::from_millis(75),
+                || panic!("position sampled early"),
+            )
+            .unwrap();
+        assert_eq!(decode(&peer.output[before..], [None; 2]).len(), 16);
+
+        let before = peer.output.len();
+        for sequence in 32..48 {
+            gnss.record(fix(sequence));
+        }
+        export
+            .service(
+                &mut capture,
+                &mut peer,
+                now + Duration::from_millis(150),
+                || None,
+            )
+            .unwrap();
+        let end = peer.output.len() - wire::POSITION_FRAME_BYTES;
+        assert_eq!(decode(&peer.output[before..end], [None; 2]).len(), 16);
+        assert_eq!(&peer.output[end..], &wire::position_frame(None));
+        assert_eq!(
+            export.position_after,
+            Some(now + Duration::from_millis(200))
         );
     }
 
@@ -825,7 +937,9 @@ mod tests {
         let overdue = later + RECORDING_SUMMARY_MAX_DEFER;
         assert!(export.can_offer_summary(&capture, overdue, false));
         peer.steps.push_back(WriteStep::Limit(3));
-        export.service(&mut capture, &mut peer, later).unwrap();
+        export
+            .service(&mut capture, &mut peer, later, || None)
+            .unwrap();
         assert!(!export.can_offer_summary(&capture, later, false));
         assert!(export.can_offer_summary(&capture, overdue, false));
         export.summary_accepted(overdue);
@@ -847,9 +961,13 @@ mod tests {
             gnss.record(fix(sequence));
         }
         peer.steps.push_back(WriteStep::Limit(3));
-        export.service(&mut capture, &mut peer, now).unwrap();
+        export
+            .service(&mut capture, &mut peer, now, || None)
+            .unwrap();
         assert_eq!(peer.output.len(), 3);
-        export.service(&mut capture, &mut peer, now).unwrap();
+        export
+            .service(&mut capture, &mut peer, now, || None)
+            .unwrap();
         assert_eq!(frames(&peer.output).len(), 2);
         assert_eq!(export.len, 0);
     }
@@ -871,7 +989,9 @@ mod tests {
             for sequence in 0..15 {
                 gnss.record(fix(sequence));
             }
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert!(peer.output.is_empty());
             gnss.record(fix(15));
             peer.steps.extend([
@@ -880,15 +1000,21 @@ mod tests {
                 WriteStep::Limit(1),
                 WriteStep::Limit(11),
             ]);
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert_eq!(peer.output.len(), 3);
             let retained = export.bytes[..export.len].to_vec();
             gnss.record(fix(16));
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert_eq!(peer.output.len(), 3);
             assert_eq!(&export.bytes[..export.len], retained);
             while export.len != 0 {
-                export.service(&mut capture, &mut peer, now).unwrap();
+                export
+                    .service(&mut capture, &mut peer, now, || None)
+                    .unwrap();
             }
             let decoded = decode(&peer.output, [None; 2]);
             assert_eq!(
@@ -904,11 +1030,17 @@ mod tests {
                     &mut capture,
                     &mut peer,
                     now + version.batch_interval() - Duration::from_nanos(1),
+                    || None,
                 )
                 .unwrap();
             assert_eq!(peer.output.len(), first_len);
             export
-                .service(&mut capture, &mut peer, now + version.batch_interval())
+                .service(
+                    &mut capture,
+                    &mut peer,
+                    now + version.batch_interval(),
+                    || None,
+                )
                 .unwrap();
             let batches = frames(&peer.output);
             assert_eq!(batches.len(), 2);
@@ -929,7 +1061,9 @@ mod tests {
                 gnss.record(fix(sequence));
             }
             for _ in 0..32 {
-                export.service(&mut capture, &mut peer, now).unwrap();
+                export
+                    .service(&mut capture, &mut peer, now, || None)
+                    .unwrap();
             }
             let accepted: Vec<_> = frames(&peer.output)
                 .into_iter()
@@ -939,7 +1073,9 @@ mod tests {
             assert_eq!(accepted, (0..512).collect::<Vec<_>>());
             let accepted_bytes = peer.output.len();
             peer.steps.push_back(WriteStep::Block);
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert!(export.next.is_none());
             assert!(!capture.retirement_pending());
             assert_eq!(peer.output.len(), accepted_bytes);
@@ -953,11 +1089,18 @@ mod tests {
             peer.steps
                 .extend([WriteStep::Limit(1), WriteStep::Block, WriteStep::Limit(2)]);
             while export.len != 0 {
-                export.service(&mut capture, &mut peer, now).unwrap();
+                export
+                    .service(&mut capture, &mut peer, now, || None)
+                    .unwrap();
             }
             assert_eq!(&peer.output[accepted_bytes..], terminal);
             export
-                .service(&mut capture, &mut peer, now + Duration::from_secs(1))
+                .service(
+                    &mut capture,
+                    &mut peer,
+                    now + Duration::from_secs(1),
+                    || None,
+                )
                 .unwrap();
             assert_eq!(peer.output.len(), accepted_bytes + terminal.len());
 
@@ -969,7 +1112,12 @@ mod tests {
             assert!(reopened.start(&mut capture, now).unwrap());
             gnss.record(fix(1_000));
             reopened
-                .service(&mut capture, &mut next_peer, now + version.batch_interval())
+                .service(
+                    &mut capture,
+                    &mut next_peer,
+                    now + version.batch_interval(),
+                    || None,
+                )
                 .unwrap();
             assert_eq!(decode(&next_peer.output, [None; 2])[0].sequence, 1_000);
         }
@@ -988,7 +1136,12 @@ mod tests {
         request(&mut export, &mut peer);
         assert!(!export.start(&mut capture, now).unwrap());
         export
-            .service(&mut capture, &mut peer, now + Duration::from_secs(1))
+            .service(
+                &mut capture,
+                &mut peer,
+                now + Duration::from_secs(1),
+                || None,
+            )
             .unwrap();
         assert!(peer.output.is_empty());
         let _primary = paused.release();
@@ -1000,6 +1153,7 @@ mod tests {
                 &mut capture,
                 &mut peer,
                 now + Version::Timed.batch_interval(),
+                || None,
             )
             .unwrap();
         let values = decode(&peer.output, [None; 2]);
@@ -1034,7 +1188,8 @@ mod tests {
                     .service(
                         &mut capture,
                         &mut peer,
-                        now + Version::Fixed.batch_interval()
+                        now + Version::Fixed.batch_interval(),
+                        || None,
                     )
                     .unwrap_err()
                     .kind(),
