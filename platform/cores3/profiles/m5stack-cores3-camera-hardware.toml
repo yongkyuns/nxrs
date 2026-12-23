@@ -26,6 +26,12 @@ sample-ms = 1000
 compute-core = 0
 
 [kconfig.values]
+BOARDCTL = true
+# A fatal error is recorded in RTC SRAM before resetting the board.
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
 ESP32S3_SPIRAM_MODE_QUAD = true
 ESP32S3_SPIRAM_SPEED_120M = true
 ESP32S3_CAM_VSYNC_FRAME_HIGH = true
@@ -60,6 +66,8 @@ ESP32S3_USBSERIAL = "default"
 VIDEO_OV3660 = "default"
 
 [kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2
 ESP32S3_SPIRAM_MODE_QUAD = true
 ESP32S3_CAM_VSYNC_FRAME_HIGH = true
 VIDEO_GC0308 = true

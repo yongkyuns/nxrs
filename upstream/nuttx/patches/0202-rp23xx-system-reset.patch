@@ -1,0 +1,90 @@
+Subject: [PATCH] RP2350: reset both processors using the watchdog
+
+The Cortex-M33 AIRCR SYSRESETREQ resets only its local core on RP2350.
+Use the existing watchdog reset-domain selection and force a system reset.
+
+diff --git a/arch/arm/src/rp23xx/Make.defs b/arch/arm/src/rp23xx/Make.defs
+--- a/arch/arm/src/rp23xx/Make.defs
++++ b/arch/arm/src/rp23xx/Make.defs
+@@ -21,6 +21,9 @@
+ ############################################################################
+ 
+ include armv8-m/Make.defs
++
++CMN_CSRCS := $(filter-out arm_systemreset.c,$(CMN_CSRCS))
++CHIP_CSRCS += rp23xx_systemreset.c
+ 
+ CFLAGS += -Wno-array-bounds
+ 
+diff --git a/arch/arm/src/rp23xx/CMakeLists.txt b/arch/arm/src/rp23xx/CMakeLists.txt
+--- a/arch/arm/src/rp23xx/CMakeLists.txt
++++ b/arch/arm/src/rp23xx/CMakeLists.txt
+@@ -24,6 +24,7 @@
+   APPEND
+   SRCS
+   rp23xx_idle.c
++  rp23xx_systemreset.c
+   rp23xx_irq.c
+   rp23xx_uart.c
+   rp23xx_serial.c
+diff --git a/arch/arm/src/armv8-m/CMakeLists.txt b/arch/arm/src/armv8-m/CMakeLists.txt
+--- a/arch/arm/src/armv8-m/CMakeLists.txt
++++ b/arch/arm/src/armv8-m/CMakeLists.txt
+@@ -37,10 +37,13 @@
+     arm_securefault.c
+     arm_secure_irq.c
+     arm_svcall.c
+-    arm_systemreset.c
+     arm_tcbinfo.c
+     arm_trigger_irq.c
+     arm_usagefault.c)
++
++if(NOT CONFIG_ARCH_CHIP_RP23XX)
++  list(APPEND SRCS arm_systemreset.c)
++endif()
+ 
+ if(CONFIG_ENABLE_ALL_SIGNALS)
+   list(APPEND SRCS arm_schedulesigaction.c arm_sigdeliver.c)
+diff --git a/arch/arm/src/rp23xx/rp23xx_systemreset.c b/arch/arm/src/rp23xx/rp23xx_systemreset.c
+new file mode 100644
+--- /dev/null
++++ b/arch/arm/src/rp23xx/rp23xx_systemreset.c
+@@ -0,0 +1,26 @@
++/* arch/arm/src/rp23xx/rp23xx_systemreset.c
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <nuttx/arch.h>
++#include "arm_internal.h"
++#include "hardware/rp23xx_psm.h"
++#include "hardware/rp23xx_watchdog.h"
++
++void up_systemreset(void)
++{
++  /* AIRCR SYSRESETREQ resets just the requesting M33. Reset the same
++   * hardware domains as normal watchdog expiry, without waiting for a task
++   * or the other CPU. The always-on POWMAN scratch words survive this reset.
++   */
++
++  up_irq_save();
++  putreg32(RP23XX_PSM_WDSEL_BITS & ~(RP23XX_PSM_XOSC | RP23XX_PSM_ROSC),
++           RP23XX_PSM_WDSEL);
++  UP_DSB();
++  putreg32(RP23XX_WATCHDOG_CTRL_TRIGGER, RP23XX_WATCHDOG_CTRL);
++  UP_DSB();
++  for (; ; )
++    {
++    }
++}
+diff --git a/boards/arm/rp23xx/common/src/rp23xx_reset.c b/boards/arm/rp23xx/common/src/rp23xx_reset.c
+--- a/boards/arm/rp23xx/common/src/rp23xx_reset.c
++++ b/boards/arm/rp23xx/common/src/rp23xx_reset.c
+@@ -40,6 +40,8 @@
+   cause->flag = 0;
+   cause->cause = (reason & RP23XX_WATCHDOG_REASON_TIMER) != 0
+                  ? BOARDIOC_RESETCAUSE_CORE_MWDT
++                 : (reason & RP23XX_WATCHDOG_REASON_FORCE) != 0
++                 ? BOARDIOC_RESETCAUSE_CORE_SOFT
+                  : BOARDIOC_RESETCAUSE_UNKOWN;
+   return 0;
+ }

@@ -2,6 +2,120 @@
 
 A Rust allocator counter can tell you what a Rust operation requested. It cannot show how much heap NuttX reclaimed, or how close a worker came to exhausting its stack. This qualification uses NuttX’s process filesystem diagnostics on a Cortex-M33/MPS2 image to measure those operating-system resources. [Rust allocator measurements](memory-qualification.md) cover the complementary application view.
 
+## Retained crash reporting
+
+A fatal failure can occur when normal logging, network output or the heap is
+unusable. NuttX can retain a small record before panic notifiers, logging or
+peer-CPU rendezvous, reset the system, and report the record through syslog at
+boot. The CoreS3 Motion Tracker and CoreS3/Freenove Home Cam profiles select
+this early board crashdump. The Pico 2 W qualification profile enables the
+RP2350 backend and both cores.
+
+The native recorder in `sched/misc/crashdump.c` shares fault classification,
+checksums, commit ordering and boot reporting. The target supplies retained
+storage, processor register capture, a write barrier and its native reset
+reason. No heap allocation, formatted output, inter-core lock or recorder task
+is required in the fault path. Each CPU owns an independent slot.
+
+| Target | Retained storage per CPU | Contents |
+| --- | ---: | --- |
+| ESP32-S3 | 60 bytes of RTC SRAM | Cause, detail, PC, SP, full PID, task and source text, full checksum |
+| RP2350 | 16 bytes of POWMAN scratch registers | Cause, detail, PC, SP, PID up to 65,534, 12-bit checksum |
+
+RP2350 uses four 32-bit registers per core, consuming all eight POWMAN scratch
+registers on a dual-core build. Ordinary SRAM is cleared by the boot ROM.
+The watchdog's scratch registers and ROM boot controls remain available for
+native use. The compact record reports larger or unavailable PIDs as `-1` and
+omits task and source text. It retains the full requested allocation size and
+execution addresses. The ESP32-S3 slot adds text and a full checksum in its
+RTC SRAM extension. The shared recorder invalidates a slot before writing its
+payload and commits the header last. The next boot verifies the checksum.
+
+A second fault on the same CPU before reporting preserves the initiating
+record. The first boot logs `Previous crash` at error severity. Later boots
+log `Retained crash` as history until a subsequent fatal failure replaces that
+CPU's record. This preserves context if a second reset discards RAMLOG before
+delivery. The scheduler's stack-margin assertion retains its configured margin,
+and an immediate Rust allocation failure retains the requested bytes. A Rust
+panic records the Xtensa exception or the Cortex-M33 configurable fault status
+and saved PC. For assertions with no saved exception registers, retain the
+assertion caller address. Resolve addresses against the exact firmware ELF
+with the target `addr2line`. Standard fallible allocation requests retain
+their normal error contracts.
+
+The RP2350 `SYSRESETREQ` register resets the requesting core. The native system
+reset uses the watchdog's forced reset and the same reset-domain selection as
+watchdog expiry to reset both processors. RP2350 SMP also requires the SRAM
+MPU mapping on each core to make exclusive atomic operations visible to the
+global monitor. NXRS backports the [NuttX SMP correction](https://github.com/apache/nuttx/pull/21092)
+from upstream. The RP2350 interrupt initialization colors both interrupt
+stacks on CPU 0 before IRQs are enabled or CPU 1 starts. This gives the
+native interrupt-stack margin check valid unused-stack markers. See the [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf)
+for the scratch registers and reset domains.
+
+The hardware reset reason describes the most recent reset. An expiry that
+resets the device before any handler executes supplies the native watchdog
+reason. The software record may contain earlier history. Loss of the retained
+power domain, simultaneous catastrophic faults and inaccessible retained
+storage remain outside qualification. Stack-margin detection requires the
+configured native margin check.
+
+### Qualification
+
+The [shared SIL fixture](../tests/nuttx-std/resources/README.md#retained-crash-reporting-on-esp32-s3)
+executes an ordinary fallible allocation, infallible 8 MiB allocation, Rust panic,
+explicit abort and corruption of the 256-byte margin through the scheduler.
+It checks the recorded fields after each reboot and checks retained history at
+the next ordinary reboot.
+
+- Two-core ESP32-S3 QEMU passed all software faults after the shared recorder
+  refactor. The matched fixture changed linked flash from 203,530 to 203,706
+  bytes, with static RAM unchanged at 60,804 bytes. The record itself occupies
+  120 bytes of RTC SRAM. Single-threaded TCG avoids the pinned emulator's
+  parallel-translation warm-reset issue. Its hardware watchdog does not reset.
+- Cortex-M33 MPS2 QEMU passed all four software faults and the fallible control
+  on CPU 0 with the compact record, including a real undefined-instruction
+  exception (`CFSR=65536`), aligned stack-margin corruption and retained history.
+  The fixture substitutes a reserved 16-byte QEMU memory area for the POWMAN
+  registers. Its kernel is single-core and its hardware watchdog is outside
+  this test.
+- Physical CoreS3 runs, including a repeat with the shared 60-byte slots,
+  passed OOM on CPU 1, panic on CPU 0, stack-margin corruption on CPU 1, abort on
+  CPU 0 and three-second MWDT0 expiry (reset reason 7). The recorded OOM
+  survived an intervening USB reset (reason 21). The normal reboot preserved
+  both last records and subsequent fallible allocations succeeded.
+- Three complete physical Pico 2 W runs passed the fault suite with both cores
+  enabled, a 256-byte margin, 2 KiB interrupt stacks and immediate-abort Rust
+  policy. The 8 MiB OOM and stack-margin corruption ran on CPU 1. Panic
+  (`CFSR=65536`) and explicit abort ran on CPU 0. Each forced hardware reset
+  reported reason 2 and the expected compact record. An additional normal
+  reboot preserved the OOM history. The three-second watchdog expiry reported
+  reason 1 and preserved both preceding records. The final ordinary reboot
+  retained the two records as history, and fallible allocations succeeded
+  after every reset. The fixture image occupies 153,872 flash bytes and
+  24,600 static RAM bytes. The retained slots occupy 32 bytes of POWMAN
+  registers. During startup diagnosis the IRQ margin assertion exposed
+  uncolored interrupt stacks. Initializing both stacks before IRQ delivery
+  resolved the boot failure with the guard enabled. Earlier physical Pico 2 W
+  watchdog expiry also reported `MainWatchdog` through `boot::reset_cause()` in
+  the [peripheral tests](../tests/nuttx-std/peripherals/README.md).
+
+The final caller-address correction passed both SIL suites with an additional
+ELF symbol check and the complete physical fault sequence on both boards.
+The abort record on each target resolved to the native `abort` function in
+its exact firmware ELF. Both original flash images were restored and verified.
+
+A matched two-core Motion Tracker QEMU firmware build with BLE, cellular TLS,
+display and navigation enabled used the current SDK and immediate-abort Rust
+policy in both images. The shared recorder reduced linked flash from 860,823
+to 858,519 bytes and static resident RAM from 150,260 to 147,428 bytes,
+including the 120-byte retained RTC record. The final packaged image occupies
+909,644 bytes. The non-returning native callback removes unused register-dump
+storage and panic-output paths. Application stack reservations and heap pools
+are unchanged. The two-core BLE and PPP/TLS coexistence SIL test verifies
+gap-free export of both IMUs and GNSS through PPP loss and collector
+reconnection. The footprint figures describe the ELF and packaged image.
+
 ## Diagnostic builds
 
 Add this to a flat NuttX product profile that uses the default allocator.

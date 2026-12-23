@@ -1,0 +1,762 @@
+Subject: [PATCH] retain fatal context across warm reset
+
+Use the early board crashdump contract before ordinary panic output.
+
+diff --git a/boards/Kconfig b/boards/Kconfig
+--- a/boards/Kconfig
++++ b/boards/Kconfig
+@@ -5568,6 +5568,16 @@
+ 
+ endchoice # BOARD crashdump method
+ 
++config BOARD_CRASHDUMP_EARLY
++	bool "Record fatal failures before panic output"
++	default n
++	depends on BOARD_CRASHDUMP_CUSTOM && BUILD_FLAT
++	depends on BOARD_RESET_ON_ASSERT = 2
++	---help---
++		The board provides a bounded crashdump that records and resets before
++		panic notifiers, logging or shutdown can depend on failed resources.
++		It also provides board_alloc_failure and board_crashdump_report.
++
+ config BOARD_COREDUMP_DEVPATH
+ 	string "Save Core Dump data with device PATH"
+ 	depends on BOARD_COREDUMP_BLKDEV || BOARD_COREDUMP_MTDDEV
+diff --git a/include/nuttx/board.h b/include/nuttx/board.h
+--- a/include/nuttx/board.h
++++ b/include/nuttx/board.h
+@@ -91,6 +91,7 @@
+ 
+ #include <stdint.h>
+ #include <stdbool.h>
++#include <stddef.h>
+ 
+ #include <nuttx/compiler.h>
+ 
+@@ -833,9 +834,22 @@
+ 
+ #ifdef CONFIG_BOARD_CRASHDUMP_CUSTOM
+ struct tcb_s;
+ void board_crashdump(uintptr_t sp, FAR struct tcb_s *tcb,
+                      FAR const char *filename, int lineno,
+                      FAR const char *msg, FAR void *regs);
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++/* Record the caller context before entering the ordinary panic path. */
++
++void board_crashdump_early(uintptr_t pc, uintptr_t sp, FAR struct tcb_s *tcb,
++                           FAR const char *filename, int lineno,
++                           FAR const char *msg, FAR void *regs)
++  noreturn_function;
++
++/* An infallible allocation failed. Record the requested size and reset. */
++
++void board_alloc_failure(size_t size, uintptr_t pc) noreturn_function;
++void board_crashdump_report(void);
++#endif
+ #endif
+ 
+ /****************************************************************************
+diff --git a/sched/misc/assert.c b/sched/misc/assert.c
+--- a/sched/misc/assert.c
++++ b/sched/misc/assert.c
+@@ -787,8 +787,10 @@
+ 
+   syslog_flush();
+ 
+-#ifdef CONFIG_BOARD_CRASHDUMP_CUSTOM
++#if defined(CONFIG_BOARD_CRASHDUMP_CUSTOM)
++#  ifndef CONFIG_BOARD_CRASHDUMP_EARLY
+   board_crashdump(up_getsp(), rtcb, filename, linenum, msg, regs);
++#  endif
+ #elif !defined(CONFIG_BOARD_CRASHDUMP_NONE)
+ 
+   /* Dump core information */
+@@ -847,6 +849,20 @@
+-  FAR struct tcb_s *rtcb = running_task();
++  FAR struct tcb_s *rtcb;
+   struct panic_notifier_s notifier_data;
+   irqstate_t flags;
++
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  /* Mask local scheduling before sampling the CPU and running task. */
++
++  up_irq_save();
++#endif
++
++  rtcb = running_task();
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  /* Capture the assertion caller if there is no saved exception context. */
++
++  board_crashdump_early((uintptr_t)__builtin_return_address(0) - 1,
++                        up_getsp(), rtcb, filename, linenum, msg, regs);
++#endif
+ 
+   if (OSINIT_IS_PANIC())
+     {
+diff --git a/arch/xtensa/src/common/xtensa_assert.c b/arch/xtensa/src/common/xtensa_assert.c
+--- a/arch/xtensa/src/common/xtensa_assert.c
++++ b/arch/xtensa/src/common/xtensa_assert.c
+@@ -75,6 +75,7 @@
+ 
+   /* We get here when a un-dispatch-able, irrecoverable exception occurs */
+ 
++#ifndef CONFIG_BOARD_CRASHDUMP_EARLY
+   board_autoled_on(LED_ASSERTION);
+ 
+   /* Flush any buffered SYSLOG data (from prior to the panic) */
+@@ -84,6 +85,7 @@
+   _alert("Unhandled Exception %d task: %s\n", xptcode,
+          get_task_name(running_task()));
+ 
++#endif
+   PANIC_WITH_REGS("panic", regs);  /* Should not return */
+   for (; ; );
+ }
+@@ -178,6 +180,7 @@
+ 
+   /* We get here when a un-dispatch-able, irrecoverable exception occurs */
+ 
++#ifndef CONFIG_BOARD_CRASHDUMP_EARLY
+   board_autoled_on(LED_ASSERTION);
+ 
+   /* Flush any buffered SYSLOG data (from prior to the error) */
+@@ -187,6 +190,7 @@
+   _alert("User Exception: EXCCAUSE=%04x task: %s\n",
+          exccause, get_task_name(running_task()));
+ 
++#endif
+   PANIC_WITH_REGS("user panic", regs); /* Should not return */
+   for (; ; );
+ }
+diff --git a/drivers/drivers_initialize.c b/drivers/drivers_initialize.c
+--- a/drivers/drivers_initialize.c
++++ b/drivers/drivers_initialize.c
+@@ -24,6 +24,7 @@
+  * Included Files
+  ****************************************************************************/
+ 
++#include <nuttx/board.h>
+ #include <nuttx/clk/clk_provider.h>
+ #include <nuttx/crypto/crypto.h>
+ #include <nuttx/devfreq.h>
+@@ -121,6 +122,9 @@
+   /* Register devices */
+ 
+   syslog_initialize();
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  board_crashdump_report();
++#endif
+ 
+ #ifdef CONFIG_SERIAL_RTT
+   serial_rtt_initialize();
+diff --git a/libs/libc/stdlib/lib_abort.c b/libs/libc/stdlib/lib_abort.c
+--- a/libs/libc/stdlib/lib_abort.c
++++ b/libs/libc/stdlib/lib_abort.c
+@@ -28,6 +28,8 @@
+ 
+ #include <stdlib.h>
+ #include <pthread.h>
++#include <assert.h>
++#include <nuttx/board.h>
+ 
+ /****************************************************************************
+  * Public Functions
+@@ -68,5 +70,19 @@
+    * _exit() will close all open files and terminate the thread.
+    */
+ 
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  PANIC_WITH_REGS("abort", NULL);
++#endif
+   _exit(EXIT_FAILURE);
+ }
++
++/* Called by the NuttX Rust immediate-abort allocation error handler. */
++
++void nuttx_alloc_failure(size_t size)
++{
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  board_alloc_failure(size, (uintptr_t)__builtin_return_address(0) - 1);
++#else
++  __builtin_trap();
++#endif
++}
+diff --git a/sched/misc/Make.defs b/sched/misc/Make.defs
+--- a/sched/misc/Make.defs
++++ b/sched/misc/Make.defs
+@@ -22,6 +22,10 @@
+ 
+ CSRCS += assert.c panic_notifier.c reboot_notifier.c
+ 
++ifeq ($(CONFIG_BOARD_CRASHDUMP_EARLY),y)
++CSRCS += crashdump.c
++endif
++
+ ifeq ($(CONFIG_ARCH_DEADLOCKDUMP),y)
+ CSRCS += deadlock.c
+ endif
+diff --git a/sched/misc/CMakeLists.txt b/sched/misc/CMakeLists.txt
+--- a/sched/misc/CMakeLists.txt
++++ b/sched/misc/CMakeLists.txt
+@@ -31,3 +31,7 @@
+ endif()
+ 
+ target_sources(sched PRIVATE ${SRCS})
++
++if(CONFIG_BOARD_CRASHDUMP_EARLY)
++  target_sources(sched PRIVATE crashdump.c)
++endif()
+diff --git a/include/nuttx/crashdump.h b/include/nuttx/crashdump.h
+new file mode 100644
+--- /dev/null
++++ b/include/nuttx/crashdump.h
+@@ -0,0 +1,42 @@
++/* include/nuttx/crashdump.h
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#ifndef __INCLUDE_NUTTX_CRASHDUMP_H
++#define __INCLUDE_NUTTX_CRASHDUMP_H
++
++#include <stdint.h>
++
++/* The compact record uses four aligned words. Some targets have additional
++ * retained RAM for the full PID and text. The header commits the record last.
++ */
++
++struct crash_record
++{
++  uint32_t header;
++  uint32_t detail;
++  uint32_t pc;
++  uint32_t sp;
++};
++
++struct crash_text
++{
++  uint32_t pid;
++  char task[16];
++  char source[20];
++  uint32_t checksum;
++};
++
++struct crash_slot
++{
++  volatile struct crash_record *record;
++  volatile struct crash_text *text;
++};
++
++struct crash_slot up_crashdump_slot(unsigned int cpu);
++uint32_t up_crashdump_context(const uint32_t *regs, uintptr_t *pc,
++                             uintptr_t *sp);
++void up_crashdump_sync(void);
++void up_crashdump_report_reset(void);
++
++#endif
+diff --git a/sched/misc/crashdump.c b/sched/misc/crashdump.c
+new file mode 100644
+--- /dev/null
++++ b/sched/misc/crashdump.c
+@@ -0,0 +1,222 @@
++/* sched/misc/crashdump.c
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <nuttx/config.h>
++#include <nuttx/arch.h>
++#include <nuttx/board.h>
++#include <nuttx/sched.h>
++#include <syslog.h>
++#include <stdint.h>
++#include <string.h>
++
++#include "sched/sched.h"
++#include <nuttx/crashdump.h>
++
++#define CRASH_KIND_MASK  7u
++#define CRASH_REPORTED   8u
++#define CRASH_PID_SHIFT  4
++#define CRASH_PID_NONE   65535u
++#define CRASH_HASH_SHIFT 20
++#define CRASH_FIELDS     ((1u << CRASH_HASH_SHIFT) - 1u)
++
++enum crash_kind
++{
++  CRASH_ASSERT = 1,
++  CRASH_EXCEPTION,
++  CRASH_STACK_MARGIN,
++  CRASH_ABORT,
++  CRASH_ALLOC
++};
++
++static uint32_t hash_word(uint32_t hash, uint32_t word)
++{
++  unsigned int i;
++
++  for (i = 0; i < 4; i++)
++    {
++      hash = (hash ^ (word & 255)) * 16777619u;
++      word >>= 8;
++    }
++
++  return hash;
++}
++
++static uint32_t crash_checksum(struct crash_slot slot, uint32_t fields,
++                               unsigned int cpu)
++{
++  uint32_t hash = hash_word(0x43525333u ^ cpu, fields & ~CRASH_REPORTED);
++  hash = hash_word(hash, slot.record->detail);
++  hash = hash_word(hash, slot.record->pc);
++  hash = hash_word(hash, slot.record->sp);
++  if (slot.text)
++    {
++      const volatile uint8_t *bytes = (const volatile uint8_t *)slot.text;
++      unsigned int i;
++      for (i = 0; i < offsetof(struct crash_text, checksum); i++)
++        {
++          hash = (hash ^ bytes[i]) * 16777619u;
++        }
++    }
++
++  return hash;
++}
++
++static bool crash_valid(struct crash_slot slot, unsigned int cpu)
++{
++  uint32_t header = slot.record->header;
++  uint32_t kind = header & CRASH_KIND_MASK;
++  uint32_t hash;
++
++  if (kind < CRASH_ASSERT || kind > CRASH_ALLOC)
++    {
++      return false;
++    }
++
++  hash = crash_checksum(slot, header & CRASH_FIELDS, cpu);
++  return (hash >> CRASH_HASH_SHIFT) == (header >> CRASH_HASH_SHIFT) &&
++         (!slot.text || slot.text->checksum == hash);
++}
++
++static void copy_text(volatile char *dest, size_t size, const char *text)
++{
++  unsigned int i;
++  for (i = 0; i < size; i++)
++    {
++      dest[i] = *text;
++      if (*text != '\0')
++        {
++          text++;
++        }
++    }
++}
++
++static void noreturn_function save_crash(enum crash_kind kind, uint32_t detail,
++                                         uintptr_t pc, uintptr_t sp,
++                                         struct tcb_s *tcb, const char *source)
++{
++  struct crash_slot slot;
++  unsigned int cpu;
++  uint32_t pid;
++  uint32_t fields;
++  uint32_t hash;
++
++  /* Both entry points mask local interrupts before capturing context. */
++
++  cpu = this_cpu();
++  slot = up_crashdump_slot(cpu);
++  if (!(slot.record->header & CRASH_REPORTED) && crash_valid(slot, cpu))
++    {
++      /* Preserve the initiating failure if startup crashes before reporting. */
++      up_systemreset();
++    }
++
++  slot.record->header = 0;
++  up_crashdump_sync();
++  slot.record->detail = detail;
++  slot.record->pc = pc;
++  slot.record->sp = sp;
++  pid = tcb ? (uint32_t)tcb->pid : UINT32_MAX;
++  fields = kind | ((pid < CRASH_PID_NONE ? pid : CRASH_PID_NONE) <<
++                   CRASH_PID_SHIFT);
++  if (slot.text)
++    {
++      const char *separator = strrchr(source, '/');
++      slot.text->pid = pid;
++      copy_text(slot.text->task, sizeof(slot.text->task),
++                tcb ? get_task_name(tcb) : "");
++      copy_text(slot.text->source, sizeof(slot.text->source),
++                separator ? separator + 1 : source);
++    }
++
++  hash = crash_checksum(slot, fields, cpu);
++  if (slot.text)
++    {
++      slot.text->checksum = hash;
++    }
++
++  up_crashdump_sync();
++  slot.record->header = fields | (hash & ~CRASH_FIELDS);
++  up_crashdump_sync();
++  up_systemreset();
++  __builtin_unreachable();
++}
++
++void board_crashdump_early(uintptr_t pc, uintptr_t sp, struct tcb_s *tcb,
++                           const char *filename, int linenum,
++                           const char *msg, void *regs)
++{
++  enum crash_kind kind = CRASH_ASSERT;
++  uint32_t detail = linenum;
++  uint32_t exception = regs ? up_crashdump_context(regs, &pc, &sp) : 0;
++
++  if (msg && strcmp(msg, "stack margin overwritten") == 0)
++    {
++      kind = CRASH_STACK_MARGIN;
++#ifdef CONFIG_STACKCHECK_MARGIN
++      detail = CONFIG_STACKCHECK_MARGIN;
++#endif
++    }
++  else if (msg && strcmp(msg, "abort") == 0)
++    {
++      kind = CRASH_ABORT;
++      detail = 0;
++    }
++  else if (up_interrupt_context() && regs && msg &&
++           (strcmp(msg, "user panic") == 0 || strcmp(msg, "panic") == 0))
++    {
++      kind = CRASH_EXCEPTION;
++      detail = exception;
++    }
++
++  save_crash(kind, detail, pc, sp, tcb, filename ? filename : "");
++}
++
++void board_alloc_failure(size_t size, uintptr_t pc)
++{
++  up_irq_save();
++  save_crash(CRASH_ALLOC, size, pc, up_getsp(), running_task(), "");
++}
++
++void board_crashdump_report(void)
++{
++  unsigned int cpu;
++  for (cpu = 0; cpu < CONFIG_SMP_NCPUS; cpu++)
++    {
++      struct crash_slot slot = up_crashdump_slot(cpu);
++      if (crash_valid(slot, cpu))
++        {
++          uint32_t header = slot.record->header;
++          uint32_t kind = header & CRASH_KIND_MASK;
++          const char *name = kind == CRASH_ALLOC ? "allocation" :
++                             kind == CRASH_STACK_MARGIN ? "stack-margin" :
++                             kind == CRASH_EXCEPTION ? "exception" :
++                             kind == CRASH_ABORT ? "abort" : "assert";
++          uint32_t pid = (header & CRASH_FIELDS) >> CRASH_PID_SHIFT;
++          bool pending = !(header & CRASH_REPORTED);
++          syslog(pending ? LOG_ERR : LOG_INFO,
++                 "%s crash: %s detail=%lu cpu=%u pid=%ld "
++                 "task=%.16s pc=%08lx sp=%08lx source=%.20s\n",
++                 pending ? "Previous" : "Retained", name,
++                 (unsigned long)slot.record->detail, cpu,
++                 slot.text ? (long)slot.text->pid :
++                 pid == CRASH_PID_NONE ? -1L : (long)pid,
++                 slot.text ? (const char *)slot.text->task : "-",
++                 (unsigned long)slot.record->pc, (unsigned long)slot.record->sp,
++                 slot.text ? (const char *)slot.text->source : "");
++
++          /* A second reset can discard RAMLOG before delivery. Retain the
++           * context but identify it as history until the next fatal failure.
++           */
++
++          slot.record->header = header | CRASH_REPORTED;
++          up_crashdump_sync();
++        }
++      else
++        {
++          slot.record->header = 0;
++        }
++    }
++
++  up_crashdump_report_reset();
++}
+diff --git a/arch/xtensa/src/esp32s3/Make.defs b/arch/xtensa/src/esp32s3/Make.defs
+--- a/arch/xtensa/src/esp32s3/Make.defs
++++ b/arch/xtensa/src/esp32s3/Make.defs
+@@ -34,6 +34,10 @@
+ CHIP_CSRCS += esp32s3_rtc_gpio.c esp32s3_libc_stubs.c esp32s3_spi_timing.c
+ 
+ # Configuration-dependent ESP32-S3 files
++
++ifeq ($(CONFIG_BOARD_CRASHDUMP_EARLY),y)
++CHIP_CSRCS += esp32s3_crashdump.c
++endif
+ 
+ ifneq ($(CONFIG_ARCH_IDLE_CUSTOM),y)
+ CHIP_CSRCS += esp32s3_idle.c
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_crashdump.c b/arch/xtensa/src/esp32s3/esp32s3_crashdump.c
+new file mode 100644
+--- /dev/null
++++ b/arch/xtensa/src/esp32s3/esp32s3_crashdump.c
+@@ -0,0 +1,41 @@
++/* arch/xtensa/src/esp32s3/esp32s3_crashdump.c
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <nuttx/config.h>
++#include <syslog.h>
++
++#include <nuttx/crashdump.h>
++#include "xtensa.h"
++#include "esp32s3_reset_reasons.h"
++
++/* RTC SRAM is outside the heap and is preserved by warm reset. */
++
++static volatile struct
++{
++  struct crash_record record;
++  struct crash_text text;
++} g_crash[CONFIG_SMP_NCPUS] __attribute__((section(".rtc.bss"), aligned(4)));
++
++struct crash_slot up_crashdump_slot(unsigned int cpu)
++{
++  return (struct crash_slot){&g_crash[cpu].record, &g_crash[cpu].text};
++}
++
++uint32_t up_crashdump_context(const uint32_t *regs, uintptr_t *pc,
++                             uintptr_t *sp)
++{
++  *pc = regs[REG_PC];
++  *sp = regs[REG_A1];
++  return regs[REG_EXCCAUSE];
++}
++
++void up_crashdump_sync(void)
++{
++  __asm__ __volatile__("memw" ::: "memory");
++}
++
++void up_crashdump_report_reset(void)
++{
++  syslog(LOG_INFO, "ESP32-S3 reset reason: %u\n", esp32s3_reset_reasons(0));
++}
+diff --git a/arch/arm/src/rp23xx/Make.defs b/arch/arm/src/rp23xx/Make.defs
+--- a/arch/arm/src/rp23xx/Make.defs
++++ b/arch/arm/src/rp23xx/Make.defs
+@@ -35,6 +35,10 @@
+ CHIP_CSRCS += rp23xx_clock.c
+ CHIP_CSRCS += rp23xx_xosc.c
+ CHIP_CSRCS += rp23xx_pll.c
++
++ifeq ($(CONFIG_BOARD_CRASHDUMP_EARLY),y)
++CHIP_CSRCS += rp23xx_crashdump.c
++endif
+ 
+ ifeq ($(CONFIG_SMP),y)
+ CHIP_CSRCS += rp23xx_cpustart.c
+diff --git a/arch/arm/src/rp23xx/CMakeLists.txt b/arch/arm/src/rp23xx/CMakeLists.txt
+--- a/arch/arm/src/rp23xx/CMakeLists.txt
++++ b/arch/arm/src/rp23xx/CMakeLists.txt
+@@ -34,6 +34,10 @@
+   rp23xx_clock.c
+   rp23xx_xosc.c
+   rp23xx_pll.c)
++
++if(CONFIG_BOARD_CRASHDUMP_EARLY)
++  list(APPEND SRCS rp23xx_crashdump.c)
++endif()
+ 
+ if(CONFIG_SMP)
+   list(APPEND SRCS rp23xx_cpustart.c rp23xx_smpcall.c rp23xx_cpuidlestack.c)
+diff --git a/arch/arm/src/rp23xx/rp23xx_crashdump.c b/arch/arm/src/rp23xx/rp23xx_crashdump.c
+new file mode 100644
+--- /dev/null
++++ b/arch/arm/src/rp23xx/rp23xx_crashdump.c
+@@ -0,0 +1,35 @@
++/* arch/arm/src/rp23xx/rp23xx_crashdump.c
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <nuttx/config.h>
++#include <nuttx/arch.h>
++#include <syslog.h>
++
++#include "arm_internal.h"
++#include <nuttx/crashdump.h>
++#include "hardware/rp23xx_powman.h"
++#include "hardware/rp23xx_watchdog.h"
++
++/* Boot ROM clears ordinary SRAM. Use only POWMAN scratch words, outside
++ * watchdog/ROM boot scratch storage. Four full-width words per CPU permit
++ * independent commits with no SRAM reservation or inter-core lock.
++ */
++
++_Static_assert(sizeof(struct crash_record) == 4 * sizeof(uint32_t),
++               "RP2350 crash record must fit four scratch registers");
++_Static_assert(CONFIG_SMP_NCPUS <= 2, "RP2350 has two crash slots");
++
++struct crash_slot up_crashdump_slot(unsigned int cpu)
++{
++  volatile struct crash_record *record =
++    (volatile struct crash_record *)(RP23XX_POWMAN_SCRATCH0 +
++                                     cpu * sizeof(struct crash_record));
++  return (struct crash_slot){record, NULL};
++}
++
++void up_crashdump_report_reset(void)
++{
++  syslog(LOG_INFO, "RP2350 reset reason: %u\n",
++         (unsigned int)getreg32(RP23XX_WATCHDOG_REASON));
++}
+diff --git a/arch/arm/src/armv8-m/arm_usagefault.c b/arch/arm/src/armv8-m/arm_usagefault.c
+--- a/arch/arm/src/armv8-m/arm_usagefault.c
++++ b/arch/arm/src/armv8-m/arm_usagefault.c
+@@ -61,6 +61,10 @@
+ 
+ int arm_usagefault(int irq, void *context, void *arg)
+ {
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  PANIC_WITH_REGS("panic", context);
++  return OK;
++#else
+   uint32_t cfsr = getreg32(NVIC_CFAULTS);
+ 
+   /* Dump some usage fault info */
+@@ -115,4 +119,5 @@
+   up_irq_save();
+   PANIC_WITH_REGS("panic", context);
+   return OK;
++#endif
+ }
+diff --git a/arch/arm/src/armv8-m/arm_hardfault.c b/arch/arm/src/armv8-m/arm_hardfault.c
+--- a/arch/arm/src/armv8-m/arm_hardfault.c
++++ b/arch/arm/src/armv8-m/arm_hardfault.c
+@@ -71,6 +71,10 @@
+ 
+ int arm_hardfault(int irq, void *context, void *arg)
+ {
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  PANIC_WITH_REGS("panic", context);
++  return OK;
++#else
+   uint32_t hfsr = getreg32(NVIC_HFAULTS);
+   uint32_t cfsr = getreg32(NVIC_CFAULTS);
+ #ifdef CONFIG_DEBUG_SECUREFAULT
+@@ -146,4 +150,5 @@
+   up_irq_save();
+   PANIC_WITH_REGS("panic", context);
+   return OK;
++#endif
+ }
+diff --git a/arch/arm/src/armv8-m/arm_memfault.c b/arch/arm/src/armv8-m/arm_memfault.c
+--- a/arch/arm/src/armv8-m/arm_memfault.c
++++ b/arch/arm/src/armv8-m/arm_memfault.c
+@@ -62,6 +62,10 @@
+ 
+ int arm_memfault(int irq, void *context, void *arg)
+ {
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  PANIC_WITH_REGS("panic", context);
++  return OK;
++#else
+   uint32_t cfsr = getreg32(NVIC_CFAULTS);
+ 
+   /* Dump some memory management fault info */
+@@ -137,4 +141,5 @@
+   up_irq_save();
+   PANIC_WITH_REGS("panic", context);
+   return OK; /* Won't get here */
++#endif
+ }
+diff --git a/arch/arm/src/armv8-m/arm_busfault.c b/arch/arm/src/armv8-m/arm_busfault.c
+--- a/arch/arm/src/armv8-m/arm_busfault.c
++++ b/arch/arm/src/armv8-m/arm_busfault.c
+@@ -61,6 +61,10 @@
+ 
+ int arm_busfault(int irq, void *context, void *arg)
+ {
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  PANIC_WITH_REGS("panic", context);
++  return OK;
++#else
+   uint32_t cfsr = getreg32(NVIC_CFAULTS);
+ 
+   bfalert("PANIC!!! Bus Fault:\n");
+@@ -114,4 +118,5 @@
+   up_irq_save();
+   PANIC_WITH_REGS("panic", context);
+   return OK;
++#endif
+ }
+diff --git a/arch/arm/src/armv8-m/arm_securefault.c b/arch/arm/src/armv8-m/arm_securefault.c
+--- a/arch/arm/src/armv8-m/arm_securefault.c
++++ b/arch/arm/src/armv8-m/arm_securefault.c
+@@ -64,6 +64,10 @@
+ 
+ int arm_securefault(int irq, void *context, void *arg)
+ {
++#ifdef CONFIG_BOARD_CRASHDUMP_EARLY
++  PANIC_WITH_REGS("panic", context);
++  return OK;
++#else
+   uint32_t sfsr = getreg32(SAU_SFSR);
+ 
+   sfalert("PANIC!!! Secure Fault:\n");
+@@ -128,4 +132,5 @@
+   PANIC_WITH_REGS("panic", context);
+ 
+   return OK;
++#endif
+ }
+diff --git a/arch/arm/src/armv8-m/Make.defs b/arch/arm/src/armv8-m/Make.defs
+--- a/arch/arm/src/armv8-m/Make.defs
++++ b/arch/arm/src/armv8-m/Make.defs
+@@ -33,6 +33,10 @@
+ CMN_CSRCS += arm_svcall.c
+ CMN_CSRCS += arm_systemreset.c arm_tcbinfo.c
+ CMN_CSRCS += arm_trigger_irq.c arm_usagefault.c arm_dbgmonitor.c
++
++ifeq ($(CONFIG_BOARD_CRASHDUMP_EARLY),y)
++CMN_CSRCS += arm_crashdump.c
++endif
+ 
+ ifeq ($(CONFIG_ENABLE_ALL_SIGNALS),y)
+ CMN_CSRCS += arm_schedulesigaction.c arm_sigdeliver.c
+diff --git a/arch/arm/src/armv8-m/CMakeLists.txt b/arch/arm/src/armv8-m/CMakeLists.txt
+--- a/arch/arm/src/armv8-m/CMakeLists.txt
++++ b/arch/arm/src/armv8-m/CMakeLists.txt
+@@ -86,4 +86,8 @@
+   list(APPEND SRCS arm_dispatch_syscall.S)
+ endif()
+ 
++if(CONFIG_BOARD_CRASHDUMP_EARLY)
++  list(APPEND SRCS arm_crashdump.c)
++endif()
++
+ target_sources(arch PRIVATE ${SRCS})
+diff --git a/arch/arm/src/armv8-m/arm_crashdump.c b/arch/arm/src/armv8-m/arm_crashdump.c
+new file mode 100644
+--- /dev/null
++++ b/arch/arm/src/armv8-m/arm_crashdump.c
+@@ -0,0 +1,21 @@
++/* arch/arm/src/armv8-m/arm_crashdump.c
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <nuttx/arch.h>
++#include "arm_internal.h"
++#include "nvic.h"
++#include <nuttx/crashdump.h>
++
++uint32_t up_crashdump_context(const uint32_t *regs, uintptr_t *pc,
++                             uintptr_t *sp)
++{
++  *pc = regs[REG_PC];
++  *sp = regs[REG_SP];
++  return getreg32(NVIC_CFAULTS);
++}
++
++void up_crashdump_sync(void)
++{
++  UP_DSB();
++}
