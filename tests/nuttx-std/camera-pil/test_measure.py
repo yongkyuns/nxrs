@@ -52,6 +52,13 @@ class DecodeTest(unittest.TestCase):
             self.assertEqual(raw[HEADER.size:HEADER.size + frames], bytes([0, 1, 0]))
             self.assertEqual(raw[data_offset:], marked(first, 0) + marked(second, 1))
             self.assertEqual(result["cache_bytes"], 2 * FRAME_BYTES)
+            self.assertTrue(result["image_marker"])
+            with patch("prepare.subprocess.check_output", return_value=first + second + first):
+                result = prepare(source, output, 0, 3, image_marker=False)
+            self.assertFalse(result["image_marker"])
+            clean = output.read_bytes()
+            self.assertEqual(clean[:data_offset], raw[:data_offset])
+            self.assertEqual(clean[data_offset:], first + second)
 
     def test_timestamp_and_image_index_are_independently_checked(self):
         raw = bytes(HEADER.size) + bytes([0, 1])

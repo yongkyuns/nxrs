@@ -19,7 +19,8 @@ From the NXRS checkout, use the ordinary ESP32-S3 NuttX tool environment.
 The short preview clip is derived from the same pinned OpenCV sample used by
 the [camera PIL qualification](../../../tests/nuttx-std/camera-pil/public-case.json).
 The archive includes the OpenCV license and the manifest records the original
-clip's hash, selected interval and prepared-frame hash.
+clip's hash, selected interval and prepared-frame hash. The preview keeps the
+original pixels; camera identity qualification uses marked recordings.
 
 ```sh
 out=target/home-cam-browser
@@ -28,11 +29,12 @@ mkdir -p "$inputs"
 curl -fL https://raw.githubusercontent.com/opencv/opencv/dccfbceb94a896d0a78623850e31874bb040dcc6/samples/data/vtest.avi -o "$inputs/vtest.avi"
 curl -fL https://raw.githubusercontent.com/opencv/opencv/dccfbceb94a896d0a78623850e31874bb040dcc6/LICENSE -o "$inputs/opencv-license.txt"
 python3 tests/nuttx-std/camera-pil/prepare.py "$inputs/vtest.avi" \
-  --start 50.5 --frames 20 --width 160 --height 120 --output "$inputs/recording.bin"
+  --start 50.5 --frames 20 --width 160 --height 120 --no-image-marker --output "$inputs/recording.bin"
 NXRS_PIL_RECORDING="$PWD/$inputs/recording.bin" \
   cargo nxrs build --manifest-path tests/nuttx-std/camera-pil/qemu/Cargo.toml \
     --profile esp32s3-qemu-camera-pil --stack-size 32768 --priority 100 --out "$out"
-python3 tests/browser/home-cam-demo/verify_native.py "$out" "${out}-native"
+python3 tests/browser/home-cam-demo/verify_native.py "$out" "${out}-native" \
+  --recording "$inputs/recording.bin"
 python3 tests/browser/home-cam-demo/package.py --build "$out" \
   --recording "$inputs/recording.bin" --results "${out}-native" \
   --opencv-license "$inputs/opencv-license.txt" \
