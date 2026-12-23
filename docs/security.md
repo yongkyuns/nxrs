@@ -82,6 +82,18 @@ Document zeroization limits: Rust/compiler/native stacks and crash dumps may
 retain copies. A passing randomness statistical test does not qualify entropy;
 test startup, unavailable/unseeded/error states and fail-closed recovery.
 
+Wi-Fi association requires explicit Open or WPA2 Personal admission. A missing,
+empty or malformed protected passphrase is a configuration failure. The
+connectivity service passes typed credentials to the radio provider. Home Cam
+retains its versioned Wi-Fi record in ordinary settings and Motion Tracker
+keeps the provisioned material for its runtime and joined worker restart.
+These are software-managed credentials. The settings API provides no
+encryption or secure deletion guarantee, and the current firmware provides no
+hardware-backed custody claim. Temporary association and native SDK copies
+remain part of the exposure. Protected persistent identity, reset, credential
+rotation and physical custody qualification remain tracked under #658, #35
+and #37.
+
 ## FIPS 140-3 applicability
 
 **Decision: not required for the current deployment assumptions.** The owner

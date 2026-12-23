@@ -1,6 +1,7 @@
 //! One-time product input. Saved records never acquire the console.
 #![forbid(unsafe_code)]
 use crate::failure::Failure;
+use connectivity::WifiAuth;
 use home_cam::{
     bootstrap::{self, Commission},
     network::Profile,
@@ -117,13 +118,18 @@ fn read_wifi(input: &mut (impl Read + Write)) -> io::Result<Profile> {
     let mut lengths = [0; 2];
     exact(input, &mut lengths, until)?;
     let (ssid, password) = (lengths[0] as usize, lengths[1] as usize);
-    if !(1..=32).contains(&ssid) || password > 63 {
+    if !(1..=32).contains(&ssid) || (password != 255 && !(8..=63).contains(&password)) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut bytes = [0; 95];
-    exact(input, &mut bytes[..ssid + password], until)?;
-    Profile::new(&bytes[..ssid], &bytes[ssid..ssid + password])
-        .map_err(|_| io::ErrorKind::InvalidData.into())
+    let length = if password == 255 { 0 } else { password };
+    exact(input, &mut bytes[..ssid + length], until)?;
+    let auth = if password == 255 {
+        WifiAuth::Open
+    } else {
+        WifiAuth::Wpa2Personal(&bytes[ssid..ssid + length])
+    };
+    Profile::new(&bytes[..ssid], auth).map_err(|_| io::ErrorKind::InvalidData.into())
 }
 
 #[cfg(test)]
@@ -190,6 +196,25 @@ mod tests {
         .unwrap()
     }
     #[test]
+    fn explicit_open_is_distinct_from_missing_password() {
+        let read = |bytes: &[u8]| {
+            read_wifi(&mut Input {
+                bytes: Cursor::new(bytes.to_vec()),
+                closed: Default::default(),
+                output: Default::default(),
+            })
+        };
+        assert!(read(b"\x03\x00lab").is_err());
+        let open = read(b"\x03\xfflab").unwrap();
+        assert!(matches!(open.credentials().1, WifiAuth::Open));
+        let protected = read(b"\x03\x08labpassword").unwrap();
+        assert!(matches!(
+            protected.credentials().1,
+            WifiAuth::Wpa2Personal(b"password")
+        ));
+    }
+
+    #[test]
     fn saved_records_skip_usb_and_missing_records_release_it_before_returning() {
         for (saved_commission, saved_wifi) in
             [(true, true), (false, true), (true, false), (false, false)]
@@ -200,7 +225,7 @@ mod tests {
                 bootstrap::provision(&mut store, &packet).unwrap();
             }
             if saved_wifi {
-                Profile::new(b"lab", b"secret123")
+                Profile::new(b"lab", WifiAuth::Wpa2Personal(b"secret123"))
                     .unwrap()
                     .save(&mut store)
                     .unwrap();

@@ -1,18 +1,20 @@
 use crate::{Error, LinkState, Route, Session, Status};
+use std::num::NonZeroU32;
 
 pub fn open(
     apn: &str,
     ingress: bool,
     wake: impl Fn() + Send + Sync + 'static,
 ) -> Result<impl Session, Error> {
+    let id = crate::ip::session_id()?;
     let link = cellular::connect_managed_wake(apn, ingress, wake).map_err(|error| match error {
         cellular::Error::Unsupported => Error::unsupported(Route::Cellular),
         other => Error::cellular(other),
     })?;
-    Ok(Managed(link))
+    Ok(Managed(link, id))
 }
 
-struct Managed<L>(L);
+struct Managed<L>(L, NonZeroU32);
 impl<L: cellular::Session> Session for Managed<L> {
     fn state(&self) -> LinkState {
         let state = self.0.state();
@@ -30,6 +32,7 @@ impl<L: cellular::Session> Session for Managed<L> {
             interface_index: state.interface_index,
             status,
             generation: u64::from(state.generation),
+            session: self.1,
         }
     }
 

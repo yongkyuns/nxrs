@@ -13,6 +13,7 @@ extern const size_t sensor_read_prefix;
 
 int sensor_install(void);
 bool sensor_ready(void);
+int sensor_force_irq(bool high);
 int sensor_push(const int16_t (*samples)[6], size_t count, bool full);
 bool sensor_idle(void);
 int sensor_read(uint8_t reg, uint8_t *data, size_t len);

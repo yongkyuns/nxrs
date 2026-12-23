@@ -16,7 +16,7 @@ from bumble.gatt import GATT_CLIENT_CHARACTERISTIC_CONFIGURATION_DESCRIPTOR
 from dashboard import SecureStream, Stream, connect, pump, run, wait_until, connect_map_export, luminance
 from qtest import RamUart
 import tile_fixture
-from sensors import check_fix, check_live
+from sensors import check_fix, check_imus, check_live
 from stack_headroom import STACK_TASKS, check_stack_headroom
 from upload import CELLULAR_INTERVAL_S, COLLECTOR, TcpStamp, collector, is_live, network
 
@@ -843,6 +843,55 @@ class Scenario:
         await guest.wait_text(b'tile-exit:0', exit_offset)
         check_stack_headroom(bytes(guest.buffer[offset:]))
 
+    async def exercise_source_faults(self, guest, _panel, _phone, args):
+        await guest.wait_text(b'nsh>')
+        offset = len(guest.buffer)
+        frames = 32
+        guest.command(f'motion_tracker --frames {frames} --interval-ms {INTERVAL_MS} --stream-usb')
+
+        def all_live():
+            if len(guest.samples) < 4:
+                return False
+            sample = guest.samples[-1]
+            return all(source['state'] == 'live' for source in [*sample['imu'], sample['gnss']])
+
+        await wait_until(all_live, 'initial live sensors')
+        check_live(guest.samples[-1])
+        first_live = len(guest.samples) - 1
+        guest.moving_fix = {'valid_fix': False, 'replay': True}
+        await wait_until(lambda: len(guest.samples) >= first_live + 9,
+                         'valid no-fix reports')
+        outage = guest.samples[first_live:]
+        assert any(sample['gnss']['state'] == 'stale' for sample in outage)
+        assert all(sample['gnss']['state'] != 'fault' for sample in outage)
+        guest.moving_fix = {}
+        await wait_until(all_live, 'position recovery')
+        regained = len(guest.samples)
+        guest.publish_fix = False
+        await wait_until(lambda: guest.samples[-1]['gnss']['state'] == 'fault',
+                         'silent receiver fault', 8)
+        first_fault = len(guest.samples) - 1
+        await guest.wait_text(b'\nnsh>', offset, args.timeout)
+        assert len(guest.samples) == frames
+        assert first_fault >= regained
+        for sample in guest.samples[first_live:]:
+            check_imus(sample)
+        assert all(sample['gnss']['state'] == 'fault' for sample in guest.samples[first_fault:])
+        assert b'ReportTimeout' in guest.buffer[offset:]
+        assert guest.gnss.writes == [1, 7], guest.gnss.writes
+        offset = len(guest.buffer)
+        guest.command('echo source-fault-exit:$?')
+        await guest.wait_text(b'source-fault-exit:1', offset)
+
+        guest.publish_fix = True
+        offset = len(guest.buffer)
+        guest.command(f'motion_tracker --frames 6 --interval-ms {INTERVAL_MS} --stream-usb')
+        await tracker_exit(guest, offset, 6, args.timeout)
+        check_live(guest.samples[-1])
+        assert guest.gnss.writes == [1, 7, 1, 7], guest.gnss.writes
+        print('PASS: valid no-fix recovery, silent UART reported while both IMUs remained live, '
+              'and joined tracker restarted with all sources live', flush=True)
+
     async def exercise(self, guest, panel, phone, args):
         stamp = self.stamp
         await guest.wait_text(b'PASS: TCP interface selection with two live IPv4 routes')
@@ -1028,6 +1077,7 @@ def main():
     parser.add_argument('--ppp-reconnects', type=int, default=1,
                         help='PPP outages during the same full-rate export (default: one)')
     scenario_kind.add_argument('--tiles', action='store_true', help='verify full-rate export during BLE and PPP tile delivery')
+    scenario_kind.add_argument('--source-faults', action='store_true', help='qualify GNSS no-fix, silence and restart')
     parser.add_argument('--tile-write-loss', action='store_true', help='drop one unacknowledged tile write in --tiles')
     parser.add_argument('--timeout', default=100, type=float)
     parser.add_argument('--log', type=Path, default=Path('target/tracker-coexist-sim/coexist.log'))
@@ -1045,7 +1095,12 @@ def main():
         with collector(directory, close_first=False, idle_timeout=15) as (server, pin), network(
                 directory, args.network_qemu, server.server_address[1]) as ethernet, args.log.open('wb') as log:
             scenario = Scenario(server, pin, ethernet)
-            test = scenario.exercise_tiles if args.tiles else scenario.exercise
+            if args.source_faults:
+                test = scenario.exercise_source_faults
+            elif args.tiles:
+                test = scenario.exercise_tiles
+            else:
+                test = scenario.exercise
             try:
                 asyncio.run(run(args, log, test, scenario.attach))
             finally:

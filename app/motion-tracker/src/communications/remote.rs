@@ -44,7 +44,8 @@ pub struct Requests<'a> {
     next: Instant,
     throttle: Instant,
     try_ip: bool,
-    ip_route: Option<connectivity::Egress>,
+    map_route: Option<connectivity::AdmittedRoute>,
+    aiding_route: Option<connectivity::AdmittedRoute>,
     artifact: Option<ArtifactRequest>,
 }
 
@@ -90,7 +91,8 @@ impl<'a> Requests<'a> {
             next: now,
             throttle: now,
             try_ip: false,
-            ip_route: None,
+            map_route: None,
+            aiding_route: None,
             artifact: None,
         }
     }
@@ -128,14 +130,24 @@ impl<'a> Requests<'a> {
         }
     }
 
-    pub fn set_ip_route(&mut self, route: Option<connectivity::Egress>) {
-        self.ip_route = route;
-        if route.is_none() {
+    /// Independently retire work on a replaced route. Phone relays have a
+    /// different admission lifetime and survive unrelated IP transitions.
+    pub fn set_routes(
+        &mut self,
+        map: Option<connectivity::AdmittedRoute>,
+        aiding: Option<connectivity::AdmittedRoute>,
+    ) -> bool {
+        if map != self.map_route {
             self.try_ip = false;
+            if matches!(self.active, Some(Transfer::Relay(_, Query::Tile(_), _))) {
+                self.active = None;
+            }
+            self.map_route = map;
         }
-        if route.is_none() && matches!(self.active, Some(Transfer::Relay(_, Query::Tile(_), _))) {
-            self.active = None;
-        }
+        let retired =
+            !self.relays.phone_time && aiding != self.aiding_route && self.retire_aiding();
+        self.aiding_route = aiding;
+        retired
     }
 
     pub fn next_service(
@@ -148,7 +160,7 @@ impl<'a> Requests<'a> {
             Some(Transfer::Phone(deadline)) => Some(*deadline),
             Some(Transfer::Relay(deadline, _, _)) => Some(poll.min(*deadline)),
             None => {
-                let direct = self.ip_route.is_some() && self.relays.map.is_some();
+                let direct = self.map_route.is_some() && self.relays.map.is_some();
                 let tile = (self.key.is_some() && ((phone_live && !self.try_ip) || direct))
                     .then_some(self.next.max(self.throttle));
                 tile.into_iter()
@@ -203,9 +215,14 @@ impl<'a> Requests<'a> {
                 _ => return None,
             },
             Some(Transfer::Relay(deadline, query, relay))
-                if (query.is_aiding() || self.ip_route.is_some()) && now < *deadline =>
+                if (query.is_aiding() || self.map_route.is_some()) && now < *deadline =>
             {
-                let result = relay.poll(*query, &self.relays, self.ip_route, now, identity);
+                let route = if query.is_aiding() {
+                    self.aiding_route
+                } else {
+                    self.map_route
+                };
+                let result = relay.poll(*query, &self.relays, route, now, identity);
                 if query.is_aiding() && Instant::now() >= *deadline {
                     Err(io::ErrorKind::TimedOut.into())
                 } else {
@@ -250,7 +267,7 @@ impl<'a> Requests<'a> {
                 if phone_live && !self.try_ip {
                     self.throttle = now + REQUEST_INTERVAL;
                     self.active = Some(Transfer::Phone(now + BLE_DEADLINE));
-                } else if self.ip_route.is_some()
+                } else if self.map_route.is_some()
                     && self.relays.endpoint(Query::Tile(key)).is_some()
                 {
                     if self.start_relay(Query::Tile(key), now).is_ok() {
@@ -287,7 +304,7 @@ impl<'a> Requests<'a> {
             }
             Ok(Some(Reply::Tile(Response::Unavailable(_)))) | Err(_) => {
                 self.try_ip = matches!(self.active, Some(Transfer::Phone(_)))
-                    && self.ip_route.is_some()
+                    && self.map_route.is_some()
                     && self.relays.map.is_some();
                 self.active = None;
                 self.next = if self.try_ip { now } else { now + RETRY };
@@ -392,7 +409,7 @@ impl<'a> Relay<'a> {
         &mut self,
         query: Query,
         relays: &Relays,
-        route: Option<connectivity::Egress>,
+        route: Option<connectivity::AdmittedRoute>,
         now: Instant,
         identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
     ) -> Result<Option<Reply>, Error> {
@@ -451,7 +468,9 @@ mod tests {
 
     fn system_requests<'a>(relays: Relays, now: Instant, product: &'static str) -> Requests<'a> {
         let mut requests = Requests::new(relays, now, product);
-        requests.set_ip_route(Some(connectivity::Egress::System));
+        let system = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        let route = connectivity::Session::admit(&system, connectivity::RoutePolicy::WifiOrSystem);
+        requests.set_routes(route, route);
         requests
     }
 
@@ -493,6 +512,41 @@ mod tests {
             horizon_days: 0,
             max_bytes: 128,
         }
+    }
+
+    #[test]
+    fn replacement_retires_only_the_affected_transfer() {
+        let now = Instant::now();
+        let mut requests = system_requests(Relays::default(), now, "telemetry");
+        let old = requests.map_route;
+        let replacement = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        let current =
+            connectivity::Session::admit(&replacement, connectivity::RoutePolicy::AnyConfigured);
+        assert_ne!(old, current);
+
+        requests.active = Some(Transfer::Relay(
+            now + CONNECT_TIMEOUT,
+            Query::Tile(key()),
+            Relay::Connect,
+        ));
+        assert!(!requests.set_routes(old, current));
+        assert!(requests.active.is_some());
+        assert!(!requests.set_routes(current, current));
+        assert!(requests.active.is_none());
+
+        requests.active = Some(Transfer::Relay(
+            now + CONNECT_TIMEOUT,
+            Query::Time,
+            Relay::Connect,
+        ));
+        assert!(!requests.set_routes(old, current));
+        assert!(requests.active.is_some());
+        assert!(requests.set_routes(old, None));
+        assert!(requests.active.is_none());
+
+        requests.active = Some(Transfer::Phone(now + BLE_DEADLINE));
+        assert!(!requests.set_routes(None, current));
+        assert!(matches!(requests.active, Some(Transfer::Phone(_))));
     }
 
     #[test]
@@ -605,12 +659,14 @@ mod tests {
         let now = Instant::now();
         let mut requests = system_requests(relays(), now, "telemetry");
         requests.select(Some(key()), now);
-        requests.set_ip_route(None);
+        requests.set_routes(None, None);
         assert_eq!(requests.next_service(now, false, None), None);
         assert!(requests
             .service(|| unreachable!(), false, None, None, now)
             .is_none());
-        requests.set_ip_route(Some(connectivity::Egress::System));
+        let system = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        let route = connectivity::Session::admit(&system, connectivity::RoutePolicy::WifiOrSystem);
+        requests.set_routes(route, route);
         assert_eq!(requests.next_service(now, false, None), Some(now));
     }
 

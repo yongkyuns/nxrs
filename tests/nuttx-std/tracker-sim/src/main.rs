@@ -133,13 +133,13 @@ fn devices() -> io::Result<()> {
     second.join().map_err(error)?;
 
     println!("TRACKER_DEVICE imus");
-    gnss_fix()?;
+    gnss_fix(false)?;
     println!("TRACKER_DEVICES PASS");
     Ok(())
 }
 
-fn gnss_fix() -> io::Result<()> {
-    let (fix_tx, fix_rx) = std::sync::mpsc::sync_channel(2);
+fn gnss_fix(qualify_jitter: bool) -> io::Result<()> {
+    let (fix_tx, fix_rx) = std::sync::mpsc::sync_channel(4);
     let mut gnss = device::gnss::primary_gnss()
         .open(events(fix_tx))
         .map_err(error)?;
@@ -154,8 +154,40 @@ fn gnss_fix() -> io::Result<()> {
         gnss::Event::Fix(fix) => assert!((fix.latitude_deg - 48.1173).abs() < 1e-5),
         event => return Err(error(event)),
     }
-    gnss.request_stop().map_err(error)?;
-    gnss.join().map_err(error)
+    if qualify_jitter {
+        // Exercise timing variation in guest time. A duplicate fix, conflicting
+        // no-fix for that epoch and a corrupt frame must not terminate the stream.
+        std::thread::sleep(Duration::from_millis(1_400));
+        println!("TRACKER_GNSS_JITTER 1");
+        assert_eq!(
+            fix_rx.recv_timeout(Duration::from_secs(3)).map_err(error)?,
+            gnss::Event::InvalidFrame
+        );
+        assert_eq!(
+            fix_rx.recv_timeout(Duration::from_secs(3)).map_err(error)?,
+            gnss::Event::NoFix
+        );
+        std::thread::sleep(Duration::from_secs(2));
+        println!("TRACKER_GNSS_JITTER 2");
+        match fix_rx.recv_timeout(Duration::from_secs(3)).map_err(error)? {
+            gnss::Event::Fix(fix) => {
+                assert_eq!(fix.sequence, 2);
+                assert!((fix.latitude_deg - 48.1173).abs() < 1e-5);
+            }
+            event => return Err(error(event)),
+        }
+        println!("TRACKER_GNSS_JITTER PASS");
+    }
+    // The peer deliberately stops sending reports while keeping its UART open.
+    // It remains available for restore/readback commands after the fault.
+    assert_eq!(fix_rx.recv_timeout(Duration::from_secs(8)).map_err(error)?,
+        gnss::Event::Failed(gnss::DeviceError::ReportTimeout));
+    assert_eq!(gnss.join(), Err(gnss::DeviceError::ReportTimeout));
+    let mut reopened = device::gnss::primary_gnss().open(|_| Ok(())).map_err(error)?;
+    reopened.request_stop().map_err(error)?;
+    reopened.join().map_err(error)?;
+    println!("TRACKER_GNSS_PROGRESS_TIMEOUT");
+    Ok(())
 }
 
 fn gnss_readiness() -> io::Result<()> {
@@ -169,7 +201,7 @@ fn gnss_readiness() -> io::Result<()> {
     let elapsed_ms = start.elapsed().as_millis();
     assert!((1_000..2_000).contains(&elapsed_ms), "{elapsed_ms} ms");
     println!("TRACKER_GNSS_TIMEOUT {elapsed_ms} ms");
-    gnss_fix()?;
+    gnss_fix(true)?;
     println!("TRACKER_GNSS_READINESS PASS");
     Ok(())
 }

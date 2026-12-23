@@ -17,9 +17,13 @@ Resources held by the task remain with it until cleanup finishes.
 
 The NuttX poll/pipe ABI lives under `src/platform/nuttx/ffi/`; Rust owns the
 descriptors. Cancellation wins when a device and the cancel pipe are both
-ready. `readiness::wait` retries interrupted waits. Timed callers recompute
-their remaining deadline after interruption. Read device state to confirm
-that data is available after a timer wakes the task.
+ready. `readiness::wait` retries interrupted waits. Timed callers use
+`readiness::timeout_ms` to round remaining time up to whole milliseconds and
+clamp it to the native signed poll range. Recompute after interruption.
+In a flat NuttX build, `poll` borrows the descriptor records and uses a stack
+semaphore. A timed wait arms the task's existing watchdog. The HAL needs no
+separate timer allocation. Read device state to confirm that data is available
+after a timer wakes the task.
 
 Explicit mock providers use the cancellable timer in `acquisition::mock`.
 The optional `probe` feature provides wake/drain timing and I²C/SPI

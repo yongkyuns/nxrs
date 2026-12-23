@@ -140,6 +140,7 @@ impl<R: Read + Write> Driver<R> {
     ) -> Result<(), DriverError> {
         self.read_chunk(|event| match event {
             ubx::Event::NavPvt(report) => emit(report.copied()),
+            ubx::Event::NoFix(_) => emit(Err(DriverError::NoFix)),
             ubx::Event::Invalid => emit(Err(DriverError::InvalidData)),
             _ => {}
         })
@@ -332,7 +333,7 @@ impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
     fn cancel_aiding(&mut self) -> Result<(), DriverError> {
         self.aiding.cancel()
     }
-    fn configure(&mut self, deadline: Instant) -> Result<(), DriverError> {
+    fn configure(&mut self, deadline: Instant) -> Result<Duration, DriverError> {
         self.aiding.cancel()?;
         self.aiding = aiding::Aiding::default();
         self.decoder.set_satellite_interval(0);
@@ -357,7 +358,7 @@ impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
             self.decoder.set_satellite_interval(nav_period.saturating_mul(u32::from(rate)));
         }
         self.reset_decoder();
-        Ok(())
+        Ok(Duration::from_millis(u64::from(nav_period)))
     }
     fn enable_time_pulse(&mut self, deadline: Instant) -> Result<(), DriverError> {
         self.saved_pulse_rate = Some(self.query_rate(ubx::TIM_TP_RATE, deadline)?);
@@ -413,6 +414,9 @@ impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
                         satellites: report.satellites,
                     }),
                 })
+            })),
+            ubx::Event::NoFix(epoch_ms) => emit(Ok(Report::NoFix {
+                epoch_ms: epoch_ms.into(),
             })),
             ubx::Event::Pulse(pulse) => emit(Ok(Report::Pulse(pulse))),
             ubx::Event::Time(time) => emit(Ok(Report::Time(time))),

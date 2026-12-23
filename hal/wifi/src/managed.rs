@@ -81,27 +81,23 @@ impl StationEvent {
     }
 }
 
-fn command(ssid: Ssid, password: &[u8]) -> Result<Command, Error> {
-    let credentials = if password.is_empty() {
-        Credentials::Open
-    } else {
-        let password = std::str::from_utf8(password).map_err(|_| Error::InvalidConfig)?;
-        Credentials::Wpa2Personal(Passphrase::new(password)?)
+fn command(ssid: Ssid, credentials: &Credentials) -> Result<Command, Error> {
+    let credentials = match credentials {
+        Credentials::Open => Credentials::Open,
+        Credentials::Wpa2Personal(passphrase) => {
+            let text =
+                std::str::from_utf8(passphrase.as_bytes()).map_err(|_| Error::InvalidConfig)?;
+            Credentials::Wpa2Personal(Passphrase::new(text)?)
+        }
     };
     Ok(Command::Connect { ssid, credentials })
 }
 
 pub fn open_station(
-    ssid: &[u8],
-    password: &[u8],
+    ssid: Ssid,
+    credentials: Credentials,
     wake: impl Fn() + Send + Sync + 'static,
 ) -> Result<impl Station, Error> {
-    let ssid = Ssid::new(ssid)?;
-    command(ssid, password)?;
-    let mut bytes = [0; 63];
-    let length = password.len();
-    bytes[..length].copy_from_slice(password);
-
     // Station-only consumers have no scan operations, but must retain ordered
     // link changes and completions, even across a complete offline/online cycle.
     let (sender, events) = bounded(8);
@@ -125,7 +121,7 @@ pub fn open_station(
         result
     })?;
     Ok(Managed {
-        link: Reconnector::new(controller, move || command(ssid, &bytes[..length])),
+        link: Reconnector::new(controller, move || command(ssid, &credentials)),
         events,
         origin: Instant::now(),
         fault: None,
@@ -312,7 +308,7 @@ mod tests {
         let origin = Instant::now();
         let mut session = Managed {
             link: Reconnector::new(Controller::new(Device(ProviderStatus::Ready)), || {
-                command(Ssid::new(b"test").unwrap(), b"")
+                command(Ssid::new(b"test").unwrap(), &Credentials::Open)
             }),
             events,
             origin,
