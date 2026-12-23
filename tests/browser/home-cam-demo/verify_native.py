@@ -28,8 +28,10 @@ def verify(text, status, quality, recording):
     records = re.findall(r'PIL_JPEG sequence=(\d+) capture_ms=(\d+) data=([0-9a-f]+)', text)
     assert len(records) == FRAMES, len(records)
     epoch = int(re.search(r'PIL_QEMU_EPOCH epoch_ms=(\d+)', text)[1])
-    _, width, height, fps, clip_frames, _, data_offset = HEADER.unpack_from(recording)
-    assert (width, height) == (160, 120)
+    _, width, height, fps, clip_frames, unique_frames, data_offset = HEADER.unpack_from(recording)
+    assert (width, height) == (160, 120) and fps > 0 and clip_frames > 0
+    assert HEADER.size + clip_frames <= data_offset
+    assert len(recording) == data_offset + unique_frames * width * height * 2
     previous, timestamp = 0, -1
     jpegs = bytearray()
     sources = []
@@ -55,6 +57,7 @@ def verify(text, status, quality, recording):
     for index, source in enumerate(sources):
         start = data_offset + source * frame_bytes * 2
         expected = recording[start:start + row_bytes * 2:2]
+        assert len(expected) == row_bytes, 'truncated reference image'
         actual = pixels[index * frame_bytes:index * frame_bytes + row_bytes]
         mse = sum((a - b) ** 2 for a, b in zip(actual, expected)) / row_bytes
         scores.append(99 if mse == 0 else 10 * math.log10(255 ** 2 / mse))
