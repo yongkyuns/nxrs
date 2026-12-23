@@ -2614,6 +2614,7 @@ name = "nxrs-std-resources"
 version = "0.1.0"
 dependencies = [
  "nxrs-messaging",
+ "nxrs-watchdog",
 ]
 
 [[package]]

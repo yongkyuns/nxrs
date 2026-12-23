@@ -68,7 +68,7 @@ allocation, panics, calls `abort`, or corrupts the scheduler's configured
 256-byte stack margin. A legal fallible allocation must return an error and
 leave the kernel running. After every fatal reset the console must report the
 correct task, CPU and cause, and return to NuttShell. The last ordinary reboot
-must produce no stale record.
+must preserve the last record on each CPU as history, with no fresh crash.
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
@@ -84,4 +84,20 @@ python3 tests/nuttx-std/resources/retained-crash.py \
 Use the pinned ESP32-S3 QEMU tools. The runner uses single-threaded TCG with
 both guest cores enabled, preserving the guest reset and RTC memory. See the
 [retained crash reporting contract](../../../docs/nuttx-memory-qualification.md#retained-crash-reporting)
-for the native watchdog and physical qualification limits.
+for the reset behavior and physical qualification results.
+
+For a physical CoreS3, use the same build command with `--target
+cores3_retained_crash` and a separate `--out` directory. This profile enables
+MWDT0 and RAM syslog at `/dev/kmsg`, uses both cores, and packages `nuttx.bin`.
+Back up the flash sectors that the test will overwrite, then flash this image
+using the normal CoreS3 procedure. Run the physical suite with pyserial 3.5.
+
+```sh
+PYTHONPATH=tests python3 tests/nuttx-std/resources/retained-crash-device.py \
+  --port /dev/cu.usbmodem101 \
+  --output target/cores3-retained-crash/console
+```
+
+The suite deliberately reconnects once to test retained history. It also arms
+the actual watchdog for three seconds and leaves it unfed. Verify the target
+USB port before running. Restore and verify the original flash after testing.

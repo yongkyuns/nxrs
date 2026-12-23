@@ -1,5 +1,5 @@
 //! Destructive test commands for the native retained crash record.
-use std::{env, hint::black_box, process};
+use std::{env, hint::black_box, process, thread, time::Duration};
 
 unsafe extern "C" {
     fn damage_stack_margin();
@@ -27,6 +27,18 @@ fn main() {
         Some("panic") => panic!("intentional fatal test"),
         Some("abort") => process::abort(),
         Some("stack") => unsafe { damage_stack_margin() },
+        Some("watchdog") => match watchdog::arm(Duration::from_secs(3)) {
+            Ok(_timer) => {
+                println!("WATCHDOG EXPIRING");
+                thread::sleep(Duration::from_secs(8));
+                eprintln!("Watchdog did not reset");
+                process::exit(3);
+            }
+            Err(error) => {
+                eprintln!("Watchdog arm failed: {error:?}");
+                process::exit(1);
+            }
+        },
         _ => process::exit(2),
     }
 }

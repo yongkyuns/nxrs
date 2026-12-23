@@ -188,7 +188,7 @@ diff --git a/arch/xtensa/src/esp32s3/esp32s3_crashdump.c b/arch/xtensa/src/esp32
 new file mode 100644
 --- /dev/null
 +++ b/arch/xtensa/src/esp32s3/esp32s3_crashdump.c
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,197 @@
 +/* arch/xtensa/src/esp32s3/esp32s3_crashdump.c
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -205,7 +205,8 @@ new file mode 100644
 +#include "xtensa.h"
 +#include "esp32s3_reset_reasons.h"
 +
-+#define CRASH_MAGIC 0x43525331u
++#define CRASH_MAGIC    0x43525331u
++#define CRASH_REPORTED 0x43525332u
 +
 +/* RTC SRAM is outside the general heap and is not initialized on a warm
 + * reset. Each CPU has private storage, so a fault cannot wait for its peer.
@@ -253,7 +254,8 @@ new file mode 100644
 +
 +static bool crash_valid(const volatile struct crash_record *record)
 +{
-+  return record->magic == CRASH_MAGIC &&
++  return (record->magic == CRASH_MAGIC ||
++          record->magic == CRASH_REPORTED) &&
 +         record->kind >= CRASH_ASSERT && record->kind <= CRASH_ALLOC &&
 +         record->checksum == crash_checksum(record);
 +}
@@ -279,7 +281,7 @@ new file mode 100644
 +
 +  up_irq_save();
 +  record = &g_crash[this_cpu()];
-+  if (crash_valid(record))
++  if (record->magic == CRASH_MAGIC && crash_valid(record))
 +    {
 +      /* Preserve the initiating failure if startup crashes before reporting. */
 +      up_systemreset();
@@ -358,14 +360,26 @@ new file mode 100644
 +                             record->kind == CRASH_STACK_MARGIN ? "stack-margin" :
 +                             record->kind == CRASH_EXCEPTION ? "exception" :
 +                             record->kind == CRASH_ABORT ? "abort" : "assert";
-+          syslog(LOG_ERR, "Previous crash: %s detail=%lu cpu=%u pid=%ld "
-+                 "task=%.16s pc=%08lx sp=%08lx source=%.20s\n", kind,
++          bool pending = record->magic == CRASH_MAGIC;
++          syslog(pending ? LOG_ERR : LOG_INFO,
++                 "%s crash: %s detail=%lu cpu=%u pid=%ld "
++                 "task=%.16s pc=%08lx sp=%08lx source=%.20s\n",
++                 pending ? "Previous" : "Retained", kind,
 +                 (unsigned long)record->detail, cpu, (long)record->pid,
 +                 (const char *)record->task, (unsigned long)record->pc,
 +                 (unsigned long)record->sp, (const char *)record->source);
-+        }
 +
-+      record->magic = 0;
++          /* USB reconnect or a second reset can discard the boot log before
++           * it reaches the user. Retain the context but label future reports
++           * as history until the next fatal failure on this CPU.
++           */
++
++          record->magic = CRASH_REPORTED;
++        }
++      else
++        {
++          record->magic = 0;
++        }
 +    }
 +
 +  /* Hardware reset reasons survive a watchdog that cannot run a handler. */

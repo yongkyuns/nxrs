@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 nxrs-messaging = { path = "../../../shared/messaging" }
+nxrs-watchdog = { path = "../../../hal/watchdog" }
 
 # Borrowed portable app sources mention their own optional probe; this fixture does not enable it.
 [lints.rust]

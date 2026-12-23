@@ -9,11 +9,34 @@ import subprocess
 import time
 
 
-RECORD = re.compile(
-    rb"Previous crash: (\S+) detail=(\d+) cpu=(\d+) pid=(-?\d+) "
+CONTEXT = (
+    rb"(\S+) detail=(\d+) cpu=(\d+) pid=(-?\d+) "
     rb"task=(\S+) pc=([0-9a-f]{8}) sp=([0-9a-f]{8}) source=([^\r\n]*)"
 )
+RECORD = re.compile(rb"Previous crash: " + CONTEXT)
+HISTORY = re.compile(rb"Retained crash: " + CONTEXT)
 RESET_REASON = re.compile(rb"ESP32-S3 reset reason: (\d+)")
+FAULT_CASES = (
+    ('oom', 1, b'allocation', 8 * 1024 * 1024),
+    ('panic', 0, b'exception', 0),
+    ('stack', 1, b'stack-margin', 256),
+    ('abort', 0, b'abort', 0),
+)
+
+
+def check_record(result, case):
+    name, cpu, kind, detail = case
+    matches = RECORD.findall(result)
+    reason = RESET_REASON.search(result)
+    assert len(matches) == 1 and reason and int(reason[1]) == 3, result[-4000:]
+    observed_kind, observed_detail, observed_cpu, pid, task, pc, sp, source = matches[0]
+    assert (observed_kind, int(observed_detail), int(observed_cpu)) == (kind, detail, cpu), matches
+    assert int(pid) > 0 and task.startswith(b'retained_crash'), matches
+    assert int(pc, 16) != 0 and int(sp, 16) != 0, matches
+    if name == 'stack':
+        assert source.startswith(b'nxsched_checkstack'), matches
+    print(f'PASS: {name} on CPU {cpu}: {matches[0]!r}', flush=True)
+    return matches[0]
 
 
 def exercise(qemu, image, output):
@@ -54,29 +77,17 @@ def exercise(qemu, image, output):
             assert RESET_REASON.search(boot) and not RECORD.search(boot), boot[-2000:]
             normal = run('retained_crash fallible')
             assert b'Fallible allocation recovered' in normal and not RESET_REASON.search(normal), normal
-            for name, cpu, kind, detail in [
-                ('oom', 1, b'allocation', 8 * 1024 * 1024),
-                ('panic', 0, b'exception', 0),
-                ('stack', 1, b'stack-margin', 256),
-                ('abort', 0, b'abort', 0),
-            ]:
-                result = run(f'retained_crash {name} {cpu}')
-                matches = RECORD.findall(result)
-                reason = RESET_REASON.search(result)
-                assert len(matches) == 1 and reason and int(reason[1]) == 3, result[-4000:]
-                observed_kind, observed_detail, observed_cpu, pid, task, pc, sp, source = matches[0]
-                assert (observed_kind, int(observed_detail), int(observed_cpu)) == (kind, detail, cpu), matches
-                assert int(pid) > 0 and task.startswith(b'retained_crash'), matches
-                assert int(pc, 16) != 0 and int(sp, 16) != 0, matches
-                if name == "stack":
-                    assert source.startswith(b"nxsched_checkstack"), matches
-                print(f'PASS: {name} on CPU {cpu}: {matches[0]!r}', flush=True)
+            last = {}
+            for case in FAULT_CASES:
+                result = run(f'retained_crash {case[0]} {case[1]}')
+                last[case[1]] = check_record(result, case)
                 normal = run('retained_crash fallible')
                 assert b'Fallible allocation recovered' in normal and not RECORD.search(normal), normal
             reset = run('reboot')
             reason = RESET_REASON.search(reset)
             assert reason and int(reason[1]) == 3 and not RECORD.search(reset), reset[-4000:]
-            print('PASS: ordinary software reset has no stale crash record', flush=True)
+            assert set(HISTORY.findall(reset)) == set(last.values()), reset[-4000:]
+            print('PASS: ordinary software reset preserves history without a fresh crash', flush=True)
         finally:
             proc.terminate()
             try:
