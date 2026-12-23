@@ -26,7 +26,7 @@ header { margin-bottom: 1rem; }
 .board { color: var(--accent); font: 0.75rem ui-monospace, monospace; margin: 0 0 0.4rem; }
 h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.05; letter-spacing: -0.045em; }
 h2 { margin: 0; font-size: 1.1rem; font-weight: 650; }
-.layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
 section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.25rem; }
 .section-head { margin-bottom: 1rem; }
 .numeric, dd { font-family: ui-monospace, monospace; }
@@ -59,6 +59,9 @@ button:disabled { cursor: default; opacity: 0.6; }
 #status[data-phase="paired"] { color: var(--accent); }
 #status[data-phase="error"] { color: #ffaaaa; }
 .readings { margin: 0; }
+#sensor-readings { margin: 0; color: inherit; }
+#sensor-readings summary { padding: 0.7rem 0; }
+#sensor-readings .readings > div { padding: 0.7rem 0; }
 .readings > div { border-top: 1px solid var(--line); padding: 0.95rem 0; }
 dt { display: flex; justify-content: space-between; }
 dt span { color: var(--accent); font-size: 0.8rem; }
@@ -75,7 +78,7 @@ pre { max-height: 15rem; overflow: auto; white-space: pre-wrap; border: 1px soli
 .embedded h1 { font-size: clamp(1.45rem, 5vw, 2rem); }
 .embedded section { padding: 0.9rem; }
 @media (min-width: 620px) {
-  .embedded .layout { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .embedded .layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 730px) {
   main { margin: 2rem auto; }

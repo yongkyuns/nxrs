@@ -101,6 +101,7 @@ function start() {
     const drive = scenario.value === 'drive';
     companionMap.reset();
     element('companion-map').hidden = !drive;
+    element('sensor-readings').open = !drive;
     element('engine').textContent = drive ? 'WebAssembly · NuttX SIM' : 'ESP32-S3 · NuttX';
     element('serial-form').hidden = drive;
     for (const id of ['replay-row', 'speed-label', 'drive-help']) element(id).hidden = !drive;

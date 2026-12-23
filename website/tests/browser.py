@@ -95,6 +95,7 @@ def check_tracker_roundtrip(page, url, output):
     panel.scroll_into_view_if_needed()
 
     def tap_tab(x):
+        panel.scroll_into_view_if_needed()
         box = panel.bounding_box()
         left, top, width, height = panel.evaluate('e => [e.clientLeft,e.clientTop,e.clientWidth,e.clientHeight]')
         def point(x, y):
@@ -111,11 +112,18 @@ def check_tracker_roundtrip(page, url, output):
     # The default is the complete firmware in NuttX SIM. Keep real-time
     # pacing through the touch/QR/ATT handshake, then accelerate the recording.
     expect(frame.locator('#scenario')).to_have_value('drive')
+    expect(frame.locator('#telemetry-title')).to_have_text('Paired Phone')
+    assert not frame.locator('#sensor-readings').evaluate('e => e.open')
+    assert abs(panel.bounding_box()['width'] - frame.locator('#route').bounding_box()['width']) < 2
+    assert abs(panel.bounding_box()['height'] - frame.locator('#route').bounding_box()['height']) < 2
     tap_tab(281)
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
     expect(frame.locator('#cores')).to_have_attribute('data-count', '1')
     expect(frame.locator('#imu1-state')).to_have_text('Live', timeout=12000)
     expect(frame.locator('#gnss-state')).to_have_text('waiting')
+    frame.locator('#sensor-readings summary').click()
+    expect(frame.locator('#imu1')).to_be_visible()
+    frame.locator('#sensor-readings summary').click()
     tap_tab(159)
     frame.locator('#speed').fill('7')
     expect(frame.locator('#speed-value')).to_have_text('Max')
@@ -157,6 +165,7 @@ def check_tracker_roundtrip(page, url, output):
     frame.locator('#scenario').select_option('quick')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready', timeout=30000)
     expect(frame.locator('#cores')).to_have_attribute('data-count', '2')
+    assert frame.locator('#sensor-readings').evaluate('e => e.open')
     tap_tab(281)
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
     expect(frame.locator('#count')).to_have_attribute('data-samples', re.compile(r'[1-9]\d*'), timeout=12000)

@@ -95,7 +95,7 @@ export class MapboxView {
             if (!gl.supported()) { fallback(); return; }
             this.container.hidden = false;
             const map = this.#map = new gl.Map({ container: this.container, accessToken: token,
-                style: 'mapbox://styles/mapbox/streets-v12', center, zoom: 15,
+                style: 'mapbox://styles/mapbox/dark-v11', center, zoom: 15,
                 projection: 'mercator', attributionControl: true });
             map.addControl(new gl.NavigationControl(), 'top-right');
             for (const event of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart']) {
@@ -110,13 +110,13 @@ export class MapboxView {
             map.once('load', () => {
                 if (!current()) return;
                 clearTimeout(this.#timeout);
-                for (const [id, color, width] of [['fused', '#086c65', 5], ['raw', '#c44a13', 3]]) {
+                for (const [id, color, width] of [['fused', '#38cfb3', 5], ['raw', '#fb9860', 3]]) {
                     map.addSource(id, { type: 'geojson', data: routeFeatures([], null) });
                     const paint = { 'line-color': color, 'line-width': width };
                     if (id === 'raw') paint['line-dasharray'] = [2, 2];
                     map.addLayer({ id: `${id}-line`, source: id, type: 'line', paint });
                 }
-                for (const [id, color, radius] of [['fused', '#086c65', 7], ['raw', '#c44a13', 4]]) {
+                for (const [id, color, radius] of [['fused', '#38cfb3', 7], ['raw', '#fb9860', 4]]) {
                     map.addLayer({ id: `${id}-position`, source: id, type: 'circle',
                         filter: ['==', ['geometry-type'], 'Point'], paint: {
                             'circle-color': color, 'circle-radius': ['case', ['get', 'current'], radius, 2],

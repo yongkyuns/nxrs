@@ -51,7 +51,7 @@
         </div>
         <div id="companion-map" hidden>
           <div class="route-map">
-            <canvas id="route" width="480" height="380" aria-label="Map of the firmware's fused trajectory and raw GNSS fixes" aria-describedby="route-legend position-status position-coordinates"></canvas>
+            <canvas id="route" width="480" height="360" aria-label="Map of the firmware's fused trajectory and raw GNSS fixes" aria-describedby="route-legend position-status position-coordinates"></canvas>
             <div id="mapbox-route" aria-label="Interactive Mapbox map" hidden></div>
           </div>
           <div id="map-controls" class="map-controls" hidden>
@@ -62,13 +62,18 @@
           <p id="position-status" class="position-status">Waiting for map and position</p>
           <p id="position-coordinates" class="numeric">—</p>
         </div>
-        <dl class="readings">
-          <div id="replay-row" hidden><dt>Recording <span id="replay-time">0:00 / 35:48</span></dt><dd><progress id="replay" max="1" value="0"></progress></dd></div>
-          <div><dt>IMU 1 <span id="imu1-state"></span></dt><dd id="imu1">—</dd></div>
-          <div><dt>IMU 2 <span id="imu2-state"></span></dt><dd id="imu2">—</dd></div>
-          <div><dt>GNSS <span id="gnss-state"></span></dt><dd id="gnss">—</dd></div>
-          <div><dt><b id="map-title">Mock map replies</b> <span id="map-count" data-count="0">0 sent</span></dt><dd id="map-tile">Open MAP on the device after pairing.</dd></div>
+        <dl id="replay-row" class="readings" hidden>
+          <div><dt>Recording <span id="replay-time">0:00 / 35:48</span></dt><dd><progress id="replay" max="1" value="0"></progress></dd></div>
         </dl>
+        <details id="sensor-readings">
+          <summary>Sensor readings and map replies</summary>
+          <dl class="readings">
+            <div><dt>IMU 1 <span id="imu1-state"></span></dt><dd id="imu1">—</dd></div>
+            <div><dt>IMU 2 <span id="imu2-state"></span></dt><dd id="imu2">—</dd></div>
+            <div><dt>GNSS <span id="gnss-state"></span></dt><dd id="gnss">—</dd></div>
+            <div><dt><b id="map-title">Mock map replies</b> <span id="map-count" data-count="0">0 sent</span></dt><dd id="map-tile">Open MAP on the device after pairing.</dd></div>
+          </dl>
+        </details>
         <p class="transport" id="transport">Waiting for pairing</p>
       </section>
     </div>

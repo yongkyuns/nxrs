@@ -15,8 +15,9 @@ If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-
 3. Drag down again and tap **PAIR**. The firmware opens its pairing screen and
    generates a QR code. The **Paired Phone** reads that code and connects
    automatically.
-4. Check **Paired over BLE** and watch the sample count advance. Both IMUs
-   should show **Live**. GNSS waits for the first recorded fix.
+4. Check **Paired over BLE** and watch the sample count advance. Expand
+   **Sensor readings and map replies** to see both IMUs report **Live**.
+   GNSS waits for the first recorded fix.
 5. Drag down and tap **MAP**. The companion serves geographic tiles rendered
    from [OpenStreetMap](https://www.openstreetmap.org/copyright) road, park and
    water data along the recorded route. Move the **Playback speed** slider
@@ -32,7 +33,7 @@ fused position alongside raw GNSS fixes, using the same local geographic tiles.
 A fused trace can continue while GNSS is unavailable if the estimator still
 publishes a valid position. Gaps in either source end that trace segment, and
 the completed map retains the reported positions for comparison. On the published
-site, the interactive Mapbox view follows the fused position. Pan or zoom to
+site, the interactive Mapbox Dark view follows the fused position. Pan or zoom to
 pause following, re-enable **Follow device** to return to the current position,
 or select **Show route** to see the recorded path. The bundled map remains
 available offline or when Mapbox cannot load.
