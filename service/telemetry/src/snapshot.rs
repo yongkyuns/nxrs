@@ -3,6 +3,16 @@
 pub use crate::observations::Reading;
 use crate::ClockAnchor;
 
+/// Optional qualified navigation estimate in a BLE summary. Coordinates are
+/// distinct from the receiver's raw GNSS fix, and the IMU number is one-based.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Position {
+    pub timestamp_us: u64,
+    pub latitude_deg: f64,
+    pub longitude_deg: f64,
+    pub imu: u8,
+}
+
 /// Two IMU channels and one GNSS receiver, as defined by the telemetry wire
 /// contract. Applications choose the actual devices and freshness deadlines.
 /// Unconfigured sources have no live data and are represented as waiting.

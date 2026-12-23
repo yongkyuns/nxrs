@@ -156,16 +156,69 @@ impl FusionSnapshot {
             .flatten()
     }
 
+    fn position(&self) -> Option<PositionPublication> {
+        let index = self.selected_imu?;
+        let solution = self.selected()?.solution?;
+        Some(PositionPublication {
+            position: SelectedPosition {
+                timestamp_us: solution.timestamp_us,
+                latitude_deg: solution.latitude_deg,
+                longitude_deg: solution.longitude_deg,
+                imu_index: index,
+            },
+            expires: self.expires[index]?,
+            generation: self.generations[index],
+            revision: self.revisions[index],
+        })
+    }
+
     fn refresh(&mut self, now: Instant, ingress: &Ingress) {
         for index in 0..2 {
             self.fresh[index] &= self.expires[index].is_some_and(|end| now < end)
-                && !ingress.failed[index].load(Ordering::Acquire)
-                && self.generations[index] == ingress.generation[index].load(Ordering::Acquire)
-                && self.revisions[index] == ingress.revision[index].load(Ordering::Acquire);
+                && ingress.current(index, self.generations[index], self.revisions[index]);
         }
         if self.selected_imu.is_some_and(|index| !self.fresh[index]) {
             self.selected_imu = None;
         }
+    }
+}
+
+/// The selected, aligned position at its processed physical epoch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectedPosition {
+    pub timestamp_us: u64,
+    pub latitude_deg: f64,
+    pub longitude_deg: f64,
+    /// Zero-based IMU lane selected by the navigation owner.
+    pub imu_index: usize,
+}
+
+#[derive(Clone, Copy)]
+struct PositionPublication {
+    position: SelectedPosition,
+    expires: Instant,
+    generation: u32,
+    revision: u32,
+}
+
+/// Independent latest-position reader. Coalesces unread outputs and checks
+/// their original freshness and source continuity at the point of use.
+pub struct PositionReader {
+    reader: latest::Reader<Option<PositionPublication>>,
+    ingress: Arc<Ingress>,
+}
+
+impl PositionReader {
+    pub fn latest(&mut self) -> Option<SelectedPosition> {
+        let publication = self.reader.read()?;
+        (!self.ingress.retired.load(Ordering::Acquire)
+            && Instant::now() < publication.expires
+            && self.ingress.current(
+                publication.position.imu_index,
+                publication.generation,
+                publication.revision,
+            ))
+        .then_some(publication.position)
     }
 }
 
@@ -190,6 +243,14 @@ struct Ingress {
     revision: [AtomicU32; 2],
     gnss_failed: AtomicBool,
     retired: AtomicBool,
+}
+
+impl Ingress {
+    fn current(&self, index: usize, generation: u32, revision: u32) -> bool {
+        !self.failed[index].load(Ordering::Acquire)
+            && generation == self.generation[index].load(Ordering::Acquire)
+            && revision == self.revision[index].load(Ordering::Acquire)
+    }
 }
 
 // Startup runs on the numerical worker; failure and host unwind both
@@ -378,6 +439,7 @@ pub struct FusionService {
     ingress: Arc<Ingress>,
     output: latest::Publisher<Option<FusionSnapshot>, 1>,
     reader: Option<latest::Reader<Option<FusionSnapshot>>>,
+    position: Option<latest::Publisher<Option<PositionPublication>, 1>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -443,9 +505,25 @@ impl FusionService {
                 ingress,
                 output,
                 reader: Some(reader),
+                position: None,
             },
             inputs,
         )
+    }
+
+    /// Reserve one compact position reader before starting the worker. The
+    /// reader has its own fixed buffers; diagnostics retain their own snapshot.
+    /// A second request returns None without allocating another endpoint.
+    pub fn position_reader(&mut self) -> Option<PositionReader> {
+        if self.position.is_some() {
+            return None;
+        }
+        let (publisher, [reader]) = latest::empty();
+        self.position = Some(publisher);
+        Some(PositionReader {
+            reader,
+            ingress: self.ingress.clone(),
+        })
     }
 
     pub fn start(self) -> io::Result<FusionHandle> {
@@ -788,7 +866,11 @@ fn run(
             continue;
         }
         let began = timing::Probe::start();
-        service.output.publish(Some(core.snapshot(Instant::now())));
+        let snapshot = core.snapshot(Instant::now());
+        if let Some(position) = &mut service.position {
+            position.publish(snapshot.position());
+        }
+        service.output.publish(Some(snapshot));
         stats.outputs = stats.outputs.saturating_add(1);
         wake.notify();
         probe.publish(began);
@@ -1111,6 +1193,59 @@ mod integration_tests {
         inputs.imu.fail();
         assert!(handle.latest().unwrap().unwrap().selected().is_none());
         handle.stop().unwrap();
+    }
+
+    #[test]
+    fn selected_position_reader_rejects_expired_or_invalidated_output() {
+        let (mut service, _) = FusionService::new();
+        let mut reader = service.position_reader().unwrap();
+        assert!(service.position_reader().is_none());
+        assert_eq!(reader.latest(), None);
+        let mut snapshot = FusionSnapshot {
+            estimates: [Some(ready()), Some(ready())],
+            fresh: [true, true],
+            selected_imu: Some(1),
+            selection_changes: 1,
+            expires: [Some(Instant::now() + Duration::from_secs(10)); 2],
+            generations: [0; 2],
+            revisions: [0; 2],
+        };
+        let publisher = service.position.as_mut().unwrap();
+        publisher.publish(snapshot.position());
+        assert_eq!(
+            reader.latest(),
+            Some(SelectedPosition {
+                timestamp_us: 10_000,
+                latitude_deg: 43.0,
+                longitude_deg: -79.0,
+                imu_index: 1,
+            })
+        );
+        // A read never falls back to the other lane while the owner has
+        // not yet published a new selection.
+        service.ingress.generation[1].store(1, Ordering::Release);
+        assert_eq!(reader.latest(), None);
+        snapshot.generations[1] = 1;
+        publisher.publish(snapshot.position());
+        assert!(reader.latest().is_some());
+        service.ingress.revision[1].store(1, Ordering::Release);
+        assert_eq!(reader.latest(), None);
+        snapshot.revisions[1] = 1;
+        publisher.publish(snapshot.position());
+        service.ingress.failed[1].store(true, Ordering::Release);
+        assert_eq!(reader.latest(), None);
+        snapshot.selected_imu = Some(0);
+        publisher.publish(snapshot.position());
+        assert_eq!(reader.latest().unwrap().imu_index, 0);
+        let expired = PositionPublication {
+            expires: Instant::now(),
+            ..snapshot.position().unwrap()
+        };
+        publisher.publish(Some(expired));
+        assert_eq!(reader.latest(), None);
+        publisher.publish(snapshot.position());
+        service.start().unwrap().stop().unwrap();
+        assert_eq!(reader.latest(), None);
     }
 
     #[test]

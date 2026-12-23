@@ -19,17 +19,22 @@ If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-
    should show **Live**. GNSS waits for the first recorded fix.
 5. Drag down and tap **MAP**. The companion serves geographic tiles rendered
    from [OpenStreetMap](https://www.openstreetmap.org/copyright) road, park and
-   water data along the recorded route. Select **Accelerate after pairing**
-   to advance through the recording, preserving the recorded sensor timing on
-   the device clock. Turn the switch off to return to real time.
+   water data along the recorded route. Move the **Playback speed** slider
+   from 1× through 100× or select **Max**. You can change the speed as the
+   firmware runs. The device clock preserves the original sensor timing.
 
 The full recording contains 213,790 IMU measurements and 3,710 GNSS fixes.
 Both IMU instances replay the same measured stream through their own sensor
 sessions. GNSS initially waits 1:44 for its first fix, then has outages of
 128 and 59 seconds. You can observe how the dashboard responds as GNSS goes
-stale and recovers. The full recording took 10.43 seconds median in the Mac
-Chromium verification, about 56 times faster than the previous
-instruction-emulated replay.
+stale and recovers. The browser companion map plots the firmware's qualified
+fused position alongside raw GNSS fixes, using the same local geographic tiles.
+A fused trace can continue while GNSS is unavailable if the estimator still
+publishes a valid position. Gaps in either source end that trace segment, and
+the completed map retains the reported positions for comparison.
+With maximum speed selected, the complete recording and companion map
+took about 11 seconds in the Mac Chromium verification, about 54 times
+faster than the previous instruction-emulated replay.
 
 For a short run with live device models, select **Live sensor models
 (ESP32-S3)** under **Sensor data**. Wait for **2 cores active**, pair and open

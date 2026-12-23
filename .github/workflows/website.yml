@@ -44,7 +44,7 @@ jobs:
           python -m unittest discover -s website/tests -p 'test_*.py' -v
           node --check website/static/site.js
           node --check website/static/theme.js
-          node --test tests/browser/nuttx-sim/ram-uart.test.mjs
+          node --test tests/browser/nuttx-sim/ram-uart.test.mjs tests/browser/tracker-demo/companion-map.test.mjs
       - name: Check generated profile reference and editor schemas
         run: cargo nxrs profile generate --check
       - name: Check generated architecture diagrams

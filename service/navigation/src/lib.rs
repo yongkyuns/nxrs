@@ -11,7 +11,7 @@ mod transcript_tests;
 pub use estimator::{Estimator, EstimatorIssue, NavState, Solution};
 pub use fusion::{
     FusionConfig, FusionHandle, FusionInputs, FusionService, FusionSnapshot, FusionStats,
-    GnssInput, ImuInput, Submit,
+    GnssInput, ImuInput, PositionReader, SelectedPosition, Submit,
 };
 pub use health::{HealthService, HealthSnapshot};
 pub use sensor_fusion::Config as EstimatorConfig;

@@ -27,7 +27,7 @@ FILES = {
 RUNTIME = (
     'index.html', 'style.css', 'app.mjs', 'worker.mjs', 'h4.mjs',
     'gnss.mjs', 'panel.mjs', 'secure-stream.mjs', 'map-tile.mjs', 'touchscreen.mjs',
-    'sim-worker.mjs', 'tracker-peer.mjs', 'wire-bytes.mjs',
+    'sim-worker.mjs', 'tracker-peer.mjs', 'companion-map.mjs', 'wire-bytes.mjs',
 )
 
 

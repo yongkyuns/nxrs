@@ -117,13 +117,33 @@ def check_tracker_roundtrip(page, url, output):
     expect(frame.locator('#imu1-state')).to_have_text('Live', timeout=12000)
     expect(frame.locator('#gnss-state')).to_have_text('waiting')
     tap_tab(159)
-    frame.locator('#fast').check()
+    frame.locator('#speed').fill('7')
+    expect(frame.locator('#speed-value')).to_have_text('Max')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete', timeout=90000)
     assert int(frame.locator('#count').get_attribute('data-samples')) >= 2100
     assert int(frame.locator('#map-count').get_attribute('data-count')) >= 80
     expect(frame.locator('#replay-time')).to_have_text('35:48 / 35:48')
     expect(frame.locator('#imu1-state')).to_have_text('Finished')
     expect(frame.locator('#serial')).to_contain_text('stopped inputs=431290 outputs=25089 continuity_resets=0')
+    # The companion plots the firmware's own fused position independently
+    # from raw receiver fixes and keeps the completed route on its map.
+    route = frame.locator('#route')
+    assert int(route.get_attribute('data-fused-points')) > 100
+    assert int(route.get_attribute('data-raw-points')) > 100
+    assert int(route.get_attribute('data-raw-segments')) >= 3
+    expect(route).to_have_attribute('data-fused-marker', 'true')
+    expect(route).to_have_attribute('data-raw-marker', 'true')
+    expect(frame.locator('#position-status')).to_contain_text('Last fused position')
+    assert route.evaluate("""canvas => {
+        const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+        let fused=0,raw=0;
+        for(let i=0;i<pixels.length;i+=4){
+            const color=(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
+            if(color===0x086c65) fused++;
+            if(color===0xc44a13) raw++;
+        }
+        return fused>20 && raw>20;
+    }""")
     # Verify the final actual LCD pixels use the geographic map palette.
     frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
         .getImageData(75,38,170,170).data;let n=0, roads=0;

@@ -7,6 +7,7 @@ import re
 import struct
 from pathlib import Path
 import threading
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -40,12 +41,32 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                 page.on("console", lambda msg: print(msg.text, flush=True))
                 page.add_init_script("""
                     window.messages = [];
+                    window.positionCounts = {fused:0, raw:0, fusedWithoutGnss:0, distinct:0, invalid:0, last:null};
                     const OriginalWorker = window.Worker;
                     window.Worker = class extends OriginalWorker {
                         constructor(...args) {
                             super(...args);
                             this.addEventListener('message', ({ data }) => {
-                                if (data.type === 'frame' || data.type === 'sample') return;
+                                if (data.type === 'frame' || data.type === 'map-assets') return;
+                                if (data.type === 'sample') {
+                                    const counts = window.positionCounts, sample = data.sample;
+                                    const raw = sample.gnss.state === 'live', point = sample.position;
+                                    if (raw) counts.raw++;
+                                    if (point != null) {
+                                        if (!Number.isSafeInteger(point.timestamp_us)
+                                            || !Number.isFinite(point.lat_deg) || !Number.isFinite(point.lon_deg)
+                                            || ![1, 2].includes(point.imu)) {
+                                            counts.invalid++;
+                                        } else {
+                                            counts.fused++;
+                                            if (!raw) counts.fusedWithoutGnss++;
+                                            if (raw && (point.lat_deg !== sample.gnss.lat_deg
+                                                        || point.lon_deg !== sample.gnss.lon_deg)) counts.distinct++;
+                                            if (!counts.last || point.timestamp_us > counts.last.timestamp_us) counts.last = point;
+                                        }
+                                    }
+                                    return;
+                                }
                                 if (data.type === 'state' || data.type === 'error') console.log(JSON.stringify(data));
                                 messages.push({ ...data, wallMs: data.wallMs ?? performance.now(),
                                                 text: data.output?.trim() });
@@ -82,7 +103,26 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     # simulation is still paced in real time.
                     tabs(38)
                     page.mouse.click(*point(159, 20))
-                    page.locator("#fast").check()
+                    speed = page.locator("#speed")
+                    # Measure both rate changes on the actual telemetry stream.
+                    speed.fill("3")  # 10×
+                    page.wait_for_function("() => Number(document.querySelector('#imu1').dataset.sequence) > 1200")
+                    sequence = lambda: int(page.locator("#imu1").get_attribute("data-sequence"))
+                    before = sequence()
+                    start = time.monotonic()
+                    page.wait_for_function("n => Number(document.querySelector('#imu1').dataset.sequence) >= n + 1000", arg=before)
+                    fast_rate = (sequence() - before) / 100 / (time.monotonic() - start)
+                    assert 5 <= fast_rate <= 20, fast_rate
+                    speed.fill("0")  # 1×
+                    page.wait_for_timeout(1100)
+                    before = sequence()
+                    start = time.monotonic()
+                    page.wait_for_function("n => Number(document.querySelector('#imu1').dataset.sequence) >= n + 200", arg=before)
+                    slow_rate = (sequence() - before) / 100 / (time.monotonic() - start)
+                    assert 0.6 <= slow_rate <= 2, slow_rate
+                    print(f"live playback rate: {fast_rate:.2f}×, then {slow_rate:.2f}×", flush=True)
+                    speed.fill("7")  # Max
+                    assert page.locator("#speed-value").inner_text() == "Max"
                     page.wait_for_function("() => messages.some(m => ['firmware-exit','abort','error'].includes(m.type))", timeout=180_000)
                     page.wait_for_timeout(100)
                 finally:
@@ -120,7 +160,30 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     }
                     return matching > 28000;
                 }""", colors), "recorded map missing from SPI display"
-                print(f"{args.browser} run {attempt + 1}: 431290 inputs, {json.dumps(complete)}", flush=True)
+                counts = page.evaluate("window.positionCounts")
+                assert counts["fused"] > 100 and counts["raw"] > 100 and counts["invalid"] == 0, counts
+                assert counts["fusedWithoutGnss"] > 0 and counts["distinct"] > 0, counts
+                route = page.locator("#route")
+                assert 100 < int(route.get_attribute("data-fused-points")) <= counts["fused"]
+                assert 100 < int(route.get_attribute("data-raw-points")) <= counts["raw"]
+                assert int(route.get_attribute("data-raw-segments")) >= 3
+                assert route.get_attribute("data-fused-marker") == "true"
+                assert route.get_attribute("data-raw-marker") == "true"
+                assert page.locator("#position-status").inner_text().startswith("Last fused position")
+                assert page.locator("#position-coordinates").inner_text() == page.evaluate(
+                    "() => window.positionCounts.last.lat_deg.toFixed(6) + '°, ' + window.positionCounts.last.lon_deg.toFixed(6) + '°'"
+                )
+                assert route.evaluate("""canvas => {
+                    const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+                    let fused = 0, raw = 0;
+                    for (let i=0; i<pixels.length; i+=4) {
+                        const color = (pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
+                        if (color === 0x086c65) fused++;
+                        if (color === 0xc44a13) raw++;
+                    }
+                    return fused > 20 && raw > 20;
+                }"""), "companion map traces missing from canvas"
+                print(f"{args.browser} run {attempt + 1}: 431290 inputs, {json.dumps(complete)}, positions={json.dumps(counts)}", flush=True)
                 page.close()
             browser.close()
     finally:
