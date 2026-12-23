@@ -1,9 +1,8 @@
-// Offline mock map tiles using the NXM5 reply specified in shared/map/src/wire.rs.
-// Tile colors and roads are illustrative; there is no external map request.
+// Offline map replies using the NXM5 format in shared/map/src/wire.rs.
 const side = 170;
 const palette = [0xc6f2, 0x8d91, 0xfffe, 0x7d7f];
 
-export function mockTile(key) {
+function tileHeader(key, size = 14) {
     if (!Array.isArray(key) || key.length !== 3 || !key.every(Number.isInteger)) {
         throw new Error('Invalid tracker tile request');
     }
@@ -11,6 +10,18 @@ export function mockTile(key) {
     if (zoom < 15 || zoom > 18 || x < 0 || y < 0 || x >= 2 ** zoom || y >= 2 ** zoom) {
         throw new Error('Tracker tile outside its zoom level');
     }
+    const header = new Uint8Array(size);
+    header.set([0x4e, 0x58, 0x4d, 0x35, zoom]);
+    const wire = new DataView(header.buffer);
+    wire.setUint32(5, x);
+    wire.setUint32(9, y);
+    return header;
+}
+
+export function mockTile(key) {
+    const header = tileHeader(key, 14 + 32 + side);
+    const [, x, y] = key;
+    const wire = new DataView(header.buffer);
     // Roads meet at tile edges. Align color changes to run boundaries so
     // all four visible tiles fit the emulated board's small heap.
     const color = (column, row) => {
@@ -19,11 +30,6 @@ export function mockTile(key) {
         const park = (x + y) % 2 === 0 ? column < 48 : column >= 128;
         return park && row >= 112 && row < 160 ? 1 : 0;
     };
-    const header = new Uint8Array(14 + 32 + side);
-    header.set([0x4e, 0x58, 0x4d, 0x35, zoom]);
-    const wire = new DataView(header.buffer);
-    wire.setUint32(5, x);
-    wire.setUint32(9, y);
     palette.forEach((rgb, i) => wire.setUint16(14 + i * 2, rgb));
     const rows = [];
     for (let y = 0; y < side; y++) {
@@ -49,4 +55,21 @@ export function mockTile(key) {
     response.set(header);
     response.set(rows, header.length);
     return response;
+}
+
+// The recorded drive uses the same wire format, with offline tiles generated
+// for every position in the recording. Unknown coordinates get an explicit
+// unavailable response rather than an invented geographic feature.
+export function recordedTiles(index, bytes) {
+    return key => {
+        const unavailable = tileHeader(key);
+        unavailable[13] = 1;
+        const range = index[key.join('/')];
+        if (!range) return unavailable;
+        const [offset, length] = range;
+        if (offset < 0 || length < 14 || offset + length > bytes.length) {
+            throw new Error('Invalid recorded map tile index');
+        }
+        return bytes.subarray(offset, offset + length);
+    };
 }

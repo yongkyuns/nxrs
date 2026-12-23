@@ -1,9 +1,8 @@
 import createTls from './tls-client.mjs';
-import { mockTile } from './map-tile.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function streamTracker(att, key, onAuthenticated, onSample, onTile) {
+export async function streamTracker(att, key, onAuthenticated, onSample, onTile, tileReply) {
     let incoming = [];
     let outgoing = [];
     const tls = await createTls({
@@ -30,13 +29,23 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onTile)
             if (!outgoing.length) return;
             const bytes = Uint8Array.from(outgoing);
             outgoing = [];
-            await att.write(bytes);
+            await att.write(bytes, async () => {
+                await drain();
+                await delay(12);
+            });
         };
         const receive = async () => {
             const data = await att.read();
             if (incoming.length + data.length > 16384) throw new Error('TLS receive buffer exhausted');
             incoming.push(...data);
             if (!data.length) await delay(12);
+            return data.length !== 0;
+        };
+        // The legacy firmware consumes incoming map bytes only after queued
+        // telemetry is drained. Empty its egress between TLS records so large
+        // tiles cannot fill the ingress while the firmware waits on output.
+        const drain = async () => {
+            while (await receive()) { /* bounded by the TLS receive buffer */ }
         };
 
         const deadline = performance.now() + 10000;
@@ -59,7 +68,7 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onTile)
                 await flush();
                 offset += count;
                 if (performance.now() >= deadline) throw new Error('Map response timed out');
-                if (!count || offset < bytes.length) await receive();
+                if (!count || offset < bytes.length) await drain();
             }
         };
 
@@ -88,9 +97,10 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onTile)
                 else {
                     const tile = sample.tile.join('/');
                     if (tile !== requestedTile) {
-                        await send(mockTile(sample.tile));
+                        const reply = tileReply(sample.tile);
+                        await send(reply);
                         requestedTile = tile;
-                        onTile(sample.tile);
+                        onTile(sample.tile, reply[13] === 0);
                     }
                 }
             }

@@ -18,6 +18,16 @@
       </div>
       <button id="restart" type="button">Restart</button>
     </header>
+    <div class="scenario">
+      <label for="scenario">Sensor data</label>
+      <select id="scenario">
+        <option value="quick">Quick demo</option>
+        <option value="drive">Recorded drive (35:48)</option>
+      </select>
+      <label id="speed-label" title="Changing playback speed restarts the recording" hidden><input id="fast" type="checkbox"> Run as fast as possible</label>
+      <p id="drive-help" hidden>GNSS starts after 1:44 and has two long outages. The clock follows the recording.
+        Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
+    </div>
     <div class="layout">
       <section aria-labelledby="display-title">
         <div class="section-head">
@@ -39,7 +49,8 @@
           <div><dt>IMU 1 <span id="imu1-state"></span></dt><dd id="imu1">—</dd></div>
           <div><dt>IMU 2 <span id="imu2-state"></span></dt><dd id="imu2">—</dd></div>
           <div><dt>GNSS <span id="gnss-state"></span></dt><dd id="gnss">—</dd></div>
-          <div><dt>Mock map replies <span id="map-count" data-count="0">0 sent</span></dt><dd id="map-tile">Open MAP on the device after pairing.</dd></div>
+          <div id="replay-row" hidden><dt>Recording <span id="replay-time">0:00 / 35:48</span></dt><dd><progress id="replay" max="1" value="0"></progress></dd></div>
+          <div><dt><b id="map-title">Mock map replies</b> <span id="map-count" data-count="0">0 sent</span></dt><dd id="map-tile">Open MAP on the device after pairing.</dd></div>
         </dl>
         <p class="transport" id="transport">Waiting for pairing</p>
       </section>

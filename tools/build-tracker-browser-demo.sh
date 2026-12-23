@@ -68,6 +68,8 @@ cp "$www/vendor/esp_cosim_pb.js" "$firmware/nuttx.merged.bin" "$out/"
 for file in index.html style.css app.mjs worker.mjs h4.mjs gnss.mjs panel.mjs secure-stream.mjs map-tile.mjs touchscreen.mjs serve.mjs; do
   cp "$src/$file" "$out/"
 done
+mkdir -p "$out/drive"
+tar -xzf "$root/website/examples/motion-tracker/recorded-drive.tar.gz" -C "$out/drive"
 mkdir -p "$out/licenses"
 cp "$www/pkg/LICENSE" "$out/licenses/ESP-EMU.txt"
 cp "$sdk/LICENSE" "$out/licenses/Mbed-TLS.txt"

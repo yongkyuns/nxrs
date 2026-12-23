@@ -9,6 +9,11 @@ through the authenticated link. Open the tracker's **MAP** tab after pairing.
 The browser supplies offline mock tiles to requested coordinates over the same
 connection, and the firmware renders them on its display. **Restart** creates a
 fresh firmware instance and peer.
+Select **Recorded drive (35:48)** to load the full recorded firmware and
+geographic OpenStreetMap tiles. Pair again and open the map tab. The standalone
+packager stages the [recorded drive archive](../../../website/examples/motion-tracker/README.md)
+alongside the quick demo.
+
 Open **Firmware console**, enter an NSH command such as `help`, and press
 **Enter** or select **Send**. The demo starts the tracker in a separate
 NuttX task so the shell stays available over UART0.

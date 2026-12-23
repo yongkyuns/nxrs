@@ -12,7 +12,14 @@
 body { margin: 0; }
 main { width: min(1080px, 100% - 2.5rem); margin: 3.5rem auto; }
 header, .section-head, .actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-header { margin-bottom: 2rem; }
+header { margin-bottom: 1rem; }
+.scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-bottom: 1rem; font-size: 0.875rem; }
+.scenario select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 0.4rem; }
+.scenario p { flex-basis: 100%; color: var(--muted); margin: 0; }
+.scenario a { color: var(--accent); }
+[hidden] { display: none !important; }
+#map-title { font-weight: normal; }
+#replay { width: 100%; accent-color: var(--accent); }
 .board { color: var(--accent); font: 0.75rem ui-monospace, monospace; margin: 0 0 0.4rem; }
 h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.05; letter-spacing: -0.045em; }
 h2 { margin: 0; font-size: 1.1rem; font-weight: 650; }

@@ -18,8 +18,23 @@ If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-
 4. Check **Paired over BLE** and watch the sample count advance. Both IMUs
    and GNSS should show **Live**. Their readings come from the modeled devices.
 5. Drag down and tap **MAP**. The firmware requests map tiles for the current
-   GNSS position. The companion sends illustrative offline tiles over BLE and
-   TLS, the map appears on the device, and sensor readings continue.
+   GNSS position. The companion sends tiles over BLE and TLS, the map appears
+   on the device, and sensor readings continue.
+
+To follow a real drive, select **Recorded drive (35:48)** under **Sensor data**.
+This restarts the device with the full IMU and GNSS recording. Pair again and
+open **MAP**. The companion serves geographic tiles rendered from
+[OpenStreetMap](https://www.openstreetmap.org/copyright) road, park and water
+data along the recorded route. The tiles are bundled with the demo.
+
+The recording contains 213,790 IMU measurements and 3,710 GNSS fixes.
+Both IMU instances replay the same measured stream through their own sensor
+sessions. GNSS initially waits 1:44 for its first fix, then has outages of
+128 and 59 seconds. You can observe how the dashboard responds as GNSS goes
+stale and recovers. Select **Run as fast as possible** to advance through the
+recording at the emulator's available speed, preserving the recorded sensor timing
+on the emulated device clock. Changing either replay option restarts the firmware
+and pairing.
 
 <!-- motion-tracker-demo -->
 
@@ -203,8 +218,13 @@ constructs an offline illustrative tile using the shared
 [map response format](../../shared/map/src/wire.rs). The companion sends it
 through the same TLS session and GATT write characteristic. The firmware
 receives, validates and displays the tile. The companion's map reply counter
-records completed writes. This demonstrates the round trip without an external
-map server or physical radio.
+records completed writes. In the recorded drive the same companion sends
+pre-rendered map tiles using that wire format. The
+[recorded drive profile](../../tests/profiles/esp32s3-esp-emu-tracker-drive.toml)
+selects an emulated module with 8 MiB flash and PSRAM. A
+[playback overlay](../../tools/sensor-playback.md) supplies the original
+measurement sequence through the IMU and GNSS HAL session contracts.
+The map tiles and full recording are available locally in the site bundle.
 
 ### Connect the sensor models
 

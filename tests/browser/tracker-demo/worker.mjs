@@ -1,6 +1,6 @@
 import init, { WasmEmulator } from './esp_emu.js';
 import './jsQR.js';
-import symbols from './symbols.mjs';
+import { mockTile, recordedTiles } from './map-tile.mjs';
 import { H4Controller } from './h4.mjs';
 import { GnssReceiver } from './gnss.mjs';
 import { width, height, readPanel, wordAt } from './panel.mjs';
@@ -11,6 +11,9 @@ const encoder = new TextEncoder();
 const h4 = new H4Controller();
 let phase = 'booting';
 let failed = false;
+const options = new URL(import.meta.url).searchParams;
+const recorded = options.get('mode') === 'drive';
+const fast = recorded && options.get('pacing') === 'fast';
 
 function report(state) {
     phase = state;
@@ -22,17 +25,23 @@ function fail(error) {
     postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
 }
 
-async function pair(psk) {
+async function pair(psk, tileReply) {
     report('pairing');
     try {
         const central = h4.connect();
         await central.discover();
         await streamTracker(central, psk, () => report('paired'), sample => {
             postMessage({ type: 'sample', sample });
-        }, key => postMessage({ type: 'tile', key }));
+        }, (key, available) => postMessage({ type: 'tile', key, available }), tileReply);
     } finally {
         psk.fill(0);
     }
+}
+
+async function download(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Download failed (${path}, ${response.status})`);
+    return response;
 }
 
 async function boot() {
@@ -40,10 +49,22 @@ async function boot() {
     const machine = new WasmEmulator('esp32s3');
     machine.load_default_rom();
     machine.set_boot_from_rom(true);
-    const response = await fetch('./nuttx.merged.bin');
-    if (!response.ok) throw new Error(`Firmware download failed (${response.status})`);
+    const [{ default: symbols }, response] = await Promise.all([
+        recorded ? import('./drive/symbols.mjs') : import('./symbols.mjs'),
+        download(recorded ? './drive/firmware.bin' : './nuttx.merged.bin'),
+    ]);
+    let tileReply = mockTile;
+    if (recorded) {
+        const [manifest, tiles] = await Promise.all([
+            download('./drive/manifest.json').then(response => response.json()),
+            download('./drive/tiles.bin').then(response => response.arrayBuffer()),
+        ]);
+        tileReply = recordedTiles(manifest.map.tiles, new Uint8Array(tiles));
+        postMessage({ type: 'recording', duration: manifest.time.duration_us,
+                      period: manifest.time.imu_period_us });
+    }
     machine.load_firmware(new Uint8Array(await response.arrayBuffer()));
-    const gnss = new GnssReceiver(machine);
+    const gnss = recorded ? null : new GnssReceiver(machine);
     const touch = new Touchscreen(machine, symbols);
     const schedule = new MessageChannel();
     const started = performance.now();
@@ -61,7 +82,7 @@ async function boot() {
             const output = machine.run_until(1000000);
             const reply = h4.exchange(machine.uart2_output());
             if (reply.length) machine.uart2_input(reply);
-            gnss.service();
+            gnss?.service();
             if (output) postMessage({ type: 'console', output });
             if (machine.faulted() || machine.needs_restart()) {
                 throw new Error(machine.faulted() ? machine.fault_report() : 'The ESP32-S3 requested a restart');
@@ -93,7 +114,7 @@ async function boot() {
                         const code = globalThis.jsQR(frame, width, height, { inversionAttempts: 'dontInvert' });
                         if (code && /^NXRS1:[0-9A-F]{64}$/.test(code.data)) {
                             const key = Uint8Array.from(code.data.slice(6).match(/../g), byte => parseInt(byte, 16));
-                            pair(key).catch(fail);
+                            pair(key, tileReply).catch(fail);
                         }
                     }
                     if (newFrame) {
@@ -112,7 +133,7 @@ async function boot() {
                 throw new Error(booted ? 'The tracker did not draw a frame' : 'NuttX boot timed out');
             }
             const ahead = machine.cycles() / (1000 * machine.cycles_per_us()) - (now - started);
-            if (ahead >= 4) setTimeout(step, ahead);
+            if (!fast && ahead >= 4) setTimeout(step, ahead);
             else schedule.port2.postMessage(0);
         } catch (error) {
             fail(error);
