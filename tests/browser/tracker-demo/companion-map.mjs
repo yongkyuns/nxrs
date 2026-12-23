@@ -1,4 +1,5 @@
 import { decodeTile, recordedTiles, side } from './map-tile.mjs';
+import { MapboxView } from './mapbox-view.mjs';
 
 const historyLimit = 4096;
 const maxGapUs = 2_500_000;
@@ -174,6 +175,7 @@ export class CompanionMap {
     #canvas;
     #position;
     #coordinates;
+    #mapbox;
     #atlas;
     #fused = new RouteTrace();
     #raw = new RouteTrace();
@@ -184,11 +186,15 @@ export class CompanionMap {
         this.#canvas = canvas;
         this.#position = status;
         this.#coordinates = coordinates;
+        const element = id => document.getElementById(id);
+        this.#mapbox = new MapboxView(element('mapbox-route'), element('map-controls'),
+            element('follow-position'), element('fit-route'), () => this.#draw());
     }
 
     reset() {
         clearTimeout(this.#timer);
         this.#timer = undefined;
+        this.#mapbox.reset();
         this.#atlas = undefined;
         this.#fused = new RouteTrace();
         this.#raw = new RouteTrace();
@@ -203,6 +209,10 @@ export class CompanionMap {
         try {
             this.#atlas = buildAtlas(map, bytes);
             this.#draw();
+            const { zoom, minX, minY, maxX, maxY } = this.#atlas;
+            const world = 2 ** zoom;
+            this.#mapbox.open([(minX + maxX) / 2 / world * 360 - 180,
+                Math.atan(Math.sinh(Math.PI * (1 - (minY + maxY) / world))) * 180 / Math.PI]);
         } catch (error) {
             console.warn('Companion map unavailable', error);
             this.#position.textContent = 'Recorded map unavailable';
@@ -235,20 +245,23 @@ export class CompanionMap {
         if (!this.#atlas) return;
         const atlas = this.#atlas;
         const canvas = this.#canvas;
-        const context = canvas.getContext('2d');
-        const view = viewport(atlas, canvas, [...this.#raw.points, ...this.#fused.points]);
-        context.fillStyle = emptyColor;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(atlas.canvas, view.x(atlas.minX), view.y(atlas.minY),
-                          (atlas.maxX - atlas.minX) * view.scale, (atlas.maxY - atlas.minY) * view.scale);
-        // These tracks may coincide. Leave the solid fused line visible in
-        // the gaps of the narrower, dashed raw track drawn above it.
-        drawTrace(context, this.#fused.points, view, fusedColor, false);
-        drawTrace(context, this.#raw.points, view, rawColor, true);
         const raw = this.#finished ? this.#raw.points.at(-1) : this.#raw.latest;
         const fused = this.#finished ? this.#fused.points.at(-1) : this.#fused.latest;
-        drawMarker(context, fused, view, fusedColor, 7);
-        drawMarker(context, raw, view, rawColor, 4);
+        if (this.#mapbox.ready) {
+            this.#mapbox.render(this.#fused.points, this.#raw.points, fused, raw);
+        } else {
+            const context = canvas.getContext('2d');
+            const view = viewport(atlas, canvas, [...this.#raw.points, ...this.#fused.points]);
+            context.fillStyle = emptyColor;
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(atlas.canvas, view.x(atlas.minX), view.y(atlas.minY),
+                              (atlas.maxX - atlas.minX) * view.scale, (atlas.maxY - atlas.minY) * view.scale);
+            // Leave the fused line visible in the gaps of the narrower dashed raw line.
+            drawTrace(context, this.#fused.points, view, fusedColor, false);
+            drawTrace(context, this.#raw.points, view, rawColor, true);
+            drawMarker(context, fused, view, fusedColor, 7);
+            drawMarker(context, raw, view, rawColor, 4);
+        }
         canvas.dataset.rawPoints = this.#raw.points.length;
         canvas.dataset.fusedPoints = this.#fused.points.length;
         canvas.dataset.rawSegments = this.#raw.segments;
@@ -258,7 +271,7 @@ export class CompanionMap {
         if (fused) {
             const key = [atlas.zoom, Math.floor(fused.x), Math.floor(fused.y)].join('/');
             this.#position.textContent = (this.#finished ? 'Last fused position' : 'Fused position')
-                + ` · IMU ${fused.imu}` + (atlas.tiles[key] ? '' : ' · Outside map coverage');
+                + ` · IMU ${fused.imu}` + (this.#mapbox.ready || atlas.tiles[key] ? '' : ' · Outside map coverage');
             this.#coordinates.textContent = `${fused.lat.toFixed(6)}°, ${fused.lon.toFixed(6)}°`;
         } else {
             this.#position.textContent = this.#fused.points.length || this.#finished

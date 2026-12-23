@@ -13,7 +13,7 @@ If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-
 2. Drag down from the small bar at the top of the device display. Tap **IMU 2**.
    Drag down again and tap **GNSS** to switch plots.
 3. Drag down again and tap **PAIR**. The firmware opens its pairing screen and
-   generates a QR code. The browser companion reads that code and connects
+   generates a QR code. The **Paired Phone** reads that code and connects
    automatically.
 4. Check **Paired over BLE** and watch the sample count advance. Both IMUs
    should show **Live**. GNSS waits for the first recorded fix.
@@ -27,11 +27,15 @@ The full recording contains 213,790 IMU measurements and 3,710 GNSS fixes.
 Both IMU instances replay the same measured stream through their own sensor
 sessions. GNSS initially waits 1:44 for its first fix, then has outages of
 128 and 59 seconds. You can observe how the dashboard responds as GNSS goes
-stale and recovers. The browser companion map plots the firmware's qualified
+stale and recovers. The Paired Phone map plots the firmware's qualified
 fused position alongside raw GNSS fixes, using the same local geographic tiles.
 A fused trace can continue while GNSS is unavailable if the estimator still
 publishes a valid position. Gaps in either source end that trace segment, and
-the completed map retains the reported positions for comparison.
+the completed map retains the reported positions for comparison. On the published
+site, the interactive Mapbox view follows the fused position. Pan or zoom to
+pause following, re-enable **Follow device** to return to the current position,
+or select **Show route** to see the recorded path. The bundled map remains
+available offline or when Mapbox cannot load.
 With maximum speed selected, the complete recording and companion map
 took about 11 seconds in the Mac Chromium verification, about 54 times
 faster than the previous instruction-emulated replay.
@@ -235,7 +239,10 @@ The worker's controller and central exchange HCI H4 packets with the NuttX
 Bluetooth host through emulated UART2 in the quick demo or the RAM UART in
 the recorded drive. The ESP32-S3 interrupt matrix handles the quick demo
 UART interrupts. The GATT characteristics carry encrypted TLS
-records. The browser displays readings only after the client authenticates
+records. This fixture exercises the supported read/write GATT transport. The
+physical phone can also negotiate notification-based export, which needs its
+own qualification. Radio airtime and the phone OS Bluetooth stack are outside
+this model. The browser displays readings only after the client authenticates
 and decrypts the stream. The report counter and source sequences demonstrate
 that further samples arrive on the same connection.
 

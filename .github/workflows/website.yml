@@ -74,6 +74,12 @@ jobs:
             target/rust-api/manifest.json
           if-no-files-found: error
           retention-days: 14
+      - name: Configure the published Mapbox map
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+        run: |
+          python -c 'import os; from pathlib import Path; from website.tracker_demo import write_mapbox_config; write_mapbox_config(Path("target/website/demos/motion-tracker"), os.environ["MAPBOX_PUBLIC_TOKEN"])'
       - name: Package Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

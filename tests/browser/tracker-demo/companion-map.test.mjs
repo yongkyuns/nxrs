@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RouteTrace, fusedPoint, gnssPoint } from './companion-map.mjs';
 import { decodeTile, mockTile, side } from './map-tile.mjs';
+import { routeFeatures } from './mapbox-view.mjs';
 
 test('decode NXM5 run-length and packed scanlines', () => {
     const key = [16, 18259, 23960];
@@ -94,4 +95,17 @@ test('a same-epoch correction replaces the point without opening a gap', () => {
     assert.equal(trace.latest, null);
     trace.push(fusedPoint(summary(3_000_000)), 16);
     assert.equal(trace.segments, 2);
+});
+
+test('Mapbox geometry preserves separate segments and current availability', () => {
+    const trace = new RouteTrace();
+    for (const time of [1_000_000, 2_000_000, 6_000_000]) {
+        trace.push(fusedPoint(summary(time)), 16);
+    }
+    const data = routeFeatures(trace.points, trace.latest);
+    assert.deepEqual(data.features.map(f => f.geometry.type), ['LineString', 'Point', 'Point']);
+    assert.deepEqual(data.features[0].geometry.coordinates, [[-79.7, 43.4], [-79.7, 43.4]]);
+    assert.equal(data.features.at(-1).properties.current, true);
+    trace.push(null, 16);
+    assert.ok(routeFeatures(trace.points, trace.latest).features.every(f => !f.properties.current));
 });

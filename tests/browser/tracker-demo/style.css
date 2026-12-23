@@ -35,6 +35,14 @@ canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; 
 canvas[data-interactive="true"] { cursor: crosshair; }
 #companion-map { margin-bottom: 0.95rem; }
 #route { image-rendering: auto; touch-action: auto; }
+.route-map { position: relative; }
+#mapbox-route { position: absolute; inset: 0; visibility: hidden; border-radius: 6px; overflow: hidden; color: #17232c; }
+#mapbox-route[data-ready="true"] { visibility: visible; }
+#mapbox-route canvas { border: 0; border-radius: 0; background: none; image-rendering: auto; }
+#mapbox-route button { padding: 0; border: 0; }
+.map-controls { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.55rem; font-size: 0.8rem; }
+.map-controls input { accent-color: var(--accent); }
+.map-controls button { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
 .route-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.65rem; font-size: 0.75rem; }
 .route-legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
 .route-legend span::before { content: ""; width: 1rem; border-top: 3px solid #38cfb3; }

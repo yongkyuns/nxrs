@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://api.mapbox.com/mapbox-gl-js/; style-src 'self' https://api.mapbox.com/mapbox-gl-js/; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' https://api.mapbox.com https://events.mapbox.com; object-src 'none'; base-uri 'self'">
   <title>Motion Tracker · Browser demo</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
@@ -46,11 +46,18 @@
       </section>
       <section aria-labelledby="telemetry-title">
         <div class="section-head">
-          <h2 id="telemetry-title">Browser companion</h2>
+          <h2 id="telemetry-title">Paired Phone</h2>
           <span id="count" class="numeric">0 samples</span>
         </div>
         <div id="companion-map" hidden>
-          <canvas id="route" width="480" height="380" aria-label="Companion map of the firmware's fused trajectory and raw GNSS fixes" aria-describedby="route-legend position-status position-coordinates"></canvas>
+          <div class="route-map">
+            <canvas id="route" width="480" height="380" aria-label="Map of the firmware's fused trajectory and raw GNSS fixes" aria-describedby="route-legend position-status position-coordinates"></canvas>
+            <div id="mapbox-route" aria-label="Interactive Mapbox map" hidden></div>
+          </div>
+          <div id="map-controls" class="map-controls" hidden>
+            <label><input id="follow-position" type="checkbox" checked> Follow device</label>
+            <button id="fit-route" type="button">Show route</button>
+          </div>
           <div id="route-legend" class="route-legend"><span class="fused-key">Fused position</span><span class="raw-key">Raw GNSS</span></div>
           <p id="position-status" class="position-status">Waiting for map and position</p>
           <p id="position-coordinates" class="numeric">—</p>

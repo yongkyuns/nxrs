@@ -14,11 +14,15 @@ runs the Mbed TLS Wasm client. Open **MAP** to exchange recorded geographic
 or illustrative mock tiles over the authenticated link. The **Playback speed** slider controls the SIM drive after pairing,
 from real time (1×) through 100× or maximum available speed. Changing the
 speed adjusts how long the host waits between simulation steps without
-restarting the firmware or changing its virtual clock. The companion map plots the optional fused position
-returned by the firmware as well as its raw GNSS fixes, using the bundled
+restarting the firmware or changing its virtual clock. The Paired Phone map
+plots the optional fused position returned by the firmware as well as its raw
+GNSS fixes, using the bundled
 NXM5 tile data. It breaks traces when their respective sources are unavailable
 or timestamps are discontinuous, and retains a bounded history for the final
-route overview. **Restart** creates a fresh firmware instance and peer.
+route overview. With `MAPBOX_PUBLIC_TOKEN` set during the website build, the
+interactive Mapbox view follows the device and supports pan, zoom and route
+overview. GitHub Pages receives the public token from its Actions secret at
+packaging time. **Restart** creates a fresh firmware instance and peer.
 
 With the live ESP32-S3 models selected, the firmware console accepts NSH
 commands via UART0 while the separate tracker task runs. Both scenarios use
@@ -26,7 +30,9 @@ the shared native I²C/SPI fixture, native RAM-backed settings and browser
 peer components. The worker-specific adapters carry UART and mailbox data.
 `tracker-peer.mjs` owns the shared browser pairing and map behavior, and
 `../nuttx-sim/ram-uart.mjs` supplies the generic RAM UART transport for SIM.
-Physical BLE behavior and CoreS3 peripheral timing need board tests.
+The central uses ATT read/write transport and real TLS. The notification-based
+phone transport, physical BLE behavior and CoreS3 peripheral timing need their
+own qualification.
 
 Serve the generated directory through HTTPS or `127.0.0.1` for Web Crypto.
 The two workloads run in browser workers and need no external relay.
