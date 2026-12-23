@@ -36,6 +36,9 @@ def trace(path):
                 write(type="gnss", source="gnss", sequence=fix_sequence,
                       received_ms=10_000 + offset, lat_deg=45.25,
                       lon_deg=-76 + offset / 100_000, speed_mps=2)
+        write(type="position", position={"timestamp_us": 15_200_000, "lat_deg": 45.25,
+                                         "lon_deg": -76, "imu": 1})
+        write(type="syslog", chunk_sequence=1, hex="00ff", native_loss="unknown")
         write(type="end", reason="stopped", complete=False)
 
 

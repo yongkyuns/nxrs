@@ -405,7 +405,7 @@ limited to the open GNSS viewport.
 
 ### Bluetooth through the phone
 
-Pair in the updated Nxrs Home app and leave Motion Tracker open on the
+Pair in Nxrs Motion and leave the app open on the
 phone. It uses its internet connection to fetch the visible tile and
 returns it over the existing authenticated BLE/TLS connection. The iPhone
 can use Wi-Fi or mobile data. Older companion clients can continue to read
@@ -535,6 +535,9 @@ request, response, timeout, and receiver-admission logic. UTC comes from the con
 Phone routing also uses the two-attempt session budget because its network may be metered. Sensor export
 and tiles keep their existing framing, and older peers continue to pair without
 phone aiding. `--aiding-via-phone` applies to aiding only. A configured cellular collector continues to use PPP.
+Nxrs Motion can also send the existing summary format directly to a pinned TLS
+collector through the iPhone's IP connection, with no modem configured on the
+tracker. Configure that destination in the app's Device tab.
 
 #### Time protocol
 
@@ -776,13 +779,14 @@ the live dashboard.
 1. Run `motion_tracker`, swipe down and tap **Pair**. **Cancel** closes the QR
    panel and ends that pairing attempt. The `--ble` option opens the same panel
    at startup.
-2. Open **Motion Tracker** from Nxrs Home Settings or the setup screen.
+2. Open [**Nxrs Motion**](../../clients/ios/MOTION.md) on the iPhone.
    Tap **Scan pairing code** and point the iPhone at the CoreS3. Allow camera
    and Bluetooth access when prompted.
 3. The app shows both accelerometers, GNSS status, and location when a fix is
    fresh. It clears stale readings and reconnects to the paired tracker after a
-   temporary drop or when you return to the screen. The pairing key stays in
-   memory while the tracker screen is open. Tap Disconnect to clear it.
+   temporary drop or when you return to the screen. The iPhone saves an authenticated pairing in its device-only Keychain.
+   Disconnect pauses the connection, and Forget tracker removes the saved key.
+   Reconnect and app relaunch reuse it while the firmware key remains valid.
    If the phone needs to scan again, tap **Pair** on the CoreS3 after it
    disconnects. The board opens the menu automatically.
 

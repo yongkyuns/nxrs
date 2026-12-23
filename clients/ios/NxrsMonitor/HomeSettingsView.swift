@@ -5,7 +5,6 @@ struct HomeSettingsView: View {
     @ObservedObject var model: MonitorModel
     @ObservedObject var settings: HomeSettings
     @State private var showSetup = false
-    @State private var showTracker = false
     @State private var showForget = false
     @State private var showDetails = false
 
@@ -36,9 +35,11 @@ struct HomeSettingsView: View {
                         Label(model.busy ? "Checking connection…" : "Check connection", systemImage: "arrow.clockwise")
                     }.disabled(model.busy || model.isPreview)
                 }.listRowBackground(HomeTheme.surface)
-                Section {
-                    Button { showTracker = true } label: { Label("Motion Tracker", systemImage: "waveform") }
-                }.listRowBackground(HomeTheme.surface)
+                if !LegacyTrackerArchives.files.isEmpty {
+                    Section {
+                        NavigationLink("Previous tracker recordings") { LegacyTrackerArchives() }
+                    }.listRowBackground(HomeTheme.surface)
+                }
                 Section("Make it yours") {
                     Picker(selection: $settings.preferences.appearance) {
                         Text("Follow iPhone").tag(HomeAppearance.system)
@@ -73,7 +74,6 @@ struct HomeSettingsView: View {
                 }.listRowBackground(HomeTheme.surface)
             }.scrollContentBackground(.hidden).background(HomeTheme.canvas)
                 .navigationTitle("Settings").foregroundStyle(HomeTheme.ink)
-                .sheet(isPresented: $showTracker) { TrackerView(connectionChanged: model.setTrackerActive) }
                 .sheet(isPresented: $showSetup) { HomeSetupView(model: model, replacing: true) }
                 .sheet(isPresented: $showDetails) { ConnectionDetailsView(model: model) }
                 .confirmationDialog("Forget this home?", isPresented: $showForget, titleVisibility: .visible) {
@@ -154,5 +154,29 @@ private struct ConnectionHelpView: View {
                 }
             }
         }.navigationTitle("Connection help").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+/// Existing archives stay in the camera app's sandbox after upgrade.
+struct LegacyTrackerArchives: View {
+    static var files: [URL] {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return [] }
+        let directory = support.appendingPathComponent("Motion Tracker", isDirectory: true)
+        return ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+            .filter { $0.pathExtension == "ndjson" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Self.files, id: \.self) { file in
+                    ShareLink(item: file) {
+                        Label(file.deletingPathExtension().lastPathComponent, systemImage: "square.and.arrow.up")
+                    }
+                }
+            } footer: { Text("Save these archives to Files and import them in Nxrs Motion.") }
+        }.navigationTitle("Tracker recordings")
     }
 }

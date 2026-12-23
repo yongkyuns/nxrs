@@ -1,0 +1,90 @@
+# Nxrs Motion for iPhone
+
+Track a journey with the CoreS3 and your iPhone, record both IMUs and GNSS at
+their full sensor rates, and share a recording for navigation analysis on your
+computer. The standalone app uses the existing authenticated Bluetooth protocol
+and requires no camera gateway enrollment.
+
+## Connect and record
+
+1. Open `clients/ios/NxrsMotion.xcodeproj` and run the **NxrsMotion** scheme
+   on an iPhone running iOS 16 or later. Select your signing team in Xcode.
+2. Start the Motion Tracker firmware on the CoreS3 and tap **Pair** on its
+   screen. In Nxrs Motion, tap **Pair**, then **Scan pairing code**. Allow
+   camera and Bluetooth access. Entering the 64-digit key also works.
+3. On **Live**, enable iPhone location if you want your phone on the map.
+   Blue is the iPhone, teal the qualified fused tracker estimate, and orange
+   the receiver's raw GNSS fix. The phone arrow uses its available true
+   heading or course. Tracker arrows indicate direction of travel calculated
+   from successive valid positions, with a dot when direction is unavailable.
+   The current firmware does not transmit the tracker attitude heading.
+4. Tap **Start recording** when full-rate export is live. The screen stays
+   awake while connected. Check the received and missed counters and expand
+   **Live graphs** to inspect acceleration and angular velocity.
+5. Tap **Stop recording**. Open **Recordings** to browse, scrub or play back
+   the route and inspect raw IMU windows. Share the original NDJSON file to
+   your Mac via AirDrop, Files or another system sharing destination.
+
+A successful pairing saves the key and peripheral identifier in the iPhone's
+device-only Keychain. Reopening the app reconnects automatically while the
+firmware still accepts that key. The CoreS3's current pairing lasts one hour
+and is recreated when its firmware restarts. Scan again when that key changes.
+Keep the app open during capture; temporary radio loss retries with up to a 30-second backoff.
+Use **Device → Forget tracker** to remove the saved pairing.
+
+Backgrounding pauses Bluetooth and marks a recording interrupted. The phone
+resumes when foregrounded. Loss and interruptions remain explicit in the archive.
+A recording with no valid position fixes can still contain the complete IMU
+streams.
+
+## Use the phone's network
+
+The Device tab supports two independent endpoints.
+
+- **GNSS assistance relay** forwards the firmware's existing authenticated
+  byte tunnel to the configured IPv4 address and port. Start the tracker
+  with `--aiding-via-phone --time-relay IPV4:PORT --time-pin SHA256 --aiding live`.
+  Enter that same endpoint on the phone. The tracker validates its relay pin.
+  Map tiles can also be downloaded through the paired phone.
+- **Gateway collector** sends current tracker summaries over the phone's IP
+  connection with TLS 1.3 and the configured SHA-256 certificate fingerprint.
+  Enter the collector IPv4 address, port, fingerprint and report interval.
+  Reconnect to apply the settings. This uses the same v1 summary schema as the
+  firmware's direct collector, omits an upload backlog, and leaves raw
+  recordings local. A tracker-only cellular subscription is unnecessary.
+
+See [the firmware guide](../../app/motion-tracker/README.md#live-iphone-data-over-bluetooth)
+for device setup, pairing and transport limits.
+
+## Recording format and migration
+
+The existing `nxrs-motion-tracker` v1 NDJSON header, sensor rows, source
+sequences, common monotonic/UTC timestamps and completion footer are retained.
+Optional `position` rows contain the qualified navigation estimate and its
+original microsecond timestamp. Sensor writing remains on the bounded writer
+queue independently of rendering or telephone network progress. Playback scans
+files off the UI thread, indexes raw IMU ranges and bounds retained map points.
+
+Share existing tracker files from Nxrs Home Settings, save them to Files, then
+tap **Import archive** in Nxrs Motion Recordings. iOS isolates the two apps'
+local storage. The new app imports the original file without modifying its
+measurements. [Run a recording through the NuttX sensor replay](../../tests/nuttx-std/tracker-sim/README.md#replay-an-iphone-recording)
+for deterministic processing on the computer.
+
+## Build and test
+
+```sh
+cd clients/ios
+swift test --jobs 2 -Xswiftc -warnings-as-errors
+xcodebuild -project NxrsMotion.xcodeproj -scheme NxrsMotion \
+  -destination 'platform=iOS Simulator,id=YOUR_SIMULATOR_ID' \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test
+```
+
+The simulator exercises the production parser, full-rate reception, loss
+accounting, notification reassembly, saved pairing, map and archive playback.
+The UI test navigates the live graphs, device settings, recording library and
+playback using a labeled preview archive. A Mac loopback test verified a
+real TLS 1.3 P-256 collector with matching and incorrect fingerprints. Physical
+Bluetooth pairing, sustained recording, heading and live network collector
+delivery require qualification on a real iPhone with the CoreS3.

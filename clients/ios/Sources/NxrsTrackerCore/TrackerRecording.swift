@@ -40,6 +40,7 @@ public final class TrackerRecording: @unchecked Sendable {
         var chunk_sequence: UInt64?
         var hex: String?
         var native_loss: String?
+        var position: TrackerTelemetry.Position?
     }
 
     private static let format = "nxrs-motion-tracker"
@@ -87,7 +88,11 @@ public final class TrackerRecording: @unchecked Sendable {
         queue.async {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try Data().write(to: self.working, options: .withoutOverwriting)
+                try Data().write(to: self.working, options: [.withoutOverwriting, .completeFileProtection])
+                var privateDirectory = directory
+                var attributes = URLResourceValues()
+                attributes.isExcludedFromBackup = true
+                try privateDirectory.setResourceValues(attributes)
                 self.handle = try FileHandle(forWritingTo: self.working)
                 try self.write([Row(type: "header", format: Self.format, version: 1)])
             } catch {
@@ -147,6 +152,14 @@ public final class TrackerRecording: @unchecked Sendable {
                 rows.append(row)
             }
             try self.write(rows)
+        }
+    }
+
+    /// Auxiliary positions are low-rate metadata. Sensor samples retain priority.
+    public func append(position: TrackerTelemetry.Position) {
+        guard position.valid else { return }
+        submit(1, bestEffort: true) {
+            try self.write([Row(type: "position", position: position)])
         }
     }
 

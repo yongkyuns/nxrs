@@ -1,38 +1,53 @@
 import Foundation
 import UIKit
 import XCTest
-@testable import NxrsMonitor
+@testable import NxrsMotion
 
 @MainActor final class TrackerSessionTests: XCTestCase {
     private let dashboard = Data(("""
         {"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":45,"lon_deg":-76,"speed_mps":2}}
         """ + "\n").utf8)
 
-    func testActiveTrackerKeepsScreenAwakeOnlyInForegroundWhenEnabled() throws {
-        let suite = "TrackerSessionTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let initial = UIApplication.shared.isIdleTimerDisabled
-        defer {
-            UIApplication.shared.isIdleTimerDisabled = initial
-            defaults.removePersistentDomain(forName: suite)
-        }
-        let settings = HomeSettings(defaults: defaults)
-        let model = MonitorModel(settings: settings)
-        model.setTrackerActive(true)
-        XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
-        model.setForeground(false)
-        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
-        model.setForeground(true)
-        XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
-        model.setTrackerActive(false)
-        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
-        settings.preferences.keepScreenAwake = false
-        model.setTrackerActive(true)
-        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+    func testPairingSurvivesNewStoreAndForgetRemovesIt() throws {
+        let service = "org.nxrs.motion.tests.\(UUID())"
+        let store = TrackerPairingStore(service: service)
+        defer { try? store.remove() }
+        XCTAssertNil(try store.read())
+        let peer = UUID()
+        let key = String(repeating: "a", count: 64)
+        try store.save(TrackerPairing(key: key, peer: peer))
+        let restored = try XCTUnwrap(TrackerPairingStore(service: service).read())
+        XCTAssertEqual(restored.peer, peer)
+        XCTAssertEqual(restored.key, key)
+        try store.remove()
+        XCTAssertNil(try TrackerPairingStore(service: service).read())
+    }
+
+    func testMapBearingUsesNorthAndRejectsStationaryPoints() throws {
+        let origin = MapPoint(latitude: 45, longitude: -76)
+        let north = MapPoint(latitude: 45.001, longitude: -76)
+        let east = MapPoint(latitude: 45, longitude: -75.999)
+        XCTAssertNil(origin.course(from: origin))
+        XCTAssertEqual(try XCTUnwrap(north.course(from: origin)), 0, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(east.course(from: origin)), 90, accuracy: 0.01)
+    }
+
+    func testFusedTrackClearsWhenDashboardExpires() throws {
+        let tracker = TrackerConnection(present: { _ in })
+        let start = ContinuousClock.now
+        let summary = Data((#"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"},"position":{"timestamp_us":1000,"lat_deg":45,"lon_deg":-76,"imu":1}}"# + "\n").utf8)
+        XCTAssertTrue(tracker.receiveAuthenticatedData(summary, at: start))
+        XCTAssertEqual(tracker.presentation.fusedRoute.count, 1)
+        XCTAssertTrue(tracker.receiveAuthenticatedData(summary, at: start.advanced(by: .seconds(1))))
+        XCTAssertEqual(tracker.presentation.fusedRoute.count, 1)
+        XCTAssertTrue(tracker.refreshTelemetry(at: start.advanced(by: .seconds(6))))
+        XCTAssertNil(tracker.presentation.reading)
+        tracker.stop()
+        XCTAssertTrue(tracker.presentation.fusedRoute.isEmpty)
     }
 
     func testTwoMinutesOfSensorBatchesKeepWorkingAfterTheDashboardExpires() throws {
-        let tracker = TrackerConnection { _ in }
+        let tracker = TrackerConnection(present: { _ in })
         let start = ContinuousClock.now
         XCTAssertTrue(tracker.receiveAuthenticatedData(dashboard, at: start))
         for first in stride(from: 0, to: 12_000, by: 4) {
@@ -58,7 +73,7 @@ import XCTest
     }
 
     func testSampleGapMarksTheExportIncompleteAndRetirementResetsTheCounters() {
-        let tracker = TrackerConnection { _ in }
+        let tracker = TrackerConnection(present: { _ in })
         let start = ContinuousClock.now
         XCTAssertTrue(tracker.receiveAuthenticatedData(batch(0..<1), at: start))
         XCTAssertTrue(tracker.receiveAuthenticatedData(batch(2..<3), at: start.advanced(by: .seconds(1))))
@@ -71,7 +86,7 @@ import XCTest
     }
 
     func testCaptureOverflowEndsTheExportWithAnExplicitStatus() {
-        let tracker = TrackerConnection { _ in }
+        let tracker = TrackerConnection(present: { _ in })
         let prefix = batch(0..<1)
         let firstMissing = Data([0xa5, 2, 5, 0, 2, 1, 0, 0, 0])
         XCTAssertFalse(tracker.receiveAuthenticatedData(prefix + firstMissing, at: .now))
@@ -80,7 +95,7 @@ import XCTest
     }
 
     func testDashboardTrafficDoesNotExtendSampleDeadline() {
-        let tracker = TrackerConnection { _ in }
+        let tracker = TrackerConnection(present: { _ in })
         let start = ContinuousClock.now
         XCTAssertTrue(tracker.receiveAuthenticatedData(batch(0..<1), at: start))
         let later = start.advanced(by: .seconds(13))

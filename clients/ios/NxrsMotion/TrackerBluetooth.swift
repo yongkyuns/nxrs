@@ -112,6 +112,9 @@ struct TrackerPresentation: Sendable {
     var exporting = false
     var interruptions = 0
     var recording: TrackerRecordingState = .idle
+    var collectorStatus = "Off"
+    var fusedRoute: [TrackerTelemetry.Position] = []
+    var rawFixFresh = false
     #if DEBUG
     var transport = TrackerTransportProbe()
     #endif
@@ -119,9 +122,81 @@ struct TrackerPresentation: Sendable {
 
 @MainActor final class TrackerBluetooth: ObservableObject {
     @Published private var presentation = TrackerPresentation()
-    private lazy var connection = TrackerConnection { [weak self] snapshot in
+    @Published private(set) var savedPairing: TrackerPairing?
+    @Published private(set) var pairingError: String?
+    private let store = TrackerPairingStore()
+    private var attempt = UUID()
+    private lazy var connection = TrackerConnection(present: { [weak self] snapshot in
         self?.presentation = snapshot
+    }, authenticated: { [weak self] pairing, attempt in
+        guard let self, self.attempt == attempt else { return }
+        guard self.savedPairing?.peer != pairing.peer || self.savedPairing?.key != pairing.key else { return }
+        do {
+            try self.store.save(pairing)
+            self.savedPairing = pairing
+            self.pairingError = nil
+        } catch {
+            self.pairingError = "Could not save the pairing on this iPhone"
+        }
+    })
+
+    func restore(aidingRelay: String, collector: TrackerCollector.Configuration?) {
+        do {
+            savedPairing = try store.read()
+            if let pairing = savedPairing {
+                start(key: pairing.key, peer: pairing.peer, aidingRelay: aidingRelay, collector: collector)
+            }
+        } catch {
+            pairingError = "Could not read the saved pairing"
+        }
     }
+
+    func reconnect(aidingRelay: String, collector: TrackerCollector.Configuration?) {
+        guard let pairing = savedPairing else { return }
+        start(key: pairing.key, peer: pairing.peer, aidingRelay: aidingRelay, collector: collector)
+    }
+
+    func forget() {
+        stop()
+        do {
+            try store.remove()
+            savedPairing = nil
+            pairingError = nil
+        } catch {
+            pairingError = "Could not remove the saved pairing"
+        }
+    }
+
+    #if DEBUG
+    func showPreview() {
+        var snapshot = TrackerPresentation()
+        snapshot.status = "Secure connection"
+        snapshot.active = true
+        snapshot.exporting = true
+        snapshot.rawFixFresh = true
+        let data = Data((#"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":37.5664,"lon_deg":126.9769,"speed_mps":4.8},"position":{"timestamp_us":5000000,"lat_deg":37.5666,"lon_deg":126.9775,"imu":1}}"# + "\n").utf8)
+        var frames = TrackerExportFrames()
+        try? frames.receive(data, snapshot: { snapshot.reading = $0 }, measurement: { _ in })
+        for i in 0..<500 {
+            for source in 0..<2 {
+                let phase = Float(i) * 0.11 + Float(source)
+                snapshot.history.append(.imu(index: source, sequence: UInt32(i), receivedMS: UInt64(i * 10),
+                                             accel: [sin(phase) * 2, cos(phase) * 3, 9.8 + sin(phase) * 0.8],
+                                             gyro: [sin(phase), cos(phase), 0]))
+            }
+        }
+        for i in 0..<12 {
+            snapshot.history.append(.fix(sequence: UInt32(i), receivedMS: UInt64(i * 500),
+                                         latitude: 37.5653 + Double(i) * 0.0001,
+                                         longitude: 126.9769, speed: 4.8))
+            if let position = try? JSONDecoder().decode(TrackerTelemetry.Position.self, from: Data(
+                "{\"timestamp_us\":\(i * 500_000),\"lat_deg\":\(37.5655 + Double(i) * 0.0001),\"lon_deg\":126.9775,\"imu\":1}".utf8)) {
+                snapshot.fusedRoute.append(position)
+            }
+        }
+        presentation = snapshot
+    }
+    #endif
 
     var status: String { presentation.status }
     var reading: TrackerTelemetry? { presentation.reading }
@@ -130,15 +205,22 @@ struct TrackerPresentation: Sendable {
     var exporting: Bool { presentation.exporting }
     var interruptions: Int { presentation.interruptions }
     var recording: TrackerRecordingState { presentation.recording }
+    var fusedRoute: [TrackerTelemetry.Position] { presentation.fusedRoute }
+    var rawFixFresh: Bool { presentation.rawFixFresh }
+    var collectorStatus: String { presentation.collectorStatus }
 
     func startRecording() { connection.dispatch { $0.startRecording() } }
     func stopRecording() { connection.dispatch { $0.finishRecording(.stopped) } }
 
-    func start(key: String, aidingRelay: String = "") {
-        connection.dispatch { $0.start(key: key, aidingRelay: aidingRelay) }
+    func start(key: String, peer: UUID? = nil, aidingRelay: String = "",
+               collector: TrackerCollector.Configuration? = nil) {
+        attempt = UUID()
+        let id = attempt
+        connection.dispatch { $0.start(key: key, aidingRelay: aidingRelay, peer: peer, collector: collector, attempt: id) }
     }
 
     func stop() {
+        attempt = UUID()
         connection.dispatch { $0.stop() }
     }
 
@@ -181,6 +263,10 @@ private final class TrackerUpdates: @unchecked Sendable {
 final class TrackerConnection: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.nxrs.tracker.bluetooth", qos: .userInitiated)
     private let updates: TrackerUpdates
+    private let authenticated: @MainActor @Sendable (TrackerPairing, UUID) -> Void
+    private var attempt = UUID()
+    private var collector: TrackerCollector?
+
     #if DEBUG
     private var transportProbe = TrackerTransportProbe()
     #endif
@@ -196,8 +282,10 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         }
     }
 
-    init(present: @escaping @MainActor @Sendable (TrackerPresentation) -> Void) {
+    init(present: @escaping @MainActor @Sendable (TrackerPresentation) -> Void,
+         authenticated: @escaping @MainActor @Sendable (TrackerPairing, UUID) -> Void = { _, _ in }) {
         updates = TrackerUpdates(present: present)
+        self.authenticated = authenticated
     }
 
     func dispatch(_ operation: @escaping @Sendable (TrackerConnection) -> Void) {
@@ -306,9 +394,21 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var lastReading: ContinuousClock.Instant?
     private var lastStreamData: ContinuousClock.Instant?
     private var lastExportData: ContinuousClock.Instant?
+    private var lastRawFix: ContinuousClock.Instant?
 
-    func start(key: String, aidingRelay: String = "") {
+    func start(key: String, aidingRelay: String = "", peer: UUID? = nil,
+               collector configuration: TrackerCollector.Configuration? = nil, attempt: UUID = UUID()) {
         stop()
+        self.attempt = attempt
+        collector = nil
+        presentation.collectorStatus = "Off"
+        if let configuration {
+            guard configuration.valid else { presentation.status = "Invalid collector settings"; return }
+            collector = TrackerCollector(configuration: configuration, queue: queue) { [weak self] status in
+                self?.presentation.collectorStatus = status
+            }
+            presentation.collectorStatus = "Waiting for tracker"
+        }
         #if DEBUG
         transportProbe = TrackerTransportProbe()
         #endif
@@ -323,6 +423,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             return
         }
         pairingKey = bytes
+        pairedTracker = peer
         presentation.interruptions = 0
         presentation.active = true
         connect()
@@ -365,7 +466,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     func startRecording() {
-        guard presentation.active, presentation.exporting, recording == nil else { return }
+        guard presentation.active, presentation.exporting, capture.hasData, recording == nil else { return }
         do {
             recording = TrackerRecording(directory: try TrackerRecording.directory()) { [weak self] result in
                 self?.dispatch { connection in
@@ -408,6 +509,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         requiresExport = false
         retries = 0
         retireConnection()
+        collector = nil
+        presentation.collectorStatus = "Off"
         if let accepted {
             presentation.history = accepted
             presentation.exporting = exporting
@@ -430,7 +533,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     private func recover(_ message: String) {
-        guard pairedTracker != nil, retries < 3 else {
+        guard pairedTracker != nil else {
             stop(message)
             return
         }
@@ -438,8 +541,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         interruptRecording(.reconnecting)
         retireConnection()
         presentation.status = "Reconnecting to tracker"
-        let delay = 1 << retries
-        retries += 1
+        let delay = min(30, 1 << min(retries, 5))
+        retries = min(retries + 1, 5)
         let token = generation
         queue.asyncAfter(deadline: .now() + .seconds(delay)) { [weak self] in
             guard let self, self.generation == token else { return }
@@ -450,9 +553,14 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private func retireConnection() {
         generation = UUID()
         presentation.reading = nil
+        presentation.fusedRoute = []
+        collector?.stop()
+        if collector != nil { presentation.collectorStatus = "Waiting for tracker" }
         lastReading = nil
         lastStreamData = nil
         lastExportData = nil
+        lastRawFix = nil
+        presentation.rawFixFresh = false
         relayTimer?.cancel()
         relayTimer = nil
         manager?.stopScan()
@@ -591,6 +699,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         if let last = lastExportData ?? lastStreamData, last.duration(to: now) > .seconds(12) {
             return false
         }
+        if let last = lastRawFix, last.duration(to: now) > .seconds(3), presentation.rawFixFresh {
+            presentation.rawFixFresh = false
+        }
         if let last = lastReading, last.duration(to: now) > .seconds(4), presentation.reading != nil {
             presentation.reading = nil
             if !notifying { presentation.status = "Waiting for tracker data" }
@@ -613,12 +724,23 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                     return
                 }
                 self.pairedTracker = self.peripheral?.identifier
+                if let peer = self.pairedTracker, let key = self.pairingKey {
+                    let pairing = TrackerPairing(key: key.map { String(format: "%02x", $0) }.joined(), peer: peer)
+                    let notify = self.authenticated
+                    let id = self.attempt
+                    DispatchQueue.main.async { notify(pairing, id) }
+                }
                 self.presentation.status = self.notifying ? "Secure connection" : "Dashboard only"
                 if self.notifying {
                     self.presentation.exporting = true
                 }
                 self.receiveTelemetry(client, token: token)
-            case .failed: self.recover("Tracker authentication or connection failed")
+            case .failed(let error):
+                if case .tls = error, self.retries >= 3 {
+                    self.stop("Tracker authentication failed. Scan a new pairing code.")
+                } else {
+                    self.recover("Tracker authentication or connection failed")
+                }
             default: break
             }
         }
@@ -669,7 +791,14 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 }
                 recording.append(measurements)
             }
-            for item in measurements { capture.append(item) }
+            for item in measurements {
+                let before = capture.counts[2].received
+                capture.append(item)
+                if capture.counts[2].received != before {
+                    lastRawFix = now
+                    if !presentation.rawFixFresh { presentation.rawFixFresh = true }
+                }
+            }
             capture.trim()
             if lastPlot.map({ $0.duration(to: now) >= .milliseconds(100) }) ?? true {
                 lastPlot = now
@@ -687,6 +816,12 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         }
         if let newest {
             presentation.reading = newest
+            if let position = newest.position, position.timestampUS != presentation.fusedRoute.last?.timestampUS {
+                presentation.fusedRoute.append(position)
+                if presentation.fusedRoute.count > 600 { presentation.fusedRoute.removeFirst() }
+                if !recordingPaused { recording?.append(position: position) }
+            }
+            collector?.offer(newest)
             lastReading = now
             requestExport(telemetry: newest, at: now)
             if let tlsClient { updateTile(newest.tile, client: tlsClient, token: generation) }

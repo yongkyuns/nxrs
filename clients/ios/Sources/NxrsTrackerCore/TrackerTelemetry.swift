@@ -1,7 +1,7 @@
 import Foundation
 
 public struct TrackerTelemetry: Decodable, Sendable {
-    public enum Status: String, Decodable, Sendable {
+    public enum Status: String, Codable, Sendable {
         case waiting, live, stale, fault
     }
 
@@ -19,7 +19,7 @@ public struct TrackerTelemetry: Decodable, Sendable {
         }
     }
 
-    public struct GNSS: Decodable, Sendable {
+    public struct GNSS: Codable, Sendable {
         public let state: Status
         public let sequence: UInt64?
         public let receivedMS: UInt64?
@@ -34,7 +34,23 @@ public struct TrackerTelemetry: Decodable, Sendable {
         }
     }
 
+    public struct Position: Codable, Equatable, Sendable {
+        public let timestampUS: UInt64
+        public let latitude: Double
+        public let longitude: Double
+        public let imu: Int
+
+        enum CodingKeys: String, CodingKey {
+            case timestampUS = "timestamp_us", latitude = "lat_deg", longitude = "lon_deg", imu
+        }
+
+        public var valid: Bool {
+            (-90...90).contains(latitude) && (-180...180).contains(longitude) && (1...2).contains(imu)
+        }
+    }
+
     public let v: Int
+    public let position: Position?
     public let imu: [IMU]
     public let gnss: GNSS
     public let tile: TrackerTile?
@@ -43,8 +59,33 @@ public struct TrackerTelemetry: Decodable, Sendable {
     public let imuScaleBits: [[UInt32]?]?
     public let syslogVersion: Int?
 
+    /// The collector accepts the same summary schema over a phone IP connection.
+    public func collectorSummary() throws -> Data {
+        struct Summary: Encodable {
+            let v = 1
+            let kind = "summary"
+            let imu: [Status]
+            let imu1_received_ms: UInt64?
+            let gnss: GNSS
+
+            enum CodingKeys: String, CodingKey { case v, kind, imu, imu1_received_ms, gnss }
+            func encode(to encoder: Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encode(v, forKey: .v)
+                try fields.encode(kind, forKey: .kind)
+                try fields.encode(imu, forKey: .imu)
+                try fields.encode(imu1_received_ms, forKey: .imu1_received_ms)
+                try fields.encode(gnss, forKey: .gnss)
+            }
+        }
+        var bytes = try JSONEncoder().encode(Summary(imu: imu.map(\.state), imu1_received_ms: imu.first?.receivedMS, gnss: gnss))
+        bytes.append(10)
+        guard bytes.count <= 288 else { throw TrackerFrames.FrameError.invalidRecord }
+        return bytes
+    }
+
     enum CodingKeys: String, CodingKey {
-        case v, imu, gnss, tile, relay, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
+        case v, imu, gnss, position, tile, relay, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
         case syslogVersion = "syslog_version"
     }
 }
@@ -125,7 +166,7 @@ public struct TrackerFrames {
                           }
                           return imu.sequence == nil && imu.acceleration == nil && imu.gyro == nil
                       }),
-                      valid(frame.gnss)
+                      valid(frame.gnss), frame.position?.valid != false
                 else { throw FrameError.invalidRecord }
                 emit(frame)
             } else {

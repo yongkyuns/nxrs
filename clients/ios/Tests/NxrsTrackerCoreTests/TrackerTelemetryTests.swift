@@ -5,6 +5,26 @@ import XCTest
 @testable import NxrsTrackerCore
 
 final class TrackerTelemetryTests: XCTestCase {
+    func testFusedPositionIsIndependentAndPhoneCollectorUsesExistingSummary() throws {
+        let line = #"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"},"position":{"timestamp_us":123000,"lat_deg":45,"lon_deg":-76,"imu":2}}"# + "\n"
+        var frames = TrackerExportFrames()
+        var reading: TrackerTelemetry?
+        try frames.receive(Data(line.utf8), snapshot: { reading = $0 }, measurement: { _ in })
+        let snapshot = try XCTUnwrap(reading)
+        XCTAssertEqual(snapshot.position?.latitude, 45)
+        XCTAssertEqual(snapshot.position?.imu, 2)
+        XCTAssertEqual(snapshot.gnss.state, .stale)
+        let bytes = try snapshot.collectorSummary()
+        XCTAssertEqual(bytes.last, 10)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(json["kind"] as? String, "summary")
+        XCTAssertEqual(json["imu"] as? [String], ["waiting", "waiting"])
+        XCTAssertTrue(json["imu1_received_ms"] is NSNull)
+        XCTAssertEqual((json["gnss"] as? [String: String])?["state"], "stale")
+        XCTAssertThrowsError(try frames.receive(Data(line.replacingOccurrences(of: "45", with: "95").utf8),
+                                                snapshot: { _ in }, measurement: { _ in }))
+    }
+
     func testSplitFramesPreserveIndependentSensorsAndRejectUnknownVersions() throws {
         let waiting = #"{"v":1,"imu":[{"state":"waiting"},{"state":"fault"}],"gnss":{"state":"stale"}}"#
         let live = #"{"v":1,"imu":[{"state":"live","seq":4,"accel_mps2":[0,1,9.8],"gyro_rps":[0,0,0]},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":45,"lon_deg":-80,"speed_mps":1}}"#

@@ -35,9 +35,9 @@ final class TrackerQualification: ObservableObject {
     @Published private(set) var streams: [Stream] = []
 
     private let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    private lazy var connection = TrackerConnection { [weak self] snapshot in
+    private lazy var connection = TrackerConnection(present: { [weak self] snapshot in
         self?.update(snapshot)
-    }
+    })
     private var runID: UUID?
     private var durationSeconds: UInt64 = 0
     private var deadline: Task<Void, Never>?
