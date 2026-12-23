@@ -32,12 +32,23 @@ responses for the route and the filtered OpenStreetMap data used to render them.
 Its manifest records the original sample counts, timing, file hashes and
 source revisions. The site build validates these hashes before publication.
 
+The recorded image reserves a 150 KiB RGB565 framebuffer in emulated PSRAM.
+The LCD fixture copies complete SPI pixel rows to it, and the browser converts
+the finished frame to RGBA. This avoids per-pixel palette packing on the
+emulated CPU while preserving the firmware's display and sensor timing.
+
+Matched Chromium runs on Apple M6, with **Run as fast as possible** enabled,
+measured 3.0× to 7.7× real time before the first GNSS fix and 2.4× to 5.2×
+during the initial geographic map exchange. ESP-EMU execution accounted for
+about 99% of wall time before the change. A fourfold larger emulation batch
+made almost no difference. These rates vary with workload and browser host.
+
 Prepare the complete recording following the
 [playback instructions](../../../tools/sensor-playback.md) (no window), then
 build with the recorded drive profile and its playback overlay.
 
 ```sh
-NXRS_TARGET_C_FLAGS="-DTRACKER_DEMO_AUTOSTART -DTRACKER_DEMO_RECORDED -DTRACKER_MAP_PANEL" \
+NXRS_TARGET_C_FLAGS="-DTRACKER_DEMO_AUTOSTART -DTRACKER_DEMO_RECORDED" \
   cargo nxrs build --app motion-tracker --profile esp32s3-esp-emu-tracker-drive \
     --overlay target/playback/recording.toml \
     --target-c-source tests/nuttx-std/tracker-sim/devices.c \
