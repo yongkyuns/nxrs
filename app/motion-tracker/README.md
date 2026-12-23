@@ -37,12 +37,13 @@ a second source. Arbitrary sensor counts require a deliberate protocol extension
 
 ## Connectivity
 
-Choose the IP route when starting the tracker. With no managed link requested,
+Choose the permitted IP bearers when starting the tracker. With no managed link requested,
 collector and relay endpoints use ordinary OS IP sockets, so Ethernet or an
 already configured Wi-Fi connection works without opening a radio session.
 
-- `--wifi-ssid NAME` joins an open Wi-Fi network. For WPA2 Personal, add
-  `--wifi-password-file PATH` pointing to a file containing the passphrase.
+- `--wifi-ssid NAME --wifi-password-file PATH` joins a WPA2 Personal network.
+  An intentionally open network requires `--wifi-ssid NAME --wifi-open`.
+  Missing or empty protected credentials are rejected.
 - `--cellular-apn APN` selects a managed PPP link.
 - `--collector IPv4:PORT --collector-pin SHA256` enables pinned TLS summaries
   on the selected IP route. `--collector-report-secs` controls that cadence.
@@ -50,8 +51,14 @@ already configured Wi-Fi connection works without opening a radio session.
   BLE peripheral. Pairing is available from the display, too.
 
 A managed Wi-Fi or cellular session needs the corresponding HAL binding in
-the product profile. Select at most one managed IP route. Maps use BLE or a
-configured nonmetered IP relay. BLE remains available during IP recovery.
+the product profile. With both configured, supply both network arguments
+to prefer Wi-Fi for summaries and GNSS assistance, and allow cellular
+when Wi-Fi loses admission. Maps may use Wi-Fi, explicitly selected system
+networking or the authenticated phone. Bulk maps never fall back to managed
+cellular. The actual cost of Wi-Fi and system networking is unknown, so
+configure those routes only when their cost is acceptable. BLE remains
+independent of IP recovery. Simultaneous physical radio qualification is
+tracked in #425 and #657.
 
 ## Vehicle navigation
 

@@ -1,6 +1,6 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
-use connectivity::{Egress, LinkState};
+use connectivity::AdmittedRoute;
 use std::io;
 use std::time::{Duration, Instant};
 use telemetry::{collector, Snapshot};
@@ -39,7 +39,7 @@ impl Retry {
 pub(super) struct Output<'a> {
     endpoint: Endpoint,
     reports: collector::Reports,
-    generation: u64,
+    route: Option<AdmittedRoute>,
     dial: Option<TcpDial>,
     upload: Option<collector::Upload<'a>>,
     ingress_route: bool,
@@ -55,7 +55,7 @@ impl<'a> Output<'a> {
             endpoint: config.endpoint,
             reports: collector::Reports::new(config.interval, now)
                 .expect("report interval validated before spawn"),
-            generation: 0,
+            route: None,
             dial: None,
             upload: None,
             ingress_route: false,
@@ -68,14 +68,14 @@ impl<'a> Output<'a> {
 
     pub fn service(
         &mut self,
-        link: LinkState,
+        route: Option<AdmittedRoute>,
         ingress: bool,
         now: Instant,
         identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
         snapshot: impl FnOnce() -> Snapshot,
     ) {
-        if link.generation != self.generation {
-            self.generation = link.generation;
+        if route != self.route {
+            self.route = route;
             self.dial = None;
             self.upload = None;
             self.idle_until = None;
@@ -83,7 +83,7 @@ impl<'a> Output<'a> {
             self.tcp_retry = Retry::new(now);
             self.tls_retry = Retry::new(now);
         }
-        let Ok(egress) = link.egress() else {
+        let Some(route) = route else {
             return;
         };
         if let Some(upload) = self.upload.as_mut() {
@@ -111,13 +111,14 @@ impl<'a> Output<'a> {
         if now < self.tcp_retry.next.max(self.tls_retry.next) {
             return;
         }
-        let result = self.connect(now, egress);
+        let result = self.connect(now, route);
         match result {
             Ok(Some(socket)) => {
                 self.dial = None;
                 self.tcp_retry = Retry::new(now);
                 self.ingress_route = socket.local_addr().is_ok_and(|local| {
-                    link.address()
+                    route
+                        .address()
                         .is_some_and(|address| local.ip() == std::net::IpAddr::V4(address))
                 });
                 match identity()
@@ -160,13 +161,17 @@ impl<'a> Output<'a> {
         Ok(admitted)
     }
 
-    fn connect(&mut self, now: Instant, egress: Egress) -> io::Result<Option<std::net::TcpStream>> {
+    fn connect(
+        &mut self,
+        now: Instant,
+        route: AdmittedRoute,
+    ) -> io::Result<Option<std::net::TcpStream>> {
         if let Some(dial) = self.dial.as_mut() {
             return dial.poll(now);
         }
         self.dial = Some(TcpDial::start_on(
             self.endpoint.address,
-            egress.interface_index(),
+            route.interface_index(),
             now + CONNECT_TIMEOUT,
         )?);
         Ok(None)
@@ -180,10 +185,8 @@ impl<'a> Output<'a> {
         self.tls_retry.later(now);
     }
 
-    pub fn next_service(&self, link: LinkState, poll: Instant) -> Option<Instant> {
-        if link.egress().is_err() {
-            return None;
-        }
+    pub fn next_service(&self, route: Option<AdmittedRoute>, poll: Instant) -> Option<Instant> {
+        route?;
         Some(if self.dial.is_some() || self.upload.is_some() {
             self.idle_until.unwrap_or(poll)
         } else {

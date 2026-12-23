@@ -3,7 +3,7 @@
 use ble::peripheral;
 use std::{
     io::{self, Read, Write},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub use ble::peripheral::{Link, Listener, Wake};
@@ -91,6 +91,10 @@ impl<T: Link> tls::Stream for Bearer<T> {
     }
 }
 
+// A peer that never finishes authentication must not occupy the listener
+// until the much longer, user-visible pairing lease expires.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Retire the TLS stream before the listener that owns its native resources.
 pub struct Pairing<'a, L: Listener> {
     connection: Option<tls::Connection<'a, Bearer<L::Transport>>>,
@@ -100,6 +104,7 @@ pub struct Pairing<'a, L: Listener> {
     live: bool,
     paired: bool,
     expires: Instant,
+    handshake_deadline: Option<Instant>,
 }
 
 pub fn listen(services: BleServices, wake: Wake) -> Result<impl Listener, PairingError> {
@@ -121,6 +126,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
             live: false,
             paired: false,
             expires,
+            handshake_deadline: None,
         })
     }
 
@@ -178,14 +184,20 @@ impl<'a, L: Listener> Pairing<'a, L> {
             .and_then(|listener| listener.notification_retry_at(poll))
     }
     pub fn connection(&self) -> Option<&tls::Connection<'a, Bearer<L::Transport>>> {
-        self.connection.as_ref()
+        self.connection
+            .as_ref()
+            .filter(|_| self.live && Instant::now() < self.expires)
     }
     pub fn connection_mut(&mut self) -> Option<&mut tls::Connection<'a, Bearer<L::Transport>>> {
+        if self.expire(Instant::now()) {
+            return None;
+        }
         self.connection.as_mut().filter(|_| self.live)
     }
 
     pub fn retire(&mut self) {
         self.connection = None;
+        self.handshake_deadline = None;
         self.live = false;
     }
 
@@ -206,7 +218,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
     // TLS construction initializes a record buffer. Keep that scratch outside
     // the application protocol's service frame.
     #[inline(never)]
-    fn accept_connection(&mut self) -> io::Result<()> {
+    fn accept_connection(&mut self, now: Instant) -> io::Result<()> {
         if let Some(stream) = self
             .listener
             .as_mut()
@@ -214,6 +226,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
             .accept()
             .map_err(|_| io::ErrorKind::NotConnected)?
         {
+            self.handshake_deadline = Some((now + HANDSHAKE_TIMEOUT).min(self.expires));
             self.connection = Some(self.identity.accept_pairing(Bearer(stream), &self.key)?);
         }
         Ok(())
@@ -223,26 +236,44 @@ impl<'a, L: Listener> Pairing<'a, L> {
         if self.expire(now) {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let result = self.progress();
+        let result = self.progress(now);
+        let completed = Instant::now().max(now);
+        if self.expire(completed) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if self
+            .handshake_deadline
+            .is_some_and(|deadline| completed >= deadline)
+        {
+            self.retire();
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if self.live {
+            self.handshake_deadline = None;
+            self.paired = true;
+        }
         if result.is_err() {
             self.retire();
         }
         result
     }
 
-    fn progress(&mut self) -> io::Result<()> {
+    fn progress(&mut self, now: Instant) -> io::Result<()> {
+        if self
+            .handshake_deadline
+            .is_some_and(|deadline| now >= deadline)
+        {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         self.listener
             .as_mut()
             .ok_or(io::ErrorKind::NotConnected)?
             .service()?;
         if self.connection.is_none() {
-            self.accept_connection()?;
+            self.accept_connection(now)?;
         }
         if let Some(connection) = self.connection.as_mut() {
             self.live = connection.poll()?;
-            if self.live {
-                self.paired = true;
-            }
         }
         Ok(())
     }
@@ -257,7 +288,9 @@ impl<L: Listener> Drop for Pairing<'_, L> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::Cell, rc::Rc, time::Duration};
+    use std::{cell::Cell, rc::Rc, sync::Mutex, time::Duration};
+
+    static TLS_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     struct Peer(Rc<Cell<bool>>);
     impl Drop for Peer {
@@ -301,10 +334,44 @@ mod tests {
     }
 
     #[test]
+    fn stalled_handshake_releases_the_peer_without_expiring_pairing() {
+        if !tls::Identity::SUPPORTS_PAIRING {
+            return;
+        }
+        let _sdk = TLS_TEST_LOCK.lock().unwrap();
+        let mut identity = tls::open().unwrap();
+        identity.reserve_connection_buffers(1).unwrap();
+        let accepts = Rc::new(Cell::new(0));
+        let retired = Rc::new(Cell::new(false));
+        let peer_retired = Rc::new(Cell::new(false));
+        let listener = TestListener {
+            accepts: accepts.clone(),
+            retired: retired.clone(),
+            peer_retired: peer_retired.clone(),
+        };
+        let now = Instant::now();
+        let mut pairing = Pairing::new(listener, &identity, now + HANDSHAKE_TIMEOUT * 2).unwrap();
+        pairing.poll(now).unwrap();
+        assert!(pairing.active());
+        assert!(pairing.connection().is_none());
+        assert!(pairing.connection_mut().is_none());
+        assert_eq!(
+            pairing.poll(now + HANDSHAKE_TIMEOUT).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(peer_retired.get());
+        assert!(!retired.get());
+        assert_eq!(pairing.view().link, BleStatus::Pairing);
+        pairing.poll(now + HANDSHAKE_TIMEOUT).unwrap();
+        assert_eq!(accepts.get(), 2);
+    }
+
+    #[test]
     fn expiry_retires_listener_and_refuses_new_peers() {
         if !tls::Identity::SUPPORTS_PAIRING {
             return;
         }
+        let _sdk = TLS_TEST_LOCK.lock().unwrap();
         let mut identity = tls::open().unwrap();
         identity.reserve_connection_buffers(1).unwrap();
         let accepts = Rc::new(Cell::new(0));
