@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import tarfile
@@ -11,6 +12,9 @@ GUIDE = 'website/guide/motion-tracker.md'
 ROUTE = 'demos/motion-tracker/'
 SOURCE = 'tests/browser/tracker-demo'
 ARCHIVE = 'website/examples/motion-tracker/assets.tar.gz'
+DRIVE_ARCHIVE = 'website/examples/motion-tracker/recorded-drive.tar.gz'
+DRIVE_FILES = {'firmware.bin', 'symbols.mjs', 'tiles.bin', 'manifest.json',
+               'osm-data.json.gz', 'map-query.txt', 'imu_gnss_fusion-LICENSE.txt'}
 FILES = {
     'esp_emu.js', 'esp_emu_bg.wasm', 'esp_cosim_pb.js', 'jsQR.js',
     'nuttx.merged.bin', 'symbols.mjs', 'tls-client.mjs', 'tls-client.wasm',
@@ -24,13 +28,11 @@ RUNTIME = (
 )
 
 
-def install(root: Path, output: Path) -> dict:
-    archive = root / ARCHIVE
-    destination = output / ROUTE
+def extract(archive: Path, destination: Path, files: set[str]) -> None:
     destination.mkdir(parents=True)
     with tarfile.open(archive, 'r:gz') as bundle:
         members = bundle.getmembers()
-        if (len(members) != len(FILES) or {member.name for member in members} != FILES
+        if (len(members) != len(files) or {member.name for member in members} != files
                 or any(not member.isfile() or not 0 < member.size <= 8 * 1024 * 1024 for member in members)):
             raise ValueError('unexpected files in the Motion Tracker demo asset bundle')
         for member in members:
@@ -38,9 +40,31 @@ def install(root: Path, output: Path) -> dict:
             file.parent.mkdir(exist_ok=True)
             with bundle.extractfile(member) as data, file.open('wb') as out:
                 shutil.copyfileobj(data, out)
+
+
+def install(root: Path, output: Path) -> dict:
+    archive = root / ARCHIVE
+    drive_archive = root / DRIVE_ARCHIVE
+    destination = output / ROUTE
+    extract(archive, destination, FILES)
+    drive = destination / 'drive'
+    extract(drive_archive, drive, DRIVE_FILES)
+    manifest = json.loads((drive / 'manifest.json').read_text())
+    if manifest['schema'] != 1 or set(manifest['files']) != DRIVE_FILES - {'manifest.json'}:
+        raise ValueError('unexpected recorded drive manifest')
+    for name, expected in manifest['files'].items():
+        data = (drive / name).read_bytes()
+        if len(data) != expected['bytes'] or hashlib.sha256(data).hexdigest() != expected['sha256']:
+            raise ValueError(f'recorded drive asset mismatch: {name}')
+    # The package covers the entire public recording, including the GNSS outages.
+    if (manifest['streams']['imu']['rows'], manifest['streams']['gnss']['rows'],
+            manifest['time']['duration_us']) != (213790, 3710, 2148502716):
+        raise ValueError('recorded drive is incomplete')
     for name in RUNTIME:
         shutil.copyfile(root / SOURCE / name, destination / name)
     shutil.copyfile(root / 'tests/browser/esp32s3-preemption/browser_devices.js',
                     destination / 'browser_devices.js')
     return {'asset_archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
-            'firmware_sha256': hashlib.sha256((destination / 'nuttx.merged.bin').read_bytes()).hexdigest()}
+            'firmware_sha256': hashlib.sha256((destination / 'nuttx.merged.bin').read_bytes()).hexdigest(),
+            'recorded_drive_archive_sha256': hashlib.sha256(drive_archive.read_bytes()).hexdigest(),
+            'recorded_drive_firmware_sha256': manifest['files']['firmware.bin']['sha256']}

@@ -11,6 +11,9 @@ let worker;
 let freshness;
 let samples;
 let mapReplies;
+let recording;
+const scenario = element('scenario');
+const fast = element('fast');
 let pointerId = null;
 let lastPoint;
 let serialOutput = '';
@@ -48,6 +51,15 @@ function renderTelemetry(data) {
     sample(data.imu[0], 'imu1', acceleration);
     sample(data.imu[1], 'imu2', acceleration);
     sample(data.gnss, 'gnss', source => `${source.lat_deg.toFixed(6)}°, ${source.lon_deg.toFixed(6)}°`);
+    if (recording && data.imu[0].state === 'live') {
+        const elapsed = Math.min(recording.duration, (data.imu[0].seq - 1) * recording.period);
+        const format = us => {
+            const seconds = Math.floor(us / 1000000);
+            return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        };
+        element('replay').value = elapsed / recording.duration;
+        element('replay-time').textContent = `${format(elapsed)} / ${format(recording.duration)}`;
+    }
     transport.textContent = 'Authenticated · TLS 1.2 PSK over GATT';
     clearTimeout(freshness);
     freshness = setTimeout(() => {
@@ -76,6 +88,12 @@ function start() {
     command.value = '';
     samples = 0;
     mapReplies = 0;
+    recording = undefined;
+    const drive = scenario.value === 'drive';
+    for (const id of ['replay-row', 'speed-label', 'drive-help']) element(id).hidden = !drive;
+    element('replay').value = 0;
+    element('replay-time').textContent = '0:00 / 35:48';
+    element('map-title').textContent = drive ? 'Recorded map replies' : 'Mock map replies';
     element('map-count').dataset.count = 0;
     element('map-count').textContent = '0 sent';
     element('map-tile').textContent = 'Open MAP on the device after pairing.';
@@ -87,7 +105,12 @@ function start() {
     transport.textContent = 'Waiting for pairing';
     state('booting', 'Booting NuttX…');
 
-    const active = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+    const url = new URL('./worker.mjs', import.meta.url);
+    if (drive) {
+        url.searchParams.set('mode', 'drive');
+        if (fast.checked) url.searchParams.set('pacing', 'fast');
+    }
+    const active = new Worker(url, { type: 'module' });
     worker = active;
     active.onerror = event => { if (worker === active) failed(event.message); };
     active.onmessage = ({ data }) => {
@@ -114,7 +137,12 @@ function start() {
         }
         case 'console': renderSerial(data.output); break;
         case 'sample': renderTelemetry(data.sample); break;
+        case 'recording': recording = data; break;
         case 'tile':
+            if (!data.available) {
+                element('map-tile').textContent = 'Map unavailable for this position';
+                break;
+            }
             mapReplies++;
             element('map-count').dataset.count = mapReplies;
             element('map-count').textContent = `${mapReplies} sent`;
@@ -162,6 +190,8 @@ panel.addEventListener('pointercancel', event => release(event, lastPoint));
 panel.addEventListener('lostpointercapture', event => release(event, lastPoint));
 
 element('restart').addEventListener('click', start);
+scenario.addEventListener('change', start);
+fast.addEventListener('change', start);
 serial.closest('details').addEventListener('toggle', event => {
     if (event.currentTarget.open) serial.scrollTop = serial.scrollHeight;
 });

@@ -396,7 +396,11 @@ int tracker_sim_init(int argc, char *argv[])
     }
 
 #ifdef TRACKER_DEMO_AUTOSTART
-  char *tracker_args[] = { "motion_tracker", "--interval-ms", "500", NULL };
+  char *tracker_args[] = { "motion_tracker", "--interval-ms", "500",
+#ifdef TRACKER_DEMO_RECORDED
+                           "--map-zoom", "16",
+#endif
+                           NULL };
   if (exec_builtin(tracker_args[0], tracker_args, NULL) < 0)
     {
       printf("motion tracker startup failed: %d\n", errno);

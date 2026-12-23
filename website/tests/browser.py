@@ -119,6 +119,30 @@ def check_tracker_roundtrip(page, url, output):
     before = int(frame.locator('#count').get_attribute('data-samples'))
     frame.wait_for_function('n => Number(document.querySelector("#count").dataset.samples)>n', arg=before, timeout=12000)
     embed.locator('iframe').screenshot(path=str(output / 'tracker-map.png'))
+
+    # The alternate image plays the full recorded drive. Accelerate only host
+    # pacing; the firmware still reads the recorded epochs in sequence.
+    frame.locator('#scenario').select_option('drive')
+    frame.locator('#fast').check()
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'ready', timeout=30000)
+    tap_tab(281)
+    expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
+    expect(frame.locator('#imu1-state')).to_have_text('Live', timeout=12000)
+    expect(frame.locator('#gnss-state')).to_have_text('waiting')
+    tap_tab(159)
+    expect(frame.locator('#gnss')).to_contain_text('43.47', timeout=180000)
+    frame.wait_for_function('() => Number(document.querySelector("#map-count").dataset.count) >= 4', timeout=90000)
+    # Verify the actual LCD pixels use the geographic map palette and contain
+    # both road geometry and the surrounding land.
+    frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
+        .getImageData(75,38,170,170).data;let n=0, roads=0;
+        const colors=new Set([0xefebe6,0xb5ce9c,0x9ccade,0xb5aaa5,0xfffff7,0xffca84,0xbda694]);
+        for(let i=0;i<d.length;i+=4){const c=(d[i]<<16)|(d[i+1]<<8)|d[i+2];
+            if(colors.has(c))n++;if(c===0xffca84 || c===0xb5aaa5)roads++;}
+        return n>20000 && roads>100;}""", timeout=35000)
+    before = int(frame.locator('#count').get_attribute('data-samples'))
+    frame.wait_for_function('n => Number(document.querySelector("#count").dataset.samples)>n', arg=before, timeout=12000)
+    embed.locator('iframe').screenshot(path=str(output / 'tracker-recorded-map.png'))
     embed.locator('summary').click()
 
 
@@ -409,7 +433,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             check_imu_demo(page, url, site, output)
             check_camera_demo(page, url, output)
             check_tracker_roundtrip(page, url, output)
-            report['checks'].append('Motion Tracker pairing, live sensor data and mock map reply rendered on the firmware display')
+            report['checks'].append('Motion Tracker quick and recorded drive pairing, live sensor data and map replies rendered on the firmware display')
             report['checks'].append('Home Cam firmware, JPEG decode and quality comparison, deferred loading and mobile stop')
             report['checks'].append('inline IMU selectors, deferred firmware loading, four recorded firmware runs, sample count and values, mobile stop')
 
