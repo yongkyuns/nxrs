@@ -47,7 +47,7 @@ Use test profiles and overlays to choose device instances and resources. Keep mo
 
 The [Motion Tracker demo](motion-tracker.md) is an example of selecting a shallower execution environment for a long recording. Its quick scenario uses the two-core ESP32-S3 instruction emulator. Its recorded drive uses single-core NuttX SIM compiled to WebAssembly and supplies both IMU sessions and GNSS through the playback HALs. Display, touch, BLE and TLS still execute through the firmware.
 
-On the Mac, the full 35-minute 48-second recording took the following wall-clock time in Chromium.
+On the Mac, the full 35-minute 48-second recording took the following wall-clock time in Chromium in the earlier summary-only comparison.
 
 | Test configuration | Elapsed time |
 | --- | ---: |

@@ -42,6 +42,8 @@ export class RouteTrace {
     points = [];
     latest = null;
     #gap = true;
+    #courseAnchor;
+    #heading = null;
 
     push(point, zoom) {
         if (!point) {
@@ -50,11 +52,14 @@ export class RouteTrace {
             return;
         }
         const previous = this.points.at(-1);
-        if (previous && point.time <= previous.time) {
+        if (previous && (point.time < previous.time || (point.time === previous.time && point.imu === previous.imu))) {
             if (point.time === previous.time && point.imu === previous.imu && !this.#gap) {
+                if (point.lat === previous.lat && point.lon === previous.lon) return;
                 // GNSS can correct the estimate at the current IMU epoch.
                 const corrected = project(point, zoom);
                 corrected.start = previous.start;
+                corrected.heading = previous.heading;
+                if (this.#courseAnchor?.time === corrected.time) this.#courseAnchor = corrected;
                 this.points[this.points.length - 1] = corrected;
                 this.latest = corrected;
                 return;
@@ -64,13 +69,31 @@ export class RouteTrace {
             return;
         }
         if (this.points.length === historyLimit) {
-            this.points.splice(0, historyLimit / 4);
+            // Retain the full route at higher navigation rates. Preserve both
+            // ends of discontinuities while reducing older detail.
+            const compact = this.points.filter((point, index, points) =>
+                point.start || points[index + 1]?.start || index % 2 === 0 || index === points.length - 1);
+            this.points = compact.length < historyLimit ? compact : compact.slice(historyLimit / 4);
             this.points[0].start = true;
         }
         const next = project(point, zoom);
         next.start = this.#gap || next.imu !== previous?.imu
             || next.time - previous?.time > maxGapUs
             || Math.abs(next.x - previous?.x) > 2 ** (zoom - 1);
+        if (next.start) {
+            this.#courseAnchor = next;
+            this.#heading = null;
+        } else {
+            const dx = next.x - this.#courseAnchor.x;
+            const north = this.#courseAnchor.y - next.y;
+            const metresPerTile = 40075016.7 * Math.cos(next.lat * Math.PI / 180) / 2 ** zoom;
+            // Accumulate small displacements instead of rotating on receiver jitter.
+            if (Math.hypot(dx, north) * metresPerTile >= 0.75) {
+                this.#heading = (Math.atan2(dx, north) * 180 / Math.PI + 360) % 360;
+                this.#courseAnchor = next;
+            }
+        }
+        next.heading = this.#heading;
         this.points.push(next);
         this.latest = next;
         this.#gap = false;
@@ -144,10 +167,10 @@ function drawTrace(context, points, view, color, dashed) {
     context.lineCap = dashed ? 'butt' : 'round';
     context.setLineDash(dashed ? [6, 7] : []);
     context.strokeStyle = '#ffffff';
-    context.lineWidth = dashed ? 3.5 : 5.5;
+    context.lineWidth = dashed ? 2.5 : 3.5;
     context.stroke();
     context.strokeStyle = color;
-    context.lineWidth = dashed ? 2.5 : 4;
+    context.lineWidth = dashed ? 1.5 : 2.5;
     context.stroke();
     context.setLineDash([]);
     // A segment may contain only one fix. Keep that point visible, too.
@@ -158,15 +181,27 @@ function drawTrace(context, points, view, color, dashed) {
     }
 }
 
-function drawMarker(context, point, view, color, radius) {
+function drawMarker(context, point, view, color, radius, heading = null) {
     if (!point) return;
+    context.save();
+    context.translate(view.x(point.x), view.y(point.y));
     context.beginPath();
-    context.arc(view.x(point.x), view.y(point.y), radius, 0, 2 * Math.PI);
+    if (heading === null) {
+        context.arc(0, 0, radius, 0, 2 * Math.PI);
+    } else {
+        context.rotate(heading * Math.PI / 180);
+        context.moveTo(0, -radius * 1.4);
+        context.lineTo(radius, radius);
+        context.lineTo(0, radius * 0.55);
+        context.lineTo(-radius, radius);
+        context.closePath();
+    }
     context.fillStyle = color;
     context.fill();
     context.strokeStyle = '#ffffff';
     context.lineWidth = 1.5;
     context.stroke();
+    context.restore();
 }
 
 export class CompanionMap {
@@ -178,6 +213,7 @@ export class CompanionMap {
     #fused = new RouteTrace();
     #raw = new RouteTrace();
     #timer;
+    #streaming = false;
     #finished = false;
 
     constructor(canvas, status, coordinates) {
@@ -195,13 +231,14 @@ export class CompanionMap {
     }
 
     reset() {
-        clearTimeout(this.#timer);
+        if (this.#timer !== undefined) cancelAnimationFrame(this.#timer);
         this.#timer = undefined;
         this.#mapbox.reset();
         this.#atlas = undefined;
         this.#fused = new RouteTrace();
         this.#raw = new RouteTrace();
         this.#finished = false;
+        this.#streaming = false;
         this.#canvas.getContext('2d').clearRect(0, 0, this.#canvas.width, this.#canvas.height);
         for (const key of Object.keys(this.#canvas.dataset)) delete this.#canvas.dataset[key];
         this.#position.textContent = 'Waiting for map and position';
@@ -224,11 +261,33 @@ export class CompanionMap {
 
     update(sample) {
         if (!this.#atlas || this.#finished) return;
-        this.#fused.push(fusedPoint(sample), this.#atlas.zoom);
+        const fused = fusedPoint(sample);
+        if (!this.#streaming || fused) this.#fused.push(fused, this.#atlas.zoom);
         this.#raw.push(gnssPoint(sample), this.#atlas.zoom);
-        // The accelerated recording may deliver hundreds of summaries between
-        // paints. Retain the points but redraw only at a bounded cadence.
-        if (this.#timer === undefined) this.#timer = setTimeout(() => this.#draw(), 100);
+        this.#scheduleDraw();
+    }
+
+    updatePosition(position) {
+        if (!this.#atlas || this.#finished) return;
+        this.#streaming = true;
+        this.#fused.push(fusedPoint({ position }), this.#atlas.zoom);
+        this.#scheduleDraw();
+    }
+
+    #scheduleDraw() {
+        // Coalesce only when multiple real positions arrive within one browser refresh.
+        if (this.#timer === undefined) this.#timer = requestAnimationFrame(() => this.#draw());
+    }
+
+    summaryUnavailable() {
+        if (!this.#streaming) this.#fused.push(null);
+        this.#raw.push(null);
+        this.#scheduleDraw();
+    }
+
+    positionUnavailable() {
+        this.#fused.push(null);
+        this.#scheduleDraw();
     }
 
     unavailable() {
@@ -243,7 +302,7 @@ export class CompanionMap {
     }
 
     #draw() {
-        clearTimeout(this.#timer);
+        if (this.#timer !== undefined) cancelAnimationFrame(this.#timer);
         this.#timer = undefined;
         if (!this.#atlas) return;
         const atlas = this.#atlas;
@@ -272,8 +331,8 @@ export class CompanionMap {
             // Leave the fused line visible in the gaps of the narrower dashed raw line.
             drawTrace(context, this.#fused.points, view, fusedColor, false);
             drawTrace(context, this.#raw.points, view, rawColor, true);
-            drawMarker(context, fused, view, fusedColor, 7);
-            drawMarker(context, raw, view, rawColor, 4);
+            drawMarker(context, fused, view, fusedColor, 7, fused?.heading ?? null);
+            drawMarker(context, raw, view, rawColor, 4, raw?.heading ?? null);
         }
         canvas.dataset.rawPoints = this.#raw.points.length;
         canvas.dataset.fusedPoints = this.#fused.points.length;

@@ -1,3 +1,4 @@
+use super::map;
 use crate::tracker::{Reading, Snapshot};
 use maps::{Position, Viewport, Zoom};
 use std::{
@@ -70,7 +71,7 @@ pub struct RoutePoint {
 pub struct History {
     motion: ui::History<[Option<MotionSample>; 2], MOTION_POINTS>,
     fixes: VecDeque<Fix>,
-    fix_sequence: Option<u64>,
+    fix_epoch: Option<(Option<usize>, u64)>,
     last_fix: Option<Instant>,
     zoom: Zoom,
 }
@@ -80,13 +81,13 @@ impl History {
         Self {
             motion: ui::History::new(),
             fixes: VecDeque::with_capacity(ROUTE_POINTS),
-            fix_sequence: None,
+            fix_epoch: None,
             last_fix: None,
             zoom,
         }
     }
 
-    pub fn record(&mut self, snapshot: &Snapshot, now: Instant) {
+    pub fn record(&mut self, snapshot: &Snapshot, fix: Option<map::Fix>, now: Instant) {
         self.motion.record(
             now,
             snapshot.imu.map(|reading| match reading {
@@ -94,25 +95,36 @@ impl History {
                 _ => None,
             }),
         );
-        let Reading::Live(fix) = snapshot.gnss else {
+        let Some(fix) = fix else {
             self.last_fix = None;
             return;
         };
-        if self.fix_sequence == Some(fix.sequence) {
+        let epoch = (fix.imu, fix.epoch);
+        if self.fix_epoch == Some(epoch) && self.last_fix.is_some() {
+            if let Some(previous) = self
+                .fixes
+                .back_mut()
+                .filter(|point| point.latitude != fix.latitude || point.longitude != fix.longitude)
+            {
+                previous.latitude = fix.latitude;
+                previous.longitude = fix.longitude;
+                previous.map = fix.project(self.zoom);
+            }
             return;
         }
         if self.fixes.len() == ROUTE_POINTS {
             self.fixes.pop_front();
         }
         self.fixes.push_back(Fix {
-            latitude: fix.latitude_deg,
-            longitude: fix.longitude_deg,
-            map: Position::project(fix.latitude_deg, fix.longitude_deg, self.zoom),
-            joins_previous: self
-                .last_fix
-                .is_some_and(|last| now.duration_since(last) < Duration::from_secs(4)),
+            latitude: fix.latitude,
+            longitude: fix.longitude,
+            map: fix.project(self.zoom),
+            joins_previous: self.fix_epoch.is_some_and(|previous| previous.0 == fix.imu)
+                && self
+                    .last_fix
+                    .is_some_and(|last| now.duration_since(last) < Duration::from_secs(4)),
         });
-        self.fix_sequence = Some(fix.sequence);
+        self.fix_epoch = Some(epoch);
         self.last_fix = Some(now);
     }
 
@@ -191,15 +203,86 @@ mod tests {
             imu: [Reading::Live(sample), Reading::Stale],
             gnss: Reading::Waiting,
         };
-        history.record(&snapshot, now);
+        history.record(&snapshot, map::Fix::select(None, snapshot.gnss), now);
         snapshot.imu.swap(0, 1);
-        history.record(&snapshot, now + WINDOW);
+        history.record(
+            &snapshot,
+            map::Fix::select(None, snapshot.gnss),
+            now + WINDOW,
+        );
         assert!(history
             .motion(0, Metric::Acceleration, now + WINDOW)
             .eq([(0.0, Some(sample.accel_mps2)), (1.0, None),]));
         assert!(history
             .motion(1, Metric::Rotation, now + WINDOW)
             .eq([(0.0, None), (1.0, Some(sample.gyro_rps)),]));
+    }
+
+    #[test]
+    fn route_uses_fused_position_then_falls_back_without_joining_sources() {
+        let now = Instant::now();
+        let mut history = History::new(Zoom::default());
+        let raw = gnss::GnssFix {
+            sequence: 1,
+            timestamp_us: 10,
+            is_capture_time: true,
+            receiver_utc_ms: None,
+            latitude_deg: 0.0,
+            longitude_deg: 0.0,
+            altitude_m: None,
+            velocity_ned_mps: None,
+            speed_mps: 1.0,
+            course_rad: None,
+            quality: None,
+        };
+        let mut snapshot = Snapshot {
+            clock: None,
+            imu: [Reading::Waiting; 2],
+            gnss: Reading::Live(raw),
+        };
+        let solution = navigation::Solution {
+            timestamp_us: 11,
+            latitude_deg: 0.0,
+            longitude_deg: 0.001,
+            altitude_m: 0.0,
+            velocity_ned_mps: [3.0, 4.0, 0.0],
+            car_to_ned_wxyz: [1.0, 0.0, 0.0, 0.0],
+        };
+        let selected = map::Fix::select(Some((0, solution)), snapshot.gnss).unwrap();
+        assert_eq!(selected.imu, Some(0));
+        assert_eq!(
+            (selected.longitude, selected.speed),
+            (solution.longitude_deg, 5.0)
+        );
+        history.record(&snapshot, Some(selected), now);
+        snapshot.gnss = Reading::Stale;
+        let next = navigation::Solution {
+            timestamp_us: 12,
+            longitude_deg: 0.0011,
+            ..solution
+        };
+        history.record(
+            &snapshot,
+            map::Fix::select(Some((0, next)), snapshot.gnss),
+            now + SAMPLE_INTERVAL,
+        );
+        assert!(map::Fix::select(None, snapshot.gnss).is_none());
+        history.record(
+            &snapshot,
+            map::Fix::select(Some((1, next)), snapshot.gnss),
+            now + SAMPLE_INTERVAL * 2,
+        );
+        snapshot.gnss = Reading::Live(raw);
+        let fallback = map::Fix::select(None, snapshot.gnss).unwrap();
+        assert!(fallback.imu.is_none());
+        assert_eq!(fallback.longitude, raw.longitude_deg);
+        history.record(&snapshot, Some(fallback), now + SAMPLE_INTERVAL * 3);
+        let mut points = [RoutePoint::default(); ROUTE_POINTS];
+        assert_eq!(history.project_route(&mut points), 4);
+        assert!(points[1].joins_previous);
+        assert!(!points[2].joins_previous);
+        assert!(!points[3].joins_previous);
+        assert!(points[3].east < -100.0);
     }
 
     #[test]
@@ -226,14 +309,30 @@ mod tests {
             imu: [Reading::Waiting; 2],
             gnss: fix(1, 179.9999),
         };
-        history.record(&snapshot, now);
-        history.record(&snapshot, now + SAMPLE_INTERVAL);
+        history.record(&snapshot, map::Fix::select(None, snapshot.gnss), now);
+        history.record(
+            &snapshot,
+            map::Fix::select(None, snapshot.gnss),
+            now + SAMPLE_INTERVAL,
+        );
         snapshot.gnss = fix(2, -179.9999);
-        history.record(&snapshot, now + Duration::from_secs(1));
+        history.record(
+            &snapshot,
+            map::Fix::select(None, snapshot.gnss),
+            now + Duration::from_secs(1),
+        );
         snapshot.gnss = Reading::Stale;
-        history.record(&snapshot, now + Duration::from_secs(4));
+        history.record(
+            &snapshot,
+            map::Fix::select(None, snapshot.gnss),
+            now + Duration::from_secs(4),
+        );
         snapshot.gnss = fix(3, -179.9998);
-        history.record(&snapshot, now + Duration::from_secs(5));
+        history.record(
+            &snapshot,
+            map::Fix::select(None, snapshot.gnss),
+            now + Duration::from_secs(5),
+        );
         let mut points = [RoutePoint::default(); ROUTE_POINTS];
         assert_eq!(history.project_route(&mut points), 3);
         assert!((22.0..23.0).contains(&points[1].east));
