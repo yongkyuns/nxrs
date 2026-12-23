@@ -1,0 +1,79 @@
+--- a/system/stackmonitor/stackmonitor.c
++++ b/system/stackmonitor/stackmonitor.c
+@@ -123,6 +123,8 @@
+   FILE *stream;
+   unsigned long stack_size;
+   unsigned long stack_used;
++  bool have_size = false;
++  bool have_used = false;
+   int len;
+   int ret;
+ 
+@@ -175,6 +177,18 @@
+         }
+     }
+ 
++  if (ferror(stream))
++    {
++      ret = -errno;
++      goto errout_with_stream;
++    }
++
++  if (name == NULL)
++    {
++      ret = -EINVAL;
++      goto errout_with_stream;
++    }
++
+   free(filepath);
+   fclose(stream);
+ #endif
+@@ -228,6 +242,8 @@
+               ret = -EINVAL;
+               goto errout_with_stream;
+             }
++
++          have_size = true;
+         }
+       else
+         {
+@@ -249,10 +265,28 @@
+                   ret = -EINVAL;
+                   goto errout_with_stream;
+                 }
++
++              have_used = true;
+             }
+         }
++    }
++
++  /* A task can exit between opening its procfs file and reading it.  Only
++   * report a row when both stack fields were read without error.
++   */
++
++  if (ferror(stream))
++    {
++      ret = -errno;
++      goto errout_with_stream;
+     }
+ 
++  if (!have_size || !have_used)
++    {
++      ret = -EINVAL;
++      goto errout_with_stream;
++    }
++
+   /* Finally, output the stack info that we gleaned from the procfs */
+ 
+ #if CONFIG_TASK_NAME_SIZE > 0
+@@ -279,7 +313,9 @@
+     }
+ #endif
+ 
+-  return ret;
++  /* A disappearing procfs task is expected while the monitor runs. */
++
++  return ret == -ENOENT || ret == -ENODEV ? OK : ret;
+ }
+ 
+ /****************************************************************************
