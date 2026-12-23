@@ -213,7 +213,7 @@ public struct TrackerPlayback: Sendable {
         return output
     }
 
-    private func time(at elapsed: Double) -> UInt64 {
+    public func time(at elapsed: Double) -> UInt64 {
         guard elapsed.isFinite, elapsed > 0 else { return startMS }
         if elapsed >= duration { return endMS }
         let offset = UInt64(exactly: (elapsed * 1000).rounded(.down)) ?? (endMS - startMS)

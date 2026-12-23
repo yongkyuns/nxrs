@@ -106,3 +106,37 @@ playback using a labeled preview archive. A Mac loopback test verified a
 real TLS 1.3 P-256 collector with matching and incorrect fingerprints. Physical
 Bluetooth pairing, sustained recording, heading and live network collector
 delivery require qualification on a real iPhone with the CoreS3.
+
+### Replay a recorded CoreS3 stream
+
+The Debug simulator can also receive measurements from a finalized tracker
+archive. The replay tool reconstructs timed v3 sensor frames and dashboard
+messages, preserving source sequences, timestamps and sensor values. An
+optional matching CoreS3 console log supplies its recorded fused positions
+when the older phone archive contains only raw sensor rows.
+
+```sh
+python3 clients/ios/ci/replay_tracker.py phone.ndjson \
+  --fusion-log console.log --output /tmp/tracker-replay.bin
+```
+
+Build and install Nxrs Motion in the simulator. Copy `tracker-replay.bin` into
+the app's `Documents` directory and launch the app with
+`--motion-recorded-replay`. The normal receiver, recorder, live map and
+recordings library process the input at its original timing. Add
+`--motion-replay-accelerated` to run at four times the recorded rate. The
+recording is saved automatically under `Documents/Replay Results/` in an
+isolated simulator library. This tests the app above the BLE/TLS transport.
+
+```sh
+python3 clients/ios/ci/replay_tracker.py phone.ndjson \
+  --fusion-log console.log --verify-archive /path/to/replayed.ndjson
+```
+
+The comparison checks every sample's binary value, sequence and timestamp,
+the fused position rows and the archive completion marker. The local UI
+regression `testRecordedCoreS3StreamAndPlayback` uses the December 18
+six-minute CoreS3 capture (35,824 samples per IMU, 466 GNSS fixes and a
+127.5-second fix outage). Grant simulator location access and start a
+simulated location route before running it. The capture and logs remain
+private local test inputs.

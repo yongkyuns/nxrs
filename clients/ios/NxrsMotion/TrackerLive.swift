@@ -7,6 +7,7 @@ struct TrackerLive: View {
     let pair: () -> Void
     let devices: () -> Void
     let preview: Bool
+    var replay = false
     @State private var recenter = 0
     @State private var quantity = MotionGraph.Quantity.acceleration
     @State private var showSensors = false
@@ -16,7 +17,8 @@ struct TrackerLive: View {
     private var raw: MapTrack {
         let positions = tracker.history.positions
         let points = positions.enumerated().map { index, point in
-            let gap = index > 0 && point.sequence &- positions[index - 1].sequence != 1
+            let gap = index > 0 && (point.sequence &- positions[index - 1].sequence != 1
+                || point.receivedMS &- positions[index - 1].receivedMS > 3_000)
             return MapPoint(latitude: point.latitude, longitude: point.longitude, startsSegment: gap)
         }
         let valid = tracker.active && (tracker.rawFixFresh || tracker.reading?.gnss.state == .live)
@@ -74,7 +76,8 @@ struct TrackerLive: View {
                     Circle().fill(live ? Color.teal : tracker.active ? .orange : .secondary).frame(width: 9, height: 9)
                     Text(live ? "Live tracking" : tracker.active ? (tracker.history.hasGaps ? "Data gaps detected" : tracker.exporting ? "Receiving tracker" : "Connecting") : "Tracker offline").font(.headline)
                 }
-                Text(preview ? "Design preview · sample data" : tracker.status).font(.subheadline).foregroundStyle(.secondary)
+                Text(preview ? "Design preview · sample data" : replay ? "Recorded CoreS3 · \(live ? "Replay in progress" : tracker.status)" : tracker.status)
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             if !tracker.active {
@@ -129,8 +132,10 @@ struct TrackerLive: View {
             if let heading = point?.heading {
                 Text("\(directionLabel) \(Int(heading.rounded()) % 360)°")
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("position-status-\(source.rawValue)")
             } else {
                 Text(point != nil ? "Available" : "No fix").font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("position-status-\(source.rawValue)")
             }
         }.frame(maxWidth: .infinity)
     }

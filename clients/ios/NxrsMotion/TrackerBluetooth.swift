@@ -245,6 +245,45 @@ struct TrackerPresentation: Sendable {
     func startRecording() { connection.dispatch { $0.startRecording() } }
     func stopRecording() { connection.dispatch { $0.finishRecording(.stopped) } }
 
+    #if DEBUG && targetEnvironment(simulator)
+    func replayRecording(from source: URL, into directory: URL, rate: Int) async {
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            await replayTurn { $0.stop("No recorded replay fixture") }
+            return
+        }
+        do {
+            var replay = try TrackerReplaySource(source)
+            await replayTurn { $0.beginRecordedReplay(directory: directory) }
+            let clock = ContinuousClock()
+            let start = clock.now
+            while let chunk = try replay.next() {
+                let elapsed = Int64(chunk.milliseconds)
+                try await clock.sleep(until: start + .milliseconds(elapsed / Int64(rate)))
+                let accepted = await withCheckedContinuation { continuation in
+                    connection.dispatch { owner in
+                        let now = start + .milliseconds(elapsed)
+                        continuation.resume(returning: owner.refreshTelemetry(at: now)
+                            && owner.receiveAuthenticatedData(chunk.bytes, at: now))
+                    }
+                }
+                guard accepted else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            await replayTurn { $0.completeRecordedReplay() }
+        } catch {
+            await replayTurn { $0.stop("Recorded replay failed", keepExport: true, recordingEnd: .invalidStream) }
+        }
+    }
+
+    private func replayTurn(_ operation: @escaping @Sendable (TrackerConnection) -> Void) async {
+        await withCheckedContinuation { continuation in
+            connection.dispatch { owner in
+                operation(owner)
+                continuation.resume()
+            }
+        }
+    }
+    #endif
+
     func start(key: String, peer: UUID? = nil, aidingRelay: String = "",
                collector: TrackerCollector.Configuration? = nil) {
         attempt = UUID()
@@ -497,23 +536,43 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     func startRecording() {
         guard presentation.active, presentation.exporting, capture.hasData, recording == nil else { return }
         do {
-            recording = TrackerRecording(directory: try TrackerRecording.directory()) { [weak self] result in
-                self?.dispatch { connection in
-                    connection.recording = nil
-                    connection.recordingPaused = false
-                    switch result {
-                    case let .success(archive): connection.presentation.recording = .saved(archive)
-                    case .failure(let error as TrackerRecording.WriteError) where error == .noSamples:
-                        connection.presentation.recording = .empty
-                    case .failure: connection.presentation.recording = .failed
-                    }
-                }
-            }
-            presentation.recording = .recording
+            openRecording(directory: try TrackerRecording.directory())
         } catch {
             presentation.recording = .failed
         }
     }
+
+    private func openRecording(directory: URL) {
+        recording = TrackerRecording(directory: directory) { [weak self] result in
+            self?.dispatch { connection in
+                connection.recording = nil
+                connection.recordingPaused = false
+                switch result {
+                case let .success(archive): connection.presentation.recording = .saved(archive)
+                case .failure(let error as TrackerRecording.WriteError) where error == .noSamples:
+                    connection.presentation.recording = .empty
+                case .failure: connection.presentation.recording = .failed
+                }
+            }
+        }
+        presentation.recording = .recording
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func beginRecordedReplay(directory: URL) {
+        stop()
+        notifying = true
+        presentation.active = true
+        presentation.exporting = true
+        openRecording(directory: directory)
+    }
+
+    func completeRecordedReplay() {
+        presentation.history = capture
+        presentation.status = "Replay finished"
+        finishRecording(.stopped)
+    }
+    #endif
 
     func finishRecording(_ reason: TrackerRecording.End) {
         guard let recording else { return }

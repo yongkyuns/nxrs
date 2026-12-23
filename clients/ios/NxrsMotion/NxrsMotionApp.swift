@@ -36,11 +36,19 @@ import NxrsTrackerCore
     @State private var key = ""
     @State private var scannerError = false
     @State private var forget = false
-    @State private var previewDirectory: URL?
+    @State private var libraryDirectory: URL?
 
     private var isPreview: Bool {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("--motion-design-preview")
+        #else
+        false
+        #endif
+    }
+
+    private var isReplay: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("--motion-recorded-replay")
         #else
         false
         #endif
@@ -58,9 +66,9 @@ import NxrsTrackerCore
         TabView(selection: $tab) {
             NavigationStack {
                 TrackerLive(tracker: tracker, location: location,
-                            pair: connectOrPair, devices: { tab = 2 }, preview: isPreview)
+                            pair: connectOrPair, devices: { tab = 2 }, preview: isPreview, replay: isReplay)
             }.tabItem { Label("Live", systemImage: "location.fill") }.tag(0)
-            TrackerLibrary(recording: tracker.recording, directory: previewDirectory)
+            TrackerLibrary(recording: tracker.recording, directory: libraryDirectory)
                 .tabItem { Label("Recordings", systemImage: "waveform.path") }.tag(1)
             NavigationStack { devices }
                 .tabItem { Label("Device", systemImage: "sensor.tag.radiowaves.forward") }.tag(2)
@@ -77,11 +85,22 @@ import NxrsTrackerCore
                 return
             }
             #endif
+            #if DEBUG && targetEnvironment(simulator)
+            if isReplay {
+                let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                let directory = documents.appendingPathComponent("Replay Results/\(UUID())", isDirectory: true)
+                libraryDirectory = directory
+                location.setActive(true)
+                let rate = ProcessInfo.processInfo.arguments.contains("--motion-replay-accelerated") ? 4 : 1
+                await tracker.replayRecording(from: documents.appendingPathComponent("tracker-replay.bin"), into: directory, rate: rate)
+                return
+            }
+            #endif
             tracker.restore(aidingRelay: relay, collector: collector)
             foreground(phase == .active)
         }
         .onChange(of: phase) { value in
-            guard !isPreview else { return }
+            guard !isPreview, !isReplay else { return }
             if value == .background { foreground(false) }
             else if value == .active { foreground(true) }
         }
@@ -97,7 +116,7 @@ import NxrsTrackerCore
     #if DEBUG
     private func preparePreviewArchive() async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MotionDesignPreview")
-        previewDirectory = directory
+        libraryDirectory = directory
         let history = tracker.history
         let fused = tracker.fusedRoute
         try? FileManager.default.removeItem(at: directory)

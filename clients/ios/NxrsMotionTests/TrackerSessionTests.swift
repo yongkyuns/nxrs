@@ -66,6 +66,44 @@ import XCTest
         XCTAssertEqual(MapTrack(route: [origin, fused], showCurrent: true).point?.heading, 270)
     }
 
+    func testMapArrowKeepsItsSizeAcrossHeadingUpdates() throws {
+        let pin = TrackerMap.Pin(source: .fused)
+        let view = TrackerMap.PinView(annotation: pin, reuseIdentifier: "test")
+        let symbol = try XCTUnwrap(view.subviews.compactMap { $0 as? UIImageView }.first)
+        for angle in stride(from: 0, to: 360, by: 7) {
+            pin.heading = Double(angle)
+            view.configure(pin)
+            XCTAssertEqual(symbol.bounds.width, 18, accuracy: 0.001)
+            XCTAssertEqual(symbol.bounds.height, 18, accuracy: 0.001)
+        }
+    }
+
+    func testPlaybackClearsStaleGNSSAndRestartsTheRouteAfterAnOutage() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fused = try JSONDecoder().decode(TrackerTelemetry.Position.self, from: Data(
+            #"{"timestamp_us":61000000,"lat_deg":45.004,"lon_deg":-76,"imu":1,"heading_deg":90}"#.utf8))
+        let result: Result<TrackerRecording.Saved, Error> = await withCheckedContinuation { continuation in
+            let recorder = TrackerRecording(directory: directory) { continuation.resume(returning: $0) }
+            recorder.append([
+                .fix(sequence: 1, receivedMS: 1000, latitude: 45, longitude: -76, speed: 2),
+                .fix(sequence: 2, receivedMS: 2000, latitude: 45.001, longitude: -76, speed: 2),
+                .fix(sequence: 3, receivedMS: 130_000, latitude: 45.01, longitude: -76, speed: 2)
+            ])
+            recorder.append(position: fused)
+            recorder.finish()
+        }
+        let playback = try TrackerPlayback.read(result.get().url)
+        let during = MapTrack.playback(playback.raw, in: playback, at: 60)
+        XCTAssertNil(during.point)
+        XCTAssertEqual(during.route.count, 2)
+        XCTAssertEqual(MapTrack.playback(playback.fused, in: playback, at: 60).point?.heading, 90)
+        let recovered = MapTrack.playback(playback.raw, in: playback, at: 129)
+        XCTAssertEqual(recovered.point?.latitude, 45.01)
+        XCTAssertTrue(recovered.route.last?.startsSegment == true)
+        XCTAssertNil(recovered.point?.heading, "The course must not bridge the outage")
+    }
+
     func testFusedTrackClearsWhenDashboardExpires() throws {
         let tracker = TrackerConnection(present: { _ in })
         let start = ContinuousClock.now

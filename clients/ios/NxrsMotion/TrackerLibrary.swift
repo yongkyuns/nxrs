@@ -154,8 +154,9 @@ struct TrackerPlaybackView: View {
     var body: some View {
         ScrollView {
             if let playback {
+                let mapTracks = tracks(playback)
                 VStack(alignment: .leading, spacing: 20) {
-                    TrackerMap(tracks: tracks(playback), recenter: recenter)
+                    TrackerMap(tracks: mapTracks, recenter: recenter, follows: true)
                         .frame(height: 290).clipShape(RoundedRectangle(cornerRadius: 20))
                         .overlay(alignment: .topTrailing) {
                             Button { recenter += 1 } label: { Image(systemName: "scope").padding(12).background(.regularMaterial, in: Circle()) }
@@ -165,6 +166,10 @@ struct TrackerPlaybackView: View {
                         ForEach([MapSource.fused, .gnss], id: \.self) { source in
                             Circle().fill(Color(uiColor: source.color)).frame(width: 8, height: 8)
                             Text(source == .fused ? "Fused" : "Raw GNSS").foregroundStyle(.primary)
+                            if mapTracks[source]?.point == nil {
+                                Text("Unavailable").foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("\(source.rawValue) unavailable")
+                            }
                         }
                     }.font(.caption.weight(.medium))
                     if playback.raw.isEmpty && playback.fused.isEmpty {
@@ -196,6 +201,8 @@ struct TrackerPlaybackView: View {
                             .foregroundStyle(playback.complete ? Color.accentColor : Color.orange).font(.headline)
                         ForEach(0..<3) { index in
                             LabeledContent(["Onboard IMU", "Module IMU", "GNSS"][index], value: "\(playback.counts[index].formatted()) samples")
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("playback-count-\(index)")
                         }
                     }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                     VStack(alignment: .leading, spacing: 12) {
@@ -257,15 +264,7 @@ struct TrackerPlaybackView: View {
     }
 
     private func tracks(_ playback: TrackerPlayback) -> [MapSource: MapTrack] {
-        func track(_ points: [TrackerPlayback.Point]) -> MapTrack {
-            let window = playback.points(points, at: elapsed)
-            let route = window.enumerated().map { index, point in
-                let gap = index > 0 && point.timeMS - window[index - 1].timeMS > 3_000
-                return MapPoint(latitude: point.latitude, longitude: point.longitude,
-                                heading: point.headingDegrees.map(Double.init), startsSegment: gap)
-            }
-            return MapTrack(route: route, showCurrent: true)
-        }
-        return [.gnss: track(playback.raw), .fused: track(playback.fused)]
+        [.gnss: .playback(playback.raw, in: playback, at: elapsed),
+         .fused: .playback(playback.fused, in: playback, at: elapsed)]
     }
 }

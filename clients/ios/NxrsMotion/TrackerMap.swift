@@ -1,6 +1,7 @@
 @preconcurrency import CoreLocation
 import MapKit
 import SwiftUI
+import NxrsTrackerCore
 
 enum MapSource: String, CaseIterable {
     case phone = "iPhone", fused = "Fused", gnss = "GNSS"
@@ -58,6 +59,20 @@ struct MapTrack: Equatable {
             }
             point = last
         }
+    }
+
+    /// Recorded fixes remain in the trail during an outage. A current marker
+    /// is only valid near its own observation time.
+    static func playback(_ points: [TrackerPlayback.Point], in recording: TrackerPlayback, at elapsed: Double) -> MapTrack {
+        let window = recording.points(points, at: elapsed)
+        let route = window.enumerated().map { index, point in
+            let gap = index > 0 && point.timeMS - window[index - 1].timeMS > 3_000
+            return MapPoint(latitude: point.latitude, longitude: point.longitude,
+                            heading: point.headingDegrees.map(Double.init), startsSegment: gap)
+        }
+        let target = recording.time(at: elapsed)
+        let current = window.last.map { target - $0.timeMS <= 3_000 } ?? false
+        return MapTrack(route: route, showCurrent: current)
     }
 }
 
@@ -224,9 +239,23 @@ struct TrackerMap: UIViewRepresentable {
             symbol.contentMode = .scaleAspectFit
             addSubview(symbol)
             canShowCallout = true
+            displayPriority = .required
+            collisionMode = .circle
         }
         required init?(coder: NSCoder) { nil }
         func configure(_ pin: Pin) {
+            // Concentric markers remain identifiable when the two tracker
+            // estimates coincide. All centers stay at their measured coordinates.
+            let diameter: CGFloat
+            switch pin.source {
+            case .phone: diameter = 46; zPriority = .min
+            case .gnss: diameter = 40; zPriority = .defaultUnselected
+            case .fused: diameter = 30; zPriority = .max
+            }
+            bounds.size = CGSize(width: diameter, height: diameter)
+            layer.cornerRadius = diameter / 2
+            symbol.transform = .identity
+            symbol.frame = bounds.insetBy(dx: 6, dy: 6)
             backgroundColor = pin.source.color
             symbol.image = UIImage(systemName: pin.heading == nil ? "circle.fill" : "location.north.fill")
             symbol.transform = CGAffineTransform(rotationAngle: (pin.heading ?? 0) * .pi / 180)
