@@ -15,22 +15,20 @@ python3 tests/nuttx-std/persistence/run.py target/persistence-qualification \
   --output target/persistence-qualification/results
 ```
 
-The default profile exercises the byte-write MTD interface used by ESP32-S3
-flash. Repeat the build with `--overlay tests/nuttx-std/persistence/block-write.overlay.toml`
+The default profile exercises the byte-write MTD interface and 256-byte block
+geometry used by CoreS3 flash. Repeat the build with `--overlay tests/nuttx-std/persistence/block-write.overlay.toml`
 to exercise the block-only interface. The three cases check interrupted writes
 and short transfers during normal append and garbage collection, damaged
 payload checksums (including `0xff`), and full storage followed by deletion
-and reuse. The fixture tests all
-observed mutating operations in the selected workloads, reopens after faults,
-and checks that committed data is retained or can be explicitly repaired.
+and reuse. The fixture tests all observed mutating operations and checks that
+an uncertain mount refuses further operations, including through a new settings
+handle. After remounting, committed data remains available or can be explicitly
+repaired.
 
-The 16-byte program, 4 KiB erase model passed 42 interrupted mutations per
-interface, six block and four byte short reads, corrupt-payload repair after
-collection and exhaustion/reuse of six 512-byte records. The matched block
-fixture added eight linked flash bytes for the native NVS changes and used
-the same static RAM. The matched two-core CoreS3 Motion Tracker product build
-used 64 fewer linked flash bytes, the same static RAM, and 16 additional bytes
-in the packaged binary.
+Both models use two 4 KiB erase sectors. The byte-write model reserves a
+256-byte program block; the block-only model uses 16 bytes to exercise split
+transfers. The test reaches actual native capacity rather than counting
+payload bytes alone.
 
 The emulated NOR program operation clears bits and can stop partway through a
 request. No physical flash, credentials, or real firmware slots are used.

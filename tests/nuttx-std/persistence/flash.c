@@ -9,7 +9,11 @@
 #include <nuttx/crc8.h>
 
 #define ERASE 4096
+#ifdef CONFIG_MTD_BYTE_WRITE
+#define PROGRAM 256
+#else
 #define PROGRAM 16
+#endif
 #define SECTORS 2
 
 static uint8_t flash[ERASE * SECTORS];
@@ -21,6 +25,12 @@ static unsigned int read_cut;
 static bool short_result;
 static bool mounted;
 
+static bool valid_span(off_t start, size_t count, size_t unit)
+{
+  return start >= 0 && (size_t)start <= sizeof(flash) / unit &&
+         count <= sizeof(flash) / unit - (size_t)start;
+}
+
 static bool interrupted(void)
 {
   return ++mutations == cut;
@@ -28,6 +38,8 @@ static bool interrupted(void)
 
 static int erase(struct mtd_dev_s *dev, off_t start, size_t count)
 {
+  if (!valid_span(start, count, ERASE))
+    return -EINVAL;
   bool fail = interrupted();
   erases++;
   memset(flash + start * ERASE, 0xff, fail ? count * ERASE / 2 : count * ERASE);
@@ -37,6 +49,8 @@ static int erase(struct mtd_dev_s *dev, off_t start, size_t count)
 static ssize_t read_bytes(struct mtd_dev_s *dev, off_t offset, size_t count,
                           uint8_t *buffer)
 {
+  if (!valid_span(offset, count, 1))
+    return -EINVAL;
   size_t actual = ++reads == read_cut ? count / 2 : count;
   memcpy(buffer, flash + offset, actual);
   return actual;
@@ -45,6 +59,8 @@ static ssize_t read_bytes(struct mtd_dev_s *dev, off_t offset, size_t count,
 static ssize_t write_bytes(struct mtd_dev_s *dev, off_t offset, size_t count,
                            const uint8_t *buffer)
 {
+  if (!valid_span(offset, count, 1))
+    return -EINVAL;
   bool fail = interrupted();
   size_t actual = fail ? count / 2 : count;
   for (size_t i = 0; i < actual; i++)
@@ -57,12 +73,17 @@ static ssize_t write_bytes(struct mtd_dev_s *dev, off_t offset, size_t count,
 static ssize_t bread(struct mtd_dev_s *dev, off_t start, size_t count,
                      uint8_t *buffer)
 {
-  return read_bytes(dev, start * PROGRAM, count * PROGRAM, buffer) / PROGRAM;
+  if (!valid_span(start, count, PROGRAM))
+    return -EINVAL;
+  ssize_t result = read_bytes(dev, start * PROGRAM, count * PROGRAM, buffer);
+  return result < 0 ? result : result / PROGRAM;
 }
 
 static ssize_t bwrite(struct mtd_dev_s *dev, off_t start, size_t count,
                       const uint8_t *buffer)
 {
+  if (!valid_span(start, count, PROGRAM))
+    return -EINVAL;
   ssize_t result = write_bytes(dev, start * PROGRAM, count * PROGRAM, buffer);
   return result < 0 ? result : result / PROGRAM;
 }

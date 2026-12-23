@@ -75,9 +75,19 @@ mod native {
                     let mut store = setup(gc, updates);
                     unsafe { persistence_arm(step, short) };
                     let result = store.set(KEY, value(updates));
-                    drop(store);
                     println!("PERSISTENCE_CUT_RESULT {result:?}");
                     assert!(result.is_err(), "cut={step} short={short}");
+                    // The native mount is shared by every settings handle.
+                    // A media error must not appear as a missing key.
+                    let before = unsafe { persistence_mutations() };
+                    assert_eq!(store.get(KEY, &mut [0; 64]), Err(Error::Io));
+                    assert_eq!(store.set(KEY, &OLD), Err(Error::Io));
+                    drop(store);
+                    let mut reopened = settings::open().unwrap();
+                    assert_eq!(reopened.get(KEY, &mut [0; 64]), Err(Error::Io));
+                    assert_eq!(reopened.remove(KEY), Err(Error::Io));
+                    assert_eq!(unsafe { persistence_mutations() }, before);
+                    drop(reopened);
                     mount(false);
                     let mut store = settings::open().unwrap();
                     let recovered = read(&mut store);
