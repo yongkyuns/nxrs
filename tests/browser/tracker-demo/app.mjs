@@ -10,6 +10,7 @@ const readings = ['imu1', 'imu2', 'gnss'];
 let worker;
 let freshness;
 let samples;
+let mapReplies;
 let pointerId = null;
 let lastPoint;
 let serialOutput = '';
@@ -57,6 +58,7 @@ function renderTelemetry(data) {
 
 function failed(message) {
     worker?.terminate();
+    worker = undefined;
     clearTimeout(freshness);
     for (const id of readings) sample({ state: '' }, id);
     transport.textContent = 'Link unavailable';
@@ -73,6 +75,10 @@ function start() {
     serial.textContent = '';
     command.value = '';
     samples = 0;
+    mapReplies = 0;
+    element('map-count').dataset.count = 0;
+    element('map-count').textContent = '0 sent';
+    element('map-tile').textContent = 'Open MAP on the device after pairing.';
     element('count').textContent = '0 samples';
     element('count').dataset.samples = 0;
     element('cores').textContent = 'Starting';
@@ -81,9 +87,11 @@ function start() {
     transport.textContent = 'Waiting for pairing';
     state('booting', 'Booting NuttX…');
 
-    worker = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
-    worker.onerror = event => failed(event.message);
-    worker.onmessage = ({ data }) => {
+    const active = new Worker(new URL('./worker.mjs', import.meta.url), { type: 'module' });
+    worker = active;
+    active.onerror = event => { if (worker === active) failed(event.message); };
+    active.onmessage = ({ data }) => {
+        if (worker !== active) return;
         switch (data.type) {
         case 'state': {
             const message = {
@@ -106,6 +114,12 @@ function start() {
         }
         case 'console': renderSerial(data.output); break;
         case 'sample': renderTelemetry(data.sample); break;
+        case 'tile':
+            mapReplies++;
+            element('map-count').dataset.count = mapReplies;
+            element('map-count').textContent = `${mapReplies} sent`;
+            element('map-tile').textContent = `Zoom ${data.key[0]} · tile ${data.key[1]}, ${data.key[2]}`;
+            break;
         case 'error': failed(data.message); break;
         }
     };
@@ -122,7 +136,7 @@ function locationOnPanel(event) {
 }
 
 function contact(kind, point) {
-    worker.postMessage({ type: 'touch', contact: kind, ...point });
+    worker?.postMessage({ type: 'touch', contact: kind, ...point });
 }
 
 panel.addEventListener('pointerdown', event => {
@@ -155,7 +169,7 @@ element('serial-form').addEventListener('submit', event => {
     event.preventDefault();
     if (command.disabled || !command.value.trim()) return;
     serial.scrollTop = serial.scrollHeight;
-    worker.postMessage({ type: 'command', command: command.value });
+    worker?.postMessage({ type: 'command', command: command.value });
     command.value = '';
     command.focus();
 });

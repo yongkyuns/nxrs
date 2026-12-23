@@ -1,8 +1,9 @@
 import createTls from './tls-client.mjs';
+import { mockTile } from './map-tile.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function streamTracker(att, key, onAuthenticated, onSample) {
+export async function streamTracker(att, key, onAuthenticated, onSample, onTile) {
     let incoming = [];
     let outgoing = [];
     const tls = await createTls({
@@ -47,9 +48,25 @@ export async function streamTracker(att, key, onAuthenticated, onSample) {
             await receive();
         }
 
+        // The same TLS connection carries outbound map responses. Keep one
+        // bounded transfer, and retry a blocked write with the same bytes.
+        const send = async bytes => {
+            const deadline = performance.now() + 20000;
+            for (let offset = 0; offset < bytes.length;) {
+                const chunk = bytes.subarray(offset, offset + 512);
+                tls.HEAPU8.set(chunk, tls._peer_plaintext());
+                const count = result(tls._peer_write(chunk.length), 'write');
+                await flush();
+                offset += count;
+                if (performance.now() >= deadline) throw new Error('Map response timed out');
+                if (!count || offset < bytes.length) await receive();
+            }
+        };
+
         onAuthenticated();
         const decoder = new TextDecoder('utf-8', { fatal: true });
         let line = '';
+        let requestedTile;
         for (;;) {
             const size = result(tls._peer_read(), 'read');
             await flush();
@@ -67,6 +84,15 @@ export async function streamTracker(att, key, onAuthenticated, onSample) {
                     throw new Error('Invalid tracker telemetry');
                 }
                 onSample(sample);
+                if (!sample.tile) requestedTile = undefined;
+                else {
+                    const tile = sample.tile.join('/');
+                    if (tile !== requestedTile) {
+                        await send(mockTile(sample.tile));
+                        requestedTile = tile;
+                        onTile(sample.tile);
+                    }
+                }
             }
             if (line.length > 768) throw new Error('Tracker telemetry line exceeded its limit');
         }

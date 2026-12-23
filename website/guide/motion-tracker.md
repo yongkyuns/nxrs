@@ -1,6 +1,6 @@
 # Motion Tracker in the browser
 
-How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The browser boots the actual two-core NuttX firmware for ESP32-S3. The firmware draws the dashboard, and the telemetry panel reads sensor data through an authenticated, simulated Bluetooth LE link.
+How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The browser boots the actual two-core NuttX firmware for ESP32-S3. The firmware draws the dashboard, and the browser companion exchanges sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
 
 Use the demo to follow the sensor, display and telemetry paths together, then see how the profile selects their underlying NuttX resources. Physical sensors and radio behavior need separate board tests.
 
@@ -17,6 +17,9 @@ If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-
    automatically.
 4. Check **Paired over BLE** and watch the sample count advance. Both IMUs
    and GNSS should show **Live**. Their readings come from the modeled devices.
+5. Drag down and tap **MAP**. The firmware requests map tiles for the current
+   GNSS position. The companion sends illustrative offline tiles over BLE and
+   TLS, the map appears on the device, and sensor readings continue.
 
 <!-- motion-tracker-demo -->
 
@@ -41,8 +44,8 @@ commands while the touchscreen and telemetry are active.
 ### How samples move between components
 
 <figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-software.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and uses the connectivity service and BLE and TLS HALs.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-software-dark.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and uses the connectivity service and BLE and TLS HALs.">
+  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-software.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and exchanges map requests and replies using the connectivity service and BLE and TLS HALs.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-software-dark.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and exchanges map requests and replies using the connectivity service and BLE and TLS HALs.">
   <figcaption>Each path has an explicit owner and bounded delivery. The acquisition workers feed both the dashboard and the independent consumers directly. <a href="../../docs/assets/nxrs-motion-tracker-software.svg">Open the software diagram</a>.</figcaption>
 </figure>
 
@@ -177,7 +180,7 @@ SPI display path. The worker reads a completed RGB565 panel frame from emulated
 RAM and copies it to the browser canvas. The tab bar, plots and QR are all
 rendered by the firmware.
 
-### Pair and read telemetry
+### Pair and exchange data
 
 Tapping **PAIR** tells the firmware to advertise its GATT service and draw a QR
 with a fresh pre-shared key. The ESP-EMU patch supplies the firmware's simulated
@@ -193,6 +196,15 @@ the ESP32-S3 interrupt matrix. The GATT characteristics carry encrypted TLS
 records. The browser displays readings only after the client authenticates
 and decrypts the stream. The report counter and source sequences demonstrate
 that further samples arrive on the same connection.
+
+When the MAP tab requests a tile, its coordinates arrive in an authenticated
+sensor summary. The [browser tile fixture](../../tests/browser/tracker-demo/map-tile.mjs)
+constructs an offline illustrative tile using the shared
+[map response format](../../shared/map/src/wire.rs). The companion sends it
+through the same TLS session and GATT write characteristic. The firmware
+receives, validates and displays the tile. The companion's map reply counter
+records completed writes. This demonstrates the round trip without an external
+map server or physical radio.
 
 ### Connect the sensor models
 
@@ -224,7 +236,8 @@ HTTPS or loopback. [Web Cryptography API](https://w3c.github.io/webcrypto/)
 The [Chromium verifier](../../tests/browser/tracker-demo/verify.mjs) drives
 real pointer actions. It checks the firmware-rendered selection indicators,
 initiates pairing from the firmware, and requires advancing authenticated IMU
-and GNSS samples with both cores active. It also submits an NSH command while
+and GNSS samples with both cores active. It checks that a requested mock map
+tile reaches the firmware display and telemetry advances afterward. It also submits an NSH command while
 telemetry is live and checks the firmware's reply. It repeats the flow after
 restarting the firmware and verifies that a corrupted QR key yields zero samples. The
 verification uses Chromium and a Node static server. Python is used for
