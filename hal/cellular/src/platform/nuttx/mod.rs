@@ -1,4 +1,7 @@
-use crate::{Error, LinkState, Session, Status};
+use crate::{
+    session::{Link, Notify, Shared},
+    Error, Session, Status,
+};
 use frames::MTU;
 use ppproto::{
     pppos::{PPPoS, PPPoSAction},
@@ -8,11 +11,8 @@ use sim7080::{reply, Reply};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::ops::Range;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
-};
-use std::thread::{self, JoinHandle};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 mod ffi;
@@ -24,15 +24,6 @@ const RETRY_REQUEST: Duration = Duration::from_secs(3);
 const ECHO_INTERVAL: Duration = Duration::from_secs(5);
 const ECHO_MISSES: u8 = 3;
 const GUARD: Duration = Duration::from_millis(1100);
-static OWNED: Mutex<Lease> = Mutex::new(Lease::Available);
-
-#[derive(Clone, Copy)]
-enum Lease {
-    Available,
-    Active,
-    Faulted,
-}
-
 /// Whether this build can establish a cellular link.
 pub const LINK_AVAILABLE: bool = true;
 
@@ -74,149 +65,23 @@ pub fn connect_managed_wake(
     )
 }
 
-enum Notify {
-    Status(Box<dyn Fn(Status) + Send + Sync>),
-    Activity(Box<dyn Fn() + Send + Sync>),
-}
-
 fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
     let context = sim7080::context(apn).ok_or(Error::InvalidApn)?;
-    let mut lease = OWNED.lock().unwrap();
-    match *lease {
-        Lease::Available => (),
-        Lease::Active => return Err(Error::Busy),
-        Lease::Faulted => return Err(Error::RecoveryRequired),
-    }
-    let (stop_read, stop_write) = acquisition::nuttx::pipe().map_err(io_error)?;
-    let shared = Arc::new(Shared {
-        state: Mutex::new(LinkState {
-            status: Status::Connecting,
-            interface_index: None,
-            generation: 0,
-        }),
-        stop: AtomicBool::new(false),
-        ingress: AtomicBool::new(false),
-        notify,
-    });
-    let worker = thread::Builder::new()
-        .name("cellular".into())
-        .stack_size(15 * 1024)
-        .spawn({
-            let shared = shared.clone();
-            move || {
-                let result = run(&context, &shared, stop_read);
-                shared.publish(match result {
-                    Ok(()) => Status::Stopped,
-                    Err(error) => Status::Failed(error),
-                });
-                *OWNED.lock().unwrap() = if result == Err(Error::RecoveryRequired) {
-                    Lease::Faulted
-                } else {
-                    Lease::Available
-                };
-                result
-            }
-        })
-        .map_err(io_error)?;
-    *lease = Lease::Active;
-    Ok(Link {
-        shared,
-        stop: Some(stop_write),
-        worker: Some(worker),
-        stopped: None,
+    Link::start(notify, acquisition::nuttx::pipe, move |shared, stop| {
+        run(&context, shared, stop)
     })
-}
-
-struct Shared {
-    state: Mutex<LinkState>,
-    stop: AtomicBool,
-    ingress: AtomicBool,
-    notify: Option<Notify>,
-}
-
-impl Shared {
-    fn publish(&self, status: Status) {
-        self.publish_route(status, None);
-    }
-
-    fn publish_route(&self, status: Status, interface_index: Option<core::num::NonZeroU32>) {
-        let changed = self.state.lock().unwrap().update(status, interface_index);
-        if changed {
-            match &self.notify {
-                Some(Notify::Status(notify)) => notify(status),
-                Some(Notify::Activity(wake)) => wake(),
-                None => {}
-            }
-        }
-    }
-
-    fn received(&self) {
-        if let Some(Notify::Activity(wake)) = &self.notify {
-            if !self.ingress.swap(true, Ordering::Release) {
-                wake();
-            }
-        }
-    }
-
-    fn failed(&self, error: Error) {
-        self.publish(
-            if self.notify.is_some() && error != Error::RecoveryRequired {
-                Status::Retrying(error)
-            } else {
-                Status::Failed(error)
-            },
-        );
-    }
-}
-
-struct Link {
-    shared: Arc<Shared>,
-    stop: Option<File>,
-    worker: Option<JoinHandle<Result<(), Error>>>,
-    stopped: Option<Result<(), Error>>,
-}
-
-impl Session for Link {
-    fn status(&self) -> Status {
-        self.state().status
-    }
-
-    fn state(&self) -> LinkState {
-        *self.shared.state.lock().unwrap()
-    }
-
-    fn take_ingress(&self) -> bool {
-        self.shared.ingress.swap(false, Ordering::AcqRel)
-    }
-
-    fn stop(&mut self) -> Result<(), Error> {
-        self.shared.stop.store(true, Ordering::Release);
-        // Closing the writer wakes poll on the reader with POLLHUP.
-        drop(self.stop.take());
-        if let Some(worker) = self.worker.take() {
-            self.stopped = Some(worker.join().unwrap_or_else(|_| {
-                *OWNED.lock().unwrap() = Lease::Faulted;
-                self.shared.publish(Status::Failed(Error::RecoveryRequired));
-                Err(Error::RecoveryRequired)
-            }));
-        }
-        self.stopped.unwrap_or(Ok(()))
-    }
-}
-
-impl Drop for Link {
-    fn drop(&mut self) {
-        let _ = self.stop();
-    }
 }
 
 fn run(context: &str, shared: &Shared, stop: File) -> Result<(), Error> {
     let mut delay = Duration::from_secs(1);
     loop {
+        if shared.stop.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let mut online = false;
         let result = attempt(context, shared, &stop, &mut online);
         let Err(error) = result else { return result };
-        if shared.notify.is_none() || error == Error::RecoveryRequired {
+        if !shared.managed() || error == Error::RecoveryRequired {
             return result;
         }
         if shared.stop.load(Ordering::Acquire) {
@@ -251,9 +116,21 @@ fn run(context: &str, shared: &Shared, stop: File) -> Result<(), Error> {
 
 fn attempt(context: &str, shared: &Shared, stop: &File, online: &mut bool) -> Result<(), Error> {
     let mut uart = ffi::open(env!("CELLULAR_DEVICE")).map_err(io_error)?;
-    ffi::raw(&uart).map_err(io_error)?;
+    let result = attempt_on(&mut uart, context, shared, stop, online);
+    ffi::close_file(uart).map_err(|_| Error::RecoveryRequired)?;
+    result
+}
+
+fn attempt_on(
+    uart: &mut File,
+    context: &str,
+    shared: &Shared,
+    stop: &File,
+    online: &mut bool,
+) -> Result<(), Error> {
+    ffi::raw(uart).map_err(io_error)?;
     let mut modem = Modem {
-        uart: &mut uart,
+        uart,
         cancel: Some((&shared.stop, stop)),
     };
     let mut dialed = false;
@@ -267,7 +144,7 @@ fn attempt(context: &str, shared: &Shared, stop: &File, online: &mut bool) -> Re
         modem.network(shared, online)
     })();
     // A stop after a published fault joins teardown and retains that fault.
-    let result = if shared.stop.load(Ordering::Acquire) {
+    let result = if shared.stop.load(Ordering::Acquire) && result != Err(Error::RecoveryRequired) {
         Ok(())
     } else {
         result
@@ -407,7 +284,20 @@ impl Modem<'_> {
 
     fn network(&mut self, shared: &Shared, online: &mut bool) -> Result<(), Error> {
         let mut tun = ffi::open("/dev/tun").map_err(io_error)?;
-        let interface = ffi::Interface::create(&tun).map_err(io_error)?;
+        let result = self.network_on(shared, online, &mut tun);
+        // TUN close unregisters the network interface. A failed close can
+        // leave native state live even though NuttX invalidates the fd.
+        ffi::close_file(tun).map_err(|_| Error::RecoveryRequired)?;
+        result
+    }
+
+    fn network_on(
+        &mut self,
+        shared: &Shared,
+        online: &mut bool,
+        tun: &mut File,
+    ) -> Result<(), Error> {
+        let interface = ffi::Interface::create(tun).map_err(io_error)?;
         let mut ppp = PPPoS::new(Config {
             username: b"",
             password: b"",
@@ -466,7 +356,7 @@ impl Modem<'_> {
             }
             while !closing && control == 0 {
                 if let Some((range, _)) = &inbound {
-                    if !ready.tun_write || !write_packet(&mut tun, &rx[range.clone()])? {
+                    if !ready.tun_write || !write_packet(tun, &rx[range.clone()])? {
                         break;
                     }
                     inbound = None;
@@ -547,7 +437,7 @@ impl Modem<'_> {
                     request.retry_at = now + RETRY_REQUEST;
                 } else if *online && ready.tun_read {
                     // TUN gives priority to its pending ingress response.
-                    if let Some(bytes) = read_ready(&mut tun, &mut packet)? {
+                    if let Some(bytes) = read_ready(tun, &mut packet)? {
                         let count = ppp.send(bytes, &mut tx).map_err(|_| Error::Io)?;
                         sending = Some(UartWrite::new(count, now + COMMAND));
                     }
@@ -575,7 +465,7 @@ impl Modem<'_> {
                 tun_read: *online && !closing && sending.is_none(),
                 tun_write: !closing && inbound.is_some(),
             };
-            ready = match self.wait((*online).then_some(&tun), interest, until) {
+            ready = match self.wait((*online).then_some(&*tun), interest, until) {
                 Ok(ready) => ready,
                 Err(Error::Timeout) => ffi::Readiness::default(),
                 Err(error) => return Err(error),

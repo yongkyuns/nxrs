@@ -150,6 +150,7 @@ jobs:
         run: |
           cargo test --locked
           cargo test --locked -p nxrs-connectivity-service --all-features
+          cargo test --locked -p nxrs-cellular -p nxrs-ssh --lib
       - name: Tracker settings failure allocation and policy controls
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
       - name: Build frontend and support

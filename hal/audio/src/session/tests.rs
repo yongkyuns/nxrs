@@ -146,7 +146,7 @@ fn retires_a_partial_start_and_quarantines_an_unfinished_drop() {
     let session = Session::open(Fake(&stuck)).unwrap();
     stuck.busy.set(true);
     drop(session);
-    assert_eq!(stuck.retire_calls.get(), 1);
+    assert_eq!(stuck.retire_calls.get(), 0);
     assert!(!stuck.dropped.get());
     assert!(stuck.retained.get());
 }

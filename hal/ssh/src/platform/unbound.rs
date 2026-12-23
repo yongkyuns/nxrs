@@ -7,7 +7,17 @@ pub fn start() -> io::Result<Option<Session>> {
 }
 
 impl Session {
-    pub fn stop(self) -> io::Result<()> {
+    pub fn wait_ready(&mut self) -> io::Result<()> {
+        Err(io::ErrorKind::NotConnected.into())
+    }
+
+    pub fn is_retired(&self) -> bool {
+        true
+    }
+
+    pub fn request_stop(&mut self) {}
+
+    pub fn stop(&mut self) -> io::Result<()> {
         Ok(())
     }
 }

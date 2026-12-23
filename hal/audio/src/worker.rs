@@ -8,9 +8,14 @@ use std::{
 
 const READ_TIMEOUT: Duration = Duration::from_millis(100);
 const STOP_TIMEOUT: Duration = Duration::from_millis(250);
+const RETIRE_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Worker reservation for native capture, including the wider host ABI.
-pub(crate) const CAPTURE_STACK_BYTES: usize = if usize::BITS == 64 { 64 * 1024 } else { 16 * 1024 };
+pub(crate) const CAPTURE_STACK_BYTES: usize = if usize::BITS == 64 {
+    64 * 1024
+} else {
+    16 * 1024
+};
 
 pub(crate) struct Buffered<C: Wake> {
     block: Arc<Mutex<Option<Block>>>,
@@ -62,6 +67,9 @@ impl<C: Wake> Stream for Buffered<C> {
             self.worker.join(DeviceError::Io)?;
             return Err(DeviceError::Closed);
         }
+        if self.worker.is_stopping() {
+            return Err(DeviceError::Closed);
+        }
         match self.block.try_lock() {
             Ok(mut block) => Ok(block.take()),
             Err(TryLockError::WouldBlock) => Ok(None),
@@ -70,18 +78,14 @@ impl<C: Wake> Stream for Buffered<C> {
     }
 
     fn stop(&mut self) -> Result<(), DeviceError> {
-        // A wake error still leaves an absolute deadline on the native wait.
-        // Join even in that case so no audio can outlive this session.
+        // A wake error does not justify releasing resources. The read has
+        // its own deadline; a stuck native operation retains the worker.
         if !self.worker.is_finished() {
             let _ = self.worker.request_stop();
         }
-        self.worker.join(DeviceError::Io)
-    }
-}
-
-impl<C: Wake> Drop for Buffered<C> {
-    fn drop(&mut self) {
-        let _ = self.stop();
+        self.worker
+            .join_until(Instant::now() + RETIRE_TIMEOUT, DeviceError::Io)
+            .unwrap_or(Err(DeviceError::Timeout))
     }
 }
 

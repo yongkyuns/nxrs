@@ -12,6 +12,8 @@ unsafe extern "C" {
     fn maintenance_passwd() -> *const c_char;
     fn maintenance_bind_address() -> *const c_char;
     fn dropbear_service_cancel_owner(pid: c_int);
+    fn dropbear_service_forget_owner(pid: c_int);
+    fn dropbear_service_ready(pid: c_int) -> bool;
 }
 
 fn result(value: c_int) -> io::Result<c_int> {
@@ -26,9 +28,17 @@ pub(super) fn spawn() -> io::Result<i32> {
     result(unsafe { maintenance_spawn() })
 }
 
-pub(super) fn reaped(pid: i32) -> io::Result<bool> {
-    let value = unsafe { maintenance_reaped(pid) };
-    result(value).map(|found| found != 0)
+pub(super) fn reaped(pid: i32) -> io::Result<Option<bool>> {
+    let found = result(unsafe { maintenance_reaped(pid) })?;
+    if found == 0 {
+        return Ok(None);
+    }
+    unsafe { dropbear_service_forget_owner(pid) };
+    Ok(Some(found == 1))
+}
+
+pub(super) fn ready(pid: i32) -> bool {
+    unsafe { dropbear_service_ready(pid) }
 }
 
 pub(super) fn request_stop(pid: i32) {

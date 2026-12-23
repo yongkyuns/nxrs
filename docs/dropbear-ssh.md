@@ -68,6 +68,25 @@ been reclaimed; its parent must still reap the native task. A stop requested by
 the active SSH session/its builtin is rejected to avoid joining its own owner.
 Use a separate local maintenance task or console.
 
+The managed Rust SSH session waits up to ten seconds for positive listener
+readiness (or an already active session) and up to ten seconds for child exit.
+Cancellation records the managed PID even before the child registers. Only
+`waitpid` completion releases the Rust admission and clears that cancellation.
+Timeout or a reap error retains the child for another stop attempt. Drop
+requests cancellation and retains the PID for later reaping without waiting.
+
+Home Cam keeps serving the camera if SSH fails to become ready and requests
+cancellation of the pending child. Before releasing Wi-Fi or performing update
+maintenance, it requires confirmed child retirement. If the retirement deadline
+or reap fails, the app reports the failure and quarantines its Wi-Fi owner for
+reset. There is no extra worker, queue or per-session heap buffer. The host
+lifecycle test exercises delayed registration, cancellation, failed reap and
+reopen. A matched ESP32-S3 Home Cam build with SSH and microphone bound
+linked 1,989,293 bytes of flash (+2,312 bytes) and 185,684 bytes of static RAM
+(+16 bytes). The signed image was 2,083,367 bytes. Both builds used identical
+effective native configuration and signing inputs. Physical shell, radio and
+microphone timing remain separate qualification.
+
 With this single-session policy, a client CHANNEL_CLOSE ends the entire transport,
 including cancellation of a still-live NSH session. Orderly server-initiated
 session closure reports the actual shell exit status. A transport is not reused

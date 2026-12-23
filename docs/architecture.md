@@ -80,6 +80,14 @@ configuration. Ordinary Rust worker stacks require no generated configuration.
 Measure peak usage during representative operation, including faults and
 recovery. Use the existing 20% warning and 15% minimum headroom checks.
 
+An owner that executes native I/O on a worker must keep the caller's retirement
+wait bounded, even when the native operation stalls. Cancel explicitly and
+observe completion before releasing descriptors, callback state, buffers or
+admission. If completion cannot be established, retain those resources until
+the owner retires them or a device reset restores quiescence. Drop requests
+cancellation without joining a potentially stalled native owner. Synchronous
+native APIs document the blocking behavior accepted by their caller.
+
 Record budgets and acceptance evidence with the component. Distinguish startup
 from first use and steady state; include fault and cleanup cases. Use the
 existing allocation and scheduling fixtures, and compare full production

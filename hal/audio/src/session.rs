@@ -51,13 +51,22 @@ impl<S: Source> Session<S> {
             retiring: false,
             fault: None,
         };
-        let source = session
-            .source
-            .as_mut()
-            .expect("new session owns its source");
-        source.start()?;
-        for index in 0..BUFFER_COUNT {
-            source.submit(index)?;
+        let result = (|| {
+            let source = session
+                .source
+                .as_mut()
+                .expect("new session owns its source");
+            source.start()?;
+            for index in 0..BUFFER_COUNT {
+                source.submit(index)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            // Roll back on the execution owner, where the native operation
+            // already runs. Drop only quarantines incomplete retirement.
+            let _ = session.stop(Instant::now());
+            return Err(error);
         }
         Ok(session)
     }
@@ -133,12 +142,10 @@ impl<S: Source> Capture for Session<S> {
 
 impl<S: Source> Drop for Session<S> {
     fn drop(&mut self) {
-        if let Some(mut source) = self.source.take() {
-            if source.retire().is_err() {
-                // A failed retirement can leave native memory and callbacks
-                // live. Keep the source and its exclusive admission together.
-                source.retain_for_retry();
-            }
+        if let Some(source) = self.source.take() {
+            // Never enter a potentially blocking native ioctl in Drop.
+            // Keep the source and its exclusive admission together.
+            source.retain_for_retry();
         }
     }
 }

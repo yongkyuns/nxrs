@@ -57,21 +57,31 @@ host profiles return `Unsupported`; they do not acquire a microphone.
 ## Retirement and resource costs
 
 Capture retains ownership until stop, unsubscribe and buffer release succeed
-and its descriptor fields are dropped. A stop timeout retains ownership.
-Drop saves unfinished native
-resources for a later open to retry; a failed retry cannot admit another owner.
-Stream shutdown wakes and joins its existing worker before returning, and failed
-native cleanup remains retained after that join.
+and its descriptors close. Call `Capture::stop` explicitly. Synchronous capture
+runs native controls on the calling task, so a driver ioctl that never returns
+cannot observe the supplied deadline. Drop saves an unfinished source without
+calling the driver. A later open retries that cleanup before admitting another
+owner, with the native operation outside the retention lock.
+
+For callers that need bounded retirement, `Stream::stop` wakes capture and waits
+up to 500 ms for the existing worker (100 ms read and 250 ms native stop budgets,
+plus scheduling margin). A timeout leaves the worker, buffers and admission live.
+Retry stop to observe completion. Drop requests cancellation without joining,
+so even a stuck native ioctl cannot hold the caller in its destructor. Late
+completion releases the admission only after the source has retired. A failed
+native cleanup retains the source for another open to retry.
 
 Named access moves the existing admission flag into the permanent device. It
 adds no capture-handle fields, allocation, queue or worker. The existing native
 path still uses two 2,560-byte sample buffers and a four-message notification
 queue. Streaming reserves its 16 KiB MCU worker stack in the HAL and uses one latest-block slot.
-These are source-level bounds, not new measurements of native memory or timing.
+The [matched Home Cam build](../../docs/dropbear-ssh.md#lifecycle) covers the
+linked resource cost with both audio and SSH selected.
 
 `cargo test -p nxrs-audio --lib` checks shared sessions and workers. On Unix hosts
 it also runs the production NuttX Rust owner with test native controls, covering
-partial startup, competing capture and stream requests, failed stop/drop and
+partial startup, competing capture and stream requests, stalled submission and
+STOP, Busy retirement through the deadline, detached worker completion and
 reopen after retained cleanup. The
 [capture fixture](../../tests/nuttx-std/audio/src/main.rs) checks named/default
 admission on a target; host checks do not qualify the target ABI or physical DMA.

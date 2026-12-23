@@ -63,11 +63,11 @@ fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError
     };
     // A previous Drop may have initiated stop without receiving its barrier.
     // Retry retirement before admitting a new owner for the same endpoint.
-    {
-        let mut retiring = RETIRING.lock().map_err(|_| DeviceError::Io)?;
-        if let Some(previous) = retiring.as_mut() {
-            previous.retire()?;
-            *retiring = None;
+    let previous = RETIRING.lock().map_err(|_| DeviceError::Io)?.take();
+    if let Some(mut previous) = previous {
+        if let Err(error) = previous.retire() {
+            previous.retain_for_retry();
+            return Err(error);
         }
     }
     let lease = Lease::acquire()?;
