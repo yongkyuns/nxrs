@@ -123,11 +123,39 @@ class ProcessLink:
                 handle.close()
 
 
+class PairingFile:
+    """Own a temporary 0600 key file for the separately launched BLE sender."""
+
+    def __init__(self, path: Path, key: bytes):
+        self.path = path
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        info = os.fstat(fd)
+        self.identity = (info.st_dev, info.st_ino)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                output.write(key)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        try:
+            info = self.path.lstat()
+            if (info.st_dev, info.st_ino) == self.identity:
+                self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+
 class SerialLink:
     """Own the CoreS3 USB console from NSH launch through STOP and its report."""
-    def __init__(self, port: str, timeout: float, bluetooth: bool = False):
+    def __init__(self, port: str, timeout: float, bluetooth: bool = False,
+                 pairing_file: Path | None = None):
         import serial
 
+        if bluetooth != (pairing_file is not None):
+            raise ValueError("BLE requires an exclusive local pairing file")
+        self.pairing = None
         self.serial = serial.Serial(port=None, baudrate=115200, timeout=timeout,
                                     write_timeout=timeout)
         self.serial.dtr = False
@@ -140,9 +168,17 @@ class SerialLink:
             self.serial.write(b"\n")
             self.until(b"nsh> ", time.perf_counter() + timeout)
             self.serial.write(b"microduck_pil --ble\n" if bluetooth else b"microduck_pil\n")
-            self.until(b"microduck PIL ready\n", time.perf_counter() + timeout)
+            deadline = time.perf_counter() + timeout
+            if bluetooth:
+                self.until(b"microduck PIL secure BLE ready\n", deadline)
+                key = read_exact(self, 32, deadline)
+                if not any(key):
+                    raise ValueError("invalid pairing key")
+                self.pairing = PairingFile(pairing_file, key)
+            else:
+                self.until(b"microduck PIL ready\n", deadline)
         except BaseException:
-            self.serial.close()
+            self.close()
             raise
 
     def read(self, count: int, deadline: float) -> bytes:
@@ -203,7 +239,11 @@ class SerialLink:
         return self.until(b"nsh> ", time.perf_counter() + self.timeout).decode(errors="replace").strip()
 
     def close(self) -> None:
-        self.serial.close()
+        try:
+            self.serial.close()
+        finally:
+            if self.pairing is not None:
+                self.pairing.close()
 
 
 @dataclass(frozen=True)
@@ -516,7 +556,7 @@ def run(args) -> dict:
         # Window creation/imports must finish before the board starts its
         # bounded binary-console receive wait.
         link = ProcessLink(args.native) if args.native else SerialLink(
-            args.port, args.timeout, bluetooth,
+            args.port, args.timeout, bluetooth, getattr(args, "pairing_file", None),
         )
         session = Session(link, args.timeout)
         if keyboard:
@@ -652,7 +692,8 @@ def main() -> None:
     parser.add_argument("--viewer", action="store_true", help="show MuJoCo (on macOS launch with mjpython)")
     parser.add_argument("--keyboard", action="store_true",
                         help="open the paced viewer with arrow-key driving, Space to stop and Q to quit")
-    parser.add_argument("--ble", action="store_true", help="receive commands over BLE on a BLE-enabled CoreS3 fixture")
+    parser.add_argument("--ble", action="store_true", help="receive authenticated command replies over BLE")
+    parser.add_argument("--pairing-file", type=Path, help="new private local key file for the BLE sender")
     parser.add_argument("--pace", action="store_true", help="schedule exchanges on absolute 50 Hz releases and skip expired slots")
     parser.add_argument("--strict-realtime", action="store_true", help="fail if any complete host cycle (including optional viewer/reference work) exceeds 20 ms")
     parser.add_argument("--reference-onnx", type=Path, help="compare every Rust target with independent ONNX inference")
@@ -661,6 +702,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="save JSON summary, including firmware report")
     parser.add_argument("--trace", type=Path, help="save sensors/commands/targets as JSON Lines after the run")
     args = parser.parse_args()
+    if args.ble != (args.pairing_file is not None):
+        parser.error("--ble and --pairing-file must be supplied together")
     if args.ble and (args.native or args.keyboard or args.reference_onnx or args.trace):
         parser.error("--ble requires a USB port and external commands, without keyboard, ONNX comparison or trace")
     if args.keyboard:

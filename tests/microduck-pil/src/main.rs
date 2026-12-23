@@ -115,6 +115,17 @@ impl Drive {
         }
     }
 
+    fn begin(&mut self, output: &mut impl Write) -> io::Result<()> {
+        match self {
+            Self::Usb => output.write_all(b"microduck PIL ready\n")?,
+            Self::Ble(commands) => {
+                output.write_all(b"microduck PIL secure BLE ready\n")?;
+                commands.provision(output)?;
+            }
+        }
+        output.flush()
+    }
+
     fn finish(self, output: &mut impl Write) -> io::Result<()> {
         match self {
             Self::Usb => Ok(()),
@@ -150,8 +161,7 @@ fn pil_run(process_stream: bool, mut drive: Drive) -> ExitCode {
     } else {
         console::open_binary(Duration::from_secs(1)).and_then(|mut link| {
             // The host waits for this marker after exclusive raw acquisition.
-            link.write_all(b"microduck PIL ready\n")?;
-            link.flush()?;
+            drive.begin(&mut link)?;
             microduck_pil::serve_with_commands(&mut link, &mut session, || drive.velocity())?;
             drive.finish(&mut link)?;
             // STOP has been acknowledged. Keep the bounded nonblocking handle
