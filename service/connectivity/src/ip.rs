@@ -2,7 +2,6 @@ use crate::Error;
 use std::{
     net::Ipv4Addr,
     num::NonZeroU32,
-    sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
@@ -75,11 +74,7 @@ pub struct LinkState {
 /// Unique for the running program. Exhaustion refuses new sessions instead of
 /// reusing a retired identity. Only opening a route touches this counter.
 pub(crate) fn session_id() -> Result<NonZeroU32, Error> {
-    static NEXT: AtomicU32 = AtomicU32::new(1);
-    let id = NEXT
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-        .map_err(|_| Error::unavailable())?;
-    NonZeroU32::new(id).ok_or(Error::unavailable())
+    crate::next_session_id().ok_or_else(Error::unavailable)
 }
 
 /// Explicit permission to use configured bearers. System is OS-managed with

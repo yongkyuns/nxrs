@@ -12,6 +12,7 @@ use gnss_service::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
     io::{self, Read, Write},
     net::TcpStream,
+    num::NonZeroU32,
     time::{Duration, Instant},
 };
 
@@ -46,6 +47,7 @@ pub struct Requests<'a> {
     try_ip: bool,
     map_route: Option<connectivity::AdmittedRoute>,
     aiding_route: Option<connectivity::AdmittedRoute>,
+    phone_peer: Option<NonZeroU32>,
     artifact: Option<ArtifactRequest>,
 }
 
@@ -93,6 +95,7 @@ impl<'a> Requests<'a> {
             try_ip: false,
             map_route: None,
             aiding_route: None,
+            phone_peer: None,
             artifact: None,
         }
     }
@@ -181,7 +184,7 @@ impl<'a> Requests<'a> {
     ) -> Option<Reply> {
         self.service_phone(
             identity,
-            phone_live,
+            phone_live.then_some(NonZeroU32::MIN),
             phone,
             time_at,
             now,
@@ -192,17 +195,26 @@ impl<'a> Requests<'a> {
     pub fn service_phone(
         &mut self,
         identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
-        phone_live: bool,
+        phone_peer: Option<NonZeroU32>,
         phone: Option<Response>,
         time_at: Option<Instant>,
         now: Instant,
         open_phone: Option<impl FnOnce(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
     ) -> Option<Reply> {
+        let same_phone = self.phone_peer == phone_peer;
+        self.phone_peer = phone_peer;
         if time_at.is_none() {
             self.retire_aiding();
         }
         let result = match self.active.as_mut() {
-            Some(Transfer::Phone(deadline)) => match phone {
+            // Check the admitted peer and deadline before considering a reply,
+            // even if a replacement connection supplied a matching tile key.
+            Some(Transfer::Phone(deadline))
+                if !same_phone || phone_peer.is_none() || now >= *deadline =>
+            {
+                Err(io::ErrorKind::TimedOut.into())
+            }
+            Some(Transfer::Phone(_)) => match phone {
                 Some(Response::Tile(tile)) if Some(tile.key) == self.key => {
                     self.active = None;
                     self.throttle = now;
@@ -211,9 +223,15 @@ impl<'a> Requests<'a> {
                 Some(Response::Unavailable(failed)) if Some(failed) == self.key => {
                     Err(io::ErrorKind::NotFound.into())
                 }
-                _ if !phone_live || now >= *deadline => Err(io::ErrorKind::TimedOut.into()),
                 _ => return None,
             },
+            Some(Transfer::Relay(_, query, _))
+                if query.is_aiding()
+                    && self.relays.phone_time
+                    && (!same_phone || phone_peer.is_none()) =>
+            {
+                Err(io::ErrorKind::NotConnected.into())
+            }
             Some(Transfer::Relay(deadline, query, relay))
                 if (query.is_aiding() || self.map_route.is_some()) && now < *deadline =>
             {
@@ -223,7 +241,7 @@ impl<'a> Requests<'a> {
                     self.map_route
                 };
                 let result = relay.poll(*query, &self.relays, route, now, identity);
-                if query.is_aiding() && Instant::now() >= *deadline {
+                if Instant::now().max(now) >= *deadline {
                     Err(io::ErrorKind::TimedOut.into())
                 } else {
                     result
@@ -234,7 +252,7 @@ impl<'a> Requests<'a> {
                 // A cancelled phone relay can still own its pipe until its close
                 // frame drains. A map request can progress during that wait.
                 if time_at.is_some_and(|at| now >= at)
-                    && (!self.relays.phone_time || open_phone.is_some())
+                    && (!self.relays.phone_time || (phone_peer.is_some() && open_phone.is_some()))
                 {
                     let query = self.artifact.map_or(Query::Time, Query::Artifact);
                     if let Some(endpoint) = self.relays.endpoint(query).copied() {
@@ -264,7 +282,7 @@ impl<'a> Requests<'a> {
                 if now < self.next || now < self.throttle {
                     return None;
                 }
-                if phone_live && !self.try_ip {
+                if phone_peer.is_some() && !self.try_ip {
                     self.throttle = now + REQUEST_INTERVAL;
                     self.active = Some(Transfer::Phone(now + BLE_DEADLINE));
                 } else if self.map_route.is_some()
@@ -550,6 +568,67 @@ mod tests {
     }
 
     #[test]
+    fn phone_reply_requires_the_admitted_peer_and_unexpired_request() {
+        let peer = Some(NonZeroU32::MIN);
+        let replacement = NonZeroU32::new(2);
+        for (current, elapsed) in [
+            (None, Duration::ZERO),
+            (replacement, Duration::ZERO),
+            (peer, BLE_DEADLINE),
+        ] {
+            let now = Instant::now();
+            let mut requests = system_requests(relays(), now, "telemetry");
+            requests.select(Some(key()), now);
+            assert!(requests
+                .service(|| unreachable!(), true, None, None, now)
+                .is_none());
+            assert_eq!(requests.phone_request(), Some(key()));
+            assert!(requests
+                .service_phone(
+                    || unreachable!(),
+                    current,
+                    Some(tile_reply(key())),
+                    None,
+                    now + elapsed,
+                    None::<fn(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
+                )
+                .is_none());
+            assert!(requests.phone_request().is_none());
+        }
+    }
+
+    #[test]
+    fn phone_replacement_retires_inner_aiding_before_exchange_progress() {
+        let now = Instant::now();
+        let mut requests = system_requests(
+            Relays {
+                phone_time: true,
+                ..relays()
+            },
+            now,
+            "telemetry",
+        );
+        requests.phone_peer = Some(NonZeroU32::MIN);
+        requests.active = Some(Transfer::Relay(
+            now + EXCHANGE_LIMIT,
+            Query::Time,
+            Relay::Connect,
+        ));
+        assert!(matches!(
+            requests.service_phone(
+                || unreachable!(),
+                NonZeroU32::new(2),
+                None,
+                Some(now),
+                now,
+                None::<fn(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
+            ),
+            Some(Reply::AidingUnavailable)
+        ));
+        assert!(requests.active.is_none());
+    }
+
+    #[test]
     fn time_schedules_before_a_fix_without_a_map_or_phone() {
         let now = Instant::now();
         let mut requests = system_requests(
@@ -609,7 +688,14 @@ mod tests {
             Err(io::ErrorKind::ConnectionRefused.into())
         };
         assert!(matches!(
-            requests.service_phone(|| unreachable!(), true, None, Some(now), now, Some(open)),
+            requests.service_phone(
+                || unreachable!(),
+                Some(NonZeroU32::MIN),
+                None,
+                Some(now),
+                now,
+                Some(open)
+            ),
             Some(Reply::AidingUnavailable)
         ));
         assert!(requests.phone_request().is_none());

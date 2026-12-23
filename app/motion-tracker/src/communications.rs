@@ -683,7 +683,7 @@ fn serve(
         }
         match requests.service_phone(
             tls,
-            view.link == BleStatus::Connected,
+            radio.as_ref().and_then(radio::Output::authenticated_peer),
             phone_tile,
             time_at,
             Instant::now(),
@@ -788,7 +788,7 @@ fn serve(
         }
         if let Some(deadline) = requests.next_service(
             Instant::now() + ACTIVE_POLL,
-            view.link == BleStatus::Connected,
+            radio.as_ref().is_some_and(radio::Output::live),
             aiding
                 .as_ref()
                 .and_then(|seed| seed.query_at(local_time))
