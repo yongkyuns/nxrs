@@ -10,19 +10,23 @@ function loadLibrary() {
         css.href = cdn + 'mapbox-gl.css';
         css.integrity = 'sha384-JDtzyVYFa2AzNGCcnCo74mTOJWa214VwjwvLD20IXDI47mOJdnX7C3pdOU9i45ch';
         css.crossOrigin = 'anonymous';
-        document.head.append(css);
         const script = document.createElement('script');
         script.src = cdn + 'mapbox-gl.js';
         script.integrity = 'sha384-JtkW1phjoQQ9v/h8eJbt/HsRacReZIKqftp2C6M2mlFylVJ59nhlImpIZLjxmn59';
         script.crossOrigin = 'anonymous';
-        script.onload = () => resolve(globalThis.mapboxgl);
-        script.onerror = () => { script.remove(); css.remove(); library = undefined; reject(new Error('Mapbox library unavailable')); };
-        document.head.append(script);
+        let loaded = 0;
+        css.onload = script.onload = () => { if (++loaded === 2) resolve(globalThis.mapboxgl); };
+        css.onerror = script.onerror = () => {
+            script.remove(); css.remove(); library = undefined;
+            reject(new Error('Mapbox library unavailable'));
+        };
+        document.head.append(css, script);
     });
     return library;
 }
 
 const coordinate = point => [point.lon, point.lat];
+const mapStyle = theme => `mapbox://styles/mapbox/${theme === 'dark' ? 'dark' : 'light'}-v11`;
 
 export function routeFeatures(points, current) {
     const features = [];
@@ -51,6 +55,7 @@ export class MapboxView {
     #timeout;
     #points = [];
     #center;
+    #theme = document.documentElement.dataset.theme;
     ready = false;
 
     constructor(container, controls, follow, fit, redraw) {
@@ -82,6 +87,19 @@ export class MapboxView {
         this.#center = undefined;
     }
 
+    setTheme(theme) {
+        if (theme === this.#theme) return;
+        this.#theme = theme;
+        if (!this.#map) return;
+        this.ready = false;
+        delete this.container.dataset.ready;
+        this.controls.hidden = true;
+        this.#center = undefined;
+        clearTimeout(this.#timeout);
+        this.#timeout = setTimeout(() => { this.reset(); this.redraw(); }, 15000);
+        this.#map.setStyle(mapStyle(theme), { diff: false });
+    }
+
     async open(center) {
         const generation = this.#generation;
         const current = () => generation === this.#generation;
@@ -95,7 +113,7 @@ export class MapboxView {
             if (!gl.supported()) { fallback(); return; }
             this.container.hidden = false;
             const map = this.#map = new gl.Map({ container: this.container, accessToken: token,
-                style: 'mapbox://styles/mapbox/dark-v11', center, zoom: 15,
+                style: mapStyle(this.#theme), center, zoom: 15,
                 projection: 'mercator', attributionControl: true });
             map.addControl(new gl.NavigationControl(), 'top-right');
             for (const event of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart']) {
@@ -107,16 +125,19 @@ export class MapboxView {
                 // An individual missing tile (404) can be normal coverage.
                 if (status === 401 || status === 403 || (e.sourceId && status !== 404)) fallback();
             });
-            map.once('load', () => {
+            map.on('style.load', () => {
                 if (!current()) return;
                 clearTimeout(this.#timeout);
-                for (const [id, color, width] of [['fused', '#38cfb3', 5], ['raw', '#fb9860', 3]]) {
+                const colors = getComputedStyle(document.documentElement);
+                const fused = colors.getPropertyValue('--fused-track').trim();
+                const raw = colors.getPropertyValue('--raw-track').trim();
+                for (const [id, color, width] of [['fused', fused, 5], ['raw', raw, 3]]) {
                     map.addSource(id, { type: 'geojson', data: routeFeatures([], null) });
                     const paint = { 'line-color': color, 'line-width': width };
                     if (id === 'raw') paint['line-dasharray'] = [2, 2];
                     map.addLayer({ id: `${id}-line`, source: id, type: 'line', paint });
                 }
-                for (const [id, color, radius] of [['fused', '#38cfb3', 7], ['raw', '#fb9860', 4]]) {
+                for (const [id, color, radius] of [['fused', fused, 7], ['raw', raw, 4]]) {
                     map.addLayer({ id: `${id}-position`, source: id, type: 'circle',
                         filter: ['==', ['geometry-type'], 'Point'], paint: {
                             'circle-color': color, 'circle-radius': ['case', ['get', 'current'], radius, 2],

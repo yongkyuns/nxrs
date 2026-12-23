@@ -163,7 +163,7 @@ run.addEventListener('click', start);
 stop.addEventListener('click', () => end('stopped', 'Stopped'));
 window.addEventListener('pagehide', () => worker?.terminate());
 new ResizeObserver(scheduleDraw).observe(element('accel'));
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', scheduleDraw);
+new MutationObserver(scheduleDraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 try {
     const response = await fetch('./manifest.json');

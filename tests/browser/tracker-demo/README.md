@@ -20,7 +20,8 @@ GNSS fixes, using the bundled
 NXM5 tile data. It breaks traces when their respective sources are unavailable
 or timestamps are discontinuous, and retains a bounded history for the final
 route overview. With `MAPBOX_PUBLIC_TOKEN` set during the website build, the
-interactive Mapbox view follows the device and supports pan, zoom and route
+interactive Mapbox view follows the device, uses the documentation site’s
+light or dark theme, and supports pan, zoom and route
 overview. GitHub Pages receives the public token from its Actions secret at
 packaging time. **Restart** creates a fresh firmware instance and peer.
 
@@ -35,7 +36,10 @@ phone transport, physical BLE behavior and CoreS3 peripheral timing need their
 own qualification.
 
 Serve the generated directory through HTTPS or `127.0.0.1` for Web Crypto.
-The two workloads run in browser workers and need no external relay.
+The two workloads run in browser workers and need no external relay. Website CI
+checks both color schemes and the real Mapbox renderer with a controlled style,
+including live theme changes, position following and offline recovery. The
+published map uses the configured public token to load geographic tiles.
 
 ## Build the live ESP32-S3 models
 

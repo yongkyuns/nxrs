@@ -5,8 +5,6 @@ const historyLimit = 4096;
 const maxGapUs = 2_500_000;
 const mapLatitude = 85.05112878;
 const emptyColor = '#293943';
-const fusedColor = '#086c65';
-const rawColor = '#c44a13';
 
 function position(source, timestamp, imu) {
     if (!Number.isSafeInteger(timestamp) || timestamp < 0
@@ -189,6 +187,11 @@ export class CompanionMap {
         const element = id => document.getElementById(id);
         this.#mapbox = new MapboxView(element('mapbox-route'), element('map-controls'),
             element('follow-position'), element('fit-route'), () => this.#draw());
+        const root = document.documentElement;
+        new MutationObserver(() => {
+            this.#mapbox.setTheme(root.dataset.theme);
+            this.#draw();
+        }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     }
 
     reset() {
@@ -252,10 +255,20 @@ export class CompanionMap {
         } else {
             const context = canvas.getContext('2d');
             const view = viewport(atlas, canvas, [...this.#raw.points, ...this.#fused.points]);
-            context.fillStyle = emptyColor;
+            const root = document.documentElement;
+            const dark = root.dataset.theme === 'dark';
+            const colors = getComputedStyle(root);
+            const fusedColor = colors.getPropertyValue('--fused-track').trim();
+            const rawColor = colors.getPropertyValue('--raw-track').trim();
+            context.fillStyle = dark ? emptyColor : '#e4e9ee';
             context.fillRect(0, 0, canvas.width, canvas.height);
+            // Reuse the same offline geographic tiles in the selected scheme.
             context.drawImage(atlas.canvas, view.x(atlas.minX), view.y(atlas.minY),
                               (atlas.maxX - atlas.minX) * view.scale, (atlas.maxY - atlas.minY) * view.scale);
+            if (dark) {
+                context.fillStyle = 'rgba(0, 0, 0, 0.62)';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+            }
             // Leave the fused line visible in the gaps of the narrower dashed raw line.
             drawTrace(context, this.#fused.points, view, fusedColor, false);
             drawTrace(context, this.#raw.points, view, rawColor, true);

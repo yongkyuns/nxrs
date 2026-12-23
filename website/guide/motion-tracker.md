@@ -33,7 +33,8 @@ fused position alongside raw GNSS fixes, using the same local geographic tiles.
 A fused trace can continue while GNSS is unavailable if the estimator still
 publishes a valid position. Gaps in either source end that trace segment, and
 the completed map retains the reported positions for comparison. On the published
-site, the interactive Mapbox Dark view follows the fused position. Pan or zoom to
+site, the interactive Mapbox view follows the fused position and matches the
+documentation site’s light or dark theme. Pan or zoom to
 pause following, re-enable **Follow device** to return to the current position,
 or select **Show route** to see the recorded path. The bundled map remains
 available offline or when Mapbox cannot load.
