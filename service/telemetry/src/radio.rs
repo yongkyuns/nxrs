@@ -799,6 +799,28 @@ mod tests {
     }
 
     #[test]
+    fn gnss_extension_negotiates_independently_of_other_flags() {
+        for request in [0x23, 0xe4] {
+            let mut export = Export::default();
+            let mut bytes = *b"NXRS\0";
+            bytes[4] = request;
+            export.read_request(&mut bytes.as_slice()).unwrap();
+            assert_eq!(export.version, Some(Version::Gnss));
+            assert_eq!(export.relay_requested(), request == 0xe4);
+            assert_eq!(export.syslog, request == 0xe4);
+            assert_eq!(export.positions, request == 0xe4);
+        }
+        let mut export = Export::default();
+        assert_eq!(
+            export
+                .read_request(&mut b"NXRS\x21".as_slice())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
     fn position_subscription_preserves_tile_framing_and_skips_missed_slots() {
         let now = Instant::now();
         let mut stream = PositionStream::default();

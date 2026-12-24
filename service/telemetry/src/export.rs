@@ -481,7 +481,8 @@ impl Capture {
         self.enable_version(Version::Timed)
     }
 
-    pub(crate) fn enable_version(&mut self, version: Version) -> io::Result<bool> {
+    /// Enable capture for a negotiated session. Use the same GNSS mode in take.
+    pub fn enable_version(&mut self, version: Version) -> io::Result<bool> {
         if self.failed() {
             return Err(io::ErrorKind::NotConnected.into());
         }
@@ -569,6 +570,9 @@ impl Capture {
         let Some(owner) = self.owner.as_mut() else {
             return Ok(None);
         };
+        if (version == Version::Gnss) != self.shared.extended_gnss.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         // Count physical slots, including the retained partial fix. Two GNSS
         // slots occupy at most 69 wire bytes versus 74 for two float IMUs.
         // This preserves MAX_BYTES even when a pair spans service turns.
@@ -884,6 +888,14 @@ pub(crate) mod tests {
     fn extended_fix_preserves_capture_time_and_receiver_estimates() {
         let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
         assert!(capture.enable_version(Version::Gnss).unwrap());
+        assert_eq!(
+            capture
+                .take(&mut [0; MAX_BYTES], true, Version::Timed)
+                .err()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
         let Measurement::Gnss(mut fix) = fix(7) else {
             unreachable!()
         };
