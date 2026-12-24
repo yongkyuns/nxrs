@@ -4,8 +4,9 @@ Use this reference to wire the M135 navigation module to a CoreS3 K128 or to
 check which profile to build. The M135 supplies a u-blox NEO-M9N receiver and
 a second BMI270. The base `m5stack-cores3-gnss` profile brings up the module
 sensors. The [Motion Tracker build](../app/motion-tracker/README.md#cores3-and-m135-setup)
-uses `m5stack-cores3-dual-imu` for both IMUs, the display, Bluetooth LE,
-and the Wi-Fi station.
+uses `m5stack-cores3-tracker` for automatic application startup and inherits
+`m5stack-cores3-dual-imu` for both IMUs, the display, Bluetooth LE, and the Wi-Fi
+station. Build the inherited profile explicitly for interactive NuttShell tests.
 Check the board’s hardware revision and the tracker’s flash layout before
 loading firmware.
 

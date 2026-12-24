@@ -1,2 +1,2 @@
 # Default product configuration on the CoreS3.
-cores3 = "m5stack-cores3-dual-imu"
+cores3 = "m5stack-cores3-tracker"
