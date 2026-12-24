@@ -25,7 +25,7 @@ mode = "hardware"
 [resources.receiver_uart]
 binding = "uart1"
 kconfig = { ESP32S3_UART1_TXPIN = 17, ESP32S3_UART1_RXPIN = 18 }
-baud = 38400
+baud = 921600
 
 [resources.sensor_bus]
 binding = "i2c0"
@@ -74,6 +74,8 @@ ARCH_INTERRUPTSTACK = 4096
 TLS_TASK_NELEM = 1
 UART1_RXBUFSIZE = 2048
 UART1_TXBUFSIZE = 256
+# Leave 64 hardware FIFO bytes (about 694 us at 921600 baud) for ISR dispatch.
+ESP32S3_RX_FIFO_THRD = 64
 ESP32S3_I2CTIMEOSEC = 0
 ESP32S3_I2CTIMEOMS = 50
 

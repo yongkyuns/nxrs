@@ -53,7 +53,7 @@ fn config() -> Config {
     // Known mounting and steady forward motion exercise the navigation loop.
     config.initialization.mount_mode = MountMode::Manual(Rotation::identity());
     config.initialization.prior_std.as_mut_slice()[15..18].fill(0.02);
-    config.timing.buffer_latency_s = 0.05;
+    config.timing.buffer_latency_s = 0.0;
     config.constraints.rear_axle = false;
     config.constraints.gyro_turn = false;
     config
@@ -89,7 +89,7 @@ struct Updates {
 }
 
 /// Initialize through public inputs, then exercise numerical updates after a
-/// real solution exists. Each receiver epoch arrives within the configured lag.
+/// real solution exists. Each receiver epoch arrives within the firmware FIFO.
 fn constant_velocity_run(estimator: &mut Estimator, input: QuietInput, start_us: u64) -> Updates {
     let mut updates = Updates {
         imu_after_solution: 0,
@@ -136,7 +136,7 @@ fn exercise(input: QuietInput) -> Updates {
         .as_mut()
         .unwrap()
         .horizontal_accuracy_m = f32::MAX;
-    assert!(!estimator.on_gnss(oversized_fix));
+    assert!(estimator.on_gnss(oversized_fix));
     assert_eq!(estimator.snapshot().solution, prior_solution);
     assert_eq!(estimator.revision(), 0);
 
@@ -158,6 +158,7 @@ fn exercise(input: QuietInput) -> Updates {
         }
     }
     assert!(numerical_failure);
+    assert_eq!(estimator.snapshot().rejected_gnss, 2);
     assert_eq!(estimator.snapshot().solution, None);
     let retired_revision = estimator.revision();
 
@@ -184,7 +185,9 @@ fn exercise(input: QuietInput) -> Updates {
     );
     estimator.reset();
     assert!(estimator.on_gnss(fix(1, 4_000_000)));
-    assert!(estimator.on_imu(input.sample(0, 4_000_000)));
+    for sequence in 0..=5 {
+        assert!(estimator.on_imu(input.sample(sequence, 4_000_000 + sequence * 10_000)));
+    }
     assert_eq!(
         black_box(estimator.snapshot())
             .solution

@@ -24,6 +24,7 @@ mod ffi;
 mod pps_line;
 
 const TRANSACTION_BUDGET: Duration = Duration::from_secs(1);
+const BAUD_PROBE_BUDGET: Duration = Duration::from_millis(200);
 
 struct CommandPipe {
     reader: File,
@@ -143,12 +144,61 @@ impl Serial {
         source: &mut R,
         operation: impl FnOnce(&mut R, Instant) -> Result<T, peripheral::gnss::Error>,
     ) -> Result<T, peripheral::gnss::Error> {
-        let deadline = Instant::now() + TRANSACTION_BUDGET;
+        Self::transaction_for(source, TRANSACTION_BUDGET, operation)
+    }
+
+    fn transaction_for<R: Protocol + AsMut<Self>, T>(
+        source: &mut R,
+        budget: Duration,
+        operation: impl FnOnce(&mut R, Instant) -> Result<T, peripheral::gnss::Error>,
+    ) -> Result<T, peripheral::gnss::Error> {
+        let deadline = Instant::now() + budget;
         source.as_mut().transaction_deadline = Some(deadline);
         let result = operation(source, deadline);
         source.as_mut().transaction_deadline = None;
         result
     }
+
+    fn set_baud(&mut self, baud: u32) -> Result<(), peripheral::gnss::Error> {
+        let fd = self.port.file.as_raw_fd();
+        ffi::configure(fd, &self.port.saved, baud)
+            .and_then(|_| ffi::flush_input(fd))
+            .map_err(|_| peripheral::gnss::Error::Io)
+    }
+}
+
+// Receiver link speed is product configuration, retained in receiver RAM
+// across joined sessions. Cold boots and a reset during a change can be
+// recovered by probing the requested and factory speeds.
+fn establish_baud<R: Protocol + AsMut<Serial>>(
+    source: &mut R,
+    baud: u32,
+) -> Result<(), peripheral::gnss::Error> {
+    use peripheral::gnss::Error;
+
+    let Some(factory) = source.uart_bootstrap_baud().filter(|rate| *rate != baud) else {
+        return Ok(());
+    };
+    if Serial::transaction_for(source, BAUD_PROBE_BUDGET, Protocol::query_uart_baud) == Ok(baud) {
+        return Ok(());
+    }
+    source.as_mut().set_baud(factory)?;
+    if Serial::transaction(source, Protocol::query_uart_baud)? != factory {
+        return Err(Error::InvalidData);
+    }
+    Serial::transaction(source, |source, deadline| {
+        source.request_uart_baud(baud, deadline)
+    })?;
+    // The receiver can change speed before sending its ACK. Finish the old
+    // link's transmission, switch the descriptor, and use readback instead.
+    ffi::drain(source.as_mut().port.file.as_raw_fd()).map_err(|_| Error::Io)?;
+    source.as_mut().set_baud(baud)?;
+    // Give the receiver time to apply the RAM configuration before polling it.
+    std::thread::sleep(Duration::from_millis(20));
+    if Serial::transaction(source, Protocol::query_uart_baud)? != baud {
+        return Err(Error::InvalidData);
+    }
+    Ok(())
 }
 
 fn transfer(
@@ -281,6 +331,7 @@ fn acquire<R: Protocol + AsRef<Serial> + AsMut<Serial>>(
         _guard: guard,
         transaction_deadline: None,
     });
+    establish_baud(&mut source, baud).map_err(crate::receiver::map_error)?;
     let configured = Serial::transaction(&mut source, Protocol::configure).and_then(|interval| {
         // Allow four navigation reports, with a minimum one-second window.
         if interval.is_zero() {

@@ -1,8 +1,9 @@
 //! One ordered IMU stream and receiver fixes adapted to the navigation filter.
 //!
-//! This synchronous owner has no thread, queue, or allocation. Each physical
-//! IMU needs its own instance: its learned corrections and mounting must never
-//! be reused for another sensor. Callers retain source freshness and select an
+//! This synchronous owner uses bounded input storage without allocating or
+//! starting another thread. Each physical IMU needs its own instance: its
+//! learned corrections and mounting must never be reused for another sensor.
+//! Callers retain source freshness and select an
 //! output only when it is usable and both alignment criteria are satisfied.
 
 use gnss::GnssFix;
@@ -26,6 +27,8 @@ pub enum EstimatorIssue {
     GnssAccuracyUnavailable,
     InvalidGnss,
     GnssOutOfOrder,
+    GnssTooLate,
+    GnssBufferFull,
     Filter(RuntimeError),
     SourceFailed,
 }
@@ -56,7 +59,9 @@ pub struct NavState {
     pub navigation_usable: bool,
     pub tilt_ready: bool,
     pub yaw_ready: bool,
+    /// Latest IMU sequence accepted for preprocessing.
     pub imu_sequence: u64,
+    /// Latest GNSS sequence accepted for preprocessing.
     pub gnss_sequence: u64,
     pub imu_discontinuities: u64,
     pub rejected_imu: u64,
@@ -75,6 +80,8 @@ struct ImuStamp {
 pub(crate) struct ReceiverFix {
     sequence: u64,
     timestamp_us: u64,
+    #[cfg(feature = "probe")]
+    submitted_us: u64,
     is_capture_time: bool,
     latitude_deg: f64,
     longitude_deg: f64,
@@ -90,11 +97,58 @@ struct Accuracy {
     speed: f32,
 }
 
+const IMU_FIFO_SAMPLES: usize = 5;
+const GNSS_FIFO_SAMPLES: usize = 3;
+
+/// Retain the five newest IMU endpoints while receiver packets arrive.
+/// Receiver fixes are much less frequent, but can arrive before the first
+/// IMU or during a stall. Retain at most three pending fixes in capture order.
+#[derive(Default)]
+struct TimestampFifo {
+    imu: [Option<ImuSample>; IMU_FIFO_SAMPLES],
+    imu_next: usize,
+    gnss: [Option<ReceiverFix>; GNSS_FIFO_SAMPLES],
+    released_imu_us: Option<u64>,
+}
+
+impl TimestampFifo {
+    fn push_imu(&mut self, sample: ImuSample) -> Option<ImuSample> {
+        let oldest = self.imu[self.imu_next].replace(sample);
+        self.imu_next = (self.imu_next + 1) % IMU_FIFO_SAMPLES;
+        oldest
+    }
+
+    fn push_gnss(&mut self, fix: ReceiverFix) -> Result<(), EstimatorIssue> {
+        if self
+            .released_imu_us
+            .is_some_and(|epoch| fix.timestamp_us <= epoch)
+        {
+            return Err(EstimatorIssue::GnssTooLate);
+        }
+        let slot = self
+            .gnss
+            .iter_mut()
+            .find(|slot| slot.is_none())
+            .ok_or(EstimatorIssue::GnssBufferFull)?;
+        *slot = Some(fix);
+        Ok(())
+    }
+
+    fn pop_gnss_through(&mut self, epoch_us: u64) -> Option<ReceiverFix> {
+        let fix = self.gnss[0].filter(|fix| fix.timestamp_us <= epoch_us)?;
+        self.gnss.rotate_left(1);
+        self.gnss[GNSS_FIFO_SAMPLES - 1] = None;
+        Some(fix)
+    }
+}
+
 impl From<GnssFix> for ReceiverFix {
     fn from(fix: GnssFix) -> Self {
         Self {
             sequence: fix.sequence,
             timestamp_us: fix.timestamp_us,
+            #[cfg(feature = "probe")]
+            submitted_us: gnss::monotonic_us(),
             is_capture_time: fix.is_capture_time,
             latitude_deg: fix.latitude_deg,
             longitude_deg: fix.longitude_deg,
@@ -109,6 +163,14 @@ impl From<GnssFix> for ReceiverFix {
     }
 }
 
+#[cfg(feature = "probe")]
+impl ReceiverFix {
+    pub(crate) fn delivery_times(self) -> Option<(u64, u64)> {
+        self.is_capture_time
+            .then_some((self.timestamp_us, self.submitted_us))
+    }
+}
+
 /// Portable, synchronous owner of one sensor's complete estimator state.
 ///
 /// Inputs must preserve every physical IMU sample and its acquisition epoch.
@@ -117,6 +179,7 @@ impl From<GnssFix> for ReceiverFix {
 /// the complete filter's qualified numerical and initialization stack budget.
 pub struct Estimator {
     fusion: SensorFusion,
+    inputs: TimestampFifo,
     last_imu: Option<ImuStamp>,
     last_gnss: Option<(u64, u64)>,
     imu_discontinuities: u64,
@@ -129,9 +192,18 @@ pub struct Estimator {
 }
 
 impl Estimator {
-    pub fn new(config: Config) -> Result<Self, RuntimeError> {
+    /// The adapter always disables the library's delivery holdback and
+    /// retains five IMU samples in the firmware instead.
+    pub fn new(mut config: Config) -> Result<Self, RuntimeError> {
+        if !config.timing.buffer_latency_s.is_finite() || config.timing.buffer_latency_s < 0.0 {
+            return Err(RuntimeError::InvalidConfiguration);
+        }
+        // The firmware owns the holdback. SensorFusion consumes the already
+        // ordered stream with no additional delivery buffering.
+        config.timing.buffer_latency_s = 0.0;
         Ok(Self {
             fusion: SensorFusion::with_config(config)?,
+            inputs: TimestampFifo::default(),
             last_imu: None,
             last_gnss: None,
             imu_discontinuities: 0,
@@ -171,8 +243,8 @@ impl Estimator {
         self.failed = true;
     }
 
-    /// Returns true only when a new captured sample is admitted. A missing
-    /// physical sample restarts this instance, even below the core's gap limit.
+    /// Returns true only when a new captured sample is retained for processing.
+    /// A missing physical sample restarts this instance, even below the core's gap limit.
     pub fn on_imu(&mut self, sample: ImuSample) -> bool {
         if self.failed {
             return self.reject_imu(EstimatorIssue::SourceFailed);
@@ -216,6 +288,30 @@ impl Estimator {
         {
             self.interrupt(EstimatorIssue::ImuDiscontinuity);
         }
+        if self
+            .inputs
+            .push_imu(sample)
+            .is_some_and(|oldest| !self.release_imu(oldest))
+        {
+            return false;
+        }
+        self.last_imu = Some(ImuStamp {
+            sequence: sample.sequence,
+            timestamp_us: sample.timestamp_us,
+            interval_us: sample.sample_interval_us,
+        });
+        self.interrupted = false;
+        true
+    }
+
+    fn release_imu(&mut self, sample: ImuSample) -> bool {
+        // A GNSS fix at the endpoint is supplied before its IMU interval so
+        // SensorFusion can predict to that endpoint and then correct there.
+        while let Some(fix) = self.inputs.pop_gnss_through(sample.timestamp_us) {
+            if !self.release_gnss(fix) {
+                return false;
+            }
+        }
         let result = self.fusion.ingest_imu(sensor_fusion::ImuSample {
             t_s: sample.timestamp_us as f64 * 1e-6,
             gyro_radps: Vector3::<Sensor>::from_array(sample.gyro_rps),
@@ -228,17 +324,12 @@ impl Estimator {
             self.interrupt(problem);
             return self.reject_imu(problem);
         }
-        self.last_imu = Some(ImuStamp {
-            sequence: sample.sequence,
-            timestamp_us: sample.timestamp_us,
-            interval_us: sample.sample_interval_us,
-        });
-        self.interrupted = false;
+        self.inputs.released_imu_us = Some(sample.timestamp_us);
         true
     }
 
-    /// Returns true only for a new, captured 3D receiver fix admitted by the
-    /// filter. Missing/rejected fixes leave the inertial trajectory intact.
+    /// Returns true for a valid captured 3D receiver fix admitted to the
+    /// timestamp queue. Late fixes leave the inertial trajectory intact.
     pub fn on_gnss(&mut self, fix: GnssFix) -> bool {
         self.on_receiver_fix(fix.into())
     }
@@ -252,25 +343,46 @@ impl Estimator {
         }) {
             return self.reject_gnss(EstimatorIssue::GnssOutOfOrder);
         }
-        let sample = match receiver_sample(fix) {
-            Ok(sample) => sample,
-            Err(problem) => return self.reject_gnss(problem),
-        };
+        if let Err(problem) = receiver_sample(fix) {
+            return self.reject_gnss(problem);
+        }
+        if let Err(problem) = self.inputs.push_gnss(fix) {
+            return self.reject_gnss(problem);
+        }
+        self.last_gnss = Some((fix.sequence, fix.timestamp_us));
+        true
+    }
+
+    /// Returns false only when a receiver error retired the numerical history.
+    fn release_gnss(&mut self, fix: ReceiverFix) -> bool {
+        let sample = receiver_sample(fix).expect("queued receiver fix was validated");
         let update = self.fusion.process_gnss(sample);
         if let Some(error) = update.error {
             let problem = EstimatorIssue::Filter(error);
             // A numerical receiver-input error alone does not mean the prior
             // failed. Only a stopped core or a lost initialization contract
             // requires replacing history and invalidating retained outputs.
-            if update.state == FusionState::AwaitingGnssReseed
-                || error == RuntimeError::RequiresInitialization
-            {
+            let retired = update.state == FusionState::AwaitingGnssReseed
+                || error == RuntimeError::RequiresInitialization;
+            if retired {
                 self.interrupt(problem);
             }
-            return self.reject_gnss(problem);
+            self.reject_gnss(problem);
+            return !retired;
         }
-        self.last_gnss = Some((fix.sequence, fix.timestamp_us));
         true
+    }
+
+    /// Intended processing lag at this IMU's configured sample period.
+    pub(crate) fn holdback_us(&self) -> u64 {
+        self.last_imu.map_or(0, |last| {
+            u64::from(last.interval_us) * IMU_FIFO_SAMPLES as u64
+        })
+    }
+
+    #[cfg(feature = "probe")]
+    pub(crate) fn released_imu_us(&self) -> Option<u64> {
+        self.inputs.released_imu_us
     }
 
     /// Computes nominal presentation only at the caller's publication cadence.
@@ -322,6 +434,7 @@ impl Estimator {
     fn clear_filter(&mut self) {
         self.fusion = SensorFusion::with_config(*self.fusion.config())
             .expect("an estimator retains its validated immutable configuration");
+        self.inputs = TimestampFifo::default();
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -438,7 +551,8 @@ mod tests {
         };
         let prior = Udu::from_diagonal(Vector::from_array([1e-4; 21])).unwrap();
         let mut estimator = Estimator::new(config).unwrap();
-        estimator.fusion = SensorFusion::from_prior(config, state, prior, 1.0).unwrap();
+        estimator.fusion =
+            SensorFusion::from_prior(*estimator.fusion.config(), state, prior, 1.0).unwrap();
         estimator
     }
 
@@ -576,7 +690,7 @@ mod tests {
     fn physical_acceleration_and_gyro_rates_retain_si_scale_and_direction() {
         let mut accelerating = initialized(config());
         let mut turning = initialized(config());
-        for i in 0..=50 {
+        for i in 0..=50 + IMU_FIFO_SAMPLES as u64 {
             let mut forward = sample(i, 1_000_000 + i * 10_000);
             forward.accel_mps2[0] += 2.0;
             assert!(accelerating.on_imu(forward));
@@ -668,7 +782,7 @@ mod tests {
         assert_eq!(estimator.revision(), 1);
         // A repeated unsupported sample must not reconstruct the filter and
         // discard the valid receiver fix already retained for fresh startup.
-        for sequence in 2..=10 {
+        for sequence in 2..=10 + IMU_FIFO_SAMPLES as u64 {
             assert!(estimator.on_imu(sample(sequence, sequence * 10_000)));
         }
         assert!(estimator.snapshot().solution.is_some());
@@ -679,13 +793,26 @@ mod tests {
     #[test]
     fn receiver_lateness_uses_acquisition_epoch_without_rewriting_it() {
         let mut profile = config();
-        profile.timing.buffer_latency_s = 0.05;
+        profile.timing.buffer_latency_s = 0.1;
         let mut estimator = initialized(profile);
-        for sequence in 0..=10 {
+        assert_eq!(estimator.fusion.config().timing.buffer_latency_s, 0.0);
+        assert_eq!(
+            estimator.fusion.config().initialization.prior_std
+                [sensor_fusion::navigation::state::ErrorIndex::DELAY],
+            0.1
+        );
+        let last_arrival = IMU_FIFO_SAMPLES as u64 + 7;
+        for sequence in 0..=last_arrival {
             assert!(estimator.on_imu(sample(sequence, 1_000_000 + sequence * 10_000)));
         }
+        assert_eq!(estimator.timestamp_us(), Some(1_070_000));
+        assert!(!estimator.on_gnss(fix(1, 1_070_000)));
+        assert_eq!(
+            estimator.snapshot().issue,
+            Some(EstimatorIssue::GnssTooLate)
+        );
         assert!(estimator.on_gnss(fix(1, 1_080_000)));
-        for sequence in 11..=15 {
+        for sequence in last_arrival + 1..=last_arrival + 5 {
             assert!(estimator.on_imu(sample(sequence, 1_000_000 + sequence * 10_000)));
         }
         let before = estimator.snapshot().solution;
@@ -693,7 +820,7 @@ mod tests {
         assert_eq!(estimator.snapshot().solution, before);
         assert_eq!(
             estimator.snapshot().issue,
-            Some(EstimatorIssue::Filter(RuntimeError::ObservationTooLate))
+            Some(EstimatorIssue::GnssTooLate)
         );
         assert_eq!(estimator.revision(), 0);
         assert!(estimator.on_gnss(fix(3, 1_140_000)));
@@ -702,56 +829,54 @@ mod tests {
     #[test]
     fn numerical_receiver_input_errors_preserve_history_but_sticky_failures_retire_it() {
         let mut estimator = initialized(config());
-        let before = estimator.snapshot().solution;
+        let mut reference = initialized(config());
         let mut oversized = fix(1, 1_010_000);
         oversized.quality.as_mut().unwrap().horizontal_accuracy_m = f32::MAX;
-        assert!(!estimator.on_gnss(oversized));
+        assert!(estimator.on_gnss(oversized));
+        for i in 0..=IMU_FIFO_SAMPLES as u64 + 1 {
+            let input = sample(i, 1_000_000 + i * 10_000);
+            assert!(reference.on_imu(input));
+            assert!(estimator.on_imu(input));
+        }
         assert!(matches!(
             estimator.snapshot().issue,
             Some(EstimatorIssue::Filter(RuntimeError::Filter(_)))
         ));
-        assert_eq!(estimator.snapshot().solution, before);
+        assert_eq!(estimator.snapshot().solution, reference.snapshot().solution);
         assert_eq!(estimator.revision(), 0);
 
         // Exercise an actual stopped upstream core, rather than synthesizing
         // an error enum. Its prior remains present but can no longer propagate.
         let failed = estimator.fusion.process_imu(sensor_fusion::ImuSample {
-            t_s: 1.01,
+            t_s: 1.02,
             gyro_radps: Vector3::from_array(sample(0, 0).gyro_rps),
             accel_mps2: Vector3::from_array([f32::MAX; 3]),
         });
         assert!(matches!(failed.error, Some(RuntimeError::Filter(_))));
         assert_eq!(failed.state, FusionState::AwaitingGnssReseed);
-        assert!(!estimator.on_gnss(fix(2, 1_020_000)));
+        assert!(estimator.on_gnss(fix(2, 1_020_000)));
+        let next = IMU_FIFO_SAMPLES as u64 + 2;
+        assert!(!estimator.on_imu(sample(next, 1_000_000 + next * 10_000)));
         assert_eq!(estimator.snapshot().solution, None);
         assert_eq!(estimator.revision(), 1);
     }
 
     #[test]
     fn asynchronous_instances_match_their_individual_filter_runs() {
-        let mut profile = config();
-        profile.timing.buffer_latency_s = 0.03;
+        let profile = config();
         let mut primary = initialized(profile);
         let mut secondary = initialized(profile);
         let mut reference_primary = initialized(profile).fusion;
         let mut reference_secondary = initialized(profile).fusion;
-        let receiver = fix(1, 1_025_000);
+        // The receiver arrives after the matching primary IMU endpoint, and
+        // lies between two secondary endpoints. Both remain in the FIFO.
+        let receiver = fix(1, 1_020_000);
+        let mut primary_inputs = Vec::new();
+        let mut secondary_inputs = Vec::new();
         for i in 0..20 {
-            if i == 3 {
+            if i == 2 + IMU_FIFO_SAMPLES as u64 {
                 assert!(primary.on_gnss(receiver));
                 assert!(secondary.on_gnss(receiver));
-                assert_eq!(
-                    reference_primary
-                        .process_gnss(receiver_sample(receiver.into()).unwrap())
-                        .error,
-                    None
-                );
-                assert_eq!(
-                    reference_secondary
-                        .process_gnss(receiver_sample(receiver.into()).unwrap())
-                        .error,
-                    None
-                );
             }
             let mut a = sample(10 + i, 1_000_000 + i * 10_000);
             let mut b = sample(100 + i, 1_000_000 + i * 9_616);
@@ -765,7 +890,20 @@ mod tests {
                 assert!(secondary.on_imu(b));
                 assert!(primary.on_imu(a));
             }
-            for (reference, input) in [(&mut reference_primary, a), (&mut reference_secondary, b)] {
+            primary_inputs.push(a);
+            secondary_inputs.push(b);
+        }
+        for (reference, inputs) in [
+            (&mut reference_primary, &primary_inputs),
+            (&mut reference_secondary, &secondary_inputs),
+        ] {
+            let mut pending = Some(receiver_sample(receiver.into()).unwrap());
+            for input in &inputs[..inputs.len() - IMU_FIFO_SAMPLES] {
+                if input.timestamp_us >= receiver.timestamp_us {
+                    if let Some(fix) = pending.take() {
+                        assert_eq!(reference.process_gnss(fix).error, None);
+                    }
+                }
                 assert_eq!(
                     reference
                         .process_imu(sensor_fusion::ImuSample {
@@ -794,6 +932,30 @@ mod tests {
         assert_ne!(primary.snapshot().solution, secondary.snapshot().solution);
         assert_eq!(primary.snapshot().imu_sequence, 29);
         assert_eq!(secondary.snapshot().imu_sequence, 119);
+    }
+
+    #[test]
+    fn future_receiver_queue_is_bounded_and_released_before_imu_endpoints() {
+        let mut estimator = initialized(config());
+        for i in 1..=3 {
+            assert!(estimator.on_gnss(fix(i, 1_000_000 + i * 10_000)));
+        }
+        assert!(!estimator.on_gnss(fix(4, 1_040_000)));
+        assert_eq!(
+            estimator.snapshot().issue,
+            Some(EstimatorIssue::GnssBufferFull)
+        );
+        assert_eq!(estimator.timestamp_us(), Some(1_000_000));
+        for i in 0..=IMU_FIFO_SAMPLES as u64 + 3 {
+            assert!(estimator.on_imu(sample(i, 1_000_000 + i * 10_000)));
+        }
+        assert_eq!(estimator.timestamp_us(), Some(1_030_000));
+        assert_eq!(estimator.snapshot().rejected_gnss, 1);
+        assert!(estimator.on_gnss(fix(4, 1_040_000)));
+        // The next lifetime may restart sequence numbers and timestamps.
+        estimator.reset();
+        assert!(estimator.on_gnss(fix(1, 100_000)));
+        assert!(estimator.on_imu(sample(1, 100_000)));
     }
 
     #[test]

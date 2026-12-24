@@ -108,6 +108,18 @@ the stack-margin fault test. Its minimum GNSS and IMU stack headroom was
 22.3% and 32.7%, respectively. Physical timing and stack margins still
 require hardware qualification.
 
+The CoreS3 GNSS profile uses 921,600 baud. Before configuring navigation
+output, the UART owner probes the configured speed for 200 ms. If the probe
+fails, it opens communication at the M9N factory speed of 38,400 baud,
+requests the configured speed in receiver RAM, drains the old UART, switches
+the local descriptor and verifies the new speed with a configuration readback.
+The receiver retains the speed in RAM across acquisition sessions, and a power
+cycle can return it to the factory speed. Receiver flash/BBR is untouched.
+Each configuration transaction has a one-second deadline. The native drain
+uses NuttX's bounded `tcdrain` before changing the descriptor speed.
+The native RX FIFO interrupt threshold is 64 bytes to leave service time
+before the 128-byte hardware FIFO fills.
+
 Acquisition enables UART1 NAV-PVT every navigation epoch **in RAM only**. It
 spaces NAV-SAT reports at least three seconds apart according to the UART
 budget. A constrained link may supply only NAV-PVT quality fields. Acquisition
@@ -122,6 +134,25 @@ input and output enabled.
 A HAL-owned worker reads bounded UART chunks after descriptor readiness. IMU and
 GNSS share the NuttX poll/pipe binding in `nxrs-acquisition`. The GNSS provider
 owns UART termios, receiver lifecycle and restoration.
+
+On the dual-IMU CoreS3, the earlier 38,400-baud configuration transmitted a
+100-byte NAV-PVT frame (8N1) in 26.04 ms. A physical 94-fix probe temporarily
+set the ESP32-S3 RX FIFO interrupt threshold to eight bytes (previously 120).
+The first eight
+bytes reached the GNSS worker 34.02 ms after capture on average, implying
+about 32 ms before transmission began. The last read occurred at 58.90 ms;
+decoding and firmware submission took another 1.03 ms. The fusion inbox
+added 0.66–1.11 ms on average across the two lanes. The receiver's internal
+solution generation and output scheduling remain combined in the 32 ms
+estimate. The diagnostic preserved the baud rate, navigation period and
+tracker workload. Its measured capture-to-submit age was 50.7–84.6 ms.
+
+At 921,600 baud a NAV-PVT frame takes 1.09 ms on the wire. Two physical
+48-second dual-IMU tracker runs, the second with BLE enabled, measured 185
+capture-timed fixes at 24.2–39.6 ms capture-to-submit (30.9 ms mean across
+both runs). The GNSS worker saw 195 fixes, zero invalid frames and no
+missing capture epochs after the initial PPS association. Both runs ended
+and the second reopened at the verified configured baud. The test was stationary.
 
 Reference: [M9 SPG4.04 interface description, UBX-21022436 R02](https://content.u-blox.com/sites/default/files/u-blox-M9-SPG-4.04_InterfaceDescription_UBX-21022436.pdf).
 

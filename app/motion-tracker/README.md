@@ -94,6 +94,42 @@ from display SPI transfers and communications. Inbox loss invalidates the
 affected estimator's continuity. Shutdown first stops and joins acquisition,
 then drains and joins fusion.
 
+Each estimator holds five IMU samples (about 50 ms at 100 Hz) and orders
+pending GNSS fixes against their capture timestamps. Equal timestamps are
+predicted through the IMU interval and corrected at its endpoint. Fixes arriving
+after that interval is released are counted as `GnssTooLate`. The bounded GNSS
+queue holds up to three fixes; overflow rejects the incoming fix. This firmware
+holdback is separate from the estimated clock offset, which starts at zero
+with 100 ms standard deviation. The device's packet lateness must fit the
+holdback for each fix to be used.
+
+On the physical CoreS3, 93 capture-timed GNSS fixes reached the firmware input
+57.1–72.5 ms after acquisition (64.3 ms mean). Both lanes rejected all 93 as
+late with three retained IMU samples. The numerical worker inbox delay stayed
+below 3 ms. This run could not initialize navigation. With eight retained
+samples, a 48-second stationary test observed 94 capture-timed fixes, zero
+late-fix rejections and zero continuity resets. Both estimators reached tilt
+alignment. Four startup fixes per estimator lacked capture timestamps. These
+tests used the former 38,400-baud receiver link.
+
+With the eight-sample FIFO at the 921,600-baud default, two 48-second CoreS3
+runs (one with BLE enabled) observed 185 capture-timed fixes and zero late
+rejections, invalid GNSS frames, missed capture epochs or continuity resets.
+Capture-to-submit latency was 24.2–39.6 ms with a mean of 30.9 ms, motivating
+the reduction to five retained samples. Two subsequent 90-second runs with
+five samples (one with BLE enabled) observed 355 capture-timed fixes and
+zero late rejections or continuity resets on either estimator. Mean delivery
+age was 31.4 ms, maximum 39.7 ms, and the largest lag relative to the latest
+IMU timestamp was 35.4 ms. Both estimators achieved tilt alignment while the
+device was stationary.
+
+With the library pinned at `7364032`, the five-sample dual-IMU CoreS3 build
+uses 1,391,557 bytes of linked flash (+8,460), a 1,431,304-byte image (+88),
+and 181,148 bytes of static RAM (unchanged). The host allocation regression
+measured 528 additional bytes of fixed storage per estimator and zero allocator
+calls over its tested lifecycle. Runtime target peak stack still requires
+device measurements.
+
 SIL qualification uses the existing single-core `esp32s3-qemu-tracker-coexist`
 profile with 8 MiB of emulated PSRAM and a 240-second recorded replay through a
 GNSS outage. Both initialized estimators completed with zero continuity resets

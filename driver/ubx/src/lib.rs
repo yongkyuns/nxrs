@@ -293,6 +293,20 @@ impl<R> AsMut<R> for Driver<R> {
     }
 }
 impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
+    fn uart_bootstrap_baud(&self) -> Option<u32> {
+        Some(38_400)
+    }
+    fn query_uart_baud(&mut self, deadline: Instant) -> Result<u32, DriverError> {
+        self.reset_decoder();
+        self.send(&ubx::get_rate(ConfigKey::UART1_BAUDRATE), deadline)?;
+        self.wait(deadline, |event| match event {
+            ubx::Event::UartBaud(baud) => Some(Ok(baud)),
+            _ => None,
+        })
+    }
+    fn request_uart_baud(&mut self, baud: u32, deadline: Instant) -> Result<(), DriverError> {
+        self.send(&ubx::set_uart_baud(baud), deadline)
+    }
     fn aiding_capabilities(&self) -> peripheral::gnss::aiding::Capabilities {
         peripheral::gnss::aiding::Capabilities {
             time: true,
