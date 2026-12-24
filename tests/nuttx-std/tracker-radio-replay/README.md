@@ -105,7 +105,7 @@ and PSRAM disabled. Only CoreS3 was tested on hardware.
 
 ## Use the iPhone without scanning
 
-Install a signed Debug build of NxrsMonitor on the test iPhone. The existing
+Install a signed Debug build of NxrsMotion on the test iPhone. The existing
 Debug-only `--tracker-qualification` entry starts the normal tracker
 connection and recording owners from a one-use request in the app container.
 The Release application does not include this entry.

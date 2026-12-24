@@ -18,6 +18,14 @@ No source is truncated. The three export versions and existing browser/collector
 formats retain their byte layout and source identifiers. More sources require a
 deliberate protocol extension.
 
+The optional BLE `position` object carries the aligned estimator position,
+its microsecond timestamp and selected IMU. Its `heading_deg` value is the
+vehicle's forward heading clockwise from north, rounded to 0–359 degrees.
+Heading is omitted when the forward direction is unqualified or when the
+existing 768-byte summary has insufficient room. The position and existing
+map/diagnostic fields retain priority. It does not extend the binary sensor
+export or the collector packet.
+
 ## Choose delivery operations
 
 The default feature set is empty. Core APIs include `wire`, `export`, `Capture`,
@@ -151,6 +159,24 @@ sensor batches plus syslog. The sensor-batch bytes remain version 3. Requests
 1, 2 and 3 retain their original behavior, and polling/dashboard-only peers
 receive no diagnostic frames. A new client sets the flag only after seeing the
 advertisement, so it also works with older firmware.
+
+On notification connections, negotiated navigation updates use
+`position_version:1` and request bit `0x40`. The polling browser connection
+retains its existing `position_stream:10` JSON subscription.
+The first notification dashboard advertises support before optional pose
+metadata. A 29-byte little-endian frame follows an admitted sensor batch at
+up to 10 Hz. It contains tag `0xa7`, version `1`, one-byte IMU number,
+`u64` capture microseconds, two `f64` geodetic coordinates, and `u16` heading
+in degrees (`65535` means unavailable). IMU zero and zero remaining bytes
+indicate an unavailable position. Legacy clients continue receiving positions
+in the ordinary summary.
+
+The telemetry owner appends the frame to the existing immutable sensor batch,
+using 29 additional retained bytes and one cadence deadline. It samples only
+when a batch has been admitted. If transport stalls, no positions queue up
+behind the sensor data. The next admitted batch takes the current qualified
+estimate. The additional plaintext allowance is at most 290 bytes/s, without
+starting a separate TLS write or reserving another worker or capture queue.
 
 Collector readers must dispatch `kind: "syslog"` separately from
 `kind: "summary"`. The physical bench collector validates and records the raw

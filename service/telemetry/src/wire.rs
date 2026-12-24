@@ -106,15 +106,24 @@ fn valid_position(position: &Position) -> bool {
         && (1..=2).contains(&position.imu)
 }
 
-fn position_json(out: &mut impl Write, position: Position) -> fmt::Result {
+fn position_json(out: &mut Text<768>, position: Position, reserved: usize) -> fmt::Result {
     write!(
         out,
-        "{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}}}",
+        "{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}",
         position.timestamp_us,
         FixedDecimal(position.latitude_deg),
         FixedDecimal(position.longitude_deg),
         position.imu
-    )
+    )?;
+    // Heading remains optional when the dashboard is nearly full.
+    const MAX_HEADING: usize = ",\"heading_deg\":359".len();
+    if let Some(heading) = position
+        .heading_deg
+        .filter(|heading| *heading < 360 && out.bytes().len() + MAX_HEADING + 1 + reserved <= 768)
+    {
+        write!(out, ",\"heading_deg\":{heading}")?;
+    }
+    out.write_char('}')
 }
 
 #[cfg(feature = "ble")]
@@ -123,13 +132,22 @@ pub(crate) fn position_frame(position: Option<Position>) -> io::Result<Text<768>
     let result = (|| -> fmt::Result {
         frame.write_str("{\"v\":1,\"kind\":\"position\",\"position\":")?;
         match position.filter(valid_position) {
-            Some(position) => position_json(&mut frame, position)?,
+            Some(position) => position_json(&mut frame, position, 2)?,
             None => frame.write_str("null")?,
         }
         frame.write_str("}\n")
     })();
     result.map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(frame)
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(any(feature = "ble", test)), allow(dead_code))]
+enum PositionAdvertisement {
+    None,
+    Legacy,
+    Notification,
+    NotificationAfterPosition,
 }
 
 fn encode(
@@ -139,7 +157,7 @@ fn encode(
     tile: Option<Key>,
     extended_time: bool,
     relay: bool,
-    position: (Option<Position>, bool),
+    position: (Option<Position>, PositionAdvertisement),
 ) -> fmt::Result {
     out.write_str("{\"v\":1,")?;
     if relay {
@@ -187,19 +205,54 @@ fn encode(
     } else {
         "}\n"
     };
-    // Preserve the full dashboard and the optional position under its frame limit.
-    let (position, position_stream) = position;
+    // Both transports advertise their own compatible position delivery mode.
+    let (position, advertisement) = position;
     let position = position.filter(valid_position);
-    const CAPABILITY: &str = ",\"position_stream\":10";
-    if position_stream && out.bytes().len() + CAPABILITY.len() + end.len() <= 768 {
-        out.write_str(CAPABILITY)?;
+    let capability = match advertisement {
+        PositionAdvertisement::None => "",
+        PositionAdvertisement::Legacy => ",\"position_stream\":10",
+        PositionAdvertisement::Notification | PositionAdvertisement::NotificationAfterPosition => {
+            ",\"position_version\":1"
+        }
+    };
+    let after_position = matches!(
+        advertisement,
+        PositionAdvertisement::NotificationAfterPosition
+    );
+    if !after_position && out.bytes().len() + capability.len() + end.len() <= 768 {
+        out.write_str(capability)?;
     }
     if let Some(position) = position.filter(|_| out.bytes().len() + MAX_POSITION + end.len() <= 768)
     {
         out.write_str(",\"position\":")?;
-        position_json(out, position)?;
+        position_json(out, position, end.len())?;
+    }
+    if after_position && out.bytes().len() + capability.len() + end.len() <= 768 {
+        out.write_str(capability)?;
     }
     out.write_str(end)
+}
+
+/// Fixed-width, separately negotiated navigation update. A zero IMU number
+/// means unavailable; all remaining bytes in that frame are zero.
+pub const POSITION_FRAME_BYTES: usize = 29;
+
+pub fn binary_position_frame(position: Option<Position>) -> [u8; POSITION_FRAME_BYTES] {
+    let mut frame = [0; POSITION_FRAME_BYTES];
+    frame[0] = 0xa7;
+    frame[1] = 1;
+    if let Some(position) = position.filter(valid_position) {
+        frame[2] = position.imu;
+        frame[3..11].copy_from_slice(&position.timestamp_us.to_le_bytes());
+        frame[11..19].copy_from_slice(&position.latitude_deg.to_le_bytes());
+        frame[19..27].copy_from_slice(&position.longitude_deg.to_le_bytes());
+        let heading = position
+            .heading_deg
+            .filter(|heading| *heading < 360)
+            .unwrap_or(u16::MAX);
+        frame[27..29].copy_from_slice(&heading.to_le_bytes());
+    }
+    frame
 }
 
 fn build(
@@ -209,7 +262,7 @@ fn build(
     extended_time: bool,
     relay: bool,
     position: Option<Position>,
-    position_stream: bool,
+    advertisement: PositionAdvertisement,
 ) -> io::Result<Text<768>> {
     let mut frame = Text::<768>::new();
     encode(
@@ -219,7 +272,7 @@ fn build(
         tile,
         extended_time,
         relay,
-        (position, position_stream),
+        (position, advertisement),
     )
     .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(frame)
@@ -295,11 +348,27 @@ pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYT
 }
 
 pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
-    build(snapshot, None, None, true, false, None, false)
+    build(
+        snapshot,
+        None,
+        None,
+        true,
+        false,
+        None,
+        PositionAdvertisement::None,
+    )
 }
 
 pub fn ble_frame(snapshot: &Snapshot, tile: Option<Key>) -> io::Result<Text<768>> {
-    build(snapshot, None, tile, false, false, None, false)
+    build(
+        snapshot,
+        None,
+        tile,
+        false,
+        false,
+        None,
+        PositionAdvertisement::None,
+    )
 }
 
 pub(crate) fn ble_frame_with_position(
@@ -315,7 +384,11 @@ pub(crate) fn ble_frame_with_position(
         false,
         false,
         position,
-        position_stream,
+        if position_stream {
+            PositionAdvertisement::Legacy
+        } else {
+            PositionAdvertisement::None
+        },
     )
 }
 
@@ -324,7 +397,15 @@ pub fn export_frame(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, false, None, false)
+    build(
+        snapshot,
+        Some(scales),
+        tile,
+        false,
+        false,
+        None,
+        PositionAdvertisement::None,
+    )
 }
 
 pub fn write_usb(output: &mut impl io::Write, snapshot: &Snapshot) -> io::Result<()> {
@@ -338,8 +419,21 @@ pub(crate) fn export_frame_with_relay(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
     position: Option<Position>,
+    negotiating: bool,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, true, position, false)
+    build(
+        snapshot,
+        Some(scales),
+        tile,
+        false,
+        true,
+        position,
+        if negotiating {
+            PositionAdvertisement::Notification
+        } else {
+            PositionAdvertisement::NotificationAfterPosition
+        },
+    )
 }
 
 #[cfg(test)]
@@ -503,6 +597,38 @@ mod tests {
         assert!(json.contains("\"tile\":[18,123456,234567]"));
         assert!(json.contains("\"received_ms\":120014"));
         assert!(!json.contains("time_source"));
+        let navigation = build(
+            &snapshot,
+            Some([Some([0x3c23_d70a; 2]); 2]),
+            None,
+            false,
+            true,
+            None,
+            PositionAdvertisement::Notification,
+        )
+        .unwrap();
+        let json = std::str::from_utf8(navigation.bytes()).unwrap();
+        assert!(json.contains("\"position_version\":1"));
+        assert!(json.contains("\"syslog_version\":1"));
+        let legacy_navigation = build(
+            &snapshot,
+            Some([Some([0x3c23_d70a; 2]); 2]),
+            Some(tile),
+            false,
+            true,
+            Some(Position {
+                timestamp_us: 120_000_000,
+                latitude_deg: -45.1,
+                longitude_deg: -76.1,
+                imu: 1,
+                heading_deg: Some(270),
+            }),
+            PositionAdvertisement::NotificationAfterPosition,
+        )
+        .unwrap();
+        let json = std::str::from_utf8(legacy_navigation.bytes()).unwrap();
+        assert!(json.contains("\"syslog_version\":1"));
+        assert!(json.contains("\"heading_deg\":270"));
     }
 
     #[test]
@@ -517,11 +643,45 @@ mod tests {
             latitude_deg: -90.0,
             longitude_deg: -180.0,
             imu: 2,
+            heading_deg: None,
         };
         let frame = ble_frame_with_position(&snapshot, None, Some(position), false).unwrap();
         let line = std::str::from_utf8(frame.bytes()).unwrap();
         assert!(line.contains("\"gnss\":{\"state\":\"stale\"}"));
+        let heading = Position {
+            heading_deg: Some(359),
+            ..position
+        };
+        let with_heading = ble_frame_with_position(&snapshot, None, Some(heading), false).unwrap();
+        assert!(std::str::from_utf8(with_heading.bytes())
+            .unwrap()
+            .contains("\"heading_deg\":359"));
+        let invalid_heading = Position {
+            heading_deg: Some(360),
+            ..position
+        };
+        assert_eq!(
+            ble_frame_with_position(&snapshot, None, Some(invalid_heading), false)
+                .unwrap()
+                .bytes(),
+            frame.bytes()
+        );
+
         assert!(line.ends_with(",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}}\n"));
+        let prefix = " ".repeat(768 - frame.bytes().len());
+        let mut limited = Text::<768>::new();
+        limited.write_str(&prefix).unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            None,
+            None,
+            false,
+            false,
+            (Some(heading), PositionAdvertisement::None),
+        )
+        .unwrap();
+        assert_eq!(&limited.bytes()[prefix.len()..], frame.bytes());
         let legacy = ble_frame(&snapshot, None).unwrap();
         for invalid in [
             Position {
@@ -556,7 +716,32 @@ mod tests {
             latitude_deg: 43.4,
             longitude_deg: -79.7,
             imu: 1,
+            heading_deg: None,
         };
+        let notification =
+            export_frame_with_relay(&snapshot, [None; 2], None, Some(position), true).unwrap();
+        let line = std::str::from_utf8(notification.bytes()).unwrap();
+        assert!(line.contains("\"position_version\":1"));
+        assert!(line.contains("\"position\":{\"timestamp_us\":123000"));
+        let initial = export_frame_with_relay(&snapshot, [None; 2], None, None, true).unwrap();
+        let mut limited = Text::<768>::new();
+        limited
+            .write_str(&" ".repeat(768 - initial.bytes().len()))
+            .unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            Some([None; 2]),
+            None,
+            false,
+            true,
+            (Some(position), PositionAdvertisement::Notification),
+        )
+        .unwrap();
+        assert_eq!(limited.bytes().len(), 768);
+        let line = std::str::from_utf8(limited.bytes()).unwrap();
+        assert!(line.contains("\"position_version\":1"));
+        assert!(!line.contains("\"position\":"));
         let frame = ble_frame_with_position(&snapshot, None, None, true).unwrap();
         assert!(std::str::from_utf8(frame.bytes())
             .unwrap()
@@ -580,7 +765,7 @@ mod tests {
             None,
             false,
             false,
-            (Some(position), true),
+            (Some(position), PositionAdvertisement::Legacy),
         )
         .unwrap();
         assert_eq!(limited.bytes().len(), 768);
@@ -637,6 +822,7 @@ mod tests {
             latitude_deg: -90.0,
             longitude_deg: -180.0,
             imu: 2,
+            heading_deg: None,
         };
         // At exactly 768 bytes the existing tile and syslog metadata must
         // survive unchanged, even when a valid position is available.
@@ -650,7 +836,7 @@ mod tests {
             Some(tile),
             false,
             false,
-            (Some(position), false),
+            (Some(position), PositionAdvertisement::None),
         )
         .unwrap();
         assert_eq!(limited.bytes().len(), 768);
@@ -667,7 +853,7 @@ mod tests {
             Some(tile),
             false,
             false,
-            (Some(position), false),
+            (Some(position), PositionAdvertisement::None),
         )
         .unwrap();
         let line = std::str::from_utf8(&limited.bytes()[prefix.len()..]).unwrap();

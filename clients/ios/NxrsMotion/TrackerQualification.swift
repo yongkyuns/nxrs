@@ -3,6 +3,28 @@ import Foundation
 import SwiftUI
 import UIKit
 
+#if targetEnvironment(simulator)
+/// Test input only: timed plaintext reads reconstructed from a recorded
+/// tracker session. Sensor data still passes through the production parser.
+struct TrackerReplaySource {
+    let bytes: Data
+    private var offset = 0
+
+    init(_ file: URL) throws { bytes = try Data(contentsOf: file) }
+
+    mutating func next() throws -> (milliseconds: UInt32, bytes: Data)? {
+        guard offset < bytes.count else { return nil }
+        guard bytes.count - offset >= 6 else { throw CocoaError(.fileReadCorruptFile) }
+        let time = bytes.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self)) }
+        let length = bytes.withUnsafeBytes { Int(UInt16(littleEndian: $0.loadUnaligned(fromByteOffset: offset + 4, as: UInt16.self))) }
+        offset += 6
+        guard (1...1024).contains(length), length <= bytes.count - offset else { throw CocoaError(.fileReadCorruptFile) }
+        defer { offset += length }
+        return (time, bytes.subdata(in: offset..<offset + length))
+    }
+}
+#endif
+
 /// Only the local development build accepts a one-use request from its app
 /// container. It exercises the same BLE, TLS and recording owners as the UI.
 @MainActor
@@ -35,9 +57,9 @@ final class TrackerQualification: ObservableObject {
     @Published private(set) var streams: [Stream] = []
 
     private let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    private lazy var connection = TrackerConnection { [weak self] snapshot in
+    private lazy var connection = TrackerConnection(present: { [weak self] snapshot in
         self?.update(snapshot)
-    }
+    })
     private var runID: UUID?
     private var durationSeconds: UInt64 = 0
     private var deadline: Task<Void, Never>?

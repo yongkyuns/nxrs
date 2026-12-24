@@ -5,6 +5,57 @@ import XCTest
 @testable import NxrsTrackerCore
 
 final class TrackerTelemetryTests: XCTestCase {
+    func testPositionFrameNegotiatesAndSurvivesArbitraryReadSplits() throws {
+        let dashboard = Data((#"{"v":1,"position_version":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"}}"# + "\n").utf8)
+        var frame = Data([0xa7, 1, 2])
+        func append<T: FixedWidthInteger>(_ word: T) {
+            var value = word.littleEndian
+            withUnsafeBytes(of: &value) { frame.append(contentsOf: $0) }
+        }
+        append(UInt64(123_456_789))
+        append(Double(45.25).bitPattern)
+        append(Double(-76.5).bitPattern)
+        append(UInt16(270))
+        let unavailable = Data([0xa7, 1, 0] + Array(repeating: 0, count: 26))
+        var parser = TrackerExportFrames()
+        var version: Int?
+        var positions: [TrackerTelemetry.Position?] = []
+        for byte in dashboard + frame + unavailable {
+            try parser.receive(Data([byte]), snapshot: { version = $0.positionVersion }, measurement: { _ in XCTFail("Unexpected sensor sample") }, position: { positions.append($0) })
+        }
+        XCTAssertEqual(version, 1)
+        XCTAssertEqual(TrackerExportFrames.includingPositions(TrackerExportFrames.includingSyslog(TrackerExportFrames.timedRequest)).last, 0xc3)
+        XCTAssertEqual(positions.count, 2)
+        XCTAssertEqual(positions[0]?.timestampUS, 123_456_789)
+        XCTAssertEqual(positions[0]?.latitude, 45.25)
+        XCTAssertEqual(positions[0]?.longitude, -76.5)
+        XCTAssertEqual(positions[0]?.headingDegrees, 270)
+        XCTAssertEqual(positions[0]?.imu, 2)
+        XCTAssertNil(positions[1])
+        frame[1] = 9
+        XCTAssertThrowsError(try parser.receive(frame, snapshot: { _ in }, measurement: { _ in }))
+    }
+    func testFusedPositionIsIndependentAndPhoneCollectorUsesExistingSummary() throws {
+        let line = #"{"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"},"position":{"timestamp_us":123000,"lat_deg":45,"lon_deg":-76,"imu":2,"heading_deg":275}}"# + "\n"
+        var frames = TrackerExportFrames()
+        var reading: TrackerTelemetry?
+        try frames.receive(Data(line.utf8), snapshot: { reading = $0 }, measurement: { _ in })
+        let snapshot = try XCTUnwrap(reading)
+        XCTAssertEqual(snapshot.position?.latitude, 45)
+        XCTAssertEqual(snapshot.position?.imu, 2)
+        XCTAssertEqual(snapshot.position?.headingDegrees, 275)
+        XCTAssertEqual(snapshot.gnss.state, .stale)
+        let bytes = try snapshot.collectorSummary()
+        XCTAssertEqual(bytes.last, 10)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(json["kind"] as? String, "summary")
+        XCTAssertEqual(json["imu"] as? [String], ["waiting", "waiting"])
+        XCTAssertTrue(json["imu1_received_ms"] is NSNull)
+        XCTAssertEqual((json["gnss"] as? [String: String])?["state"], "stale")
+        XCTAssertThrowsError(try frames.receive(Data(line.replacingOccurrences(of: "45", with: "95").utf8),
+                                                snapshot: { _ in }, measurement: { _ in }))
+    }
+
     func testSplitFramesPreserveIndependentSensorsAndRejectUnknownVersions() throws {
         let waiting = #"{"v":1,"imu":[{"state":"waiting"},{"state":"fault"}],"gnss":{"state":"stale"}}"#
         let live = #"{"v":1,"imu":[{"state":"live","seq":4,"accel_mps2":[0,1,9.8],"gyro_rps":[0,0,0]},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":45,"lon_deg":-80,"speed_mps":1}}"#

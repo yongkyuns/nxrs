@@ -111,6 +111,8 @@ fn test_config() -> Config {
             notifications: Some(service),
         },
         pair_on_start: false,
+        resume_on_start: false,
+        remembered: None,
         allow_ble: false,
         ip: IpConfig::System,
         collector: None,

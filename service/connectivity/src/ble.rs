@@ -104,6 +104,7 @@ pub struct Pairing<'a, L: Listener> {
     key: [u8; 32],
     peer: Option<NonZeroU32>,
     paired: bool,
+    show_code: bool,
     expires: Instant,
     handshake_deadline: Option<Instant>,
 }
@@ -119,13 +120,34 @@ impl<'a, L: Listener> Pairing<'a, L> {
         identity: &'a tls::Identity,
         expires: Instant,
     ) -> Result<Self, PairingError> {
+        let mut key = identity.pairing_key().map_err(PairingError::Tls)?;
+        let pairing = Self::with_key(listener, identity, &key, expires, true);
+        key.fill(0);
+        pairing
+    }
+
+    /// Open a new bounded TLS lease with a caller-owned commissioned key.
+    /// The caller controls credential custody and whether a local pairing
+    /// action should reveal the code. A resumed lease never reveals it by
+    /// default or carries an old connection across the expiry boundary.
+    pub fn with_key(
+        listener: L,
+        identity: &'a tls::Identity,
+        key: &[u8; 32],
+        expires: Instant,
+        show_code: bool,
+    ) -> Result<Self, PairingError> {
+        if key.iter().all(|byte| *byte == 0) {
+            return Err(PairingError::Tls(tls::Error::InvalidInput));
+        }
         Ok(Self {
             connection: None,
             listener: Some(listener),
             identity,
-            key: identity.pairing_key().map_err(PairingError::Tls)?,
+            key: *key,
             peer: None,
             paired: false,
+            show_code,
             expires,
             handshake_deadline: None,
         })
@@ -142,6 +164,11 @@ impl<'a, L: Listener> Pairing<'a, L> {
                 link: BleStatus::Connected,
                 key: None,
             }
+        } else if self.show_code {
+            BleView {
+                link: BleStatus::Pairing,
+                key: Some(self.key),
+            }
         } else if self.paired {
             BleView {
                 link: BleStatus::Paired,
@@ -149,15 +176,15 @@ impl<'a, L: Listener> Pairing<'a, L> {
             }
         } else {
             BleView {
-                link: BleStatus::Pairing,
-                key: Some(self.key),
+                link: BleStatus::Idle,
+                key: None,
             }
         }
     }
 
     pub fn show_pairing_code(&mut self) {
         if self.peer.is_none() && self.listener.is_some() && Instant::now() < self.expires {
-            self.paired = false;
+            self.show_code = true;
         }
     }
 
@@ -216,6 +243,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
             self.listener = None;
             self.key.fill(0);
             self.paired = false;
+            self.show_code = false;
             true
         } else {
             false
@@ -270,6 +298,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
             self.peer = Some(peer);
             self.handshake_deadline = None;
             self.paired = true;
+            self.show_code = false;
         }
         Ok(())
     }
@@ -381,6 +410,41 @@ mod tests {
         assert_eq!(pairing.view().link, BleStatus::Pairing);
         pairing.poll(now + HANDSHAKE_TIMEOUT).unwrap();
         assert_eq!(accepts.get(), 2);
+    }
+
+    #[test]
+    fn resumed_lease_never_exposes_the_key_without_local_pairing_action() {
+        if !tls::Identity::SUPPORTS_PAIRING {
+            return;
+        }
+        let _sdk = TLS_TEST_LOCK.lock().unwrap();
+        let identity = tls::open().unwrap();
+        let listener = TestListener {
+            accepts: Rc::new(Cell::new(0)),
+            retired: Rc::new(Cell::new(false)),
+            peer_retired: Rc::new(Cell::new(false)),
+        };
+        let key = [7; 32];
+        let expires = Instant::now() + Duration::from_secs(30);
+        let mut pairing = Pairing::with_key(listener, &identity, &key, expires, false).unwrap();
+        assert!(
+            pairing.view()
+                == BleView {
+                    link: BleStatus::Idle,
+                    key: None
+                }
+        );
+        pairing.show_pairing_code();
+        assert!(
+            pairing.view()
+                == BleView {
+                    link: BleStatus::Pairing,
+                    key: Some(key)
+                }
+        );
+        assert!(pairing.expire(expires));
+        assert!(pairing.view().key.is_none());
+        assert_eq!(pairing.view().link, BleStatus::Unavailable);
     }
 
     #[test]

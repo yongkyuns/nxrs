@@ -106,6 +106,24 @@ def stage(path, fixture):
                     paused = False
                     previous_sequence.clear()
                     continue
+                if kind == "syslog":
+                    # Diagnostics are independent of sensor delivery and replay.
+                    integer(row["chunk_sequence"], 0, (1 << 64) - 1)
+                    encoded = row["hex"]
+                    if (not isinstance(encoded, str) or not 2 <= len(encoded) <= 192
+                            or len(encoded) % 2 or any(c not in "0123456789abcdef" for c in encoded)
+                            or row.get("native_loss") != "unknown"):
+                        raise ValueError("invalid diagnostic chunk")
+                    continue
+                if kind == "position" and not paused:
+                    position = row["position"]
+                    integer(position["timestamp_us"], 0, (1 << 64) - 1)
+                    finite(position["lat_deg"], -90, 90)
+                    finite(position["lon_deg"], -180, 180)
+                    integer(position["imu"], 1, 2)
+                    if position.get("heading_deg") is not None:
+                        integer(position["heading_deg"], 0, 359)
+                    continue
                 source = row.get("source")
                 if paused or source not in SOURCES or kind != ("gnss" if source == "gnss" else "imu"):
                     raise ValueError("unexpected sample or transition")

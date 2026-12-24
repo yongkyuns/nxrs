@@ -18,11 +18,13 @@ use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
+const POSITION_REQUEST_FLAG: u8 = 0x40;
+const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST_FLAG;
 const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 // Single-byte subscription at a legacy input frame boundary. Existing map
 // replies begin with NXM5, and older peers never send this tag.
-const POSITION_REQUEST: u8 = 0xa7;
+const LEGACY_POSITION_REQUEST: u8 = 0xa7;
 const POSITION_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
@@ -63,7 +65,19 @@ pub fn pair<'a>(
     product: &'static str,
     wake: Wake,
 ) -> Result<Output<'a, impl Listener>, PairingError> {
-    Output::start(listen(services, wake)?, identity, product)
+    pair_with_key(identity, services, product, wake, None)
+}
+
+/// Like `pair`, optionally use a caller-owned commissioned key for this lease.
+/// The second value requests QR presentation after a physical pairing action.
+pub fn pair_with_key<'a>(
+    identity: &'a tls::Identity,
+    services: BleServices,
+    product: &'static str,
+    wake: Wake,
+    key: Option<(&[u8; 32], bool)>,
+) -> Result<Output<'a, impl Listener>, PairingError> {
+    Output::start_with_key(listen(services, wake)?, identity, product, key)
 }
 
 struct Receive<'a, 'tls, T: tls::Stream> {
@@ -89,12 +103,14 @@ struct Export {
     request_len: usize,
     version: Option<Version>,
     syslog: bool,
+    positions: bool,
     pending_start: bool,
-    bytes: [u8; MAX_BYTES],
+    bytes: [u8; MAX_BYTES + wire::POSITION_FRAME_BYTES],
     len: usize,
     sent: usize,
     next: Option<Instant>,
     summary_after: Option<Instant>,
+    position_stream: PositionStream,
 }
 
 impl Default for Export {
@@ -104,12 +120,14 @@ impl Default for Export {
             request_len: 0,
             version: None,
             syslog: false,
+            positions: false,
             pending_start: false,
-            bytes: [0; MAX_BYTES],
+            bytes: [0; MAX_BYTES + wire::POSITION_FRAME_BYTES],
             len: 0,
             sent: 0,
             next: None,
             summary_after: None,
+            position_stream: PositionStream::default(),
         }
     }
 }
@@ -120,7 +138,7 @@ impl Export {
     }
 
     fn relay_requested(&self) -> bool {
-        self.request[REQUEST_LEN - 1] & !SYSLOG_REQUEST == TIMED_WITH_RELAY
+        self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS == TIMED_WITH_RELAY
     }
 
     fn read_request(&mut self, stream: &mut impl Read) -> io::Result<()> {
@@ -136,16 +154,17 @@ impl Export {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
                 if self.requested() {
-                    // The high bit opts into diagnostic JSON; the lower bits
-                    // still select the unchanged sensor-batch wire version.
+                    // Optional diagnostics and position updates leave the
+                    // selected sensor-batch wire version unchanged.
                     let request = self.request[REQUEST_LEN - 1];
-                    self.version = Some(match request & !SYSLOG_REQUEST {
+                    self.version = Some(match request & !REQUEST_FLAGS {
                         TIMED_WITH_RELAY => Version::Timed,
                         version => {
                             Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
                         }
                     });
                     self.syslog = request & SYSLOG_REQUEST != 0;
+                    self.positions = request & POSITION_REQUEST_FLAG != 0;
                     self.pending_start = true;
                 }
             }
@@ -162,6 +181,9 @@ impl Export {
         self.pending_start = false;
         self.next = Some(now + self.version.unwrap().batch_interval());
         self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
+        if self.positions {
+            self.position_stream.enable(now);
+        }
         Ok(true)
     }
 
@@ -211,6 +233,7 @@ impl Export {
         capture: &mut Capture,
         stream: &mut impl Write,
         now: Instant,
+        position: impl FnOnce() -> Option<Position>,
     ) -> io::Result<()> {
         if self.write_pending(stream)? {
             return Ok(());
@@ -219,7 +242,8 @@ impl Export {
             return Ok(());
         };
         let version = self.version.unwrap();
-        if let Some(batch) = capture.take(&mut self.bytes, now >= deadline, version)? {
+        let sensor_bytes = (&mut self.bytes[..MAX_BYTES]).try_into().unwrap();
+        if let Some(batch) = capture.take(sensor_bytes, now >= deadline, version)? {
             self.len = batch.len;
             self.next = (!batch.terminal).then(|| {
                 if capture.batch_ready() {
@@ -232,6 +256,14 @@ impl Export {
                 // The terminal key is now owned by this immutable wire frame.
                 // Pool retirement does not destroy it during partial writes.
                 capture.finish();
+            } else if self.position_stream.due(now) {
+                // Coalesce navigation with an already admitted sensor batch.
+                // Never wait, reserve another queue slot, or sample while
+                // the previous immutable suffix is still being written.
+                let frame = wire::binary_position_frame(position());
+                self.bytes[self.len..self.len + frame.len()].copy_from_slice(&frame);
+                self.len += frame.len();
+                self.position_stream.sent(now);
             }
             self.write_pending(stream)?;
         }
@@ -256,7 +288,6 @@ pub struct Output<'a, L: Listener> {
     max_service_gap: Duration,
     publication: Publisher<Snapshot, Text<768>>,
     drained: bool,
-    position_stream: PositionStream,
 }
 
 impl<'a, L: Listener> Output<'a, L> {
@@ -266,12 +297,22 @@ impl<'a, L: Listener> Output<'a, L> {
         identity: &'a tls::Identity,
         product: &'static str,
     ) -> Result<Self, PairingError> {
+        Self::start_with_key(listener, identity, product, None)
+    }
+
+    pub fn start_with_key(
+        listener: L,
+        identity: &'a tls::Identity,
+        product: &'static str,
+        key: Option<(&[u8; 32], bool)>,
+    ) -> Result<Self, PairingError> {
+        let expires = Instant::now() + Duration::from_secs(3600);
+        let pairing = match key {
+            Some((key, reveal)) => Pairing::with_key(listener, identity, key, expires, reveal)?,
+            None => Pairing::new(listener, identity, expires)?,
+        };
         Ok(Self {
-            pairing: Pairing::new(
-                listener,
-                identity,
-                Instant::now() + Duration::from_secs(3600),
-            )?,
+            pairing,
             product,
             tile: Receiver::default(),
             relay: relay::Relay::default(),
@@ -281,7 +322,6 @@ impl<'a, L: Listener> Output<'a, L> {
             max_service_gap: Duration::ZERO,
             publication: Publisher::default(),
             drained: false,
-            position_stream: PositionStream::default(),
         })
     }
     /// Current BLE pairing/connection state for presentation. A disconnected
@@ -357,8 +397,15 @@ impl<'a, L: Listener> Output<'a, L> {
                 wake = wake.min(deadline);
             }
         }
-        if let Some(deadline) = self.position_stream.next.filter(|&deadline| deadline > now) {
-            wake = wake.min(deadline);
+        if !self.pairing.notifying() {
+            if let Some(deadline) = self
+                .export
+                .position_stream
+                .next
+                .filter(|&deadline| deadline > now)
+            {
+                wake = wake.min(deadline);
+            }
         }
         wake.min(self.pairing.expires())
     }
@@ -426,7 +473,8 @@ impl<'a, L: Listener> Output<'a, L> {
     }
 
     /// Like [Self::service], with a caller-supplied qualified position.
-    /// Read the latest qualified position only when admitting an output frame.
+    /// Read the position only when admitting a summary or negotiated update.
+    /// A waiting frame never retains an extra position queue.
     // Keep per-turn protocol scratch out of the caller's retained frame; the
     // caller can perform another TLS handshake between BLE service turns.
     #[inline(never)]
@@ -463,7 +511,6 @@ impl<'a, L: Listener> Output<'a, L> {
         self.advertised_tile = None;
         self.export = Export::default();
         self.drained = false;
-        self.position_stream = PositionStream::default();
         self.publication = Publisher::default();
         None
     }
@@ -508,7 +555,12 @@ impl<'a, L: Listener> Output<'a, L> {
                             snapshot,
                             capture.scales(),
                             requested_tile,
-                            position(),
+                            if self.export.positions {
+                                None
+                            } else {
+                                position()
+                            },
+                            !self.export.requested(),
                         )?;
                         self.advertised_tile = requested_tile;
                         Ok(frame)
@@ -554,7 +606,7 @@ impl<'a, L: Listener> Output<'a, L> {
                     receive_legacy(
                         &mut input,
                         &mut self.tile,
-                        &mut self.position_stream,
+                        &mut self.export.position_stream,
                         wanted,
                         now,
                     )?
@@ -564,17 +616,17 @@ impl<'a, L: Listener> Output<'a, L> {
             // A tile read always gets its turn before admitting a position frame.
             if !notifications
                 && self.drained
-                && self.position_stream.due(now)
+                && self.export.position_stream.due(now)
                 && self
                     .publication
                     .try_frame(expires.min(now + Duration::from_secs(1)), || {
                         Ok(Some(wire::position_frame(position())?))
                     })?
             {
-                self.position_stream.sent(now);
+                self.export.position_stream.sent(now);
             }
             if notifications && !self.relay.send(conn)? {
-                self.export.service(capture, conn, now)?;
+                self.export.service(capture, conn, now, position)?;
             }
         }
         Ok(response)
@@ -659,7 +711,7 @@ fn receive_legacy(
     if relay::read(connection, &mut tag)? == 0 {
         return Ok(None);
     }
-    if tag[0] == POSITION_REQUEST {
+    if tag[0] == LEGACY_POSITION_REQUEST {
         stream.enable(now);
         Ok(None)
     } else {
@@ -747,7 +799,7 @@ mod tests {
             x: 1,
             y: 2,
         };
-        let input = [&[POSITION_REQUEST][..], &key.request(), &[1]].concat();
+        let input = [&[LEGACY_POSITION_REQUEST][..], &key.request(), &[1]].concat();
         let mut input = input.as_slice();
         let mut tile = Receiver::default();
         assert!(
@@ -896,23 +948,110 @@ mod tests {
             gnss.record(fix(sequence));
         }
         let resumed = now + Duration::from_millis(240);
-        export.service(&mut capture, &mut peer, resumed).unwrap();
+        export
+            .service(&mut capture, &mut peer, resumed, || None)
+            .unwrap();
         assert_eq!(frames(&peer.output).len(), 1);
         assert_eq!(export.next, Some(resumed));
 
         let active_poll = resumed + Duration::from_millis(15);
         export
-            .service(&mut capture, &mut peer, active_poll)
+            .service(&mut capture, &mut peer, active_poll, || None)
             .unwrap();
         assert_eq!(frames(&peer.output).len(), 2);
         assert_eq!(export.next, Some(active_poll));
 
         let complete = active_poll + Duration::from_millis(15);
-        export.service(&mut capture, &mut peer, complete).unwrap();
+        export
+            .service(&mut capture, &mut peer, complete, || None)
+            .unwrap();
         assert_eq!(frames(&peer.output).len(), 3);
         assert_eq!(
             export.next,
             Some(complete + Version::Timed.batch_interval())
+        );
+    }
+
+    #[test]
+    fn negotiated_positions_share_sensor_batches_and_respect_partial_writes() {
+        let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
+        let now = Instant::now();
+        let mut export = Export::default();
+        let mut peer = Peer::request(Version::Timed);
+        *peer.incoming.back_mut().unwrap() |= POSITION_REQUEST_FLAG;
+        request(&mut export, &mut peer);
+        assert!(export.positions);
+        assert!(export.start(&mut capture, now).unwrap());
+        for sequence in 0..16 {
+            gnss.record(fix(sequence));
+        }
+        let estimate = Position {
+            timestamp_us: 123456,
+            latitude_deg: 45.25,
+            longitude_deg: -76.5,
+            imu: 1,
+            heading_deg: Some(270),
+        };
+        peer.steps.push_back(WriteStep::Limit(3));
+        export
+            .service(&mut capture, &mut peer, now, || Some(estimate))
+            .unwrap();
+        peer.steps.push_back(WriteStep::Block);
+        export
+            .service(&mut capture, &mut peer, now, || {
+                panic!("partial write sampled again")
+            })
+            .unwrap();
+        export
+            .service(&mut capture, &mut peer, now, || {
+                panic!("empty batch sampled")
+            })
+            .unwrap();
+        let first = peer.output.len() - wire::POSITION_FRAME_BYTES;
+        assert_eq!(decode(&peer.output[..first], [None; 2]).len(), 16);
+        assert_eq!(
+            &peer.output[first..],
+            &wire::binary_position_frame(Some(estimate))
+        );
+        assert_eq!(peer.output[first], 0xa7);
+        assert_eq!(peer.output[first + 2], 1);
+        assert_eq!(
+            u64::from_le_bytes(peer.output[first + 3..first + 11].try_into().unwrap()),
+            123456
+        );
+
+        let before = peer.output.len();
+        for sequence in 16..32 {
+            gnss.record(fix(sequence));
+        }
+        export
+            .service(
+                &mut capture,
+                &mut peer,
+                now + Duration::from_millis(75),
+                || panic!("position sampled early"),
+            )
+            .unwrap();
+        assert_eq!(decode(&peer.output[before..], [None; 2]).len(), 16);
+
+        let before = peer.output.len();
+        for sequence in 32..48 {
+            gnss.record(fix(sequence));
+        }
+        export
+            .service(
+                &mut capture,
+                &mut peer,
+                now + Duration::from_millis(150),
+                || None,
+            )
+            .unwrap();
+        let end = peer.output.len() - wire::POSITION_FRAME_BYTES;
+        assert_eq!(decode(&peer.output[before..end], [None; 2]).len(), 16);
+        assert_eq!(&peer.output[end..], &wire::binary_position_frame(None));
+        assert_eq!(
+            export.position_stream.next,
+            Some(now + Duration::from_millis(200))
         );
     }
 
@@ -936,7 +1075,9 @@ mod tests {
         let overdue = later + RECORDING_SUMMARY_MAX_DEFER;
         assert!(export.can_offer_summary(&capture, overdue, false));
         peer.steps.push_back(WriteStep::Limit(3));
-        export.service(&mut capture, &mut peer, later).unwrap();
+        export
+            .service(&mut capture, &mut peer, later, || None)
+            .unwrap();
         assert!(!export.can_offer_summary(&capture, later, false));
         assert!(export.can_offer_summary(&capture, overdue, false));
         export.summary_accepted(overdue);
@@ -958,9 +1099,13 @@ mod tests {
             gnss.record(fix(sequence));
         }
         peer.steps.push_back(WriteStep::Limit(3));
-        export.service(&mut capture, &mut peer, now).unwrap();
+        export
+            .service(&mut capture, &mut peer, now, || None)
+            .unwrap();
         assert_eq!(peer.output.len(), 3);
-        export.service(&mut capture, &mut peer, now).unwrap();
+        export
+            .service(&mut capture, &mut peer, now, || None)
+            .unwrap();
         assert_eq!(frames(&peer.output).len(), 2);
         assert_eq!(export.len, 0);
     }
@@ -982,7 +1127,9 @@ mod tests {
             for sequence in 0..15 {
                 gnss.record(fix(sequence));
             }
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert!(peer.output.is_empty());
             gnss.record(fix(15));
             peer.steps.extend([
@@ -991,15 +1138,21 @@ mod tests {
                 WriteStep::Limit(1),
                 WriteStep::Limit(11),
             ]);
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert_eq!(peer.output.len(), 3);
             let retained = export.bytes[..export.len].to_vec();
             gnss.record(fix(16));
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert_eq!(peer.output.len(), 3);
             assert_eq!(&export.bytes[..export.len], retained);
             while export.len != 0 {
-                export.service(&mut capture, &mut peer, now).unwrap();
+                export
+                    .service(&mut capture, &mut peer, now, || None)
+                    .unwrap();
             }
             let decoded = decode(&peer.output, [None; 2]);
             assert_eq!(
@@ -1015,11 +1168,17 @@ mod tests {
                     &mut capture,
                     &mut peer,
                     now + version.batch_interval() - Duration::from_nanos(1),
+                    || None,
                 )
                 .unwrap();
             assert_eq!(peer.output.len(), first_len);
             export
-                .service(&mut capture, &mut peer, now + version.batch_interval())
+                .service(
+                    &mut capture,
+                    &mut peer,
+                    now + version.batch_interval(),
+                    || None,
+                )
                 .unwrap();
             let batches = frames(&peer.output);
             assert_eq!(batches.len(), 2);
@@ -1040,7 +1199,9 @@ mod tests {
                 gnss.record(fix(sequence));
             }
             for _ in 0..32 {
-                export.service(&mut capture, &mut peer, now).unwrap();
+                export
+                    .service(&mut capture, &mut peer, now, || None)
+                    .unwrap();
             }
             let accepted: Vec<_> = frames(&peer.output)
                 .into_iter()
@@ -1050,7 +1211,9 @@ mod tests {
             assert_eq!(accepted, (0..512).collect::<Vec<_>>());
             let accepted_bytes = peer.output.len();
             peer.steps.push_back(WriteStep::Block);
-            export.service(&mut capture, &mut peer, now).unwrap();
+            export
+                .service(&mut capture, &mut peer, now, || None)
+                .unwrap();
             assert!(export.next.is_none());
             assert!(!capture.retirement_pending());
             assert_eq!(peer.output.len(), accepted_bytes);
@@ -1064,11 +1227,18 @@ mod tests {
             peer.steps
                 .extend([WriteStep::Limit(1), WriteStep::Block, WriteStep::Limit(2)]);
             while export.len != 0 {
-                export.service(&mut capture, &mut peer, now).unwrap();
+                export
+                    .service(&mut capture, &mut peer, now, || None)
+                    .unwrap();
             }
             assert_eq!(&peer.output[accepted_bytes..], terminal);
             export
-                .service(&mut capture, &mut peer, now + Duration::from_secs(1))
+                .service(
+                    &mut capture,
+                    &mut peer,
+                    now + Duration::from_secs(1),
+                    || None,
+                )
                 .unwrap();
             assert_eq!(peer.output.len(), accepted_bytes + terminal.len());
 
@@ -1080,7 +1250,12 @@ mod tests {
             assert!(reopened.start(&mut capture, now).unwrap());
             gnss.record(fix(1_000));
             reopened
-                .service(&mut capture, &mut next_peer, now + version.batch_interval())
+                .service(
+                    &mut capture,
+                    &mut next_peer,
+                    now + version.batch_interval(),
+                    || None,
+                )
                 .unwrap();
             assert_eq!(decode(&next_peer.output, [None; 2])[0].sequence, 1_000);
         }
@@ -1099,7 +1274,12 @@ mod tests {
         request(&mut export, &mut peer);
         assert!(!export.start(&mut capture, now).unwrap());
         export
-            .service(&mut capture, &mut peer, now + Duration::from_secs(1))
+            .service(
+                &mut capture,
+                &mut peer,
+                now + Duration::from_secs(1),
+                || None,
+            )
             .unwrap();
         assert!(peer.output.is_empty());
         let _primary = paused.release();
@@ -1111,6 +1291,7 @@ mod tests {
                 &mut capture,
                 &mut peer,
                 now + Version::Timed.batch_interval(),
+                || None,
             )
             .unwrap();
         let values = decode(&peer.output, [None; 2]);
@@ -1145,7 +1326,8 @@ mod tests {
                     .service(
                         &mut capture,
                         &mut peer,
-                        now + Version::Fixed.batch_interval()
+                        now + Version::Fixed.batch_interval(),
+                        || None,
                     )
                     .unwrap_err()
                     .kind(),

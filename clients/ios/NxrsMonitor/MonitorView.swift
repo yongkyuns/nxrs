@@ -5,7 +5,6 @@ private enum HomeTab: Hashable { case home, library, settings }
 struct MonitorView: View {
     @ObservedObject var model: MonitorModel
     @ObservedObject private var settings: HomeSettings
-    @State private var showTracker = false
     @State private var tab: HomeTab = .home
 
     init(model: MonitorModel) {
@@ -18,12 +17,8 @@ struct MonitorView: View {
             if model.enrolled { tabs }
             else {
                 HomeSetupView(model: model, replacing: false)
-                    .safeAreaInset(edge: .bottom) {
-                        Button("Motion Tracker") { showTracker = true }.padding(.vertical, 8)
-                    }
             }
         }
-        .sheet(isPresented: $showTracker) { TrackerView(connectionChanged: model.setTrackerActive) }
         .tint(HomeTheme.forest)
         .preferredColorScheme(settings.colorScheme)
         .overlay(alignment: .top) {

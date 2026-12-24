@@ -1,5 +1,9 @@
 use crate::sensors::Sensors;
-use crate::{clock, communications, error::Error, fusion, screen, tracker, usb, ReportOptions};
+use crate::{
+    clock, communications,
+    error::{Error, PairingError},
+    fusion, screen, tracker, usb, ReportOptions,
+};
 use battery::Device as _;
 use communications::{
     AidingConfig, Collector, Communications, IpConfig, Pairing, Relays, Telemetry,
@@ -22,6 +26,7 @@ struct Options {
     reports: ReportOptions,
     ble: bool,
     battery: bool,
+    forget_pairing: bool,
     ip: IpConfig,
     collector: Option<Collector>,
     relays: Relays,
@@ -67,6 +72,7 @@ impl Options {
             reports: ReportOptions::default(),
             ble: false,
             battery: false,
+            forget_pairing: false,
             ip: IpConfig::System,
             collector: None,
             relays: Relays::default(),
@@ -96,6 +102,7 @@ impl Options {
             };
             match arg.as_str() {
                 "--ble" => options.ble = true,
+                "--forget-pairing" => options.forget_pairing = true,
                 "--aiding-via-phone" => {
                     options.ble = true;
                     options.relays.phone_time = true;
@@ -260,8 +267,9 @@ impl Options {
             _ => return Err(io::Error::new(io::ErrorKind::InvalidInput,
                 "--aiding needs a pinned relay or predicted cache; --aiding-days and --aiding-cache require predicted assistance")),
         };
-        if options.battery
-            && (options.reports.interval.is_some()
+        if (options.battery || options.forget_pairing)
+            && ((options.battery && options.forget_pairing)
+                || options.reports.interval.is_some()
                 || options.reports.frames.is_some()
                 || options.reports.usb_stream
                 || options.ble
@@ -274,7 +282,7 @@ impl Options {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "--battery must be used on its own",
+                "--battery and --forget-pairing must each be used on their own",
             ));
         }
         Ok(options)
@@ -310,7 +318,8 @@ pub(super) const USAGE: &[&str] = &[
     "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
-    "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18] or motion_tracker --battery",
+    "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18]",
+    "  or motion_tracker --battery | motion_tracker --forget-pairing",
 ];
 
 pub(super) fn run(
@@ -320,6 +329,25 @@ pub(super) fn run(
     let options = Options::parse(args)?;
     if options.battery {
         return report_battery();
+    }
+    // Local credential operations must not race a live tracker instance.
+    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+    if RUNNING.swap(true, Ordering::AcqRel) {
+        return Err(Error::AlreadyRunning);
+    }
+    struct Running;
+    impl Drop for Running {
+        fn drop(&mut self) {
+            RUNNING.store(false, Ordering::Release);
+        }
+    }
+    let _running = Running;
+    if options.forget_pairing {
+        crate::pairing::forget()
+            .map_err(|error| Error::PairingSettings(PairingError::Store(error)))?;
+        log::info!("motion-tracker pairing forgotten");
+        return Ok(());
     }
     crate::health::run(|timer, quiescent| track(options, timer, quiescent, &mut observe_pairing))
 }
@@ -457,6 +485,20 @@ fn track(
             None
         }
     };
+    let mut allow_ble = connectivity::ble::AVAILABLE && (options.ble || screen.is_some());
+    let remembered = if allow_ble {
+        match crate::pairing::prepare() {
+            Ok(value) => value,
+            Err(error) => {
+                log::warn!("{}", Error::PairingSettings(error));
+                allow_ble = false;
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let resume_pairing = remembered.as_ref().is_some_and(|pairing| pairing.existing);
     let mut serial = if options.reports.usb_stream {
         // The dashboard and watchdog always require nonblocking output.
         match usb::open(screen.is_none() && timer.is_none()) {
@@ -487,15 +529,11 @@ fn track(
         mut clock,
         mut fusion,
         position,
-    } = start_sensors(
-        &events,
-        connectivity::ble::AVAILABLE && (options.ble || screen.is_some()),
-        quiescent,
-    )?;
-    if options.ble && !connectivity::ble::AVAILABLE {
+    } = start_sensors(&events, allow_ble, quiescent)?;
+    if options.ble && !allow_ble {
         log::warn!("motion-tracker BLE peripheral unavailable");
     }
-    let mut view = if connectivity::ble::AVAILABLE {
+    let mut view = if allow_ble {
         BleView::default()
     } else {
         BleView {
@@ -503,7 +541,7 @@ fn track(
             key: None,
         }
     };
-    let start_links = (options.ble && connectivity::ble::AVAILABLE)
+    let start_links = ((options.ble || resume_pairing) && allow_ble)
         || !matches!(options.ip, IpConfig::System)
         || options.collector.is_some()
         || options.relays.map.is_some()
@@ -518,13 +556,15 @@ fn track(
         sensors.take_gnss_aiding(),
         options.aiding,
     ));
-    let link_config = communications::config(
-        options.ble && connectivity::ble::AVAILABLE,
-        connectivity::ble::AVAILABLE && (options.ble || screen.is_some()),
+    let mut link_config = communications::config(
+        options.ble && allow_ble && !resume_pairing,
+        allow_ble,
         options.ip,
         options.collector,
         options.relays,
     );
+    link_config.resume_on_start = resume_pairing;
+    link_config.remembered = remembered.map(|pairing| pairing.key);
     let mut communications = start_links
         .then(|| Communications::start(link_config.clone(), &mut telemetry, notify_links.clone()))
         .and_then(|result| match result {
@@ -735,7 +775,7 @@ fn track(
                         .as_mut()
                         .and_then(|screen| screen.input(view.link, event, missed))
                     {
-                        Some(Action::Pair) if connectivity::ble::AVAILABLE => {
+                        Some(Action::Pair) if allow_ble => {
                             if let Err(error) = Communications::pair_or_start(
                                 &mut communications,
                                 &mut telemetry,

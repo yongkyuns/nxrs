@@ -92,6 +92,8 @@ pub fn config(
             notifications: Some(service(0x20)),
         },
         pair_on_start,
+        resume_on_start: false,
+        remembered: None,
         allow_ble,
         ip,
         collector,
@@ -152,6 +154,8 @@ impl Default for Names {
 pub struct Config {
     pub ble: BleServices,
     pub pair_on_start: bool,
+    pub resume_on_start: bool,
+    pub remembered: Option<Arc<crate::pairing::Key>>,
     allow_ble: bool,
     pub ip: IpConfig,
     pub collector: Option<Collector>,
@@ -161,6 +165,7 @@ pub struct Config {
 
 pub enum Pairing {
     Start,
+    Resume,
     Cancel,
 }
 
@@ -507,7 +512,12 @@ fn serve(
     let mut requests = remote::Requests::new(config.relays, Instant::now(), config.names.product);
     let mut next_radio = Instant::now();
     let mut pairing_failed = false;
-    let mut command = config.pair_on_start.then_some(Pairing::Start);
+    let mut command = if config.pair_on_start {
+        Some(Pairing::Start)
+    } else {
+        config.resume_on_start.then_some(Pairing::Resume)
+    };
+    let mut resume_retry_at: Option<Instant> = None;
     let mut collector = config
         .collector
         .map(|collector| uplink::Output::new(collector, Instant::now(), config.names.product));
@@ -521,7 +531,7 @@ fn serve(
     let mut reported_failure = false;
 
     let result = loop {
-        let (pair, tile, local_time) = {
+        let (mut pair, tile, local_time) = {
             let mut inbox = shared.lock().unwrap();
             if inbox.stopping {
                 break Ok(());
@@ -572,38 +582,56 @@ fn serve(
         if radio.as_mut().is_some_and(|output| output.expire(now)) {
             capture.finish();
             radio = None;
+            if pair.is_none() && config.remembered.is_some() {
+                pair = Some(Pairing::Resume);
+            }
+        }
+        if pair.is_none() && resume_retry_at.is_some_and(|deadline| now >= deadline) {
+            pair = Some(Pairing::Resume);
         }
         if let Some(pair) = pair {
             pairing_failed = false;
+            resume_retry_at = None;
             next_radio = now;
             match pair {
                 Pairing::Cancel => {
                     capture.finish();
                     radio = None;
                 }
-                Pairing::Start if !connectivity::ble::AVAILABLE || !config.allow_ble => {
+                Pairing::Start | Pairing::Resume
+                    if !connectivity::ble::AVAILABLE || !config.allow_ble =>
+                {
                     pairing_failed = true;
                 }
-                Pairing::Start => match radio.as_mut() {
-                    Some(output) => output.show_pairing_code(),
-                    None => {
-                        match tls().map_err(Error::Tls).and_then(|identity| {
-                            radio::pair(
-                                identity,
-                                config.ble,
-                                config.names.product,
-                                connectivity::ble::Wake::Thread(thread::current()),
-                            )
-                            .map_err(Error::Pairing)
-                        }) {
-                            Ok(output) => radio = Some(output),
-                            Err(error) => {
-                                log::warn!("{} pairing: {error}", config.names.product);
-                                pairing_failed = true;
+                Pairing::Start | Pairing::Resume => {
+                    let reveal = matches!(pair, Pairing::Start);
+                    match radio.as_mut() {
+                        Some(output) if reveal => output.show_pairing_code(),
+                        Some(_) => {}
+                        None => {
+                            let key = config.remembered.as_ref().map(|key| (key.bytes(), reveal));
+                            match tls().map_err(Error::Tls).and_then(|identity| {
+                                radio::pair_with_key(
+                                    identity,
+                                    config.ble,
+                                    config.names.product,
+                                    connectivity::ble::Wake::Thread(thread::current()),
+                                    key,
+                                )
+                                .map_err(Error::Pairing)
+                            }) {
+                                Ok(output) => radio = Some(output),
+                                Err(error) => {
+                                    log::warn!("{} pairing: {error}", config.names.product);
+                                    pairing_failed = true;
+                                    if !reveal && config.remembered.is_some() {
+                                        resume_retry_at = Some(now + Duration::from_secs(5));
+                                    }
+                                }
                             }
                         }
                     }
-                },
+                }
             }
         }
         if !reported_failure && capture.failed() {
@@ -627,6 +655,7 @@ fn serve(
                             latitude_deg: selected.latitude_deg,
                             longitude_deg: selected.longitude_deg,
                             imu: (selected.imu_index + 1) as u8,
+                            heading_deg: selected.heading_degrees(),
                         })
                     });
                     let poll = now + ACTIVE_POLL;
@@ -772,6 +801,9 @@ fn serve(
         }
         if radio.is_some() {
             wake = Some(wake.map_or(next_radio, |deadline| deadline.min(next_radio)));
+        }
+        if let Some(deadline) = resume_retry_at {
+            wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }
         if capture.retirement_pending() {
             let poll = Instant::now() + ACTIVE_POLL;

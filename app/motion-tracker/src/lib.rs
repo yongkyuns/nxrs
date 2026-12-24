@@ -7,6 +7,7 @@ mod diagnostics;
 mod error;
 mod fusion;
 mod health;
+mod pairing;
 mod preferences;
 mod runtime;
 mod screen;

@@ -24,15 +24,7 @@ import SwiftUI
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--tracker-qualification") {
-                TrackerQualificationView()
-            } else {
-                home
-            }
-            #else
             home
-            #endif
         }
     }
 }

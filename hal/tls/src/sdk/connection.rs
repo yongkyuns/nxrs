@@ -600,7 +600,8 @@ impl Identity {
     }
 
     /// Generate a commissioning key from the guarded SDK DRBG. Convey it
-    /// over a physically trusted path and keep it out of persistent storage.
+    /// over a physically trusted path. The product owns its custody;
+    /// durable use requires an explicitly admitted credential provider.
     #[cfg(feature = "pairing")]
     pub fn pairing_key(&self) -> Result<[u8; 32], Error> {
         let mut key = [0; 32];
@@ -609,7 +610,8 @@ impl Identity {
     }
 
     /// Mutually authenticated TLS 1.2 PSK for a physically commissioned peer.
-    /// This mode uses a session-specific high-entropy key and a fixed deadline.
+    /// Each connection uses a high-entropy, locally commissioned key and
+    /// a fixed TLS deadline. The caller owns key lifetime and replacement.
     #[cfg(feature = "pairing")]
     pub fn accept_pairing<'a, T: Stream>(
         &'a self,

@@ -136,7 +136,7 @@ mod health {
     }
 }
 
-use error::{CommunicationsError, Error};
+use error::{CommunicationsError, Error, PairingError};
 use nxrs_allocation_probe::{begin_measurement, Tracking};
 use std::alloc::System;
 use std::error::Error as _;
@@ -197,6 +197,14 @@ fn bounded_errors() {
         ),
         (Error::TouchStop(touch::Error::Io), "stop touch: Io"),
         (Error::TouchJoin(touch::Error::Busy), "join touch: Busy"),
+        (
+            Error::PairingSettings(PairingError::Store(settings::Error::AccessDenied)),
+            "tracker pairing storage: AccessDenied",
+        ),
+        (
+            Error::PairingSettings(PairingError::Entropy(tls::Error::Entropy)),
+            "tracker pairing entropy: Entropy",
+        ),
     ];
     for (error, expected) in faults {
         let mut output = Text::<128>::new();

@@ -108,6 +108,13 @@ protocols determine which operations that connection can perform.
 The telemetry service supplies its UUIDs and protocol-specific framing, capture
 and flow control.
 
+A product with an admitted credential store can call `Pairing::with_key` to
+open a new lease with a commissioned key. Resumed leases conceal the code
+until an explicit local reveal request. This preserves the same handshake
+deadline, connection teardown, and lease expiry as ephemeral pairing.
+Credential generation, storage, rotation and subsequent listener admission
+remain product policy.
+
 ## Build selection
 
 Applications declare the connectivity service dependency. The Wi-Fi and

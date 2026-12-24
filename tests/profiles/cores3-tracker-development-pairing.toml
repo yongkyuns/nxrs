@@ -1,0 +1,6 @@
+# Device qualification only. The current CoreS3 named NVS store does not
+# provide protected credential custody; the production default stays protected.
+extends = "m5stack-cores3-dual-imu"
+
+[settings]
+credential-custody = "development-unprotected"

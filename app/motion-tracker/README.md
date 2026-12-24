@@ -452,11 +452,13 @@ limited to the open GNSS viewport.
 
 ### Bluetooth through the phone
 
-Pair in the updated Nxrs Home app and leave Motion Tracker open on the
+Pair in Nxrs Motion and leave the app open on the
 phone. It uses its internet connection to fetch the visible tile and
 returns it over the existing authenticated BLE/TLS connection. The iPhone
-can use Wi-Fi or mobile data. Older companion clients can continue to read
-telemetry from the tracker.
+can use Wi-Fi or mobile data. A qualified navigation estimate supplies its
+own position, source timestamp and forward heading clockwise from north.
+The companion displays this separately from the raw GNSS position. The
+heading is optional so older clients and bounded summaries remain compatible.
 
 ### Direct Wi-Fi
 
@@ -582,6 +584,9 @@ request, response, timeout, and receiver-admission logic. UTC comes from the con
 Phone routing also uses the two-attempt session budget because its network may be metered. Sensor export
 and tiles keep their existing framing, and older peers continue to pair without
 phone aiding. `--aiding-via-phone` applies to aiding only. A configured cellular collector continues to use PPP.
+Nxrs Motion can also send the existing summary format directly to a pinned TLS
+collector through the iPhone's IP connection, with no modem configured on the
+tracker. Configure that destination in the app's Device tab.
 
 #### Time protocol
 
@@ -833,19 +838,28 @@ the live dashboard.
 1. With Motion Tracker running, swipe down and tap **Pair**. **Cancel** closes the QR
    panel and ends that pairing attempt. The `--ble` option opens the same panel
    at startup.
-2. Open **Motion Tracker** from Nxrs Home Settings or the setup screen.
+2. Open [**Nxrs Motion**](../../clients/ios/MOTION.md) on the iPhone.
    Tap **Scan pairing code** and point the iPhone at the CoreS3. Allow camera
    and Bluetooth access when prompted.
 3. The app shows both accelerometers, GNSS status, and location when a fix is
    fresh. It clears stale readings and reconnects to the paired tracker after a
-   temporary drop or when you return to the screen. The pairing key stays in
-   memory while the tracker screen is open. Tap Disconnect to clear it.
+   temporary drop or when you return to the screen. The iPhone saves an authenticated pairing in its device-only Keychain.
+   Disconnect pauses the connection, and Forget tracker removes the saved key.
+   Reconnect and app relaunch reuse it while the firmware key remains valid.
    If the phone needs to scan again, tap **Pair** on the CoreS3 after it
    disconnects. The board opens the menu automatically.
 
-The CoreS3 sends the latest dashboard snapshot at up to 1 Hz. Current iPhone
+The CoreS3 sends the latest dashboard snapshot at up to 1 Hz. A newer phone
+can negotiate independent compact navigation updates at up to 10 Hz, bounded
+by the selected estimator's actual publication cadence. Current iPhone
 builds use the notification service and request binary sensor data after
-TLS pairing. The authenticated notification stream carries both record types.
+TLS pairing. The authenticated notification stream carries dashboard, sensor
+and optional position updates.
+The matched 390-second CoreS3 replay builds for compact position delivery add
+652 bytes of linked flash text and 16 bytes of read-only data, with unchanged
+static RAM. The communications owner retains the additional 29-byte frame
+allowance and cadence state in its existing worker. Physical sustained
+position rate and stack high-water measurements remain separate qualification.
 Between dashboard snapshots it waits on BLE progress and transport deadlines.
 With older firmware, the app shows **Dashboard only**. Earlier clients can
 still read the dashboard using the original service and 20-byte GATT reads.
@@ -902,13 +916,39 @@ The BLE-only CoreS3 profile reserves 32 native I/O buffers with a 400-byte
 payload. This saves 13,312 bytes of static RAM compared with 64 buffers.
 The Stamp Cat-M profile keeps 100 for concurrent BLE, PPP and TCP buffering.
 
-Pairing is opt-in for each run. The TLS 1.2 PSK cipher is
-`TLS_PSK_WITH_AES_128_GCM_SHA256` and the PSK identity is `nxrs-tracker-v1`.
-TLS authenticates both peers through possession of a generated 256-bit key.
-The key is shown on the device, used for a one-hour
-session, and kept out of persistent settings. The display returns to the
-graph when the phone authenticates, then shows **Linked** or **Paired** while
-the key remains valid. Tap **Pair** again when the one-hour session expires.
+Pairing uses TLS 1.2 PSK with `TLS_PSK_WITH_AES_128_GCM_SHA256` and the
+identity `nxrs-tracker-v1`. Both peers authenticate using a generated 256-bit
+key. Each transport lease lasts one hour. The display shows **Linked** or
+**Paired** after authentication. On a profile without an admitted credential
+provider, the key is temporary and the session ends after the hour.
+
+With a credential provider, the tracker loads its versioned pairing record
+before starting acquisition or communications. On first setup it generates a
+key using the TLS entropy provider and verifies the written record before
+starting BLE or any app-owned IP session. The local **Pair** action reveals
+the code. A provisioned tracker resumes advertising on subsequent launches
+and starts a fresh bounded transport lease after expiry. A failed or malformed
+credential read disables BLE until corrected, while sensor acquisition
+continues. Restored pairing uses the same key and a new authenticated
+connection; an interrupted sensor recording retains its loss marker.
+
+To revoke the stored key, stop Motion Tracker and run
+`motion_tracker --forget-pairing` as a standalone local command with radio
+sessions quiescent. The command deletes only the pairing record and checks that
+it can no longer be read. A restarted tracker generates a replacement key
+and requires a fresh QR scan.
+
+The default profile requires protected credentials. The optional
+`tests/profiles/cores3-tracker-development-pairing.toml` admits
+unencrypted named NVS for development device testing only. It does not qualify
+protected flash custody. No credential is written during capture. Build this
+qualification profile with `cargo nxrs build --app motion-tracker --profile
+cores3-tracker-development-pairing`.
+The matched CoreS3 tracker builds linked 1,996 additional bytes of flash text
+and 96 additional bytes of read-only data for the development provider, with
+identical static RAM sections. Pairing retains one shared 32-byte key and
+uses the existing communications worker. Protected-store restart behavior and
+the cost of first-use credential writes still require physical qualification.
 This pairing suite has no forward secrecy. The NuttX random device checks the Bluetooth PHY state under
 the vendor mutex before sampling. Physical entropy and throughput qualification
 remain separate from the firmware build.

@@ -1,7 +1,7 @@
 import Foundation
 
 public struct TrackerTelemetry: Decodable, Sendable {
-    public enum Status: String, Decodable, Sendable {
+    public enum Status: String, Codable, Sendable {
         case waiting, live, stale, fault
     }
 
@@ -19,7 +19,7 @@ public struct TrackerTelemetry: Decodable, Sendable {
         }
     }
 
-    public struct GNSS: Decodable, Sendable {
+    public struct GNSS: Codable, Sendable {
         public let state: Status
         public let sequence: UInt64?
         public let receivedMS: UInt64?
@@ -34,7 +34,25 @@ public struct TrackerTelemetry: Decodable, Sendable {
         }
     }
 
+    public struct Position: Codable, Equatable, Sendable {
+        public let timestampUS: UInt64
+        public let latitude: Double
+        public let longitude: Double
+        public let imu: Int
+        public let headingDegrees: UInt16?
+
+        enum CodingKeys: String, CodingKey {
+            case timestampUS = "timestamp_us", latitude = "lat_deg", longitude = "lon_deg", imu, headingDegrees = "heading_deg"
+        }
+
+        public var valid: Bool {
+            (-90...90).contains(latitude) && (-180...180).contains(longitude) && (1...2).contains(imu)
+                && (headingDegrees.map { $0 < 360 } ?? true)
+        }
+    }
+
     public let v: Int
+    public let position: Position?
     public let imu: [IMU]
     public let gnss: GNSS
     public let tile: TrackerTile?
@@ -42,10 +60,36 @@ public struct TrackerTelemetry: Decodable, Sendable {
     public let relay: Int?
     public let imuScaleBits: [[UInt32]?]?
     public let syslogVersion: Int?
+    public let positionVersion: Int?
+
+    /// The collector accepts the same summary schema over a phone IP connection.
+    public func collectorSummary() throws -> Data {
+        struct Summary: Encodable {
+            let v = 1
+            let kind = "summary"
+            let imu: [Status]
+            let imu1_received_ms: UInt64?
+            let gnss: GNSS
+
+            enum CodingKeys: String, CodingKey { case v, kind, imu, imu1_received_ms, gnss }
+            func encode(to encoder: Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encode(v, forKey: .v)
+                try fields.encode(kind, forKey: .kind)
+                try fields.encode(imu, forKey: .imu)
+                try fields.encode(imu1_received_ms, forKey: .imu1_received_ms)
+                try fields.encode(gnss, forKey: .gnss)
+            }
+        }
+        var bytes = try JSONEncoder().encode(Summary(imu: imu.map(\.state), imu1_received_ms: imu.first?.receivedMS, gnss: gnss))
+        bytes.append(10)
+        guard bytes.count <= 288 else { throw TrackerFrames.FrameError.invalidRecord }
+        return bytes
+    }
 
     enum CodingKeys: String, CodingKey {
-        case v, imu, gnss, tile, relay, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
-        case syslogVersion = "syslog_version"
+        case v, imu, gnss, position, tile, relay, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
+        case syslogVersion = "syslog_version", positionVersion = "position_version"
     }
 }
 
@@ -125,7 +169,7 @@ public struct TrackerFrames {
                           }
                           return imu.sequence == nil && imu.acceleration == nil && imu.gyro == nil
                       }),
-                      valid(frame.gnss)
+                      valid(frame.gnss), frame.position?.valid != false
                 else { throw FrameError.invalidRecord }
                 emit(frame)
             } else {
@@ -214,6 +258,13 @@ public struct TrackerExportFrames {
         return flagged
     }
 
+    /// Opt in only after the tracker advertises position_version: 1.
+    public static func includingPositions(_ request: Data) -> Data {
+        var flagged = request
+        if flagged.count == 5 { flagged[4] |= 0x40 }
+        return flagged
+    }
+
     private var dashboard = TrackerFrames()
     private var scales: [[Float]?] = [nil, nil]
     private var pending = Data()
@@ -225,13 +276,19 @@ public struct TrackerExportFrames {
         snapshot: (TrackerTelemetry) -> Void,
         measurement: (TrackerMeasurement) -> Void,
         relay: (TrackerRelayFrame) -> Void = { _ in },
-        syslog: (TrackerSyslog) -> Void = { _ in }
+        syslog: (TrackerSyslog) -> Void = { _ in },
+        position: (TrackerTelemetry.Position?) -> Void = { _ in }
     ) throws {
         for byte in bytes {
             pending.append(byte)
             if pending[0] == TrackerRelayFrame.tag {
                 if let frame = try TrackerRelayFrame.decode(pending) {
                     relay(frame)
+                    pending.removeAll(keepingCapacity: true)
+                }
+            } else if pending[0] == 0xa7 {
+                if pending.count == 29 {
+                    position(try Self.decodePosition(pending))
                     pending.removeAll(keepingCapacity: true)
                 }
             } else if pending[0] == 0xa5 {
@@ -276,6 +333,26 @@ public struct TrackerExportFrames {
                 }
             }
         }
+    }
+
+    private static func decodePosition(_ bytes: Data) throws -> TrackerTelemetry.Position? {
+        guard bytes[1] == 1 else { throw TrackerFrames.FrameError.invalidRecord }
+        let imu = Int(bytes[2])
+        if imu == 0 {
+            guard bytes.dropFirst(3).allSatisfy({ $0 == 0 }) else { throw TrackerFrames.FrameError.invalidRecord }
+            return nil
+        }
+        func word<T: FixedWidthInteger>(_ index: Int, as _: T.Type) -> T {
+            bytes.withUnsafeBytes { T(littleEndian: $0.loadUnaligned(fromByteOffset: index, as: T.self)) }
+        }
+        let heading = word(27, as: UInt16.self)
+        let value = TrackerTelemetry.Position(
+            timestampUS: word(3, as: UInt64.self),
+            latitude: Double(bitPattern: word(11, as: UInt64.self)),
+            longitude: Double(bitPattern: word(19, as: UInt64.self)),
+            imu: imu, headingDegrees: heading == UInt16.max ? nil : heading)
+        guard value.valid else { throw TrackerFrames.FrameError.invalidRecord }
+        return value
     }
 
     private static func decode(

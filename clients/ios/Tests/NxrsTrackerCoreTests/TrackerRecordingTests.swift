@@ -34,6 +34,31 @@ final class TrackerRecordingTests: XCTestCase {
         XCTAssertEqual(rows.last?["complete"] as? Bool, false)
     }
 
+    func testPlaybackReadsRawMotionAndFusedPositionFromSavedArchive() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let position = try JSONDecoder().decode(TrackerTelemetry.Position.self, from: Data(
+            #"{"timestamp_us":110000,"lat_deg":45.1,"lon_deg":-76.1,"imu":2,"heading_deg":37}"#.utf8))
+        let saved: TrackerRecording.Saved = try await withCheckedThrowingContinuation { continuation in
+            let recorder = TrackerRecording(directory: folder) { continuation.resume(with: $0) }
+            recorder.append([imu, .fix(sequence: 3, receivedMS: 110, latitude: 45, longitude: -76, speed: 2)])
+            recorder.append(position: position)
+            recorder.append([.imu(index: 1, sequence: 20, receivedMS: 150, accel: [1, 0, 9.8], gyro: [0, 1, 0])])
+            recorder.finish()
+        }
+        let playback = try TrackerPlayback.read(saved.url)
+        XCTAssertEqual(playback.counts, [1, 1, 1])
+        XCTAssertTrue(playback.complete)
+        XCTAssertEqual(playback.duration, 0.05, accuracy: 0.0001)
+        XCTAssertEqual(playback.raw.first?.latitude, 45)
+        XCTAssertEqual(playback.fused.first?.latitude, 45.1)
+        XCTAssertEqual(playback.fused.first?.headingDegrees, 37)
+        XCTAssertTrue(playback.points(playback.fused, at: 0).isEmpty)
+        XCTAssertEqual(playback.points(playback.fused, at: 0.02).count, 1)
+        XCTAssertEqual(try playback.motion(in: saved.url, at: 0), [imu])
+        XCTAssertEqual(try playback.motion(in: saved.url, at: playback.duration).count, 2)
+    }
+
     func testWriterOverrunFinalizesTheAcceptedPrefix() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
