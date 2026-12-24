@@ -47,12 +47,20 @@ fn native_read_bounds_missing_io_and_write_failures() {
         (0, 5, Err(Error::BufferTooSmall)),
         (1, 0, Ok(None)),
         (-2, 0, Err(Error::Io)),
+        (-3, 0, Err(Error::Corrupt)),
+        (-4, 0, Err(Error::InvalidInput)),
     ] {
         STATUS.store(status, SeqCst);
         LENGTH.store(length, SeqCst);
         assert_eq!(store.get("camera.wifi", &mut [0; 4]), expected);
     }
-    for (status, expected) in [(0, Ok(())), (-1, Err(Error::Full)), (-2, Err(Error::Io))] {
+    for (status, expected) in [
+        (0, Ok(())),
+        (-1, Err(Error::Full)),
+        (-2, Err(Error::Io)),
+        (-3, Err(Error::Corrupt)),
+        (-4, Err(Error::InvalidInput)),
+    ] {
         STATUS.store(status, SeqCst);
         assert_eq!(store.set("camera.wifi", b"value"), expected);
         assert_eq!(store.remove("camera.wifi"), expected);

@@ -15,6 +15,7 @@ pub enum Error {
     BufferTooSmall,
     Full,
     AccessDenied,
+    Corrupt,
     Io,
 }
 
@@ -27,7 +28,11 @@ pub trait Store {
         true
     }
     /// Only a missing key returns None. On error, discard the output buffer.
+    /// A detected corrupt payload returns Corrupt until explicitly replaced
+    /// or removed.
     fn get(&mut self, key: &str, output: &mut [u8]) -> Result<Option<usize>, Error>;
+    /// Replace a record. A failed persistent write can leave the previous or
+    /// new value committed; re-read after recovery before deciding to retry.
     fn set(&mut self, key: &str, value: &[u8]) -> Result<(), Error>;
     /// Logical deletion; previous values may remain in physical storage.
     fn remove(&mut self, key: &str) -> Result<(), Error>;
