@@ -1,5 +1,6 @@
 //! Product-owned pairing record. Persistent custody is admitted by the
 //! selected credential provider. No settings I/O occurs on the BLE worker.
+use crate::error::PairingError;
 use settings::{CredentialStore, Error as SettingsError};
 use std::sync::Arc;
 
@@ -33,12 +34,6 @@ pub(crate) struct Prepared {
     pub existing: bool,
 }
 
-#[derive(Debug)]
-pub(crate) enum Error {
-    Store(SettingsError),
-    Entropy(tls::Error),
-}
-
 fn load(store: &mut impl CredentialStore) -> Result<Option<Key>, SettingsError> {
     let mut bytes = [0; LENGTH];
     let result = match store.get(RECORD, &mut bytes) {
@@ -58,24 +53,24 @@ fn load(store: &mut impl CredentialStore) -> Result<Option<Key>, SettingsError> 
 fn prepare_with(
     store: &mut impl CredentialStore,
     generate: impl FnOnce() -> Result<[u8; 32], tls::Error>,
-) -> Result<Prepared, Error> {
-    if let Some(key) = load(store).map_err(Error::Store)? {
+) -> Result<Prepared, PairingError> {
+    if let Some(key) = load(store).map_err(PairingError::Store)? {
         return Ok(Prepared {
             key: Arc::new(key),
             existing: true,
         });
     }
-    let mut generated = generate().map_err(Error::Entropy)?;
+    let mut generated = generate().map_err(PairingError::Entropy)?;
     let key = Key::new(generated);
     generated.fill(0);
-    let key = key.map_err(Error::Store)?;
+    let key = key.map_err(PairingError::Store)?;
     let mut record = [0; LENGTH];
     record[0] = VERSION;
     record[1..].copy_from_slice(key.bytes());
     let mut scratch = [0; LENGTH];
     let result = store.replace_checked(RECORD, &record, &mut scratch);
     record.fill(0);
-    result.map_err(Error::Store)?;
+    result.map_err(PairingError::Store)?;
     Ok(Prepared {
         key: Arc::new(key),
         existing: false,
@@ -85,11 +80,11 @@ fn prepare_with(
 /// Run before starting the application's acquisition or communications
 /// owners. A profile without an admitted provider keeps volatile pairing.
 /// A missing record is created once; boot never rewrites a valid key.
-pub(crate) fn prepare() -> Result<Option<Prepared>, Error> {
+pub(crate) fn prepare() -> Result<Option<Prepared>, PairingError> {
     let mut store = match settings::open_credentials() {
         Ok(store) => store,
         Err(SettingsError::Unsupported) => return Ok(None),
-        Err(error) => return Err(Error::Store(error)),
+        Err(error) => return Err(PairingError::Store(error)),
     };
     prepare_with(&mut store, || tls::open()?.pairing_key()).map(Some)
 }
@@ -178,13 +173,13 @@ mod tests {
         };
         assert!(matches!(
             prepare_with(&mut store, || panic!("unexpected generation")),
-            Err(Error::Store(SettingsError::AccessDenied))
+            Err(PairingError::Store(SettingsError::AccessDenied))
         ));
         store.deny = false;
         store.value = Some([0; LENGTH]);
         assert!(matches!(
             prepare_with(&mut store, || panic!("unexpected generation")),
-            Err(Error::Store(SettingsError::InvalidInput))
+            Err(PairingError::Store(SettingsError::InvalidInput))
         ));
         assert_eq!(store.writes, 0);
     }

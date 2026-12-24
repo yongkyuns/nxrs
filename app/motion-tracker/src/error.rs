@@ -21,7 +21,7 @@ pub(super) enum Error {
     TouchJoin(touch::Error),
     CommunicationsStop(CommunicationsError),
     SettingsSave(settings::Error),
-    PairingSettings(crate::pairing::Error),
+    PairingSettings(PairingError),
     AlreadyRunning,
 }
 
@@ -53,10 +53,10 @@ impl fmt::Display for Error {
             Self::TouchJoin(error) => write!(output, "join touch: {error:?}"),
             Self::CommunicationsStop(error) => write!(output, "stop communications: {error}"),
             Self::SettingsSave(error) => write!(output, "save tracker settings: {error:?}"),
-            Self::PairingSettings(crate::pairing::Error::Store(error)) => {
+            Self::PairingSettings(PairingError::Store(error)) => {
                 write!(output, "tracker pairing storage: {error:?}")
             }
-            Self::PairingSettings(crate::pairing::Error::Entropy(error)) => {
+            Self::PairingSettings(PairingError::Entropy(error)) => {
                 write!(output, "tracker pairing entropy: {error:?}")
             }
             Self::AlreadyRunning => output.write_str("motion tracker already running"),
@@ -76,6 +76,13 @@ impl std::error::Error for Error {
             _ => None,
         }
     }
+}
+
+/// The pairing record keeps storage and entropy failures distinct.
+#[derive(Debug)]
+pub(super) enum PairingError {
+    Store(settings::Error),
+    Entropy(tls::Error),
 }
 
 /// Communications failures keep their causes without allocating another error.

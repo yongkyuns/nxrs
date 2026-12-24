@@ -1,5 +1,9 @@
 use crate::sensors::Sensors;
-use crate::{clock, communications, error::Error, fusion, screen, tracker, usb, ReportOptions};
+use crate::{
+    clock, communications,
+    error::{Error, PairingError},
+    fusion, screen, tracker, usb, ReportOptions,
+};
 use battery::Device as _;
 use communications::{
     AidingConfig, Collector, Communications, IpConfig, Pairing, Relays, Telemetry,
@@ -341,7 +345,7 @@ pub(super) fn run(
     let _running = Running;
     if options.forget_pairing {
         crate::pairing::forget()
-            .map_err(|error| Error::PairingSettings(crate::pairing::Error::Store(error)))?;
+            .map_err(|error| Error::PairingSettings(PairingError::Store(error)))?;
         log::info!("motion-tracker pairing forgotten");
         return Ok(());
     }
