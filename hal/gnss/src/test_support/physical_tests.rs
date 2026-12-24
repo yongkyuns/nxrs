@@ -9,7 +9,7 @@ use peripheral::gnss::aiding::Progress;
 use peripheral::gnss::{Error, Measurement, Receiver, Report};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Mutex,
     },
     time::{Duration, Instant},
@@ -17,6 +17,9 @@ use std::{
 static SERIAL: Mutex<()> = Mutex::new(());
 static FAIL_CONFIG: AtomicBool = AtomicBool::new(false);
 static FAIL_READ: AtomicBool = AtomicBool::new(false);
+static RECEIVER_BAUD: AtomicU32 = AtomicU32::new(0);
+static BAUD_CHANGE_COUNT: AtomicU32 = AtomicU32::new(0);
+static REJECT_BAUD_CHANGE: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Input {
     Fix,
@@ -50,6 +53,25 @@ impl AsMut<Serial> for Source {
     }
 }
 impl Receiver for Source {
+    fn uart_bootstrap_baud(&self) -> Option<u32> {
+        (RECEIVER_BAUD.load(Ordering::Relaxed) != 0).then_some(38_400)
+    }
+    fn query_uart_baud(&mut self, _: Instant) -> Result<u32, Error> {
+        let baud = RECEIVER_BAUD.load(Ordering::Relaxed);
+        if baud == super::ffi::CONFIGURED_BAUD.load(Ordering::Relaxed) {
+            Ok(baud)
+        } else {
+            Err(Error::Timeout)
+        }
+    }
+    fn request_uart_baud(&mut self, baud: u32, _: Instant) -> Result<(), Error> {
+        assert_eq!(self.query_uart_baud(Instant::now()), Ok(38_400));
+        BAUD_CHANGE_COUNT.fetch_add(1, Ordering::Relaxed);
+        if !REJECT_BAUD_CHANGE.load(Ordering::Relaxed) {
+            RECEIVER_BAUD.store(baud, Ordering::Relaxed);
+        }
+        Ok(())
+    }
     fn aiding_capabilities(&self) -> Capabilities {
         Capabilities {
             time: self.aiding,
@@ -179,6 +201,36 @@ fn instance(id: &'static str) -> &'static Instance<Source> {
             pending: false,
         },
     )))
+}
+
+#[test]
+fn fast_uart_negotiates_factory_speed_verifies_readback_and_reopens() {
+    let _serial = SERIAL.lock().unwrap();
+    let device = Box::leak(Box::new(Instance::new(
+        "fast-uart",
+        "/dev/null",
+        921_600,
+        |io| Source {
+            io,
+            epoch: 0,
+            aiding: false,
+            artifacts: false,
+            pending: false,
+        },
+    )));
+    RECEIVER_BAUD.store(38_400, Ordering::Relaxed);
+    BAUD_CHANGE_COUNT.store(0, Ordering::Relaxed);
+    REJECT_BAUD_CHANGE.store(true, Ordering::Relaxed);
+    let failed = device.open(|_| Ok(()));
+    assert!(matches!(failed, Err(DeviceError::Timeout)));
+    REJECT_BAUD_CHANGE.store(false, Ordering::Relaxed);
+    let mut first = device.open(|_| Ok(())).unwrap();
+    assert_eq!(RECEIVER_BAUD.load(Ordering::Relaxed), 921_600);
+    first.join().unwrap();
+    let mut second = device.open(|_| Ok(())).unwrap();
+    second.join().unwrap();
+    assert_eq!(BAUD_CHANGE_COUNT.load(Ordering::Relaxed), 2);
+    RECEIVER_BAUD.store(0, Ordering::Relaxed);
 }
 fn aiding_instance() -> &'static Instance<Source> {
     Box::leak(Box::new(Instance::new(

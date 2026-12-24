@@ -22,6 +22,7 @@ pub(super) enum Event<'a> {
     Time(TimeReport),
     Satellites(SatelliteReport<'a>),
     Rate(ConfigKey, u8),
+    UartBaud(u32),
     Pulse(Option<TimePulse>),
     Navigation { measurement: u16, cycles: u16 },
     Ack(bool),
@@ -168,6 +169,9 @@ impl Decoder {
                         values.next(),
                         values.next(),
                     ) {
+                        (0, 0, Some(Ok((ConfigKey::UART1_BAUDRATE, baud))), None, None) => {
+                            emit(Event::UartBaud(baud as u32))
+                        }
                         (0, 0, Some(Ok((key, rate))), None, None)
                             if matches!(
                                 key,
@@ -276,6 +280,17 @@ pub(super) fn set_rate(key: ConfigKey, rate: u8) -> Command {
     let mut out = Command::default();
     out.used = config::valset(Layers::RAM, &[(key, rate.into())], &mut out.bytes)
         .expect("one U1 value fits the fixed command buffer");
+    out
+}
+
+pub(super) fn set_uart_baud(baud: u32) -> Command {
+    let mut out = Command::default();
+    out.used = config::valset(
+        Layers::RAM,
+        &[(ConfigKey::UART1_BAUDRATE, baud.into())],
+        &mut out.bytes,
+    )
+    .expect("one U4 value fits the fixed command buffer");
     out
 }
 

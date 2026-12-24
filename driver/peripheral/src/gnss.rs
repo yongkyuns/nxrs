@@ -119,6 +119,19 @@ pub enum Report<'a> {
 /// Bounded, synchronous operations on an already opened byte stream.
 /// Failed configuration must retain enough state for `restore` to roll back.
 pub trait Receiver {
+    /// Factory UART speed, when the receiver supports RAM-only link changes.
+    fn uart_bootstrap_baud(&self) -> Option<u32> {
+        None
+    }
+    /// Read the receiver's current UART speed over the open link.
+    fn query_uart_baud(&mut self, _: Instant) -> Result<u32, Error> {
+        Err(Error::InvalidData)
+    }
+    /// Send a volatile baud change. The caller drains and switches its local
+    /// UART, then verifies the receiver at the new speed.
+    fn request_uart_baud(&mut self, _: u32, _: Instant) -> Result<(), Error> {
+        Err(Error::InvalidData)
+    }
     fn aiding_capabilities(&self) -> aiding::Capabilities {
         aiding::Capabilities::default()
     }

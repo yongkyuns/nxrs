@@ -4,6 +4,8 @@ unsafe extern "C" {
     fn gnss_serial_capture(fd: c_int, saved: *mut u8) -> c_int;
     fn gnss_serial_configure(fd: c_int, saved: *const u8, baud: u32) -> c_int;
     fn gnss_serial_restore(fd: c_int, saved: *const u8) -> c_int;
+    fn gnss_serial_drain(fd: c_int) -> c_int;
+    fn gnss_serial_flush_input(fd: c_int) -> c_int;
 }
 fn status(value: c_int) -> io::Result<()> {
     if value == 0 {
@@ -23,4 +25,12 @@ pub(super) fn configure(fd: c_int, saved: &[u8; 64], baud: u32) -> io::Result<()
 pub(super) fn restore(fd: c_int, saved: &[u8; 64]) -> io::Result<()> {
     // SAFETY: same live descriptor and saved target-header representation.
     status(unsafe { gnss_serial_restore(fd, saved.as_ptr()) })
+}
+pub(super) fn drain(fd: c_int) -> io::Result<()> {
+    // SAFETY: caller owns the live serial descriptor.
+    status(unsafe { gnss_serial_drain(fd) })
+}
+pub(super) fn flush_input(fd: c_int) -> io::Result<()> {
+    // SAFETY: caller owns the live serial descriptor.
+    status(unsafe { gnss_serial_flush_input(fd) })
 }
