@@ -25,6 +25,7 @@ const WORKER_STACK_BYTES: usize = if cfg!(debug_assertions) {
 
 #[cfg(feature = "probe")]
 mod timing {
+    use crate::estimator::ReceiverFix;
     use std::time::{Duration, Instant};
 
     #[derive(Default)]
@@ -58,12 +59,52 @@ mod timing {
     }
 
     #[derive(Default)]
+    struct DeliveryAge {
+        count: u64,
+        sum_us: u64,
+        min_us: u64,
+        max_us: u64,
+        buckets: [u64; 7],
+    }
+
+    impl DeliveryAge {
+        fn record(&mut self, age_us: u64) {
+            if self.count == 0 || age_us < self.min_us {
+                self.min_us = age_us;
+            }
+            self.count += 1;
+            self.sum_us = self.sum_us.saturating_add(age_us);
+            self.max_us = self.max_us.max(age_us);
+            let bucket = [30_000, 60_000, 90_000, 120_000, 150_000, 200_000]
+                .iter()
+                .position(|&limit| age_us <= limit)
+                .unwrap_or(6);
+            self.buckets[bucket] += 1;
+        }
+
+        fn report(&self, lane: usize, measurement: &str) {
+            log::info!(target: "navigation::fusion",
+                "GNSS delivery lane={lane} {measurement} count={} min_us={} mean_us={} max_us={} buckets_30_60_90_120_150_200_ms={:?}",
+                self.count, self.min_us, self.sum_us / self.count.max(1), self.max_us, self.buckets);
+        }
+    }
+
+    #[derive(Default)]
+    struct GnssDelivery {
+        capture_age: DeliveryAge,
+        inbox_age: DeliveryAge,
+        imu_lag: DeliveryAge,
+        beyond_released: u64,
+    }
+
+    #[derive(Default)]
     pub(super) struct Probe {
         imu: Measurement,
         gnss: Measurement,
         reset: Measurement,
         publish: Measurement,
         age: Measurement,
+        gnss_delivery: [GnssDelivery; 2],
     }
 
     impl Probe {
@@ -81,6 +122,30 @@ mod timing {
 
         pub(super) fn gnss(&mut self, start: Instant, lane: usize) {
             self.gnss.record(start.elapsed(), lane, 0);
+        }
+
+        pub(super) fn gnss_delivery(
+            &mut self,
+            fix: ReceiverFix,
+            latest_imu_us: Option<u64>,
+            released_imu_us: Option<u64>,
+            lane: usize,
+        ) {
+            let Some((capture_us, submitted_us)) = fix.delivery_times() else {
+                return;
+            };
+            let delivery = &mut self.gnss_delivery[lane];
+            if let Some(age) = submitted_us.checked_sub(capture_us) {
+                delivery.capture_age.record(age);
+            }
+            if let Some(age) = gnss::monotonic_us().checked_sub(submitted_us) {
+                delivery.inbox_age.record(age);
+            }
+            if let Some(lag) = latest_imu_us.and_then(|imu| imu.checked_sub(capture_us)) {
+                delivery.imu_lag.record(lag);
+            }
+            delivery.beyond_released +=
+                u64::from(released_imu_us.is_some_and(|released| capture_us <= released));
         }
 
         pub(super) fn reset(&mut self, start: Instant, lane: usize, dropped: u32) {
@@ -104,6 +169,13 @@ mod timing {
             self.reset.report("reset");
             self.publish.report("publish");
             self.age.report("capture_age");
+            for (index, delivery) in self.gnss_delivery.iter().enumerate() {
+                let lane = index + 1;
+                delivery.capture_age.report(lane, "capture_age_at_submit");
+                delivery.inbox_age.report(lane, "inbox_age");
+                delivery.imu_lag.report(lane, "latest_imu_lag");
+                log::info!(target: "navigation::fusion", "GNSS delivery lane={lane} beyond_released={}", delivery.beyond_released);
+            }
         }
     }
 }
@@ -638,7 +710,6 @@ struct Lane {
     capture_us: Option<u64>,
     failed: bool,
     since_output: u8,
-    latency: Duration,
     generation: u32,
 }
 
@@ -651,7 +722,7 @@ impl Lane {
                 let lag = Duration::from_micros(self.capture_us?.checked_sub(timestamp_us)?);
                 let solution_end = captured
                     .checked_sub(lag)?
-                    .checked_add(self.latency)?
+                    .checked_add(Duration::from_micros(self.estimator.holdback_us()))?
                     .checked_add(fresh_for)?;
                 Some(source_end.min(solution_end))
             }
@@ -686,8 +757,6 @@ impl FusionCore {
                 capture_us: None,
                 failed: false,
                 since_output: 0,
-                latency: Duration::try_from_secs_f64(config.timing.buffer_latency_s)
-                    .map_err(|_| sensor_fusion::RuntimeError::InvalidConfiguration)?,
                 generation: 0,
             })
         }
@@ -850,6 +919,13 @@ fn run(
                 stats.inputs = stats.inputs.saturating_add(1);
                 for (index, lane) in core.lanes.iter_mut().enumerate() {
                     if let Some(lane) = lane.as_mut().filter(|lane| !lane.failed) {
+                        #[cfg(feature = "probe")]
+                        probe.gnss_delivery(
+                            fix,
+                            lane.capture_us,
+                            lane.estimator.released_imu_us(),
+                            index,
+                        );
                         let began = timing::Probe::start();
                         lane.estimator.on_receiver_fix(fix);
                         probe.gnss(began, index + 1);
@@ -1290,12 +1366,12 @@ mod integration_tests {
         let pose_epoch = lane.estimator.snapshot().solution.unwrap().timestamp_us;
         assert_eq!(lane.estimator.timestamp_us(), Some(pose_epoch));
         // A recently captured input does not renew an older numerical pose.
-        // A pose 400 ms behind this input, with 100 ms of allowed buffering,
-        // has 200 ms remaining before the 500 ms freshness limit is reached.
+        // A pose 400 ms behind this input, with five 10 ms retained intervals,
+        // has 150 ms remaining before the 500 ms freshness limit is reached.
         lane.captured = Some(now);
         lane.capture_us = Some(pose_epoch + 400_000);
         core.lanes[1].as_mut().unwrap().captured = Some(now);
-        let pose_end = now + Duration::from_millis(200);
+        let pose_end = now + Duration::from_millis(150);
         let source_end = now + Duration::from_millis(500);
         assert_eq!(core.deadline(now), Some(pose_end));
         assert_eq!(

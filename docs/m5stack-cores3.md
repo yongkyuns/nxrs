@@ -20,7 +20,7 @@ in SI units. Navigation projects WGS84 fixes into local coordinates.
 
 | Resource | CoreS3 GPIO / setting |
 | --- | --- |
-| GNSS UART1 | TX17 → module RX; RX18 ← module TX; 38400 8N1 |
+| GNSS UART1 | TX17 → module RX; RX18 ← module TX; 921600 8N1, factory startup at 38400 |
 | Sensor I²C0 | SDA12, SCL11; 400 kHz; 50 ms driver timeout |
 | Module BMI270 | **0x68**; leave onboard CoreS3 BMI270 at 0x69 |
 | Memory | 16 MiB quad flash; 8 MiB PSRAM (qualified tracker profile uses quad mode at 40 MHz) |
@@ -35,7 +35,10 @@ three WPA2 reconnects using the larger caches. This reserved an additional
 M-Bus silkscreen uses legacy ESP32 pin numbers, not CoreS3 GPIO numbers. Set
 M135’s GNSS UART routing to legacy TX17/RX16, corresponding to CoreS3 TX17/RX18.
 The M9N driver enables NAV-PVT and NAV-SAT in receiver RAM and restores their
-previous rates on release. UART1 needs UBX input and output enabled.
+previous rates on release. At startup the GNSS owner checks the configured
+UART baud, falls back to the receiver's factory rate if needed, sets the new
+rate in RAM and verifies it at the new speed. UART1 needs UBX input and output
+enabled.
 Select the module IMU’s alternate **0x68** address to avoid the onboard sensor.
 The vendor documentation lists 0x69 while its sensor example uses 0x68; verify
 the module address switch before applying power.

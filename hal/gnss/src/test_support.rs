@@ -19,12 +19,21 @@ mod physical_tests;
 #[cfg(unix)]
 pub(crate) mod ffi {
     use std::{ffi::c_int, io};
+    pub static CONFIGURED_BAUD: std::sync::atomic::AtomicU32 =
+        std::sync::atomic::AtomicU32::new(0);
     pub static FAIL_RESTORE: std::sync::atomic::AtomicBool =
         std::sync::atomic::AtomicBool::new(false);
     pub fn capture(_: c_int, _: &mut [u8; 64]) -> io::Result<()> {
         Ok(())
     }
-    pub fn configure(_: c_int, _: &[u8; 64], _: u32) -> io::Result<()> {
+    pub fn configure(_: c_int, _: &[u8; 64], baud: u32) -> io::Result<()> {
+        CONFIGURED_BAUD.store(baud, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+    pub fn drain(_: c_int) -> io::Result<()> {
+        Ok(())
+    }
+    pub fn flush_input(_: c_int) -> io::Result<()> {
         Ok(())
     }
     pub fn restore(_: c_int, _: &[u8; 64]) -> io::Result<()> {

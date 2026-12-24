@@ -465,7 +465,7 @@ mod tests {
         assert!(imu
             .contains("(resource::Config { path: \"/dev/i2c0\", frequency: 400000 }, 104), None"));
         let gnss = render_instances(&graph, &catalogs, "gnss").unwrap();
-        assert!(gnss.contains("::r#ubx::NeoM9n<Serial>, \"/dev/ttyS1\", 38400, false"));
+        assert!(gnss.contains("::r#ubx::NeoM9n<Serial>, \"/dev/ttyS1\", 921600, false"));
         for invalid in [
             "",
             "Self",

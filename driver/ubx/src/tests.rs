@@ -66,6 +66,7 @@ struct Stream {
     input: VecDeque<u8>,
     tx: Vec<u8>,
     rate: u8,
+    baud: u32,
     reads: usize,
     commands: usize,
     fault: Fault,
@@ -77,6 +78,7 @@ impl Default for Stream {
             input: VecDeque::new(),
             tx: Vec::new(),
             rate: 7,
+            baud: 38_400,
             reads: 0,
             commands: 0,
             fault: Fault::None,
@@ -112,6 +114,24 @@ impl Write for Stream {
         assert_eq!(frame(6, self.tx[3], &self.tx[6..6 + length]), self.tx);
         self.commands += 1;
         if self.fault != Fault::Silent {
+            if self.tx[10..14] == [1, 0, 0x52, 0x40] {
+                match self.tx[3] {
+                    0x8b => {
+                        assert_eq!(&self.tx[6..10], &[0, 0, 0, 0]);
+                        let mut reply = vec![1, 0, 0, 0, 1, 0, 0x52, 0x40];
+                        reply.extend(self.baud.to_le_bytes());
+                        self.input.extend(frame(6, 0x8b, &reply));
+                    }
+                    0x8a => {
+                        assert_eq!(&self.tx[6..10], &[0, 1, 0, 0]);
+                        self.baud = u32::from_le_bytes(self.tx[14..18].try_into().unwrap());
+                        // The ACK can be lost when the receiver changes baud.
+                    }
+                    _ => panic!("unexpected receiver command"),
+                }
+                self.tx.clear();
+                return Ok(count);
+            }
             match self.tx[3] {
                 0x8b => {
                     assert_eq!(&self.tx[6..14], &[0, 0, 0, 0, 7, 0, 0x91, 0x20]);
@@ -550,6 +570,17 @@ fn ram_rate_query_set_ack_and_readback_use_partial_io() {
         .set_and_verify_nav_pvt_uart1_rate(1, deadline())
         .unwrap();
     assert_eq!(driver.io().rate, 1);
+    assert_eq!(driver.io().commands, 3);
+}
+
+#[test]
+fn ram_uart_baud_change_uses_u4_readback_without_waiting_for_old_speed_ack() {
+    use peripheral::gnss::Receiver;
+    let mut driver = Driver::new(Stream::default());
+    assert_eq!(driver.uart_bootstrap_baud(), Some(38_400));
+    assert_eq!(driver.query_uart_baud(deadline()).unwrap(), 38_400);
+    driver.request_uart_baud(921_600, deadline()).unwrap();
+    assert_eq!(driver.query_uart_baud(deadline()).unwrap(), 921_600);
     assert_eq!(driver.io().commands, 3);
 }
 

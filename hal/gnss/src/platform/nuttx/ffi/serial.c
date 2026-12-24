@@ -32,3 +32,11 @@ int gnss_serial_restore(int fd, const uint8_t saved[64])
   memcpy(&value, saved, sizeof(value));
   return tcsetattr(fd, TCSANOW, &value);
 }
+int gnss_serial_drain(int fd)
+{
+  return tcdrain(fd);
+}
+int gnss_serial_flush_input(int fd)
+{
+  return tcflush(fd, TCIFLUSH);
+}

@@ -841,16 +841,25 @@ normal startup and operating limits.
 
 The application connects the independent sensor service callbacks directly to
 typed fusion inputs at setup. The same physical samples reach raw readers and capture independently
-of fusion admission. The fusion inbox is ordered because every IMU interval
-matters. Queue overflow or a sequence gap resets that sensor's estimator.
+of fusion admission. The fusion inbox retains every admitted physical IMU
+interval. Queue overflow or a sequence gap resets that sensor's estimator.
 The worker publishes its latest complete estimate. `FusionHandle::latest`
 checks freshness, input loss, estimator resets and retirement at read time.
 Intermediate estimates may coalesce while a reader is busy. Capture-clock
 conversion preserves the age of delayed FIFO samples. The worker wakes at the
 earlier of the source and numerical-solution expiry times.
 
-Each valid GNSS observation is supplied once to each configured instance at its
-receiver acquisition epoch. The adapter requires finite WGS84 ellipsoid height,
+Each estimator retains five IMU samples and up to three pending GNSS fixes in
+fixed storage. It releases the oldest IMU interval as the next IMU sample arrives,
+submitting GNSS fixes through that endpoint before the IMU. The filter predicts
+through the interval and corrects at the reported GNSS acquisition epoch. Fixes
+at or before a released IMU endpoint are rejected as `GnssTooLate`; an exhausted
+receiver queue rejects the new fix as `GnssBufferFull`. Both leave the inertial
+trajectory intact. The library's delivery holdback is zero. The five-sample
+firmware holdback is approximately 50 ms at 100 Hz, independent of the estimated
+clock offset and its 100 ms initial standard deviation.
+
+The adapter requires finite WGS84 ellipsoid height,
 north/east/down velocity, positive receiver accuracy estimates and capture timing.
 It uses a documented diagonal approximation for the receiver's scalar accuracy
 estimates, without inventing full covariance or additional confidence. Ordinary
