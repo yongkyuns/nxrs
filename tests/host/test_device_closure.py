@@ -131,7 +131,7 @@ class DeviceClosureFixture(unittest.TestCase):
         imu = {"compatible": "bosch,bmi270" if bmi else "st,lsm6dso",
                "bus": "sensor_bus" if bmi else "alternate_i2c", "address": 104 if bmi else 106,
                "wake": {"kind": "periodic"}}
-        resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400},
+        resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600},
                      "sensor_bus": {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000}}
         if not bmi:
             resources["alternate_i2c"] = {"kind": "i2c", "device": "/dev/i2c1", "frequency": 100000}
@@ -197,7 +197,7 @@ class DeviceClosureFixture(unittest.TestCase):
                     'resources::I2cResource, resources::open_i2c, (resource::Config { path: "/dev/i2c1", '
                     'frequency: 100000 }, 106), None, true);'),
             "gnss": 'declare_device!(PRIMARY_DEVICE, "navigation", ::r#ubx::NeoM9n<Serial>, '
-                    '"/dev/ttyS1", 38400, false);'}
+                    '"/dev/ttyS1", 921600, false);'}
         accessors = {"imu": {"imu": "PRIMARY_DEVICE", "primary_imu": "PRIMARY_DEVICE"},
                      "gnss": {"navigation": "PRIMARY_DEVICE", "primary_gnss": "PRIMARY_DEVICE"}}
         if matrix:

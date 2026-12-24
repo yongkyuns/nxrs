@@ -103,7 +103,7 @@ class Witness:
         compatible, chip, bus, device, frequency, address = (
             ("st,lsm6dso", "Lsm6dso", "alternate_i2c", "/dev/i2c1", 100000, 106) if alternate else
             ("bosch,bmi270", "Bmi270", "sensor_bus", "/dev/i2c0", 400000, 104))
-        resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400},
+        resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600},
                      "sensor_bus": {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000}}
         if alternate:
             resources[bus] = {"kind": "i2c", "device": device, "frequency": frequency}
@@ -136,7 +136,7 @@ class Witness:
                 "pub fn r#imu() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n"
                 "pub fn r#primary_imu() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n}\n",
             "gnss": '// Generated canonical device instances.\ndeclare_device!(PRIMARY_DEVICE, "navigation", '
-                '::r#ubx::NeoM9n<Serial>, "/dev/ttyS1", 38400, false);\npub mod devices {\n'
+                '::r#ubx::NeoM9n<Serial>, "/dev/ttyS1", 921600, false);\npub mod devices {\n'
                 "pub fn r#navigation() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n"
                 "pub fn r#primary_gnss() -> &'static impl super::Device { &super::PRIMARY_DEVICE }\n}\n"}
         configurations = {}
@@ -148,7 +148,8 @@ class Witness:
         configuration = write(out / "configuration" / (text_sha(handoff) + ".json"), handoff)
         native_values = {"I2C": "y", "I2C_DRIVER": "y", "ESP32S3_I2C0": "y", "ESP32S3_I2C0_MASTER_MODE": "y",
             "ESP32S3_I2C0_SCLPIN": "11", "ESP32S3_I2C0_SDAPIN": "12", "ESP32S3_UART1": "y",
-            "ESP32S3_UART1_TXPIN": "17", "ESP32S3_UART1_RXPIN": "18", "UART1_BAUD": "38400",
+            "ESP32S3_UART1_TXPIN": "17", "ESP32S3_UART1_RXPIN": "18", "UART1_BAUD": "921600",
+            "ESP32S3_RX_FIFO_THRD": "64",
             "ESP32S3_I2C1": "y" if alternate else None}
         if alternate:
             native_values.update(ESP32S3_I2C1_MASTER_MODE="y", ESP32S3_I2C1_SCLPIN="39", ESP32S3_I2C1_SDAPIN="38")
