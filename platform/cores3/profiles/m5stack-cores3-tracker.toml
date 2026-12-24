@@ -1,0 +1,5 @@
+# Boot the selected product directly with the shared dual-IMU hardware.
+extends = "m5stack-cores3-dual-imu"
+
+[init]
+network = "on-acquire"
