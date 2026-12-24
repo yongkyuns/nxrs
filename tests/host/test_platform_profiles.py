@@ -212,6 +212,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-camera-microphone"] = {
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
+                expected["m5stack-cores3-tracker"] = expected["m5stack-cores3-dual-imu"]
                 expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
                 expected["cores3-radio-rapid-replay"] = expected["cores3-main-radio-replay"]
                 expected["m5stack-cores3-stamp-catm"] = {
@@ -651,6 +652,20 @@ class FirmwareFrontendTests(unittest.TestCase):
         ).stdout)
         self.assertEqual(fixture["deployment"]["app_package"], "nxrs-microduck-pil")
         self.assertEqual(fixture["command"], "microduck_pil")
+
+    def test_default_cores3_tracker_starts_directly_and_shell_build_remains_available(self):
+        def budgets(target):
+            result = json.loads(self.cargo_firmware("build", target, "--dry-run").stdout)
+            return result["deployment"]["resource-budgets"]
+
+        default = budgets("motion_tracker-cores3")
+        entry = default["startup-entry"]
+        self.assertEqual(entry["entrypoint"], "motion_tracker_main")
+        for field in ("priority", "stack-bytes"):
+            self.assertEqual(entry[field], default["registered-command"][field])
+        shell = budgets("motion_tracker-m5stack_cores3_dual_imu")
+        self.assertNotIn("startup-entry", shell)
+        self.assertNotIn("startup-entry", budgets("dual_imu_demo-cores3"))
 
     def test_invalid_app_or_platform_is_rejected_before_backend(self):
         for args in [

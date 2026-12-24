@@ -749,7 +749,17 @@ capture a panic report, build with `--trace-only-backtrace` or use the
 in NSH to print raw Rust panic addresses. Keep the matching `nuttx/nuttx` ELF for
 offline symbolization with `xtensa-esp32s3-elf-addr2line -f -C -e nuttx/nuttx <address>`.
 
-After loading the firmware on the matching board, run at the NuttX console:
+The default CoreS3 build uses the `m5stack-cores3-tracker` profile, which
+inherits the dual-IMU hardware configuration and starts Motion Tracker
+directly at power-up. The application entry uses its registered task stack
+and priority. For interactive commands, build the shared hardware profile
+with its NuttShell entry instead:
+
+```sh
+cargo nxrs build motion_tracker-m5stack_cores3_dual_imu
+```
+
+After loading the interactive firmware, run at the NuttX console:
 
 ```text
 motion_tracker
@@ -784,7 +794,7 @@ the live dashboard.
 
 ## Live iPhone data over Bluetooth
 
-1. Run `motion_tracker`, swipe down and tap **Pair**. **Cancel** closes the QR
+1. With Motion Tracker running, swipe down and tap **Pair**. **Cancel** closes the QR
    panel and ends that pairing attempt. The `--ble` option opens the same panel
    at startup.
 2. Open **Motion Tracker** from Nxrs Home Settings or the setup screen.
@@ -1065,7 +1075,7 @@ export session ends. The application's `probe` feature exposes the telemetry
 capture and pooled messaging instrumentation hooks used by qualification:
 
 ```sh
-cargo nxrs build motion_tracker-cores3 \
+cargo nxrs build motion_tracker-m5stack_cores3_dual_imu \
   --overlay tests/profiles/motion-tracker-probe.overlay.toml --out target/tracker-probe
 ```
 
