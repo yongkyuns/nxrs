@@ -134,6 +134,19 @@ pub(crate) mod tests {
         }
     }
     #[test]
+    fn interrupted_transfer_after_a_complete_block_can_be_replaced() {
+        let mut slot = Memory::new();
+        assert_eq!(
+            copy(&mut slot, &mut &[0x39; 300][..], 512),
+            Err(DeviceError::Io)
+        );
+        assert_eq!(&slot.bytes[..256], &[0x39; 256]);
+        assert_eq!(&slot.bytes[256..768], &[0xff; 512]);
+        copy(&mut slot, &mut &[0x51; 512][..], 512).unwrap();
+        assert_eq!(&slot.bytes[..512], &[0x51; 512]);
+        assert_eq!(&slot.bytes[768..], &[0xff; 256]);
+    }
+    #[test]
     fn bounds_transfer_errors_and_readback_mismatch_refuse_completion() {
         for (length, error) in [
             (0, DeviceError::InvalidInput),

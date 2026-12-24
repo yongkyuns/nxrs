@@ -46,6 +46,8 @@ fn result(status: i32) -> Result<(), Error> {
         0 => Ok(()),
         // NuttX ENOSPC; the target-header binding supplies this classification.
         -1 => Err(Error::Full),
+        -3 => Err(Error::Corrupt),
+        -4 => Err(Error::InvalidInput),
         _ => Err(Error::Io),
     }
 }

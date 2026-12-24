@@ -2485,6 +2485,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-persistence-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-settings",
+]
+
+[[package]]
 name = "nxrs-protected-runtime-witness"
 version = "0.1.0"
 dependencies = [

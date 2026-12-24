@@ -13,7 +13,14 @@ _Static_assert(CONFIG_MTD_CONFIG_NAME_LEN == 32, "configuration key ABI");
 /* Private target-header translations; file ownership and validation are Rust. */
 static int status(int ret)
 {
-  return ret >= 0 ? 0 : errno == ENOENT ? 1 : errno == ENOSPC ? -1 : -2;
+  if (ret >= 0) return 0;
+  switch (errno) {
+    case ENOENT: return 1;
+    case ENOSPC: return -1;
+    case EBADMSG: return -3;
+    case EINVAL: return -4;
+    default: return -2;
+  }
 }
 
 int config_get(int fd, const uint8_t key[32], uint8_t *data, size_t *length)

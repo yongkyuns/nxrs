@@ -106,8 +106,10 @@ driver selection; no extra memory or flash operation is introduced.
 using two 256-byte transfer buffers. It reserves the upstream-calculated trailer,
 pads the last write to the provider's program unit, and verifies each write. Short,
 extra or failed input cannot complete staging or activate an image through that
-owner. Staging leaves the running image stable; the caller separately requests a
-trial after success. The source owns I/O deadlines; MCUboot enforces the signed
+owner. Staging leaves the running image stable. Only that owner can request a
+trial after successful staging. Reopening the controller discards admission,
+so an interrupted update cannot activate an earlier inactive image without
+staging again. The source owns I/O deadlines; MCUboot enforces the signed
 target class before execution. Startup health remains caller policy. Confirm
 only after startup health passes.
 The stream snapshot records the latest fully written image's sequence, capture
@@ -121,8 +123,14 @@ profile adopts the inherited deadline; other profiles retain
 their existing handoff. Protected runtime control remains closed pending joined
 startup/recovery and physical quiescence qualification.
 The native `boot-control` fixture exercises SDK state, trial and confirmation,
-exclusive acquisition and repeated-query descriptor cleanup; it is not an OTA
-service or automatic startup confirmation policy. Product wiring owns layout.
+exclusive acquisition and repeated-query descriptor cleanup. A bare `trial`
+command checks rejection of unstaged activation; `trial <image-path>` stages
+and requests an update through the same owner. Product wiring owns layout. The host staging tests
+exercise interrupted input, readback mismatch and stale activation. The pinned
+MCUboot simulator with ECDSA and scratch swap also exercises interrupted forward
+swaps, reversion, random resets and invalid images. A representative 4 KiB
+sector, four-byte programming alignment case tests trial and permanent images
+separately. These software tests complement board-specific reset qualification.
 The packager uses upstream signing/verification and explicit geometry, independent
 of the ESP32-S3 boot ROM.
 

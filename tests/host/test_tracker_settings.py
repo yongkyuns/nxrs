@@ -79,7 +79,7 @@ class TrackerSettingsTests(unittest.TestCase):
             }, sort_keys=True))
             print(result.stdout.strip())
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("SETTINGS_POLICY cases=50 zero_call_windows=50 controls=2",
+            self.assertIn("SETTINGS_POLICY cases=56 zero_call_windows=56 controls=2",
                           result.stdout)
 
 
