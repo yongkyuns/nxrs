@@ -69,7 +69,7 @@ def expected_case(case):
     app = {"package": APP, "bin": BIN, "manifest": "app/event-demo/Cargo.toml", "command": "event_demo"}
     capabilities = {"gnss", "imu"}
     aliases = {"gnss": "navigation", "imu": "imu"}
-    resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400},
+    resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600},
                  "sensor_bus": {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000}}
     if case in CASES:
         imus = [("imu", "PRIMARY_DEVICE", case, CASES[case])]
@@ -99,7 +99,7 @@ def expected_case(case):
             f'(resource::Config {{ path: "{model["path"]}", frequency: {model["frequency"]} }}, '
             f'{model["address"]}), None, true);')
     declarations["gnss"] = ['declare_device!(PRIMARY_DEVICE, "navigation", ::r#ubx::NeoM9n<Serial>, '
-                            '"/dev/ttyS1", 38400, false);']
+                            '"/dev/ttyS1", 921600, false);']
     accessors = {"imu": {"imu": "PRIMARY_DEVICE", "primary_imu": "PRIMARY_DEVICE"},
                  "gnss": {"navigation": "PRIMARY_DEVICE", "primary_gnss": "PRIMARY_DEVICE"}}
     if case in MATRIX_CASES:

@@ -123,8 +123,8 @@ age was 31.4 ms, maximum 39.7 ms, and the largest lag relative to the latest
 IMU timestamp was 35.4 ms. Both estimators achieved tilt alignment while the
 device was stationary.
 
-With the library pinned at `7364032`, the five-sample dual-IMU CoreS3 build
-uses 1,391,557 bytes of linked flash (+8,460), a 1,431,304-byte image (+88),
+With the library pinned at `7364032`, the five-sample dual-IMU CoreS3 hardware
+qualification build used 1,391,557 bytes of linked flash (+8,460), a 1,431,304-byte image (+88),
 and 181,148 bytes of static RAM (unchanged). The host allocation regression
 measured 528 additional bytes of fixed storage per estimator and zero allocator
 calls over its tested lifecycle. Runtime target peak stack still requires
@@ -746,7 +746,7 @@ matching its viewport. USB and cellular telemetry omit the map field.
 | --- | --- |
 | IMU 1 | CoreS3 BMI270 at `0x69` on the internal I²C bus |
 | IMU 2 | M135 BMI270 on the same bus, with SW4 selecting `0x68` |
-| GNSS | M135 NEO-M9N at 38,400 baud, with the module TX on M5-Bus pin 15 and RX on pin 16 |
+| GNSS | M135 NEO-M9N at 921,600 baud, with the module TX on M5-Bus pin 15 and RX on pin 16 |
 | Display | Built-in ILI9342C panel on SPI2 |
 | Touch | Built-in FT6336 on internal I²C at `0x38` |
 
@@ -766,8 +766,8 @@ The `m5stack-cores3-dual-imu` profile uses both CPUs, 8 MiB quad PSRAM at
 40 MHz, and concurrent BLE/WPA2 station support. The 32 KiB instruction cache
 and 64 KiB data cache are the default for the qualified concurrent workload.
 Kernel allocations use internal SRAM and user allocations have a separate
-PSRAM heap. Its 1,024-byte GNSS receive ring holds 266 ms of continuous traffic
-at 38,400 baud (8N1). The Stamp Cat-M profile retains 2,048 bytes for concurrent
+PSRAM heap. Its 1,024-byte GNSS receive ring holds about 11 ms of continuous
+traffic at 921,600 baud (8N1). The Stamp Cat-M profile retains 2,048 bytes for concurrent
 radio loads. Physical qualification of PPP plus BLE and Wi-Fi together remains
 separate from the BLE/WPA2 replay.
 

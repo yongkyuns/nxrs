@@ -869,7 +869,7 @@ separate qualification gates.
 configurations through the normal build frontend. The base profile selects a
 BMI270 at address `0x68` on `/dev/i2c0` at 400 kHz. The existing LSM6DSO overlay
 selects address `0x6a` on `/dev/i2c1` at 100 kHz. Both retain the UBX GNSS on
-`/dev/ttyS1` at 38400 baud. The firmware application and service code is identical.
+`/dev/ttyS1` at 921600 baud. The firmware application and service code is identical.
 
 Prepare the pinned toolchain and NuttX submodules before starting the test,
 using the prerequisites of the existing ESP32-S3 CI job. Run from a clean Linux

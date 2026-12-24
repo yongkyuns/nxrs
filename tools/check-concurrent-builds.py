@@ -116,7 +116,7 @@ class Context:
 def expected_graph(case: str) -> dict:
     require(case in CASES, "unknown concurrent-build case")
     alternate = case == "lsm6dso"
-    resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400},
+    resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600},
                  "sensor_bus": {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000}}
     if alternate:
         resources["alternate_i2c"] = {"kind": "i2c", "device": "/dev/i2c1", "frequency": 100000}
@@ -343,7 +343,8 @@ def check_native_configuration(case: str, out: Path) -> None:
     expected = {"I2C": "y", "I2C_DRIVER": "y", "ESP32S3_I2C0": "y",
                 "ESP32S3_I2C0_MASTER_MODE": "y", "ESP32S3_I2C0_SCLPIN": "11",
                 "ESP32S3_I2C0_SDAPIN": "12", "ESP32S3_UART1": "y",
-                "ESP32S3_UART1_TXPIN": "17", "ESP32S3_UART1_RXPIN": "18", "UART1_BAUD": "38400",
+                "ESP32S3_UART1_TXPIN": "17", "ESP32S3_UART1_RXPIN": "18", "UART1_BAUD": "921600",
+                "ESP32S3_RX_FIFO_THRD": "64",
                 "ESP32S3_I2C1": "y" if case == "lsm6dso" else None}
     if case == "lsm6dso":
         expected.update(ESP32S3_I2C1_MASTER_MODE="y", ESP32S3_I2C1_SCLPIN="39", ESP32S3_I2C1_SDAPIN="38")

@@ -292,7 +292,7 @@ fn verify_named() {
         "::r#bmi270::Bmi270<resources::Bus, resources::Delay>,",
         "}, 104)",
         "path: \"/dev/i2c0\"",
-        "\"/dev/ttyS1\", 38400",
+        "\"/dev/ttyS1\", 921600",
     ];
     for (overlays, expected, device_name) in [
         (&[][..], original, "imu"),
@@ -313,7 +313,7 @@ fn verify_named() {
                 "::r#lsm6dso::Lsm6dso<resources::Bus>,",
                 "}, 106)",
                 "frequency: 100000",
-                "\"/dev/ttyS1\", 38400",
+                "\"/dev/ttyS1\", 921600",
             ],
             "imu",
         ),

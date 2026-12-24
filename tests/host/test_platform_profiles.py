@@ -330,10 +330,11 @@ class FirmwareFrontendTests(unittest.TestCase):
 
     def test_cores3_sensor_resources_and_invalid_bindings(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-gnss")
-        self.assert_native(native_settings(data), "USEC_PER_TICK=1000")
+        self.assert_native(native_settings(data), "USEC_PER_TICK=1000",
+                           "UART1_BAUD=921600", "ESP32S3_RX_FIFO_THRD=64")
         graph = data["resolved-composition"]["graph"]
         self.assertEqual(graph["resources"]["receiver_uart"],
-                         {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400})
+                         {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600})
         self.assertEqual(graph["resources"]["sensor_bus"],
                          {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000})
         self.assertEqual(graph["devices"]["imu"]["address"], 0x68)

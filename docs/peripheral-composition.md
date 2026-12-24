@@ -420,7 +420,7 @@ UBX driver. The HAL owns event delivery and configuration rollback.
 [resources.receiver_uart]
 binding = "uart1"
 kconfig = { ESP32S3_UART1_TXPIN = 17, ESP32S3_UART1_RXPIN = 18 }
-baud = 38400
+baud = 921600
 
 [devices.navigation]
 compatible = "u-blox,neo-m9n"
