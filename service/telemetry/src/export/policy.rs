@@ -69,7 +69,7 @@ impl CaptureBudget {
             |rate: u32| (u64::from(rate) * u64::from(self.stall_ms)).div_ceil(1_000_000);
         during_stall(rates[0])
             + during_stall(rates[1])
-            + during_stall(gnss_rate)
+            + 2 * during_stall(gnss_rate)
             + u64::from(self.burst_records)
     }
 
@@ -107,8 +107,8 @@ mod tests {
 
     #[test]
     fn supported_rates_fit_the_declared_stall_and_burst() {
-        assert_eq!(BUDGET.required_slots([100_000, 100_000], 2_000), 468);
-        assert_eq!(BUDGET.required_slots([104_000, 104_000], 2_000), 484);
+        assert_eq!(BUDGET.required_slots([100_000, 100_000], 2_000), 472);
+        assert_eq!(BUDGET.required_slots([104_000, 104_000], 2_000), 488);
         BUDGET
             .validate([Some(104_000), Some(104_000)], 2_000)
             .unwrap();
@@ -118,15 +118,15 @@ mod tests {
     #[test]
     fn rate_budget_rejects_overcommit_instead_of_reducing_stall_cover() {
         BUDGET
-            .validate([Some(111_000), Some(111_000)], 2_000)
+            .validate([Some(110_000), Some(110_000)], 2_000)
             .unwrap();
         assert_eq!(
-            BUDGET.required_slots([111_000, 111_000], 2_000),
+            BUDGET.required_slots([110_000, 110_000], 2_000),
             CAPACITY as u64
         );
         assert_eq!(
             BUDGET
-                .validate([Some(111_001), Some(111_000)], 2_000)
+                .validate([Some(110_001), Some(110_000)], 2_000)
                 .unwrap(),
             513
         );
@@ -145,15 +145,15 @@ mod tests {
             max_requested_bytes: 44 * 1024,
             ..BUDGET
         };
-        assert_eq!(extended.validate([Some(100_000); 2], 2_000).unwrap(), 973);
-        assert_eq!(extended.validate([Some(104_000); 2], 2_000).unwrap(), 1009);
-        assert!(extended.validate([Some(111_000); 2], 2_000).is_err());
+        assert_eq!(extended.validate([Some(100_000); 2], 2_000).unwrap(), 982);
+        assert_eq!(extended.validate([Some(104_000); 2], 2_000).unwrap(), 1018);
+        assert!(extended.validate([Some(110_000); 2], 2_000).is_err());
     }
 
     #[test]
     fn caller_selected_gnss_rate_and_retention_are_accounted() {
-        assert_eq!(BUDGET.required_slots([100_000, 100_000], 10_000), 484);
-        assert_eq!(BUDGET.validate([Some(111_000); 2], 10_000).unwrap(), 528);
+        assert_eq!(BUDGET.required_slots([100_000, 100_000], 10_000), 504);
+        assert_eq!(BUDGET.validate([Some(111_000); 2], 10_000).unwrap(), 548);
         let short = CaptureBudget {
             stall_ms: 100,
             burst_records: 0,

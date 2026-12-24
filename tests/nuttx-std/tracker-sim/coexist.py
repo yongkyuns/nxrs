@@ -56,7 +56,7 @@ SOURCE_PERIOD_MS = (10, 10, 500)
 EXPORT_RETENTION_MS = 4_500
 EXPORT_BURST_RECORDS = 64
 EXPORT_CAPACITY = sum((EXPORT_RETENTION_MS + period - 1) // period
-                      for period in SOURCE_PERIOD_MS) + EXPORT_BURST_RECORDS
+                      for period in (*SOURCE_PERIOD_MS, SOURCE_PERIOD_MS[2])) + EXPORT_BURST_RECORDS
 CATCH_UP_MS = 2 * INTERVAL_MS
 DASHBOARD_GAP_MS = 4_000
 EXPORT_FAULTS = (
@@ -450,7 +450,7 @@ class Scenario:
         link = guest.ble_link
         if version == 3:
             capabilities = await asyncio.wait_for(stream.sample(), 5)
-            assert capabilities['export_version'] == 2 and all(stream.scales)
+            assert capabilities['export_version'] >= 2 and all(stream.scales)
             link.notification_rate = 5_500
             assert all(reading['utc_ms'] is not None for reading in
                        [*capabilities['imu'], capabilities['gnss']])
@@ -932,7 +932,7 @@ class Scenario:
         await wait_until(lambda: stamp.held_tcp, 'cellular TLS data to stall before pairing')
         connection, stream, disconnected = await authenticated_link(phone, key)
         capabilities = await asyncio.wait_for(stream.sample(), BLE_READ_TIMEOUT)
-        assert capabilities['export_version'] == 2 and all(stream.scales)
+        assert capabilities['export_version'] >= 2 and all(stream.scales)
         stream.tls.write(b'NXRS\x03')
         await stream.flush()
 

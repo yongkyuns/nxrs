@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
 const POSITION_REQUEST_FLAG: u8 = 0x40;
-const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST_FLAG;
+const GNSS_REQUEST_FLAG: u8 = 0x20;
+const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST_FLAG | GNSS_REQUEST_FLAG;
 const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 // Single-byte subscription at a legacy input frame boundary. Existing map
@@ -157,11 +158,19 @@ impl Export {
                     // Optional diagnostics and position updates leave the
                     // selected sensor-batch wire version unchanged.
                     let request = self.request[REQUEST_LEN - 1];
-                    self.version = Some(match request & !REQUEST_FLAGS {
+                    let version = match request & !REQUEST_FLAGS {
                         TIMED_WITH_RELAY => Version::Timed,
                         version => {
                             Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
                         }
+                    };
+                    self.version = Some(if request & GNSS_REQUEST_FLAG != 0 {
+                        if version != Version::Timed {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                        Version::Gnss
+                    } else {
+                        version
                     });
                     self.syslog = request & SYSLOG_REQUEST != 0;
                     self.positions = request & POSITION_REQUEST_FLAG != 0;
@@ -175,7 +184,7 @@ impl Export {
     }
 
     fn start(&mut self, capture: &mut Capture, now: Instant) -> io::Result<bool> {
-        if !self.pending_start || !capture.enable()? {
+        if !self.pending_start || !capture.enable_version(self.version.unwrap())? {
             return Ok(false);
         }
         self.pending_start = false;

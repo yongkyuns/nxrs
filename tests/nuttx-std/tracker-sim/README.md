@@ -324,7 +324,7 @@ dial timeout before allowing TLS to reconnect.
 A legacy export reconnect uses the same pairing key.
 
 The full-rate test uses the product's 4.5-second capture retention budget plus
-64 burst records. At 100, 100 and 2 Hz this reserves 973 slots. The firmware
+64 burst records. At 100, 100 and 2 Hz this reserves 982 slots. The firmware
 reports the actual capacity and the test requires spare capacity at the observed
 high-water mark. An independent USB snapshot of each source supplies a guest-clock
 reference for receiver backlog. Observed lag must fit the retention budget and
@@ -443,7 +443,7 @@ receives the stream. Compare source sequence ranges against the phone's
 decoded counts. The firmware reports queue high-water, capacity and maximum time
 between BLE service calls when the session ends. Check that the queue
 drains after a stall and that the worst supported load leaves sustained
-capacity for recovery. The current 973-slot reservation covers the configured
+capacity for recovery. The current 982-slot reservation covers the configured
 4.5-second stall and 64-record burst allowance at the nominal source rate.
 
 On the unbuffered TCP build, this control reproduced a 4.02-second BLE gap and
