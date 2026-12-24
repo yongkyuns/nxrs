@@ -2,12 +2,12 @@ use super::{canvas, charts, map, quality};
 use crate::tracker::{Reading, Snapshot};
 use canvas::CanvasExt;
 use charts::{History, Metric, RoutePoint, ROUTE_POINTS, SAMPLE_INTERVAL};
+use connectivity::ble::{BleStatus, BleView};
 use display::graphics::{Area, Raster as Canvas};
 use display::{Display, Error};
 #[cfg(test)]
 use display::{Rect, Size};
 use maps::{Key, Position, Tile, View as MapView, Viewport, Zoom};
-use connectivity::ble::{BleStatus, BleView};
 use text::{FixedDecimal, Text};
 use ui::chart::{Columns, Point};
 use ui::gesture::{Gesture, Recognizer};
@@ -125,17 +125,14 @@ impl Dashboard {
     fn map_position(
         &self,
         link: BleStatus,
-        snapshot: &Snapshot,
+        fix: Option<map::Fix>,
         zoom: Zoom,
     ) -> Option<(Position, f32)> {
         if self.page != Page::Map || link == BleStatus::Pairing {
             return None;
         }
-        match snapshot.gnss {
-            Reading::Live(fix) => Position::project(fix.latitude_deg, fix.longitude_deg, zoom)
-                .map(|point| (point, fix.speed_mps)),
-            _ => None,
-        }
+        let fix = fix?;
+        fix.project(zoom).map(|point| (point, fix.speed))
     }
 
     fn content_top(&self) -> i32 {
@@ -334,11 +331,13 @@ impl<D: Display> Screen<D> {
         link: BleStatus,
         snapshot: &Snapshot,
         now: Instant,
+        solution: Option<(usize, navigation::Solution)>,
         satellites: impl FnOnce() -> Reading<gnss::SatelliteReport>,
         exchange_tile: impl FnOnce(Option<Key>) -> Option<Tile>,
     ) -> Result<(), Error> {
+        let position = map::Fix::select(solution, snapshot.gnss);
         if now >= self.next_sample {
-            self.history.record(snapshot, now);
+            self.history.record(snapshot, position, now);
             self.next_sample = now + SAMPLE_INTERVAL;
         }
         if now >= self.next_plot {
@@ -353,7 +352,7 @@ impl<D: Display> Screen<D> {
                 self.next_plot = now + interval;
             }
         }
-        let fix = self.ui.map_position(link, snapshot, self.zoom);
+        let fix = self.ui.map_position(link, position, self.zoom);
         let preferred = self.map_direction.observe(fix);
         let viewport = self
             .map
@@ -366,7 +365,7 @@ impl<D: Display> Screen<D> {
             let view = quality::View::new(snapshot.gnss, satellites());
             self.render_quality(link, view)?;
         } else {
-            self.render(link, snapshot, now, viewport)?;
+            self.render(link, snapshot, now, viewport, position)?;
         }
         Ok(())
     }
@@ -414,6 +413,7 @@ impl<D: Display> Screen<D> {
         snapshot: &Snapshot,
         now: Instant,
         viewport: Option<Viewport>,
+        position: Option<map::Fix>,
     ) -> Result<(), Error> {
         let ui = &self.ui;
         let key = (ui.page, ui.metric, link, ui.menu);
@@ -455,7 +455,7 @@ impl<D: Display> Screen<D> {
                     header(canvas, layout, ui, link);
                 }
                 if canvas.area().y + canvas.area().h > content_top {
-                    body.paint(canvas, layout, ui, snapshot, &self.projected);
+                    body.paint(canvas, layout, ui, snapshot, position, &self.projected);
                 }
             }
         };
@@ -764,6 +764,7 @@ impl<'a> Body<'a> {
         layout: &Layout,
         ui: &Dashboard,
         snapshot: &Snapshot,
+        position: Option<map::Fix>,
         projected: &[Option<PlotPoint>],
     ) {
         let top = ui.content_top();
@@ -777,7 +778,17 @@ impl<'a> Body<'a> {
             points,
         } = self
         {
-            canvas.text(12, top + 7, b"GNSS MAP", 2, TEXT);
+            canvas.text(
+                12,
+                top + 7,
+                if position.is_some_and(|fix| fix.imu.is_some()) {
+                    b"FUSED MAP"
+                } else {
+                    b"GNSS MAP"
+                },
+                2,
+                TEXT,
+            );
             let side = plot.w.min(plot.h);
             let area = Area {
                 x: plot.x + (plot.w - side) / 2,
@@ -836,7 +847,7 @@ impl<'a> Body<'a> {
                 },
                 GOLD,
             );
-            gnss_footer(canvas, layout.width, footer, snapshot.gnss);
+            map_footer(canvas, layout.width, footer, position, snapshot.gnss);
             canvas.text(12, footer + 12, b"\xa9 OpenStreetMap contributors", 1, TEXT);
             return;
         }
@@ -936,7 +947,17 @@ impl<'a> Body<'a> {
                 north,
                 pixels_per_m,
             } => {
-                canvas.text(12, top + 7, b"GNSS ROUTE", 2, TEXT);
+                canvas.text(
+                    12,
+                    top + 7,
+                    if position.is_some_and(|fix| fix.imu.is_some()) {
+                        b"FUSED ROUTE"
+                    } else {
+                        b"GNSS ROUTE"
+                    },
+                    2,
+                    TEXT,
+                );
                 let n = right - 14;
                 canvas.text(n - 2, plot.y + 5, b"N", 1, MUTED);
                 canvas.line((n, plot.y + 14), (n, plot.y + 28), MUTED);
@@ -961,11 +982,7 @@ impl<'a> Body<'a> {
                             w: 5,
                             h: 5,
                         },
-                        if matches!(snapshot.gnss, Reading::Live(_)) {
-                            MINT
-                        } else {
-                            GOLD
-                        },
+                        if position.is_some() { MINT } else { GOLD },
                     );
                     let scale_y = plot.y + plot.h - 8;
                     if canvas.intersects_rows(scale_y - 12, 13) {
@@ -992,29 +1009,35 @@ impl<'a> Body<'a> {
                         canvas.text(scale_x, scale_y - 12, scale.bytes(), 1, MUTED);
                     }
                 }
-                gnss_footer(canvas, layout.width, footer, snapshot.gnss);
+                map_footer(canvas, layout.width, footer, position, snapshot.gnss);
                 canvas.text(12, footer + 12, b"RECENT FIXES", 1, MUTED);
             }
         }
     }
 }
 
-fn gnss_footer(canvas: &mut Canvas<'_>, width: i32, y: i32, reading: Reading<gnss::GnssFix>) {
-    match reading {
-        Reading::Live(fix) if canvas.intersects_rows(y, 7) => {
+fn map_footer(
+    canvas: &mut Canvas<'_>,
+    width: i32,
+    y: i32,
+    position: Option<map::Fix>,
+    reading: Reading<gnss::GnssFix>,
+) {
+    match position {
+        Some(fix) if canvas.intersects_rows(y, 7) => {
             let mut coordinates = Text::<40>::new();
             let _ = write!(
                 coordinates,
                 "{:+.5}  {:+.5}",
-                FixedDecimal(fix.latitude_deg),
-                FixedDecimal(fix.longitude_deg)
+                FixedDecimal(fix.latitude),
+                FixedDecimal(fix.longitude)
             );
             canvas.text(12, y, coordinates.bytes(), 1, TEXT);
             let mut speed = Text::<24>::new();
             let _ = write!(
                 speed,
                 "{:.1} KM/H",
-                FixedDecimal(f64::from(fix.speed_mps * 3.6))
+                FixedDecimal(f64::from(fix.speed * 3.6))
             );
             canvas.text(
                 width - 12 - speed.bytes().len() as i32 * 6,
@@ -1024,8 +1047,8 @@ fn gnss_footer(canvas: &mut Canvas<'_>, width: i32, y: i32, reading: Reading<gns
                 MINT,
             );
         }
-        Reading::Live(_) => {}
-        reading => status(canvas, y, reading, b"WAITING FOR SATELLITES"),
+        Some(_) => {}
+        None => status(canvas, y, reading, b"WAITING FOR SATELLITES"),
     }
 }
 
@@ -1116,6 +1139,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None
             ),
@@ -1128,6 +1152,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1144,6 +1169,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1168,6 +1194,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1187,6 +1214,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 next,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1216,6 +1244,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 next,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1319,7 +1348,7 @@ mod tests {
         );
         let draw = |screen: &mut Screen<Panel>, signals| {
             screen
-                .draw(link, &snapshot, now, || signals, |_| None)
+                .draw(link, &snapshot, now, None, || signals, |_| None)
                 .unwrap();
         };
         draw(&mut screen, Reading::Live(report));
@@ -1378,12 +1407,12 @@ mod tests {
             clock: None,
         };
         screen
-            .draw(link, &snapshot, start, || Reading::Waiting, |_| None)
+            .draw(link, &snapshot, start, None, || Reading::Waiting, |_| None)
             .unwrap();
         sample.accel_mps2 = [7.0, 4.0, -8.0];
         snapshot.imu[0] = Reading::Live(sample);
         screen
-            .draw(link, &snapshot, now, || Reading::Waiting, |_| None)
+            .draw(link, &snapshot, now, None, || Reading::Waiting, |_| None)
             .unwrap();
         let deadline = screen.deadline();
 
@@ -1395,7 +1424,7 @@ mod tests {
                 Some(Action::Redraw)
             );
             screen
-                .draw(link, &snapshot, now, || Reading::Waiting, |_| None)
+                .draw(link, &snapshot, now, None, || Reading::Waiting, |_| None)
                 .unwrap();
             assert_eq!(screen.deadline(), deadline);
 
@@ -1407,7 +1436,7 @@ mod tests {
             assert_ne!(partial, before);
             screen.present = None;
             screen
-                .draw(link, &snapshot, now, || Reading::Waiting, |_| None)
+                .draw(link, &snapshot, now, None, || Reading::Waiting, |_| None)
                 .unwrap();
             assert_eq!(screen.surface.display_mut().0, partial);
         }
@@ -1449,6 +1478,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1465,6 +1495,7 @@ mod tests {
                 BleStatus::Idle,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1494,6 +1525,7 @@ mod tests {
                 BleStatus::Pairing,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )
@@ -1547,6 +1579,7 @@ mod tests {
                 BleStatus::Connected,
                 &snapshot,
                 now,
+                None,
                 || Reading::Waiting,
                 |_| None,
             )

@@ -410,7 +410,8 @@ class Scenario:
         return rows
 
     def stack_peaks(self, guest, offset, label):
-        self.resources['stacks'][label] = check_stack_headroom(bytes(guest.buffer[offset:]), COEXIST_STACK_TASKS)
+        self.resources['stacks'][label] = check_stack_headroom(
+            bytes(guest.buffer[offset:]), COEXIST_STACK_TASKS, after_exit=True)
 
     async def sample_export(self, guest, panel, phone, key, seconds, reconnects):
         panel_work = panel.memory.addresses['tracker_panel_work_us']

@@ -41,7 +41,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                 page.on("console", lambda msg: print(msg.text, flush=True))
                 page.add_init_script("""
                     window.messages = [];
-                    window.positionCounts = {fused:0, raw:0, fusedWithoutGnss:0, distinct:0, invalid:0, last:null};
+                    window.positionCounts = {fused:0, raw:0, fusedWithoutGnss:0, distinct:0, invalid:0, last:null, stream:0, epochs:[]};
                     const OriginalWorker = window.Worker;
                     window.Worker = class extends OriginalWorker {
                         constructor(...args) {
@@ -49,20 +49,24 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                             this.addEventListener('message', ({ data }) => {
                                 if (data.type === 'frame' || data.type === 'map-assets') return;
                                 if (data.type === 'sample') {
-                                    const counts = window.positionCounts, sample = data.sample;
-                                    const raw = sample.gnss.state === 'live', point = sample.position;
-                                    if (raw) counts.raw++;
+                                    window.lastSummary = data.sample;
+                                    if (data.sample.gnss.state === 'live') positionCounts.raw++;
+                                    return;
+                                }
+                                if (data.type === 'position') {
+                                    const counts = window.positionCounts, point = data.position;
+                                    counts.stream++;
+                                    const gnss = window.lastSummary?.gnss;
                                     if (point != null) {
                                         if (!Number.isSafeInteger(point.timestamp_us)
                                             || !Number.isFinite(point.lat_deg) || !Number.isFinite(point.lon_deg)
-                                            || ![1, 2].includes(point.imu)) {
-                                            counts.invalid++;
-                                        } else {
+                                            || ![1, 2].includes(point.imu)) counts.invalid++;
+                                        else {
                                             counts.fused++;
-                                            if (!raw) counts.fusedWithoutGnss++;
-                                            if (raw && (point.lat_deg !== sample.gnss.lat_deg
-                                                        || point.lon_deg !== sample.gnss.lon_deg)) counts.distinct++;
+                                            if (gnss?.state !== 'live') counts.fusedWithoutGnss++;
+                                            if (gnss?.state === 'live' && (point.lat_deg !== gnss.lat_deg || point.lon_deg !== gnss.lon_deg)) counts.distinct++;
                                             if (!counts.last || point.timestamp_us > counts.last.timestamp_us) counts.last = point;
+                                            counts.epochs.push([performance.now(), point.timestamp_us]);
                                         }
                                     }
                                     return;
@@ -121,6 +125,19 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     slow_rate = (sequence() - before) / 100 / (time.monotonic() - start)
                     assert 0.6 <= slow_rate <= 2, slow_rate
                     print(f"live playback rate: {fast_rate:.2f}×, then {slow_rate:.2f}×", flush=True)
+                    speed.fill("6")  # Advance to the first valid fused position.
+                    page.wait_for_function("() => positionCounts.fused > 20", timeout=30000)
+                    speed.fill("0")
+                    page.wait_for_timeout(1000)
+                    page.evaluate("positionCounts.epochs = []")
+                    page.wait_for_timeout(3000)
+                    epochs = page.evaluate("positionCounts.epochs")
+                    assert len(epochs) >= 24, epochs
+                    rate = (len(epochs)-1) / ((epochs[-1][0]-epochs[0][0]) / 1000)
+                    assert 8 <= rate <= 11, rate
+                    assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
+                    assert len({epoch for _, epoch in epochs}) >= 24, epochs
+                    print(f"position stream {rate:.2f} Hz at 1×", flush=True)
                     speed.fill("7")  # Max
                     assert page.locator("#speed-value").inner_text() == "Max"
                     page.wait_for_function("() => messages.some(m => ['firmware-exit','abort','error'].includes(m.type))", timeout=180_000)
@@ -161,7 +178,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     return matching > 28000;
                 }""", colors), "recorded map missing from SPI display"
                 counts = page.evaluate("window.positionCounts")
-                assert counts["fused"] > 100 and counts["raw"] > 100 and counts["invalid"] == 0, counts
+                assert counts["fused"] > 1000 and counts["raw"] > 100 and counts["invalid"] == 0, counts
                 assert counts["fusedWithoutGnss"] > 0 and counts["distinct"] > 0, counts
                 route = page.locator("#route")
                 assert 100 < int(route.get_attribute("data-fused-points")) <= counts["fused"]
@@ -183,6 +200,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     }
                     return fused > 20 && raw > 20;
                 }"""), "companion map traces missing from canvas"
+                counts.pop("epochs", None)
                 print(f"{args.browser} run {attempt + 1}: 431290 inputs, {json.dumps(complete)}, positions={json.dumps(counts)}", flush=True)
                 page.close()
             browser.close()

@@ -158,6 +158,16 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           python3 tests/host/test-nuttx-sim.py "$(command -v qemu-system-xtensa)" --qemu-image target/nuttx-qemu/nuttx/nuttx.merged.bin --log target/nuttx-qemu/console.log --cycles 1 --require-std-main
+      - name: Verify persistent settings after interrupted flash operations and exhaustion
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          fixture=tests/nuttx-std/persistence
+          out=target/persistence-qualification
+          cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
+            --target esp32s3_qemu_persistence --target-c-source "$fixture/flash.c" --out "$out"
+          python3 "$fixture/run.py" "$out" --output "$out/results"
       - name: Exercise both IMU models over I2C and SPI with FIFO overflow and reopen
         shell: bash
         run: |
@@ -421,6 +431,9 @@ jobs:
             target/nuttx-qemu/*.sha256
             target/nuttx-qemu/*.log
             target/nuttx-qemu/esp-hal-patches.json
+            target/persistence-qualification/results/**/*.log
+            target/persistence-qualification/results/**/results.json
+            target/persistence-qualification/resolved-profile.json
             target/imu-qemu/*.log
             target/imu-qemu/abi-report.json
             target/imu-qemu/native-context.json

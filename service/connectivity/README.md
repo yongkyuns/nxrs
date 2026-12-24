@@ -98,7 +98,13 @@ including a parked thread without an additional allocation.
 on a transport failure or a stalled 30-second handshake, and releases both
 connection and listener on pairing lease expiry. Only an authenticated peer
 can access the application byte stream. A timed-out handshake releases its
-slot while the pairing lease remains valid.
+slot while the pairing lease remains valid. `authenticated_peer()` is a
+running-program connection identity admitted only after TLS authentication.
+It changes on reconnection, even when the pairing secret is unchanged, and
+is absent after expiry before another poll. Callers compare this identity
+with the one that admitted their pending operations before accepting a reply.
+The temporary pairing secret authorizes the scoped connection. Product
+protocols determine which operations that connection can perform.
 The telemetry service supplies its UUIDs and protocol-specific framing, capture
 and flow control.
 
@@ -177,3 +183,13 @@ Both builds passed target ABI and symbol checks. The CoreS3 measurements
 establish linked resource cost. Simultaneous physical Wi-Fi/PPP/BLE throughput,
 dynamic heap, worker stack headroom and transition latency remain to be
 qualified under #657/#425.
+
+The authenticated-peer lifetime change adds 284 B linked flash in the same
+CoreS3 Stamp CatM product, with unchanged packaged image (1,431,932 B) and
+static RAM (213,556 B), compared with the credential-custody build at
+`ef7ec745` with byte-identical Kconfig. It adds no worker or heap allocation
+to peer admission. The tracker regressions reject a phone map response when
+the admitted peer changes, disconnects, or reaches its deadline. Retiring
+the BLE relay discards its buffered bytes before further inner TLS progress.
+Native TLS and host regressions passed; physical behavior and the updated
+whole-firmware QEMU test remain separate qualification.

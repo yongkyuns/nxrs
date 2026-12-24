@@ -3,6 +3,7 @@
 use ble::peripheral;
 use std::{
     io::{self, Read, Write},
+    num::NonZeroU32,
     time::{Duration, Instant},
 };
 
@@ -101,7 +102,7 @@ pub struct Pairing<'a, L: Listener> {
     listener: Option<L>,
     identity: &'a tls::Identity,
     key: [u8; 32],
-    live: bool,
+    peer: Option<NonZeroU32>,
     paired: bool,
     show_code: bool,
     expires: Instant,
@@ -144,7 +145,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
             listener: Some(listener),
             identity,
             key: *key,
-            live: false,
+            peer: None,
             paired: false,
             show_code,
             expires,
@@ -153,12 +154,12 @@ impl<'a, L: Listener> Pairing<'a, L> {
     }
 
     pub fn view(&self) -> BleView {
-        if self.listener.is_none() {
+        if self.listener.is_none() || Instant::now() >= self.expires {
             BleView {
                 link: BleStatus::Unavailable,
                 key: None,
             }
-        } else if self.live {
+        } else if self.peer.is_some() {
             BleView {
                 link: BleStatus::Connected,
                 key: None,
@@ -182,13 +183,21 @@ impl<'a, L: Listener> Pairing<'a, L> {
     }
 
     pub fn show_pairing_code(&mut self) {
-        if !self.live && self.listener.is_some() {
+        if self.peer.is_none() && self.listener.is_some() && Instant::now() < self.expires {
             self.show_code = true;
         }
     }
 
+    /// The current authenticated connection lifetime. This identifier changes
+    /// on every successful handshake, including re-pairing or reconnection
+    /// with the same temporary secret. It is not a permanent peer identity.
+    /// It is absent after expiry, even before the next owner poll.
+    pub fn authenticated_peer(&self) -> Option<NonZeroU32> {
+        self.peer.filter(|_| Instant::now() < self.expires)
+    }
+
     pub fn live(&self) -> bool {
-        self.live
+        self.authenticated_peer().is_some()
     }
     pub fn active(&self) -> bool {
         self.connection.is_some()
@@ -211,21 +220,19 @@ impl<'a, L: Listener> Pairing<'a, L> {
             .and_then(|listener| listener.notification_retry_at(poll))
     }
     pub fn connection(&self) -> Option<&tls::Connection<'a, Bearer<L::Transport>>> {
-        self.connection
-            .as_ref()
-            .filter(|_| self.live && Instant::now() < self.expires)
+        self.connection.as_ref().filter(|_| self.live())
     }
     pub fn connection_mut(&mut self) -> Option<&mut tls::Connection<'a, Bearer<L::Transport>>> {
         if self.expire(Instant::now()) {
             return None;
         }
-        self.connection.as_mut().filter(|_| self.live)
+        self.connection.as_mut().filter(|_| self.peer.is_some())
     }
 
     pub fn retire(&mut self) {
         self.connection = None;
         self.handshake_deadline = None;
-        self.live = false;
+        self.peer = None;
     }
 
     /// Expiry is terminal. Release the connection before its listener, clear
@@ -276,18 +283,27 @@ impl<'a, L: Listener> Pairing<'a, L> {
             self.retire();
             return Err(io::ErrorKind::TimedOut.into());
         }
-        if self.live {
+        let authenticated = match result {
+            Ok(authenticated) => authenticated,
+            Err(error) => {
+                self.retire();
+                return Err(error);
+            }
+        };
+        if authenticated && self.peer.is_none() {
+            let Some(peer) = crate::next_session_id() else {
+                self.retire();
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            };
+            self.peer = Some(peer);
             self.handshake_deadline = None;
             self.paired = true;
             self.show_code = false;
         }
-        if result.is_err() {
-            self.retire();
-        }
-        result
+        Ok(())
     }
 
-    fn progress(&mut self, now: Instant) -> io::Result<()> {
+    fn progress(&mut self, now: Instant) -> io::Result<bool> {
         if self
             .handshake_deadline
             .is_some_and(|deadline| now >= deadline)
@@ -301,10 +317,10 @@ impl<'a, L: Listener> Pairing<'a, L> {
         if self.connection.is_none() {
             self.accept_connection(now)?;
         }
-        if let Some(connection) = self.connection.as_mut() {
-            self.live = connection.poll()?;
+        match self.connection.as_mut() {
+            Some(connection) => Ok(connection.poll()?),
+            None => Ok(false),
         }
-        Ok(())
     }
 }
 
@@ -382,6 +398,7 @@ mod tests {
         let mut pairing = Pairing::new(listener, &identity, now + HANDSHAKE_TIMEOUT * 2).unwrap();
         pairing.poll(now).unwrap();
         assert!(pairing.active());
+        assert!(pairing.authenticated_peer().is_none());
         assert!(pairing.connection().is_none());
         assert!(pairing.connection_mut().is_none());
         assert_eq!(
@@ -454,6 +471,11 @@ mod tests {
         assert!(pairing.active());
         assert!(!peer_retired.get());
         assert!(pairing.view().key.is_some());
+        // The owner may have been delayed. Do not expose the expired key
+        // even before the next service turn retires the listener.
+        pairing.expires = Instant::now();
+        assert_eq!(pairing.view().link, BleStatus::Unavailable);
+        assert!(pairing.view().key.is_none());
         assert_eq!(
             pairing.poll(expires).unwrap_err().kind(),
             io::ErrorKind::TimedOut

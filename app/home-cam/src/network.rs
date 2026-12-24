@@ -223,7 +223,11 @@ mod tests {
         ] {
             assert!(Profile::load(&mut Memory(Some(bytes), None, 0)).is_err());
         }
-        for error in [settings::Error::Io, settings::Error::Full] {
+        for error in [
+            settings::Error::Io,
+            settings::Error::Full,
+            settings::Error::Corrupt,
+        ] {
             let mut store = Memory(None, Some(error), 0);
             assert!(matches!(Profile::load(&mut store), Err(Error::Store(e)) if e == error));
             assert_eq!(

@@ -2,7 +2,7 @@ import createTls from './tls-client.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function streamTracker(att, key, onAuthenticated, onSample, onTile, tileReply, wait = delay) {
+export async function streamTracker(att, key, onAuthenticated, onSample, onPosition, onTile, tileReply, wait = delay) {
     let incoming = [];
     let outgoing = [];
     const tls = await createTls({
@@ -76,6 +76,7 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onTile,
         const decoder = new TextDecoder('utf-8', { fatal: true });
         let line = '';
         let requestedTile;
+        let positionRequested = false;
         for (;;) {
             const size = result(tls._peer_read(), 'read');
             await flush();
@@ -89,10 +90,18 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onTile,
             while ((end = line.indexOf('\n')) !== -1) {
                 const sample = JSON.parse(line.slice(0, end));
                 line = line.slice(end + 1);
+                if (sample.v === 1 && sample.kind === 'position' && positionRequested) {
+                    onPosition(sample.position);
+                    continue;
+                }
                 if (sample.v !== 1 || !Array.isArray(sample.imu) || sample.imu.length !== 2 || !sample.gnss) {
                     throw new Error('Invalid tracker telemetry');
                 }
                 onSample(sample);
+                if (!positionRequested && sample.position_stream === 10) {
+                    positionRequested = true;
+                    await send(Uint8Array.of(0xa7));
+                }
                 if (!sample.tile) requestedTile = undefined;
                 else {
                     const tile = sample.tile.join('/');

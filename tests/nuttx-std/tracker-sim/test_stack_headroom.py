@@ -52,6 +52,24 @@ class StackHeadroomTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, r'fusion-service .*below the 15% stack headroom floor'):
                 check_stack_headroom(peak + snapshot(700))
 
+    def test_terminal_partial_procfs_row_requires_a_previous_valid_sample_and_exit(self):
+        # PR #661: the same cellular TID reported 11872/15128 bytes used
+        # repeatedly, then zero while the tracker was joining its workers.
+        complete = snapshot(700)
+        cellular = next(row for row in complete.splitlines() if row.endswith(b' cellular'))
+        terminal = b'PID   SIZE   USED   THREAD NAME\n' + cellular.replace(b' 700 ', b' 0 ') + b'\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            rows = check_stack_headroom(complete + terminal, after_exit=True)
+        self.assertEqual(next(row['used'] for row in rows if row['name'] == 'cellular'), 700)
+        high = complete.replace(cellular, cellular.replace(b' 700 ', b' 851 '))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(AssertionError, 'below the 15% stack headroom floor'):
+            check_stack_headroom(high + terminal, after_exit=True)
+        for transcript, exited in ((terminal, True), (complete + terminal, False),
+                                   (complete + terminal + complete, True)):
+            with self.subTest(transcript=transcript, exited=exited):
+                with self.assertRaisesRegex(AssertionError, 'invalid stack sample|incomplete retirement'):
+                    check_stack_headroom(transcript, after_exit=exited)
+
     def test_playback_cannot_omit_one_of_its_two_acquisition_workers(self):
         required = {'motion_tracker': 1, 'fusion-service': 1, 'imu-acquire': 2, 'gnss-acquire': 1}
         with contextlib.redirect_stdout(io.StringIO()):

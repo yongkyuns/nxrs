@@ -18,11 +18,41 @@ use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
-const POSITION_REQUEST: u8 = 0x40;
-const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST;
-const POSITION_INTERVAL: Duration = Duration::from_millis(100);
+const POSITION_REQUEST_FLAG: u8 = 0x40;
+const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST_FLAG;
 const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
+// Single-byte subscription at a legacy input frame boundary. Existing map
+// replies begin with NXM5, and older peers never send this tag.
+const LEGACY_POSITION_REQUEST: u8 = 0xa7;
+const POSITION_INTERVAL: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+struct PositionStream {
+    next: Option<Instant>,
+}
+
+impl PositionStream {
+    fn enable(&mut self, now: Instant) {
+        self.next.get_or_insert(now);
+    }
+
+    fn due(&self, now: Instant) -> bool {
+        self.next.is_some_and(|next| now >= next)
+    }
+
+    fn sent(&mut self, now: Instant) {
+        // Preserve the cadence, skipping missed slots instead of queuing a burst.
+        self.next = self.next.map(|next| {
+            let scheduled = next + POSITION_INTERVAL;
+            if scheduled <= now {
+                now + POSITION_INTERVAL
+            } else {
+                scheduled
+            }
+        });
+    }
+}
 use text::Text;
 
 use connectivity::ble::{listen, Pairing, Wake};
@@ -80,7 +110,7 @@ struct Export {
     sent: usize,
     next: Option<Instant>,
     summary_after: Option<Instant>,
-    position_after: Option<Instant>,
+    position_stream: PositionStream,
 }
 
 impl Default for Export {
@@ -97,7 +127,7 @@ impl Default for Export {
             sent: 0,
             next: None,
             summary_after: None,
-            position_after: None,
+            position_stream: PositionStream::default(),
         }
     }
 }
@@ -134,7 +164,7 @@ impl Export {
                         }
                     });
                     self.syslog = request & SYSLOG_REQUEST != 0;
-                    self.positions = request & POSITION_REQUEST != 0;
+                    self.positions = request & POSITION_REQUEST_FLAG != 0;
                     self.pending_start = true;
                 }
             }
@@ -151,7 +181,9 @@ impl Export {
         self.pending_start = false;
         self.next = Some(now + self.version.unwrap().batch_interval());
         self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
-        self.position_after = self.positions.then_some(now);
+        if self.positions {
+            self.position_stream.enable(now);
+        }
         Ok(true)
     }
 
@@ -224,19 +256,14 @@ impl Export {
                 // The terminal key is now owned by this immutable wire frame.
                 // Pool retirement does not destroy it during partial writes.
                 capture.finish();
-            } else if let Some(due) = self.position_after.filter(|due| now >= *due) {
+            } else if self.position_stream.due(now) {
                 // Coalesce navigation with an already admitted sensor batch.
                 // Never wait, reserve another queue slot, or sample while
                 // the previous immutable suffix is still being written.
-                let frame = wire::position_frame(position());
+                let frame = wire::binary_position_frame(position());
                 self.bytes[self.len..self.len + frame.len()].copy_from_slice(&frame);
                 self.len += frame.len();
-                let next = due + POSITION_INTERVAL;
-                self.position_after = Some(if next > now {
-                    next
-                } else {
-                    now + POSITION_INTERVAL
-                });
+                self.position_stream.sent(now);
             }
             self.write_pending(stream)?;
         }
@@ -307,6 +334,12 @@ impl<'a, L: Listener> Output<'a, L> {
         self.pairing.live()
     }
 
+    /// Current authenticated BLE connection lifetime; absent when the
+    /// temporary pairing grant expires or the connection retires.
+    pub fn authenticated_peer(&self) -> Option<std::num::NonZeroU32> {
+        self.pairing.authenticated_peer()
+    }
+
     /// An authenticated export peer has enabled the relay protocol.
     pub fn relay_ready(&self) -> bool {
         self.pairing.live() && self.export.relay_requested()
@@ -332,7 +365,12 @@ impl<'a, L: Listener> Output<'a, L> {
     /// Whether the one-hour session lifetime has elapsed. The caller retires
     /// this output and finishes capture before opening a replacement session.
     pub fn expire(&mut self, now: Instant) -> bool {
-        self.pairing.expire(now)
+        if self.pairing.expire(now) {
+            self.relay.reset();
+            true
+        } else {
+            false
+        }
     }
 
     /// Whether an accepted transport needs polling, including TLS negotiation.
@@ -356,6 +394,16 @@ impl<'a, L: Listener> Output<'a, L> {
         // the next publication hint or active poll will recheck it.
         if self.export.len == 0 {
             if let Some(deadline) = self.export.next.filter(|deadline| *deadline > now) {
+                wake = wake.min(deadline);
+            }
+        }
+        if !self.pairing.notifying() {
+            if let Some(deadline) = self
+                .export
+                .position_stream
+                .next
+                .filter(|&deadline| deadline > now)
+            {
                 wake = wake.min(deadline);
             }
         }
@@ -425,8 +473,8 @@ impl<'a, L: Listener> Output<'a, L> {
     }
 
     /// Like [Self::service], with a caller-supplied qualified position.
-    /// Read the position only when admitting a summary or a negotiated sensor
-    /// batch. A waiting frame never retains an extra position queue.
+    /// Read the position only when admitting a summary or negotiated update.
+    /// A waiting frame never retains an extra position queue.
     // Keep per-turn protocol scratch out of the caller's retained frame; the
     // caller can perform another TLS handshake between BLE service turns.
     #[inline(never)]
@@ -443,7 +491,8 @@ impl<'a, L: Listener> Output<'a, L> {
             *last = now;
         }
         let error = match self.poll(capture, now, wanted, position) {
-            Ok(response) => return response,
+            Ok(response) if !self.pairing.expire(Instant::now().max(now)) => return response,
+            Ok(_) => io::ErrorKind::TimedOut.into(),
             Err(error) => error,
         };
         self.pairing.retire();
@@ -506,19 +555,24 @@ impl<'a, L: Listener> Output<'a, L> {
                             snapshot,
                             capture.scales(),
                             requested_tile,
-                            if self.export.positions || !self.export.requested() {
+                            if self.export.positions {
                                 None
                             } else {
                                 position()
                             },
+                            !self.export.requested(),
                         )?;
                         self.advertised_tile = requested_tile;
                         Ok(frame)
                     })?
                 } else {
                     self.publication.service(conn, now, expires, |snapshot| {
-                        let frame =
-                            wire::ble_frame_with_position(snapshot, requested_tile, position())?;
+                        let frame = wire::ble_frame_with_position(
+                            snapshot,
+                            requested_tile,
+                            position(),
+                            true,
+                        )?;
                         self.advertised_tile = requested_tile;
                         Ok(frame)
                     })?
@@ -546,9 +600,30 @@ impl<'a, L: Listener> Output<'a, L> {
                 };
                 response = if self.export.relay_requested() {
                     receive_phone(&mut input, &mut self.tile, &mut self.relay, wanted)?
-                } else {
+                } else if notifications {
                     self.tile.poll(&mut input, wanted)?
+                } else {
+                    receive_legacy(
+                        &mut input,
+                        &mut self.tile,
+                        &mut self.export.position_stream,
+                        wanted,
+                        now,
+                    )?
                 };
+            }
+            // Share the existing publisher with the low-rate full dashboard.
+            // A tile read always gets its turn before admitting a position frame.
+            if !notifications
+                && self.drained
+                && self.export.position_stream.due(now)
+                && self
+                    .publication
+                    .try_frame(expires.min(now + Duration::from_secs(1)), || {
+                        Ok(Some(wire::position_frame(position())?))
+                    })?
+            {
+                self.export.position_stream.sent(now);
             }
             if notifications && !self.relay.send(conn)? {
                 self.export.service(capture, conn, now, position)?;
@@ -622,6 +697,28 @@ impl<'a, L: Listener> Output<'a, L> {
             })
     }
 }
+fn receive_legacy(
+    connection: &mut impl Read,
+    tile: &mut Receiver,
+    stream: &mut PositionStream,
+    wanted: Option<Key>,
+    now: Instant,
+) -> io::Result<Option<Response>> {
+    if !tile.at_response_boundary() {
+        return tile.poll(connection, wanted);
+    }
+    let mut tag = [0];
+    if relay::read(connection, &mut tag)? == 0 {
+        return Ok(None);
+    }
+    if tag[0] == LEGACY_POSITION_REQUEST {
+        stream.enable(now);
+        Ok(None)
+    } else {
+        tile.poll(&mut io::Cursor::new(tag).chain(connection), wanted)
+    }
+}
+
 fn receive_phone(
     connection: &mut impl Read,
     tile: &mut Receiver,
@@ -690,6 +787,44 @@ mod tests {
                 io::ErrorKind::InvalidData
             );
         }
+    }
+
+    #[test]
+    fn position_subscription_preserves_tile_framing_and_skips_missed_slots() {
+        let now = Instant::now();
+        let mut stream = PositionStream::default();
+        assert!(!stream.due(now));
+        let key = Key {
+            zoom: maps::Zoom::default(),
+            x: 1,
+            y: 2,
+        };
+        let input = [&[LEGACY_POSITION_REQUEST][..], &key.request(), &[1]].concat();
+        let mut input = input.as_slice();
+        let mut tile = Receiver::default();
+        assert!(
+            receive_legacy(&mut input, &mut tile, &mut stream, Some(key), now)
+                .unwrap()
+                .is_none()
+        );
+        assert!(stream.due(now));
+        stream.sent(now);
+        assert!(!stream.due(now + Duration::from_millis(99)));
+        assert!(stream.due(now + Duration::from_millis(100)));
+        let late = now + Duration::from_secs(1);
+        stream.sent(late);
+        assert!(!stream.due(late));
+        assert!(stream.due(late + POSITION_INTERVAL));
+        let mut found = false;
+        while !input.is_empty() {
+            if let Some(Response::Unavailable(actual)) =
+                receive_legacy(&mut input, &mut tile, &mut stream, Some(key), now).unwrap()
+            {
+                assert_eq!(actual, key);
+                found = true;
+            }
+        }
+        assert!(found);
     }
 
     #[test]
@@ -843,7 +978,7 @@ mod tests {
         let now = Instant::now();
         let mut export = Export::default();
         let mut peer = Peer::request(Version::Timed);
-        *peer.incoming.back_mut().unwrap() |= POSITION_REQUEST;
+        *peer.incoming.back_mut().unwrap() |= POSITION_REQUEST_FLAG;
         request(&mut export, &mut peer);
         assert!(export.positions);
         assert!(export.start(&mut capture, now).unwrap());
@@ -874,7 +1009,10 @@ mod tests {
             .unwrap();
         let first = peer.output.len() - wire::POSITION_FRAME_BYTES;
         assert_eq!(decode(&peer.output[..first], [None; 2]).len(), 16);
-        assert_eq!(&peer.output[first..], &wire::position_frame(Some(estimate)));
+        assert_eq!(
+            &peer.output[first..],
+            &wire::binary_position_frame(Some(estimate))
+        );
         assert_eq!(peer.output[first], 0xa7);
         assert_eq!(peer.output[first + 2], 1);
         assert_eq!(
@@ -910,9 +1048,9 @@ mod tests {
             .unwrap();
         let end = peer.output.len() - wire::POSITION_FRAME_BYTES;
         assert_eq!(decode(&peer.output[before..end], [None; 2]).len(), 16);
-        assert_eq!(&peer.output[end..], &wire::position_frame(None));
+        assert_eq!(&peer.output[end..], &wire::binary_position_frame(None));
         assert_eq!(
-            export.position_after,
+            export.position_stream.next,
             Some(now + Duration::from_millis(200))
         );
     }

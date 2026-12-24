@@ -98,6 +98,58 @@ fn timestamp_json(
     Ok(())
 }
 
+const MAX_POSITION: usize = ",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}".len();
+
+fn valid_position(position: &Position) -> bool {
+    (-90.0..=90.0).contains(&position.latitude_deg)
+        && (-180.0..=180.0).contains(&position.longitude_deg)
+        && (1..=2).contains(&position.imu)
+}
+
+fn position_json(out: &mut Text<768>, position: Position, reserved: usize) -> fmt::Result {
+    write!(
+        out,
+        "{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}",
+        position.timestamp_us,
+        FixedDecimal(position.latitude_deg),
+        FixedDecimal(position.longitude_deg),
+        position.imu
+    )?;
+    // Heading remains optional when the dashboard is nearly full.
+    const MAX_HEADING: usize = ",\"heading_deg\":359".len();
+    if let Some(heading) = position
+        .heading_deg
+        .filter(|heading| *heading < 360 && out.bytes().len() + MAX_HEADING + 1 + reserved <= 768)
+    {
+        write!(out, ",\"heading_deg\":{heading}")?;
+    }
+    out.write_char('}')
+}
+
+#[cfg(feature = "ble")]
+pub(crate) fn position_frame(position: Option<Position>) -> io::Result<Text<768>> {
+    let mut frame = Text::<768>::new();
+    let result = (|| -> fmt::Result {
+        frame.write_str("{\"v\":1,\"kind\":\"position\",\"position\":")?;
+        match position.filter(valid_position) {
+            Some(position) => position_json(&mut frame, position, 2)?,
+            None => frame.write_str("null")?,
+        }
+        frame.write_str("}\n")
+    })();
+    result.map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(frame)
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(any(feature = "ble", test)), allow(dead_code))]
+enum PositionAdvertisement {
+    None,
+    Legacy,
+    Notification,
+    NotificationAfterPosition,
+}
+
 fn encode(
     out: &mut Text<768>,
     snapshot: &Snapshot,
@@ -105,7 +157,7 @@ fn encode(
     tile: Option<Key>,
     extended_time: bool,
     relay: bool,
-    position: Option<Position>,
+    position: (Option<Position>, PositionAdvertisement),
 ) -> fmt::Result {
     out.write_str("{\"v\":1,")?;
     if relay {
@@ -153,41 +205,30 @@ fn encode(
     } else {
         "}\n"
     };
-    // Reserve the existing summary suffix before adding optional position.
-    // This is the longest permitted field with an unsigned 64-bit timestamp,
-    // fixed seven-place coordinates within their geodetic ranges and either
-    // IMU number. No scratch buffer or partial optional write is needed.
-    const MAX_POSITION: usize = ",\"position\":{\"timestamp_us\":18446744073709551615,\"lat_deg\":-90.0000000,\"lon_deg\":-180.0000000,\"imu\":2}".len();
-    if let Some(position) = position.filter(|position| {
-        (-90.0..=90.0).contains(&position.latitude_deg)
-            && (-180.0..=180.0).contains(&position.longitude_deg)
-            && (1..=2).contains(&position.imu)
-            && out.bytes().len() + MAX_POSITION + end.len() <= 768
-    }) {
-        write!(
-            out,
-            ",\"position\":{{\"timestamp_us\":{},\"lat_deg\":{:.7},\"lon_deg\":{:.7},\"imu\":{}",
-            position.timestamp_us,
-            FixedDecimal(position.latitude_deg),
-            FixedDecimal(position.longitude_deg),
-            position.imu,
-        )?;
-        // The optional heading may never displace an admitted position,
-        // existing metadata or the terminating newline.
-        const MAX_HEADING: usize = ",\"heading_deg\":359".len();
-        if let Some(heading) = position.heading_deg.filter(|heading| {
-            *heading < 360 && out.bytes().len() + MAX_HEADING + 1 + end.len() <= 768
-        }) {
-            write!(out, ",\"heading_deg\":{heading}")?;
+    // Both transports advertise their own compatible position delivery mode.
+    let (position, advertisement) = position;
+    let position = position.filter(valid_position);
+    let capability = match advertisement {
+        PositionAdvertisement::None => "",
+        PositionAdvertisement::Legacy => ",\"position_stream\":10",
+        PositionAdvertisement::Notification | PositionAdvertisement::NotificationAfterPosition => {
+            ",\"position_version\":1"
         }
-        out.write_char('}')?;
+    };
+    let after_position = matches!(
+        advertisement,
+        PositionAdvertisement::NotificationAfterPosition
+    );
+    if !after_position && out.bytes().len() + capability.len() + end.len() <= 768 {
+        out.write_str(capability)?;
     }
-    const POSITION_ADVERTISEMENT: &str = ",\"position_version\":1";
-    if relay
-        && scales.is_some()
-        && out.bytes().len() + POSITION_ADVERTISEMENT.len() + end.len() <= 768
+    if let Some(position) = position.filter(|_| out.bytes().len() + MAX_POSITION + end.len() <= 768)
     {
-        out.write_str(POSITION_ADVERTISEMENT)?;
+        out.write_str(",\"position\":")?;
+        position_json(out, position, end.len())?;
+    }
+    if after_position && out.bytes().len() + capability.len() + end.len() <= 768 {
+        out.write_str(capability)?;
     }
     out.write_str(end)
 }
@@ -196,15 +237,11 @@ fn encode(
 /// means unavailable; all remaining bytes in that frame are zero.
 pub const POSITION_FRAME_BYTES: usize = 29;
 
-pub fn position_frame(position: Option<Position>) -> [u8; POSITION_FRAME_BYTES] {
+pub fn binary_position_frame(position: Option<Position>) -> [u8; POSITION_FRAME_BYTES] {
     let mut frame = [0; POSITION_FRAME_BYTES];
     frame[0] = 0xa7;
     frame[1] = 1;
-    if let Some(position) = position.filter(|value| {
-        (1..=2).contains(&value.imu)
-            && (-90.0..=90.0).contains(&value.latitude_deg)
-            && (-180.0..=180.0).contains(&value.longitude_deg)
-    }) {
+    if let Some(position) = position.filter(valid_position) {
         frame[2] = position.imu;
         frame[3..11].copy_from_slice(&position.timestamp_us.to_le_bytes());
         frame[11..19].copy_from_slice(&position.latitude_deg.to_le_bytes());
@@ -225,6 +262,7 @@ fn build(
     extended_time: bool,
     relay: bool,
     position: Option<Position>,
+    advertisement: PositionAdvertisement,
 ) -> io::Result<Text<768>> {
     let mut frame = Text::<768>::new();
     encode(
@@ -234,7 +272,7 @@ fn build(
         tile,
         extended_time,
         relay,
-        position,
+        (position, advertisement),
     )
     .map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(frame)
@@ -310,22 +348,48 @@ pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYT
 }
 
 pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
-    build(snapshot, None, None, true, false, None)
+    build(
+        snapshot,
+        None,
+        None,
+        true,
+        false,
+        None,
+        PositionAdvertisement::None,
+    )
 }
 
 pub fn ble_frame(snapshot: &Snapshot, tile: Option<Key>) -> io::Result<Text<768>> {
-    build(snapshot, None, tile, false, false, None)
+    build(
+        snapshot,
+        None,
+        tile,
+        false,
+        false,
+        None,
+        PositionAdvertisement::None,
+    )
 }
 
 pub(crate) fn ble_frame_with_position(
     snapshot: &Snapshot,
     tile: Option<Key>,
     position: Option<Position>,
+    position_stream: bool,
 ) -> io::Result<Text<768>> {
-    if position.is_none() {
-        return ble_frame(snapshot, tile);
-    }
-    build(snapshot, None, tile, false, false, position)
+    build(
+        snapshot,
+        None,
+        tile,
+        false,
+        false,
+        position,
+        if position_stream {
+            PositionAdvertisement::Legacy
+        } else {
+            PositionAdvertisement::None
+        },
+    )
 }
 
 pub fn export_frame(
@@ -333,7 +397,15 @@ pub fn export_frame(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, false, None)
+    build(
+        snapshot,
+        Some(scales),
+        tile,
+        false,
+        false,
+        None,
+        PositionAdvertisement::None,
+    )
 }
 
 pub fn write_usb(output: &mut impl io::Write, snapshot: &Snapshot) -> io::Result<()> {
@@ -347,8 +419,21 @@ pub(crate) fn export_frame_with_relay(
     scales: [Option<[u32; 2]>; 2],
     tile: Option<Key>,
     position: Option<Position>,
+    negotiating: bool,
 ) -> io::Result<Text<768>> {
-    build(snapshot, Some(scales), tile, false, true, position)
+    build(
+        snapshot,
+        Some(scales),
+        tile,
+        false,
+        true,
+        position,
+        if negotiating {
+            PositionAdvertisement::Notification
+        } else {
+            PositionAdvertisement::NotificationAfterPosition
+        },
+    )
 }
 
 #[cfg(test)]
@@ -519,6 +604,7 @@ mod tests {
             false,
             true,
             None,
+            PositionAdvertisement::Notification,
         )
         .unwrap();
         let json = std::str::from_utf8(navigation.bytes()).unwrap();
@@ -537,6 +623,7 @@ mod tests {
                 imu: 1,
                 heading_deg: Some(270),
             }),
+            PositionAdvertisement::NotificationAfterPosition,
         )
         .unwrap();
         let json = std::str::from_utf8(legacy_navigation.bytes()).unwrap();
@@ -558,14 +645,14 @@ mod tests {
             imu: 2,
             heading_deg: None,
         };
-        let frame = ble_frame_with_position(&snapshot, None, Some(position)).unwrap();
+        let frame = ble_frame_with_position(&snapshot, None, Some(position), false).unwrap();
         let line = std::str::from_utf8(frame.bytes()).unwrap();
         assert!(line.contains("\"gnss\":{\"state\":\"stale\"}"));
         let heading = Position {
             heading_deg: Some(359),
             ..position
         };
-        let with_heading = ble_frame_with_position(&snapshot, None, Some(heading)).unwrap();
+        let with_heading = ble_frame_with_position(&snapshot, None, Some(heading), false).unwrap();
         assert!(std::str::from_utf8(with_heading.bytes())
             .unwrap()
             .contains("\"heading_deg\":359"));
@@ -574,7 +661,7 @@ mod tests {
             ..position
         };
         assert_eq!(
-            ble_frame_with_position(&snapshot, None, Some(invalid_heading))
+            ble_frame_with_position(&snapshot, None, Some(invalid_heading), false)
                 .unwrap()
                 .bytes(),
             frame.bytes()
@@ -591,7 +678,7 @@ mod tests {
             None,
             false,
             false,
-            Some(heading),
+            (Some(heading), PositionAdvertisement::None),
         )
         .unwrap();
         assert_eq!(&limited.bytes()[prefix.len()..], frame.bytes());
@@ -608,12 +695,95 @@ mod tests {
             Position { imu: 0, ..position },
         ] {
             assert_eq!(
-                ble_frame_with_position(&snapshot, None, Some(invalid))
+                ble_frame_with_position(&snapshot, None, Some(invalid), false)
                     .unwrap()
                     .bytes(),
                 legacy.bytes(),
             );
         }
+    }
+
+    #[cfg(feature = "ble")]
+    #[test]
+    fn compact_position_stream_is_opt_in_and_bounded() {
+        let snapshot = Snapshot {
+            imu: [Reading::Waiting; 2],
+            gnss: Reading::Waiting,
+            clock: None,
+        };
+        let position = Position {
+            timestamp_us: 123_000,
+            latitude_deg: 43.4,
+            longitude_deg: -79.7,
+            imu: 1,
+            heading_deg: None,
+        };
+        let notification =
+            export_frame_with_relay(&snapshot, [None; 2], None, Some(position), true).unwrap();
+        let line = std::str::from_utf8(notification.bytes()).unwrap();
+        assert!(line.contains("\"position_version\":1"));
+        assert!(line.contains("\"position\":{\"timestamp_us\":123000"));
+        let initial = export_frame_with_relay(&snapshot, [None; 2], None, None, true).unwrap();
+        let mut limited = Text::<768>::new();
+        limited
+            .write_str(&" ".repeat(768 - initial.bytes().len()))
+            .unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            Some([None; 2]),
+            None,
+            false,
+            true,
+            (Some(position), PositionAdvertisement::Notification),
+        )
+        .unwrap();
+        assert_eq!(limited.bytes().len(), 768);
+        let line = std::str::from_utf8(limited.bytes()).unwrap();
+        assert!(line.contains("\"position_version\":1"));
+        assert!(!line.contains("\"position\":"));
+        let frame = ble_frame_with_position(&snapshot, None, None, true).unwrap();
+        assert!(std::str::from_utf8(frame.bytes())
+            .unwrap()
+            .contains("\"position_stream\":10"));
+        assert!(
+            !std::str::from_utf8(ble_frame(&snapshot, None).unwrap().bytes())
+                .unwrap()
+                .contains("position_stream")
+        );
+        // A full summary can advertise the subscription even when the optional
+        // position itself would exceed the frame limit.
+        let mut limited = Text::<768>::new();
+        let empty = ble_frame(&snapshot, None).unwrap();
+        limited
+            .write_str(&" ".repeat(768 - empty.bytes().len() - ",\"position_stream\":10".len()))
+            .unwrap();
+        encode(
+            &mut limited,
+            &snapshot,
+            None,
+            None,
+            false,
+            false,
+            (Some(position), PositionAdvertisement::Legacy),
+        )
+        .unwrap();
+        assert_eq!(limited.bytes().len(), 768);
+        let line = std::str::from_utf8(limited.bytes()).unwrap();
+        assert!(line.contains("\"position_stream\":10"));
+        assert!(!line.contains("\"position\":"));
+        assert_eq!(position_frame(Some(position)).unwrap().bytes(),
+            b"{\"v\":1,\"kind\":\"position\",\"position\":{\"timestamp_us\":123000,\"lat_deg\":43.4000000,\"lon_deg\":-79.7000000,\"imu\":1}}\n");
+        assert_eq!(
+            position_frame(None).unwrap().bytes(),
+            b"{\"v\":1,\"kind\":\"position\",\"position\":null}\n"
+        );
+        assert_eq!(
+            position_frame(Some(Position { imu: 0, ..position }))
+                .unwrap()
+                .bytes(),
+            position_frame(None).unwrap().bytes()
+        );
     }
 
     #[test]
@@ -666,7 +836,7 @@ mod tests {
             Some(tile),
             false,
             false,
-            Some(position),
+            (Some(position), PositionAdvertisement::None),
         )
         .unwrap();
         assert_eq!(limited.bytes().len(), 768);
@@ -683,7 +853,7 @@ mod tests {
             Some(tile),
             false,
             false,
-            Some(position),
+            (Some(position), PositionAdvertisement::None),
         )
         .unwrap();
         let line = std::str::from_utf8(&limited.bytes()[prefix.len()..]).unwrap();

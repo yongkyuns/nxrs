@@ -2,7 +2,7 @@
 
 use navigation::{
     EstimatorConfig, FusionConfig, FusionHandle, FusionInputs, FusionService, FusionStats,
-    PositionReader,
+    PositionReader, Solution,
 };
 use std::io;
 use std::time::{Duration, Instant};
@@ -33,13 +33,8 @@ impl Fusion {
             } else {
                 defaults.inbox_capacity
             },
-            // Both lanes publish a complete snapshot. Keep the aggregate
-            // dashboard cadence near 10 Hz without changing filter cadence.
-            publish_every_imu: if secondary_present {
-                20
-            } else {
-                defaults.publish_every_imu
-            },
+            // Each 100 Hz lane publishes at 10 Hz so the selected estimate
+            // advances at that rate even when the two lanes finish together.
             fresh_for: crate::tracker::IMU_FRESH,
             ..defaults
         };
@@ -58,6 +53,14 @@ impl Fusion {
             inputs,
             position,
         ))
+    }
+
+    #[inline(never)]
+    pub(super) fn solution(&mut self) -> io::Result<Option<(usize, Solution)>> {
+        Ok(self
+            .handle
+            .latest()?
+            .and_then(|snapshot| Some((snapshot.selected_imu?, snapshot.selected()?.solution?))))
     }
 
     /// Navigation records use the existing RAM log. Limit their rate because

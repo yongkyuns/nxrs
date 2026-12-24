@@ -440,7 +440,18 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
   NuttX's reset-cause query. It works without an update slot or a boot-control
   owner. A chip-wide reset code may have several hardware causes.
 - Use `std::fs` for filesystem-backed storage. `settings::Store` persists named
-  settings records on NuttX through the `/dev/config` device controls.
+  settings records on NuttX through the `/dev/config` device controls. NVS owns
+  record commitment, collection and recovery. Complete payload reads check the
+  stored CRC8, including when the checksum equals the erased byte. A damaged
+  payload under an intact key reports `Corrupt` until explicitly repaired or
+  removed. Short native transfers report an I/O error. An uncertain mutation
+  makes the shared NVS mount unavailable until remount or reset rebuilds its
+  write positions. Reopening a settings handle alone cannot recover that mount.
+  A failed write may have committed the previous or replacement value; re-read
+  after recovery before retrying. Storage-full and read-only transfer errors
+  leave ordinary access available. Corruption of key metadata can make a record
+  unidentifiable. The [NVS fault fixture](../tests/nuttx-std/persistence/README.md)
+  qualifies the emulated failure and recovery paths.
   `flash::open()` gives an exclusive Nxrs lease on a dedicated,
   unmounted NOR partition. It uses `File` for seek, read and synchronous direct
   programming. Geometry, erase and cache invalidation use target ioctls. The

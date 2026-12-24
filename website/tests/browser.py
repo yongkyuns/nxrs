@@ -151,7 +151,7 @@ def check_tracker_roundtrip(page, url, output):
     assert int(frame.locator('#map-count').get_attribute('data-count')) >= 80
     expect(frame.locator('#replay-time')).to_have_text('35:48 / 35:48')
     expect(frame.locator('#imu1-state')).to_have_text('Finished')
-    expect(frame.locator('#serial')).to_contain_text('stopped inputs=431290 outputs=25089 continuity_resets=0')
+    expect(frame.locator('#serial')).to_contain_text(re.compile(r'stopped inputs=431290 outputs=\d+ continuity_resets=0'))
     # The companion plots the firmware's own fused position independently
     # from raw receiver fixes and keeps the completed route on its map.
     route = frame.locator('#route')
@@ -227,7 +227,14 @@ def check_tracker_mapbox(browser, url, site, output):
             gl=value; const NativeMap=value.Map;
             value.Map=class extends NativeMap { constructor(...args) { super(...args); window.testMap=this; } };
         }
-    });""")
+    });
+    window.positionEpochs = [];
+    const NativeWorker=window.Worker;
+    window.Worker=class extends NativeWorker {constructor(...args){super(...args);
+        this.addEventListener('message', ({data})=>{
+            if (data.type === 'position' && data.position) positionEpochs.push([performance.now(), data.position.timestamp_us]);
+        });
+    }};""")
     styles = []
     def intercept(route):
         address = route.request.url
@@ -259,16 +266,39 @@ def check_tracker_mapbox(browser, url, site, output):
         frame.locator('#speed').fill('6')
         frame.wait_for_function('() => Number(document.querySelector("#route").dataset.fusedPoints)>3', timeout=30000)
         frame.locator('#speed').fill('0')
+        frame.wait_for_timeout(1000)
+        frame.evaluate('positionEpochs = []')
+        marker = frame.locator('.map-position.fused')
+        expect(marker).to_be_visible()
+        frame.evaluate("() => { window.originalMarker = document.querySelector('.map-position.fused'); window.markerMissing = false; }")
+        frame.evaluate("""() => testMap.on('render', () => {
+            if (document.querySelector('#route').dataset.fusedMarker === 'true' &&
+                (originalMarker.hidden || !originalMarker.isConnected)) window.markerMissing = true;
+        })""")
+        frame.wait_for_timeout(3000)
+        epochs = frame.evaluate('positionEpochs')
+        assert len(epochs) >= 24, epochs
+        rate = (len(epochs)-1) / ((epochs[-1][0]-epochs[0][0])/1000)
+        assert 8 <= rate <= 11, rate
+        assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
+        assert len({epoch for _, epoch in epochs}) >= 24, epochs
+        assert not frame.evaluate('markerMissing')
+        expect(marker).to_have_attribute('data-heading', 'true')
         before = int(frame.locator('#route').get_attribute('data-fused-points'))
         frame.evaluate('() => { window.originalMap = testMap; }')
         centered = r"""() => {const p=document.querySelector('#position-coordinates').textContent.match(/-?\d+\.\d+/g).map(Number), c=testMap.getCenter(); return Math.abs(c.lat-p[0])<0.00001&&Math.abs(c.lng-p[1])<0.00001}"""
+        frame.wait_for_function(centered)
+        zoom = frame.evaluate('testMap.getZoom()')
+        frame.locator('.mapboxgl-ctrl-zoom-in').click()
+        frame.wait_for_function('zoom => testMap.getZoom() > zoom + 0.5', arg=zoom)
+        expect(frame.locator('#follow-position')).to_be_checked()
         frame.wait_for_function(centered)
         for theme, color in (('light', '#086c65'), ('dark', '#38cfb3')):
             page.locator('#theme-toggle').click()
             expect(frame.locator('html')).to_have_attribute('data-theme', theme)
             frame.wait_for_function("color => testMap.getLayer('fused-line') && testMap.getPaintProperty('fused-line','line-color') === color", arg=color)
             expect(frame.locator('#mapbox-route')).to_have_attribute('data-ready', 'true')
-            assert frame.evaluate('testMap === originalMap')
+            assert frame.evaluate("testMap === originalMap && document.querySelector('.map-position.fused') === originalMarker")
             assert int(frame.locator('#route').get_attribute('data-fused-points')) >= before
             expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired')
             frame.wait_for_function(centered)
