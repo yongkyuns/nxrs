@@ -124,7 +124,7 @@ jobs:
           xcodebuild -project NxrsMotion.xcodeproj -scheme NxrsMotion \
             -configuration Debug -destination "platform=iOS Simulator,id=$simulator_id" \
             -derivedDataPath /tmp/nxrs-motion-ios CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
-            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES -parallel-testing-enabled NO \
+            SWIFT_SUPPRESS_WARNINGS=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES -parallel-testing-enabled NO \
             -resultBundlePath /tmp/nxrs-motion-ui.xcresult test
       - name: Retain UI screenshots and acceptance diagnostics
         if: always()
