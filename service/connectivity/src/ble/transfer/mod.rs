@@ -284,6 +284,26 @@ impl Transfer {
         self.control.busy()
     }
 
+    /// Retire the expected authenticated connection and immediately discard
+    /// its transfer state. A stale generation cannot retire its replacement.
+    pub fn retire<L: Listener>(
+        &mut self,
+        pairing: &mut Pairing<'_, L>,
+        peer: Peer,
+    ) -> Result<(), OfferError> {
+        self.retire_expected(pairing, peer)
+    }
+
+    fn retire_expected(&mut self, io: &mut impl PeerIo, peer: Peer) -> Result<(), OfferError> {
+        self.check_peer(peer)?;
+        if io.peer() != Some(peer) {
+            return Err(OfferError::StalePeer);
+        }
+        io.retire();
+        self.sync_peer(None);
+        Ok(())
+    }
+
     /// Earliest protocol deadline. Combine with Pairing expiry, transport
     /// readiness/retry and the product's existing event wake.
     pub fn next_deadline(&self) -> Option<Instant> {
