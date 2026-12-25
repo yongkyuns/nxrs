@@ -72,7 +72,9 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # QR encoding uses caller-owned buffers in no_std Rust.
     'nxrs-motion-tracker': {'log', 'qrcodegen-no-heap'},
     # Ryu formats JSON numbers into a small stack buffer using no_std Rust.
-    'nxrs-telemetry-service': {'log', 'ryu'},
+    # Micropb encodes schema-generated messages into caller-owned slices.
+    # The ArrayVec fields have fixed schema capacities, with no allocator.
+    'nxrs-telemetry-service': {'log', 'ryu', 'micropb', 'arrayvec'},
     'nxrs-map-service': {'log'},
     # Fixed-buffer PPP framing and negotiation with no host/native runtime.
     'nxrs-cellular': {'ppproto'},

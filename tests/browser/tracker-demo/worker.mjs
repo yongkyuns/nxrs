@@ -66,7 +66,7 @@ async function boot() {
 
             if (now >= nextStatus) {
                 nextStatus = now + 100;
-                postMessage({ type: 'device', cores: machine.num_harts(),
+                postMessage({ type: 'device', sensorCounts: peer.sensorCounts, cores: machine.num_harts(),
                               h4Tx: peer.h4.txBytes, h4Rx: peer.h4.rxBytes });
             }
             if ((peer.phase === 'booting' || peer.phase === 'tracker') && now - started > 20000) {
