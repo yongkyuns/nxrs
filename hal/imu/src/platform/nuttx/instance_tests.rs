@@ -64,6 +64,12 @@ impl<const MODEL: u8> Imu for Sensor<MODEL> {
             Ok(())
         }
     }
+    fn enable_temperature(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+    fn temperature_c(&mut self) -> Result<f32, Error> {
+        Ok(23.0 + f32::from(MODEL))
+    }
 }
 impl<const MODEL: u8> Drop for Sensor<MODEL> {
     fn drop(&mut self) {
@@ -80,6 +86,29 @@ static C_CONTROL: Control = Control::new();
 static A: Instance<0> = Instance::new("front", None, |_| Ok(&A_CONTROL), construct);
 static B: Instance<0> = Instance::new("backup", None, |_| Ok(&B_CONTROL), construct);
 static C: Instance<1> = Instance::new("auxiliary", None, |_| Ok(&C_CONTROL), construct);
+
+#[cfg(feature = "probe")]
+#[test]
+fn temperature_probe_uses_the_same_exclusive_acquisition() {
+    let _serial = test_support::periodic_fixture();
+    static CONTROL: Control = Control::new();
+    static DEVICE: Instance<2> = Instance::new("temperature", None, |_| Ok(&CONTROL), construct);
+    let (send, receive) = mpsc::sync_channel(2);
+    let (mut session, _) = DEVICE
+        .open_with_temperature(DEVICE.default_config().unwrap(), |_| Ok(()), move |reading| {
+            send.try_send(reading).unwrap();
+        })
+        .unwrap();
+    assert_eq!(DEVICE.open_default(|_| Ok(())).err(), Some(DeviceError::Busy));
+    let first = receive.recv_timeout(Duration::from_secs(3)).unwrap();
+    let second = receive.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(first.temperature_c, Ok(25.0));
+    assert_eq!(second.temperature_c, Ok(25.0));
+    assert!(second.timestamp_us - first.timestamp_us >= 990_000);
+    assert!(CONTROL.calls.load(Ordering::Acquire) >= 100);
+    session.join().unwrap();
+    DEVICE.open_default(|_| Ok(())).unwrap().join().unwrap();
+}
 
 fn primary() -> &'static impl Device {
     &A

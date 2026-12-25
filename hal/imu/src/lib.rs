@@ -7,6 +7,8 @@ mod device_state;
 mod platform;
 #[cfg(feature = "playback")]
 mod playback;
+#[cfg(feature = "probe")]
+pub mod probe;
 #[cfg(any(
     test,
     feature = "playback",
