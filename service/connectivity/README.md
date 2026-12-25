@@ -123,8 +123,12 @@ It advances the existing caller-owned `Pairing` and its TLS byte stream.
 No second radio owner or worker is created.
 
 Call `Transfer::service(&mut pairing, now)` on the product's communication
-turn and use `next_deadline()` with the existing Pairing readiness, expiry and
-retry deadlines. A returned control carries its authenticated peer lifetime
+turn. When `Turn.progressed` is true, service another bounded turn after
+handling product events; buffered TLS bytes and a completed write may have no
+further readiness notification. When false, wait on existing readiness,
+product wakes, or the earliest `next_deadline()` and Pairing deadlines.
+WouldBlock alone does not request another turn. A returned control carries
+its authenticated peer lifetime
 and monotonically increasing command ID. The product defines the payload
 meaning and verifies the current `pairing.authenticated_peer()` again before
 performing a delayed action. Use that identity when offering any response

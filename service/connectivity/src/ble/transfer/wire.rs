@@ -91,6 +91,12 @@ pub(super) enum Incoming {
     },
 }
 
+pub(super) enum ReceiveStep {
+    Blocked,
+    Partial,
+    Complete(Incoming),
+}
+
 pub(super) struct Receiver {
     bytes: [u8; HEADER + MAX_CONTROL_BYTES],
     len: usize,
@@ -127,7 +133,7 @@ impl Receiver {
         peer: super::Peer,
         now: Instant,
         mut read: impl FnMut(&mut [u8]) -> std::io::Result<usize>,
-    ) -> Result<Option<Incoming>, Error> {
+    ) -> Result<ReceiveStep, Error> {
         if self.deadline.is_some_and(|deadline| now >= deadline) {
             return Err(Error::Timeout);
         }
@@ -142,7 +148,7 @@ impl Receiver {
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
                 ) =>
             {
-                return Ok(None)
+                return Ok(ReceiveStep::Blocked)
             }
             Err(error) => return Err(error.into()),
         };
@@ -171,10 +177,10 @@ impl Receiver {
                 return Err(Error::InvalidFrame);
             }
             self.body_len = Some(size);
-            return Ok(None);
+            return Ok(ReceiveStep::Partial);
         }
         if self.body_len.is_none() || self.len != end {
-            return Ok(None);
+            return Ok(ReceiveStep::Partial);
         }
         let kind = self.bytes[3];
         let id = u32::from_le_bytes(self.bytes[6..10].try_into().unwrap());
@@ -201,6 +207,6 @@ impl Receiver {
             _ => return Err(Error::InvalidFrame),
         };
         self.reset();
-        Ok(Some(incoming))
+        Ok(ReceiveStep::Complete(incoming))
     }
 }

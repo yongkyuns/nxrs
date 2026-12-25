@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 use wire::{
-    Incoming, Receiver, CONTROL, HEADER, HISTORY_PREFIX, LIVE, MAX_BODY, META_BYTES,
+    Incoming, ReceiveStep, Receiver, CONTROL, HEADER, HISTORY_PREFIX, LIVE, MAX_BODY, META_BYTES,
     POSITION_BYTES, RECORD, STATUS,
 };
 
@@ -47,6 +47,9 @@ pub struct LiveLoss {
 
 #[derive(Default, Debug)]
 pub struct Turn {
+    /// A read, write or flush advanced. Schedule another bounded turn after
+    /// product events; when false, wait for readiness or a deadline.
+    pub progressed: bool,
     pub control: Option<Control>,
     /// A queued live block expired before any of its bytes were admitted.
     pub expired_live: Option<LiveLoss>,
@@ -113,6 +116,12 @@ enum Lane {
     History,
 }
 
+enum OutputStep {
+    Blocked,
+    Progress,
+    Complete,
+}
+
 struct Output<const N: usize> {
     bytes: [u8; N],
     len: usize,
@@ -156,14 +165,14 @@ impl<const N: usize> Output<N> {
     }
 
     /// Retain one immutable frame through partial TLS writes and flush.
-    fn step(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<bool, Error> {
+    fn step(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<OutputStep, Error> {
         if self.expired(now) {
             return Err(Error::Timeout);
         }
         let result = if self.sent == self.len {
             match io.flush() {
-                Ok(()) => Ok(true),
-                Err(error) if retry(&error) => Ok(false),
+                Ok(()) => Ok(OutputStep::Complete),
+                Err(error) if retry(&error) => Ok(OutputStep::Blocked),
                 Err(error) => Err(error.into()),
             }
         } else {
@@ -171,10 +180,10 @@ impl<const N: usize> Output<N> {
                 Ok(0) => Err(io::ErrorKind::WriteZero.into()),
                 Ok(count) if count <= self.len - self.sent => {
                     self.sent += count;
-                    Ok(false)
+                    Ok(OutputStep::Progress)
                 }
                 Ok(_) => Err(Error::InvalidFrame),
-                Err(error) if retry(&error) => Ok(false),
+                Err(error) if retry(&error) => Ok(OutputStep::Blocked),
                 Err(error) => Err(error.into()),
             }
         };
@@ -541,7 +550,7 @@ impl Transfer {
         }
     }
 
-    fn write_step(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<(), Error> {
+    fn write_step(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<bool, Error> {
         let lane = match self.active {
             Some(lane) => lane,
             None if self.control.busy() => Lane::Control,
@@ -554,15 +563,15 @@ impl Transfer {
                 );
                 Lane::History
             }
-            None => return Ok(()),
+            None => return Ok(false),
         };
         self.active = Some(lane);
-        let complete = match lane {
+        let step = match lane {
             Lane::Control => self.control.step(io, now)?,
             Lane::Live => self.live.step(io, now)?,
             Lane::History => self.history.step(io, now)?,
         };
-        if complete {
+        if matches!(step, OutputStep::Complete) {
             self.active = None;
             match lane {
                 Lane::Control => self.control.reset(),
@@ -594,7 +603,7 @@ impl Transfer {
                 }
             }
         }
-        Ok(())
+        Ok(!matches!(step, OutputStep::Blocked))
     }
 
     fn service_peer(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<Turn, Error> {
@@ -632,7 +641,8 @@ impl Transfer {
             if io.peer() != Some(peer) {
                 return Err(Error::PeerRetired);
             }
-            if let Some(incoming) = incoming {
+            turn.progressed = !matches!(incoming, ReceiveStep::Blocked);
+            if let ReceiveStep::Complete(incoming) = incoming {
                 let now = now.max(Instant::now());
                 if self
                     .history_deadline
@@ -656,7 +666,7 @@ impl Transfer {
         if turn.expired_live.is_none() {
             turn.expired_live = self.expire_queued_live(now);
         }
-        self.write_step(io, now)?;
+        turn.progressed |= self.write_step(io, now)?;
         if io.peer() != Some(peer) {
             return Err(Error::PeerRetired);
         }

@@ -709,3 +709,59 @@ fn partial_history_cannot_hold_live_and_control_indefinitely() {
         }
     }
 }
+
+#[test]
+fn readiness_owner_continues_only_when_the_protocol_advances() {
+    let now = Instant::now() + Duration::from_secs(1);
+    let mut transfer = Transfer::default();
+    let mut peer = TestPeer::new(Some(id(1)));
+    peer.input_limit = 3;
+    peer.output_limit = 7;
+    transfer.service_peer(&mut peer, now).unwrap();
+
+    // One readiness notification, including a buffered command and a pending
+    // history request. No other wake is supplied while service makes progress.
+    peer.input.extend(packet(1, 1, b"status"));
+    peer.input
+        .extend(packet(2, 2, &reference_position(CURSOR, 0)));
+    let mut turns = 0;
+    loop {
+        let turn = transfer.service_peer(&mut peer, now).unwrap();
+        turns += 1;
+        if let Some(control) = turn.control {
+            assert_eq!(control.payload(), b"status");
+            transfer.offer_control(control.peer, b"ready", now).unwrap();
+        }
+        if let Some(demand) = transfer.take_history_request() {
+            transfer
+                .offer_history_status(demand, HistoryStatus::Expired)
+                .unwrap();
+            transfer
+                .offer_live(id(1), meta(0), &[1; 164], now + SEND_TIMEOUT, now)
+                .unwrap();
+        }
+        if !turn.progressed {
+            break;
+        }
+        assert!(turns < 100, "must reach one blocked turn, not spin");
+    }
+    assert!(peer.input.is_empty());
+    assert_eq!(
+        frames(&peer.output).iter().map(|v| v.0).collect::<Vec<_>>(),
+        [1, 4, 6]
+    );
+    assert_eq!(transfer.next_deadline(), None);
+
+    // Blocked writes and flushes must return false until actual progress.
+    transfer.offer_control(id(1), b"next", now).unwrap();
+    peer.credit = 0;
+    assert!(!transfer.service_peer(&mut peer, now).unwrap().progressed);
+    peer.credit = usize::MAX;
+    peer.output_limit = usize::MAX;
+    peer.flush_ready = false;
+    assert!(transfer.service_peer(&mut peer, now).unwrap().progressed);
+    assert!(!transfer.service_peer(&mut peer, now).unwrap().progressed);
+    peer.flush_ready = true;
+    assert!(transfer.service_peer(&mut peer, now).unwrap().progressed);
+    assert!(!transfer.service_peer(&mut peer, now).unwrap().progressed);
+}
