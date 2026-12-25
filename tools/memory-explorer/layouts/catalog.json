@@ -57,6 +57,17 @@
         "CONFIG_ARCH_CHIP_RP23XX": "y"
       },
       "layout": "raspberrypi-pico-2.json"
+    },
+    {
+      "id": "nrf5340-dk-cpuapp",
+      "label": "nRF5340 DK application core",
+      "nuttx_board": "nrf5340-dk:nsh_cpuapp",
+      "nuttx_revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+      "required_config": {
+        "CONFIG_ARCH_BOARD_NRF5340_DK": "y",
+        "CONFIG_ARCH_CHIP_NRF5340_CPUAPP": "y"
+      },
+      "layout": "nrf5340-dk-cpuapp.json"
     }
   ],
   "process_targets": {
