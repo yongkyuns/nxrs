@@ -173,11 +173,41 @@ it also runs the production NuttX Rust owner with test native controls, covering
 partial startup, competing capture and stream requests, stalled submission and
 STOP, Busy retirement through the deadline, detached worker completion,
 reopen after retained cleanup, PCM16 configuration and exact buffer sizing,
-mono sample decoding/requeue and malformed block retirement. Actual target
-PCM16 lower-half/DMA operation, sustained delivery, stack and CPU cost still
-require target qualification. The
+mono sample decoding/requeue and malformed block retirement. The
 [capture fixture](../../tests/nuttx-std/audio/src/main.rs) checks named/default
-admission on a target; host checks do not qualify the target ABI or physical DMA.
-The ESP32-S3 std workflow builds and links that fixture against the real NuttX
-audio implementation with disposable signing keys. This is a build check;
-capturing microphone samples and measuring DMA timing still require the board.
+admission, ordered delivery, rejection, retirement and reopening.
+
+## Native PCM16 simulation
+
+With the [native simulator prerequisites](../../docs/nuttx-sim.md#native-tracker-on-apple-silicon),
+run the same Rust capture API through NuttX's file-backed audio lower half:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
+  --profile nuttx-sim-audio --bin audio-capture --command audio_capture \
+  --target-c-source tests/nuttx-std/audio/sim_init.c --out target/nuttx-sim-audio
+python3 tests/nuttx-std/audio/sim.py target/nuttx-sim-audio/nuttx/nuttx
+```
+
+On Apple Silicon the image passes 134 native ABI checks and the test verifies
+4,160 signed samples, ordered rejection at sample 1,280, and reopening.
+Physical PCM acquisition, sustained DMA delivery, stack and CPU cost still
+require target qualification. The ESP32-S3 workflow continues to build the
+same fixture against its existing I²S driver.
+
+## Nordic PDM integration
+
+The pinned nRF53 NuttX port has no PDM lower half. The nRF5340 can produce
+16 kHz PCM16 directly from a 1.28 MHz PDM clock with ratio 80, but the T5838
+specifies clock ranges of 0.4–0.8 and 2–3.7 MHz for its two voice modes.
+The IM72D128V01 specifies a normal-mode range of 1.2–1.65 MHz and is a possible
+reference replacement. See the [nRF5340 PDM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/pdm.html),
+[T5838 reference](https://invensense.tdk.com/wp-content/uploads/2022/08/AN-000278-T5838-Flex-EVB-User-Guide-v1.2.pdf)
+and [IM72D128V01 datasheet](https://www.infineon.com/assets/row/public/documents/30/49/infineon-im72d128-datasheet-en.pdf).
+
+The next native driver needs explicit board pins and a qualified crystal clock.
+Three DMA-accessible 640-byte audio buffers and one scratch buffer can provide
+continuous direct DMA with 2.5 KiB of sample storage. The HAL must honor the
+lower half's buffer count, and the driver must report starvation and stop DMA
+before returning buffers. This design still needs interrupt, cancellation,
+reopen and target-link qualification before admitting a Nordic audio profile.
