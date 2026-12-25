@@ -177,16 +177,20 @@ There is one control, live and history output slot and one small input frame.
 Finish any immutable partial TLS frame and flush before selecting the next
 control, live or history slot, in that priority order. A slow history ACK
 does not block the other slots. A queued history chunk waits for spare
-capacity; once selected, write/flush has a 500 ms deadline. Control writes
-have the same deadline from offer. A live block carries its own freshness
-deadline capped at 500 ms from offer. An expired untouched live block is
-reported explicitly; expiry of a partially admitted frame retires the peer.
-A partial received frame has a two-second deadline. A pending history ACK
-can wait within the existing Pairing lifetime without retaining a second
-record buffer. Only the existing execution owner performs I/O; radio service
-does not read or erase flash.
+capacity; once selected, its write/flush has a 100 ms deadline so a stalled
+partial history frame cannot monopolize the stream. At the modeled 10.5 kB/s
+live rate a maximum-size history frame represents about 25 ms of progress;
+the 100 ms deadline is an initial bound with margin, pending RF qualification.
+Control writes have a 500 ms deadline from offer. A live block carries its own
+freshness deadline capped at 500 ms from offer. An expired untouched live block
+is reported explicitly; expiry of a partially admitted frame retires the peer.
+A partial received frame has a two-second deadline. History must progress
+within five seconds from Resume or the previous exact ACK, including a storage
+read, waiting for spare capacity, and the next ACK. A timeout retires the
+peer; the replacement can resume at its last verified offset. Only the existing
+execution owner performs I/O; radio service does not read or erase flash.
 
-The host `Transfer` state is 928 bytes, including 680 bytes of frame storage
+The host `Transfer` state is 944 bytes, including 680 bytes of frame storage
 (74-byte control and input frames and two 266-byte output frames). The
 record provider's read buffer is caller-owned. At 50 audio blocks/s the
 wire carries 10.5 kB/s of application plaintext, plus TLS and BLE framing.
@@ -195,8 +199,9 @@ no per-frame heap allocation in the protocol code. The deterministic local
 peer tests deliver 1,000 IMA-sized blocks on a controlled 20 ms timeline
 with 64-byte write progress and five 2 ms service turns per block. They
 check independent wire bytes, partial reads and writes, flush stalls,
-prioritized live/control during missing history ACK, exact resume offsets,
-retirement and invalid/replayed frames. This covers the portable protocol
+prioritized live/control during missing history ACK, bounded history and
+partial-write progress, live expiry, exact resume offsets, retirement and
+invalid/replayed frames. This covers the portable protocol
 state machine. The native authenticated BLE data-plane rate, target stack,
 linked bytes and physical RF are still qualification gates.
 

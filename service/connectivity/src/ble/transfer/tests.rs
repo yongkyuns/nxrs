@@ -574,3 +574,138 @@ fn pending_tls_flush_retains_frame_and_defers_ack_admission() {
     receive(&mut transfer, &mut peer, now, &[]).unwrap();
     assert_eq!(transfer.take_history_request().unwrap().offset, 196);
 }
+
+#[test]
+fn history_progress_expires_without_storage_or_ack() {
+    let now = Instant::now() + Duration::from_secs(1);
+    for stage in 0..3 {
+        let mut transfer = Transfer::default();
+        let mut peer = TestPeer::new(Some(id(1)));
+        receive(
+            &mut transfer,
+            &mut peer,
+            now,
+            &packet(2, 1, &reference_position(CURSOR, 0)),
+        )
+        .unwrap();
+        let deadline = now + Duration::from_secs(5);
+        assert_eq!(transfer.next_deadline(), Some(deadline));
+        if stage >= 1 {
+            let demand = transfer.take_history_request().unwrap();
+            if stage == 2 {
+                transfer
+                    .offer_history(
+                        demand,
+                        Record {
+                            cursor: CURSOR,
+                            meta: meta(0),
+                            len: 200,
+                        },
+                        &[1; 200],
+                    )
+                    .unwrap();
+                drain(&mut transfer, &mut peer, now).unwrap();
+            }
+        }
+        let before = deadline - Duration::from_secs(1);
+        // Ordinary control traffic must not extend a stalled history request.
+        let controls = receive(&mut transfer, &mut peer, before, &packet(1, 2, b"ready")).unwrap();
+        assert_eq!(controls[0].payload(), b"ready");
+        assert_eq!(transfer.next_deadline(), Some(deadline));
+        assert!(matches!(
+            transfer.service_peer(&mut peer, deadline),
+            Err(Error::Timeout)
+        ));
+        assert_eq!(transfer.peer(), None);
+        assert_eq!(transfer.next_deadline(), None);
+        assert_eq!(peer.retirements, 1);
+
+        // Replacement peer starts from its saved committed cursor/offset.
+        peer.replace(id(2));
+        receive(
+            &mut transfer,
+            &mut peer,
+            deadline,
+            &packet(2, 1, &reference_position(CURSOR, 0)),
+        )
+        .unwrap();
+        let demand = transfer.take_history_request().unwrap();
+        transfer
+            .offer_history_status(demand, HistoryStatus::Unavailable)
+            .unwrap();
+        drain(&mut transfer, &mut peer, deadline).unwrap();
+        assert_eq!(transfer.next_deadline(), None);
+    }
+}
+
+#[test]
+fn partial_history_cannot_hold_live_and_control_indefinitely() {
+    let now = Instant::now() + Duration::from_secs(1);
+    for recover in [true, false] {
+        let mut transfer = Transfer::default();
+        let mut peer = TestPeer::new(Some(id(1)));
+        receive(
+            &mut transfer,
+            &mut peer,
+            now,
+            &packet(2, 1, &reference_position(CURSOR, 0)),
+        )
+        .unwrap();
+        let demand = transfer.take_history_request().unwrap();
+        transfer
+            .offer_history(
+                demand,
+                Record {
+                    cursor: CURSOR,
+                    meta: meta(0),
+                    len: 200,
+                },
+                &[1; 200],
+            )
+            .unwrap();
+        peer.credit = 1;
+        transfer.service_peer(&mut peer, now).unwrap();
+        assert_eq!(peer.output.len(), 1);
+        let send_deadline = now + Duration::from_millis(100);
+        assert_eq!(transfer.next_deadline(), Some(send_deadline));
+
+        transfer.offer_control(id(1), b"reply", now).unwrap();
+        let live_deadline = now + Duration::from_millis(30);
+        transfer
+            .offer_live(id(1), meta(320), &[7; 164], live_deadline, now)
+            .unwrap();
+        assert_eq!(transfer.next_deadline(), Some(live_deadline));
+        let turn = transfer.service_peer(&mut peer, live_deadline).unwrap();
+        assert_eq!(turn.expired_live.unwrap().first_sample, 320);
+        assert_eq!(transfer.next_deadline(), Some(send_deadline));
+
+        if recover {
+            peer.credit = usize::MAX;
+            drain(&mut transfer, &mut peer, live_deadline).unwrap();
+            assert_eq!(
+                frames(&peer.output).iter().map(|v| v.0).collect::<Vec<_>>(),
+                [5, 1]
+            );
+            let ack_at = now + Duration::from_secs(4);
+            receive(
+                &mut transfer,
+                &mut peer,
+                ack_at,
+                &packet(3, 1, &reference_position(CURSOR, 196)),
+            )
+            .unwrap();
+            assert_eq!(
+                transfer.next_deadline(),
+                Some(ack_at + Duration::from_secs(5))
+            );
+            assert_eq!(transfer.take_history_request().unwrap().offset, 196);
+        } else {
+            assert!(matches!(
+                transfer.service_peer(&mut peer, send_deadline),
+                Err(Error::Timeout)
+            ));
+            assert_eq!(transfer.peer(), None);
+            assert_eq!(peer.output.len(), 1);
+        }
+    }
+}

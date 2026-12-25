@@ -17,6 +17,8 @@ use wire::{
 pub use wire::{MAX_CONTROL_BYTES, MAX_HISTORY_CHUNK_BYTES, MAX_LIVE_BYTES};
 
 const SEND_TIMEOUT: Duration = Duration::from_millis(500);
+const HISTORY_SEND_TIMEOUT: Duration = Duration::from_millis(100);
+const HISTORY_PROGRESS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Running-program identity allocated by the authenticated Pairing handshake.
 pub type Peer = NonZeroU32;
@@ -224,6 +226,7 @@ pub struct Transfer {
     live_key: Option<LiveLoss>,
     history: Output<{ HEADER + MAX_BODY }>,
     history_state: HistoryState,
+    history_deadline: Option<Instant>,
 }
 
 impl Default for Transfer {
@@ -239,6 +242,7 @@ impl Default for Transfer {
             live_key: None,
             history: Output::default(),
             history_state: HistoryState::Idle,
+            history_deadline: None,
         }
     }
 }
@@ -268,6 +272,7 @@ impl Transfer {
             self.control.deadline,
             self.live.deadline,
             self.history.deadline,
+            self.history_deadline,
         ]
         .into_iter()
         .flatten()
@@ -296,6 +301,7 @@ impl Transfer {
         self.live_key = None;
         self.history.reset();
         self.history_state = HistoryState::Idle;
+        self.history_deadline = None;
     }
 
     /// Queue an opaque product control message. IDs are monotonic within
@@ -366,7 +372,8 @@ impl Transfer {
     }
 
     /// Claim one history demand; read its record on the storage owner.
-    /// Valid until peer replacement. A claimed demand retains no record bytes.
+    /// Valid until the history deadline or peer replacement. A claimed demand
+    /// retains no record bytes.
     pub fn take_history_request(&mut self) -> Option<HistoryDemand> {
         if let HistoryState::Requested {
             demand,
@@ -453,7 +460,12 @@ impl Transfer {
         Ok(())
     }
 
-    fn accept(&mut self, incoming: Incoming, peer: Peer) -> Result<Option<Control>, Error> {
+    fn accept(
+        &mut self,
+        incoming: Incoming,
+        peer: Peer,
+        now: Instant,
+    ) -> Result<Option<Control>, Error> {
         match incoming {
             Incoming::Control(control) => {
                 self.admit_request(control.id)?;
@@ -464,6 +476,10 @@ impl Transfer {
                 if !matches!(self.history_state, HistoryState::Idle) {
                     return Err(Error::UnexpectedHistory);
                 }
+                self.history_deadline = Some(
+                    now.checked_add(HISTORY_PROGRESS_TIMEOUT)
+                        .ok_or(Error::Timeout)?,
+                );
                 self.history_state = HistoryState::Requested {
                     demand: HistoryDemand {
                         peer,
@@ -490,8 +506,13 @@ impl Transfer {
                 }
                 demand.offset = next;
                 self.history_state = if next == total {
+                    self.history_deadline = None;
                     HistoryState::Idle
                 } else {
+                    self.history_deadline = Some(
+                        now.checked_add(HISTORY_PROGRESS_TIMEOUT)
+                            .ok_or(Error::Timeout)?,
+                    );
                     HistoryState::Requested {
                         demand,
                         claimed: false,
@@ -526,7 +547,11 @@ impl Transfer {
             None if self.control.busy() => Lane::Control,
             None if self.live.busy() => Lane::Live,
             None if self.history.busy() => {
-                self.history.deadline = Some(now.checked_add(SEND_TIMEOUT).ok_or(Error::Timeout)?);
+                self.history.deadline = Some(
+                    now.checked_add(HISTORY_SEND_TIMEOUT)
+                        .ok_or(Error::Timeout)?
+                        .min(self.history_deadline.ok_or(Error::UnexpectedHistory)?),
+                );
                 Lane::History
             }
             None => return Ok(()),
@@ -561,7 +586,10 @@ impl Transfer {
                             next,
                             total,
                         },
-                        None => HistoryState::Idle,
+                        None => {
+                            self.history_deadline = None;
+                            HistoryState::Idle
+                        }
                     };
                 }
             }
@@ -590,7 +618,9 @@ impl Transfer {
         if self
             .receiver
             .deadline()
-            .is_some_and(|deadline| now >= deadline)
+            .into_iter()
+            .chain(self.history_deadline)
+            .any(|deadline| now >= deadline)
         {
             return Err(Error::Timeout);
         }
@@ -603,13 +633,26 @@ impl Transfer {
                 return Err(Error::PeerRetired);
             }
             if let Some(incoming) = incoming {
-                turn.control = self.accept(incoming, peer)?;
+                let now = now.max(Instant::now());
+                if self
+                    .history_deadline
+                    .is_some_and(|deadline| now >= deadline)
+                {
+                    return Err(Error::Timeout);
+                }
+                turn.control = self.accept(incoming, peer, now)?;
             }
         }
         if io.peer() != Some(peer) {
             return Err(Error::PeerRetired);
         }
         let now = now.max(Instant::now());
+        if self
+            .history_deadline
+            .is_some_and(|deadline| now >= deadline)
+        {
+            return Err(Error::Timeout);
+        }
         if turn.expired_live.is_none() {
             turn.expired_live = self.expire_queued_live(now);
         }
