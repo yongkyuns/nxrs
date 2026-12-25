@@ -17,6 +17,7 @@ pub const SCREEN: Size = Size {
 };
 pub const STRIP_HEIGHT: u16 = 8;
 const TAB_HEIGHT: i32 = 42;
+const TAB_CENTERS: [i32; 3] = [70, 120, 170];
 const HEADER: Area = Area {
     x: 0,
     y: 0,
@@ -164,7 +165,11 @@ impl<D: Display> Watch<D> {
         };
         self.page = match gesture {
             Gesture::Tap(point) if TABS.contains(i32::from(point.x), i32::from(point.y)) => {
-                Page::ALL[usize::from(point.x) / 80]
+                let index = TAB_CENTERS
+                    .windows(2)
+                    .filter(|pair| i32::from(point.x) >= (pair[0] + pair[1]) / 2)
+                    .count();
+                Page::ALL[index]
             }
             Gesture::Up => Page::ALL[(self.page.index() + 1).min(Page::ALL.len() - 1)],
             Gesture::Down => Page::ALL[self.page.index().saturating_sub(1)],
@@ -316,7 +321,7 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
 fn tabs(canvas: &mut Raster<'_>, page: Page) {
     // Keep labels within the center of a round 240-pixel panel while
     // retaining three generous touch targets on the reference viewport.
-    for (index, (center, label)) in [70, 120, 170]
+    for (index, (center, label)) in TAB_CENTERS
         .into_iter()
         .zip([b"HOME".as_slice(), b"ACT", b"MSG"])
         .enumerate()

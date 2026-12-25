@@ -64,4 +64,5 @@ The health, recorder, authenticated peer, notification content, alarm,
 power-policy, Nordic display/touch driver and NuttX SIM integration work
 remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
 child issues. The host test establishes portable presentation behavior and
-allocation cost at the modeled display boundary.
+allocation cost at the modeled display boundary. The firmware owner loop,
+retry deadlines and touch retirement still require target or SIM qualification.

@@ -3,8 +3,8 @@
   {"id": 2, "at_us": 100000, "event": {"kind":"readings", "utc_minute": 29490960, "battery_percent": 81, "connected": true, "steps": 1284, "heart_rate_bpm": 72, "unread_notifications": 2}},
   {"id": 3, "at_us": 200000, "event": {"kind":"tap", "x":120, "y":222, "missed":false}},
   {"id": 4, "at_us": 300000, "event": {"kind":"tap", "x":200, "y":222, "missed":true}},
-  {"id": 5, "at_us": 400000, "event": {"kind":"tap", "x":200, "y":222, "missed":false}},
+  {"id": 5, "at_us": 400000, "event": {"kind":"tap", "x":151, "y":222, "missed":false}},
   {"id": 6, "at_us": 500000, "event": {"kind":"readings", "utc_minute": 29490960, "battery_percent": 80, "connected": false, "steps": 1284, "heart_rate_bpm": null, "unread_notifications": null}},
-  {"id": 7, "at_us": 600000, "event": {"kind":"tap", "x":40, "y":222, "missed":false}},
+  {"id": 7, "at_us": 600000, "event": {"kind":"tap", "x":90, "y":222, "missed":false}},
   {"id": 8, "at_us": 60000000, "event": {"kind":"readings", "utc_minute": 29490961, "battery_percent": 80, "connected": false, "steps": 1284, "heart_rate_bpm": null, "unread_notifications": null}}
 ]
