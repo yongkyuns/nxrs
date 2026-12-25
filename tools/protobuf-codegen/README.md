@@ -36,3 +36,22 @@ temporary file and comparing it in CI. Firmware builds require no host generator
 
 [Motion Tracker sensor export](../../service/telemetry/README.md#protobuf-sensor-export)
 uses this workflow for a real bounded telemetry protocol.
+
+For the browser tracker peer, generate the offline decoder with the pinned
+JavaScript tools. From the repository root:
+
+```sh
+pnpm --dir tools/protobuf-codegen/browser install --frozen-lockfile
+tools/protobuf-codegen/browser/generate.sh service/telemetry/proto/sensor.proto \
+  tests/browser/tracker-demo/sensor.pb.mjs
+```
+
+For the iPhone, use `protoc-gen-swift` from the SwiftProtobuf 1.29.0 release:
+
+```sh
+protoc -I service/telemetry/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
+  service/telemetry/proto/sensor.proto
+```
+
+The generated bindings are versioned with the schema. Browser runtime assets do
+not fetch a decoder or library from the network.

@@ -175,8 +175,9 @@ and syslog (`0x80`) flags. GNSS details are included by default. The existing
 four-byte `0xa5 0x05` header and little-endian payload length frame a
 standard `SensorBatch` payload (at most 600 bytes). Use the schema to decode
 it independently of Rust. The existing v1–v4 requests remain available to clients
-that use those formats. The Protobuf request uses the existing notification
-stream without the relay request used by version 4.
+that use those formats. Clients prefer `NXRS 0x05` when the tracker advertises `export_version: 5`.
+Use `NXRS 0x06` for the same Protobuf batches with the existing phone relay;
+the frame version remains 5.
 
 Each frame includes up to two packed IMU blocks, complete GNSS fixes, and an
 optional UTC anchor. A block carries the first sequence and timestamp, packed
@@ -229,8 +230,21 @@ acknowledgments and a PPP/TLS reconnect. The capture occupied at most 56 of
 982 slots and the source lag peaked at 450 ms before recovering to zero.
 The legacy reconnection and three checked restart cycles reclaimed the
 workspace and both heaps, with stable fragmentation and stack usage. The
-existing stack guard test passed. The CoreS3 physical runtime remains a
-separate qualification.
+existing stack guard test passed.
+
+The two-core CoreS3 with PSRAM and display replayed recorded IMU and GNSS
+inputs through the production tracker and automated iPhone recorder. A passing
+80-second Protobuf recording contained 7,952 readings per IMU and 160 GNSS fixes,
+with zero gaps or interruptions during three WPA2 reconnects. The full fixture
+completed 49,503 fusion inputs with zero continuity resets, and BLE capture
+peaked at 32 of 978 slots. The internal heap had 148,912 bytes free before
+startup and 149,320 bytes free after shutdown. An earlier run reported LCD initialization failure
+and a BLE acknowledgment stall after alignment. The capture filled and only
+5,213 contiguous samples per IMU reached the recording in 80 seconds. A USB
+reset restored the display and the repeat passed on the same firmware. The
+cause of the intermittent first-run transport stall remains unconfirmed.
+The iPhone recorder now optionally checks counts against elapsed wall time, in
+addition to checking sequence continuity and the device's source cadence.
 
 
 ## Diagnostic byte stream
@@ -417,9 +431,10 @@ and stream behavior. Native mutex/atomic progress, NuttX ABI, target stack
 headroom, firmware footprint and physical throughput remain separate
 qualification gates.
 
-Paired notification peers may opt into a relay by requesting `NXRS\x04`
-after seeing `"relay":1` in a summary. The GNSS and diagnostic request flags
-remain independently negotiable.
+Paired notification peers may opt into a relay by requesting `NXRS\x06`
+for Protobuf or `NXRS\x04` for the earlier timed format after seeing
+`"relay":1` in a summary. Position and diagnostic flags remain independently
+negotiable.
 The relay carries one ordered stream between the tracker and a phone-approved
 IPv4 endpoint while telemetry and map responses retain their framing. Each
 frame starts with `A6`, a kind (1 open, 2 data, 3 close), a nonzero big-endian

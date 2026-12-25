@@ -73,9 +73,11 @@ async function capture(page, last) {
         }
         const sequences = ['imu1', 'imu2', 'gnss'].map(id => Number(document.getElementById(id).dataset.sequence));
         if (!sequences.every((sequence, i) => Number.isFinite(sequence) && sequence > previous[i])) return null;
+        const sensorCounts = document.getElementById('count').dataset.sensorCounts?.split(',').map(Number);
+        if (!sensorCounts?.every(count => count > 0)) return null;
         const core = document.getElementById('cores').dataset;
         return {
-            sequences, cores: Number(core.count), h4Rx: Number(core.h4Rx), h4Tx: Number(core.h4Tx),
+            sequences, sensorCounts, cores: Number(core.count), h4Rx: Number(core.h4Rx), h4Tx: Number(core.h4Tx),
             imu1: document.getElementById('imu1').textContent,
             imu2: document.getElementById('imu2').textContent,
             gnss: document.getElementById('gnss').textContent,
@@ -181,16 +183,20 @@ async function checkPairing(page, demo, submit) {
         return matching > 28000;
     }, null, { timeout: 35000 });
     const afterMap = await capture(demo, sequences);
+    assert(afterMap.sensorCounts.every((count, index) => count > samples.at(-1).sensorCounts[index]));
     assert(!/insufficient tile storage/.test(await demo.locator('#serial').textContent()));
     await demo.getByText('Firmware console', { exact: true }).click();
     const command = demo.getByLabel('NSH command');
     await command.fill('ps');
     await command.press('Enter');
-    await demo.waitForFunction(() => document.getElementById('serial').textContent.includes('BT_Conn_Tx'),
-                               null, { timeout: 6000 });
+    await demo.waitForFunction(() => {
+        const output = document.getElementById('serial').textContent;
+        if (/ps: opendir failed/.test(output)) throw new Error('NuttShell ps could not open procfs');
+        return /BT[ _]Conn[ _]Tx/.test(output);
+    }, null, { timeout: 6000 });
     const output = await demo.locator('#serial').textContent();
     const stacks = Object.fromEntries(['BT_HCI_Tx', 'BT_Conn_Tx'].map(name => {
-        const match = output.match(new RegExp(`(\\d+)\\s+(\\d+)\\s+\\d+\\.\\d+%!?\\s+${name}`));
+        const match = output.match(new RegExp(`(\\d+)\\s+(\\d+)\\s+\\d+\\.\\d+%!?\\s+${name.replaceAll('_', '[ _]')}`));
         assert(match, `missing stack data for ${name}`);
         const [, size, used] = match.map(Number);
         assert(size - used >= 512, `${name} stack headroom ${size - used}`);

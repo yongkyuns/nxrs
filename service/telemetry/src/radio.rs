@@ -17,6 +17,7 @@ use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
+const PROTOBUF_WITH_RELAY: u8 = 6;
 const SYSLOG_REQUEST: u8 = 0x80;
 const POSITION_REQUEST_FLAG: u8 = 0x40;
 const GNSS_REQUEST_FLAG: u8 = 0x20;
@@ -143,7 +144,10 @@ impl Export {
     }
 
     fn relay_requested(&self) -> bool {
-        self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS == TIMED_WITH_RELAY
+        matches!(
+            self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS,
+            TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY
+        )
     }
 
     fn read_request(&mut self, stream: &mut impl Read) -> io::Result<()> {
@@ -164,6 +168,7 @@ impl Export {
                     let request = self.request[REQUEST_LEN - 1];
                     let version = match request & !REQUEST_FLAGS {
                         TIMED_WITH_RELAY => Version::Timed,
+                        PROTOBUF_WITH_RELAY => Version::Protobuf,
                         version => {
                             Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
                         }
@@ -806,6 +811,7 @@ mod tests {
             (3, Version::Timed),
             (4, Version::Timed),
             (5, Version::Protobuf),
+            (6, Version::Protobuf),
         ] {
             for opt_in in [false, true] {
                 let mut export = Export::default();
@@ -815,12 +821,15 @@ mod tests {
                 export.read_request(&mut source).unwrap();
                 assert_eq!(export.version, Some(version));
                 assert_eq!(export.syslog, opt_in);
-                assert_eq!(export.relay_requested(), request == TIMED_WITH_RELAY);
+                assert_eq!(
+                    export.relay_requested(),
+                    matches!(request, TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY)
+                );
                 // Sensor framing remains the original version number.
                 assert_eq!(export.version.unwrap() as u8, version as u8);
             }
         }
-        for version in [0, 6, 0x80, 0x86, 0xff] {
+        for version in [0, 7, 0x80, 0x87, 0xff] {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = version;

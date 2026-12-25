@@ -1,6 +1,6 @@
 # Motion Tracker in the browser
 
-How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The recorded drive runs the application on single-core NuttX SIM compiled to WebAssembly, so you can replay a long drive in seconds. The live sensor scenario boots two-core NuttX firmware for ESP32-S3. Both draw the actual firmware dashboard and exchange sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
+How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The recorded drive runs the application on single-core NuttX SIM compiled to WebAssembly, so you can replay a long drive in seconds. The live sensor scenario boots two-core NuttX firmware for an ESP32-S3 module with modeled PSRAM. Both draw the actual firmware dashboard and exchange sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
 
 Use the demo to follow the sensor, display and telemetry paths together, then see how the profile selects their underlying NuttX resources. The [device emulation guide](emulation.md) explains the differences between these execution environments. Physical sensors and radio behavior need separate board tests.
 
@@ -234,7 +234,7 @@ rendered by the firmware.
 Tapping **PAIR** tells the firmware to advertise its GATT service and draw a QR
 with a fresh pre-shared key. In both execution environments, the simulated
 entropy source uses Web Crypto through the selected backend. The browser worker decodes the firmware's actual
-pixels, discovers the tracker service and its read and write characteristics,
+pixels, discovers the tracker notification and write characteristics,
 then starts a TLS 1.2 PSK session with a Mbed TLS WebAssembly client.
 The [browser package](../../tests/browser/tracker-demo/README.md) documents
 the third-party inputs.
@@ -243,12 +243,12 @@ The worker's controller and central exchange HCI H4 packets with the NuttX
 Bluetooth host through emulated UART2 in the quick demo or the RAM UART in
 the recorded drive. The ESP32-S3 interrupt matrix handles the quick demo
 UART interrupts. The GATT characteristics carry encrypted TLS
-records. This fixture exercises the supported read/write GATT transport. The
-physical phone can also negotiate notification-based export, which needs its
-own qualification. Radio airtime and the phone OS Bluetooth stack are outside
-this model. The browser displays readings only after the client authenticates
-and decrypts the stream. The report counter and source sequences demonstrate
-that further samples arrive on the same connection.
+records. The browser and iPhone clients prefer notification-based Protobuf
+export, using the [shared sensor schema](../../service/telemetry/README.md#protobuf-sensor-export).
+The central acknowledges received ciphertext offsets, and the peer checks
+consecutive sequences for each source. The sensor-reading counter advances
+with the decoded samples after TLS authentication. Radio airtime and the
+phone OS Bluetooth stack are outside this browser model.
 
 When the MAP tab requests a tile, its coordinates arrive in an authenticated
 sensor summary. The [browser tile fixture](../../tests/browser/tracker-demo/map-tile.mjs)

@@ -32,9 +32,12 @@ the shared native I²C/SPI fixture, native RAM-backed settings and browser
 peer components. The worker-specific adapters carry UART and mailbox data.
 `tracker-peer.mjs` owns the shared browser pairing and map behavior, and
 `../nuttx-sim/ram-uart.mjs` supplies the generic RAM UART transport for SIM.
-The central uses ATT read/write transport and real TLS. The notification-based
-phone transport, physical BLE behavior and CoreS3 peripheral timing need their
-own qualification.
+The central subscribes to GATT notifications and acknowledges encrypted byte
+offsets through ATT writes. It uses the same Protobuf sensor batches and real
+TLS session as the iPhone. The paired phone counter includes the number of raw
+sensor readings received. The peer checks each source's sequence continuity.
+Radio airtime, the phone OS and CoreS3 peripheral timing need their own
+qualification.
 
 Serve the generated directory through HTTPS or `127.0.0.1` for Web Crypto.
 The two workloads run in browser workers and need no external relay. Website CI
@@ -129,7 +132,7 @@ python3 tests/browser/tracker-demo/sim/verify.py \
 ```
 
 The verifier drives pointer actions, pairing, speed changes, native SPI display,
-map replies and complete recorded sensor counts. It checks NuttX task restart
+map replies and Protobuf sensor counts. It checks NuttX task restart
 and semaphore behavior and verifies 431,290 fusion inputs with zero queue drops
 or continuity resets. The current tracker treats finite sensor-session
 exhaustion as a fault, so the verifier expects exit status 1 after the full
@@ -157,3 +160,17 @@ inputs with zero continuity resets or sensor queue drops. Two real-time
 measurement windows received 9.11 and 8.79 compact frames per second while
 map transport was active. The last run exchanged 100 map replies and received
 16,626 valid fused positions, including 1,563 during GNSS outages.
+
+With Protobuf export enabled, the complete SIM run processed all 431,290
+fusion inputs with zero continuity resets. The browser received 213,652
+consecutive readings from each IMU after pairing and all 3,710 GNSS fixes,
+along with 100 map replies and 10.06 position frames per second at 1×. The
+35:48 drive completed in 21.39 seconds of host time, including the interactive
+speed checks. The idle-task stack reclamation fix allows normal teardown at
+recording EOF.
+The two-core live demo uses the modeled 8 MiB PSRAM module for the same
+capture, display and map workload. Chromium verified advancing Protobuf
+samples and four rendered tiles on each of two boots. The native HCI and
+connection transmit workers retained 1,488 and 1,984 bytes of stack headroom,
+respectively. Full-packet writes in the NuttX H4 UART shim preserve frame
+boundaries during concurrent tile traffic and sensor notifications.
