@@ -1,3 +1,16 @@
+diff --git a/boards/Kconfig b/boards/Kconfig
+--- a/boards/Kconfig
++++ b/boards/Kconfig
+@@ -4602,6 +4602,9 @@
+ if ARCH_BOARD_THINGY52
+ source "boards/arm/nrf52/thingy52/Kconfig"
+ endif
++if ARCH_BOARD_NRF5340_DK
++source "boards/arm/nrf53/nrf5340-dk/Kconfig"
++endif
+ if ARCH_BOARD_THINGY91_NRF52
+ source "boards/arm/nrf52/thingy91-nrf52/Kconfig"
+ endif
 diff --git a/boards/arm/nrf53/nrf5340-dk/Kconfig b/boards/arm/nrf53/nrf5340-dk/Kconfig
 --- a/boards/arm/nrf53/nrf5340-dk/Kconfig
 +++ b/boards/arm/nrf53/nrf5340-dk/Kconfig
