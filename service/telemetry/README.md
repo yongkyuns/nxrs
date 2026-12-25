@@ -178,6 +178,16 @@ behind the sensor data. The next admitted batch takes the current qualified
 estimate. The additional plaintext allowance is at most 290 bytes/s, without
 starting a separate TLS write or reserving another worker or capture queue.
 
+When the dashboard advertises `temperature_version:1`, a timed export client can
+set request bit `0x20`. Tags 4 and 5 carry primary and secondary die temperature.
+Each has an independent sequence, the same monotonic millisecond epoch and UTC
+offset as motion, followed by Celsius f32 and a u32 sub-millisecond remainder
+(0–999 µs). The canonical NaN bit pattern denotes a failed reading. The record
+uses the existing exclusive IMU capture publisher and pool; admission reserves
+one extra record per second per configured IMU. Older clients never receive
+temperature tags. On native CoreS3 profiles verify the matched firmware footprint
+and continuous motion delivery before deployment.
+
 Collector readers must dispatch `kind: "syslog"` separately from
 `kind: "summary"`. The physical bench collector validates and records the raw
 hex chunks. The iOS client decodes negotiated chunks without refreshing sensor

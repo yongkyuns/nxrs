@@ -1,8 +1,8 @@
 //! Optional instrumentation of the actual capture publication boundary.
 //! Test orchestration belongs to the consumer; normal record calls are unchanged.
 use super::{CapturePublisher, Sample};
-pub use messaging::pooled::{Rejected, Stage};
 use crate::observations::Measurement;
+pub use messaging::pooled::{Rejected, Stage};
 
 /// Publish with hooks inside the reserved capture pool.
 ///
@@ -20,6 +20,7 @@ pub fn record_with_hooks(
             index
         }
         Measurement::Gnss(_) => 2,
+        Measurement::Temperature(_, _) => panic!("raw-motion publication probe expects a motion or GNSS record"),
     };
     assert_eq!(
         source,

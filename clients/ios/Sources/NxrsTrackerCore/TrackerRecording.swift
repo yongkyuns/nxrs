@@ -32,6 +32,9 @@ public final class TrackerRecording: @unchecked Sendable {
         var missed_before: UInt32?
         var accel_mps2: [Float]?
         var gyro_rps: [Float]?
+        var timestamp_us: UInt64?
+        var temperature_c: Float?
+        var temperature_status: String?
         var lat_deg: Double?
         var lon_deg: Double?
         var speed_mps: Float?
@@ -57,8 +60,8 @@ public final class TrackerRecording: @unchecked Sendable {
     private let working: URL
     private let completed: @Sendable (Result<Saved, Error>) -> Void
     private var handle: FileHandle?
-    private var lastSequence: [UInt32?] = [nil, nil, nil]
-    private var lastTime: [UInt64?] = [nil, nil, nil]
+    private var lastSequence: [UInt32?] = [nil, nil, nil, nil, nil]
+    private var lastTime: [UInt64?] = [nil, nil, nil, nil, nil]
     private var hasSamples = false
     private var interrupted = false
     private var hasLoss = false
@@ -133,6 +136,13 @@ public final class TrackerRecording: @unchecked Sendable {
                     index = source
                     row = Row(type: "imu", source: Self.names[index], sequence: sequence, received_ms: time,
                               utc_ms: utc, accel_mps2: acceleration, gyro_rps: gyro)
+                case let .temperature(source, sequence, time, timestampUS, celsius, utc):
+                    guard (0..<2).contains(source) else { throw CocoaError(.fileWriteUnknown) }
+                    index = source + 3
+                    row = Row(type: "temperature", source: Self.names[source], sequence: sequence,
+                              received_ms: time, utc_ms: utc, timestamp_us: timestampUS, temperature_c: celsius,
+                              temperature_status: celsius == nil ? "unavailable" : "live")
+                    if celsius == nil { self.hasLoss = true }
                 case let .fix(sequence, time, latitude, longitude, speed, utc):
                     index = 2
                     row = Row(type: "gnss", source: Self.names[index], sequence: sequence, received_ms: time,
@@ -188,7 +198,7 @@ public final class TrackerRecording: @unchecked Sendable {
 
     public func resume() {
         submit(1) {
-            self.lastSequence = [nil, nil, nil]
+            self.lastSequence = [nil, nil, nil, nil, nil]
             try self.write([Row(type: "resume")])
         }
     }

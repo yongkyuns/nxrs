@@ -5,6 +5,38 @@ import XCTest
 @testable import NxrsTrackerCore
 
 final class TrackerTelemetryTests: XCTestCase {
+    func testTemperatureRecordRetainsIndependentSequenceAndCaptureMicroseconds() throws {
+        let advertisement = Data((#"{"v":1,"temperature_version":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"}}"# + "\n").utf8)
+        // Identical timed payload layout to Rust's temperature capture test.
+        var frame = Data([0xa5, 3, 29, 0])
+        func append<T: FixedWidthInteger>(_ word: T) {
+            var value = word.littleEndian
+            withUnsafeBytes(of: &value) { frame.append(contentsOf: $0) }
+        }
+        append(Int64(10000))
+        frame.append(4)
+        append(UInt32(7))
+        append(UInt64(1234))
+        append(Float(32).bitPattern)
+        append(UInt32(567))
+        var parser = TrackerExportFrames()
+        var samples: [TrackerMeasurement] = []
+        try parser.receive(advertisement, snapshot: { XCTAssertEqual($0.temperatureVersion, 1) }, measurement: { _ in XCTFail() })
+        for byte in frame {
+            try parser.receive(Data([byte]), snapshot: { _ in XCTFail() }, measurement: { samples.append($0) })
+        }
+        XCTAssertEqual(samples, [.temperature(index: 0, sequence: 7, receivedMS: 1234, timestampUS: 1_234_567, celsius: 32, utcMS: 11_234)])
+        XCTAssertEqual(TrackerExportFrames.includingTemperature(TrackerExportFrames.relayRequest).last, 0x24)
+        var unavailable = frame
+        unavailable[12] = 5
+        unavailable.replaceSubrange(25..<29, with: [0, 0, 0xc0, 0x7f])
+        try parser.receive(unavailable, snapshot: { _ in XCTFail() }, measurement: { samples.append($0) })
+        XCTAssertEqual(samples.last, .temperature(index: 1, sequence: 7, receivedMS: 1234,
+            timestampUS: 1_234_567, celsius: nil, utcMS: 11_234))
+        var legacy = TrackerExportFrames()
+        XCTAssertThrowsError(try legacy.receive(frame, snapshot: { _ in XCTFail() }, measurement: { _ in XCTFail() }))
+    }
+
     func testPositionFrameNegotiatesAndSurvivesArbitraryReadSplits() throws {
         let dashboard = Data((#"{"v":1,"position_version":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"}}"# + "\n").utf8)
         var frame = Data([0xa7, 1, 2])

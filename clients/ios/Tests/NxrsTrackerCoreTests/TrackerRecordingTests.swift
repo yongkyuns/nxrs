@@ -6,6 +6,27 @@ final class TrackerRecordingTests: XCTestCase {
     private let imu = TrackerMeasurement.imu(index: 0, sequence: 10, receivedMS: 100,
                                               accel: [1, 0, 9.8], gyro: [0, 1, 0], utcMS: 1_000)
 
+    func testTemperatureArchivesKeepMotionAndTemperatureSequencesSeparate() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saved: TrackerRecording.Saved = try await withCheckedThrowingContinuation { continuation in
+            let recorder = TrackerRecording(directory: folder) { continuation.resume(with: $0) }
+            recorder.append([imu,
+                             .temperature(index: 0, sequence: 1, receivedMS: 110, timestampUS: 110_345, celsius: 32),
+                             .imu(index: 0, sequence: 11, receivedMS: 120, accel: [1,0,9.8], gyro: [0,1,0]),
+                             .temperature(index: 1, sequence: 8, receivedMS: 125, timestampUS: 125_111, celsius: 31),
+                             .temperature(index: 0, sequence: 2, receivedMS: 1110, timestampUS: 1_110_456, celsius: 32.1)])
+            recorder.finish()
+        }
+        let rows = try read(saved.url)
+        XCTAssertTrue(saved.complete)
+        XCTAssertEqual(rows.compactMap { $0["type"] as? String }, ["header", "imu", "temperature", "imu", "temperature", "temperature", "end"])
+        XCTAssertEqual(rows[2]["timestamp_us"] as? Int, 110_345)
+        XCTAssertEqual(rows[2]["temperature_c"] as? Double, 32)
+        XCTAssertNil(rows[3]["missed_before"])
+        XCTAssertEqual(try TrackerPlayback.read(saved.url).counts, [2,0,0])
+    }
+
     func testRecordsSourceTimestampsGapsAndReconnects() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

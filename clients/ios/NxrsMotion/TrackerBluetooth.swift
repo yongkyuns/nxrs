@@ -991,6 +991,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             negotiated = TrackerExportFrames.includingPositions(negotiated)
             positionsRequested = true
         }
+        if telemetry.temperatureVersion == 1 && (request == TrackerExportFrames.timedRequest || request == TrackerExportFrames.relayRequest) {
+            negotiated = TrackerExportFrames.includingTemperature(negotiated)
+        }
         tlsClient.send(content: negotiated, completion: .contentProcessed { [weak self] error in
             guard let self, self.generation == token, error != nil else { return }
             self.recover("Could not request sensor export")

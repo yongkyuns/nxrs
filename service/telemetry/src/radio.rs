@@ -5,7 +5,7 @@ mod relay;
 pub use relay::RelayStream;
 
 use super::{
-    export::{Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
+    export::{Capture, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX, Version},
     publication::Publisher,
     wire,
 };
@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 const TIMED_WITH_RELAY: u8 = 4;
 const SYSLOG_REQUEST: u8 = 0x80;
 const POSITION_REQUEST_FLAG: u8 = 0x40;
-const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST_FLAG;
+const TEMPERATURE_REQUEST_FLAG: u8 = 0x20;
+const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST_FLAG | TEMPERATURE_REQUEST_FLAG;
 const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 // Single-byte subscription at a legacy input frame boundary. Existing map
@@ -55,8 +56,8 @@ impl PositionStream {
 }
 use text::Text;
 
-use connectivity::ble::{listen, Pairing, Wake};
 pub use connectivity::ble::{BleServices, BleStatus, BleView, PairingError};
+use connectivity::ble::{Pairing, Wake, listen};
 
 /// Open the selected BLE services. The caller's identity outlives the session.
 pub fn pair<'a>(
@@ -104,6 +105,7 @@ struct Export {
     version: Option<Version>,
     syslog: bool,
     positions: bool,
+    temperatures: bool,
     pending_start: bool,
     bytes: [u8; MAX_BYTES + wire::POSITION_FRAME_BYTES],
     len: usize,
@@ -121,6 +123,7 @@ impl Default for Export {
             version: None,
             syslog: false,
             positions: false,
+            temperatures: false,
             pending_start: false,
             bytes: [0; MAX_BYTES + wire::POSITION_FRAME_BYTES],
             len: 0,
@@ -165,6 +168,10 @@ impl Export {
                     });
                     self.syslog = request & SYSLOG_REQUEST != 0;
                     self.positions = request & POSITION_REQUEST_FLAG != 0;
+                    self.temperatures = request & TEMPERATURE_REQUEST_FLAG != 0;
+                    if self.temperatures && self.version != Some(Version::Timed) {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
                     self.pending_start = true;
                 }
             }
@@ -175,7 +182,7 @@ impl Export {
     }
 
     fn start(&mut self, capture: &mut Capture, now: Instant) -> io::Result<bool> {
-        if !self.pending_start || !capture.enable()? {
+        if !self.pending_start || !capture.enable_temperatures(self.temperatures)? {
             return Ok(false);
         }
         self.pending_start = false;
@@ -753,6 +760,30 @@ mod tests {
     use super::super::export::tests::{decode, fix, fixture, imu, pause_record};
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn temperature_negotiation_requires_timed_export() {
+        for request in [3, 4] {
+            let mut export = Export::default();
+            let mut bytes = *b"NXRS\0";
+            bytes[4] = request | TEMPERATURE_REQUEST_FLAG;
+            export.read_request(&mut bytes.as_slice()).unwrap();
+            assert!(export.temperatures);
+            assert_eq!(export.version, Some(Version::Timed));
+        }
+        for request in [1, 2] {
+            let mut export = Export::default();
+            let mut bytes = *b"NXRS\0";
+            bytes[4] = request | TEMPERATURE_REQUEST_FLAG;
+            assert_eq!(
+                export
+                    .read_request(&mut bytes.as_slice())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
 
     #[test]
     fn syslog_opt_in_preserves_all_legacy_sensor_versions() {

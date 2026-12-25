@@ -35,19 +35,14 @@ pub trait Device: Sealed + Sync {
         sink: S,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError>;
 
-    /// Opt into one temperature observation per second on the acquisition worker.
-    /// The observer must be bounded and nonblocking; read failures are explicit.
-    #[cfg(feature = "probe")]
-    fn open_with_temperature<
-        S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
-        T: FnMut(crate::probe::TemperatureReading) + Send + 'static,
-    >(
+    /// Acquire motion and, when supported, one die-temperature reading per second.
+    /// Unsupported temperature hardware still supplies ordinary motion events.
+    fn open_with_temperature<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
         &'static self,
-        _config: Config,
-        _sink: S,
-        _temperature: T,
+        config: Config,
+        sink: S,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
-        Err::<(Unconfigured, AppliedConfig), _>(DeviceError::Unsupported)
+        self.open(config, sink)
     }
 
     fn open_default<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
@@ -102,10 +97,20 @@ pub struct ImuSample {
     pub gyro_rps: [f32; 3],
 }
 
+/// One die-temperature observation using the shared monotonic clock.
+/// Sequence is independent of the motion stream. A read failure retains its epoch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TemperatureReading {
+    pub sequence: u64,
+    pub timestamp_us: u64,
+    pub temperature_c: Result<f32, DeviceError>,
+}
+
 /// Normalized task-context delivery. Faults also remain observable through join().
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     Sample(ImuSample),
+    Temperature(TemperatureReading),
     Failed(DeviceError),
 }
 

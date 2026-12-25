@@ -412,6 +412,7 @@ fn start_sensors(
     for result in [
         sensors.start_imu(
             0,
+            reserve_export,
             primary,
             primary_publisher,
             events.clone(),
@@ -438,6 +439,7 @@ fn start_sensors(
     if required.is_ok() && secondary_present {
         if let Err(fault) = sensors.start_imu(
             1,
+            reserve_export,
             secondary,
             secondary_publisher,
             events.clone(),
