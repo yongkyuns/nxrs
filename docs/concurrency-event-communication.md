@@ -361,7 +361,7 @@ supplies the following product budget:
 | Idle lifetime | The arena remains allocated until final endpoint teardown, including between BLE sessions and joined worker reuse |
 | Runs without export | A headless run without `--ble` reserves no pool; display runs reserve for later pairing |
 | Stall and burst | 4.5 seconds at the resolved IMU rates, 2 Hz GNSS and 64 additional burst records must fit the selected pool |
-| Nominal workload | Two 100 Hz IMUs and 2 Hz GNSS reserve 973 slots including the burst allowance |
+| Nominal workload | Two 100 Hz IMUs and 2 Hz GNSS reserve 982 slots including the burst allowance and two slots per GNSS fix |
 | GNSS rate | 2 Hz is the current product-profile assumption; the portable device API does not expose a rate query |
 | Excess traffic | First true capacity failure closes the epoch and retains its exact missing key |
 | Epoch lifetime | 131,071 successful opens per acquisition lifetime, then an explicit exhaustion error; no wrap or silent stale reuse |

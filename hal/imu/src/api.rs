@@ -29,6 +29,10 @@ pub trait Device: Sealed + Sync {
     fn id(&self) -> &'static str;
     fn default_config(&self) -> Result<Config, DeviceError>;
     fn resolve(&self, config: Config) -> Result<AppliedConfig, DeviceError>;
+    /// Whether this device supports die-temperature measurement.
+    fn supports_temperature(&self) -> bool {
+        false
+    }
     fn open<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
         &'static self,
         config: Config,
@@ -37,7 +41,9 @@ pub trait Device: Sealed + Sync {
 
     /// Acquire motion and, when supported, one die-temperature reading per second.
     /// Unsupported temperature hardware still supplies ordinary motion events.
-    fn open_with_temperature<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
+    fn open_with_temperature<
+        S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
+    >(
         &'static self,
         config: Config,
         sink: S,

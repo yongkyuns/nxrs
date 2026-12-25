@@ -36,6 +36,7 @@ impl<const MODEL: u8> Imu for Sensor<MODEL> {
         max_delivery_interval_us: 10_000,
     };
     const BUFFERING: Buffering = Buffering::Fifo;
+    const TEMPERATURE_SUPPORTED: bool = true;
     type Settings = ();
     fn resolve(config: Config) -> Result<((), AppliedConfig), Error> {
         peripheral::imu::select_rate(config, [50_000, 100_000], core::convert::identity)

@@ -18,6 +18,7 @@ struct TrackerHistory: Sendable {
         let latitude: Double
         let longitude: Double
         let speed: Float
+        let details: TrackerGNSSDetails?
         var id: UInt32 { sequence }
     }
 
@@ -60,9 +61,9 @@ struct TrackerHistory: Sendable {
             motion[index].append(Motion(sequence: sequence, receivedMS: time, utcMS: utc, acceleration: acceleration, gyro: gyro))
         case .temperature:
             break
-        case let .fix(sequence, time, latitude, longitude, speed, utc):
+        case let .fix(sequence, time, latitude, longitude, speed, utc, details):
             guard counts[2].accept(sequence, time: time) else { return }
-            positions.append(Position(sequence: sequence, receivedMS: time, utcMS: utc, latitude: latitude, longitude: longitude, speed: speed))
+            positions.append(Position(sequence: sequence, receivedMS: time, utcMS: utc, latitude: latitude, longitude: longitude, speed: speed, details: details))
         }
     }
 

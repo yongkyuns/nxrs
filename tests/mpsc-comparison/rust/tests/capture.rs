@@ -191,6 +191,7 @@ fn capture_config(scales: [Option<[u32; 2]>; 2]) -> CaptureConfig {
     CaptureConfig {
         scales,
         imu_rates_millihz: [Some(100_000); 2],
+        temperature_sources: [false; 2],
         gnss_rate_millihz: 2_000,
         reserve_export: true,
         budget: CaptureBudget {

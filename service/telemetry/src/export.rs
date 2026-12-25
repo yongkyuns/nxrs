@@ -31,6 +31,14 @@ const TEMPERATURE_BYTES: usize = RECORD_HEADER + 8;
 // temperature record without enlarging every retained motion sample.
 const TEMPERATURE_RECORD: u64 = 1 << 63;
 const TEMPERATURE_UNAVAILABLE: u32 = 0x7fc0_0000;
+// A GNSS fix occupies two existing scalar slots. The second carries the
+// ellipsoid height, NED velocity and three receiver accuracy estimates.
+// Each pair costs fewer wire bytes than two full IMU records.
+const GNSS_EXTENDED_BYTES: usize = RECORD_HEADER + 56;
+const CAPTURE_TIME: u32 = 1 << 10;
+const ALTITUDE: u32 = 1 << 11;
+const VELOCITY: u32 = 1 << 12;
+const ACCURACY_BITS: [u32; 3] = [1 << 13, 1 << 14, 1 << 15];
 const UTC_UNAVAILABLE: i64 = i64::MIN;
 const DELTA: u8 = 0x80;
 const COUNTS: u8 = 0x40;
@@ -38,8 +46,8 @@ const NO_UTC: u8 = 0x20;
 pub const MAX_BYTES: usize = 4 + 8 + BATCH * IMU_BYTES;
 
 /// Admission and retained-storage choices supplied by the application.
-/// Rates are in millihertz. Each configured IMU reserves an extra 1 Hz
-/// temperature record. An absent IMU or zero GNSS rate contributes no
+/// Rates are in millihertz. Each configured temperature source reserves an
+/// extra 1 Hz record. An absent IMU or zero GNSS rate contributes no
 /// assumed traffic to the admission budget.
 /// The caller connects only the corresponding configured source callbacks;
 /// these declarations do not impose per-sample rate limits or disable a lane.
@@ -47,6 +55,7 @@ pub const MAX_BYTES: usize = 4 + 8 + BATCH * IMU_BYTES;
 pub struct CaptureConfig {
     pub scales: [Option<[u32; 2]>; 2],
     pub imu_rates_millihz: [Option<u32>; 2],
+    pub temperature_sources: [bool; 2],
     pub gnss_rate_millihz: u32,
     pub reserve_export: bool,
     pub budget: CaptureBudget,
@@ -57,6 +66,7 @@ pub enum Version {
     Fixed = 1,
     Compact = 2,
     Timed = 3,
+    Gnss = 4,
 }
 
 impl Version {
@@ -69,8 +79,12 @@ impl Version {
         }
     }
 
+    fn timed(self) -> bool {
+        matches!(self, Self::Timed | Self::Gnss)
+    }
+
     pub fn batch_interval(self) -> Duration {
-        Duration::from_millis(if matches!(self, Self::Timed) { 75 } else { 40 })
+        Duration::from_millis(if self.timed() { 75 } else { 40 })
     }
 }
 
@@ -83,6 +97,8 @@ pub struct Batch {
 struct CaptureShared {
     sensor_failed: AtomicBool,
     temperatures: AtomicBool,
+    temperature_sources: [bool; 2],
+    extended_gnss: AtomicBool,
     owner: OnceLock<Mutex<Thread>>,
     scales: [Option<[u32; 2]>; 2],
     clock: OnceLock<ClockAnchor>,
@@ -105,6 +121,7 @@ pub struct Capture {
     owner: Option<pooled::Owner<CaptureWake>>,
     shared: Arc<CaptureShared>,
     retiring: bool,
+    pending_gnss: Option<pooled::Record>,
 }
 
 /// A source-owned callback endpoint. It is neither Clone nor Sync.
@@ -282,6 +299,79 @@ impl Sample {
     }
 }
 
+/// The original five GNSS words keep their wire layout. The spare word
+/// records sub-millisecond capture time and which following scalars exist.
+fn gnss_details(fix: gnss::GnssFix) -> (u32, [u32; 8]) {
+    let mut metadata = (fix.timestamp_us % 1000) as u32;
+    if fix.is_capture_time {
+        metadata |= CAPTURE_TIME;
+    }
+    let mut words = [0; 8];
+    if let Some(height) = fix.altitude_m.filter(|height| height.is_finite()) {
+        metadata |= ALTITUDE;
+        let bits = height.to_bits();
+        words[..2].copy_from_slice(&[bits as u32, (bits >> 32) as u32]);
+    }
+    if let Some(velocity) = fix
+        .velocity_ned_mps
+        .filter(|v| v.iter().all(|x| x.is_finite()))
+    {
+        metadata |= VELOCITY;
+        words[2..5].copy_from_slice(&velocity.map(f32::to_bits));
+    }
+    if let Some(quality) = fix.quality {
+        for (index, value) in [
+            quality.horizontal_accuracy_m,
+            quality.vertical_accuracy_m,
+            quality.speed_accuracy_mps,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if value.is_finite() && value >= 0.0 {
+                metadata |= ACCURACY_BITS[index];
+                words[5 + index] = value.to_bits();
+            }
+        }
+    }
+    (metadata, words)
+}
+
+/// A fix is complete only after both same-sequence slots arrive. If either
+/// offer is rejected, the capture pool retains the terminal loss key; the
+/// owner discards an incomplete pair on retirement. No IMU slot is enlarged.
+fn offer_measurement(
+    publisher: &mut pooled::Publisher<CaptureWake>,
+    epoch: u32,
+    measurement: Measurement,
+    extended_gnss: bool,
+    mut offer: impl FnMut(
+        &mut pooled::Publisher<CaptureWake>,
+        u32,
+        pooled::Record,
+    ) -> Result<(), pooled::Rejected>,
+) -> Result<(), pooled::Rejected> {
+    let mut sample = Sample::from(measurement);
+    if let Measurement::Gnss(fix) = measurement {
+        if !extended_gnss {
+            return offer(publisher, epoch, sample.record());
+        }
+        let (metadata, words) = gnss_details(fix);
+        sample.values[5] = metadata;
+        offer(publisher, epoch, sample.record())?;
+        offer(
+            publisher,
+            epoch,
+            pooled::Record {
+                sequence: sample.sequence,
+                words,
+            },
+        )
+    } else {
+        offer(publisher, epoch, sample.record())
+    }
+}
+
 impl CapturePublisher {
     /// Publish one normalized measurement on its configured source endpoint.
     ///
@@ -309,15 +399,15 @@ impl CapturePublisher {
             self.next_motion_sequence = (sample.sequence as u32).wrapping_add(1);
         }
         if matches!(measurement, Measurement::Temperature(_, _))
-            && !self.shared.temperatures.load(Ordering::Acquire)
+            && (!self.shared.temperature_sources[source]
+                || !self.shared.temperatures.load(Ordering::Acquire))
         {
             return;
         }
-        let sample = Sample::from(measurement);
         if let Measurement::Gnss(fix) = measurement {
             if let Some(anchor) = fix
                 .receiver_utc_ms
-                .and_then(|utc| ClockAnchor::new(sample.time, utc))
+                .and_then(|utc| ClockAnchor::new(fix.timestamp_us / 1000, utc))
             {
                 let _ = self.shared.clock.set(anchor);
             }
@@ -325,14 +415,23 @@ impl CapturePublisher {
         if let (Some(publisher), Some(epoch)) = (self.publisher.as_mut(), epoch) {
             // Closed is normal outside an export. Full retains the exact first
             // missing key in the pool; the owner emits it after admitted work.
-            let mut record = sample.record();
-            // The pool terminal key identifies the first absent motion sample
-            // when a temperature record fills the lane before that sample.
-            // The temperature sequence is retained independently in its payload.
-            if matches!(sample.source, Source::Temperature(_)) {
+            if matches!(measurement, Measurement::Temperature(_, _)) {
+                let mut record = Sample::from(measurement).record();
+                // The pool terminal key identifies the first absent motion sample
+                // when a temperature record fills the lane before that sample.
+                // The temperature sequence is retained independently in its payload.
                 record.sequence = self.next_motion_sequence;
+                let _ = publisher.offer(epoch, record);
+            } else {
+                let extended = source == 2 && self.shared.extended_gnss.load(Ordering::Relaxed);
+                let _ = offer_measurement(
+                    publisher,
+                    epoch,
+                    measurement,
+                    extended,
+                    pooled::Publisher::offer,
+                );
             }
-            let _ = publisher.offer(epoch, record);
         }
     }
 
@@ -351,12 +450,12 @@ impl Capture {
     ) -> Result<(Self, [CapturePublisher; pooled::SOURCES]), CaptureSetupError> {
         let capacity = if config.reserve_export {
             config.budget.validate(
-                config.imu_rates_millihz.map(|rate| {
-                    rate.map(|rate| {
-                        if rate == 0 {
-                            0
-                        } else {
+                std::array::from_fn(|index| {
+                    config.imu_rates_millihz[index].map(|rate| {
+                        if rate != 0 && config.temperature_sources[index] {
                             rate.saturating_add(1_000)
+                        } else {
+                            rate
                         }
                     })
                 }),
@@ -381,6 +480,8 @@ impl Capture {
         let shared = Arc::new(CaptureShared {
             sensor_failed: AtomicBool::new(false),
             temperatures: AtomicBool::new(false),
+            temperature_sources: config.temperature_sources,
+            extended_gnss: AtomicBool::new(false),
             owner: OnceLock::new(),
             scales: config.scales,
             clock: OnceLock::new(),
@@ -414,6 +515,7 @@ impl Capture {
                 owner,
                 shared,
                 retiring: false,
+                pending_gnss: None,
             },
             publishers,
         ))
@@ -448,10 +550,19 @@ impl Capture {
     /// False means an earlier cancellation is still retiring. The request
     /// remains pending in the radio session; other communications keeps running.
     pub fn enable(&mut self) -> io::Result<bool> {
-        self.enable_temperatures(false)
+        self.enable_version(Version::Timed)
     }
 
-    pub(crate) fn enable_temperatures(&mut self, temperatures: bool) -> io::Result<bool> {
+    /// Enable capture for a negotiated session. Use the same GNSS mode in take.
+    pub fn enable_version(&mut self, version: Version) -> io::Result<bool> {
+        self.enable_version_with_temperatures(version, false)
+    }
+
+    pub(crate) fn enable_version_with_temperatures(
+        &mut self,
+        version: Version,
+        temperatures: bool,
+    ) -> io::Result<bool> {
         if self.failed() {
             return Err(io::ErrorKind::NotConnected.into());
         }
@@ -459,13 +570,21 @@ impl Capture {
             return Ok(false);
         }
         let owner = self.owner.as_mut().ok_or(io::ErrorKind::Unsupported)?;
+        // Publish the mode before opening the epoch. A publisher acquires the
+        // epoch before reading the mode; prior-epoch offers are rejected.
         if owner.status() == Status::Inactive {
+            self.shared
+                .extended_gnss
+                .store(version == Version::Gnss, Ordering::Relaxed);
             self.shared
                 .temperatures
                 .store(temperatures, Ordering::Release);
         }
         match owner.begin() {
-            Ok(_) => Ok(true),
+            Ok(_) => {
+                self.pending_gnss = None;
+                Ok(true)
+            }
             Err(StartError::Pending) => Ok(false),
             Err(StartError::Disconnected) => Err(io::ErrorKind::NotConnected.into()),
             Err(StartError::Exhausted) => Err(io::Error::other("capture epoch budget exhausted")),
@@ -473,6 +592,7 @@ impl Capture {
     }
 
     pub fn finish(&mut self) -> usize {
+        self.pending_gnss = None;
         let Some(owner) = &mut self.owner else {
             return 0;
         };
@@ -517,10 +637,9 @@ impl Capture {
     /// A complete batch is ready without waiting for the short-batch deadline.
     pub(crate) fn batch_ready(&self) -> bool {
         !self.retiring
-            && self
-                .owner
-                .as_ref()
-                .is_some_and(|owner| owner.published_len() >= BATCH)
+            && self.owner.as_ref().is_some_and(|owner| {
+                owner.published_len() + usize::from(self.pending_gnss.is_some()) >= BATCH
+            })
     }
 
     pub fn take(
@@ -535,11 +654,22 @@ impl Capture {
         let Some(owner) = self.owner.as_mut() else {
             return Ok(None);
         };
-        let count = owner.published_len().min(BATCH);
+        if (version == Version::Gnss) != self.shared.extended_gnss.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Count physical slots, including the retained partial fix. Two GNSS
+        // slots occupy at most 69 wire bytes versus 74 for two float IMUs.
+        // This preserves MAX_BYTES even when a pair spans service turns.
+        let count = owner
+            .published_len()
+            .min(BATCH - usize::from(self.pending_gnss.is_some()));
         let status = owner.status();
         // Per-source FIFO is retained; the owner fairly interleaves independent
         // sources. No record waits behind an unpublished slot in another lane.
-        if count < BATCH && !due && matches!(status, Status::Open | Status::Inactive) {
+        if count + usize::from(self.pending_gnss.is_some()) < BATCH
+            && !due
+            && matches!(status, Status::Open | Status::Inactive)
+        {
             return Ok(None);
         }
         if count == 0 {
@@ -553,25 +683,21 @@ impl Capture {
             };
             let len = match version {
                 Version::Fixed => 4,
-                Version::Compact | Version::Timed => {
+                Version::Compact | Version::Timed | Version::Gnss => {
                     output[4] = missing.source + 1;
                     output[5..9].copy_from_slice(&missing.sequence.to_le_bytes());
                     9
                 }
             };
+            self.pending_gnss = None;
             header(output, version, len);
             return Ok(Some(Batch {
                 len,
                 terminal: true,
             }));
         }
-        let mut records = [None::<Sample>; BATCH];
-        for record in &mut records[..count] {
-            *record = Some(owner.poll().expect("published capture record").into());
-        }
-
-        let timed = matches!(version, Version::Timed);
-        let clock = self.clock();
+        let timed = version.timed();
+        let clock = self.shared.clock.get().copied();
         let mut previous = [None::<(u32, u64)>; 5];
         let mut end = 4;
         if timed {
@@ -582,12 +708,34 @@ impl Capture {
             );
             end += 8;
         }
-        for sample in records[..count].iter().flatten() {
+        let start = end;
+        for _ in 0..count {
+            let captured = owner.poll().expect("published capture record");
+            let (sample, details) = if captured.source == 2 && version == Version::Gnss {
+                let Some(base) = self.pending_gnss.take() else {
+                    self.pending_gnss = Some(captured.record);
+                    continue;
+                };
+                if base.sequence != captured.record.sequence {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                (
+                    Sample::from(pooled::Captured {
+                        source: 2,
+                        record: base,
+                    }),
+                    Some(captured.record.words),
+                )
+            } else {
+                (Sample::from(captured), None)
+            };
             let kind = sample.source.tag();
             let index = usize::from(kind - 1);
+            let extended_gnss = kind == 3 && version == Version::Gnss;
             let len = match kind {
-                1 | 2 => IMU_BYTES,
+                3 if extended_gnss => GNSS_EXTENDED_BYTES - 32,
                 3 => GNSS_BYTES,
+                1 | 2 => IMU_BYTES,
                 _ => TEMPERATURE_BYTES,
             };
             let sequence = sample.sequence;
@@ -633,6 +781,15 @@ impl Capture {
             let payload = counts.as_ref().map_or(payload, |bytes| bytes.as_slice());
             output[end..end + payload.len()].copy_from_slice(payload);
             end += payload.len();
+            if extended_gnss {
+                for word in details.expect("complete GNSS pair") {
+                    output[end..end + 4].copy_from_slice(&word.to_le_bytes());
+                    end += 4;
+                }
+            }
+        }
+        if end == start {
+            return Ok(None);
         }
         header(output, version, end);
         Ok(Some(Batch {
@@ -683,6 +840,7 @@ pub(crate) mod tests {
         CaptureConfig {
             scales,
             imu_rates_millihz,
+            temperature_sources: [false; 2],
             gnss_rate_millihz: 2_000,
             reserve_export,
             budget: CaptureBudget {
@@ -726,15 +884,23 @@ pub(crate) mod tests {
     #[test]
     fn tracker_temperature_and_motion_fit_existing_capture_budget() {
         let mut config = config([None; 2], [Some(100_000); 2], true);
+        config.temperature_sources = [true; 2];
         config.budget.max_requested_bytes = 44 * 1024;
         config.budget.stall_ms = 4_500;
         let (capture, _) = Capture::new(config).unwrap();
-        assert_eq!(capture.capacity(), 983);
+        assert_eq!(capture.capacity(), 992);
+
+        let mut other = self::config([None; 2], [Some(104_000); 2], true);
+        other.budget.max_requested_bytes = 44 * 1024;
+        other.budget.stall_ms = 4_500;
+        assert_eq!(Capture::new(other).unwrap().0.capacity(), 1018);
     }
 
     #[test]
     fn temperature_records_keep_sensor_sequence_and_full_capture_epoch() {
-        let (mut capture, [mut primary, _secondary, _gnss]) = fixture([None; 2]);
+        let mut config = config([None; 2], [Some(100_000); 2], true);
+        config.temperature_sources = [true; 2];
+        let (mut capture, [mut primary, _secondary, _gnss]) = Capture::new(config).unwrap();
         let reading = Measurement::Temperature(
             0,
             imu::TemperatureReading {
@@ -753,7 +919,11 @@ pub(crate) mod tests {
                 .is_none()
         );
         capture.finish();
-        assert!(capture.enable_temperatures(true).unwrap());
+        assert!(
+            capture
+                .enable_version_with_temperatures(Version::Timed, true)
+                .unwrap()
+        );
         primary.record(reading);
         let batch = capture
             .take(&mut output, true, Version::Timed)
@@ -787,6 +957,56 @@ pub(crate) mod tests {
         assert_eq!(&output[62..66], &TEMPERATURE_UNAVAILABLE.to_le_bytes());
         assert_eq!(&output[66..70], &999u32.to_le_bytes());
         assert_eq!(batch.len, 70);
+    }
+
+    #[test]
+    fn full_gnss_and_temperature_share_one_timed_batch() {
+        let mut config = config([None; 2], [Some(100_000); 2], true);
+        config.temperature_sources = [true; 2];
+        let (mut capture, [mut primary, _secondary, mut gnss]) = Capture::new(config).unwrap();
+        assert!(
+            capture
+                .enable_version_with_temperatures(Version::Gnss, true)
+                .unwrap()
+        );
+        primary.record(Measurement::Temperature(
+            0,
+            imu::TemperatureReading {
+                sequence: 7,
+                timestamp_us: 1_234_567,
+                temperature_c: Ok(32.0),
+            },
+        ));
+        gnss.record(fix(2));
+        let mut output = [0; MAX_BYTES];
+        let batch = capture
+            .take(&mut output, true, Version::Gnss)
+            .unwrap()
+            .unwrap();
+        assert_eq!(&output[..4], &[0xa5, 4, 98, 0]);
+        assert_eq!(batch.len, 12 + 21 + 69);
+        let mut at = 12;
+        let mut tags = Vec::new();
+        while at < batch.len {
+            let kind = output[at] & 0x1f;
+            tags.push(kind);
+            match kind {
+                3 => {
+                    assert_eq!(&output[at + 1..at + 5], &2u32.to_le_bytes());
+                    assert_eq!(&output[at + 13..at + 21], &45f64.to_le_bytes());
+                    at += GNSS_EXTENDED_BYTES;
+                }
+                4 => {
+                    assert_eq!(&output[at + 1..at + 5], &7u32.to_le_bytes());
+                    assert_eq!(&output[at + 13..at + 17], &32.0f32.to_le_bytes());
+                    assert_eq!(&output[at + 17..at + 21], &567u32.to_le_bytes());
+                    at += TEMPERATURE_BYTES;
+                }
+                _ => panic!("unexpected record"),
+            }
+        }
+        tags.sort_unstable();
+        assert_eq!(tags, [3, 4]);
     }
 
     #[cfg(feature = "ble")]
@@ -874,6 +1094,91 @@ pub(crate) mod tests {
         }
         assert_eq!(pos, bytes.len());
         result
+    }
+
+    #[test]
+    fn extended_fix_preserves_capture_time_and_receiver_estimates() {
+        let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
+        assert!(capture.enable_version(Version::Gnss).unwrap());
+        assert_eq!(
+            capture
+                .take(&mut [0; MAX_BYTES], true, Version::Timed)
+                .err()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let Measurement::Gnss(mut fix) = fix(7) else {
+            unreachable!()
+        };
+        fix.timestamp_us += 123;
+        fix.is_capture_time = true;
+        fix.altitude_m = Some(-12.5);
+        fix.velocity_ned_mps = Some([1.25, -2.5, 0.75]);
+        fix.quality = Some(gnss::FixQuality {
+            satellites_used: 8,
+            horizontal_accuracy_m: 1.5,
+            vertical_accuracy_m: 2.5,
+            speed_accuracy_mps: 0.125,
+            position_dop: None,
+            satellites: None,
+        });
+        gnss.record(Measurement::Gnss(fix));
+        let mut bytes = [0; MAX_BYTES];
+        let batch = capture
+            .take(&mut bytes, true, Version::Gnss)
+            .unwrap()
+            .unwrap();
+        assert_eq!(batch.len, 81);
+        assert_eq!(&bytes[..4], &[0xa5, 4, 77, 0]);
+        assert_eq!(bytes[12], 3);
+        assert_eq!(u32::from_le_bytes(bytes[13..17].try_into().unwrap()), 7);
+        assert_eq!(u64::from_le_bytes(bytes[17..25].try_into().unwrap()), 3500);
+        let mut expected = Vec::new();
+        expected.extend(fix.latitude_deg.to_le_bytes());
+        expected.extend(fix.longitude_deg.to_le_bytes());
+        expected.extend(fix.speed_mps.to_le_bytes());
+        expected.extend(0xfc7bu32.to_le_bytes());
+        expected.extend((-12.5f64).to_le_bytes());
+        for value in [1.25f32, -2.5, 0.75, 1.5, 2.5, 0.125] {
+            expected.extend(value.to_le_bytes());
+        }
+        assert_eq!(&bytes[25..81], expected);
+        assert_eq!(capture.owner.as_ref().unwrap().obligations().0, 0);
+    }
+
+    #[test]
+    fn extended_fix_with_only_one_free_slot_reports_loss_and_restarts_cleanly() {
+        let (mut capture, [mut primary, _, mut gnss]) = fixture([None; 2]);
+        assert!(capture.enable_version(Version::Gnss).unwrap());
+        for sequence in 0..capture.capacity() as u64 - 1 {
+            primary.record(imu(0, sequence, sequence * 10));
+        }
+        gnss.record(fix(9));
+        let mut bytes = [0; MAX_BYTES];
+        loop {
+            let batch = capture
+                .take(&mut bytes, true, Version::Gnss)
+                .unwrap()
+                .unwrap();
+            if batch.terminal {
+                assert_eq!(&bytes[..batch.len], &[0xa5, 4, 5, 0, 3, 9, 0, 0, 0]);
+                break;
+            }
+            // All admitted complete records are IMU 0. No partial fix enters a frame.
+            assert_eq!(bytes[12] & 0x1f, 1);
+        }
+        capture.finish();
+        assert!(capture.enable_version(Version::Gnss).unwrap());
+        gnss.record(fix(10));
+        let batch = capture
+            .take(&mut bytes, true, Version::Gnss)
+            .unwrap()
+            .unwrap();
+        assert_eq!(batch.len, 81);
+        assert_eq!(u32::from_le_bytes(bytes[13..17].try_into().unwrap()), 10);
+        assert_eq!(u32::from_le_bytes(bytes[45..49].try_into().unwrap()), 0);
+        assert!(bytes[49..81].iter().all(|&byte| byte == 0));
     }
 
     #[test]

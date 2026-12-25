@@ -191,10 +191,23 @@ public struct TrackerFrames {
     }
 }
 
+/// Additional fields of a receiver fix, carried only by negotiated v4 batches.
+/// A missing scalar remains nil rather than becoming a zero measurement.
+/// The speed estimate is a single receiver accuracy, not per-axis covariance.
+public struct TrackerGNSSDetails: Equatable, Sendable {
+    public let timestampUS: UInt64
+    public let isCaptureTime: Bool
+    public let altitudeM: Double?
+    public let velocityNEDMPS: [Float]?
+    public let horizontalAccuracyM: Float?
+    public let verticalAccuracyM: Float?
+    public let speedAccuracyMPS: Float?
+}
+
 public enum TrackerMeasurement: Equatable, Sendable {
     case imu(index: Int, sequence: UInt32, receivedMS: UInt64, accel: [Float], gyro: [Float], utcMS: Int64? = nil)
     case temperature(index: Int, sequence: UInt32, receivedMS: UInt64, timestampUS: UInt64, celsius: Float?, utcMS: Int64? = nil)
-    case fix(sequence: UInt32, receivedMS: UInt64, latitude: Double, longitude: Double, speed: Float, utcMS: Int64? = nil)
+    case fix(sequence: UInt32, receivedMS: UInt64, latitude: Double, longitude: Double, speed: Float, utcMS: Int64? = nil, details: TrackerGNSSDetails? = nil)
 }
 
 public struct TrackerRelayFrame: Equatable, Sendable {
@@ -267,9 +280,16 @@ public struct TrackerExportFrames {
         return flagged
     }
 
+    /// Upgrade timed sensor batches only after the device advertises support.
+    public static func includingGNSSDetails(_ request: Data) -> Data {
+        var flagged = request
+        if flagged.count == 5, (3...4).contains(flagged[4] & 0x0f) { flagged[4] |= 0x20 }
+        return flagged
+    }
+
     public static func includingTemperature(_ request: Data) -> Data {
         var flagged = request
-        if flagged.count == 5 { flagged[4] |= 0x20 }
+        if flagged.count == 5, (3...4).contains(flagged[4] & 0x0f) { flagged[4] |= 0x10 }
         return flagged
     }
 
@@ -304,7 +324,7 @@ public struct TrackerExportFrames {
                 guard pending.count >= 4 else { continue }
                 let count = Int(pending[2]) | (Int(pending[3]) << 8)
                 let version = pending[1]
-                guard (1...3).contains(version) else {
+                guard (1...4).contains(version) else {
                     throw TrackerFrames.FrameError.invalidRecord
                 }
                 if version == 1 && count == 0 { throw TrackerFrames.FrameError.captureOverflow }
@@ -317,7 +337,7 @@ public struct TrackerExportFrames {
                     }
                     throw TrackerFrames.FrameError.captureOverflowAt(source: source, sequence: sequence)
                 }
-                let bounds = version == 3 ? (temperatureAvailable ? 29...600 : 33...600) : 29...528
+                let bounds = version >= 3 ? (temperatureAvailable ? 29...600 : 33...600) : 29...528
                 guard bounds.contains(count) else { throw TrackerFrames.FrameError.invalidRecord }
                 if pending.count == count + 4 {
                     try Self.decode(pending, version: version, scales: scales, temperatureAvailable: temperatureAvailable, emit: measurement)
@@ -375,7 +395,7 @@ public struct TrackerExportFrames {
         func word<T: FixedWidthInteger>(_ index: Int, as _: T.Type) -> T {
             bytes.withUnsafeBytes { T(littleEndian: $0.loadUnaligned(fromByteOffset: index, as: T.self)) }
         }
-        let timed = version == 3
+        let timed = version >= 3
         let clockOffset = timed ? word(4, as: Int64.self) : Int64.min
         var start = timed ? 12 : 4
         var batch: [TrackerMeasurement] = []
@@ -387,7 +407,7 @@ public struct TrackerExportFrames {
             let kind = timed ? tag & 0x1f : delta ? tag & 0x7f : tag
             let header = delta ? 2 : timed ? 13 : 9
             let temperature = kind == 4 || kind == 5
-            let size = header + (temperature ? 8 : kind == 3 ? 20 : counts ? 12 : 24)
+            let size = header + (temperature ? 8 : kind == 3 ? (version == 4 ? 56 : 20) : counts ? 12 : 24)
             guard ((1...3).contains(kind) || (timed && temperatureAvailable && temperature)),
                   start + size <= bytes.count, batch.count < 16,
                   kind <= 2 || !counts else { throw TrackerFrames.FrameError.invalidRecord }
@@ -439,8 +459,43 @@ public struct TrackerExportFrames {
                 let speed = Float(bitPattern: word(payload + 16, as: UInt32.self))
                 guard (-90...90).contains(latitude), (-180...180).contains(longitude),
                       speed.isFinite, speed >= 0 else { throw TrackerFrames.FrameError.invalidRecord }
+                let details: TrackerGNSSDetails?
+                if version == 4 {
+                    let metadata = word(payload + 20, as: UInt32.self)
+                    let fraction = UInt64(metadata & 0x3ff)
+                    let (whole, overflow) = time.multipliedReportingOverflow(by: 1000)
+                    let (timestamp, additionOverflow) = whole.addingReportingOverflow(fraction)
+                    guard !overflow, !additionOverflow, fraction < 1000,
+                          metadata & 0xffff0000 == 0 else { throw TrackerFrames.FrameError.invalidRecord }
+                    func optionalScalar(_ offset: Int, flag: UInt32) throws -> Float? {
+                        let bits = word(payload + offset, as: UInt32.self)
+                        let present = metadata & flag != 0
+                        let value = Float(bitPattern: bits)
+                        guard present ? value.isFinite && value >= 0 : bits == 0 else {
+                            throw TrackerFrames.FrameError.invalidRecord
+                        }
+                        return present ? value : nil
+                    }
+                    let altitudeBits = word(payload + 24, as: UInt64.self)
+                    let altitude = Double(bitPattern: altitudeBits)
+                    let hasAltitude = metadata & (1 << 11) != 0
+                    let velocityBits = (0..<3).map { word(payload + 32 + 4 * $0, as: UInt32.self) }
+                    let velocity = velocityBits.map(Float.init(bitPattern:))
+                    let hasVelocity = metadata & (1 << 12) != 0
+                    guard hasAltitude ? altitude.isFinite : altitudeBits == 0,
+                          hasVelocity ? velocity.allSatisfy(\.isFinite) : velocityBits.allSatisfy({ $0 == 0 })
+                    else { throw TrackerFrames.FrameError.invalidRecord }
+                    details = try TrackerGNSSDetails(
+                        timestampUS: timestamp, isCaptureTime: metadata & (1 << 10) != 0,
+                        altitudeM: hasAltitude ? altitude : nil, velocityNEDMPS: hasVelocity ? velocity : nil,
+                        horizontalAccuracyM: optionalScalar(44, flag: 1 << 13),
+                        verticalAccuracyM: optionalScalar(48, flag: 1 << 14),
+                        speedAccuracyMPS: optionalScalar(52, flag: 1 << 15))
+                } else {
+                    details = nil
+                }
                 batch.append(.fix(sequence: sequence, receivedMS: time, latitude: latitude,
-                                  longitude: longitude, speed: speed, utcMS: utcMS))
+                                  longitude: longitude, speed: speed, utcMS: utcMS, details: details))
             } else {
                 let axes: [Float]
                 if counts {

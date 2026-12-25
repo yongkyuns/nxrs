@@ -1,6 +1,6 @@
 //! Optional instrumentation of the actual capture publication boundary.
 //! Test orchestration belongs to the consumer; normal record calls are unchanged.
-use super::{CapturePublisher, Sample};
+use super::{offer_measurement, CapturePublisher};
 use crate::observations::Measurement;
 pub use messaging::pooled::{Rejected, Stage};
 
@@ -12,7 +12,7 @@ pub use messaging::pooled::{Rejected, Stage};
 pub fn record_with_hooks(
     publisher: &mut CapturePublisher,
     measurement: Measurement,
-    hook: impl FnMut(Stage),
+    mut hook: impl FnMut(Stage),
 ) -> Result<(), Rejected> {
     let source = match measurement {
         Measurement::Imu(index, _) => {
@@ -27,10 +27,21 @@ pub fn record_with_hooks(
         usize::from(publisher.source),
         "capture source mismatch"
     );
+    let shared = &publisher.shared;
     let publisher = publisher
         .publisher
         .as_mut()
         .expect("capture probe requires reserved storage");
     let epoch = publisher.captured_epoch();
-    publisher.offer_with_hooks(epoch, Sample::from(measurement).record(), hook)
+    let extended = source == 2
+        && shared
+            .extended_gnss
+            .load(std::sync::atomic::Ordering::Relaxed);
+    offer_measurement(
+        publisher,
+        epoch,
+        measurement,
+        extended,
+        |publisher, epoch, record| publisher.offer_with_hooks(epoch, record, &mut hook),
+    )
 }

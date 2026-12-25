@@ -130,7 +130,7 @@ import NxrsTrackerCore
                 recorder.append(samples)
             }
             recorder.append(history.positions.map { .fix(sequence: $0.sequence, receivedMS: $0.receivedMS,
-                                                           latitude: $0.latitude, longitude: $0.longitude, speed: $0.speed) })
+                                                           latitude: $0.latitude, longitude: $0.longitude, speed: $0.speed, utcMS: $0.utcMS, details: $0.details) })
             fused.forEach { recorder.append(position: $0) }
             recorder.finish()
         }

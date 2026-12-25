@@ -643,7 +643,7 @@ async def connect_map_export(phone, key):
                 break
     await stream.handshake()
     capabilities = await stream.sample()
-    assert capabilities['export_version'] == 2 and all(stream.scales), capabilities
+    assert capabilities['export_version'] >= 2 and all(stream.scales), capabilities
     stream.tls.write(b'NXRS\x03')
     await stream.flush()
     return connection, stream

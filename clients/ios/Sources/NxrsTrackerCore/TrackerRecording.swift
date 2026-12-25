@@ -32,12 +32,18 @@ public final class TrackerRecording: @unchecked Sendable {
         var missed_before: UInt32?
         var accel_mps2: [Float]?
         var gyro_rps: [Float]?
-        var timestamp_us: UInt64?
-        var temperature_c: Float?
-        var temperature_status: String?
         var lat_deg: Double?
         var lon_deg: Double?
         var speed_mps: Float?
+        var timestamp_us: UInt64?
+        var temperature_c: Float?
+        var temperature_status: String?
+        var time_source: String?
+        var altitude_m: Double?
+        var velocity_ned_mps: [Float]?
+        var horizontal_accuracy_m: Float?
+        var vertical_accuracy_m: Float?
+        var speed_accuracy_mps: Float?
         var reason: String?
         var complete: Bool?
         var chunk_sequence: UInt64?
@@ -143,10 +149,16 @@ public final class TrackerRecording: @unchecked Sendable {
                               received_ms: time, utc_ms: utc, timestamp_us: timestampUS, temperature_c: celsius,
                               temperature_status: celsius == nil ? "unavailable" : "live")
                     if celsius == nil { self.hasLoss = true }
-                case let .fix(sequence, time, latitude, longitude, speed, utc):
+                case let .fix(sequence, time, latitude, longitude, speed, utc, details):
                     index = 2
                     row = Row(type: "gnss", source: Self.names[index], sequence: sequence, received_ms: time,
-                              utc_ms: utc, lat_deg: latitude, lon_deg: longitude, speed_mps: speed)
+                              utc_ms: utc, lat_deg: latitude, lon_deg: longitude, speed_mps: speed,
+                              timestamp_us: details?.timestampUS,
+                              time_source: details.map { $0.isCaptureTime ? "capture" : "reception" },
+                              altitude_m: details?.altitudeM, velocity_ned_mps: details?.velocityNEDMPS,
+                              horizontal_accuracy_m: details?.horizontalAccuracyM,
+                              vertical_accuracy_m: details?.verticalAccuracyM,
+                              speed_accuracy_mps: details?.speedAccuracyMPS)
                 }
                 guard let time = row.received_ms, let sequence = row.sequence else { continue }
                 if let previous = self.lastSequence[index] {

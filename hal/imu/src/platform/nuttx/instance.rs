@@ -122,6 +122,10 @@ impl<S: Imu + Send + 'static, R: 'static> Device for Instance<S, R> {
     fn resolve(&self, config: Config) -> Result<AppliedConfig, DeviceError> {
         device::resolve::<S>(config).map(|(_, applied)| applied)
     }
+    fn supports_temperature(&self) -> bool {
+        S::TEMPERATURE_SUPPORTED
+    }
+
     fn open<T: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
         &'static self,
         config: Config,
@@ -130,7 +134,9 @@ impl<S: Imu + Send + 'static, R: 'static> Device for Instance<S, R> {
         self.start(config, Trace::for_source("imu", self.id), |_| Ok(()), sink)
     }
 
-    fn open_with_temperature<T: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
+    fn open_with_temperature<
+        T: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
+    >(
         &'static self,
         config: Config,
         sink: T,

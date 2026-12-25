@@ -155,10 +155,29 @@ BLE diagnostics require explicit negotiation. Export summaries advertise
 an otherwise full summary keeps its original payload and omits the advertisement.
 A compatible client sets bit `0x80` in the final byte of
 the existing five-byte `NXRS` request. For example, `NXRS 0x83` requests timed
-sensor batches plus syslog. The sensor-batch bytes remain version 3. Requests
-1, 2 and 3 retain their original behavior, and polling/dashboard-only peers
+sensor batches plus syslog. This flag is independent of the sensor-batch version.
+Requests 1, 2 and 3 retain their original behavior, and polling/dashboard-only peers
 receive no diagnostic frames. A new client sets the flag only after seeing the
 advertisement, so it also works with older firmware.
+
+The notification summary advertises `"export_version":4` for full GNSS
+capture. Set request bit `0x20` on timed export (request 3, or 4 with relay)
+to receive version 4 frames. The IMU records and overflow notification keep
+their version 3 layout. Each GNSS record keeps its 20-byte latitude, longitude
+and speed payload and adds 36 bytes:
+
+- A little-endian `u32` with the microsecond remainder (bits 0–9), capture-time
+  flag (10), altitude and velocity availability (11–12), and accuracy
+  availability (13–15, horizontal, vertical and speed).
+- Ellipsoid height in metres (`f64`), north/east/down velocity in m/s
+  (three `f32`), and horizontal/vertical position and speed accuracy estimates
+  (three `f32`).
+
+Absent fields have clear flags and zero payload bytes. The iPhone archive omits
+absent fields and preserves the GNSS capture epoch in microseconds. A GNSS fix
+uses two existing capture slots only in version 4 sessions. The receiver
+accuracy estimates and NED velocity are the same inputs consumed by navigation.
+No per-axis velocity covariance is available from this receiver.
 
 On notification connections, negotiated navigation updates use
 `position_version:1` and request bit `0x40`. The polling browser connection
@@ -179,12 +198,12 @@ estimate. The additional plaintext allowance is at most 290 bytes/s, without
 starting a separate TLS write or reserving another worker or capture queue.
 
 When the dashboard advertises `temperature_version:1`, a timed export client can
-set request bit `0x20`. Tags 4 and 5 carry primary and secondary die temperature.
+set request bit `0x10`. Tags 4 and 5 carry primary and secondary die temperature.
 Each has an independent sequence, the same monotonic millisecond epoch and UTC
 offset as motion, followed by Celsius f32 and a u32 sub-millisecond remainder
 (0–999 µs). The canonical NaN bit pattern denotes a failed reading. The record
 uses the existing exclusive IMU capture publisher and pool; admission reserves
-one extra record per second per configured IMU. Older clients never receive
+one extra record per second per configured temperature-capable IMU. Older clients never receive
 temperature tags. On native CoreS3 profiles verify the matched firmware footprint
 and continuous motion delivery before deployment.
 
@@ -286,7 +305,8 @@ headroom, firmware footprint and physical throughput remain separate
 qualification gates.
 
 Paired notification peers may opt into a relay by requesting `NXRS\x04`
-after seeing `"relay":1` in a summary. Sensor records remain version 3.
+after seeing `"relay":1` in a summary. The GNSS and diagnostic request flags
+remain independently negotiable.
 The relay carries one ordered stream between the tracker and a phone-approved
 IPv4 endpoint while telemetry and map responses retain their framing. Each
 frame starts with `A6`, a kind (1 open, 2 data, 3 close), a nonzero big-endian
