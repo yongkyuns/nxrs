@@ -152,13 +152,17 @@ class ExternalConsumerTests(unittest.TestCase):
             tree = command("tree", "--offline", "--locked", "-e", "normal",
                            "-p", f"nxrs-{capability}-service").stdout
             for excluded in (f"nxrs-{other}", "nxrs-navigation-services",
-                             "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
+                             "nxrs-navigation-telemetry", "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
                 self.assertNotIn(excluded, tree)
+        generic = command("tree", "--offline", "--locked", "-e", "normal",
+                          "-p", "nxrs-telemetry-service", "--no-default-features").stdout
+        self.assertEqual(len(generic.strip().splitlines()), 1, generic)
         built = command("build", "--offline", "--locked", "--message-format=json")
         records = [json.loads(line) for line in built.stdout.splitlines() if line]
         compiled = {item["target"]["name"] for item in records
                     if item.get("reason") == "compiler-artifact"}
         self.assertIn("telemetry", compiled)
+        self.assertIn("navigation_telemetry", compiled)
         self.assertIn("imu_service", compiled)
         self.assertIn("gnss_service", compiled)
         self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",

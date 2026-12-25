@@ -2,14 +2,7 @@
 //! Independent queue models remain comparisons, not target timing evidence.
 #![cfg(not(any(target_os = "nuttx", target_os = "none")))]
 
-#[rustfmt::skip]
-#[allow(dead_code, unused_imports)]
-#[path = "../../../../service/telemetry/src/export.rs"]
-mod capture;
-#[rustfmt::skip]
-#[allow(dead_code)]
-#[path = "../../../../service/telemetry/src/clock.rs"]
-mod clock;
+use navigation_telemetry::export as capture;
 
 #[path = "support/capture_gate.rs"]
 mod capture_gate;
@@ -25,6 +18,7 @@ mod capture_protocol;
 use allocation_probe::{Snapshot, Tracking};
 use capture::{Capture, CaptureBudget, CaptureConfig, CapturePublisher, MAX_BYTES, Version};
 use heapless::spsc::Queue;
+use navigation_telemetry::observations::{self, Measurement};
 use std::alloc::System;
 use std::io::Write;
 use std::mem::size_of;
@@ -36,7 +30,6 @@ use std::sync::{
 };
 use std::thread;
 use std::time::Duration;
-use telemetry::observations::{self, Measurement};
 
 #[global_allocator]
 static ALLOCATOR: Tracking<System> = Tracking::new(System);
@@ -349,7 +342,7 @@ fn protobuf_allocation_window() {
                 assert_eq!(&bytes[..2], &[0xa5, version as u8]);
                 totals[index] += frame.len;
             }
-            assert_eq!(capture.ready_slots(), 0);
+            assert_eq!(capture::probe::ready_slots(&capture), 0);
         }
         capture.finish();
     }
@@ -792,9 +785,11 @@ fn main() {
     println!(
         "CAPTURE_METADATA {{\"schema\":\"capture-comparison-v1\",\"runtime\":\"host\",\"timing\":\"not-measured\",\"std_backend\":\"desktop-standard-library\",\"heapless_version\":\"0.9.4\",\"heapless_features\":[],\"source_hash\":\"git-blob-sha1\",\"capture_blob\":\"{}\",\"clock_blob\":\"{}\",\"fixture_blob\":\"{}\",\"protocol_blob\":\"{}\",\"gate_blob\":\"{}\",\"pool_blob\":\"{}\",\"pool_checks_blob\":\"{}\",\"manifest_blob\":\"{}\",\"lock_blob\":\"{}\",\"production_gate_blob\":\"{}\",\"production_pool_blob\":\"{}\",\"policy_blob\":\"{}\"}}",
         blob(include_bytes!(
-            "../../../../service/telemetry/src/export.rs"
+            "../../../../service/navigation-telemetry/src/export.rs"
         )),
-        blob(include_bytes!("../../../../service/telemetry/src/clock.rs")),
+        blob(include_bytes!(
+            "../../../../service/navigation-telemetry/src/clock.rs"
+        )),
         blob(include_bytes!("capture.rs")),
         blob(include_bytes!("support/capture_protocol.rs")),
         blob(include_bytes!("support/capture_gate.rs")),
@@ -807,7 +802,7 @@ fn main() {
         )),
         blob(include_bytes!("../../../../shared/messaging/src/pooled.rs")),
         blob(include_bytes!(
-            "../../../../service/telemetry/src/export/policy.rs"
+            "../../../../service/navigation-telemetry/src/export/policy.rs"
         )),
     );
     compare("nominal-two-second-stall", &nominal(200));

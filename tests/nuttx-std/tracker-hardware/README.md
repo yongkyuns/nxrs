@@ -96,7 +96,7 @@ retains diagnostic frames as `event: "syslog"` with their chunk sequence and
 hex bytes. These are fragments of a best-effort native byte stream;
 `native_loss: "unknown"` means overwritten bytes cannot be counted. Diagnostic
 frames do not enter the sensor timing calculation. See the
-[telemetry protocol](../../../service/telemetry/README.md#diagnostic-byte-stream).
+[telemetry protocol](../../../service/navigation-telemetry/README.md#diagnostic-byte-stream).
 
 Production cellular status and `collector TLS online` messages use RAM syslog;
 the USB console carries the explicit `--stream-usb` sensor reports. This BLE

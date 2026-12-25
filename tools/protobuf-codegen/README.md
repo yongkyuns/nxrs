@@ -5,8 +5,8 @@ sharing its Rust implementation? Keep a standard `.proto` schema with that
 capability and generate the Rust types using micropb. Peers can generate their
 own types from the same schema with their language's Protobuf compiler.
 
-The generator is a host tool. It requires `protoc` on `PATH` or the `PROTOC`
-environment variable, and generates Rust source with micropb 0.8.0. Repeated,
+The generator is a host tool using a pinned, packaged `protoc` compiler and
+micropb 0.8.0. Set `PROTOC` to override the compiler for an explicit experiment. Repeated,
 string and byte fields use fixed-capacity ArrayVec containers. A TOML file beside
 the schema declares each capacity using the micropb-gen configuration format.
 A schema with an unspecified repeated-field capacity fails generation.
@@ -15,7 +15,7 @@ For a new capability with a schema at `service/example/proto/message.proto`:
 
 ```sh
 cargo run --locked -p nxrs-protobuf-codegen -- both \
-  service/example/proto/message.proto service/example/src/generated.rs
+  service/example/proto/message.proto target/message.rs
 ```
 
 Use `encode` or `decode` when only one direction is needed. Declare the matching
@@ -31,10 +31,23 @@ Enable `decode` and `nesting-limit` when decoding untrusted Protobuf data. Use
 `MessageEncode` and `PbEncoder` with an explicitly sized caller-owned byte slice.
 The protocol owner sets the maximum message size, stream framing, admission and
 version negotiation. Keep storage bounded when parsing incoming messages.
-The generated Rust file can be checked in and validated by regenerating into a
-temporary file and comparing it in CI. Firmware builds require no host generator.
+For encode-only firmware protocols, add the shared Cargo adapter and build
+dependency to the capability manifest:
 
-[Motion Tracker sensor export](../../service/telemetry/README.md#protobuf-sensor-export)
+```toml
+[package]
+build = "../../tools/protobuf-codegen/cargo/encode.rs"
+
+[build-dependencies]
+nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen" }
+```
+
+The adapter generates each `proto/*.proto` into `OUT_DIR/<name>.rs`. Include it
+with `include!(concat!(env!("OUT_DIR"), "/message.rs"))`. Cargo tracks changes to
+the schema directory and compiler override. Generated firmware Rust belongs in
+build output. The host compiler and generator never enter the target binary.
+
+[Motion Tracker sensor export](../../service/navigation-telemetry/README.md#protobuf-sensor-export)
 uses this workflow for a real bounded telemetry protocol.
 
 For the browser tracker peer, generate the offline decoder with the pinned
@@ -42,16 +55,18 @@ JavaScript tools. From the repository root:
 
 ```sh
 pnpm --dir tools/protobuf-codegen/browser install --frozen-lockfile
-tools/protobuf-codegen/browser/generate.sh service/telemetry/proto/sensor.proto \
+tools/protobuf-codegen/browser/generate.sh service/navigation-telemetry/proto/sensor.proto \
   tests/browser/tracker-demo/sensor.pb.mjs
 ```
 
 For the iPhone, use `protoc-gen-swift` from the SwiftProtobuf 1.29.0 release:
 
 ```sh
-protoc -I service/telemetry/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
-  service/telemetry/proto/sensor.proto
+protoc -I service/navigation-telemetry/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
+  service/navigation-telemetry/proto/sensor.proto
 ```
 
-The generated bindings are versioned with the schema. Browser runtime assets do
-not fetch a decoder or library from the network.
+The bundled browser decoder and Swift peer source are checked-in client
+distribution inputs so the offline demo and ordinary Swift/Xcode builds work
+without a local Protobuf compiler. Regenerate these peer artifacts when the
+schema changes; the independent peer tests verify the shared wire contract.

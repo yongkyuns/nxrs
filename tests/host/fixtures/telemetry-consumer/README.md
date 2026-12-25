@@ -5,8 +5,11 @@ Motion Tracker code. It creates exactly one IMU publication endpoint and one
 reader, adapts that observation to the fixed navigation wire format, and drives
 collector reports through a caller-owned `Write` implementation. The unused wire
 slot is represented as waiting; no second observation source is allocated.
+The same app owns an independent voltage Protobuf schema, generates its binding
+through Cargo and publishes it using generic telemetry.
 
-The telemetry dependency disables default features. The host test copies only
+The navigation telemetry dependency disables default features. The test also
+checks that generic telemetry has no normal dependencies. The host test copies only
 declared package dependencies into a temporary standalone workspace, generates
 that application's own lockfile, builds it and executes its assertions. It checks
 the compiled package set for absence of BLE, cellular, TLS and execution owners.

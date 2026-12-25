@@ -360,12 +360,8 @@ jobs:
           target/tracker-peer/bin/pip install bumble==0.0.236 pillow==13.0.0 zxing-cpp==3.0.0 grpcio-tools==1.76.0 protobuf==6.33.6
           target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_coexist.py
           mkdir -p target/tracker-proto
-          PROTOC="$PWD/target/tracker-peer/bin/python-grpc-tools-protoc" \
-            cargo run --locked -p nxrs-protobuf-codegen -- encode \
-            service/telemetry/proto/sensor.proto target/tracker-proto/protobuf_generated.rs
-          cmp service/telemetry/src/export/protobuf_generated.rs target/tracker-proto/protobuf_generated.rs
-          target/tracker-peer/bin/python -m grpc_tools.protoc -I service/telemetry/proto \
-            --python_out=target/tracker-proto service/telemetry/proto/sensor.proto
+          target/tracker-peer/bin/python -m grpc_tools.protoc -I service/navigation-telemetry/proto \
+            --python_out=target/tracker-proto service/navigation-telemetry/proto/sensor.proto
           source target/qemu-tools/environment.sh
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
