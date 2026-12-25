@@ -201,17 +201,69 @@ same fixture against its existing I²S driver.
 
 ## Nordic PDM integration
 
-The pinned nRF53 NuttX port has no PDM lower half. The nRF5340 can produce
-16 kHz PCM16 directly from a 1.28 MHz PDM clock with ratio 80, but the T5838
+The NXRS native nRF53 patch registers a PDM lower half on the DK application
+core. The nRF5340 produces 16 kHz PCM16 directly from a 1.28 MHz PDM clock
+with ratio 80, but the T5838
 specifies clock ranges of 0.4–0.8 and 2–3.7 MHz for its two voice modes.
 The IM72D128V01 specifies a normal-mode range of 1.2–1.65 MHz and is a possible
 reference replacement. See the [nRF5340 PDM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/pdm.html),
 [T5838 reference](https://invensense.tdk.com/wp-content/uploads/2022/08/AN-000278-T5838-Flex-EVB-User-Guide-v1.2.pdf)
 and [IM72D128V01 datasheet](https://www.infineon.com/assets/row/public/documents/30/49/infineon-im72d128-datasheet-en.pdf).
 
-The next native driver needs explicit board pins and a qualified crystal clock.
-Three DMA-accessible 640-byte audio buffers and one scratch buffer can provide
-continuous direct DMA with 2.5 KiB of sample storage. The HAL must honor the
-lower half's buffer count, and the driver must report starvation and stop DMA
-before returning buffers. This design still needs interrupt, cancellation,
-reopen and target-link qualification before admitting a Nordic audio profile.
+The [DK qualification profile](../../tests/profiles/nrf5340-dk-pdm.toml)
+selects P0.04 (A0) for clock, P0.05 (A1) for data and rising-edge sampling
+for the IM72D128V01 with SELECT tied low. It enables the crystal clock and
+reserves TIMER2 for an independent 1 MHz, 32-bit deadline counter. The driver
+starts only after all three 640-byte audio buffers are submitted. A fourth
+640-byte scratch buffer discards startup transients for 60 ms and protects
+against buffer starvation. EasyDMA writes directly into the admitted APBs.
+
+STARTED grants the next buffer pointer and confirms the preceding transfer
+completed. Each transition is checked against the absolute 20 ms timeline
+with a 2 ms early and 12 ms late tolerance, independent of scheduler ticks.
+The modular counter supports rollover and assumes the ISR is serviced within
+half a counter wrap (about 35 minutes). A missed transition or starvation ends
+the session. The ISR queues bounded HPWORK notification. The worker returns
+completed buffers and reports the error. STOPPED and the last callback form
+the retirement barrier. STOP waits up to 100 ms and preserves unfinished
+ownership on timeout. Last close disables further upper-half notifications
+before requesting STOP and admits a new session only after DMA retires.
+
+The 64 MHz Cortex-M33 qualification link used 170,748 bytes of program memory
+and 8,116 bytes of static RAM. The native driver object contains 2,287 bytes
+of code and read-only data, 136 bytes of initialized state and 640 bytes of
+BSS scratch. Each APB allocation requests 796 bytes (including its 156-byte
+header). Driver state and APBs therefore require 3,164 bytes before allocator
+metadata, queue storage and stacks. The profile reserves eight native message
+nodes for the five possible outstanding audio notifications, and a 2 KiB
+HPWORK stack. Combined products must budget their native queue users together.
+
+The hardware generates 50 normal STARTED interrupts per second. The linked
+ISR contains 120 instructions across all branches, including fault paths. A
+conservative budget of 1,000 cycles per interrupt and 3,000 cycles for the
+deferred native callback corresponds to 200,000 cycles/s, or 0.31% of the
+64 MHz core before Rust processing and contention. Physical cycle, stack,
+sampling and combined-load measurements remain open.
+
+Build the DK reference fixture with the standard native toolchain, then
+run `audio_capture --pdm-qualification` in NuttShell on the connected DK:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
+  --profile nrf5340-dk-pdm --bin audio-capture --command audio_capture \
+  --out target/nrf5340-dk-pdm
+```
+
+The physical qualification command checks 250 blocks at 50 Hz, completion
+gaps below 40 ms, deliberate consumer starvation and reopening. It does not
+print or store microphone samples. The native link and simulated register
+test establish ABI and ownership behavior, including delayed STARTED events,
+starvation, lost worker notification, STOP timeout, last close, and over
+214,000 frame transitions across a full TIMER2 wrap. To reproduce the
+register test with the pinned NuttX submodule and host C compiler, run
+
+```sh
+python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_nrf53_pdm_direct_dma_ownership
+```
+
+Physical DK testing remains pending.
