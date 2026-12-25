@@ -138,7 +138,27 @@ impl<S: Imu + Send + 'static, R: 'static> Device for Instance<S, R> {
             Trace::default(),
             Imu::enable_temperature,
             sink,
-            crate::probe::temperature_sampler(temperature),
+            temperature_sampler(temperature),
         )
+    }
+}
+
+#[cfg(feature = "probe")]
+fn temperature_sampler<S: peripheral::imu::Imu>(
+    mut sink: impl FnMut(crate::probe::TemperatureReading),
+) -> impl FnMut(&mut S) {
+    let mut next_us = None;
+    move |sensor| {
+        let start = acquisition::monotonic_us();
+        if start < *next_us.get_or_insert(start + 1_000_000) {
+            return;
+        }
+        // Skip missed intervals instead of issuing a burst of diagnostic reads.
+        next_us = Some(start + 1_000_000);
+        let temperature_c = sensor.temperature_c().map_err(Into::into);
+        sink(crate::probe::TemperatureReading {
+            timestamp_us: start.midpoint(acquisition::monotonic_us()),
+            temperature_c,
+        });
     }
 }
