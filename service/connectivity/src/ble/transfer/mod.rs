@@ -1,0 +1,664 @@
+//! Bounded record and live-data exchange on an authenticated BLE lifetime.
+//! The existing product owner progresses Pairing, delivery and flash reads.
+mod wire;
+
+use super::{Listener, Pairing};
+use recording::{Cursor, Record, RecordMeta};
+use std::{
+    io::{self, Read, Write},
+    num::NonZeroU32,
+    time::{Duration, Instant},
+};
+use wire::{
+    Incoming, Receiver, CONTROL, HEADER, HISTORY_PREFIX, LIVE, MAX_BODY, META_BYTES,
+    POSITION_BYTES, RECORD, STATUS,
+};
+
+pub use wire::{MAX_CONTROL_BYTES, MAX_HISTORY_CHUNK_BYTES, MAX_LIVE_BYTES};
+
+const SEND_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Running-program identity allocated by the authenticated Pairing handshake.
+pub type Peer = NonZeroU32;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Control {
+    pub peer: Peer,
+    pub id: u32,
+    bytes: [u8; MAX_CONTROL_BYTES],
+    len: u8,
+}
+
+impl Control {
+    /// Product-owned command or reply bytes. Recheck peer validity at action use.
+    pub fn payload(&self) -> &[u8] {
+        &self.bytes[..usize::from(self.len)]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LiveLoss {
+    pub peer: Peer,
+    pub stream_id: u64,
+    pub first_sample: u64,
+}
+
+#[derive(Default, Debug)]
+pub struct Turn {
+    pub control: Option<Control>,
+    /// A queued live block expired before any of its bytes were admitted.
+    pub expired_live: Option<LiveLoss>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryDemand {
+    pub peer: Peer,
+    pub id: u32,
+    pub cursor: Cursor,
+    pub offset: u32,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HistoryStatus {
+    Expired = 1,
+    NotCommitted = 2,
+    Incomplete = 3,
+    Corrupt = 4,
+    AmbiguousIdentity = 5,
+    Unavailable = 6,
+    WrongHistory = 7,
+    InvalidOffset = 8,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OfferError {
+    StalePeer,
+    Busy,
+    TooLarge,
+    Invalid,
+    Expired,
+    SequenceExhausted,
+    StaleDemand,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Io(io::Error),
+    InvalidFrame,
+    Replay,
+    UnexpectedHistory,
+    Timeout,
+    PeerRetired,
+}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<io::ErrorKind> for Error {
+    fn from(kind: io::ErrorKind) -> Self {
+        io::Error::from(kind).into()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Lane {
+    Control,
+    Live,
+    History,
+}
+
+struct Output<const N: usize> {
+    bytes: [u8; N],
+    len: usize,
+    sent: usize,
+    deadline: Option<Instant>,
+}
+
+impl<const N: usize> Default for Output<N> {
+    fn default() -> Self {
+        Self {
+            bytes: [0; N],
+            len: 0,
+            sent: 0,
+            deadline: None,
+        }
+    }
+}
+
+impl<const N: usize> Output<N> {
+    fn busy(&self) -> bool {
+        self.len != 0
+    }
+
+    fn begin(&mut self, kind: u8, id: u32, size: usize, deadline: Option<Instant>) -> &mut [u8] {
+        self.len = HEADER + size;
+        self.sent = 0;
+        self.deadline = deadline;
+        wire::header(&mut self.bytes, kind, id, size);
+        &mut self.bytes[HEADER..self.len]
+    }
+
+    fn reset(&mut self) {
+        self.bytes[..self.len].fill(0);
+        self.len = 0;
+        self.sent = 0;
+        self.deadline = None;
+    }
+
+    fn expired(&self, now: Instant) -> bool {
+        self.deadline.is_some_and(|deadline| now >= deadline)
+    }
+
+    /// Retain one immutable frame through partial TLS writes and flush.
+    fn step(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<bool, Error> {
+        if self.expired(now) {
+            return Err(Error::Timeout);
+        }
+        let result = if self.sent == self.len {
+            match io.flush() {
+                Ok(()) => Ok(true),
+                Err(error) if retry(&error) => Ok(false),
+                Err(error) => Err(error.into()),
+            }
+        } else {
+            match io.write(&self.bytes[self.sent..self.len]) {
+                Ok(0) => Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) if count <= self.len - self.sent => {
+                    self.sent += count;
+                    Ok(false)
+                }
+                Ok(_) => Err(Error::InvalidFrame),
+                Err(error) if retry(&error) => Ok(false),
+                Err(error) => Err(error.into()),
+            }
+        };
+        if result.is_ok() && self.expired(now.max(Instant::now())) {
+            return Err(Error::Timeout);
+        }
+        result
+    }
+}
+
+fn retry(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
+}
+
+#[derive(Clone, Copy)]
+enum HistoryState {
+    Idle,
+    Requested {
+        demand: HistoryDemand,
+        claimed: bool,
+        total: Option<u32>,
+    },
+    Sending {
+        demand: HistoryDemand,
+        next: Option<u32>,
+        total: u32,
+    },
+    AwaitAck {
+        demand: HistoryDemand,
+        next: u32,
+        total: u32,
+    },
+}
+
+/// One transfer operation for a caller-owned Pairing. A replacement peer
+/// discards all old partial frames, pending commands and history progress.
+/// No shared queue, allocator or new execution owner.
+pub struct Transfer {
+    peer: Option<Peer>,
+    last_request: u32,
+    next_control: u32,
+    receiver: Receiver,
+    active: Option<Lane>,
+    control: Output<{ HEADER + MAX_CONTROL_BYTES }>,
+    live: Output<{ HEADER + MAX_BODY }>,
+    live_key: Option<LiveLoss>,
+    history: Output<{ HEADER + MAX_BODY }>,
+    history_state: HistoryState,
+}
+
+impl Default for Transfer {
+    fn default() -> Self {
+        Self {
+            peer: None,
+            last_request: 0,
+            next_control: 1,
+            receiver: Receiver::default(),
+            active: None,
+            control: Output::default(),
+            live: Output::default(),
+            live_key: None,
+            history: Output::default(),
+            history_state: HistoryState::Idle,
+        }
+    }
+}
+
+impl Transfer {
+    /// Last observed authenticated lifetime. Recheck Pairing at actual use.
+    pub fn peer(&self) -> Option<Peer> {
+        self.peer
+    }
+
+    /// Advance authentication and a bounded read/write/flush turn. The
+    /// caller keeps its existing operation owner and transport readiness wait.
+    /// On error the current peer is retired, never replaced by plaintext.
+    pub fn service<L: Listener>(
+        &mut self,
+        pairing: &mut Pairing<'_, L>,
+        now: Instant,
+    ) -> Result<Turn, Error> {
+        self.service_peer(pairing, now)
+    }
+
+    /// Earliest protocol deadline. Combine with Pairing expiry, transport
+    /// readiness/retry and the product's existing event wake.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        [
+            self.receiver.deadline(),
+            self.control.deadline,
+            self.live.deadline,
+            self.history.deadline,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    fn check_peer(&self, peer: Peer) -> Result<(), OfferError> {
+        if self.peer == Some(peer) {
+            Ok(())
+        } else {
+            Err(OfferError::StalePeer)
+        }
+    }
+
+    fn sync_peer(&mut self, peer: Option<Peer>) {
+        if peer == self.peer {
+            return;
+        }
+        self.peer = peer;
+        self.last_request = 0;
+        self.next_control = 1;
+        self.receiver.reset();
+        self.active = None;
+        self.control.reset();
+        self.live.reset();
+        self.live_key = None;
+        self.history.reset();
+        self.history_state = HistoryState::Idle;
+    }
+
+    /// Queue an opaque product control message. IDs are monotonic within
+    /// this authenticated lifetime. Busy changes neither queue nor sequence.
+    pub fn offer_control(
+        &mut self,
+        peer: Peer,
+        payload: &[u8],
+        now: Instant,
+    ) -> Result<u32, OfferError> {
+        self.check_peer(peer)?;
+        if payload.is_empty() {
+            return Err(OfferError::Invalid);
+        }
+        if payload.len() > MAX_CONTROL_BYTES {
+            return Err(OfferError::TooLarge);
+        }
+        if self.control.busy() {
+            return Err(OfferError::Busy);
+        }
+        let id = self.next_control;
+        let next = id.checked_add(1).ok_or(OfferError::SequenceExhausted)?;
+        let deadline = now.checked_add(SEND_TIMEOUT).ok_or(OfferError::Expired)?;
+        self.control
+            .begin(CONTROL, id, payload.len(), Some(deadline))
+            .copy_from_slice(payload);
+        self.next_control = next;
+        Ok(id)
+    }
+
+    /// Queue one fresh live block. Rejection leaves payload ownership with
+    /// the caller; a lost block's source sequence stays explicit.
+    pub fn offer_live(
+        &mut self,
+        peer: Peer,
+        meta: RecordMeta,
+        payload: &[u8],
+        deadline: Instant,
+        now: Instant,
+    ) -> Result<(), OfferError> {
+        self.check_peer(peer)?;
+        if payload.is_empty() {
+            return Err(OfferError::Invalid);
+        }
+        if payload.len() > MAX_LIVE_BYTES {
+            return Err(OfferError::TooLarge);
+        }
+        if self.live.busy() {
+            return Err(OfferError::Busy);
+        }
+        if deadline <= now {
+            return Err(OfferError::Expired);
+        }
+        let mut prefix = [0; META_BYTES];
+        wire::metadata(&mut prefix, meta)?;
+        let deadline = deadline.min(now.checked_add(SEND_TIMEOUT).ok_or(OfferError::Expired)?);
+        let body = self
+            .live
+            .begin(LIVE, 0, META_BYTES + payload.len(), Some(deadline));
+        body[..META_BYTES].copy_from_slice(&prefix);
+        body[META_BYTES..].copy_from_slice(payload);
+        self.live_key = Some(LiveLoss {
+            peer,
+            stream_id: meta.stream_id,
+            first_sample: meta.first_sample,
+        });
+        Ok(())
+    }
+
+    /// Claim one history demand; read its record on the storage owner.
+    /// Valid until peer replacement. A claimed demand retains no record bytes.
+    pub fn take_history_request(&mut self) -> Option<HistoryDemand> {
+        if let HistoryState::Requested {
+            demand,
+            claimed: false,
+            total,
+        } = self.history_state
+        {
+            self.history_state = HistoryState::Requested {
+                demand,
+                claimed: true,
+                total,
+            };
+            Some(demand)
+        } else {
+            None
+        }
+    }
+
+    fn check_demand(&self, demand: HistoryDemand) -> Result<Option<u32>, OfferError> {
+        self.check_peer(demand.peer)?;
+        match self.history_state {
+            HistoryState::Requested {
+                demand: current,
+                claimed: true,
+                total,
+            } if current == demand => Ok(total),
+            _ => Err(OfferError::StaleDemand),
+        }
+    }
+
+    /// Supply bytes of the requested committed record. Copy only one bounded
+    /// chunk; the next request is made after the peer acknowledges its exact
+    /// end offset. Keep the record read/validation outside radio service.
+    pub fn offer_history(
+        &mut self,
+        demand: HistoryDemand,
+        record: Record,
+        payload: &[u8],
+    ) -> Result<(), OfferError> {
+        let expected_total = self.check_demand(demand)?;
+        if record.cursor != demand.cursor || record.len != payload.len() {
+            return Err(OfferError::Invalid);
+        }
+        let total = u32::try_from(record.len).map_err(|_| OfferError::TooLarge)?;
+        if demand.offset >= total || expected_total.is_some_and(|expected| expected != total) {
+            return Err(OfferError::Invalid);
+        }
+        let mut prefix = [0; HISTORY_PREFIX];
+        wire::position(&mut prefix, demand);
+        prefix[POSITION_BYTES..POSITION_BYTES + 4].copy_from_slice(&total.to_le_bytes());
+        wire::metadata(&mut prefix[POSITION_BYTES + 4..], record.meta)?;
+        let count = (total - demand.offset).min(MAX_HISTORY_CHUNK_BYTES as u32);
+        let next = demand.offset + count;
+        let body = self
+            .history
+            .begin(RECORD, demand.id, HISTORY_PREFIX + count as usize, None);
+        body[..HISTORY_PREFIX].copy_from_slice(&prefix);
+        body[HISTORY_PREFIX..].copy_from_slice(&payload[demand.offset as usize..next as usize]);
+        self.history_state = HistoryState::Sending {
+            demand,
+            next: Some(next),
+            total,
+        };
+        Ok(())
+    }
+
+    /// End an unfulfillable history request with an explicit reason.
+    pub fn offer_history_status(
+        &mut self,
+        demand: HistoryDemand,
+        status: HistoryStatus,
+    ) -> Result<(), OfferError> {
+        self.check_demand(demand)?;
+        let body = self
+            .history
+            .begin(STATUS, demand.id, POSITION_BYTES + 1, None);
+        wire::position(body, demand);
+        body[POSITION_BYTES] = status as u8;
+        self.history_state = HistoryState::Sending {
+            demand,
+            next: None,
+            total: 0,
+        };
+        Ok(())
+    }
+
+    fn accept(&mut self, incoming: Incoming, peer: Peer) -> Result<Option<Control>, Error> {
+        match incoming {
+            Incoming::Control(control) => {
+                self.admit_request(control.id)?;
+                Ok(Some(control))
+            }
+            Incoming::Resume { id, cursor, offset } => {
+                self.admit_request(id)?;
+                if !matches!(self.history_state, HistoryState::Idle) {
+                    return Err(Error::UnexpectedHistory);
+                }
+                self.history_state = HistoryState::Requested {
+                    demand: HistoryDemand {
+                        peer,
+                        id,
+                        cursor,
+                        offset,
+                    },
+                    claimed: false,
+                    total: None,
+                };
+                Ok(None)
+            }
+            Incoming::Ack { id, cursor, offset } => {
+                let HistoryState::AwaitAck {
+                    mut demand,
+                    next,
+                    total,
+                } = self.history_state
+                else {
+                    return Err(Error::UnexpectedHistory);
+                };
+                if demand.id != id || demand.cursor != cursor || offset != next {
+                    return Err(Error::UnexpectedHistory);
+                }
+                demand.offset = next;
+                self.history_state = if next == total {
+                    HistoryState::Idle
+                } else {
+                    HistoryState::Requested {
+                        demand,
+                        claimed: false,
+                        total: Some(total),
+                    }
+                };
+                Ok(None)
+            }
+        }
+    }
+
+    fn admit_request(&mut self, id: u32) -> Result<(), Error> {
+        if id <= self.last_request {
+            return Err(Error::Replay);
+        }
+        self.last_request = id;
+        Ok(())
+    }
+
+    fn expire_queued_live(&mut self, now: Instant) -> Option<LiveLoss> {
+        if !matches!(self.active, Some(Lane::Live)) && self.live.expired(now) {
+            self.live.reset();
+            self.live_key.take()
+        } else {
+            None
+        }
+    }
+
+    fn write_step(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<(), Error> {
+        let lane = match self.active {
+            Some(lane) => lane,
+            None if self.control.busy() => Lane::Control,
+            None if self.live.busy() => Lane::Live,
+            None if self.history.busy() => {
+                self.history.deadline = Some(now.checked_add(SEND_TIMEOUT).ok_or(Error::Timeout)?);
+                Lane::History
+            }
+            None => return Ok(()),
+        };
+        self.active = Some(lane);
+        let complete = match lane {
+            Lane::Control => self.control.step(io, now)?,
+            Lane::Live => self.live.step(io, now)?,
+            Lane::History => self.history.step(io, now)?,
+        };
+        if complete {
+            self.active = None;
+            match lane {
+                Lane::Control => self.control.reset(),
+                Lane::Live => {
+                    self.live.reset();
+                    self.live_key = None;
+                }
+                Lane::History => {
+                    self.history.reset();
+                    let HistoryState::Sending {
+                        demand,
+                        next,
+                        total,
+                    } = self.history_state
+                    else {
+                        return Err(Error::UnexpectedHistory);
+                    };
+                    self.history_state = match next {
+                        Some(next) => HistoryState::AwaitAck {
+                            demand,
+                            next,
+                            total,
+                        },
+                        None => HistoryState::Idle,
+                    };
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn service_peer(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<Turn, Error> {
+        let result = self.progress(io, now);
+        if result.is_err() {
+            io.retire();
+            self.sync_peer(None);
+        }
+        result
+    }
+
+    fn progress(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<Turn, Error> {
+        io.poll(now)?;
+        let peer = io.peer();
+        self.sync_peer(peer);
+        let mut turn = Turn::default();
+        let Some(peer) = peer else {
+            return Ok(turn);
+        };
+        let now = now.max(Instant::now());
+        if self
+            .receiver
+            .deadline()
+            .is_some_and(|deadline| now >= deadline)
+        {
+            return Err(Error::Timeout);
+        }
+        turn.expired_live = self.expire_queued_live(now);
+        // A partial TLS write must keep its immutable input until accepted.
+        // Service incoming requests before choosing the next outgoing frame.
+        if self.active.is_none() {
+            let incoming = self.receiver.step(peer, now, |bytes| io.read(bytes))?;
+            if io.peer() != Some(peer) {
+                return Err(Error::PeerRetired);
+            }
+            if let Some(incoming) = incoming {
+                turn.control = self.accept(incoming, peer)?;
+            }
+        }
+        if io.peer() != Some(peer) {
+            return Err(Error::PeerRetired);
+        }
+        let now = now.max(Instant::now());
+        if turn.expired_live.is_none() {
+            turn.expired_live = self.expire_queued_live(now);
+        }
+        self.write_step(io, now)?;
+        if io.peer() != Some(peer) {
+            return Err(Error::PeerRetired);
+        }
+        Ok(turn)
+    }
+}
+
+// The actual public path always supplies the authenticated Pairing lifetime.
+// This private adapter allows deterministic transport/credit fault tests to
+// cover the same protocol operations without exporting an unsigned path.
+trait PeerIo {
+    fn poll(&mut self, now: Instant) -> io::Result<()>;
+    fn peer(&self) -> Option<Peer>;
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize>;
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize>;
+    fn flush(&mut self) -> io::Result<()>;
+    fn retire(&mut self);
+}
+
+impl<L: Listener> PeerIo for Pairing<'_, L> {
+    fn poll(&mut self, now: Instant) -> io::Result<()> {
+        Pairing::poll(self, now)
+    }
+    fn peer(&self) -> Option<Peer> {
+        self.authenticated_peer()
+    }
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.connection_mut()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .read(bytes)
+    }
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.connection_mut()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.connection_mut()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .flush()
+    }
+    fn retire(&mut self) {
+        Pairing::retire(self);
+    }
+}
+
+#[cfg(test)]
+mod tests;

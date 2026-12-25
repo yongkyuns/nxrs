@@ -1991,6 +1991,7 @@ version = "0.1.0"
 dependencies = [
  "nxrs-ble",
  "nxrs-cellular",
+ "nxrs-recording-service",
  "nxrs-tls",
  "nxrs-wifi",
 ]
