@@ -805,6 +805,7 @@ mod tests {
             (2, Version::Compact),
             (3, Version::Timed),
             (4, Version::Timed),
+            (5, Version::Protobuf),
         ] {
             for opt_in in [false, true] {
                 let mut export = Export::default();
@@ -819,7 +820,7 @@ mod tests {
                 assert_eq!(export.version.unwrap() as u8, version as u8);
             }
         }
-        for version in [0, 5, 0x80, 0x85, 0xff] {
+        for version in [0, 6, 0x80, 0x86, 0xff] {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = version;

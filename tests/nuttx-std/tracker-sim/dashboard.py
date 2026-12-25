@@ -43,8 +43,62 @@ EXPORT_RX = UUID('3CB1DE6E-A955-49B7-BE4F-C4572D3F3421')
 EXPORT_TX = UUID('3CB1DE6E-A955-49B7-BE4F-C4572D3F3422')
 TRACKER = Address('F0:F1:F2:F3:F4:01', Address.PUBLIC_DEVICE_ADDRESS)
 
+def decode_protobuf_batch(payload, scales):
+    # Standard generated Protobuf decoder, independent of firmware's micropb
+    # encoder. Generate sensor_pb2 from the capability-owned schema before use.
+    import sensor_pb2
+    batch = sensor_pb2.SensorBatch.FromString(payload)
+    assert batch.IsInitialized(), 'incomplete protobuf sensor batch'
+    if batch.HasField('overflow'):
+        raise AssertionError(f'tracker reported sensor loss: {batch.overflow}')
+    records = []
+
+    def utc(stamp):
+        if batch.HasField('clock') and stamp >= batch.clock.since_ms:
+            return stamp + batch.clock.utc_offset_ms
+        return None
+
+    for source, lanes in enumerate((batch.imu1, batch.imu2), 1):
+        assert len(lanes) <= 1
+        for lane in lanes:
+            samples = 1 + len(lane.elapsed_ms)
+            assert len(lane.sequence_deltas) in (0, samples - 1)
+            assert lane.float_mask >> samples == 0
+            count_samples = samples - lane.float_mask.bit_count()
+            assert len(lane.counts) == 6 * count_samples
+            assert len(lane.values) == 6 * (samples - count_samples)
+            seq, time_ms = lane.first_sequence, lane.first_time_ms
+            integer_index = float_index = 0
+            for index in range(samples):
+                if index:
+                    delta = lane.sequence_deltas[index - 1] if lane.sequence_deltas else 1
+                    seq = (seq + delta) & 0xffffffff
+                    time_ms = (time_ms + lane.elapsed_ms[index - 1]) & 0xffffffffffffffff
+                if lane.float_mask & (1 << index):
+                    values = tuple(lane.values[float_index:float_index + 6])
+                    float_index += 6
+                else:
+                    assert scales[source - 1]
+                    points = lane.counts[integer_index:integer_index + 6]
+                    values = tuple(point * scales[source - 1][axis // 3] for axis, point in enumerate(points))
+                    integer_index += 6
+                records.append((source, seq, time_ms, utc(time_ms), values))
+    for fix in batch.gnss:
+        assert 0 <= fix.submillisecond_us < 1000
+        assert len(fix.velocity_ned_mps) in (0, 3)
+        for name in ('horizontal_accuracy_m', 'vertical_accuracy_m', 'speed_accuracy_mps'):
+            if fix.HasField(name):
+                assert math.isfinite(getattr(fix, name)) and getattr(fix, name) >= 0
+        records.append((3, fix.sequence, fix.time_ms, utc(fix.time_ms),
+                        (fix.latitude_deg, fix.longitude_deg, fix.speed_mps)))
+    assert records and len(records) + len(batch.gnss) <= 16
+    return records
+
+
 def decode_batch(payload, version, scales):
     """Decode each batch into full timestamps, SI measurements, and optional UTC."""
+    if version == 5:
+        return decode_protobuf_batch(payload, scales)
     timed = version in (3, 4)
     utc_offset = struct.unpack_from('<q', payload)[0] if timed else None
     previous = {}
@@ -572,8 +626,11 @@ class SecureStream:
             if self.buffer[:1] == b'\xa5' and len(self.buffer) >= 4:
                 size = 4 + int.from_bytes(self.buffer[2:4], 'little')
                 version = self.buffer[1]
-                assert size not in (4, 9), 'tracker reported sensor export buffer overflow'
-                assert version in (1, 2, 3, 4) and 33 <= size <= (604 if version >= 3 else 532)
+                if version == 5:
+                    assert 4 < size <= 604
+                else:
+                    assert size not in (4, 9), 'tracker reported sensor export buffer overflow'
+                    assert version in (1, 2, 3, 4) and 33 <= size <= (604 if version >= 3 else 532)
                 if len(self.buffer) >= size:
                     batch = bytes(self.buffer[4:size])
                     del self.buffer[:size]

@@ -70,6 +70,11 @@ coordinate startup and shutdown, and own product-specific workflows and policy.
   qualified synchronization primitive. Publish before notifying. Keep rendering
   and I/O outside shared locks and bound contention on time-sensitive paths.
 
+For new schema-based binary protocols, use capability-owned Protobuf schemas
+with bounded `micropb` firmware codecs and the `nxrs-protobuf-codegen` host tool.
+Keep length limits, version negotiation and transport ownership explicit. See
+[Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint).
+
 Keep fixture-only helpers under `tests/`, and keep service policy and runtime
 adapters out of the root `platform/` tree. Reuse the portable operation, inbox,
 and owner where their contracts match. Budget new workers, queues, retained

@@ -413,7 +413,7 @@ class Scenario:
         self.resources['stacks'][label] = check_stack_headroom(
             bytes(guest.buffer[offset:]), COEXIST_STACK_TASKS)
 
-    async def sample_export(self, guest, panel, phone, key, seconds, reconnects, extended_gnss=False):
+    async def sample_export(self, guest, panel, phone, key, seconds, reconnects, extended_gnss=False, protobuf=False):
         panel_work = panel.memory.addresses['tracker_panel_work_us']
         await panel.memory.write_word_at(panel_work, 0x7d0)
         busy_before = await panel.memory.word('tracker_panel_busy_rows')
@@ -428,7 +428,7 @@ class Scenario:
                 phone, key, retain_out_of_order=previous is None)
             latest, collector_connection = await self.export_window(
                 guest, panel, stream, minimum, previous, disconnected, collector_connection,
-                reconnects if previous is None else 0, 'live', extended_gnss=extended_gnss)
+                reconnects if previous is None else 0, 'live', extended_gnss=extended_gnss, protobuf=protobuf)
             await self.disconnect_export(guest, connection)
             previous = latest
         assert guest.gnss.navigation == (500, 1)
@@ -445,12 +445,12 @@ class Scenario:
         print('PASS: the tracker offers its pairing code again after disconnect', flush=True)
 
     async def export_window(self, guest, panel, stream, minimum, previous, disconnected,
-                            collector_connection, reconnects, heap_label, *, extended_gnss=False):
-        version = (4 if extended_gnss else 3) if previous is None else 1
+                            collector_connection, reconnects, heap_label, *, extended_gnss=False, protobuf=False):
+        version = (5 if protobuf else 4 if extended_gnss else 3) if previous is None else 1
         link = guest.ble_link
         if version >= 3:
             capabilities = await asyncio.wait_for(stream.sample(), 5)
-            assert capabilities['export_version'] >= (4 if extended_gnss else 2) and all(stream.scales)
+            assert capabilities['export_version'] >= (5 if protobuf else 4 if extended_gnss else 2) and all(stream.scales)
             link.notification_rate = 5_500
             assert all(reading['utc_ms'] is not None for reading in
                        [*capabilities['imu'], capabilities['gnss']])
@@ -461,7 +461,7 @@ class Scenario:
         notifications_before = link.notifications_sent
         bytes_before = link.notification_bytes
         link.notification_max_payload = 0
-        request = 0x63 if version == 4 else version
+        request = 0x45 if version == 5 else 0x63 if version == 4 else version
         stream.tls.write(b'NXRS' + bytes([request]))
         fixed_bytes = 0
         wire_bytes = 0
@@ -528,7 +528,7 @@ class Scenario:
                 wire_bytes += encoded
                 for tag, seq, tick, utc, values in record:
                     index = tag - 1
-                    fixed_bytes += (65 if version == 4 else 29) if tag == 3 else 33
+                    fixed_bytes += (65 if version >= 4 else 29) if tag == 3 else 33
                     if tag == 3:
                         lat, lon, _ = values
                         assert abs(lat - 48.1173) < 1e-6 and abs(lon + 11.5166667) < 1e-6
@@ -592,7 +592,7 @@ class Scenario:
                       flush=True)
         else:
             print('PASS: a receiver that discards out-of-order packets still recovers', flush=True)
-        if version == 4:
+        if version >= 4:
             assert stream.position_frames > 0, 'negotiated position stream missing'
         notifications = link.notifications_sent - notifications_before
         ciphertext = link.notification_bytes - bytes_before
@@ -925,7 +925,7 @@ class Scenario:
         await wait_until(lambda: self.collector_live(1), 'initial cellular TLS telemetry', 12)
         if args.export:
             try:
-                await self.sample_export(guest, panel, phone, key, args.export_seconds, args.ppp_reconnects, args.extended_gnss)
+                await self.sample_export(guest, panel, phone, key, args.export_seconds, args.ppp_reconnects, args.extended_gnss, args.protobuf)
             finally:
                 print(f'Host paced notification scheduling delay (diagnostic): '
                       f'{guest.ble_link.max_notification_delay * 1000:.2f} ms', flush=True)
@@ -1093,6 +1093,7 @@ def main():
     parser.add_argument('--export-seconds', type=int, default=60)
     parser.add_argument('--packing-only', action='store_true',
                         help='short export comparison without the complete restart qualification')
+    parser.add_argument('--protobuf', action='store_true', help='request version 5 Protobuf sensor batches during --export')
     parser.add_argument('--extended-gnss', action='store_true', help='use extended GNSS and position frames in --export')
     parser.add_argument('--acl-payload', type=int, choices=(27, 251), default=27,
                         help='emulated controller ACL payload length')
@@ -1104,6 +1105,8 @@ def main():
     parser.add_argument('--timeout', default=100, type=float)
     parser.add_argument('--log', type=Path, default=Path('target/tracker-coexist-sim/coexist.log'))
     args = parser.parse_args()
+    if args.protobuf and not args.export:
+        parser.error('--protobuf requires --export')
     if args.extended_gnss and not args.export:
         parser.error('--extended-gnss requires --export')
     if args.tile_write_loss and not args.tiles:

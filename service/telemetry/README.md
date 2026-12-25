@@ -14,7 +14,7 @@ Independent IMU and GNSS readers supply the measurements; no estimator or
 numerical library is required. A one-IMU
 producer keeps its natural `ObservationReader<1>`; conversion fills the second
 wire slot with `Waiting`. Absent GNSS also becomes `Waiting`, without coordinates.
-No source is truncated. The four export versions and existing browser/collector
+No source is truncated. The five export versions and existing browser/collector
 formats retain their byte layout and source identifiers. More sources require a
 deliberate protocol extension.
 
@@ -161,6 +161,78 @@ existing 256-byte stack guard fault test also passed. These are single-core
 SIL measurements. Physical packet handling, CPU and power savings remain to
 be measured.
 
+### Protobuf sensor export
+
+The capability-owned [sensor.proto](proto/sensor.proto) defines the standard
+Protobuf `nxrs.telemetry.v1.SensorBatch` message. The firmware encodes it with
+micropb 0.8.0. Future applications can generate their own bounded schema-based
+protocols with the [same host tool](../../tools/protobuf-codegen/README.md). Use the owning service's schema and generate bindings
+with the peer's preferred Protobuf implementation.
+
+Notification summaries advertise `export_version:5`. A peer requests the
+Protobuf format with `NXRS 0x05` and may add the existing position (`0x40`)
+and syslog (`0x80`) flags. GNSS details are included by default. The existing
+four-byte `0xa5 0x05` header and little-endian payload length frame a
+standard `SensorBatch` payload (at most 600 bytes). Use the schema to decode
+it independently of Rust. The existing v1–v4 requests remain available to clients
+that use those formats. The Protobuf request uses the existing notification
+stream without the relay request used by version 4.
+
+Each frame includes up to two packed IMU blocks, complete GNSS fixes, and an
+optional UTC anchor. A block carries the first sequence and timestamp, packed
+sequence and time differences, and six values per reading. The float mask
+selects either lossless signed counts using the advertised scales or six
+original float32s, preserving the source data and sequence wraps. GNSS fields
+include optional capture time, altitude, velocity and accuracy. A terminal
+batch contains the `overflow` field and the first missing source and sequence.
+
+The two generated IMU blocks use a single fixed workspace reserved before
+acquisition when export storage is enabled (at most 2 KiB). A frame retains
+at most 16 existing capture slots. Encoded-size admission keeps a record in
+its pool slot until its complete message fits. The existing frame buffer,
+packet-aware deadline and capture-retirement rules apply. There is no runtime
+schema loader, allocation on the encode path, or additional worker.
+
+Regenerate the checked-in Rust message source from the repository root with
+`protoc` on `PATH` (or `PROTOC` set to the compiler executable):
+
+```sh
+cargo run --locked -p nxrs-protobuf-codegen -- encode \
+  service/telemetry/proto/sensor.proto \
+  service/telemetry/src/export/protobuf_generated.rs
+```
+
+The adjacent `sensor.toml` sets maximum collection lengths and the count
+integer storage width. The generator is a host-only dependency. Choose
+`encode`, `decode` or `both` for a capability's generated binding and enable
+only the corresponding micropb runtime operations. CI regenerates the source
+and uses the independent Python Protobuf decoder for the BLE export fixture.
+
+A matched 20-second SIL run on the ESP32-S3 coexistence profile delivered both
+100 Hz IMUs, 2 Hz GNSS and the 10 Hz position stream with no missing samples.
+The grouped Protobuf messages used 4,473 ciphertext bytes and 21.27
+notifications per 202 sensor readings, compared with 5,124 bytes and 22.55
+notifications for packet-aware version 4. The additional linked flash text
+and read-only data total 4,836 bytes and static RAM is identical. The bounded
+workspace increased active PSRAM use by approximately 1,648 bytes. The host
+capture allocation test observed zero allocation calls during first use and
+steady work, and the workspace was reclaimed on teardown. Its high-dynamic
+range and off-grid float workload used 33,274 framed Protobuf export bytes
+versus 29,600 version 4 bytes. Link admission must allow for the larger encoded size
+of these inputs. The previous wire formats remain available when required
+for a narrower bandwidth budget.
+
+The wide-link 60-second version 5 SIL qualification delivered 7,073 samples
+per IMU and 141 GNSS fixes with zero sequence gaps through the 4.8–5.5 kB/s
+link limit, three credit stalls, 12 dropped notifications, two lost
+acknowledgments and a PPP/TLS reconnect. The capture occupied at most 56 of
+982 slots and the source lag peaked at 450 ms before recovering to zero.
+The legacy reconnection and three checked restart cycles reclaimed the
+workspace and both heaps, with stable fragmentation and stack usage. The
+existing stack guard test passed. The CoreS3 physical runtime remains a
+separate qualification.
+
+
 ## Diagnostic byte stream
 
 The same authenticated connections can carry bounded chunks from a caller-owned
@@ -211,7 +283,7 @@ Requests 1, 2 and 3 retain their original behavior, and polling/dashboard-only p
 receive no diagnostic frames. A new client sets the flag only after seeing the
 advertisement, so it also works with older firmware.
 
-The notification summary advertises `"export_version":4` for full GNSS
+Notification summaries with `"export_version"` of at least 4 support full GNSS
 capture. Set request bit `0x20` on timed export (request 3, or 4 with relay)
 to receive version 4 frames. The IMU records and overflow notification keep
 their version 3 layout. Each GNSS record keeps its 20-byte latitude, longitude
@@ -226,7 +298,7 @@ and speed payload and adds 36 bytes:
 
 Absent fields have clear flags and zero payload bytes. The iPhone archive omits
 absent fields and preserves the GNSS capture epoch in microseconds. A GNSS fix
-uses two existing capture slots only in version 4 sessions. The receiver
+uses two existing capture slots in version 4 and Protobuf sessions. The receiver
 accuracy estimates and NED velocity are the same inputs consumed by navigation.
 No per-axis velocity covariance is available from this receiver.
 

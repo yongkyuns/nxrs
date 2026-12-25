@@ -279,6 +279,19 @@ Expose a protocol module independently when a peer only needs to encode or
 validate messages. The stream service's wire module defines the multipart A/V
 contract, so gateway ingest can read it with the camera-side server disabled.
 
+Use standard Protocol Buffers for new schema-based binary application protocols.
+The capability owns its `.proto` schema and adjacent fixed-capacity generator
+configuration. Firmware uses the pinned `micropb` Rust implementation with
+only the encoding or decoding operations it consumes. The host-only
+[nxrs-protobuf-codegen tool](../tools/protobuf-codegen/README.md) generates Rust messages using bounded containers;
+check generated code against its schema in CI. A peer can generate bindings
+with any conforming Protobuf implementation. Keep framing, message-size bounds,
+version negotiation and delivery policy with the protocol owner. Reuse existing
+I/O and workers. For high-rate paths, qualify the encoded size under realistic
+and worst-case inputs, allocations, stack and native throughput. See the
+[telemetry Protobuf export](../service/telemetry/README.md#protobuf-sensor-export)
+for an implemented example.
+
 `camera::capture::Session` owns frame validation, fixed history and stop.
 The [connectivity service](../service/connectivity/README.md) exposes one
 IP session interface for system-managed networking and one or both managed

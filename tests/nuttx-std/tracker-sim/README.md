@@ -308,6 +308,19 @@ and maximum notification payload. The default 27-byte controller continues to
 exercise the narrow-link path. For a short matched comparison, use
 `--export --packing-only --extended-gnss --acl-payload 251 --export-seconds 20 --ppp-reconnects 0`.
 The full export scenario retains repeated reconnect and resource checks.
+For Protobuf version 5, generate the independent Python peer decoder from the
+service schema before running the fixture:
+
+```sh
+mkdir -p target/tracker-proto
+target/tracker-peer/bin/pip install grpcio-tools==1.76.0 protobuf==6.33.6
+target/tracker-peer/bin/python -m grpc_tools.protoc -I service/telemetry/proto \
+  --python_out=target/tracker-proto service/telemetry/proto/sensor.proto
+PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python \
+  tests/nuttx-std/tracker-sim/coexist.py target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+  --export --protobuf --acl-payload 251 --export-seconds 60 --ppp-reconnects 1 --timeout 480
+```
+
 It adds CPU work to display SPI transfers while both IMUs, GNSS and cellular
 TLS stay active. It paces the BLE ciphertext at 5.5 kB/s, with a 4.8 kB/s
 interval matching the slower physical link trace. It withholds three bursts of

@@ -20,6 +20,9 @@ harness = false
 [target.'cfg(not(any(target_os = "nuttx", target_os = "none")))'.dev-dependencies]
 allocation_probe = { package = "nxrs-allocation-probe", path = "../../allocation-probe" }
 telemetry = { package = "nxrs-telemetry-service", path = "../../../service/telemetry" }
+# The capture fixture source-includes the owning encoder for its private pool hooks.
+micropb = { version = "=0.8.0", default-features = false, features = ["encode", "enable-64bit", "container-arrayvec-0-7"] }
+arrayvec = { version = "0.7", default-features = false }
 imu = { package = "nxrs-imu", path = "../../../hal/imu" }
 gnss = { package = "nxrs-gnss", path = "../../../hal/gnss" }
 heapless = { version = "=0.9.4", default-features = false }

@@ -1037,6 +1037,12 @@ gyroscope in X/Y/Z order. GNSS sends float64 latitude and longitude and
 float32 ground speed. A five-byte payload contains only the source and
 sequence of the first missing sample. Multibyte values are little-endian.
 
+A notification peer may request `NXRS 05` after the dashboard advertises
+`export_version:5` to receive the schema-defined Protobuf sensor batches,
+including complete GNSS fixes. See the [Protobuf sensor export](../../service/telemetry/README.md#protobuf-sensor-export)
+contract and generation workflow. Current phone and browser clients continue
+to negotiate their supported protocol versions.
+
 The `NXRS 01` and `NXRS 02` requests still select the original 32-bit
 timestamp layouts. Version 1 uses full float records and an empty overflow
 payload. Version 2 also accepts delta headers and identifies the first
