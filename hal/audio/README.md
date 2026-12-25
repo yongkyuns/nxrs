@@ -160,11 +160,14 @@ completion releases the admission only after the source has retired. A failed
 native cleanup retains the source for another open to retry.
 
 Named access moves the existing admission flag into the permanent device. It
-adds no capture-handle fields, allocation, queue or worker. The native path
-uses two sample buffers and a four-message notification queue. Stereo input reserves 2,560 sample bytes per native buffer and mono input
-reserves 640, reducing the native sample reservation from 5,120 to 1,280 bytes
-before APB headers and any chip-specific alignment padding. Streaming reserves
-its existing 16 KiB MCU worker stack in the HAL and uses one latest-block slot.
+adds no capture-handle allocation, queue or worker. The native HAL asks the
+configured lower half for its buffer geometry before allocating. It admits two
+or three complete 20 ms buffers and a notification queue with two extra entries
+for error and completion. Lower halves that report the query unsupported keep
+the existing two-buffer path. Stereo input reserves 2,560 sample bytes per
+buffer and mono input reserves 640, before APB headers and chip-specific
+alignment padding. Streaming reserves its existing 16 KiB MCU worker stack and
+uses one latest-block slot.
 The [matched Home Cam build](../../docs/dropbear-ssh.md#lifecycle) covers the
 linked resource cost with both audio and SSH selected.
 
@@ -189,8 +192,9 @@ cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
 python3 tests/nuttx-std/audio/sim.py target/nuttx-sim-audio/nuttx/nuttx
 ```
 
-On Apple Silicon the image passes 134 native ABI checks and the test verifies
-4,160 signed samples, ordered rejection at sample 1,280, and reopening.
+On Apple Silicon the image passes 134 native ABI checks and negotiates three
+640-byte buffers via the stock lower half. The test verifies 4,160 signed
+samples, ordered rejection at sample 1,280, and reopening.
 Physical PCM acquisition, sustained DMA delivery, stack and CPU cost still
 require target qualification. The ESP32-S3 workflow continues to build the
 same fixture against its existing I²S driver.
