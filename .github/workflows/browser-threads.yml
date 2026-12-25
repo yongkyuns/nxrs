@@ -76,7 +76,7 @@ jobs:
           - browser: chrome
             os: ubuntu-24.04
           - browser: safari
-            os: macos-15
+            os: macos-15-intel
     name: Actual ${{ matrix.browser }} std thread execution
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10

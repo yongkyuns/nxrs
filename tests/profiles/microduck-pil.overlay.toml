@@ -1,11 +1,13 @@
 # USB processor-in-the-loop additions to the single CoreS3 Microduck profile.
-# BLE and the shared PSRAM, flash, clock and heap settings remain in the base.
-hal = { console = "nuttx" }
+# BLE and shared memory/clock settings remain in the base; PIL admits TLS.
+hal = { console = "nuttx", tls = "nuttx" }
 
 [console]
 device = "/dev/console"
 
 [kconfig.values]
+ESP32S3_RNG = true
+DEV_RANDOM = true
 ESP32S3_USBSERIAL_BATCH_TX = true
 SERIAL_TERMIOS = true
 SYSLOG = true
@@ -38,6 +40,8 @@ SYSLOG_BUFSIZE = 64
 SYSLOG_DEVPATH = '"/dev/kmsg"'
 
 [kconfig.require]
+ESP32S3_RNG = true
+DEV_RANDOM = true
 SERIAL_TERMIOS = true
 ESP32S3_USBSERIAL_RXBUFSIZE = 256
 ESP32S3_USBSERIAL_BATCH_TX = true

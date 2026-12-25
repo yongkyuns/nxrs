@@ -12,7 +12,7 @@ name = "microduck-pil"
 path = "src/main.rs"
 
 [package.metadata.nxrs]
-required-capabilities = ["ble", "console", "execution"]
+required-capabilities = ["ble", "console", "execution", "tls"]
 
 [package.metadata.nxrs.firmware]
 bin = "microduck-pil"
@@ -21,7 +21,8 @@ priority = 100
 stack-size = 20480
 
 [dependencies]
-ble = { package = "nxrs-ble", path = "../../hal/ble", features = ["peripheral"] }
+connectivity = { package = "nxrs-connectivity-service", path = "../../service/connectivity", default-features = false, features = ["ble"] }
+tls = { package = "nxrs-tls", path = "../../hal/tls" }
 microduck = { package = "nxrs-microduck", path = "../../app/microduck", features = ["probe"] }
 console = { package = "nxrs-console", path = "../../hal/console" }
 execution = { package = "nxrs-execution", path = "../../hal/execution", features = ["probe"] }

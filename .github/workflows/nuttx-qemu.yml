@@ -132,6 +132,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: 1.100.0
+      - name: Check native stack monitor read failures
+        run: python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stackmonitor_native.py -v
       - name: Install build and emulator dependencies
         run: |
           bash .github/scripts/install-ubuntu-packages.sh \

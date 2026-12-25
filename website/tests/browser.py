@@ -263,9 +263,18 @@ def check_tracker_mapbox(browser, url, site, output):
         assert styles == ['dark'], styles
         tap_tracker_tab(page, frame, 281)
         expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired', timeout=30000)
-        frame.locator('#speed').fill('6')
-        frame.wait_for_function('() => Number(document.querySelector("#route").dataset.fusedPoints)>3', timeout=30000)
-        frame.locator('#speed').fill('0')
+        # GNSS starts after 104 recorded seconds. At 10×, the test reaches
+        # the first fused points quickly without racing the end of the drive.
+        frame.locator('#speed').fill('3')
+        frame.wait_for_function("""() => {
+            if (Number(document.querySelector('#route').dataset.fusedPoints) <= 3) return false;
+            const speed = document.querySelector('#speed');
+            speed.value = '0';
+            speed.dispatchEvent(new Event('input', {bubbles: true}));
+            return true;
+        }""", timeout=60000)
+        expect(frame.locator('#speed-value')).to_have_text('1×')
+        expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired')
         frame.wait_for_timeout(1000)
         frame.evaluate('positionEpochs = []')
         marker = frame.locator('.map-position.fused')

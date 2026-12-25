@@ -54,6 +54,7 @@ and Apache-2.0 code license.
 ### Run on CoreS3
 
 ```sh
+cargo nxrs fetch tls
 cargo nxrs build --manifest-path tests/microduck-pil/Cargo.toml \
   --target m5stack_cores3_microduck \
   --overlay tests/profiles/microduck-pil.overlay.toml \
@@ -79,13 +80,14 @@ flash the device.
 
 ### Drive the simulator over BLE
 
-Use the same CoreS3 PIL image from the previous section. Pass `--ble` to
-accept motion commands over BLE. Both command modes use the same weight cache,
-sized to leave internal memory for a BLE connection.
+Use the same CoreS3 PIL image from the previous section. Pass `--ble` and a
+new local pairing-file path to admit authenticated simulator motion commands
+over BLE. Both command modes use the same controller and weight cache.
 
 ```sh
 target/microduck-pil-venv/bin/python tools/microduck/pil.py \
-  --upstream target/microduck-rl --port PORT --ble --viewer
+  --upstream target/microduck-rl --port PORT --ble --viewer \
+  --pairing-file /tmp/microduck-pil.key
 ```
 
 BLE supplies motion commands. USB supplies the simulated observations and
@@ -93,34 +95,68 @@ returns joint targets. The viewer advances after each reply, and each update
 still represents 20 ms of simulated time. Pass `--pace` to measure strict
 wall-clock deadlines. On macOS, use the venv's `mjpython` for the viewer.
 
-In reply-driven mode, a CoreS3 with a headless Mac averaged 50.03 Hz over
+Before TLS command admission, in reply-driven mode a CoreS3 with a headless Mac averaged 50.03 Hz over
 1,700 steering-and-idle updates and 48.85 Hz over 3,000 sustained-steering
 updates.
 
-On a nearby computer, install Bleak and send a short movement command while
-the simulator runs. The sender refreshes the command and sends neutral before
-closing. The board returns to neutral if a command expires or the peer disconnects.
+On the computer running the simulator, use Python 3.13 or later with OpenSSL
+PSK support and install Bleak. The PIL USB link delivers a freshly generated
+pairing secret in a binary setup message after exclusive console acquisition.
+The host keeps it in the supplied owner-only file, which it removes on normal
+exit. The key never enters the firmware report. If the host is killed, remove
+the leftover file; the pairing grant expires after one hour.
+
+The sender authenticates using the connectivity service's TLS 1.2 PSK
+pairing and replies to the current command request. The controller returns
+to neutral if the command expires or the peer disconnects.
 
 ```sh
 python -m pip install bleak==3.0.2
-python tools/microduck/ble_drive.py forward --seconds 4
+python tools/microduck/ble_drive.py forward --seconds 4 \
+  --pairing-file /tmp/microduck-pil.key
 ```
 
-This is an unauthenticated lab service for the simulated robot. A BLE client can
-write one byte to characteristic `4e585253-0d55-4000-8000-000000000002` in
-service `4e585253-0d55-4000-8000-000000000001`. Codes 0–4 select neutral,
-forward, left, reverse and right. Each command expires 250 ms after the fixture
-reads it. BLE phone pairing and physical actuator control have separate
-qualification requirements.
+The paired peer receives a four-byte, big-endian request sequence and replies
+with that sequence followed by the existing command code 0–4 (neutral,
+forward, left, reverse and right). The TLS stream uses the existing service
+and ingress/egress characteristics. The owner allows one outstanding request,
+issues at most ten per second and expires each command 250 ms after its request
+was issued. A delayed, wrong or malformed reply retires the peer and clears
+the current command. The 50 Hz controller samples a single atomic value;
+it performs no radio, TLS or blocking work. This neutral behavior is for the
+simulator. Physical actuator command policy and safe cancellation still require
+their own qualification.
 
 ### Firmware configuration and budget
 
 The single `m5stack-cores3-microduck` profile enables the native BLE peripheral
 and selects 120 MHz quad PSRAM, 40 MHz flash, separate internal and external
 heaps, and prepared weights. The [PIL overlay](../profiles/microduck-pil.overlay.toml)
-adds the USB console, serial terminal and RAM syslog settings, and short-packet
-USB TX; it does not enable Wi-Fi. The same base profile without the overlay is
-the 50 Hz deterministic controller build. Motion Tracker uses its own profile.
+adds the USB console, TLS provider and hardware random source, serial terminal
+and RAM syslog settings, and short-packet USB TX. It leaves Wi-Fi disabled.
+The same base profile without the overlay is the 50 Hz deterministic controller
+build. Motion Tracker uses its own profile.
+
+The matched CoreS3 PIL builds use the same effective NuttX configuration,
+size optimization, pins, clocks, and model. The baseline is the earlier
+one-byte BLE command implementation at `84aba4d6`.
+
+| Firmware resource | Baseline | Authenticated | Increase |
+| --- | ---: | ---: | ---: |
+| Linked flash bytes | 2,808,205 | 2,918,529 | 110,324 |
+| Packaged image bytes | 2,812,792 | 2,949,712 | 136,920 |
+| Static RAM bytes | 102,728 | 104,920 | 2,192 |
+| BLE command worker stack reservation | 6 KiB | 19 KiB | 13 KiB |
+
+The TLS owner reserves 17,824 bytes for one admitted SDK connection and its
+shared scratch workspace, plus the 1 KiB retry buffer and smaller native
+setup allocations. The profile uses external RAM for the user heap. These
+figures are link measurements and requested runtime reservations. Native TLS
+loopback tests with an independent OpenSSL PSK peer verify wrong-key rejection,
+command expiry, old-request rejection after reconnect, and fresh admission.
+The native MuJoCo suite also passes standing, walking and turning against the
+independent ONNX reference. Sustained 50 Hz timing, heap/stack peaks, and real BLE
+command latency with TLS enabled still need physical CoreS3 measurement.
 
 The PIL command reserves a 20 KiB stack for either mode. When separate heaps are
 available, startup copies the 791,584-byte model to PSRAM and caches the first
