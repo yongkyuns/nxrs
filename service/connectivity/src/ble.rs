@@ -208,6 +208,12 @@ impl<'a, L: Listener> Pairing<'a, L> {
     pub fn notifying(&self) -> bool {
         self.listener.as_ref().is_some_and(Listener::notifying)
     }
+    /// Preferred ciphertext payload per notification on the current link.
+    pub fn notification_payload_capacity(&self) -> Option<usize> {
+        self.listener
+            .as_ref()
+            .and_then(Listener::notification_payload_capacity)
+    }
     pub fn take_ready(&self) -> bool {
         self.listener.as_ref().is_some_and(Listener::take_ready)
     }

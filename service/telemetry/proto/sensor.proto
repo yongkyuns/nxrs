@@ -1,0 +1,54 @@
+syntax = "proto2";
+package nxrs.telemetry.v1;
+
+// A capture clock shared by the samples in this batch. Earlier timestamps
+// have no UTC mapping. All IMU timestamps use monotonic milliseconds.
+message Clock {
+  required sfixed64 utc_offset_ms = 1;
+  required uint64 since_ms = 2;
+}
+
+// A block carries consecutive readings from one source. Packed sequence
+// deltas are omitted when every sequence advances by one. Elapsed time
+// is a wrapping difference in milliseconds, preserving the full u64 range.
+message ImuBlock {
+  required uint32 first_sequence = 1;
+  required uint64 first_time_ms = 2;
+  repeated uint32 sequence_deltas = 3 [packed = true];
+  repeated uint64 elapsed_ms = 4 [packed = true];
+  // Bit i selects float values for reading i; a clear bit selects counts.
+  // Each reading contributes exactly six X/Y/Z acceleration and gyro axes.
+  optional uint32 float_mask = 5;
+  repeated sint32 counts = 6 [packed = true];
+  repeated float values = 7 [packed = true];
+}
+
+message GnssFix {
+  required uint32 sequence = 1;
+  required uint64 time_ms = 2;
+  required double latitude_deg = 3;
+  required double longitude_deg = 4;
+  required float speed_mps = 5;
+  optional uint32 submillisecond_us = 6;
+  optional bool capture_time = 7;
+  optional double altitude_m = 8;
+  repeated float velocity_ned_mps = 9 [packed = true];
+  optional float horizontal_accuracy_m = 10;
+  optional float vertical_accuracy_m = 11;
+  optional float speed_accuracy_mps = 12;
+}
+
+message Overflow {
+  required uint32 source = 1;
+  required uint32 sequence = 2;
+}
+
+// Repeated fields preserve order within a source. Independent sources can
+// interleave on the wire. The overflow field by itself terminates a capture.
+message SensorBatch {
+  repeated ImuBlock imu1 = 1;
+  repeated ImuBlock imu2 = 2;
+  repeated GnssFix gnss = 3;
+  optional Clock clock = 4;
+  optional Overflow overflow = 5;
+}
