@@ -298,17 +298,21 @@ jobs:
           python3 -m venv target/std-apps-arm-venv
           target/std-apps-arm-venv/bin/pip install kconfiglib==14.1.0
           echo "$GITHUB_WORKSPACE/target/std-apps-arm-venv/bin" >> "$GITHUB_PATH"
-      - name: Cross-link the Nordic application-core std workload
+      - name: Cross-link Nordic std workloads
         shell: bash
         run: |
           set -euo pipefail
           app="${{ matrix.app }}"
-          output="target/firmware/$app/nrf5340-dk"
-          mkdir -p "$output"
-          cargo +1.100.0 nxrs build "${app//-/_}-nrf5340" --out "$output" 2>&1 | tee "$output/build.log"
-          test -s "$output/nuttx/nuttx.bin"
-          grep -Eq ' [TtWw] up_timer_tick_cancel$' "$output/symbols.txt"
-          grep -Eq " [TtWw] ${app//-/_}_main$" "$output/symbols.txt"
+          targets=(nrf5340)
+          if [[ "$app" == std-demo ]]; then targets+=(nrf52840); fi
+          for target in "${targets[@]}"; do
+            output="target/firmware/$app/$target-dk"
+            mkdir -p "$output"
+            cargo +1.100.0 nxrs build "${app//-/_}-$target" --out "$output" 2>&1 | tee "$output/build.log"
+            test -s "$output/nuttx/nuttx.bin"
+            grep -Eq ' [TtWw] up_timer_tick_cancel$' "$output/symbols.txt"
+            grep -Eq " [TtWw] ${app//-/_}_main$" "$output/symbols.txt"
+          done
       - name: Verify NuttX software clock adjustment
         if: matrix.app == 'std-demo'
         env:
