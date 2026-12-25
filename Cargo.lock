@@ -2524,6 +2524,14 @@ name = "nxrs-radio-types"
 version = "0.1.0"
 
 [[package]]
+name = "nxrs-recording-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
+ "nxrs-flash",
+]
+
+[[package]]
 name = "nxrs-rt-bench"
 version = "0.1.0"
 dependencies = [
