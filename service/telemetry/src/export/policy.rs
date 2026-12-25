@@ -1,6 +1,6 @@
 //! Validate application-supplied traffic and retention budgets before acquisition.
 use messaging::pooled::{self, CAPACITY, MAX_CAPACITY};
-use std::{fmt, io};
+use std::{collections::TryReserveError, fmt, io};
 
 /// Capture setup retains the exact budget or allocation failure inline.
 #[derive(Debug)]
@@ -12,6 +12,10 @@ pub enum CaptureSetupError {
         burst_records: u32,
     },
     InvalidCapacity(usize),
+    ProtobufWorkspace {
+        bytes: usize,
+        cause: TryReserveError,
+    },
     Pool {
         capacity: usize,
         cause: pooled::SetupError,
@@ -21,6 +25,7 @@ pub enum CaptureSetupError {
 impl CaptureSetupError {
     pub fn kind(&self) -> io::ErrorKind {
         match self {
+            Self::ProtobufWorkspace { .. } => io::ErrorKind::OutOfMemory,
             Self::Pool {
                 cause: pooled::SetupError::Allocation(_),
                 ..
@@ -37,6 +42,7 @@ impl fmt::Display for CaptureSetupError {
             Self::TooManyRecords { required, stall_ms, burst_records } => write!(f,
                 "capture needs {required} slots for a {stall_ms} ms stall and {burst_records} burst records; maximum capacity is {MAX_CAPACITY}"),
             Self::InvalidCapacity(capacity) => write!(f, "invalid capture capacity {capacity}"),
+            Self::ProtobufWorkspace { bytes, cause } => write!(f, "Protobuf capture workspace ({bytes} bytes): {cause}"),
             Self::Pool { capacity, cause } => write!(f, "capture reservation for {capacity} slots: {cause}"),
         }
     }
@@ -46,6 +52,7 @@ impl std::error::Error for CaptureSetupError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Pool { cause, .. } => Some(cause),
+            Self::ProtobufWorkspace { cause, .. } => Some(cause),
             _ => None,
         }
     }
@@ -54,8 +61,8 @@ impl std::error::Error for CaptureSetupError {
 /// Retention to admit before reserving the fixed scalar pool.
 ///
 /// The heap limit covers requested Rust storage for the pool and its control
-/// allocation. Allocator bookkeeping, clock/wake state, transport buffers and
-/// task stacks remain separate. An admitted arena remains reserved while idle.
+/// allocation. Allocator bookkeeping, clock/wake state, the fixed Protobuf
+/// workspace, transport buffers and task stacks remain separate. An admitted arena remains reserved while idle.
 #[derive(Clone, Copy, Debug)]
 pub struct CaptureBudget {
     pub max_requested_bytes: usize,

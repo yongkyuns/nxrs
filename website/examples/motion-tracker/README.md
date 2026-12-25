@@ -9,14 +9,17 @@ recorded map assets. It records the archive and firmware hashes in
 
 The firmware was built with `esp32s3-esp-emu-tracker` and the H4 dashboard
 startup, with `NXRS_TARGET_C_FLAGS=-DTRACKER_DEMO_AUTOSTART` to start the
-tracker alongside NSH. The bundle records these inputs.
+tracker alongside NSH. The modeled module provides 8 MiB of PSRAM for the
+full-rate Protobuf capture workload. Both browser firmware archives use the
+shared Protobuf schema and complete H4 packet writes. The bundle records
+these inputs.
 
 | Input | Revision or SHA-256 |
 | --- | --- |
-| NXRS application source revision | `fe325b54769d1cfc763e790aafbcb12564dbddfc` |
+| NXRS application source revision | `3ed073891fab4066d25227856751d5e08a148479` |
 | NuttX | `4268617f28ad0ed7e900a081ea1b33c9347458b3` |
 | NuttX Apps | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
-| Merged flash image | `f1b96eeb113c03f66ed7716c8dfbe80204dfed324dca5389c7a9a177753a7007` |
+| Merged flash image | `70a1ba749a27066a1d2140f9ace117abb1f995f756e4976a944afcce3ff85757` |
 | Patched ESP-EMU 1.2.0 Wasm | `e135483ec20bee5794b6aaa6f242642dd17dedf6a9a7cd2f8532959c3c9ac39d` |
 | Mbed TLS peer Wasm (Emscripten 4.0.22) | `37f54af2ade0678aa9d0f98e0ef759a76ded70cdd1f1da8a8e92e1d90ff752d5` |
 

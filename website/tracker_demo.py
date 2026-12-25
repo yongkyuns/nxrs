@@ -35,6 +35,7 @@ RUNTIME = (
     'index.html', 'style.css', 'app.mjs', 'worker.mjs', 'h4.mjs',
     'gnss.mjs', 'panel.mjs', 'secure-stream.mjs', 'map-tile.mjs', 'touchscreen.mjs',
     'sim-worker.mjs', 'tracker-peer.mjs', 'companion-map.mjs', 'mapbox-view.mjs', 'wire-bytes.mjs',
+    'sensor-export.mjs', 'sensor.pb.mjs', 'sensor-protobuf-LICENSE.txt',
 )
 
 

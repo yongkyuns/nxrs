@@ -5,7 +5,7 @@ mod relay;
 pub use relay::RelayStream;
 
 use super::{
-    export::{Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
+    export::{BatchPlan, Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
     publication::Publisher,
     wire,
 };
@@ -17,6 +17,7 @@ use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
 
 const TIMED_WITH_RELAY: u8 = 4;
+const PROTOBUF_WITH_RELAY: u8 = 6;
 const SYSLOG_REQUEST: u8 = 0x80;
 const POSITION_REQUEST_FLAG: u8 = 0x40;
 const GNSS_REQUEST_FLAG: u8 = 0x20;
@@ -112,6 +113,8 @@ struct Export {
     next: Option<Instant>,
     summary_after: Option<Instant>,
     position_stream: PositionStream,
+    plan: BatchPlan,
+    packet_capacity: Option<usize>,
 }
 
 impl Default for Export {
@@ -129,6 +132,8 @@ impl Default for Export {
             next: None,
             summary_after: None,
             position_stream: PositionStream::default(),
+            plan: BatchPlan::standard(Version::Fixed),
+            packet_capacity: None,
         }
     }
 }
@@ -139,7 +144,10 @@ impl Export {
     }
 
     fn relay_requested(&self) -> bool {
-        self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS == TIMED_WITH_RELAY
+        matches!(
+            self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS,
+            TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY
+        )
     }
 
     fn read_request(&mut self, stream: &mut impl Read) -> io::Result<()> {
@@ -160,6 +168,7 @@ impl Export {
                     let request = self.request[REQUEST_LEN - 1];
                     let version = match request & !REQUEST_FLAGS {
                         TIMED_WITH_RELAY => Version::Timed,
+                        PROTOBUF_WITH_RELAY => Version::Protobuf,
                         version => {
                             Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
                         }
@@ -188,12 +197,36 @@ impl Export {
             return Ok(false);
         }
         self.pending_start = false;
-        self.next = Some(now + self.version.unwrap().batch_interval());
+        self.plan = self.batch_plan(capture);
+        self.next = Some(now + self.plan.interval);
         self.summary_after = Some(now + RECORDING_SUMMARY_INTERVAL);
         if self.positions {
             self.position_stream.enable(now);
         }
         Ok(true)
+    }
+
+    fn batch_plan(&self, capture: &Capture) -> BatchPlan {
+        capture.batch_plan(
+            self.version.unwrap(),
+            self.packet_capacity,
+            tls::PAIRING_RECORD_OVERHEAD_BYTES,
+        )
+    }
+
+    fn adapt(&mut self, capture: &Capture, capacity: Option<usize>, now: Instant) {
+        if capacity == self.packet_capacity {
+            return;
+        }
+        self.packet_capacity = capacity;
+        if let Some(deadline) = self.next {
+            self.plan = self.batch_plan(capture);
+            self.next = Some(deadline.min(now + self.plan.interval));
+        }
+    }
+
+    fn batch_ready(&self, capture: &Capture) -> bool {
+        capture.ready_slots() >= self.plan.slots
     }
 
     /// While recording, sensor batches own the stream. Summaries are still
@@ -207,7 +240,7 @@ impl Export {
             || urgent
             || self.summary_after.is_none_or(|deadline| {
                 now >= deadline
-                    && ((self.len == 0 && !capture.batch_ready())
+                    && ((self.len == 0 && !self.batch_ready(capture))
                         || now >= deadline + RECORDING_SUMMARY_MAX_DEFER)
             })
     }
@@ -251,16 +284,21 @@ impl Export {
             return Ok(());
         };
         let version = self.version.unwrap();
+        let mut plan = self.plan;
+        if plan.bytes < MAX_BYTES {
+            let standard = BatchPlan::standard(version);
+            if capture.ready_slots() >= standard.slots {
+                // After a stall, amortize headers over the original full batch
+                // to drain the pool at the highest available byte efficiency.
+                plan = standard;
+            } else if self.position_stream.due(now) {
+                plan.bytes = plan.bytes.saturating_sub(wire::POSITION_FRAME_BYTES);
+            }
+        }
         let sensor_bytes = (&mut self.bytes[..MAX_BYTES]).try_into().unwrap();
-        if let Some(batch) = capture.take(sensor_bytes, now >= deadline, version)? {
+        if let Some(batch) = capture.take_bounded(sensor_bytes, now >= deadline, version, plan)? {
             self.len = batch.len;
-            self.next = (!batch.terminal).then(|| {
-                if capture.batch_ready() {
-                    now
-                } else {
-                    now + version.batch_interval()
-                }
-            });
+            self.next = (!batch.terminal).then(|| now + self.plan.delay(capture.ready_slots()));
             if batch.terminal {
                 // The terminal key is now owned by this immutable wire frame.
                 // Pool retirement does not destroy it during partial writes.
@@ -534,6 +572,8 @@ impl<'a, L: Listener> Output<'a, L> {
         let mut response = None;
         self.pairing.poll(now)?;
         let notifications = self.pairing.notifying();
+        self.export
+            .adapt(capture, self.pairing.notification_payload_capacity(), now);
         let expires = self.pairing.expires();
         if let Some(conn) = self.pairing.connection_mut() {
             // A dashboard would reset the client's retry budget before export fails.
@@ -696,7 +736,7 @@ impl<'a, L: Listener> Output<'a, L> {
             || !self.pairing.notifying()
             || !self.export.syslog
             || self.export.len != 0
-            || capture.batch_ready()
+            || self.export.batch_ready(capture)
         {
             return Ok(false);
         }
@@ -770,6 +810,8 @@ mod tests {
             (2, Version::Compact),
             (3, Version::Timed),
             (4, Version::Timed),
+            (5, Version::Protobuf),
+            (6, Version::Protobuf),
         ] {
             for opt_in in [false, true] {
                 let mut export = Export::default();
@@ -779,12 +821,15 @@ mod tests {
                 export.read_request(&mut source).unwrap();
                 assert_eq!(export.version, Some(version));
                 assert_eq!(export.syslog, opt_in);
-                assert_eq!(export.relay_requested(), request == TIMED_WITH_RELAY);
+                assert_eq!(
+                    export.relay_requested(),
+                    matches!(request, TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY)
+                );
                 // Sensor framing remains the original version number.
                 assert_eq!(export.version.unwrap() as u8, version as u8);
             }
         }
-        for version in [0, 5, 0x80, 0x85, 0xff] {
+        for version in [0, 7, 0x80, 0x87, 0xff] {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = version;
@@ -961,6 +1006,77 @@ mod tests {
             offset = end;
         }
         frames
+    }
+
+    #[test]
+    fn capacity_change_preserves_pending_frame() {
+        let scale = [0.125_f32.to_bits(), 0.25_f32.to_bits()];
+        let (mut capture, [mut primary, _, _gnss]) = fixture([Some(scale); 2]);
+        let now = Instant::now();
+        let mut export = Export::default();
+        let mut peer = Peer::request(Version::Timed);
+        request(&mut export, &mut peer);
+        export.adapt(&capture, Some(240), now);
+        assert!(export.start(&mut capture, now).unwrap());
+        for sequence in 0..12 {
+            primary.record(imu(0, sequence, sequence * 10));
+        }
+        peer.steps.push_back(WriteStep::Limit(3));
+        export
+            .service(&mut capture, &mut peer, now, || None)
+            .unwrap();
+        assert_eq!(export.sent, 3);
+        let expected = export.bytes[..export.len].to_vec();
+        export.adapt(&capture, Some(120), now);
+        assert_eq!(&export.bytes[..export.len], expected);
+        assert_eq!(export.sent, 3);
+        export
+            .service(&mut capture, &mut peer, now, || None)
+            .unwrap();
+        assert_eq!(peer.output, expected);
+        assert_eq!(export.len, 0);
+    }
+
+    #[test]
+    fn packet_budget_reserves_due_position_and_drains_full_backlog() {
+        let scale = [0.125_f32.to_bits(), 0.25_f32.to_bits()];
+        let scales = [Some(scale); 2];
+        let (mut capture, [mut primary, mut secondary, _gnss]) = fixture(scales);
+        let now = Instant::now();
+        let mut export = Export::default();
+        let mut peer = Peer::request(Version::Timed);
+        *peer.incoming.back_mut().unwrap() |= POSITION_REQUEST_FLAG;
+        request(&mut export, &mut peer);
+        export.adapt(&capture, Some(240), now);
+        assert!(export.start(&mut capture, now).unwrap());
+        for sequence in 0..6 {
+            primary.record(imu(0, sequence, sequence * 10));
+            secondary.record(imu(1, sequence, sequence * 10));
+        }
+        export
+            .service(&mut capture, &mut peer, now, || None)
+            .unwrap();
+        let end = peer.output.len() - wire::POSITION_FRAME_BYTES;
+        assert_eq!(peer.output[end], 0xa7);
+        assert!(peer.output.len() + tls::PAIRING_RECORD_OVERHEAD_BYTES <= 240);
+        assert_eq!(decode(&peer.output[..end], scales).len(), 10);
+        assert_eq!(capture.ready_slots(), 2);
+        peer.output.clear();
+        // A complete standard batch is now waiting after a transport stall.
+        for sequence in 6..13 {
+            primary.record(imu(0, sequence, sequence * 10));
+            secondary.record(imu(1, sequence, sequence * 10));
+        }
+        export
+            .service(
+                &mut capture,
+                &mut peer,
+                now + Duration::from_millis(75),
+                || None,
+            )
+            .unwrap();
+        assert_eq!(decode(&peer.output, scales).len(), 16);
+        assert_eq!(capture.ready_slots(), 0);
     }
 
     #[test]
