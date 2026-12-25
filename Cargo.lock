@@ -2838,6 +2838,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-voice-wearable"
+version = "0.1.0"
+dependencies = [
+ "nxrs-audio",
+ "nxrs-flash",
+ "nxrs-recording-service",
+]
+
+[[package]]
 name = "nxrs-watchdog"
 version = "0.1.0"
 dependencies = [

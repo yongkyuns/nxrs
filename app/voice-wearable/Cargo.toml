@@ -1,0 +1,12 @@
+[package]
+name = "nxrs-voice-wearable"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "voice_wearable"
+
+[dependencies]
+nxrs-audio = { path = "../../hal/audio" }
+nxrs-flash = { path = "../../hal/flash" }
+nxrs-recording-service = { path = "../../service/recording" }
