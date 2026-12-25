@@ -22,6 +22,7 @@ AUDIO_MULTI_SESSION = false
 AUDIO_EXCLUDE_STOP = false
 SCHED_HPWORK = true
 PIPES = true
+NSH_PIPELINE = false
 
 [kconfig.require]
 BOARD_LATE_INITIALIZE = true
