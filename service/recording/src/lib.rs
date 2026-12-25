@@ -56,6 +56,9 @@ pub struct Cursor {
 pub struct Range {
     pub first: Cursor,
     pub next: Cursor,
+    /// The highest ID cannot be established. Known records can still be read,
+    /// but committing under this history identity is disabled.
+    pub identity_ambiguous: bool,
 }
 
 /// A successfully read record, with exactly `len` validated bytes in the
@@ -99,6 +102,7 @@ pub enum Error {
     /// No complete commit marker exists for an ID in the retained window.
     Incomplete,
     Corrupt,
+    AmbiguousIdentity,
     Flash(flash::Error),
     /// A mutation may have partially succeeded. Reopen before further work.
     WriteFailed {
@@ -174,6 +178,7 @@ pub struct History<P> {
     /// Next ID, including any ID spent by a fully staged but uncommitted batch.
     next: u64,
     needs_reopen: bool,
+    identity_ambiguous: bool,
 }
 
 impl<P: Partition> History<P> {
@@ -193,10 +198,18 @@ impl<P: Partition> History<P> {
             retention,
             next: 1,
             needs_reopen: false,
+            identity_ambiguous: false,
         };
         let mut oldest = u64::MAX;
         for slot in 0..history.layout.slots {
-            let (header, footer) = history.metadata(slot)?;
+            let (header, footer, footer_written) = history.metadata(slot)?;
+            // A staged write cannot reach the footer before the header has
+            // completed. A programmed footer with neither valid identity
+            // copy may instead be a corrupt committed record or interrupted
+            // erase. Do not guess its ID and reuse a previously exposed cursor.
+            if header.is_none() && footer.is_none() && footer_written {
+                history.identity_ambiguous = true;
+            }
             let mut id = None;
             for cursor in [header.map(|h| h.cursor), footer.map(|f| f.cursor)]
                 .into_iter()
@@ -236,13 +249,15 @@ impl<P: Partition> History<P> {
         self.layout.geometry.program_size as usize
     }
 
-    /// Half-open retained ID window. Individual reads may report Incomplete
-    /// or Corrupt after an interrupted write, erase, or media fault.
+    /// Half-open window of known retained IDs. Individual reads may report
+    /// Incomplete or Corrupt after an interrupted write, erase, or media fault.
+    /// An ambiguous identity flags that the upper bound is uncertain.
     pub fn range(&self) -> Result<Range, Error> {
         self.check_state()?;
         Ok(Range {
             first: self.cursor(self.first_id()),
             next: self.cursor(self.next),
+            identity_ambiguous: self.identity_ambiguous,
         })
     }
 
@@ -267,14 +282,18 @@ impl<P: Partition> History<P> {
         }
     }
 
-    fn metadata(&mut self, slot: u32) -> Result<(Option<Header>, Option<Footer>), Error> {
+    fn metadata(&mut self, slot: u32) -> Result<(Option<Header>, Option<Footer>, bool), Error> {
         let start = self.layout.offset(slot);
         let mut header = [0; HEADER_BYTES];
         let mut footer = [0; FOOTER_BYTES];
         self.partition.read(start, &mut header)?;
         self.partition
             .read(start + self.layout.footer_offset, &mut footer)?;
-        Ok((Header::decode(&header), Footer::decode(&footer)))
+        Ok((
+            Header::decode(&header),
+            Footer::decode(&footer),
+            footer.iter().any(|byte| *byte != 0xff),
+        ))
     }
 
     /// Program one complete batch and its commit footer, in that order.
@@ -292,6 +311,9 @@ impl<P: Partition> History<P> {
         scratch: &mut [u8],
     ) -> Result<Cursor, Error> {
         self.check_state()?;
+        if self.identity_ambiguous {
+            return Err(Error::AmbiguousIdentity);
+        }
         if !meta.valid() || payload.is_empty() {
             return Err(Error::InvalidRecord);
         }
@@ -363,10 +385,18 @@ impl<P: Partition> History<P> {
             return Err(Error::Expired);
         }
         if cursor.record_id >= self.next {
-            return Err(Error::NotCommitted);
+            return Err(if self.identity_ambiguous {
+                Error::AmbiguousIdentity
+            } else {
+                Error::NotCommitted
+            });
         }
         let slot = self.layout.slot(cursor.record_id);
-        let (header, footer) = self.metadata(slot)?;
+        let (header, footer, footer_written) = self.metadata(slot)?;
+        if header.is_none() && footer.is_none() && footer_written {
+            self.identity_ambiguous = true;
+            return Err(Error::AmbiguousIdentity);
+        }
         let footer = footer.ok_or(Error::Incomplete)?;
         let header = header.ok_or(Error::Corrupt)?;
         if header.cursor != cursor

@@ -439,7 +439,9 @@ fn every_first_batch_cut_reopens_and_only_complete_footer_is_readable() {
         let mut history =
             History::open(Nor::restore(&snapshot, SMALL), ID, Retention::Preserve).unwrap();
         let next = if staged || committed { 2 } else { 1 };
-        assert_eq!(history.range().unwrap().next, cursor(next), "cut {cut:?}");
+        let range = history.range().unwrap();
+        assert!(!range.identity_ambiguous, "first write cut {cut:?}");
+        assert_eq!(range.next, cursor(next), "cut {cut:?}");
         if committed {
             assert_record(&mut history, 1, &payload(1), meta(1));
         } else {
@@ -476,6 +478,7 @@ fn every_circular_overwrite_cut_preserves_other_records_and_reopens() {
     let nor = baseline.into_partition();
     let trace = nor.trace.clone();
     let expected = nor.snapshot();
+    let mut ambiguous_cases = 0;
     for cut in cuts(&trace) {
         let mut nor = Nor::restore(&full, SMALL);
         nor.cut = Some(cut);
@@ -504,6 +507,11 @@ fn every_circular_overwrite_cut_preserves_other_records_and_reopens() {
         let committed = snapshot[448..448 + FOOTER] == expected[448..448 + FOOTER];
         let prior = snapshot[..HEADER + 91] == full[..HEADER + 91]
             && snapshot[448..448 + FOOTER] == full[448..448 + FOOTER];
+        let ambiguous = !staged
+            && !committed
+            && snapshot[..HEADER] != full[..HEADER]
+            && snapshot[448..448 + FOOTER] != full[448..448 + FOOTER]
+            && snapshot[448..448 + FOOTER].iter().any(|byte| *byte != 0xff);
         let mut history = History::open(
             Nor::restore(&snapshot, SMALL),
             ID,
@@ -511,9 +519,30 @@ fn every_circular_overwrite_cut_preserves_other_records_and_reopens() {
         )
         .unwrap();
         let next = if staged || committed { 5 } else { 4 };
-        assert_eq!(history.range().unwrap().next, cursor(next), "cut {cut:?}");
+        let range = history.range().unwrap();
+        assert_eq!(range.next, cursor(next), "cut {cut:?}");
+        assert_eq!(range.identity_ambiguous, ambiguous, "cut {cut:?}");
         for id in 2..=3 {
             assert_record(&mut history, id, &payload(id as u8), meta(id));
+        }
+        if ambiguous {
+            ambiguous_cases += 1;
+            assert_eq!(
+                history.read(cursor(1), &mut [0; 91]),
+                Err(Error::AmbiguousIdentity)
+            );
+            assert_eq!(
+                history.read(cursor(4), &mut [0; 91]),
+                Err(Error::AmbiguousIdentity)
+            );
+            assert_eq!(
+                history.commit(meta(5), &payload(5), &mut [0; 64]),
+                Err(Error::AmbiguousIdentity)
+            );
+            let nor = history.into_partition();
+            assert!(nor.trace.is_empty());
+            assert_eq!(nor.snapshot(), snapshot);
+            continue;
         }
         if next == 5 {
             assert_eq!(history.read(cursor(1), &mut [0; 91]), Err(Error::Expired));
@@ -544,6 +573,7 @@ fn every_circular_overwrite_cut_preserves_other_records_and_reopens() {
         );
         assert_record(&mut history, next, &payload(5), meta(5));
     }
+    assert!(ambiguous_cases > 0);
 }
 
 #[test]
@@ -566,5 +596,38 @@ fn damaged_header_data_or_footer_never_aliases_previous_committed_id() {
             history.commit(meta(2), &payload(2), &mut [0; 64]).unwrap(),
             cursor(2)
         );
+    }
+}
+
+#[test]
+fn dual_damaged_identity_disables_writes_without_hiding_known_records() {
+    for (count, damaged) in [(1, 1), (3, 2), (3, 3)] {
+        let mut history = History::open(Nor::memory(SMALL), ID, Retention::Preserve).unwrap();
+        for id in 1..=count {
+            history
+                .commit(meta(id), &payload(id as u8), &mut [0; 64])
+                .unwrap();
+        }
+        let mut image = history.into_partition().snapshot();
+        let offset = (damaged as usize - 1) * SMALL.erase_size as usize;
+        image[offset + 24] ^= 1;
+        image[offset + 448 + 28] ^= 1;
+        let mut history =
+            History::open(Nor::restore(&image, SMALL), ID, Retention::Preserve).unwrap();
+        assert!(history.range().unwrap().identity_ambiguous);
+        assert_eq!(
+            history.read(cursor(damaged), &mut [0; 91]),
+            Err(Error::AmbiguousIdentity)
+        );
+        for id in (1..=count).filter(|id| *id != damaged) {
+            assert_record(&mut history, id, &payload(id as u8), meta(id));
+        }
+        assert_eq!(
+            history.commit(meta(count + 1), &payload(9), &mut [0; 64]),
+            Err(Error::AmbiguousIdentity)
+        );
+        let nor = history.into_partition();
+        assert!(nor.trace.is_empty());
+        assert_eq!(nor.snapshot(), image);
     }
 }

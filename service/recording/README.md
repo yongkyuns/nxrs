@@ -59,14 +59,15 @@ unknown loss. This format leaves sample-time interpretation to the source.
 The recorder keeps independent stream metadata and does not infer continuity
 across streams.
 
-The half-open range `[first, next)` identifies the retained ID window. A
-reader resumes by incrementing the record ID on the same history identity,
+The half-open range `[first, next)` identifies the known retained ID window.
+A reader resumes by incrementing the record ID on the same history identity,
 handling these results explicitly.
 
 - `Expired` means the cursor is older than the retained window.
 - `NotCommitted` means the ID has not been reached.
 - `Incomplete` means a retained ID lacks a valid commit footer.
 - `Corrupt` means available commit metadata or payload fails validation.
+- `AmbiguousIdentity` means recovery cannot determine the ID of damaged media.
 - `WrongHistory` means the identity differs from the opened partition.
 - `BufferTooSmall` reports the required payload capacity.
 
@@ -81,9 +82,17 @@ cursor before retrying its source data. An interrupted write can leave an
 incomplete ID in the window. Recovery never erases or reports an incomplete
 payload as committed. Independent checksums cover the header, payload and
 footer to detect accidental corruption. They provide no cryptographic
-integrity, encryption or authentication. A fault that destroys both identity
-copies can defeat recovery of that identity; the caller must re-provision a
-damaged partition with a new history ID before discarding known history.
+integrity, encryption or authentication.
+
+If both identity copies fail validation but the footer retains programmed
+bytes, recovery cannot distinguish a damaged committed record from a torn
+overwrite erase. Open exposes `Range::identity_ambiguous` and disables future
+commits under that history identity. Known, intact records remain readable.
+Cursors beyond the last known ID return `AmbiguousIdentity`. An incomplete
+first write with an erased footer can still reopen and continue. Complete
+erasure of both identity copies is undetectable without independent durable
+metadata; the caller must provision a new history ID whenever known history
+is discarded or media is replaced.
 
 ## Format and resource budget
 
@@ -136,6 +145,8 @@ across the initial batch and another 741 across a circular overwrite. It
 rejects writes not aligned or not previously erased and checks every
 unaffected preceding record, cursor expiry, incomplete and corrupt reads,
 capacity and recovery after interrupted commits, including errors after full
-footer programming. These are host tests. Integrating the storage owner with
+footer programming. Interrupted erases with ambiguous identity and independent
+corruption of both metadata copies are explicitly read-only, preserving all
+unaffected records and refusing cursor reuse. These are host tests. Integrating the storage owner with
 bounded audio/health handoff, real native NOR, protected custody and matching
 target performance remains open.
