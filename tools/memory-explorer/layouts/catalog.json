@@ -68,6 +68,17 @@
         "CONFIG_ARCH_CHIP_NRF5340_CPUAPP": "y"
       },
       "layout": "nrf5340-dk-cpuapp.json"
+    },
+    {
+      "id": "nrf52840-dk",
+      "label": "nRF52840 DK",
+      "nuttx_board": "nrf52840-dk:nsh",
+      "nuttx_revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+      "required_config": {
+        "CONFIG_ARCH_BOARD_NRF52840_DK": "y",
+        "CONFIG_ARCH_CHIP_NRF52840": "y"
+      },
+      "layout": "nrf52840-dk.json"
     }
   ],
   "process_targets": {
