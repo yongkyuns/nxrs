@@ -51,7 +51,7 @@ class CatalogGeometryTests(unittest.TestCase):
 
     def test_every_retained_source_and_rust_selector_matches_the_reviewed_catalog(self):
         result = BSP.check()
-        self.assertEqual(result["boards"], 7)
+        self.assertEqual(result["boards"], 8)
         self.assertGreater(result["sources"], 10)
         self.assertLess(result["bytes"], 512 * 1024)
         manifest = read_json(REFERENCES / "sources.json")
@@ -171,6 +171,9 @@ class CatalogGeometryTests(unittest.TestCase):
         self.assertIn("CONFIG_ARCH_CHIP_NRF5340_CPUAPP=y", config)
         self.assertIn(f"CONFIG_RAM_SIZE={ram['size']}", config)
         self.assertEqual(layout["physical_resources"][0]["size"], ram["size"])
+        radio = tomllib.loads((REPOSITORY / "tests/profiles/nrf5340-dk-ble.toml").read_text())
+        self.assertEqual(radio["kconfig"]["require"]["RAM_SIZE"], ram["size"] - shared)
+        self.assertTrue(radio["kconfig"]["require"]["RPTUN"])
 
     def test_nrf52840_geometry_and_profile_match_pinned_linker(self):
         base = REFERENCES / "sources/nuttx/boards/arm/nrf52/nrf52840-dk"
@@ -285,7 +288,7 @@ class RefreshAdmissionTests(unittest.TestCase):
         (self.references / item["local"]).unlink()
         with mock.patch.object(BSP.urllib.request, "urlopen", side_effect=lambda request, timeout: io.BytesIO(responses[request.full_url])):
             result = BSP.download(self.layouts, self.references)
-        self.assertEqual(result["boards"], 7)
+        self.assertEqual(result["boards"], 8)
         self.assertEqual((self.references / item["local"]).read_bytes(), responses[item["url"]])
 
 
