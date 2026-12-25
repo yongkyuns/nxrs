@@ -249,6 +249,21 @@ impl<P: Partition> History<P> {
         self.layout.geometry.program_size as usize
     }
 
+    /// Remaining batch IDs before Preserve reaches Full. OverwriteOldest
+    /// returns None because committing can expire older records. Staged IDs
+    /// recovered after an interrupted write count as spent.
+    pub fn remaining_records(&self) -> Result<Option<u32>, Error> {
+        self.check_writable()?;
+        match self.retention {
+            Retention::Preserve => {
+                let slots = u64::from(self.layout.slots);
+                Ok(Some(slots.saturating_sub(self.next - 1) as u32))
+            }
+            Retention::OverwriteOldest if self.next == u64::MAX => Err(Error::IdExhausted),
+            Retention::OverwriteOldest => Ok(None),
+        }
+    }
+
     /// Half-open window of known retained IDs. Individual reads may report
     /// Incomplete or Corrupt after an interrupted write, erase, or media fault.
     /// An ambiguous identity flags that the upper bound is uncertain.
@@ -282,6 +297,15 @@ impl<P: Partition> History<P> {
         }
     }
 
+    fn check_writable(&self) -> Result<(), Error> {
+        self.check_state()?;
+        if self.identity_ambiguous {
+            Err(Error::AmbiguousIdentity)
+        } else {
+            Ok(())
+        }
+    }
+
     fn metadata(&mut self, slot: u32) -> Result<(Option<Header>, Option<Footer>, bool), Error> {
         let start = self.layout.offset(slot);
         let mut header = [0; HEADER_BYTES];
@@ -310,10 +334,7 @@ impl<P: Partition> History<P> {
         payload: &[u8],
         scratch: &mut [u8],
     ) -> Result<Cursor, Error> {
-        self.check_state()?;
-        if self.identity_ambiguous {
-            return Err(Error::AmbiguousIdentity);
-        }
+        self.check_writable()?;
         if !meta.valid() || payload.is_empty() {
             return Err(Error::InvalidRecord);
         }
