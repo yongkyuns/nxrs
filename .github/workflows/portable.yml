@@ -164,6 +164,7 @@ jobs:
       - name: Real shared file and UDP APIs without hardware admission
         run: |
           cargo test --locked -p nxrs-storage --features recording --test std_recording
+          cargo test --locked -p nxrs-recording-service
           cargo run --locked -p nxrs-std-udp -- pass
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
