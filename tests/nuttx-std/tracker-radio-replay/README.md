@@ -118,14 +118,16 @@ status and recording.
 ```sh
 # The input stream must supply just the key, with no console logging.
 private_pairing_input | python3 tests/nuttx-std/tracker-radio-replay/iphone.py \
-  --device "$TEST_IPHONE" --bundle "$TEST_BUNDLE" --seconds 360 --out target/phone-replay
+  --device "$TEST_IPHONE" --bundle "$TEST_BUNDLE" --seconds 360 --minimum-imu-hz 95 --out target/phone-replay
 ```
 
 The fixture's private pairing presentation callback emits the key only to the
 test console. The automated runner extracts that line without retaining it.
 The host checks the request identity and writes the final recording to
 `phone.ndjson`. It verifies nonempty streams, zero reported misses and
-interruptions, and consecutive sequences in the saved archive. A failed or
+interruptions, and consecutive sequences in the saved archive. For a 100 Hz replay, the example
+also enforces at least 95 received samples per wall-clock second for each IMU.
+A failed or
 incomplete recording returns a nonzero status.
 No key is stored in the result or included in a process argument. The iPhone
 must be unlocked and have granted the Debug app Bluetooth access for the first

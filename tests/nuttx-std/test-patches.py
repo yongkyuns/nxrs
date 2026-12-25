@@ -1765,7 +1765,7 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
             destination = native / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(upstream / name, destination)
-        patch = ROOT / "upstream/nuttx/patches/0206-nrf53-pdm-capture.patch"
+        patch = ROOT / "upstream/nuttx/patches/0208-nrf53-pdm-capture.patch"
         subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
                        env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
         registers = (native / "hardware/nrf53_pdm.h").read_text()

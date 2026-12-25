@@ -239,7 +239,7 @@ new file mode 100644
 index 0000000..ef74a27
 --- /dev/null
 +++ b/arch/sim/src/sim/sim_wasm_context.c
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,122 @@
 +/* Prototype for a single-core NuttX SIM using Emscripten fibers. */
 +#include <nuttx/config.h>
 +#include <nuttx/arch.h>
@@ -260,6 +260,13 @@ index 0000000..ef74a27
 +
 +static void collect_stack(void)
 +{
++  /* The idle task cannot take the NuttX heap mutex. Every non-idle fiber
++   * collects on entry or resume before it can retire another context. */
++  if (this_task()->pid == IDLE_PROCESS_ID)
++    {
++      return;
++    }
++
 +  void *stack = host_fiber_collect();
 +  if (stack != NULL)
 +    {
