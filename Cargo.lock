@@ -2334,6 +2334,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-max30208"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
+name = "nxrs-max86141"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "nxrs-memory-explorer"
 version = "0.1.0"
 dependencies = [
