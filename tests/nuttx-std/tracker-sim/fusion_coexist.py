@@ -51,7 +51,7 @@ class Recording:
         # resolves its measured IMU period instead of an exact 100 Hz rate.
         period = metadata['time']['imu_period_us']
         rate = (10**9 + period - 1) // period
-        self.capacity = 2 * math.ceil(rate * EXPORT_RETENTION_MS / 1_000_000) + 9 + EXPORT_BURST_RECORDS
+        self.capacity = 2 * math.ceil(rate * EXPORT_RETENTION_MS / 1_000_000) + 18 + EXPORT_BURST_RECORDS
 
     def check(self, capture, source, sequence, tick, utc, values):
         assert 1 <= source <= 3 and 1 <= sequence <= self.counts[source - 1], (source, sequence)
@@ -165,7 +165,7 @@ class FusionScenario(Scenario):
         number = collector_ready()
         connection, stream, disconnected = await authenticated_link(phone, key)
         capabilities = await asyncio.wait_for(stream.sample(), 5)
-        assert capabilities['export_version'] == 2 and stream.scales == (None, None), capabilities
+        assert capabilities['export_version'] >= 2 and stream.scales == (None, None), capabilities
         # Float v3 is required for the measured playback device. The separate
         # BMI270 test qualifies compact counts at 4.8–5.5 kB/s.
         guest.ble_link.notification_rate = 8_000

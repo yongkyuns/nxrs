@@ -34,6 +34,50 @@ final class TrackerRecordingTests: XCTestCase {
         XCTAssertEqual(rows.last?["complete"] as? Bool, false)
     }
 
+    func testExtendedGNSSBatchRecordsAccuracyVelocityAndCaptureEpoch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertEqual(TrackerExportFrames.includingGNSSDetails(TrackerExportFrames.timedRequest).last, 0x23)
+        var packet = Data([0xa5, 4, 77, 0])
+        func append<T: FixedWidthInteger>(_ value: T) {
+            var word = value.littleEndian
+            withUnsafeBytes(of: &word) { packet.append(contentsOf: $0) }
+        }
+        append(Int64.min)
+        packet.append(3)
+        append(UInt32(7))
+        append(UInt64(3500))
+        append(Double(45).bitPattern)
+        append(Double(-76).bitPattern)
+        append(Float(2).bitPattern)
+        append(UInt32(0xfc7b))
+        append(Double(-12.5).bitPattern)
+        for value: Float in [1.25, -2.5, 0.75, 1.5, 2.5, 0.125] {
+            append(value.bitPattern)
+        }
+        var parser = TrackerExportFrames()
+        var samples: [TrackerMeasurement] = []
+        for byte in packet {
+            try parser.receive(Data([byte]), snapshot: { _ in XCTFail() }, measurement: { samples.append($0) })
+        }
+        XCTAssertEqual(samples.count, 1)
+        let saved: TrackerRecording.Saved = try await withCheckedThrowingContinuation { continuation in
+            let recorder = TrackerRecording(directory: folder) { continuation.resume(with: $0) }
+            recorder.append(samples)
+            recorder.finish()
+        }
+        let row = try XCTUnwrap(try read(saved.url).first { $0["type"] as? String == "gnss" })
+        XCTAssertEqual(row["timestamp_us"] as? Int, 3_500_123)
+        XCTAssertEqual(row["time_source"] as? String, "capture")
+        XCTAssertEqual(row["altitude_m"] as? Double, -12.5)
+        XCTAssertEqual(row["velocity_ned_mps"] as? [Double], [1.25, -2.5, 0.75])
+        XCTAssertEqual(row["horizontal_accuracy_m"] as? Double, 1.5)
+        XCTAssertEqual(row["vertical_accuracy_m"] as? Double, 2.5)
+        XCTAssertEqual(row["speed_accuracy_mps"] as? Double, 0.125)
+        packet[48] = 1 // Reserved metadata bit.
+        XCTAssertThrowsError(try parser.receive(packet, snapshot: { _ in }, measurement: { _ in XCTFail() }))
+    }
+
     func testPlaybackReadsRawMotionAndFusedPositionFromSavedArchive() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

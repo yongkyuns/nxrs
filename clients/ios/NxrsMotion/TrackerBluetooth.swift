@@ -983,10 +983,13 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         } else if telemetry.imuScaleBits?.count == 2 {
             request = TrackerExportFrames.timedRequest
         } else {
-            request = telemetry.exportVersion == 2 ? TrackerExportFrames.compactRequest : TrackerExportFrames.request
+            request = (telemetry.exportVersion ?? 0) >= 2 ? TrackerExportFrames.compactRequest : TrackerExportFrames.request
         }
         let token = generation
         var negotiated = telemetry.syslogVersion == 1 ? TrackerExportFrames.includingSyslog(request) : request
+        if (telemetry.exportVersion ?? 0) >= 4 {
+            negotiated = TrackerExportFrames.includingGNSSDetails(negotiated)
+        }
         if telemetry.positionVersion == 1 {
             negotiated = TrackerExportFrames.includingPositions(negotiated)
             positionsRequested = true

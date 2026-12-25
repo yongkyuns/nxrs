@@ -168,9 +168,9 @@ class StackGuardTests(unittest.TestCase):
 
 class ExportQualificationTests(unittest.TestCase):
     def test_capture_capacity_uses_the_admitted_retention_and_burst(self):
-        check_capture_capacity(246, 973)
-        check_capture_capacity(700, 973)
-        for peak, capacity in ((246, 512), (246, 1023), (973, 973), (974, 973)):
+        check_capture_capacity(246, 982)
+        check_capture_capacity(700, 982)
+        for peak, capacity in ((246, 512), (246, 1023), (982, 982), (983, 982)):
             with self.subTest(peak=peak, capacity=capacity), self.assertRaises(AssertionError):
                 check_capture_capacity(peak, capacity)
 
