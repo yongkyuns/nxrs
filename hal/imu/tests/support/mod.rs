@@ -344,7 +344,7 @@ fn run<S: ImuDevice>(
     wake: &File,
     emit: &mut dyn FnMut(crate::Event) -> bool,
 ) -> Result<(), crate::DeviceError> {
-    device.run(stop, wake, emit)
+    device.run(stop, wake, emit, |_| {})
 }
 
 fn assert_state(expected: State) {
