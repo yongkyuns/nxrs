@@ -1849,6 +1849,7 @@ dependencies = [
  "cfg-if",
  "nxrs-acquisition",
  "nxrs-build-support",
+ "nxrs-messaging",
 ]
 
 [[package]]
