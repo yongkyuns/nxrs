@@ -53,6 +53,10 @@ one burst. Once the sample phase is established, the clock and length must
 agree with the next unread sensor slot. Otherwise the driver reads
 `SENSORTIME` again to confirm the slot before consuming FIFO data. The
 sensor phase and host-clock bracket date each frame on the device clock.
+Optional die-temperature diagnostics enable the temperature bit while preserving
+the accelerometer and gyroscope power settings. `temperature_c()` reads the
+signed 16-bit register pair, converts it to Celsius and rejects the invalid
+reset value. `stop()` disables all sensors, including temperature.
 The sequence follows the [Bosch BMI270 datasheet](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmi270-ds000.pdf).
 Host tests check reset/reselection, the full uploaded image, FIFO units and
 errors. Physical SPI timing and throughput remain unqualified.

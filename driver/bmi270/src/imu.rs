@@ -48,4 +48,12 @@ impl<T: Registers, D: DelayNs> imu::Imu for Device<T, D> {
     fn stop(&mut self) -> Result<(), imu::Error> {
         Device::stop(self).map_err(Into::into)
     }
+
+    fn enable_temperature(&mut self) -> Result<(), imu::Error> {
+        Device::enable_temperature(self).map_err(Into::into)
+    }
+
+    fn temperature_c(&mut self) -> Result<f32, imu::Error> {
+        Device::temperature_c(self).map_err(Into::into)
+    }
 }

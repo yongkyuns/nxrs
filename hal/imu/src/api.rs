@@ -35,12 +35,44 @@ pub trait Device: Sealed + Sync {
         sink: S,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError>;
 
+    /// Opt into one temperature observation per second on the acquisition worker.
+    /// The observer must be bounded and nonblocking; read failures are explicit.
+    #[cfg(feature = "probe")]
+    fn open_with_temperature<
+        S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
+        T: FnMut(crate::probe::TemperatureReading) + Send + 'static,
+    >(
+        &'static self,
+        _config: Config,
+        _sink: S,
+        _temperature: T,
+    ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
+        Err::<(Unconfigured, AppliedConfig), _>(DeviceError::Unsupported)
+    }
+
     fn open_default<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
         &'static self,
         sink: S,
     ) -> Result<impl Session + Send + 'static, DeviceError> {
         self.open(self.default_config()?, sink)
             .map(|(session, _)| session)
+    }
+}
+
+pub(crate) struct Unconfigured;
+
+impl Session for Unconfigured {
+    fn request_stop(&mut self) -> Result<(), DeviceError> {
+        Ok(())
+    }
+    fn join(&mut self) -> Result<(), DeviceError> {
+        Ok(())
+    }
+    fn is_finished(&self) -> bool {
+        true
+    }
+    fn dropped(&self) -> u32 {
+        0
     }
 }
 

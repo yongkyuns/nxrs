@@ -329,6 +329,28 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         }
         Ok(())
     }
+
+    /// Enable die temperature reporting while preserving the sensor power modes.
+    pub fn enable_temperature(&mut self) -> Result<(), Error> {
+        let power = self.io.read_reg(0x7d)? | 0x08;
+        self.write_reg(0x7d, power)?;
+        if self.io.read_reg(0x7d)? != power {
+            return Err(Error::InvalidData);
+        }
+        Ok(())
+    }
+
+    /// Read TEMPERATURE_0/1 together. The reset/unavailable code is not a temperature.
+    pub fn temperature_c(&mut self) -> Result<f32, Error> {
+        let mut bytes = [0; 2];
+        self.io.read(0x22, &mut bytes)?;
+        let raw = i16::from_le_bytes(bytes);
+        if raw == i16::MIN {
+            return Err(Error::InvalidData);
+        }
+        Ok(23.0 + f32::from(raw) / 512.0)
+    }
+
     pub fn stop(&mut self) -> Result<(), Error> {
         let reference = self.reference_enabled;
         let reference_stopped = if reference {
@@ -645,6 +667,26 @@ mod tests {
         assert_eq!(sensor.io.bus.registers[0x58], 0x0b); // WM/full/error; no DRDY polling.
         sensor.stop().unwrap();
         assert_eq!(sensor.io.bus.registers[0x58], 0);
+        assert_eq!(sensor.io.bus.registers[0x7d], 0);
+    }
+
+    #[test]
+    fn die_temperature_preserves_power_and_decodes_signed_register_value() {
+        let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
+        sensor.enable_temperature().unwrap();
+        assert_eq!(sensor.io.bus.registers[0x7d], 0x0e);
+        for (raw, expected) in [
+            (0i16, 23.0),
+            (512, 24.0),
+            (-512, 22.0),
+            (1, 23.0 + 1.0 / 512.0),
+        ] {
+            sensor.io.bus.registers[0x22..0x24].copy_from_slice(&raw.to_le_bytes());
+            assert_eq!(sensor.temperature_c(), Ok(expected));
+        }
+        sensor.io.bus.registers[0x22..0x24].copy_from_slice(&i16::MIN.to_le_bytes());
+        assert_eq!(sensor.temperature_c(), Err(Error::InvalidData));
+        sensor.stop().unwrap();
         assert_eq!(sensor.io.bus.registers[0x7d], 0);
     }
 
