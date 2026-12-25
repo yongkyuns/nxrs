@@ -109,6 +109,28 @@
       },
       "type": "object"
     },
+    "button": {
+      "additionalProperties": false,
+      "description": "One logical momentary button on a native input device.",
+      "properties": {
+        "device": {
+          "description": "Registered NuttX button device path.",
+          "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$",
+          "type": "string"
+        },
+        "index": {
+          "description": "Zero-based hardware button index exposed as the primary button.",
+          "maximum": 31,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device",
+        "index"
+      ],
+      "type": "object"
+    },
     "camera": {
       "additionalProperties": false,
       "description": "Camera endpoint and bounded media resources.",
@@ -550,6 +572,14 @@
           "type": "string"
         },
         "boot": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "button": {
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",
