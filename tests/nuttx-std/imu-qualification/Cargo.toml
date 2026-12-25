@@ -25,5 +25,10 @@ stack-size = 32768
 name = "imu-qualification"
 path = "src/main.rs"
 
+[[bin]]
+name = "allan-capture"
+path = "src/bin/allan_capture.rs"
+required-features = ["probe"]
+
 [build-dependencies]
 nxrs-build-support = { path = "../../../tools/build-support" }
