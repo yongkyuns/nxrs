@@ -12,6 +12,9 @@ library = "toolchain"
 f32 = "hardware"
 f64 = "hardware"
 
+[build]
+size-optimized = true
+
 [audio]
 device = "/dev/audio/pcm_in0"
 format = "mono-pcm16"
