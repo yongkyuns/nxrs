@@ -14,10 +14,10 @@ index 497c7a48..c8f2121c 100644
    list(APPEND SRCS nrf53_adc.c)
  endif()
 diff --git a/arch/arm/src/nrf53/Kconfig b/arch/arm/src/nrf53/Kconfig
-index 501bb2d3..39234622 100644
+index 501bb2d3..07982efb 100644
 --- a/arch/arm/src/nrf53/Kconfig
 +++ b/arch/arm/src/nrf53/Kconfig
-@@ -296,6 +296,18 @@ config NRF53_SAADC
+@@ -296,6 +296,19 @@ config NRF53_SAADC
  	bool "SAADC"
  	default n
  
@@ -26,12 +26,13 @@ index 501bb2d3..39234622 100644
 +	default n
 +	depends on NRF53_APPCORE && NRF53_HFCLK_XTAL
 +	depends on AUDIO && !AUDIO_MULTI_SESSION && !AUDIO_EXCLUDE_STOP
-+	depends on SCHED_HPWORK && TIMER_ARCH && SCHED_TICKLESS
++	depends on SCHED_HPWORK && !SMP && !NRF53_TIMER2
 +	select AUDIO_DRIVER_SPECIFIC_BUFFERS
 +	---help---
 +		Support 16 kHz, mono, signed PCM16 input using EasyDMA.  The
 +		board must register the lower half and specify the GPIO pins
 +		and sample edge.  The microphone must support a 1.28 MHz clock.
++		TIMER2 is dedicated to capture deadline checking.
 +
  config NRF53_RTC0
  	bool "RTC0"
@@ -53,7 +54,7 @@ index 9a0a6382..581a0d45 100644
  endif
 diff --git a/arch/arm/src/nrf53/hardware/nrf53_pdm.h b/arch/arm/src/nrf53/hardware/nrf53_pdm.h
 new file mode 100644
-index 00000000..08c0d617
+index 00000000..0b915bdb
 --- /dev/null
 +++ b/arch/arm/src/nrf53/hardware/nrf53_pdm.h
 @@ -0,0 +1,59 @@
@@ -105,10 +106,10 @@ index 00000000..08c0d617
 +#define PDM_INT_STARTED             (1 << 0)
 +#define PDM_INT_STOPPED             (1 << 1)
 +#define PDM_INT_END                 (1 << 2)
-+#define PDM_INT_ALL                 (PDM_INT_STARTED | PDM_INT_STOPPED | \
-+                                     PDM_INT_END)
++#define PDM_INT_CAPTURE             (PDM_INT_STARTED | PDM_INT_STOPPED)
++#define PDM_INT_ALL                 (PDM_INT_CAPTURE | PDM_INT_END)
 +#define PDM_ENABLE                  1
-+#define PDM_CLK_1280KHZ             0x0a0a0000 /* 32 MHz PCLK, exact 1.28 MHz */
++#define PDM_CLK_1280KHZ             0x0a000000 /* 1280K, 32 MHz PCLK / 25 */
 +#define PDM_MODE_MONO               (1 << 0)
 +#define PDM_MODE_LEFT_RISING        (1 << 1)
 +#define PDM_GAIN_DEFAULT            0x28
@@ -118,10 +119,10 @@ index 00000000..08c0d617
 +#endif /* __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H */
 diff --git a/arch/arm/src/nrf53/nrf53_pdm.c b/arch/arm/src/nrf53/nrf53_pdm.c
 new file mode 100644
-index 00000000..d5dc7fa8
+index 00000000..0762b177
 --- /dev/null
 +++ b/arch/arm/src/nrf53/nrf53_pdm.c
-@@ -0,0 +1,811 @@
+@@ -0,0 +1,861 @@
 +/****************************************************************************
 + * arch/arm/src/nrf53/nrf53_pdm.c
 + *
@@ -161,10 +162,12 @@ index 00000000..d5dc7fa8
 +#include <errno.h>
 +#include <stdint.h>
 +#include <stdbool.h>
++#include <sched.h>
 +
 +#include "arm_internal.h"
 +#include "nrf53_pdm.h"
 +#include "hardware/nrf53_pdm.h"
++#include "hardware/nrf53_tim.h"
 +#include "hardware/nrf53_utils.h"
 +
 +/****************************************************************************
@@ -176,9 +179,12 @@ index 00000000..d5dc7fa8
 +#define PDM_BYTES         (PDM_SAMPLES * sizeof(int16_t))
 +#define PDM_BUFFERS       3
 +#define PDM_WARMUP        3       /* 60 ms for microphone/filter startup */
-+#define PDM_PERIOD_NS     20000000ull
-+#define PDM_LATE_NS       12000000ull
-+#define PDM_EARLY_NS      2000000ull
++#define PDM_PERIOD_US     20000u
++#define PDM_LATE_US       12000
++#define PDM_EARLY_US      2000
++#define PDM_TIMER(reg)    (NRF53_TIMER2_BASE + NRF53_TIM_##reg##_OFFSET)
++#define PDM_TIMER_CAPTURE (NRF53_TIMER2_BASE + NRF53_TIM_TASKS_CAPTURE_OFFSET(0))
++#define PDM_TIMER_CC      (NRF53_TIMER2_BASE + NRF53_TIM_CC_OFFSET(0))
 +#define PDM_STOP_TICKS    MSEC2TICK(100)
 +#define PDM_PIN_MASK      (GPIO_PIN_MASK | GPIO_PORT_MASK)
 +
@@ -202,8 +208,7 @@ index 00000000..d5dc7fa8
 +  FAR struct ap_buffer_s *active;
 +  FAR struct ap_buffer_s *next;
 +  FAR struct ap_buffer_s *delivering;
-+  uint32_t scratch[PDM_BYTES / sizeof(uint32_t)];
-+  uint64_t end_time;
++  uint32_t end_time;
 +  uint16_t fault;
 +  uint8_t warmup;
 +  bool initialised;
@@ -212,7 +217,7 @@ index 00000000..d5dc7fa8
 +  bool started;
 +  bool running;
 +  bool stopping;
-+  bool need_started;
++  bool first_started;
 +  bool working;
 +  bool reported;
 +};
@@ -222,6 +227,10 @@ index 00000000..d5dc7fa8
 + ****************************************************************************/
 +
 +static void pdm_worker(FAR void *arg);
++
++/* The permanently owned scratch DMA buffer is zero-initialized in BSS. */
++
++static uint32_t g_pdm_scratch[PDM_BYTES / sizeof(uint32_t)];
 +
 +/****************************************************************************
 + * Private Functions
@@ -280,7 +289,8 @@ index 00000000..d5dc7fa8
 +static unsigned int pdm_owned(FAR struct nrf53_pdm_s *priv)
 +{
 +  return priv->pending.count + priv->ready.count +
-+         (priv->active != NULL) + (priv->next != NULL);
++         (priv->active != NULL) + (priv->next != NULL) +
++         (priv->delivering != NULL);
 +}
 +
 +static bool pdm_overlap(FAR struct ap_buffer_s *a,
@@ -296,7 +306,8 @@ index 00000000..d5dc7fa8
 +{
 +  unsigned int i;
 +
-+  if (pdm_overlap(apb, priv->active) || pdm_overlap(apb, priv->next))
++  if (pdm_overlap(apb, priv->active) || pdm_overlap(apb, priv->next) ||
++      pdm_overlap(apb, priv->delivering))
 +    {
 +      return true;
 +    }
@@ -343,7 +354,28 @@ index 00000000..d5dc7fa8
 +  if (!priv->working)
 +    {
 +      priv->working = true;
-+      DEBUGVERIFY(work_queue(HPWORK, &priv->work, pdm_worker, priv, 0));
++      if (work_queue(HPWORK, &priv->work, pdm_worker, priv, 0) < 0)
++        {
++          /* Keep the APBs and the original fault.  STOPPED or a retry of
++           * STOP can schedule the worker again.  The pinned queue can only
++           * fail for invalid arguments; never assume a callback was queued.
++           */
++
++          priv->working = false;
++          if (priv->fault == 0)
++            {
++              priv->fault = EIO;
++            }
++
++          if (!priv->stopping)
++            {
++              priv->stopping = true;
++              if (priv->running)
++                {
++                  putreg32(1, NRF53_PDM_TASKS_STOP);
++                }
++            }
++        }
 +    }
 +}
 +
@@ -382,14 +414,26 @@ index 00000000..d5dc7fa8
 +  pdm_clear(NRF53_PDM_EVENTS_STOPPED);
 +  nrf53_clrpend(NRF53_IRQ_PDM);
 +  priv->warmup = PDM_WARMUP;
-+  priv->need_started = true;
++  priv->first_started = true;
 +  priv->running = true;
-+  putreg32((uintptr_t)priv->scratch, NRF53_PDM_SAMPLE_PTR);
++  putreg32((uintptr_t)g_pdm_scratch, NRF53_PDM_SAMPLE_PTR);
 +  putreg32(PDM_SAMPLES, NRF53_PDM_SAMPLE_MAXCNT);
 +  putreg32(PDM_ENABLE, NRF53_PDM_ENABLE);
-+  putreg32(PDM_INT_ALL, NRF53_PDM_INTENSET);
++  putreg32(PDM_INT_CAPTURE, NRF53_PDM_INTENSET);
 +  up_enable_irq(NRF53_IRQ_PDM);
-+  priv->end_time = clock_systime_nsec() + PDM_PERIOD_NS;
++  /* TIMER2 is reserved by Kconfig.  Run it at 1 MHz without an IRQ or
++   * dependency on scheduler ticks, which can be lost if IRQs are masked.
++   */
++
++  putreg32(1, PDM_TIMER(TASKS_STOP));
++  putreg32(0, PDM_TIMER(SHORTS));
++  putreg32(UINT32_MAX, PDM_TIMER(INTCLR));
++  putreg32(TIM_MODE_TIMER, PDM_TIMER(MODE));
++  putreg32(TIM_BITMODE_32B, PDM_TIMER(BITMODE));
++  putreg32(4, PDM_TIMER(PRESCALER));
++  putreg32(1, PDM_TIMER(TASKS_CLEAR));
++  priv->end_time = 0;
++  putreg32(1, PDM_TIMER(TASKS_START));
 +  putreg32(1, NRF53_PDM_TASKS_START);
 +}
 +
@@ -397,10 +441,10 @@ index 00000000..d5dc7fa8
 +{
 +  FAR struct nrf53_pdm_s *priv = arg;
 +  irqstate_t flags = enter_critical_section();
-+  bool started = pdm_event(NRF53_PDM_EVENTS_STARTED);
-+  bool end = pdm_event(NRF53_PDM_EVENTS_END);
 +  bool stopped = pdm_event(NRF53_PDM_EVENTS_STOPPED);
-+  uint64_t now;
++  bool started = pdm_event(NRF53_PDM_EVENTS_STARTED);
++  uint32_t now;
++  int32_t late;
 +
 +  if (stopped)
 +    {
@@ -411,27 +455,36 @@ index 00000000..d5dc7fa8
 +      putreg32(PDM_INT_ALL, NRF53_PDM_INTENCLR);
 +      putreg32(0, NRF53_PDM_ENABLE);
 +      up_disable_irq(NRF53_IRQ_PDM);
++      pdm_clear(NRF53_PDM_EVENTS_END);
++      putreg32(1, PDM_TIMER(TASKS_STOP));
 +      priv->running = false;
 +      pdm_request_stop(priv, priv->stopping ? 0 : EIO);
 +    }
-+  else if (priv->running && !priv->stopping && (started || end))
++  else if (priv->running && !priv->stopping && started)
 +    {
-+      now = clock_systime_nsec();
++      putreg32(1, PDM_TIMER_CAPTURE);
++      now = getreg32(PDM_TIMER_CC);
 +
-+      /* Events are sticky bits, not counters.  Check the expected END
-+       * timeline against system time before releasing any APB.  A missed
-+       * STARTED or a delayed/coalesced END cannot be treated as a new frame.
++      /* STARTED of the next buffer proves the previous transfer ended,
++       * as used by Nordic's PDM driver.  STARTED is a sticky bit, not a
++       * counter.  Validate its absolute timeline against TIMER2 before
++       * releasing any APB.  Signed modular differences allow timer wrap;
++       * an interrupt must be serviced within half a wrap (35 minutes).
 +       */
 +
-+      if (end)
++      late = (int32_t)(now - priv->end_time);
++      if (late < -PDM_EARLY_US || late > PDM_LATE_US)
 +        {
-+          if (priv->need_started || now + PDM_EARLY_NS < priv->end_time ||
-+              now > priv->end_time + PDM_LATE_NS)
-+            {
-+              pdm_request_stop(priv, EOVERFLOW);
-+              goto out;
-+            }
++          pdm_request_stop(priv, EOVERFLOW);
++          goto out;
++        }
 +
++      if (priv->first_started)
++        {
++          priv->first_started = false;
++        }
++      else
++        {
 +          if (priv->active != NULL)
 +            {
 +              UP_DMB();
@@ -443,40 +496,28 @@ index 00000000..d5dc7fa8
 +            }
 +
 +          priv->active = priv->next;
-+          priv->next = NULL;
-+          priv->need_started = true;
-+          priv->end_time += PDM_PERIOD_NS;
 +        }
 +
-+      if (started)
++      priv->end_time += PDM_PERIOD_US;
++      priv->next = NULL;
++      if (priv->warmup <= 1)
 +        {
-+          if (!priv->need_started || now + PDM_EARLY_NS >= priv->end_time)
++          priv->next = pdm_pop(&priv->pending);
++          if (priv->next == NULL)
 +            {
++              /* Park the next DMA at a buffer which is never published.
++               * An application-held APB must never be used again until
++               * it is explicitly enqueued.  Stop on starvation.
++               */
++
++              putreg32((uintptr_t)g_pdm_scratch, NRF53_PDM_SAMPLE_PTR);
 +              pdm_request_stop(priv, EOVERFLOW);
 +              goto out;
 +            }
-+
-+          priv->need_started = false;
-+          if (priv->warmup <= 1)
-+            {
-+              priv->next = pdm_pop(&priv->pending);
-+              if (priv->next == NULL)
-+                {
-+                  /* Park the next DMA at a buffer which is never published.
-+                   * An application-held APB must never be used again until
-+                   * it is explicitly enqueued.  Stop on starvation.
-+                   */
-+
-+                  putreg32((uintptr_t)priv->scratch, NRF53_PDM_SAMPLE_PTR);
-+                  pdm_request_stop(priv, EOVERFLOW);
-+                  goto out;
-+                }
-+            }
-+
-+          putreg32(priv->next == NULL ? (uintptr_t)priv->scratch :
-+                   (uintptr_t)priv->next->samp, NRF53_PDM_SAMPLE_PTR);
 +        }
 +
++      putreg32(priv->next == NULL ? (uintptr_t)g_pdm_scratch :
++               (uintptr_t)priv->next->samp, NRF53_PDM_SAMPLE_PTR);
 +      if (priv->ready.count != 0)
 +        {
 +          pdm_notify(priv);
@@ -503,6 +544,14 @@ index 00000000..d5dc7fa8
 +
 +  for (i = 0; i < PDM_BUFFERS + 2; i++)
 +    {
++      /* On this single CPU, keep the notification and release of delivery
++       * ownership together.  A woken consumer may re-enqueue immediately
++       * after the callback; it cannot run before the ownership clears.
++       * IRQs remain enabled throughout the upper callback.  The audio
++       * client supplies a nonblocking queue with room for all completions.
++       */
++
++      sched_lock();
 +      flags = enter_critical_section();
 +      apb = pdm_pop(&priv->ready);
 +      reason = AUDIO_CALLBACK_DEQUEUE;
@@ -542,6 +591,7 @@ index 00000000..d5dc7fa8
 +        {
 +          priv->working = false;
 +          leave_critical_section(flags);
++          sched_unlock();
 +          return;
 +        }
 +
@@ -568,10 +618,12 @@ index 00000000..d5dc7fa8
 +          priv->working = false;
 +          nxsem_post(&priv->retired);
 +          leave_critical_section(flags);
++          sched_unlock();
 +          return;
 +        }
 +
 +      leave_critical_section(flags);
++      sched_unlock();
 +    }
 +
 +  flags = enter_critical_section();
@@ -731,8 +783,7 @@ index 00000000..d5dc7fa8
 +{
 +  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
 +  irqstate_t flags = enter_critical_section();
-+  bool owned = pdm_contains(priv, desc->u.buffer) ||
-+               pdm_overlap(priv->delivering, desc->u.buffer);
++  bool owned = pdm_contains(priv, desc->u.buffer);
 +
 +  leave_critical_section(flags);
 +  if (owned)
