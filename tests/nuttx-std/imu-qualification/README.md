@@ -74,6 +74,37 @@ bucket counts observations above the last bound. Each histogram includes
 An incomplete drain, missing I²C observation or dropped probe event invalidates
 the timing run. Keep a matched baseline without the probe to assess overhead.
 
+## Dual-IMU noise and temperature
+
+The `allan-capture` binary records both CoreS3 BMI270s with the device's normal
+100 Hz, ±4 g and ±2000°/s settings. It also reads each chip's die temperature
+about once per second on its acquisition worker.
+
+```sh
+cargo nxrs build \
+  --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
+  --profile m5stack-cores3-dual-imu --bin allan-capture \
+  --features probe --command allan_capture --stack-size 24576 \
+  --out target/cores3-allan
+```
+
+After backing up and verifying the device's current firmware, run
+`allan_capture 120` in NSH for a two-minute preflight. Check both streams'
+sequence continuity, actual rates, temperature cadence and completion counts.
+For a stationary 10.5-hour trial, run `allan_capture 37800` and keep the board
+still. `A` lines carry lane, sequence, monotonic capture time, nominal interval,
+capture-time flag and six SI-value float bit patterns. `T` lines carry lane,
+monotonic register-read time and Celsius float bits. The numeric fields are
+hexadecimal except lane and capture-time flag. `ALLAN_TEMP_END` and `ALLAN_END`
+report counts and failures. Save raw records and retain gaps explicitly.
+Restore and verify the original firmware at the end.
+
+For bias characterization, exclude warm-up, movement and gaps, then fit each
+axis's temperature slope on contiguous training periods and evaluate the raw
+and corrected overlapping Allan deviation on separate held-out periods. Use
+the same samples for both curves. A small observed temperature range limits
+what can be learned about temperature dependence.
+
 ## Capture scheduler and I²C notes
 
 Use `--features probe` and these additional build flags in both modes.

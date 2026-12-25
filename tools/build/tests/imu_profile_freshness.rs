@@ -119,6 +119,7 @@ fn main() {
 #![allow(dead_code, unused_imports)]
 extern crate self as imu;
 #[path = @API@] mod api;
+#[cfg(feature = "probe")] #[path = @PROBE@] mod probe;
 pub use api::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session};
 #[cfg(unix)] pub use api::Device;
 #[path = @SESSION@] mod session;
@@ -209,6 +210,7 @@ fn main() {
         .replace("@SESSION@", &format!("{:?}", source.join("hal/imu/src/session.rs")))
         .replace("@DEVICE_STATE@", &format!("{:?}", source.join("hal/imu/src/device_state.rs")))
         .replace("@API@", &format!("{:?}", source.join("hal/imu/src/api.rs")))
+        .replace("@PROBE@", &format!("{:?}", source.join("hal/imu/src/probe.rs")))
         .replace(
             "@RESOURCE@",
             &format!("{:?}", source.join("driver/i2c/tests/support/mod.rs")),

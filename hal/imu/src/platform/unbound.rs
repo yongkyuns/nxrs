@@ -4,23 +4,7 @@
     reason = "Unbound also supplies the secondary fallback in configured catalogues."
 )]
 pub use crate::playback::construction as playback;
-use crate::{AppliedConfig, Config, DeviceError, Event, Session};
-
-struct Unconfigured;
-impl Session for Unconfigured {
-    fn request_stop(&mut self) -> Result<(), DeviceError> {
-        Ok(())
-    }
-    fn join(&mut self) -> Result<(), DeviceError> {
-        Ok(())
-    }
-    fn is_finished(&self) -> bool {
-        true
-    }
-    fn dropped(&self) -> u32 {
-        0
-    }
-}
+use crate::{AppliedConfig, Config, DeviceError, Event, Session, api::Unconfigured};
 struct SelectedDevice(&'static str);
 static PRIMARY: SelectedDevice = SelectedDevice("primary");
 static SECONDARY: SelectedDevice = SelectedDevice("secondary");
