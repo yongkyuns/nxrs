@@ -146,9 +146,13 @@ fn read_ordered(
     sink: &mut impl for<'a> FnMut(Event<'a>) -> messaging::DeliveryResult<Event<'a>>,
 ) -> Result<(), OrderedFault> {
     let mut next_sample = 0u64;
+    let mut block = OrderedBlock {
+        first_sample: 0,
+        timestamp_us: 0,
+        samples: [0; SAMPLES_PER_BLOCK],
+    };
     while !stop.load(Ordering::Acquire) {
-        let mut samples = [0; SAMPLES_PER_BLOCK];
-        let frame = match input.read(Instant::now() + READ_TIMEOUT, &mut samples) {
+        let frame = match input.read(Instant::now() + READ_TIMEOUT, &mut block.samples) {
             Ok(frame) => frame,
             // The cancel pipe wakes a blocked reader as Closed. A source
             // whose wake fails still has a read deadline.
@@ -171,11 +175,8 @@ fn read_ordered(
                     next_sample,
                     error: DeviceError::InvalidData,
                 })?;
-        let block = OrderedBlock {
-            first_sample,
-            timestamp_us: acquisition::monotonic_us(),
-            samples,
-        };
+        block.first_sample = first_sample;
+        block.timestamp_us = acquisition::monotonic_us();
         // The consumer still owns its endpoint through join. Even when
         // cancellation races completion, deliver this complete block or
         // report its rejection explicitly.
