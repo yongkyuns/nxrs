@@ -445,7 +445,10 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
         Err(DeviceError::InvalidData)
     );
     state().stop_result = 3;
-    assert_eq!(mono.stop(Instant::now()), Err(DeviceError::Timeout));
+    assert_eq!(
+        mono.stop(Instant::now() + Duration::from_secs(1)),
+        Err(DeviceError::Timeout)
+    );
     assert_eq!(state().buffers, MAX_BUFFER_COUNT);
     state().stop_result = 0;
     mono.stop(Instant::now()).unwrap();
