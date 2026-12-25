@@ -35,7 +35,9 @@ fn payload() -> DmaBuffer {
 #[cfg(target_os = "nuttx")]
 fn register_lab() {
     use std::ffi::{c_char, c_int, c_uint};
+    use std::sync::Mutex;
 
+    static REGISTERED: Mutex<bool> = Mutex::new(false);
     const DEVICE: &std::ffi::CStr = c"/dev/nxrs-recording-lab";
     const PARENT: &std::ffi::CStr = c"/dev/mtdqspi0";
     const FIRST_BLOCK: i64 = (0x7f0000 / PROGRAM_SIZE) as i64;
@@ -53,8 +55,14 @@ fn register_lab() {
         ) -> c_int;
     }
 
+    // Flat built-in commands share this fixture's state until reboot. Only
+    // reuse a partition registered by this fixture, never an unexpected node.
+    let mut registered = REGISTERED.lock().unwrap();
+    if *registered {
+        return;
+    }
     match std::fs::metadata(DEVICE.to_str().unwrap()) {
-        Ok(_) => return, // The single fixture already registered it this boot.
+        Ok(_) => panic!("lab MTD already registered by another owner"),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => panic!("lab MTD stat: {error}"),
     }
@@ -64,6 +72,7 @@ fn register_lab() {
         register_mtdpartition(DEVICE.as_ptr(), 0o600, PARENT.as_ptr(), FIRST_BLOCK, BLOCKS)
     };
     assert_eq!(status, 0, "register lab MTD partition");
+    *registered = true;
 }
 
 #[cfg(not(target_os = "nuttx"))]

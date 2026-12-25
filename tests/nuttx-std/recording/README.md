@@ -16,7 +16,8 @@ The BSP registers the parent `/dev/mtdqspi0`. The MX25RXX driver does not
 implement the range-erase ioctl on that parent. The fixture calls the existing
 NuttX `register_mtdpartition` API once per boot to register
 `/dev/nxrs-recording-lab` for 256 program blocks at the reserved offset.
-The native partition handles the range-erase ioctl and the HAL opens only
+Only a node registered by the fixture during this boot can be reused; an
+unexpected preexisting node aborts before formatting. The native partition handles the range-erase ioctl and the HAL opens only
 that child. The fixture checks its exact geometry before modifying it. DMA
 buffers are word-aligned, and the profile aligns the BCH cache to four bytes.
 No product runtime, driver, or recording format changes are required.
@@ -53,8 +54,8 @@ range is a functional test, not a product capacity or throughput measurement.
 ## Qualification limits
 
 The nRF5340 application-core build linked successfully with all 134 ABI
-witnesses and target math/provider checks passing. The image is 135,972 bytes;
-static data and BSS total 7,184 bytes (7,192 bytes including linker padding).
+witnesses and target math/provider checks passing. The image is 136,036 bytes;
+static data and BSS total 7,192 bytes (7,200 bytes including linker padding).
 Neither the firmware nor the lab commands have run on physical hardware.
 
 The pinned QSPI driver waits on its completion semaphore without a timeout.
