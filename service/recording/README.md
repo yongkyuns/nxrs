@@ -50,7 +50,9 @@ success is the HAL's durability boundary. Physical power-cut behavior remains
 a target qualification gate.
 
 One record occupies one erase sector. Preserve refuses further writes with
-`Full` when all sector IDs are spent. OverwriteOldest permits reuse of the
+`Full` when all sector IDs are spent. `remaining_records` reports available
+Preserve IDs to let a product reserve capacity for its terminal record;
+OverwriteOldest returns no finite remaining-record count. OverwriteOldest permits reuse of the
 oldest sector, including loss of that record if power fails during its erase.
 For a committed record the metadata specifies source sequence/sample offset,
 sample count and monotonic observation timestamp. `missing_before` is either
