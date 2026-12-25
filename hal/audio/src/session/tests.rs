@@ -23,8 +23,8 @@ impl Drop for Fake<'_> {
 }
 
 impl Source for Fake<'_> {
-    fn start(&mut self) -> Result<(), DeviceError> {
-        Ok(())
+    fn start(&mut self) -> Result<usize, DeviceError> {
+        Ok(DEFAULT_BUFFER_COUNT)
     }
 
     fn submit(&mut self, _: usize) -> Result<(), DeviceError> {
@@ -83,7 +83,7 @@ fn reads_and_requeues_complete_blocks_with_a_sample_offset() {
         assert!(frame.observed_at >= started);
         assert_eq!(samples, [-21; SAMPLES_PER_BLOCK]);
     }
-    assert_eq!(trace.submits.get(), BUFFER_COUNT + 2);
+    assert_eq!(trace.submits.get(), DEFAULT_BUFFER_COUNT + 2);
 }
 
 #[test]

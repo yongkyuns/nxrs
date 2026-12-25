@@ -1,6 +1,6 @@
 use super::events as nuttx;
 use crate::ownership::Lease;
-use crate::session::{InputFormat, Session, Source, BUFFER_COUNT};
+use crate::session::{InputFormat, Session, Source, DEFAULT_BUFFER_COUNT};
 use crate::{
     Capture, DeviceError, Event, OrderedStream, Stream, SAMPLES_PER_BLOCK, SAMPLE_RATE_HZ,
 };
@@ -18,6 +18,7 @@ mod ffi;
 
 static QUEUE_NUMBER: AtomicU32 = AtomicU32::new(0);
 static RETIRING: Mutex<Option<Device>> = Mutex::new(None);
+const MAX_BUFFER_COUNT: usize = 3;
 
 pub const AVAILABLE: bool = true;
 
@@ -36,10 +37,10 @@ const DEVICE_SLOT: Option<&str> = Some("left");
 
 struct Device {
     file: File,
-    queue: OwnedFd,
+    queue: Option<OwnedFd>,
     cancel: Option<Arc<File>>,
-    buffers: [Option<ffi::Buffer>; BUFFER_COUNT],
-    submitted: [bool; BUFFER_COUNT],
+    buffers: [Option<ffi::Buffer>; MAX_BUFFER_COUNT],
+    submitted: [bool; MAX_BUFFER_COUNT],
     format: InputFormat,
     reserved: bool,
     subscribed: bool,
@@ -99,17 +100,12 @@ fn open_configured(
         .write(true)
         .open(path)
         .map_err(|_| DeviceError::Io)?;
-    let number = QUEUE_NUMBER.fetch_add(1, Ordering::Relaxed);
-    let name = CString::new(format!("/nx-audio-{}-{number}", std::process::id()))
-        .map_err(|_| DeviceError::InvalidData)?;
-    // One dequeue per submitted buffer and room for completion and I/O error.
-    let queue = ffi::queue(&name, (BUFFER_COUNT + 2) as u32)?;
     Session::open(Device {
         file,
-        queue,
+        queue: None,
         cancel,
-        buffers: [None, None],
-        submitted: [false; BUFFER_COUNT],
+        buffers: [None, None, None],
+        submitted: [false; MAX_BUFFER_COUNT],
         format,
         reserved: false,
         subscribed: false,
@@ -119,20 +115,37 @@ fn open_configured(
 }
 
 impl Source for Device {
-    fn start(&mut self) -> Result<(), DeviceError> {
+    fn start(&mut self) -> Result<usize, DeviceError> {
         let fd = self.file.as_raw_fd();
         ffi::reserve(fd)?;
         self.reserved = true;
         let (channels, bits, bytes) = self.format.native();
         ffi::configure(fd, SAMPLE_RATE_HZ, channels, bits)?;
-        ffi::subscribe(fd, self.queue.as_raw_fd())?;
+        let count = match ffi::buffer_info(fd)? {
+            Some((count, size))
+                if (DEFAULT_BUFFER_COUNT..=MAX_BUFFER_COUNT).contains(&count)
+                    && size == u32::from(bytes) =>
+            {
+                count
+            }
+            Some(_) => return Err(DeviceError::InvalidData),
+            None => DEFAULT_BUFFER_COUNT,
+        };
+        let number = QUEUE_NUMBER.fetch_add(1, Ordering::Relaxed);
+        let name = CString::new(format!("/nx-audio-{}-{number}", std::process::id()))
+            .map_err(|_| DeviceError::InvalidData)?;
+        // One dequeue per submitted buffer and room for completion and I/O error.
+        let queue = ffi::queue(&name, (count + 2) as u32)?;
+        let queue_fd = queue.as_raw_fd();
+        self.queue = Some(queue);
+        ffi::subscribe(fd, queue_fd)?;
         self.subscribed = true;
-        for buffer in &mut self.buffers {
+        for buffer in &mut self.buffers[..count] {
             *buffer = Some(ffi::Buffer::allocate(fd, bytes)?);
         }
         ffi::start(fd)?;
         self.running = true;
-        Ok(())
+        Ok(count)
     }
 
     fn submit(&mut self, index: usize) -> Result<(), DeviceError> {
@@ -148,7 +161,7 @@ impl Source for Device {
     }
 
     fn completed(&mut self, until: Instant) -> Result<usize, DeviceError> {
-        let queue = self.queue.as_raw_fd();
+        let queue = self.queue.as_ref().ok_or(DeviceError::Closed)?.as_raw_fd();
         let token = loop {
             let remaining = until.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
