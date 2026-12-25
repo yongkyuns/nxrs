@@ -365,6 +365,22 @@ int main(void)
     }
   finish_after_timeout(214750 * 20 + 1);
   assert(cancelled == 3 && errors == 0);
+
+  /* Last close may discard the upper-half status even on timeout. No
+   * callbacks may follow it, including an already deferred completion. */
+  begin_session(3); warmup();
+  irq_event(80, true, true, false); /* Keep the completed APB in HPWORK. */
+  assert(device->ops->shutdown(device) == -ETIMEDOUT);
+  assert(full_count == 0 && complete == 0 && errors == 0 && cancelled == 0);
+  assert(device->ops->reserve(device) == -EBUSY);
+  struct audio_buf_desc_s desc = { .u.buffer = &buffers[0] };
+  assert(device->ops->freebuffer(device, &desc) == -EBUSY);
+  irq_event(81, true, true, true); run_work();
+  assert(full_count == 0 && complete == 0 && errors == 0 && cancelled == 0);
+  assert(!timer_running && device->ops->freebuffer(device, &desc) == sizeof(desc));
+  begin_session(0); /* Admission cleared only after delayed STOPPED. */
+  assert(device->ops->shutdown(device) == 0 && complete == 0);
+  assert(device->ops->reserve(device) == 0 && device->ops->release(device) == 0);
   puts("nRF53 PDM direct DMA ownership and STOPPED barrier passed");
   return 0;
 }

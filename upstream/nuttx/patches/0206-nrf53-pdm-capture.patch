@@ -119,10 +119,10 @@ index 00000000..0b915bdb
 +#endif /* __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H */
 diff --git a/arch/arm/src/nrf53/nrf53_pdm.c b/arch/arm/src/nrf53/nrf53_pdm.c
 new file mode 100644
-index 00000000..0762b177
+index 00000000..7daf4a61
 --- /dev/null
 +++ b/arch/arm/src/nrf53/nrf53_pdm.c
-@@ -0,0 +1,861 @@
+@@ -0,0 +1,904 @@
 +/****************************************************************************
 + * arch/arm/src/nrf53/nrf53_pdm.c
 + *
@@ -220,6 +220,7 @@ index 00000000..0762b177
 +  bool first_started;
 +  bool working;
 +  bool reported;
++  bool orphaned;
 +};
 +
 +/****************************************************************************
@@ -553,6 +554,32 @@ index 00000000..0762b177
 +
 +      sched_lock();
 +      flags = enter_critical_section();
++      if (priv->orphaned)
++        {
++          /* The audio upper half can discard its status on last close
++           * even if shutdown times out.  Do not dereference APBs or notify
++           * that listener.  Only STOPPED permits abandoning DMA ownership.
++           * The buffers themselves remain caller-owned allocations.
++           */
++
++          if (!priv->running)
++            {
++              priv->pending.count = 0;
++              priv->ready.count = 0;
++              priv->active = NULL;
++              priv->next = NULL;
++              priv->started = false;
++              priv->reserved = false;
++              priv->configured = false;
++              nxsem_post(&priv->retired);
++            }
++
++          priv->working = false;
++          leave_critical_section(flags);
++          sched_unlock();
++          return;
++        }
++
 +      apb = pdm_pop(&priv->ready);
 +      reason = AUDIO_CALLBACK_DEQUEUE;
 +      status = OK;
@@ -876,6 +903,7 @@ index 00000000..0762b177
 +  else
 +    {
 +      priv->reserved = true;
++      priv->orphaned = false;
 +    }
 +
 +  leave_critical_section(flags);
@@ -900,6 +928,21 @@ index 00000000..0762b177
 +  return OK;
 +}
 +
++/* Shutdown is the audio upper half's last-close operation.  Unlike STOP,
++ * it discards the listener.  Mark that before requesting STOP so even a
++ * failed last close cannot result in a later callback into freed state.
++ */
++
++static int pdm_shutdown(FAR struct audio_lowerhalf_s *dev)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags = enter_critical_section();
++
++  priv->orphaned = true;
++  leave_critical_section(flags);
++  return pdm_release(dev);
++}
++
 +/****************************************************************************
 + * Private Data
 + ****************************************************************************/
@@ -908,7 +951,7 @@ index 00000000..0762b177
 +{
 +  .getcaps       = pdm_getcaps,
 +  .configure     = pdm_configure,
-+  .shutdown      = pdm_stop,
++  .shutdown      = pdm_shutdown,
 +  .start         = pdm_start,
 +  .stop          = pdm_stop,
 +#ifndef CONFIG_AUDIO_EXCLUDE_PAUSE_RESUME
