@@ -2004,6 +2004,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-delay"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "nxrs-detection-service"
 version = "0.1.0"
 dependencies = [
@@ -2030,13 +2037,6 @@ name = "nxrs-detector-build-support"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
-]
-
-[[package]]
-name = "nxrs-delay"
-version = "0.1.0"
-dependencies = [
- "embedded-hal",
 ]
 
 [[package]]
@@ -2521,6 +2521,14 @@ dependencies = [
 [[package]]
 name = "nxrs-radio-types"
 version = "0.1.0"
+
+[[package]]
+name = "nxrs-recording-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-flash",
+ "nxrs-recording-service",
+]
 
 [[package]]
 name = "nxrs-recording-service"
