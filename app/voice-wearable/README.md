@@ -43,14 +43,55 @@ and stop reason (u8). It represents one control event, not PCM. Audio stream
 ID equals twice the first record cursor's ID in the provisioned history.
 
 Only push-to-talk may admit live command audio, and only to the currently
-authenticated generation. The product adapter checks that lifetime on every
-offer and uses the connectivity transport's distinct control/live admission.
+authenticated generation. `ble::BleAssistant` owns the actual connectivity
+`Pairing` and `Transfer` and checks that lifetime on every offer and reply. Give it the caller's
+commissioned Pairing and pass it to `Voice::new`. The selected listener's
+task-context wake calls `runtime::Events::peer_ready` so the application
+owner progresses transport and capture from one wait point.
 The first rejected or stale frame ends live delivery; the local clip continues.
 An accepted finish requires a durable terminal record and normal capture
-completion. The peer must discard incomplete commands. A reply is accepted
-only for the same connection generation and capture session before the
+completion. The adapter retains the terminal sample count until the live
+lane has completely flushed. That keeps Finish behind all admitted audio,
+even when a partial history frame or control occupies the TLS stream. A live
+expiry cancels the pending finish. Abort is best effort when the control and
+live lanes are empty; if they are occupied, retiring the connection prevents
+further partial command delivery. The peer must discard incomplete commands.
+A reply is accepted only for the same connection generation and capture session before the
 five-second timeout. Offline, replacement, pressure and timeout produce a
 local pending result. There is no automatic upload or command retry.
+
+### Voice control payload, version 1
+
+The connectivity transfer carries these little-endian product controls inside
+its authenticated TLS frames. Each has a 22-byte header: version `u8` (1),
+kind `u8`, generation `u32`, capture session `u64`, and clip ID `u64`.
+
+| Kind | Direction | Additional bytes |
+| --- | --- | --- |
+| 1 Begin | Device to peer | None |
+| 2 Finish | Device to peer | Committed audio samples (`u64`) |
+| 3 Abort | Device to peer | None |
+| 4 Reply | Peer to device | Reply kind (`u8`: 1 note, 2 timer, 3 reminder), value (`u64`) |
+
+The peer echoes the command's complete header identity in Reply. The owner
+accepts a matching reply once, after Finish flushes and before its deadline.
+A received frame already in progress before Finish flushes remains excluded
+when its body is completed. The receiver can establish its own read/flush
+order; the authenticated peer is responsible for sending replies after
+processing Finish, including bytes that could remain entirely in transport
+buffers before the receiver starts reading them.
+History requests receive `Unavailable` until the product has a committed
+record read/authorization owner. Live audio uses the existing Transfer source
+metadata and 164-byte IMA block without changing its frame format.
+
+A positive transfer progress result schedules one more bounded turn. After
+that, the owner waits on the listener readiness callback, product events or
+protocol deadlines. Pairing uses its existing 15 ms active retry when a
+handshake, a legacy transport or pending TLS/native work has no proven
+readiness-only wait. A notifying, authenticated listener with a qualified
+TLS input-wait observation uses the listener's retained retry and TLS
+read deadline instead of the active retry. Physical notification, capture
+and storage timing require target qualification.
 
 ```sh
 cargo test --locked -p nxrs-voice-wearable
@@ -64,9 +105,29 @@ source failure, cancel, low battery, full storage, reply timeout and stale
 peer rejection. The owner-loop scenario also checks that feedback is shown
 before opening capture, an in-flight tail is committed after joining, the
 matching peer reply is accepted and the button worker joins on startup failure.
-The host-first entry receives real HAL interfaces and caller-owned transport
-and History. A Nordic product profile, PDM provider, authenticated transport
-adapter, input/LED behavior on physical hardware, queue priority and contention,
+An additional host qualification uses the pinned Mbed TLS provider and an
+independent Python 3.13+ TLS-PSK peer over a loopback byte stream fragmented
+into 20-byte writes. It stalls a partial history status before admitting
+Begin, live audio and Finish, then checks wire order, exact PCM encoding,
+terminal commit, rejection of a matching reply split across the Finish flush,
+stale generation, session and clip replies, and actual retirement of queued
+controls and audio on cancellation. The owner fixture also triggers a peer
+readiness callback during a turn with an earlier coalesced wake and verifies
+progress before the fallback deadline.
+Select the existing `macos-tls` or `linux-tls` fixture profile and set the
+verified SDK archive and Python executable paths to repeat it.
+
+```sh
+NXRS_PLATFORM=macos-tls \
+NXRS_TLS_ARCHIVE=/path/to/mbedtls-4.3.0.tar.bz2 \
+NXRS_TEST_PYTHON=/path/to/python3.14 \
+cargo test --locked -p nxrs-voice-wearable \
+  authenticated_peer_orders_finish_after_live_and_rejects_stale_replies -- --ignored
+```
+
+The host-first entry receives real HAL interfaces and caller-owned Pairing
+and History. A Nordic product profile, PDM provider, history read admission,
+input/LED behavior on physical hardware, radio and queue priority, contention,
 stack high-water, allocation footprint and deadline measurements remain to be
 qualified. The eight-event inbox has no per-message allocation and shares the
 existing messaging implementation; its target wait/lock cost is unmeasured.

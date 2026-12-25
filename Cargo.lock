@@ -2865,10 +2865,12 @@ version = "0.1.0"
 dependencies = [
  "nxrs-audio",
  "nxrs-button",
+ "nxrs-connectivity-service",
  "nxrs-flash",
  "nxrs-led",
  "nxrs-messaging",
  "nxrs-recording-service",
+ "nxrs-tls",
 ]
 
 [[package]]

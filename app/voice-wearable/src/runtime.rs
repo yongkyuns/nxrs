@@ -187,6 +187,9 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
     let mut next = None;
     loop {
         let now = audio::monotonic_us();
+        // Consume the coalesced hint before progressing the transport. A new
+        // callback during or after this turn must be able to enqueue a wake.
+        inbox.signals.peer_ready.store(false, Ordering::Release);
         let peer = voice.peer_mut().service(now);
         if let Some(command) = peer.live_lost {
             voice.live_lost(command, now);
@@ -247,7 +250,6 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                 Event::Local(input) if !exit => {
                     directive = voice.input(input, now).unwrap_or(Directive::None);
                 }
-                Event::Wake => inbox.signals.peer_ready.store(false, Ordering::Release),
                 _ => {}
             }
         }
@@ -326,9 +328,6 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                             }
                             Ok(Event::Local(input)) if !exit => {
                                 let _ = voice.input(input, audio::monotonic_us());
-                            }
-                            Ok(Event::Wake) => {
-                                inbox.signals.peer_ready.store(false, Ordering::Release)
                             }
                             Ok(_) => {}
                             Err(_) => break,

@@ -75,6 +75,7 @@ struct Peer {
     aborts: Vec<Command>,
     runtime_events: Option<voice_wearable::runtime::Events>,
     replied: bool,
+    wake_test: Option<(usize, u64)>,
 }
 
 impl Peer {
@@ -132,7 +133,18 @@ impl AssistantPeer for Peer {
 }
 
 impl voice_wearable::runtime::RuntimePeer for Peer {
-    fn service(&mut self, _: u64) -> voice_wearable::runtime::PeerTurn {
+    fn service(&mut self, now_us: u64) -> voice_wearable::runtime::PeerTurn {
+        if let (Some(events), Some((turn, deadline))) = (&self.runtime_events, &mut self.wake_test)
+        {
+            *turn += 1;
+            if *turn == 2 {
+                events.peer_ready();
+            }
+            if *turn == 3 {
+                assert!(now_us < *deadline, "readiness was lost until the deadline");
+                events.shutdown();
+            }
+        }
         if let (Some(events), Some(&(command, samples))) =
             (&self.runtime_events, self.finishes.last())
         {
@@ -148,6 +160,9 @@ impl voice_wearable::runtime::RuntimePeer for Peer {
         voice_wearable::runtime::PeerTurn::default()
     }
     fn next_deadline_us(&self) -> Option<u64> {
+        if let Some((_, deadline)) = self.wake_test {
+            return Some(deadline);
+        }
         self.finishes
             .last()
             .filter(|_| !self.replied)
@@ -412,6 +427,25 @@ fn slow_or_replaced_peer_cannot_finish_incomplete_command_and_timeout_rejects_ol
     );
     assert!(!voice.reply(current, Reply::Timer(3), deadline));
     assert_eq!(voice.peer_mut().finishes, [(current, 320)]);
+    assert_eq!(voice.peer_mut().aborts.last(), Some(&current));
+
+    let third_time = deadline + 1;
+    let fourth = begin(&mut voice, Input::Button(true), third_time);
+    accepted(&mut voice, fourth, 0, 7, third_time + 20_000);
+    voice
+        .input(Input::Button(false), third_time + 20_100)
+        .unwrap();
+    voice.capture_joined(fourth, Ok(()), third_time + 20_200);
+    let cancelled = *voice.peer_mut().starts.last().unwrap();
+    voice.input(Input::Cancel, third_time + 20_300).unwrap();
+    let complete = voice.completion().unwrap();
+    assert!(complete.terminal.is_some());
+    assert_eq!(
+        complete.live,
+        LiveOutcome::Pending(PendingReason::Interrupted)
+    );
+    assert_eq!(voice.peer_mut().aborts.last(), Some(&cancelled));
+    assert!(!voice.reply(cancelled, Reply::Note(9), third_time + 20_400));
 }
 
 #[test]
@@ -732,4 +766,249 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         Some(Fault::FeedbackFailed)
     );
     assert!(!indicator.get());
+
+    // An old Wake is already dequeued when the second peer turn triggers a
+    // fresh readiness callback. The third turn must run before the deadline.
+    let (events, inbox) = runtime::events();
+    let peer = Peer {
+        runtime_events: Some(events.clone()),
+        wake_test: Some((0, audio::monotonic_us() + 1_000_000)),
+        ..Peer::default()
+    };
+    let voice = product(Nor::new(4), peer, &mut batch, &mut scratch);
+    events.peer_ready();
+    button_joined.set(false);
+    let (voice, result) = runtime::run(
+        voice,
+        events,
+        inbox,
+        Indicator(indicator.clone(), false),
+        Buttons(button_joined.clone()),
+        |_, _| -> Result<Microphone, DeviceError> { panic!("readiness opened microphone") },
+    );
+    assert_eq!(result, Ok(()));
+    assert!(button_joined.get());
+    let (_, peer) = voice.into_parts();
+    assert_eq!(peer.wake_test.map(|(turn, _)| turn), Some(3));
+}
+
+/// Qualification using the real pinned SDK, Pairing and Transfer over a
+/// fragmented loopback byte stream. The independent Python peer uses TLS-PSK.
+#[test]
+#[ignore = "requires the native TLS qualification profile and Python 3.13+ PSK support"]
+fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
+    use connectivity::ble::{Link, Listener, Pairing, PeripheralError};
+    use std::{
+        cell::Cell,
+        io::{self, BufRead, BufReader, Read, Write},
+        net::{Shutdown, TcpListener, TcpStream},
+        process::{Child, Command as Process, Stdio},
+        rc::Rc,
+        time::{Duration, Instant},
+    };
+    use voice_wearable::{ble::BleAssistant, runtime::RuntimePeer};
+
+    struct Fragmented {
+        stream: TcpStream,
+        credit: Rc<Cell<usize>>,
+    }
+    impl Read for Fragmented {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            let count = bytes.len().min(20);
+            self.stream.read(&mut bytes[..count])
+        }
+    }
+    impl Write for Fragmented {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let credit = self.credit.get();
+            if credit == 0 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            let count = self
+                .stream
+                .write(&bytes[..bytes.len().min(20).min(credit)])?;
+            if credit != usize::MAX {
+                self.credit.set(credit - count);
+            }
+            Ok(count)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Link for Fragmented {
+        fn abort(&mut self) {
+            let _ = self.stream.shutdown(Shutdown::Both);
+        }
+    }
+    struct Loopback {
+        listener: TcpListener,
+        credit: Rc<Cell<usize>>,
+    }
+    impl Listener for Loopback {
+        type Transport = Fragmented;
+        fn accept(&mut self) -> Result<Option<Fragmented>, PeripheralError> {
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    stream
+                        .set_nonblocking(true)
+                        .map_err(|_| PeripheralError::Io)?;
+                    stream.set_nodelay(true).map_err(|_| PeripheralError::Io)?;
+                    Ok(Some(Fragmented {
+                        stream,
+                        credit: self.credit.clone(),
+                    }))
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+                Err(_) => Err(PeripheralError::Io),
+            }
+        }
+    }
+    struct Client(Child);
+    impl Drop for Client {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn pump<P: flash::Partition, T: RuntimePeer>(
+        voice: &mut Voice<'_, P, T>,
+        until: Instant,
+    ) -> Option<(voice_wearable::Command, Reply)> {
+        assert!(Instant::now() < until, "independent peer timed out");
+        let now = audio::monotonic_us();
+        let turn = voice.peer_mut().service(now);
+        assert!(turn.live_lost.is_none(), "unexpected live expiry");
+        voice.tick(audio::monotonic_us());
+        if voice
+            .peer_mut()
+            .next_deadline_us()
+            .is_none_or(|deadline| deadline > audio::monotonic_us())
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        turn.reply
+    }
+
+    let mut identity = tls::open().expect("select the native TLS test profile");
+    identity.reserve_connection_buffers(1).unwrap();
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let credit = Rc::new(Cell::new(usize::MAX));
+    let pairing = Pairing::with_key(
+        Loopback {
+            listener,
+            credit: credit.clone(),
+        },
+        &identity,
+        &[7; 32],
+        Instant::now() + Duration::from_secs(15),
+        false,
+    )
+    .unwrap();
+    let python =
+        std::env::var_os("NXRS_TEST_PYTHON").expect("set NXRS_TEST_PYTHON to Python 3.13+");
+    let mut client = Client(
+        Process::new(python)
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ble_peer.py"))
+            .arg(port.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut batch = [0; MAX_BATCH_BYTES];
+    let mut scratch = [0; ERASE];
+    let mut voice = Voice::new(
+        History::open(Nor::new(4), HISTORY, Retention::Preserve).unwrap(),
+        BleAssistant::new(pairing),
+        &mut batch,
+        &mut scratch,
+    )
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(8);
+    while voice.peer_mut().authenticated_generation().is_none() {
+        assert!(pump(&mut voice, until).is_none());
+    }
+    let generation = voice.peer_mut().authenticated_generation().unwrap();
+    // Allow exactly one fragment of the history status, then apply transport
+    // backpressure. The control/live slots may be admitted during this frame.
+    credit.set(20);
+    while credit.get() != 0 {
+        assert!(pump(&mut voice, until).is_none());
+    }
+    voice
+        .input(Input::PowerAllowed(true), audio::monotonic_us())
+        .unwrap();
+    voice
+        .input(Input::Button(false), audio::monotonic_us())
+        .unwrap();
+    let Directive::Open(id) = voice
+        .input(Input::Button(true), audio::monotonic_us())
+        .unwrap()
+    else {
+        panic!("no local capture");
+    };
+    let now = audio::monotonic_us();
+    assert!(voice.block(id, &pcm(0, 123, now), now).admitted);
+    assert_eq!(
+        voice
+            .input(Input::Button(false), audio::monotonic_us())
+            .unwrap(),
+        Directive::Stop(id)
+    );
+    voice.capture_joined(id, Ok(()), audio::monotonic_us());
+    let committed = voice.completion().unwrap();
+    assert!(committed.terminal.is_some());
+    let clip_id = committed.clip_id;
+    assert_eq!(voice.feedback(), Feedback::AwaitingReply);
+    // TLS 1.2 AES-GCM adds 29 bytes per record (header, explicit IV, tag).
+    // Release the remainder of Status (31 plaintext + 29 - 20) and Begin
+    // (32 plaintext + 29); hold Live until the peer sends an early fragment.
+    credit.set(101);
+    while credit.get() != 0 {
+        assert!(pump(&mut voice, until).is_none());
+    }
+    let mut signal = String::new();
+    BufReader::new(client.0.stdout.take().unwrap())
+        .read_line(&mut signal)
+        .unwrap();
+    assert_eq!(signal, "premature\n");
+    credit.set(usize::MAX);
+    loop {
+        if let Some((command, reply)) = pump(&mut voice, until) {
+            assert_eq!(
+                command,
+                voice_wearable::Command {
+                    peer: generation,
+                    session: id,
+                    clip_id
+                }
+            );
+            assert_eq!(reply, Reply::Reminder(77));
+            assert!(voice.reply(command, reply, audio::monotonic_us()));
+            break;
+        }
+    }
+    assert_eq!(
+        voice.completion().unwrap().live,
+        LiveOutcome::Replied(Reply::Reminder(77))
+    );
+    // Cancel a new PTT before the pending Begin and Live have a transport
+    // turn. The adapter must retire the authenticated generation atomically.
+    let now = audio::monotonic_us();
+    let Directive::Open(next) = voice.input(Input::Button(true), now).unwrap() else {
+        panic!("no second capture");
+    };
+    assert!(voice.block(next, &pcm(0, 456, now), now).admitted);
+    assert_eq!(
+        voice.input(Input::Cancel, audio::monotonic_us()).unwrap(),
+        Directive::Stop(next)
+    );
+    voice.capture_joined(next, Ok(()), audio::monotonic_us());
+    assert_eq!(voice.peer_mut().authenticated_generation(), None);
+    assert_eq!(voice.completion().unwrap().end.reason, EndReason::Cancelled);
+    client.0.stdin.take().unwrap().write_all(b"done\n").unwrap();
+    assert!(client.0.wait().unwrap().success());
 }

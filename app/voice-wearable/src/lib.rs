@@ -2,6 +2,7 @@
 //! transfer lifetimes are composed by the application entry point.
 #![forbid(unsafe_code)]
 
+pub mod ble;
 mod peer;
 mod record;
 pub mod runtime;
@@ -288,7 +289,7 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
             Input::BeginExtended => return self.start(Mode::Extended),
             Input::Stop => return Ok(self.request_stop(EndReason::Finished, now_us)),
             Input::Cancel => {
-                self.cancel_waiting(PendingReason::Interrupted);
+                self.cancel_waiting(PendingReason::Interrupted, now_us);
                 return Ok(self.request_stop(EndReason::Cancelled, now_us));
             }
             Input::InputLost | Input::FeedbackFailed => {
@@ -299,7 +300,7 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
                 } else {
                     (EndReason::FeedbackFailed, Fault::FeedbackFailed)
                 };
-                self.cancel_waiting(PendingReason::Interrupted);
+                self.cancel_waiting(PendingReason::Interrupted, now_us);
                 if let State::Active(active) = &mut self.state {
                     active.fault.get_or_insert(fault);
                 }
@@ -308,6 +309,7 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
             Input::PowerAllowed(allowed) => {
                 self.power_allowed = allowed;
                 if !allowed {
+                    self.cancel_waiting(PendingReason::Interrupted, now_us);
                     return Ok(self.request_stop(EndReason::LowBattery, now_us));
                 }
             }
@@ -402,10 +404,7 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
                     .abandon(&mut self.peer, PendingReason::StaleAudio, now_us);
             }
             State::Waiting(waiting) if waiting.command == command => {
-                if self.peer.authenticated_generation() == Some(command.peer) {
-                    self.peer.abort(command, now_us);
-                }
-                self.cancel_waiting(PendingReason::StaleAudio);
+                self.cancel_waiting(PendingReason::StaleAudio, now_us);
             }
             _ => {}
         }
@@ -647,9 +646,9 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
         match &mut self.state {
             State::Waiting(waiting) => {
                 if self.peer.authenticated_generation() != Some(waiting.command.peer) {
-                    self.cancel_waiting(PendingReason::PeerChanged);
+                    self.cancel_waiting(PendingReason::PeerChanged, now_us);
                 } else if now_us >= waiting.deadline_us {
-                    self.cancel_waiting(PendingReason::ReplyTimeout);
+                    self.cancel_waiting(PendingReason::ReplyTimeout, now_us);
                 }
             }
             State::Active(active) => {
@@ -659,8 +658,11 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
         }
     }
 
-    fn cancel_waiting(&mut self, reason: PendingReason) {
+    fn cancel_waiting(&mut self, reason: PendingReason, now_us: u64) {
         if let State::Waiting(waiting) = &self.state {
+            if self.peer.authenticated_generation() == Some(waiting.command.peer) {
+                self.peer.abort(waiting.command, now_us);
+            }
             let mut done = waiting.done;
             done.live = LiveOutcome::Pending(reason);
             self.last = Some(done);
