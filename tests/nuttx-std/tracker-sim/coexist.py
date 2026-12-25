@@ -413,7 +413,7 @@ class Scenario:
         self.resources['stacks'][label] = check_stack_headroom(
             bytes(guest.buffer[offset:]), COEXIST_STACK_TASKS)
 
-    async def sample_export(self, guest, panel, phone, key, seconds, reconnects):
+    async def sample_export(self, guest, panel, phone, key, seconds, reconnects, extended_gnss=False):
         panel_work = panel.memory.addresses['tracker_panel_work_us']
         await panel.memory.write_word_at(panel_work, 0x7d0)
         busy_before = await panel.memory.word('tracker_panel_busy_rows')
@@ -428,7 +428,7 @@ class Scenario:
                 phone, key, retain_out_of_order=previous is None)
             latest, collector_connection = await self.export_window(
                 guest, panel, stream, minimum, previous, disconnected, collector_connection,
-                reconnects if previous is None else 0, 'live')
+                reconnects if previous is None else 0, 'live', extended_gnss=extended_gnss)
             await self.disconnect_export(guest, connection)
             previous = latest
         assert guest.gnss.navigation == (500, 1)
@@ -445,12 +445,12 @@ class Scenario:
         print('PASS: the tracker offers its pairing code again after disconnect', flush=True)
 
     async def export_window(self, guest, panel, stream, minimum, previous, disconnected,
-                            collector_connection, reconnects, heap_label):
-        version = 3 if previous is None else 1
+                            collector_connection, reconnects, heap_label, *, extended_gnss=False):
+        version = (4 if extended_gnss else 3) if previous is None else 1
         link = guest.ble_link
-        if version == 3:
+        if version >= 3:
             capabilities = await asyncio.wait_for(stream.sample(), 5)
-            assert capabilities['export_version'] >= 2 and all(stream.scales)
+            assert capabilities['export_version'] >= (4 if extended_gnss else 2) and all(stream.scales)
             link.notification_rate = 5_500
             assert all(reading['utc_ms'] is not None for reading in
                        [*capabilities['imu'], capabilities['gnss']])
@@ -458,7 +458,11 @@ class Scenario:
                        [*capabilities['imu'], capabilities['gnss']]}
             assert len(offsets) == 1
             clock_offset, = offsets
-        stream.tls.write(b'NXRS' + bytes([version]))
+        notifications_before = link.notifications_sent
+        bytes_before = link.notification_bytes
+        link.notification_max_payload = 0
+        request = 0x63 if version == 4 else version
+        stream.tls.write(b'NXRS' + bytes([request]))
         fixed_bytes = 0
         wire_bytes = 0
         first = [None] * 3
@@ -471,7 +475,7 @@ class Scenario:
         last_dashboard_sample = None
         max_lag = [0] * 3
         initial_connections = self.tls_connections.copy()
-        minutes = minimum // EXPORT_SAMPLES_PER_MINUTE if version == 3 else 0
+        minutes = minimum // EXPORT_SAMPLES_PER_MINUTE if version >= 3 else 0
         faults = iter(
             (minute * EXPORT_SAMPLES_PER_MINUTE + count, action)
             for minute in range(minutes)
@@ -524,13 +528,13 @@ class Scenario:
                 wire_bytes += encoded
                 for tag, seq, tick, utc, values in record:
                     index = tag - 1
-                    fixed_bytes += 29 if tag == 3 else 33
+                    fixed_bytes += (65 if version == 4 else 29) if tag == 3 else 33
                     if tag == 3:
                         lat, lon, _ = values
                         assert abs(lat - 48.1173) < 1e-6 and abs(lon + 11.5166667) < 1e-6
                     else:
                         assert values[0] < 0 if tag == 1 else values[0] > 0
-                    if version == 3:
+                    if version >= 3:
                         assert utc == tick + clock_offset, (tag, seq, tick, utc, clock_offset)
                     if latest[index] is None:
                         first[index] = tick
@@ -571,7 +575,7 @@ class Scenario:
         if recovery is not None:
             collector_connection = recovery.result()
         assert not link.notifications_to_drop and stream.out_of_order > 0
-        if version == 3:
+        if version >= 3:
             link.notification_rate = 0
             assert link.paced_notifications > 100
             assert wire_bytes < 0.65 * fixed_bytes, (wire_bytes, fixed_bytes)
@@ -588,6 +592,16 @@ class Scenario:
                       flush=True)
         else:
             print('PASS: a receiver that discards out-of-order packets still recovers', flush=True)
+        if version == 4:
+            assert stream.position_frames > 0, 'negotiated position stream missing'
+        notifications = link.notifications_sent - notifications_before
+        ciphertext = link.notification_bytes - bytes_before
+        if version >= 3 and guest.controller.le_acl_data_packet_length == 251:
+            assert 200 <= link.notification_max_payload <= 240, link.notification_max_payload
+        print(f'BLE packing v{version}: {notifications} notifications, {ciphertext} ciphertext bytes, '
+              f'{sum(count)} records, {stream.position_frames} position frames, '
+              f'max payload {link.notification_max_payload} bytes, '
+              f'{202 * notifications / sum(count):.2f} notifications per 202 records', flush=True)
         elapsed = [end[1] - start for end, start in zip(latest, first)]
         rates = export_rates([n - 1 for n in count], elapsed)
         final_lag = check_export_lag(guest.samples[-1], latest, CATCH_UP_MS)
@@ -911,13 +925,15 @@ class Scenario:
         await wait_until(lambda: self.collector_live(1), 'initial cellular TLS telemetry', 12)
         if args.export:
             try:
-                await self.sample_export(guest, panel, phone, key, args.export_seconds, args.ppp_reconnects)
+                await self.sample_export(guest, panel, phone, key, args.export_seconds, args.ppp_reconnects, args.extended_gnss)
             finally:
                 print(f'Host paced notification scheduling delay (diagnostic): '
                       f'{guest.ble_link.max_notification_delay * 1000:.2f} ms', flush=True)
             await tracker_exit(guest, offset, frames, args.timeout)
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
             self.stack_peaks(guest, offset, 'full-rate')
+            if args.packing_only:
+                return
             if args.ppp_reconnects > 1:
                 active = self.resources['active']
                 validate_active_heaps(active['live-recovered-1'], [
@@ -1075,6 +1091,11 @@ def main():
     scenario_kind = parser.add_mutually_exclusive_group()
     scenario_kind.add_argument('--export', action='store_true', help='qualify authenticated full-rate BLE export')
     parser.add_argument('--export-seconds', type=int, default=60)
+    parser.add_argument('--packing-only', action='store_true',
+                        help='short export comparison without the complete restart qualification')
+    parser.add_argument('--extended-gnss', action='store_true', help='use extended GNSS and position frames in --export')
+    parser.add_argument('--acl-payload', type=int, choices=(27, 251), default=27,
+                        help='emulated controller ACL payload length')
     parser.add_argument('--ppp-reconnects', type=int, default=1,
                         help='PPP outages during the same full-rate export (default: one)')
     scenario_kind.add_argument('--tiles', action='store_true', help='verify full-rate export during BLE and PPP tile delivery')
@@ -1083,9 +1104,13 @@ def main():
     parser.add_argument('--timeout', default=100, type=float)
     parser.add_argument('--log', type=Path, default=Path('target/tracker-coexist-sim/coexist.log'))
     args = parser.parse_args()
+    if args.extended_gnss and not args.export:
+        parser.error('--extended-gnss requires --export')
     if args.tile_write_loss and not args.tiles:
         parser.error('--tile-write-loss requires --tiles')
-    if args.export and args.export_seconds < 60:
+    if args.packing_only and (not args.export or args.ppp_reconnects != 0 or not 10 <= args.export_seconds < 60):
+        parser.error('--packing-only requires --export, 10–59 export seconds and zero PPP reconnects')
+    if args.export and not args.packing_only and args.export_seconds < 60:
         parser.error('--export-seconds must be at least 60 for the three credit-stall controls')
     if args.ppp_reconnects < 0:
         parser.error('--ppp-reconnects must be nonnegative')

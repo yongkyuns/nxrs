@@ -1,7 +1,7 @@
 //! Bounded capture for the authenticated navigation telemetry export stream.
 //!
 //! Three exclusive acquisition publishers share a fixed scalar pool. The
-//! communications owner copies complete batches before encoding or transport I/O.
+//! communications owner builds bounded frames from published scalar records.
 #[path = "export/policy.rs"]
 mod policy;
 #[cfg(feature = "probe")]
@@ -80,6 +80,33 @@ impl Version {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct BatchPlan {
+    pub slots: usize,
+    pub bytes: usize,
+    pub interval: Duration,
+}
+
+impl BatchPlan {
+    pub fn standard(version: Version) -> Self {
+        Self {
+            slots: BATCH,
+            bytes: MAX_BYTES,
+            interval: version.batch_interval(),
+        }
+    }
+
+    pub fn delay(self, remaining: usize) -> Duration {
+        if remaining >= self.slots {
+            Duration::ZERO
+        } else if self.bytes == MAX_BYTES {
+            self.interval
+        } else {
+            self.interval * (self.slots - remaining) as u32 / self.slots as u32
+        }
+    }
+}
+
 pub struct Batch {
     pub len: usize,
     pub terminal: bool,
@@ -112,6 +139,7 @@ pub struct Capture {
     shared: Arc<CaptureShared>,
     retiring: bool,
     pending_gnss: Option<pooled::Record>,
+    rates_millihz: [u32; 3],
 }
 
 /// A source-owned callback endpoint. It is neither Clone nor Sync.
@@ -444,6 +472,11 @@ impl Capture {
                 shared,
                 retiring: false,
                 pending_gnss: None,
+                rates_millihz: [
+                    config.imu_rates_millihz[0].unwrap_or(0),
+                    config.imu_rates_millihz[1].unwrap_or(0),
+                    config.gnss_rate_millihz,
+                ],
             },
             publishers,
         ))
@@ -550,12 +583,86 @@ impl Capture {
         self.retiring
     }
 
-    /// A complete batch is ready without waiting for the short-batch deadline.
-    pub(crate) fn batch_ready(&self) -> bool {
-        !self.retiring
-            && self.owner.as_ref().is_some_and(|owner| {
-                owner.published_len() + usize::from(self.pending_gnss.is_some()) >= BATCH
-            })
+    /// Estimate useful batch sizes from the configured rates. Actual encoding
+    /// still checks every record because delta headers and counts are optional.
+    pub(crate) fn batch_plan(
+        &self,
+        version: Version,
+        packet_bytes: Option<usize>,
+        overhead: usize,
+    ) -> BatchPlan {
+        let standard = BatchPlan::standard(version);
+        let Some(packet_bytes) = packet_bytes.filter(|&size| size >= overhead + 12 + IMU_BYTES)
+        else {
+            return standard;
+        };
+        if !version.timed() {
+            return standard;
+        }
+        let packet_bytes = packet_bytes.min(MAX_BYTES + overhead);
+        // Full first header for every active IMU; GNSS normally has a full
+        // header already because successive fixes exceed the delta time range.
+        let mut fixed = overhead + 12;
+        let mut slot_rate = 0u64;
+        let mut byte_rate = 0u64;
+        for (index, rate) in self.rates_millihz.into_iter().map(u64::from).enumerate() {
+            slot_rate += rate;
+            let bytes = if index == 2 {
+                if version == Version::Gnss {
+                    slot_rate += rate;
+                    GNSS_EXTENDED_BYTES
+                } else {
+                    GNSS_BYTES
+                }
+            } else {
+                if rate != 0 {
+                    fixed += RECORD_HEADER - 2;
+                }
+                if self.shared.scales[index].is_some() {
+                    14
+                } else {
+                    26
+                }
+            };
+            byte_rate += rate * bytes as u64;
+        }
+        if slot_rate == 0 {
+            return standard;
+        }
+        // Maximize nominal samples per notification within the existing batch
+        // bound. Prefer larger batches on ties to amortize TLS and headers.
+        let packets = |slots: usize| {
+            (fixed + (byte_rate * slots as u64).div_ceil(slot_rate) as usize).div_ceil(packet_bytes)
+        };
+        // Do not plan around a batch that cannot fill before its latency bound.
+        let max_slots = (slot_rate * standard.interval.as_millis() as u64)
+            .div_ceil(1_000_000)
+            .clamp(2, BATCH as u64) as usize;
+        let mut slots = max_slots;
+        let mut count = packets(slots);
+        for candidate in (2..max_slots).rev() {
+            let candidate_count = packets(candidate);
+            if candidate * count > slots * candidate_count {
+                slots = candidate;
+                count = candidate_count;
+            }
+        }
+        BatchPlan {
+            slots,
+            bytes: (count * packet_bytes - overhead).min(MAX_BYTES),
+            interval: standard.interval.min(Duration::from_micros(
+                (slots as u64 * 1_000_000_000).div_ceil(slot_rate),
+            )),
+        }
+    }
+
+    pub(crate) fn ready_slots(&self) -> usize {
+        if self.retiring {
+            return 0;
+        }
+        self.owner.as_ref().map_or(0, |owner| {
+            owner.published_len() + usize::from(self.pending_gnss.is_some())
+        })
     }
 
     pub fn take(
@@ -563,6 +670,16 @@ impl Capture {
         output: &mut [u8; MAX_BYTES],
         due: bool,
         version: Version,
+    ) -> io::Result<Option<Batch>> {
+        self.take_bounded(output, due, version, BatchPlan::standard(version))
+    }
+
+    pub(crate) fn take_bounded(
+        &mut self,
+        output: &mut [u8; MAX_BYTES],
+        due: bool,
+        version: Version,
+        plan: BatchPlan,
     ) -> io::Result<Option<Batch>> {
         if self.retiring {
             return Ok(None);
@@ -578,11 +695,11 @@ impl Capture {
         // This preserves MAX_BYTES even when a pair spans service turns.
         let count = owner
             .published_len()
-            .min(BATCH - usize::from(self.pending_gnss.is_some()));
+            .min(plan.slots - usize::from(self.pending_gnss.is_some()));
         let status = owner.status();
         // Per-source FIFO is retained; the owner fairly interleaves independent
         // sources. No record waits behind an unpublished slot in another lane.
-        if count + usize::from(self.pending_gnss.is_some()) < BATCH
+        if count + usize::from(self.pending_gnss.is_some()) < plan.slots
             && !due
             && matches!(status, Status::Open | Status::Inactive)
         {
@@ -626,83 +743,111 @@ impl Capture {
         }
         let start = end;
         for _ in 0..count {
-            let captured = owner.poll().expect("published capture record");
-            let (sample, details) = if captured.source == 2 && version == Version::Gnss {
-                let Some(base) = self.pending_gnss.take() else {
-                    self.pending_gnss = Some(captured.record);
-                    continue;
+            let mut invalid_pair = false;
+            let accepted = owner.poll_if(|captured| {
+                let (sample, details) = if captured.source == 2 && version == Version::Gnss {
+                    let Some(base) = self.pending_gnss else {
+                        self.pending_gnss = Some(captured.record);
+                        return true;
+                    };
+                    if base.sequence != captured.record.sequence {
+                        invalid_pair = true;
+                        return false;
+                    }
+                    (
+                        Sample::from(pooled::Captured {
+                            source: 2,
+                            record: base,
+                        }),
+                        Some(captured.record.words),
+                    )
+                } else {
+                    (Sample::from(captured), None)
                 };
-                if base.sequence != captured.record.sequence {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                (
-                    Sample::from(pooled::Captured {
-                        source: 2,
-                        record: base,
-                    }),
-                    Some(captured.record.words),
-                )
-            } else {
-                (Sample::from(captured), None)
-            };
-            let kind = sample.source.tag();
-            let index = usize::from(kind - 1);
-            let extended_gnss = kind == 3 && version == Version::Gnss;
-            let len = if extended_gnss {
-                GNSS_EXTENDED_BYTES - 32
-            } else if kind == 3 {
-                GNSS_BYTES
-            } else {
-                IMU_BYTES
-            };
-            let sequence = sample.sequence;
-            let time = sample.time;
-            let last = &mut previous[index];
-            let delta = last
-                .filter(|(seq, _)| {
-                    seq.wrapping_add(1) == sequence && !matches!(version, Version::Fixed)
-                })
-                .and_then(|(_, prior)| time.checked_sub(prior))
-                .and_then(|elapsed| u8::try_from(elapsed).ok());
-            *last = Some((sequence, time));
+                let kind = sample.source.tag();
+                let index = usize::from(kind - 1);
+                let extended_gnss = kind == 3 && version == Version::Gnss;
+                let len = if extended_gnss {
+                    GNSS_EXTENDED_BYTES - 32
+                } else if kind == 3 {
+                    GNSS_BYTES
+                } else {
+                    IMU_BYTES
+                };
+                let sequence = sample.sequence;
+                let time = sample.time;
+                let last = &mut previous[index];
+                let delta = last
+                    .filter(|(seq, _)| {
+                        seq.wrapping_add(1) == sequence && !matches!(version, Version::Fixed)
+                    })
+                    .and_then(|(_, prior)| time.checked_sub(prior))
+                    .and_then(|elapsed| u8::try_from(elapsed).ok());
 
-            let mut payload = [0; IMU_BYTES - RECORD_HEADER];
-            for (bytes, value) in payload.chunks_exact_mut(4).zip(sample.values) {
-                bytes.copy_from_slice(&value.to_le_bytes());
-            }
-            let payload = &payload[..len - RECORD_HEADER];
-            let mut tag = kind;
-            if timed && clock.is_some_and(|anchor| time < anchor.since_ms) {
-                tag |= NO_UTC;
-            }
-            let counts = if timed && kind != 3 {
-                self.shared.scales[index].and_then(|scale| encode_counts(payload, scale))
-            } else {
-                None
-            };
-            if counts.is_some() {
-                tag |= COUNTS;
-            }
-            if let Some(delta) = delta {
-                output[end] = tag | DELTA;
-                output[end + 1] = delta;
-                end += 2;
-            } else {
-                output[end] = tag;
-                output[end + 1..end + 5].copy_from_slice(&sequence.to_le_bytes());
-                let time_bytes = if timed { 8 } else { 4 };
-                output[end + 5..end + 5 + time_bytes]
-                    .copy_from_slice(&time.to_le_bytes()[..time_bytes]);
-                end += 5 + time_bytes;
-            }
-            let payload = counts.as_ref().map_or(payload, |bytes| bytes.as_slice());
-            output[end..end + payload.len()].copy_from_slice(payload);
-            end += payload.len();
-            if extended_gnss {
-                for word in details.expect("complete GNSS pair") {
-                    output[end..end + 4].copy_from_slice(&word.to_le_bytes());
-                    end += 4;
+                let mut payload = [0; IMU_BYTES - RECORD_HEADER];
+                for (bytes, value) in payload.chunks_exact_mut(4).zip(sample.values) {
+                    bytes.copy_from_slice(&value.to_le_bytes());
                 }
+                let payload = &payload[..len - RECORD_HEADER];
+                let mut tag = kind;
+                if timed && clock.is_some_and(|anchor| time < anchor.since_ms) {
+                    tag |= NO_UTC;
+                }
+                let counts = if timed && kind != 3 {
+                    self.shared.scales[index].and_then(|scale| encode_counts(payload, scale))
+                } else {
+                    None
+                };
+                let payload = counts.as_ref().map_or(payload, |bytes| bytes.as_slice());
+                let header_bytes = if delta.is_some() {
+                    2
+                } else if timed {
+                    13
+                } else {
+                    9
+                };
+                let record_bytes =
+                    header_bytes + payload.len() + if extended_gnss { 32 } else { 0 };
+                // A frame always makes progress, including on a link whose limit
+                // cannot contain a full first record. Keep a rejected record in
+                // the pool until the next frame; never split a GNSS fix.
+                if end != start && end + record_bytes > plan.bytes {
+                    return false;
+                }
+                *last = Some((sequence, time));
+                if extended_gnss {
+                    self.pending_gnss = None;
+                }
+                if counts.is_some() {
+                    tag |= COUNTS;
+                }
+                if let Some(delta) = delta {
+                    output[end] = tag | DELTA;
+                    output[end + 1] = delta;
+                    end += 2;
+                } else {
+                    output[end] = tag;
+                    output[end + 1..end + 5].copy_from_slice(&sequence.to_le_bytes());
+                    let time_bytes = if timed { 8 } else { 4 };
+                    output[end + 5..end + 5 + time_bytes]
+                        .copy_from_slice(&time.to_le_bytes()[..time_bytes]);
+                    end += 5 + time_bytes;
+                }
+                output[end..end + payload.len()].copy_from_slice(payload);
+                end += payload.len();
+                if extended_gnss {
+                    for word in details.expect("complete GNSS pair") {
+                        output[end..end + 4].copy_from_slice(&word.to_le_bytes());
+                        end += 4;
+                    }
+                }
+                true
+            });
+            if invalid_pair {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if accepted.is_none() {
+                break;
             }
         }
         if end == start {
@@ -882,6 +1027,67 @@ pub(crate) mod tests {
         }
         assert_eq!(pos, bytes.len());
         result
+    }
+
+    #[test]
+    fn packet_plan_uses_negotiated_capacity_and_retains_legacy_deadlines() {
+        let scale = [0.125_f32.to_bits(), 0.25_f32.to_bits()];
+        let (capture, _) = fixture([Some(scale); 2]);
+        let plan = capture.batch_plan(Version::Timed, Some(240), 29);
+        assert_eq!(plan.slots, 12);
+        assert_eq!(plan.bytes, 211);
+        assert!(plan.interval < Version::Timed.batch_interval());
+        let plan = capture.batch_plan(Version::Gnss, Some(240), 29 + 29);
+        assert_eq!(plan.slots, 10);
+        assert_eq!(plan.bytes, 182);
+        assert_eq!(plan.delay(plan.slots), Duration::ZERO);
+        assert!(plan.delay(1) < plan.interval);
+        let mut one_imu = config([None; 2], [Some(100_000), None], true);
+        one_imu.gnss_rate_millihz = 0;
+        let (capture, _) = Capture::new(one_imu).unwrap();
+        let plan = capture.batch_plan(Version::Timed, Some(240), 29);
+        assert_eq!(plan.slots, 7);
+        assert_eq!(plan.bytes, 211);
+        for (version, capacity) in [
+            (Version::Fixed, Some(240)),
+            (Version::Timed, None),
+            (Version::Timed, Some(16)),
+        ] {
+            let plan = capture.batch_plan(version, capacity, 29);
+            assert_eq!(plan.slots, BATCH);
+            assert_eq!(plan.bytes, MAX_BYTES);
+            assert_eq!(plan.interval, version.batch_interval());
+        }
+    }
+
+    #[test]
+    fn byte_budget_preserves_complete_fixes_and_unconsumed_credit() {
+        let (mut capture, [mut primary, _, mut gnss]) = fixture([None; 2]);
+        assert!(capture.enable_version(Version::Gnss).unwrap());
+        primary.record(imu(0, 1, 10));
+        gnss.record(fix(7));
+        let mut bytes = [0; MAX_BYTES];
+        let plan = BatchPlan {
+            slots: BATCH,
+            bytes: 85,
+            interval: Duration::from_millis(50),
+        };
+        let batch = capture
+            .take_bounded(&mut bytes, true, Version::Gnss, plan)
+            .unwrap()
+            .unwrap();
+        assert_eq!(batch.len, 49);
+        assert_eq!(bytes[12] & 0x1f, 1);
+        assert_eq!(capture.owner.as_ref().unwrap().obligations().0, 1);
+        assert_eq!(capture.ready_slots(), 2);
+        let batch = capture
+            .take_bounded(&mut bytes, true, Version::Gnss, plan)
+            .unwrap()
+            .unwrap();
+        assert_eq!(batch.len, 81);
+        assert_eq!(bytes[12], 3);
+        assert_eq!(u32::from_le_bytes(bytes[13..17].try_into().unwrap()), 7);
+        assert_eq!(capture.ready_slots(), 0);
     }
 
     #[test]

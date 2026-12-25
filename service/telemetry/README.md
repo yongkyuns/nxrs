@@ -14,7 +14,7 @@ Independent IMU and GNSS readers supply the measurements; no estimator or
 numerical library is required. A one-IMU
 producer keeps its natural `ObservationReader<1>`; conversion fills the second
 wire slot with `Waiting`. Absent GNSS also becomes `Waiting`, without coordinates.
-No source is truncated. The three export versions and existing browser/collector
+No source is truncated. The four export versions and existing browser/collector
 formats retain their byte layout and source identifiers. More sources require a
 deliberate protocol extension.
 
@@ -109,6 +109,57 @@ can use `next_recording_service` to avoid idle polls during export and while
 the authenticated notification stream waits for its first request. The owner
 continues to schedule dashboard summaries. Pending transport work retains its
 retry deadline.
+
+### Packet-aware sensor export
+
+Timed exports (versions 3 and 4) use the BLE listener's reported usable
+notification payload to plan sensor batches. The plan considers source rates,
+lossless IMU counts and TLS record overhead (29 bytes). The owner reserves
+29 bytes for a position frame when one is due, limits the encoded bytes to
+the chosen packet budget and uses the existing partial-batch deadline of at
+most 75 ms. A full backlog uses the original larger batch to amortize headers
+and catch up efficiently. Up to 16 scalar slots can be admitted per batch. Older exports and links without a useful
+reported capacity keep their original batching policy.
+
+The encoder uses the actual record length, including full headers and float
+fallbacks. A record that would cross the budget remains in its pool slot with
+its admission credit. A GNSS fix retains its existing two-slot representation
+and is emitted whole. A first record can exceed the budget so a narrow link
+always makes progress. Transport retries retain the immutable frame and the
+existing ordered byte stream. A capacity change updates the next batch plan
+without replacing a partial write. There are no additional worker threads,
+queues or retained payload buffers.
+
+A matched 20-second ESP32-S3 QEMU coexistence comparison used the 251-byte
+controller ACL payload, negotiated ATT MTU 247, version 4 sensor export,
+position updates and the same two-notification loss control. Both builds
+received 100 Hz from each IMU, 2 Hz GNSS and 200 position frames, with zero
+sequence gaps. Counts include transmitted retries and other traffic on the
+export characteristic, normalized to 202 sensor readings.
+
+| Metric | Standard batches | Packet-aware batches |
+| --- | ---: | ---: |
+| Notifications per 202 readings | 30.05 | 22.55 |
+| Ciphertext bytes per 202 readings | 4,742 | 5,124 |
+| Mean ciphertext bytes per notification (240 maximum) | 158 | 227 |
+
+The smaller batches transmit 25% fewer notifications. They increase
+ciphertext by 8% because each batch repeats TLS and sensor headers. The larger
+backlog batch preserves the original byte-efficiency and recovery policy when
+traffic accumulates. The matched linked firmware adds 2,976 bytes of flash
+text, with identical static SRAM and read-only data. See the
+[coexistence fixture](../../tests/nuttx-std/tracker-sim/README.md) for the
+commands.
+
+The wide-link 60-second export qualification delivered 7,114 samples per IMU
+and 142 GNSS fixes, including a PPP/TLS reconnect, three credit stalls, 12
+lost notifications and two lost acknowledgments. All sequences were complete.
+Peak capture occupancy was 164 of 982 slots, source lag peaked at 1.2 seconds
+and returned to zero. Three checked restart cycles reclaimed both heaps with
+unchanged fragmentation and at least 23.5% free communications stack. The
+existing 256-byte stack guard fault test also passed. These are single-core
+SIL measurements. Physical packet handling, CPU and power savings remain to
+be measured.
 
 ## Diagnostic byte stream
 

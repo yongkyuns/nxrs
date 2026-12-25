@@ -45,7 +45,7 @@ TRACKER = Address('F0:F1:F2:F3:F4:01', Address.PUBLIC_DEVICE_ADDRESS)
 
 def decode_batch(payload, version, scales):
     """Decode each batch into full timestamps, SI measurements, and optional UTC."""
-    timed = version == 3
+    timed = version in (3, 4)
     utc_offset = struct.unpack_from('<q', payload)[0] if timed else None
     previous = {}
     records = []
@@ -57,7 +57,7 @@ def decode_batch(payload, version, scales):
         source = tag & (0x1f if timed else 0x7f)
         assert source in (1, 2, 3) and (source != 3 or not counts)
         header = 2 if delta else 13 if timed else 9
-        end = pos + header + (20 if source == 3 else 12 if counts else 24)
+        end = pos + header + ((56 if version == 4 else 20) if source == 3 else 12 if counts else 24)
         assert end <= len(payload), 'partial tracker record'
         if delta:
             seq, stamp = previous[source]
@@ -77,6 +77,18 @@ def decode_batch(payload, version, scales):
             values = tuple(point * scale[axis // 3] for axis, point in enumerate(points))
         else:
             values = struct.unpack_from('<ddf' if source == 3 else '<6f', payload, offset)
+            if source == 3 and version == 4:
+                metadata, height, *vectors = struct.unpack_from('<Id6f', payload, offset + 20)
+                assert metadata & 0x3ff < 1000 and metadata >> 16 == 0, metadata
+                assert math.isfinite(height) and all(map(math.isfinite, vectors))
+                if not metadata & (1 << 11):
+                    assert height == 0
+                if not metadata & (1 << 12):
+                    assert vectors[:3] == [0, 0, 0]
+                for axis, accuracy in enumerate(vectors[3:]):
+                    assert accuracy >= 0
+                    if not metadata & (1 << (13 + axis)):
+                        assert accuracy == 0
         records.append((source, seq, stamp, utc, values))
         pos = end
     return records
@@ -105,6 +117,9 @@ class BluetoothLink(LocalLink):
     drop_ingress_at = None
     notification_rate = 0
     paced_notifications = 0
+    notifications_sent = 0
+    notification_bytes = 0
+    notification_max_payload = 0
     paced_connection = None
     max_notification_delay = 0.0
     next_notification = 0.0
@@ -117,6 +132,11 @@ class BluetoothLink(LocalLink):
         # Bumble 0.0.236 otherwise uses the sender's random address for all LE ACL.
         if transport != PhysicalTransport.LE:
             return super().send_acl_data(sender, destination, transport, data)
+        if data[2:7] == b'\x04\x00\x1b\x0a\x00':
+            payload = len(data) - 11
+            self.notifications_sent += 1
+            self.notification_bytes += payload
+            self.notification_max_payload = max(self.notification_max_payload, payload)
         if self.notifications_to_drop and data[2:5] == b'\x04\x00\x1b':
             self.notifications_to_drop -= 1
             return
@@ -440,6 +460,7 @@ class SecureStream:
         self.sample_ticks = [None] * 3
         self.last_batch_received = None
         self.max_batch_gap = 0
+        self.position_frames = 0
 
     async def subscribe(self):
         self.notifications = asyncio.Event()
@@ -552,11 +573,22 @@ class SecureStream:
                 size = 4 + int.from_bytes(self.buffer[2:4], 'little')
                 version = self.buffer[1]
                 assert size not in (4, 9), 'tracker reported sensor export buffer overflow'
-                assert version in (1, 2, 3) and 33 <= size <= (604 if version == 3 else 532)
+                assert version in (1, 2, 3, 4) and 33 <= size <= (604 if version >= 3 else 532)
                 if len(self.buffer) >= size:
                     batch = bytes(self.buffer[4:size])
                     del self.buffer[:size]
                     return decode_batch(batch, version, self.scales), len(batch)
+            elif self.buffer[:1] == b'\xa7' and len(self.buffer) >= 29:
+                tag, version, imu, stamp, lat, lon, heading = struct.unpack_from('<BBBQddH', self.buffer)
+                assert version == 1 and imu in (0, 1, 2)
+                if imu == 0:
+                    assert not any(self.buffer[2:29])
+                else:
+                    assert -90 <= lat <= 90 and -180 <= lon <= 180
+                    assert heading < 360 or heading == 65535
+                del self.buffer[:29]
+                self.position_frames += 1
+                continue
             elif self.buffer[:1] == b'{' and b'\n' in self.buffer:
                 end = self.buffer.index(b'\n')
                 return self.take_snapshot(end)
@@ -978,6 +1010,11 @@ async def run(args, log, exercise=scenario, attach_controller=None):
                         memory, peer_reader, peer_writer, source.parser.feed_data, tasks)
                 guest.controller = H4Controller('NuttX H4', source, controller_wire, link=link, public_address=TRACKER)
                 central = PhoneController('test phone', link=link, public_address='F0:F1:F2:F3:F4:02')
+                # The default HCI controller exposes 27-byte ACL payloads.
+                # A wide-packet fixture models a longer controller data length.
+                acl_payload = getattr(args, 'acl_payload', 27)
+                guest.controller.le_acl_data_packet_length = acl_payload
+                central.le_acl_data_packet_length = acl_payload
                 phone = Device.with_hci('test phone', Address('F0:F1:F2:F3:F4:A2'), central, central)
                 await phone.power_on()
                 # NuttX sends HCI commands during boot. Start its timeout only

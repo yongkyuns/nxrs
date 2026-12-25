@@ -24,6 +24,12 @@ pub trait Listener {
     fn notifying(&self) -> bool {
         false
     }
+    /// Preferred maximum ordered-stream bytes carried by one notification,
+    /// after the provider's framing. Unknown or unavailable is `None`.
+    /// Advisory only: writes keep their nonblocking byte-stream contract.
+    fn notification_payload_capacity(&self) -> Option<usize> {
+        None
+    }
     /// Consume a readiness hint that may have woken the thread that opened
     /// this listener. The owner still drives retry deadlines.
     fn take_ready(&self) -> bool {

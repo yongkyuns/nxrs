@@ -369,6 +369,12 @@ jobs:
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --export --packing-only --extended-gnss --acl-payload 251 \
+            --export-seconds 20 --ppp-reconnects 0 --timeout 120 --log target/tracker-coexist-sim/packing.log
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --tiles --tile-write-loss --timeout 140 --log target/tracker-coexist-sim/tiles.log
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
@@ -531,6 +537,8 @@ jobs:
             target/tracker-coexist-sim/coexist.log
             target/tracker-coexist-sim/source-faults.log
             target/tracker-coexist-sim/coexist.resources.json
+            target/tracker-coexist-sim/packing.log
+            target/tracker-coexist-sim/packing.resources.json
             target/tracker-fusion-input/*.json
             target/tracker-fusion-input/*.toml
             target/tracker-fusion-build.log

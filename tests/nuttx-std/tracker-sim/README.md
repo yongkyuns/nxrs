@@ -301,6 +301,13 @@ check. Accelerated timings include the effect of QEMU's virtual clock on the
 host-driven BLE controller.
 
 The ESP32-S3 QEMU workflow runs `--export` against the notification service.
+To exercise packet-aware batching with a larger controller data length, add
+`--acl-payload 251 --extended-gnss`. This selects extended GNSS and position
+frames, and reports transmitted notification counts, ciphertext bytes, records
+and maximum notification payload. The default 27-byte controller continues to
+exercise the narrow-link path. For a short matched comparison, use
+`--export --packing-only --extended-gnss --acl-payload 251 --export-seconds 20 --ppp-reconnects 0`.
+The full export scenario retains repeated reconnect and resource checks.
 It adds CPU work to display SPI transfers while both IMUs, GNSS and cellular
 TLS stay active. It paces the BLE ciphertext at 5.5 kB/s, with a 4.8 kB/s
 interval matching the slower physical link trace. It withholds three bursts of

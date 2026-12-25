@@ -44,8 +44,8 @@ use std::collections::TryReserveError;
 use std::fmt;
 use std::marker::PhantomData;
 use std::mem::size_of;
+use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, AtomicUsize, Ordering::*};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicUsize, Ordering::*};
 use std::thread::Thread;
 use std::vec::Vec;
 
@@ -242,7 +242,7 @@ impl Lane {
         self.published.store(next, Release);
     }
 
-    fn pop(&self) -> Option<u16> {
+    fn peek(&self) -> Option<(u32, u16)> {
         // Exactly one owner advances consumed. Checking a lane does not wait
         // for a producer that has claimed a slot but not published its cursor.
         let consumed = self.consumed.load(Relaxed);
@@ -250,8 +250,11 @@ impl Lane {
             return None;
         }
         let index = self.indices[consumed as usize & (self.indices.len() - 1)].load(Relaxed);
+        Some((consumed, index))
+    }
+
+    fn consume(&self, consumed: u32) {
         self.consumed.store(consumed.wrapping_add(1), Release);
-        Some(index)
     }
 
     fn published_len(&self) -> usize {
@@ -518,19 +521,31 @@ impl<W: Notify> Owner<W> {
 
     /// Inspect at most three lanes, without waiting for unpublished payloads.
     pub fn poll(&mut self) -> Option<Captured> {
+        self.poll_if(|_| true)
+    }
+
+    /// Inspect the next published record, releasing its slot and credit only
+    /// if accepted. Rejection leaves both lane order and fairness unchanged.
+    /// The predicate runs once and must be bounded and nonblocking.
+    pub fn poll_if(&mut self, accept: impl FnOnce(Captured) -> bool) -> Option<Captured> {
         for offset in 0..SOURCES {
             let source = (self.next_source + offset) % SOURCES;
-            if let Some(index) = self.shared.storage.lanes[source].pop() {
-                let record = self.shared.storage.read(index);
+            let lane = &self.shared.storage.lanes[source];
+            if let Some((consumed, index)) = lane.peek() {
+                let captured = Captured {
+                    source: source as u8,
+                    record: self.shared.storage.read(index),
+                };
+                if !accept(captured) {
+                    return None;
+                }
+                lane.consume(consumed);
                 // Physical availability precedes logical capacity. An accepted
                 // reservation therefore never has to await an occupied slot.
                 self.shared.storage.release(index);
                 self.shared.gate.release_credit();
                 self.next_source = (source + 1) % SOURCES;
-                return Some(Captured {
-                    source: source as u8,
-                    record,
-                });
+                return Some(captured);
             }
         }
         None
@@ -782,6 +797,26 @@ mod tests {
         assert_eq!(owner.high_water(), 0);
         first.offer(next, record(4)).unwrap();
         assert_eq!(owner.high_water(), 1);
+    }
+
+    #[test]
+    fn declined_record_retains_slot_credit_and_order() {
+        let (mut owner, [mut first, mut second, _]) =
+            channel(budget::<Thread>(), thread::current()).unwrap();
+        let epoch = owner.begin().unwrap();
+        first.offer(epoch, record(1)).unwrap();
+        second.offer(epoch, record(2)).unwrap();
+        assert!(owner
+            .poll_if(|sample| {
+                assert_eq!(sample.record, record(1));
+                false
+            })
+            .is_none());
+        assert_eq!(owner.obligations(), (2, 0));
+        assert_eq!(owner.free_slots(), owner.capacity() - 2);
+        assert_eq!(owner.poll().unwrap().record, record(1));
+        assert_eq!(owner.poll().unwrap().record, record(2));
+        assert_eq!(owner.free_slots(), owner.capacity());
     }
 
     #[test]
