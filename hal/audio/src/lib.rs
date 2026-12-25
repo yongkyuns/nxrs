@@ -3,6 +3,9 @@
 
 use std::time::Instant;
 
+/// Clock used by ordered block timestamps.
+pub use acquisition::monotonic_us;
+
 pub const SAMPLE_RATE_HZ: u32 = 16_000;
 pub const SAMPLES_PER_BLOCK: usize = 320;
 

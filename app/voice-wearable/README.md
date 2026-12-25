@@ -8,7 +8,22 @@ The device composition must display Acquiring feedback before opening the
 source. A feedback/input failure cancels capture. Hold/release controls
 push-to-talk; explicit memo/extended actions start and stop local recordings.
 
-The application owner receives ordered 20 ms PCM blocks from a bounded
+The portable `runtime::run_devices` entry accepts the selected button and
+microphone, the opened LED, provisioned History, and an authenticated peer
+operation. It runs the same owner loop as the host fixture. There is one
+shared eight-event inbox, with up to 160 ms of PCM capacity (5 KiB of sample
+storage) allocated during setup. Input overload disarms capture. Audio
+overload ends the ordered session at its first rejected block. Control,
+peer readiness and source blocks share this wait point. Startup and missing
+source progress have 500 ms and 200 ms deadlines; peer progress combines its
+transport and reply deadlines with this wait. The microphone and button
+sessions are joined before releasing their callback endpoints, and previously
+admitted microphone blocks are drained before sealing a completed clip. LED 0
+shows that the microphone is acquiring or recording, through source retirement.
+A failure to light it precludes opening the microphone. Ordinary rejected
+start actions leave their typed error available to the owner.
+
+The application owner receives ordered 20 ms PCM blocks from the bounded
 task-context handoff. It uses the audio HAL's independent IMA codec and the
 real recording service to stage up to 22 compressed blocks (3,608 bytes)
 in caller-owned storage. A successful admission is only staged until the
@@ -46,7 +61,12 @@ an independent assistant peer, a deterministic NOR partition, and actual
 IMA and History implementations. They check exact compressed bytes and
 record metadata, initial held-button rejection, duplicate input, release,
 source failure, cancel, low battery, full storage, reply timeout and stale
-peer rejection. The host-first library has no fabricated providers or native
-board assumption. Product entry/profile, Nordic PDM, real authenticated
-transport integration, resource limits and physical behavior require the
-remaining integration work.
+peer rejection. The owner-loop scenario also checks that feedback is shown
+before opening capture, an in-flight tail is committed after joining, the
+matching peer reply is accepted and the button worker joins on startup failure.
+The host-first entry receives real HAL interfaces and caller-owned transport
+and History. A Nordic product profile, PDM provider, authenticated transport
+adapter, input/LED behavior on physical hardware, queue priority and contention,
+stack high-water, allocation footprint and deadline measurements remain to be
+qualified. The eight-event inbox has no per-message allocation and shares the
+existing messaging implementation; its target wait/lock cost is unmeasured.

@@ -4,6 +4,7 @@
 
 mod peer;
 mod record;
+pub mod runtime;
 
 use audio::{codec::ima_adpcm, OrderedBlock, OrderedError, OrderedFault, SAMPLES_PER_BLOCK};
 use flash::Partition;
@@ -83,6 +84,7 @@ pub enum Fault {
     Discontinuous { expected: u64, actual: u64 },
     Timestamp,
     UnexpectedEnd,
+    CaptureTimeout,
     InputLost,
     FeedbackFailed,
 }
@@ -173,6 +175,7 @@ pub struct Voice<'a, P: Partition, T: AssistantPeer> {
     button_down: bool,
     armed: bool,
     power_allowed: bool,
+    start_error: Option<StartError>,
 }
 
 impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
@@ -202,6 +205,7 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
             button_down: false,
             armed: false,
             power_allowed: false,
+            start_error: None,
         })
     }
 
@@ -246,7 +250,21 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
         }
     }
 
+    pub fn start_error(&self) -> Option<StartError> {
+        self.start_error
+    }
+
     pub fn input(&mut self, input: Input, now_us: u64) -> Result<Directive, StartError> {
+        let result = self.apply_input(input, now_us);
+        match result {
+            Ok(Directive::Open(_)) => self.start_error = None,
+            Err(error) => self.start_error = Some(error),
+            _ => {}
+        }
+        result
+    }
+
+    fn apply_input(&mut self, input: Input, now_us: u64) -> Result<Directive, StartError> {
         self.tick(now_us);
         match input {
             Input::Button(pressed) => {
@@ -357,6 +375,40 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
             return Directive::None;
         };
         stop(active, &mut self.peer, why, now_us)
+    }
+
+    /// A source failed to report further progress within the owner deadline.
+    pub fn capture_timeout(&mut self, id: SessionId, now_us: u64) -> Directive {
+        if let State::Active(active) = &mut self.state {
+            if id == active.id {
+                active.fault.get_or_insert(Fault::CaptureTimeout);
+                active
+                    .first_unavailable
+                    .get_or_insert(active.progress.accepted_samples);
+                return self.request_stop(EndReason::CaptureFailed, now_us);
+            }
+        }
+        Directive::None
+    }
+
+    /// A previously admitted live frame expired in the transport. Keep the
+    /// local clip and discard the partial command.
+    pub fn live_lost(&mut self, command: Command, now_us: u64) {
+        match &mut self.state {
+            State::Active(active) if matches!(active.live, Live::Command(current) if current == command) =>
+            {
+                active
+                    .live
+                    .abandon(&mut self.peer, PendingReason::StaleAudio, now_us);
+            }
+            State::Waiting(waiting) if waiting.command == command => {
+                if self.peer.authenticated_generation() == Some(command.peer) {
+                    self.peer.abort(command, now_us);
+                }
+                self.cancel_waiting(PendingReason::StaleAudio);
+            }
+            _ => {}
+        }
     }
 
     pub fn block(&mut self, id: SessionId, block: &OrderedBlock, now_us: u64) -> BlockResult {

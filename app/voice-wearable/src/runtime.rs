@@ -1,0 +1,399 @@
+//! One product owner and one bounded inbox. Native acquisition callbacks
+//! only admit typed events; encoding, storage and transport run in this owner.
+use crate::{AssistantPeer, Command, Directive, Input, Reply, SessionId, Voice};
+use audio::{DeviceError, OrderedBlock, OrderedError, OrderedFault, OrderedStream};
+use button::Session;
+use flash::Partition;
+use led::Led;
+use messaging::{DeliveryError, DeliveryResult, Inbox, Rejected, Sender};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{RecvTimeoutError, TrySendError},
+        Arc,
+    },
+    time::Duration,
+};
+
+// Eight 20 ms PCM blocks plus shared control events. Overload ends capture
+// at its first rejected block. No per-block allocation.
+const CAPACITY: usize = 8;
+const START_TIMEOUT_US: u64 = 500_000;
+const BLOCK_TIMEOUT_US: u64 = 200_000;
+const RETIRE_RETRY: Duration = Duration::from_millis(20);
+
+#[derive(Default)]
+pub struct PeerTurn {
+    pub reply: Option<(Command, Reply)>,
+    pub live_lost: Option<Command>,
+}
+
+/// The caller's authenticated transport operation. Progress/deadlines use
+/// the same acquisition clock. Already-ready work may request another turn
+/// by returning the current time, only while progressing.
+pub trait RuntimePeer: AssistantPeer {
+    fn service(&mut self, now_us: u64) -> PeerTurn;
+    fn next_deadline_us(&self) -> Option<u64>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RunError {
+    Button(button::Error),
+    Feedback(led::DeviceError),
+    InputLost,
+}
+
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Reserve owned PCM in the bounded inbox; avoid per-frame heap allocation."
+)]
+enum Event {
+    Button(button::Event),
+    Audio(SessionId, OrderedBlock),
+    AudioFailed(SessionId),
+    Local(Input),
+    Wake,
+}
+
+#[derive(Default)]
+struct Signals {
+    input_lost: AtomicBool,
+    shutdown: AtomicBool,
+    peer_ready: AtomicBool,
+}
+
+/// The bounded callback endpoints for local input, audio and peer readiness.
+#[derive(Clone)]
+pub struct Events {
+    sender: Sender<Event>,
+    signals: Arc<Signals>,
+}
+
+pub struct RuntimeInbox {
+    inbox: Inbox<Event>,
+    signals: Arc<Signals>,
+}
+
+pub fn events() -> (Events, RuntimeInbox) {
+    let (sender, inbox) = messaging::bounded(CAPACITY);
+    let signals = Arc::new(Signals::default());
+    (
+        Events {
+            sender,
+            signals: signals.clone(),
+        },
+        RuntimeInbox { inbox, signals },
+    )
+}
+
+impl Events {
+    fn send(&self, event: Event) -> Result<(), DeliveryError> {
+        self.sender.try_send(event).map_err(|error| match error {
+            TrySendError::Full(_) => DeliveryError::Full,
+            TrySendError::Disconnected(_) => DeliveryError::Closed,
+        })
+    }
+
+    pub fn button(&self, event: button::Event) -> DeliveryResult<button::Event> {
+        self.send(Event::Button(event)).map_err(|error| {
+            self.signals.input_lost.store(true, Ordering::Release);
+            let _ = self.send(Event::Wake);
+            Rejected {
+                value: event,
+                error,
+            }
+        })
+    }
+
+    pub fn audio<'a>(
+        &self,
+        id: SessionId,
+        event: audio::Event<'a>,
+    ) -> DeliveryResult<audio::Event<'a>> {
+        let owned = match event {
+            audio::Event::Block(block) => Event::Audio(id, block.clone()),
+            audio::Event::Failed(_) => Event::AudioFailed(id),
+        };
+        self.send(owned).map_err(|error| Rejected {
+            value: event,
+            error,
+        })
+    }
+
+    /// Only local trusted input sources use this endpoint. A rejected user
+    /// or power event disarms the owner. Peer data never becomes local input.
+    pub fn local(&self, input: Input) -> Result<(), DeliveryError> {
+        self.send(Event::Local(input)).inspect_err(|_| {
+            self.signals.input_lost.store(true, Ordering::Release);
+            let _ = self.send(Event::Wake);
+        })
+    }
+
+    pub fn peer_ready(&self) {
+        if !self.signals.peer_ready.swap(true, Ordering::AcqRel) && self.send(Event::Wake).is_err()
+        {
+            // The full inbox already wakes the owner.
+            self.signals.peer_ready.store(false, Ordering::Release);
+        }
+    }
+
+    pub fn shutdown(&self) {
+        self.signals.shutdown.store(true, Ordering::Release);
+        let _ = self.send(Event::Wake);
+    }
+}
+
+struct Capture<S> {
+    id: SessionId,
+    stream: S,
+    stopping: bool,
+    deadline_us: u64,
+}
+
+/// Actual HAL composition. The supplied Voice already owns provisioned
+/// history and the authenticated transport. No board or provider knowledge.
+pub fn run_devices<'a, P: Partition, T: RuntimePeer>(
+    voice: Voice<'a, P, T>,
+    events: Events,
+    inbox: RuntimeInbox,
+    led: impl Led,
+    button: &'static impl button::Device,
+    audio: &'static impl audio::Device,
+) -> (Voice<'a, P, T>, Result<(), RunError>) {
+    let buttons = events.clone();
+    let session = match button.open(move |event| buttons.button(event)) {
+        Ok(session) => session,
+        Err(error) => return (voice, Err(RunError::Button(error))),
+    };
+    run(voice, events, inbox, led, session, move |id, events| {
+        audio.ordered(move |event| events.audio(id, event))
+    })
+}
+
+/// The same owner loop may be driven by explicit fixture devices. The session
+/// and the opener are called only in this task. Retain capture and button
+/// ownership through cancellation, draining and join on every exit.
+pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
+    mut voice: Voice<'a, P, T>,
+    events: Events,
+    inbox: RuntimeInbox,
+    mut led: impl Led,
+    mut button: impl Session,
+    mut open: impl FnMut(SessionId, Events) -> Result<S, DeviceError>,
+) -> (Voice<'a, P, T>, Result<(), RunError>) {
+    let mut capture: Option<Capture<S>> = None;
+    let mut error = led.set(0, false).err().map(RunError::Feedback);
+    let mut exit = error.is_some();
+    let mut next = None;
+    loop {
+        let now = audio::monotonic_us();
+        let peer = voice.peer_mut().service(now);
+        if let Some(command) = peer.live_lost {
+            voice.live_lost(command, now);
+        }
+        if let Some((command, reply)) = peer.reply {
+            voice.reply(command, reply, now);
+        }
+        voice.tick(now);
+        let input_lost = inbox.signals.input_lost.load(Ordering::Acquire) || button.is_finished();
+        let shutdown = inbox.signals.shutdown.load(Ordering::Acquire);
+        if input_lost {
+            error.get_or_insert(RunError::InputLost);
+            exit = true;
+        }
+        if shutdown {
+            exit = true;
+        }
+        let mut directive = if input_lost {
+            voice.input(Input::InputLost, now).unwrap()
+        } else if exit {
+            voice.input(Input::Cancel, now).unwrap()
+        } else {
+            Directive::None
+        };
+
+        if let Some(event) = next.take() {
+            // Only accepted source blocks are handled on retirement. No new
+            // user actions once input has failed or shutdown was requested.
+            match event {
+                Event::Audio(id, block) => {
+                    let result = voice.block(id, &block, now);
+                    if let Some(active) = &mut capture {
+                        if active.id == id && result.admitted {
+                            active.deadline_us = now.saturating_add(BLOCK_TIMEOUT_US);
+                        }
+                    }
+                    if result.directive != Directive::None {
+                        directive = result.directive;
+                    }
+                }
+                Event::AudioFailed(id) => {
+                    if let Some(active) = &mut capture {
+                        if active.id == id {
+                            active.stopping = true;
+                        }
+                    }
+                }
+                Event::Button(button::Event::Fault(fault)) => {
+                    error.get_or_insert(RunError::Button(fault));
+                    exit = true;
+                    directive = voice.input(Input::InputLost, now).unwrap();
+                }
+                Event::Button(button::Event::State(state)) if !exit => {
+                    directive = voice
+                        .input(Input::Button(state.pressed), now)
+                        .unwrap_or(Directive::None);
+                }
+                Event::Local(input) if !exit => {
+                    directive = voice.input(input, now).unwrap_or(Directive::None);
+                }
+                Event::Wake => inbox.signals.peer_ready.store(false, Ordering::Release),
+                _ => {}
+            }
+        }
+        match directive {
+            Directive::Open(id) => {
+                if let Err(fault) = led.set(0, true) {
+                    error.get_or_insert(RunError::Feedback(fault));
+                    exit = true;
+                    voice.input(Input::FeedbackFailed, now).unwrap();
+                    voice.capture_joined(id, Ok(()), now);
+                } else {
+                    match open(id, events.clone()) {
+                        Ok(stream) => {
+                            capture = Some(Capture {
+                                id,
+                                stream,
+                                stopping: false,
+                                deadline_us: now.saturating_add(START_TIMEOUT_US),
+                            })
+                        }
+                        Err(fault) => {
+                            voice.capture_joined(
+                                id,
+                                Err(OrderedError::Interrupted {
+                                    fault: OrderedFault::Capture {
+                                        next_sample: 0,
+                                        error: fault,
+                                    },
+                                    retirement: None,
+                                }),
+                                now,
+                            );
+                            if let Err(fault) = led.set(0, false) {
+                                error.get_or_insert(RunError::Feedback(fault));
+                                exit = true;
+                            }
+                        }
+                    }
+                }
+            }
+            Directive::Stop(id) => {
+                if let Some(active) = &mut capture {
+                    if active.id == id {
+                        active.stopping = true;
+                    }
+                }
+            }
+            Directive::None => {}
+        }
+        if let Some(active) = &mut capture {
+            if !active.stopping && now >= active.deadline_us {
+                voice.capture_timeout(active.id, now);
+                active.stopping = true;
+            }
+            if active.stopping || active.stream.is_finished() {
+                active.stream.request_stop();
+                let result = active.stream.join();
+                if result != Err(OrderedError::Pending) {
+                    // The source cannot admit new blocks after join. Drain the
+                    // at most CAPACITY events that were accepted beforehand.
+                    for _ in 0..CAPACITY {
+                        match inbox.inbox.try_recv() {
+                            Ok(Event::Audio(id, block)) => {
+                                voice.block(id, &block, audio::monotonic_us());
+                            }
+                            Ok(Event::Button(button::Event::State(state))) if !exit => {
+                                let _ = voice
+                                    .input(Input::Button(state.pressed), audio::monotonic_us());
+                            }
+                            Ok(Event::Button(button::Event::Fault(fault))) => {
+                                error.get_or_insert(RunError::Button(fault));
+                                exit = true;
+                                voice
+                                    .input(Input::InputLost, audio::monotonic_us())
+                                    .unwrap();
+                            }
+                            Ok(Event::Local(input)) if !exit => {
+                                let _ = voice.input(input, audio::monotonic_us());
+                            }
+                            Ok(Event::Wake) => {
+                                inbox.signals.peer_ready.store(false, Ordering::Release)
+                            }
+                            Ok(_) => {}
+                            Err(_) => break,
+                        }
+                    }
+                    let now = audio::monotonic_us();
+                    if inbox.signals.input_lost.load(Ordering::Acquire) || button.is_finished() {
+                        error.get_or_insert(RunError::InputLost);
+                        exit = true;
+                        voice.input(Input::InputLost, now).unwrap();
+                    }
+                    if inbox.signals.shutdown.load(Ordering::Acquire) {
+                        exit = true;
+                        voice.input(Input::Cancel, now).unwrap();
+                    }
+                    voice.capture_joined(active.id, result, now);
+                    capture = None;
+                    if let Err(fault) = led.set(0, false) {
+                        error.get_or_insert(RunError::Feedback(fault));
+                        exit = true;
+                    }
+                } else {
+                    active.deadline_us =
+                        audio::monotonic_us().saturating_add(RETIRE_RETRY.as_micros() as u64);
+                }
+            }
+        }
+        if exit && capture.is_none() {
+            break;
+        }
+        let now = audio::monotonic_us();
+        let deadline = [
+            voice.next_deadline_us(),
+            voice.peer_mut().next_deadline_us(),
+            capture.as_ref().map(|active| active.deadline_us),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        let wait = deadline.map(|until| Duration::from_micros(until.saturating_sub(now)));
+        match inbox.inbox.wait(wait) {
+            Ok(event) => next = Some(event),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                error.get_or_insert(RunError::InputLost);
+                exit = true;
+            }
+        }
+    }
+    // A cancellation failure retains the worker. Retry with a blocking wait,
+    // and observe its final result before the callback endpoint is released.
+    loop {
+        let result = button.join();
+        if let Err(fault) = result {
+            error.get_or_insert(RunError::Button(fault));
+        }
+        if button.is_finished() {
+            // A worker may finish concurrently after a failed cancellation.
+            // Join once more to consume any retained handle.
+            if result.is_err() {
+                let _ = button.join();
+            }
+            break;
+        }
+        let _ = inbox.inbox.wait(Some(RETIRE_RETRY));
+    }
+    (voice, error.map_or(Ok(()), Err))
+}

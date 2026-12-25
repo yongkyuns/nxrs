@@ -73,6 +73,8 @@ struct Peer {
     frames: Vec<WireBlock>,
     finishes: Vec<(Command, u64)>,
     aborts: Vec<Command>,
+    runtime_events: Option<voice_wearable::runtime::Events>,
+    replied: bool,
 }
 
 impl Peer {
@@ -126,6 +128,30 @@ impl AssistantPeer for Peer {
     fn abort(&mut self, command: Command, _: u64) {
         self.current(command);
         self.aborts.push(command);
+    }
+}
+
+impl voice_wearable::runtime::RuntimePeer for Peer {
+    fn service(&mut self, _: u64) -> voice_wearable::runtime::PeerTurn {
+        if let (Some(events), Some(&(command, samples))) =
+            (&self.runtime_events, self.finishes.last())
+        {
+            assert_eq!(samples, 640);
+            assert!(!self.replied);
+            self.replied = true;
+            events.shutdown();
+            return voice_wearable::runtime::PeerTurn {
+                reply: Some((command, Reply::Note(5))),
+                live_lost: None,
+            };
+        }
+        voice_wearable::runtime::PeerTurn::default()
+    }
+    fn next_deadline_us(&self) -> Option<u64> {
+        self.finishes
+            .last()
+            .filter(|_| !self.replied)
+            .map(|_| audio::monotonic_us())
     }
 }
 
@@ -557,4 +583,153 @@ fn storage_commit_failure_is_not_reported_as_local_save_or_live_completion() {
     assert_eq!(history.range(), Err(recording::Error::NeedsReopen));
     assert_eq!(peer.aborts.len(), 1);
     assert!(peer.finishes.is_empty());
+}
+
+// The owner loop uses the same acquisition, input and LED contracts for
+// fixture and composed devices. Test-only sessions produce an in-flight tail
+// on cancellation to verify join-before-commit and feedback ordering.
+#[test]
+fn runtime_joins_inflight_tail_before_finishing_and_reply() {
+    use std::{cell::Cell, rc::Rc};
+    use voice_wearable::runtime::{self, Events};
+
+    struct Indicator(Rc<Cell<bool>>, bool);
+    impl led::Led for Indicator {
+        fn supported(&self) -> led::LedSet {
+            led::LedSet::from_bits(1)
+        }
+        fn set(&mut self, index: u8, on: bool) -> Result<(), led::DeviceError> {
+            assert_eq!(index, 0);
+            if on && self.1 {
+                return Err(led::DeviceError::Io);
+            }
+            self.0.set(on);
+            Ok(())
+        }
+    }
+    struct Buttons(Rc<Cell<bool>>);
+    impl button::Session for Buttons {
+        fn is_finished(&self) -> bool {
+            self.0.get()
+        }
+        fn request_stop(&mut self) -> Result<(), button::Error> {
+            Ok(())
+        }
+        fn join(&mut self) -> Result<(), button::Error> {
+            self.0.set(true);
+            Ok(())
+        }
+    }
+    struct Microphone {
+        events: Events,
+        id: SessionId,
+        indicator: Rc<Cell<bool>>,
+        joined: Rc<Cell<bool>>,
+    }
+    impl audio::OrderedStream for Microphone {
+        fn request_stop(&mut self) {
+            assert!(self.indicator.get());
+            self.events
+                .audio(
+                    self.id,
+                    audio::Event::Block(&pcm(1, 17, audio::monotonic_us())),
+                )
+                .unwrap();
+        }
+        fn is_finished(&self) -> bool {
+            self.joined.get()
+        }
+        fn join(&mut self) -> Result<(), OrderedError> {
+            self.joined.set(true);
+            Ok(())
+        }
+    }
+    let (events, inbox) = runtime::events();
+    let mut batch = [0; MAX_BATCH_BYTES];
+    let mut scratch = [0; ERASE];
+    let voice = Voice::new(
+        History::open(Nor::new(4), HISTORY, Retention::Preserve).unwrap(),
+        Peer {
+            runtime_events: Some(events.clone()),
+            ..Peer::connected(7)
+        },
+        &mut batch,
+        &mut scratch,
+    )
+    .unwrap();
+    events.local(Input::PowerAllowed(true)).unwrap();
+    for pressed in [false, true] {
+        events
+            .button(button::Event::State(button::State {
+                pressed,
+                observed_us: audio::monotonic_us(),
+            }))
+            .unwrap();
+    }
+    let indicator = Rc::new(Cell::new(false));
+    let joined = Rc::new(Cell::new(false));
+    let button_joined = Rc::new(Cell::new(false));
+    let (voice, result) = runtime::run(
+        voice,
+        events,
+        inbox,
+        Indicator(indicator.clone(), false),
+        Buttons(button_joined.clone()),
+        |id, events| {
+            assert!(indicator.get());
+            events
+                .audio(id, audio::Event::Block(&pcm(0, 11, audio::monotonic_us())))
+                .unwrap();
+            events
+                .button(button::Event::State(button::State {
+                    pressed: false,
+                    observed_us: audio::monotonic_us(),
+                }))
+                .unwrap();
+            Ok(Microphone {
+                events,
+                id,
+                indicator: indicator.clone(),
+                joined: joined.clone(),
+            })
+        },
+    );
+    assert_eq!(result, Ok(()));
+    assert!(joined.get() && button_joined.get());
+    assert!(!indicator.get());
+    let completed = voice.completion().unwrap();
+    assert_eq!(completed.end.committed_samples, 640);
+    assert_eq!(completed.live, LiveOutcome::Replied(Reply::Note(5)));
+    assert_eq!(completed.end.reason, EndReason::Finished);
+    let (_, peer) = voice.into_parts();
+    assert_eq!(peer.frames.len(), 2);
+    assert_eq!(peer.frames[0].encoded, encoded(11));
+    assert_eq!(peer.frames[1].encoded, encoded(17));
+
+    // Failure to show recording feedback forbids opening the microphone and
+    // still joins the local input worker.
+    let (events, inbox) = runtime::events();
+    let voice = product(Nor::new(4), Peer::default(), &mut batch, &mut scratch);
+    events.local(Input::PowerAllowed(true)).unwrap();
+    events.local(Input::Button(false)).unwrap();
+    events.local(Input::BeginMemo).unwrap();
+    button_joined.set(false);
+    let (voice, result) = runtime::run(
+        voice,
+        events,
+        inbox,
+        Indicator(indicator.clone(), true),
+        Buttons(button_joined.clone()),
+        |_, _| -> Result<Microphone, DeviceError> { panic!("microphone opened without feedback") },
+    );
+    assert_eq!(
+        result,
+        Err(runtime::RunError::Feedback(led::DeviceError::Io))
+    );
+    assert!(button_joined.get());
+    assert_eq!(
+        voice.completion().unwrap().fault,
+        Some(Fault::FeedbackFailed)
+    );
+    assert!(!indicator.get());
 }
