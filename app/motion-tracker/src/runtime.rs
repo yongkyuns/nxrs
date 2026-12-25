@@ -892,7 +892,7 @@ fn report_battery() -> Result<(), Error> {
     };
     let mut output = io::stdout().lock();
     match status.battery {
-        Some(battery) => match battery.percent {
+        battery::BatteryPresence::Present(battery) => match battery.percent {
             Some(percent) => writeln!(
                 output,
                 "Battery {percent}% ({:?}, {input})",
@@ -904,7 +904,8 @@ fn report_battery() -> Result<(), Error> {
                 battery.charge_state
             ),
         },
-        None => writeln!(output, "No battery detected ({input})"),
+        battery::BatteryPresence::Absent => writeln!(output, "No battery detected ({input})"),
+        battery::BatteryPresence::Unknown => writeln!(output, "Battery presence unavailable ({input})"),
     }
     .map_err(Error::Io)
 }

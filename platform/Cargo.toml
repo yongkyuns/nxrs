@@ -47,6 +47,7 @@ nxrs-delay = { path = "../shared/delay", optional = true }
 axp2101 = { package = "nxrs-axp2101", path = "../driver/axp2101", optional = true }
 bmi270 = { package = "nxrs-bmi270", path = "../driver/bmi270", optional = true }
 nxrs-i2c = { path = "../driver/i2c", optional = true }
+npm1300 = { package = "nxrs-npm1300", path = "../driver/npm1300", optional = true }
 lsm6dso = { package = "nxrs-lsm6dso", path = "../driver/lsm6dso", optional = true }
 nxrs-peripheral = { path = "../driver/peripheral", optional = true }
 nxrs-spi = { path = "../driver/spi", optional = true }
