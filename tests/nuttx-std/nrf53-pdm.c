@@ -224,6 +224,7 @@ static void begin_session(unsigned submitted)
   struct audio_caps_s caps = { .ac_len = sizeof(caps), .ac_type = AUDIO_TYPE_INPUT,
                              .ac_subtype = AUDIO_FMT_PCM, .ac_channels = 1 };
   struct ap_buffer_info_s info;
+  struct audio_buf_desc_s missing = { .numbytes = 640 };
   struct ap_buffer_s invalid = { .nmaxbytes = 639, .samp = (uint8_t *)dma_data[3] };
   unsigned count = starts;
   caps.ac_format.b[0] = AUDIO_SUBFMT_PCM_S16_LE;
@@ -239,6 +240,9 @@ static void begin_session(unsigned submitted)
   assert(device->ops->configure(device, &caps) == 0);
   assert(device->ops->ioctl(device, AUDIOIOC_GETBUFFERINFO, (unsigned long)&info) == 0);
   assert(info.nbuffers == 3 && info.buffer_size == 640);
+  assert(device->ops->ioctl(device, AUDIOIOC_GETBUFFERINFO, 0) == -EINVAL);
+  assert(device->ops->allocbuffer(device, &missing) == -EINVAL);
+  assert(device->ops->freebuffer(device, &missing) == -EINVAL);
   assert(device->ops->start(device) == 0 && starts == count);
   assert(device->ops->enqueuebuffer(device, &invalid) == -EINVAL);
   invalid.nmaxbytes = 640;

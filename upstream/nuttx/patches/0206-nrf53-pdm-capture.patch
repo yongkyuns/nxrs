@@ -119,10 +119,10 @@ index 00000000..0b915bdb
 +#endif /* __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H */
 diff --git a/arch/arm/src/nrf53/nrf53_pdm.c b/arch/arm/src/nrf53/nrf53_pdm.c
 new file mode 100644
-index 00000000..7daf4a61
+index 00000000..8525bec5
 --- /dev/null
 +++ b/arch/arm/src/nrf53/nrf53_pdm.c
-@@ -0,0 +1,904 @@
+@@ -0,0 +1,914 @@
 +/****************************************************************************
 + * arch/arm/src/nrf53/nrf53_pdm.c
 + *
@@ -789,7 +789,7 @@ index 00000000..7daf4a61
 +{
 +  int ret;
 +
-+  if (desc->numbytes != PDM_BYTES)
++  if (desc->u.pbuffer == NULL || desc->numbytes != PDM_BYTES)
 +    {
 +      return -EINVAL;
 +    }
@@ -797,8 +797,11 @@ index 00000000..7daf4a61
 +  ret = apb_alloc(desc);
 +  if (ret >= 0 && !pdm_valid(*desc->u.pbuffer))
 +    {
-+      apb_free(*desc->u.pbuffer);
-+      *desc->u.pbuffer = NULL;
++      if (*desc->u.pbuffer != NULL)
++        {
++          apb_free(*desc->u.pbuffer);
++          *desc->u.pbuffer = NULL;
++        }
 +      return -EINVAL;
 +    }
 +
@@ -809,9 +812,16 @@ index 00000000..7daf4a61
 +                    FAR struct audio_buf_desc_s *desc)
 +{
 +  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
-+  irqstate_t flags = enter_critical_section();
-+  bool owned = pdm_contains(priv, desc->u.buffer);
++  irqstate_t flags;
++  bool owned;
 +
++  if (desc->u.buffer == NULL)
++    {
++      return -EINVAL;
++    }
++
++  flags = enter_critical_section();
++  owned = pdm_contains(priv, desc->u.buffer);
 +  leave_critical_section(flags);
 +  if (owned)
 +    {
