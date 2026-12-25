@@ -3,18 +3,11 @@
 
 use battery::Device as _;
 use display::Device as _;
-use nxrs_smartwatch::{Snapshot, Watch};
+use nxrs_smartwatch::{Failure, Snapshot, Watch};
 use std::process::ExitCode;
-use std::sync::mpsc::{RecvTimeoutError, TrySendError};
+use std::sync::mpsc::TrySendError;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use touch::{Device as _, Session as _};
-
-#[derive(Debug)]
-enum Failure {
-    Display(display::Error),
-    Touch(touch::Error),
-    TouchClosed,
-}
 
 fn report() -> (Snapshot, Instant) {
     let wall = SystemTime::now().duration_since(UNIX_EPOCH).ok();
@@ -53,41 +46,7 @@ fn run() -> Result<(), Failure> {
         })
         .map_err(Failure::Touch)?;
 
-    let result = (|| {
-        let (mut reading, mut next) = report();
-        let mut retry_at = Instant::now();
-        let mut failures = 0;
-        loop {
-            let now = Instant::now();
-            if now >= retry_at {
-                match watch.present(reading) {
-                    Ok(()) => failures = 0,
-                    Err(error) => {
-                        failures += 1;
-                        if failures == 3 {
-                            return Err(Failure::Display(error));
-                        }
-                        retry_at = Instant::now() + Duration::from_secs(1);
-                    }
-                }
-            }
-            let deadline = if failures == 0 {
-                next
-            } else {
-                next.min(retry_at)
-            };
-            match inbox.wait(Some(deadline.saturating_duration_since(Instant::now()))) {
-                Ok((event, missed)) => watch.input(event, missed),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err(Failure::TouchClosed),
-            }
-            if Instant::now() >= next {
-                // Clock/battery refresh and display retry use the same wait
-                // point as touch. Touch activity cannot delay a deadline.
-                (reading, next) = report();
-            }
-        }
-    })();
+    let result = watch.run(&inbox, report);
     if let Err(error) = touch.request_stop() {
         eprintln!("smartwatch touch stop: {error:?}");
     }

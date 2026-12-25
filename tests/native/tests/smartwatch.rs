@@ -3,10 +3,10 @@ mod wearable;
 
 use display::{Error, Size};
 use nxrs_allocation_probe::{begin_measurement, Tracking};
-use nxrs_smartwatch::{Page, Snapshot, Watch, SCREEN, STRIP_HEIGHT};
+use nxrs_smartwatch::{Failure, Page, Snapshot, Watch, SCREEN, STRIP_HEIGHT};
 use serde::Deserialize;
 use std::alloc::System;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use touch::{Event, Point};
 use wearable::{scenario, Panel};
 
@@ -176,9 +176,42 @@ fn partial_display_failure_repaints_from_latest_state() {
     ));
 }
 
+fn entry_event_loop_drains_touch_and_retires_on_closed_input() {
+    let mut watch = Watch::new(Panel::new(SCREEN)).unwrap();
+    let reading = Snapshot {
+        utc_minute: Some(100),
+        ..Snapshot::default()
+    };
+    let (sender, inbox) = messaging::bounded(4);
+    sender
+        .try_send((Event::Pressed(Point { x: 120, y: 222 }), false))
+        .unwrap();
+    sender.try_send((Event::Released, false)).unwrap();
+    drop(sender);
+    let before = ALLOCATOR.snapshot();
+    assert!(matches!(
+        watch.run(&inbox, || (
+            reading,
+            Instant::now() + Duration::from_secs(60)
+        )),
+        Err(Failure::TouchClosed)
+    ));
+    ALLOCATOR
+        .snapshot()
+        .no_allocator_calls_since(before)
+        .unwrap();
+    assert_eq!(watch.page(), Page::Activity);
+    let mut full = Watch::new(Panel::new(SCREEN)).unwrap();
+    full.input(Event::Pressed(Point { x: 120, y: 222 }), false);
+    full.input(Event::Released, false);
+    full.present(reading).unwrap();
+    assert_eq!(watch.display().pixels(), full.display().pixels());
+}
+
 fn main() {
     begin_measurement();
     recorded_timeline_drives_watch_with_bounded_strips_and_accurate_damage();
     partial_display_failure_repaints_from_latest_state();
+    entry_event_loop_drains_touch_and_retires_on_closed_input();
     println!("PASS: smartwatch timeline, pixel and allocation contracts, partial display recovery");
 }

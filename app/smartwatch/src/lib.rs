@@ -4,6 +4,8 @@
 use display::graphics::{Area, Raster};
 use display::{Display, Error, Size};
 use std::fmt::Write as _;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
 use text::Text;
 use touch::Event;
 use ui::{
@@ -62,6 +64,13 @@ impl Page {
     fn index(self) -> usize {
         self as usize
     }
+}
+
+#[derive(Debug)]
+pub enum Failure {
+    Display(display::Error),
+    Touch(touch::Error),
+    TouchClosed,
 }
 
 /// Values supplied by actual owners. Missing or stale health estimates must
@@ -149,6 +158,49 @@ impl<D: Display> Watch<D> {
             page: Page::Home,
             presented: None,
         })
+    }
+
+    /// Run the same bounded event loop used by the firmware entry. All time
+    /// and capability observations come from its caller; a closed input or
+    /// persistent display failure returns to the owner for joined shutdown.
+    pub fn run(
+        &mut self,
+        inbox: &messaging::Inbox<(Event, bool)>,
+        mut report: impl FnMut() -> (Snapshot, Instant),
+    ) -> Result<(), Failure> {
+        let (mut reading, mut next) = report();
+        let mut retry_at = Instant::now();
+        let mut failures = 0;
+        loop {
+            let now = Instant::now();
+            if now >= retry_at {
+                match self.present(reading) {
+                    Ok(()) => failures = 0,
+                    Err(error) => {
+                        failures += 1;
+                        if failures == 3 {
+                            return Err(Failure::Display(error));
+                        }
+                        retry_at = Instant::now() + Duration::from_secs(1);
+                    }
+                }
+            }
+            let deadline = if failures == 0 {
+                next
+            } else {
+                next.min(retry_at)
+            };
+            match inbox.wait(Some(deadline.saturating_duration_since(Instant::now()))) {
+                Ok((event, missed)) => self.input(event, missed),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err(Failure::TouchClosed),
+            }
+            if Instant::now() >= next {
+                // Clock/battery refresh and display retry use the same wait
+                // point as touch. Touch activity cannot delay a deadline.
+                (reading, next) = report();
+            }
+        }
     }
 
     pub fn page(&self) -> Page {
