@@ -65,6 +65,6 @@ power-policy, Nordic display/touch driver and NuttX SIM integration work
 remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
 child issues. The host test establishes portable presentation behavior and
 allocation cost at the modeled display boundary. The host fixture also drives
-the firmware's bounded input loop through touch and closed-input retirement.
+the firmware's bounded input loop through touch and closed-input exit.
 Native timing and the physical touch worker still require target or SIM
 qualification.
