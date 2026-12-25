@@ -78,8 +78,10 @@ programming before it can serve a battery-powered product.
 
 The app-core linker window is 1 MiB flash and 512 KiB SRAM. The base profile
 does not start the network core or select RPTUN; enabling the latter reserves
-32 KiB of app-core SRAM. The network core needs its own controller image
-and qualification. HALs are unbound until their concrete native resources
+32 KiB of app-core SRAM. The separate [native controller link test](../tests/nuttx-std/nordic-rptun/README.md)
+builds the network-core controller and app-core Bluetooth host with NuttX
+RPMsg HCI. It verifies linking and memory placement for both images. HALs
+remain unbound until their concrete native resources
 are supported and selected. A link-checked ELF is evidence of compilation,
 ABI and memory placement. Boot, interrupt timing, RF, power and peripheral
 operation remain unqualified on Nordic hardware. Track further work in
