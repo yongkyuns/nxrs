@@ -6,7 +6,7 @@ It is a community-built binary, **not an official Google or Apple binary SDK**.
 The package pins the release URL and SHA-256
 `cb9adacf2d6bbf598d1d9e3e6c16d8fb97ca987b5b697746891828f9dc068ffe`,
 as specified by that release's Package.swift. SwiftPM verifies it at download.
-The dependency-free core package does not download or link this framework.
+The core package does not download or link this framework.
 
 [Upstream WebRTC](https://webrtc.googlesource.com/src/) is BSD-licensed and includes
 additional third-party notices and a patent grant. Preserve upstream LICENSE,
@@ -22,3 +22,8 @@ release archives are checksum-pinned in `ci/dependencies.json` and the gateway
 reference lock. FFmpeg is a test-host dependency; its exact reported build is not
 a pinned encoder distribution for a product. No camera footage or binary SDK is
 committed to this repository.
+
+Motion Tracker uses [SwiftProtobuf 1.29.0](https://github.com/apple/swift-protobuf/tree/1.29.0)
+(BSD-3-Clause) in `NxrsTrackerCore` for its shared telemetry schema. The
+generated Swift binding and the package revision are checked in. The camera
+core does not link SwiftProtobuf.

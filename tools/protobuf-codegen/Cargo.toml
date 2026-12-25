@@ -1,0 +1,8 @@
+[package]
+name = "nxrs-protobuf-codegen"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+micropb-gen = "=0.8.0"

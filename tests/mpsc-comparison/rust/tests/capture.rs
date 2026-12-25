@@ -313,6 +313,78 @@ impl ResultRow {
     }
 }
 
+fn protobuf_allocation_window() {
+    let _thread = thread::current();
+    let before = ALLOCATOR.snapshot();
+    let scales = [0.125_f32, 0.25_f32];
+    let mut config = capture_config([Some(scales.map(f32::to_bits)); 2]);
+    config.temperature_sources = [true; 2];
+    let (mut capture, mut publishers) = Capture::new(config).unwrap();
+    capture.register_owner();
+    let ready = ALLOCATOR.snapshot();
+    let mut bytes = [0; MAX_BYTES];
+    let mut totals = [0; 2];
+    for (index, version) in [Version::Gnss, Version::Protobuf].into_iter().enumerate() {
+        assert!(
+            capture
+                .enable_version_with_temperatures(version, true)
+                .unwrap()
+        );
+        for batch in 0..128 {
+            for sequence in batch * 6..batch * 6 + 6 {
+                for source in 1..=2 {
+                    let mut record = Record::new(source, sequence);
+                    for (axis, value) in record.values.iter_mut().enumerate() {
+                        let count = sequence
+                            .wrapping_mul(1_664_525)
+                            .wrapping_add(u32::from(source) * 101 + axis as u32 * 997)
+                            as i16;
+                        *value = (f32::from(count) * scales[axis / 3]).to_bits();
+                    }
+                    if sequence % 7 == 0 {
+                        record.values[0] = 0.1_f32.to_bits(); // force full floats
+                    }
+                    let lane = usize::from(source - 1);
+                    publishers[lane].record(record.measurement());
+                    if sequence % 100 == 0 {
+                        publishers[lane].record(Measurement::Temperature(
+                            lane,
+                            imu::TemperatureReading {
+                                sequence: u64::from(sequence / 100),
+                                timestamp_us: u64::from(sequence) * 10_000 + 123,
+                                temperature_c: if lane == 0 {
+                                    Ok(32.0)
+                                } else {
+                                    Err(imu::DeviceError::Io)
+                                },
+                            },
+                        ));
+                    }
+                }
+                if sequence % 50 == 0 {
+                    publishers[2].record(Record::new(3, sequence / 50).measurement());
+                }
+            }
+            while let Some(frame) = capture.take(&mut bytes, true, version).unwrap() {
+                assert!(!frame.terminal);
+                assert_eq!(&bytes[..2], &[0xa5, version as u8]);
+                totals[index] += frame.len;
+            }
+            assert_eq!(capture.ready_slots(), 0);
+        }
+        capture.finish();
+    }
+    let steady = ALLOCATOR.snapshot();
+    steady.no_allocator_calls_since(ready).unwrap();
+    drop(publishers);
+    drop(capture);
+    ALLOCATOR.snapshot().reclaimed_since(before).unwrap();
+    println!(
+        "CAPTURE_PROTOBUF_MEMORY first/steady allocation-free; workspace reclaimed; stress_bytes_v4={} stress_bytes_v5={}",
+        totals[0], totals[1]
+    );
+}
+
 fn current_capture(offers: &[Record]) -> ResultRow {
     let mut delivered = Vec::with_capacity(CAPACITY);
     let _thread = thread::current();
@@ -780,6 +852,7 @@ fn main() {
         .collect::<Vec<_>>();
     compare("uneven-source-burst", &uneven);
     capture_pool_checks::allocation_windows(|| ALLOCATOR.snapshot());
+    protobuf_allocation_window();
     capture_peer::run();
     // Start only after allocation windows; an assertion in one barrier
     // participant must fail the process instead of hanging a scoped join.

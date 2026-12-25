@@ -191,7 +191,7 @@ public struct TrackerFrames {
     }
 }
 
-/// Additional fields of a receiver fix, carried only by negotiated v4 batches.
+/// Additional fields of a receiver fix, carried by negotiated v4 and Protobuf batches.
 /// A missing scalar remains nil rather than becoming a zero measurement.
 /// The speed estimate is a single receiver accuracy, not per-axis covariance.
 public struct TrackerGNSSDetails: Equatable, Sendable {
@@ -265,6 +265,28 @@ public struct TrackerExportFrames {
     public static let timedRequest = Data([0x4e, 0x58, 0x52, 0x53, 3])
     public static let relayRequest = Data([0x4e, 0x58, 0x52, 0x53, 4])
 
+    public static let protobufRequest = Data([0x4e, 0x58, 0x52, 0x53, 5])
+    public static let protobufRelayRequest = Data([0x4e, 0x58, 0x52, 0x53, 6])
+
+    public static func negotiatedRequest(telemetry: TrackerTelemetry, relay: Bool) -> Data {
+        let version = telemetry.exportVersion ?? 0
+        var request: Data
+        if version >= 5 {
+            request = relay ? protobufRelayRequest : protobufRequest
+        } else if relay {
+            request = relayRequest
+        } else if telemetry.imuScaleBits?.count == 2 {
+            request = timedRequest
+        } else {
+            request = version >= 2 ? compactRequest : Self.request
+        }
+        if version == 4 { request = includingGNSSDetails(request) }
+        if telemetry.syslogVersion == 1 { request = includingSyslog(request) }
+        if telemetry.positionVersion == 1 { request = includingPositions(request) }
+        if telemetry.temperatureVersion == 1 { request = includingTemperature(request) }
+        return request
+    }
+
     /// Set this flag only after a summary advertises syslog_version: 1.
     /// The binary sensor-batch version remains unchanged.
     public static func includingSyslog(_ request: Data) -> Data {
@@ -289,7 +311,7 @@ public struct TrackerExportFrames {
 
     public static func includingTemperature(_ request: Data) -> Data {
         var flagged = request
-        if flagged.count == 5, (3...4).contains(flagged[4] & 0x0f) { flagged[4] |= 0x10 }
+        if flagged.count == 5, (3...6).contains(flagged[4] & 0x0f) { flagged[4] |= 0x10 }
         return flagged
     }
 
@@ -324,11 +346,11 @@ public struct TrackerExportFrames {
                 guard pending.count >= 4 else { continue }
                 let count = Int(pending[2]) | (Int(pending[3]) << 8)
                 let version = pending[1]
-                guard (1...4).contains(version) else {
+                guard (1...5).contains(version) else {
                     throw TrackerFrames.FrameError.invalidRecord
                 }
                 if version == 1 && count == 0 { throw TrackerFrames.FrameError.captureOverflow }
-                if version >= 2 && count == 5 {
+                if (2...4).contains(version) && count == 5 {
                     guard pending.count >= 9 else { continue }
                     let source = pending[4]
                     guard (1...3).contains(source) else { throw TrackerFrames.FrameError.invalidRecord }
@@ -337,10 +359,14 @@ public struct TrackerExportFrames {
                     }
                     throw TrackerFrames.FrameError.captureOverflowAt(source: source, sequence: sequence)
                 }
-                let bounds = version >= 3 ? (temperatureAvailable ? 29...600 : 33...600) : 29...528
+                let bounds = version == 5 ? 1...600 : version >= 3 ? (temperatureAvailable ? 29...600 : 33...600) : 29...528
                 guard bounds.contains(count) else { throw TrackerFrames.FrameError.invalidRecord }
                 if pending.count == count + 4 {
-                    try Self.decode(pending, version: version, scales: scales, temperatureAvailable: temperatureAvailable, emit: measurement)
+                    if version == 5 {
+                        try TrackerProtobuf.decode(pending.dropFirst(4), scales: scales, temperatureAvailable: temperatureAvailable, emit: measurement)
+                    } else {
+                        try Self.decode(pending, version: version, scales: scales, temperatureAvailable: temperatureAvailable, emit: measurement)
+                    }
                     pending.removeAll(keepingCapacity: true)
                 }
             } else {

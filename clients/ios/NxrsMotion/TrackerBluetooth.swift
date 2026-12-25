@@ -976,27 +976,10 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         guard notifying, !requestedExport, let tlsClient else { return }
         requestedExport = true
         lastExportData = now
-        let request: Data
-        if telemetry.relay == 1 && aidingEndpoint != nil {
-            negotiatedAiding = true
-            request = TrackerExportFrames.relayRequest
-        } else if telemetry.imuScaleBits?.count == 2 {
-            request = TrackerExportFrames.timedRequest
-        } else {
-            request = (telemetry.exportVersion ?? 0) >= 2 ? TrackerExportFrames.compactRequest : TrackerExportFrames.request
-        }
+        negotiatedAiding = telemetry.relay == 1 && aidingEndpoint != nil
+        positionsRequested = telemetry.positionVersion == 1
+        let negotiated = TrackerExportFrames.negotiatedRequest(telemetry: telemetry, relay: negotiatedAiding)
         let token = generation
-        var negotiated = telemetry.syslogVersion == 1 ? TrackerExportFrames.includingSyslog(request) : request
-        if (telemetry.exportVersion ?? 0) >= 4 {
-            negotiated = TrackerExportFrames.includingGNSSDetails(negotiated)
-        }
-        if telemetry.positionVersion == 1 {
-            negotiated = TrackerExportFrames.includingPositions(negotiated)
-            positionsRequested = true
-        }
-        if telemetry.temperatureVersion == 1 && (request == TrackerExportFrames.timedRequest || request == TrackerExportFrames.relayRequest) {
-            negotiated = TrackerExportFrames.includingTemperature(negotiated)
-        }
         tlsClient.send(content: negotiated, completion: .contentProcessed { [weak self] error in
             guard let self, self.generation == token, error != nil else { return }
             self.recover("Could not request sensor export")

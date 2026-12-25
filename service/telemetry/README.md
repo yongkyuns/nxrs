@@ -14,7 +14,7 @@ Independent IMU and GNSS readers supply the measurements; no estimator or
 numerical library is required. A one-IMU
 producer keeps its natural `ObservationReader<1>`; conversion fills the second
 wire slot with `Waiting`. Absent GNSS also becomes `Waiting`, without coordinates.
-No source is truncated. The three export versions and existing browser/collector
+No source is truncated. The five export versions and existing browser/collector
 formats retain their byte layout and source identifiers. More sources require a
 deliberate protocol extension.
 
@@ -110,6 +110,143 @@ the authenticated notification stream waits for its first request. The owner
 continues to schedule dashboard summaries. Pending transport work retains its
 retry deadline.
 
+### Packet-aware sensor export
+
+Timed exports (versions 3 and 4) use the BLE listener's reported usable
+notification payload to plan sensor batches. The plan considers source rates,
+lossless IMU counts and TLS record overhead (29 bytes). The owner reserves
+29 bytes for a position frame when one is due, limits the encoded bytes to
+the chosen packet budget and uses the existing partial-batch deadline of at
+most 75 ms. A full backlog uses the original larger batch to amortize headers
+and catch up efficiently. Up to 16 scalar slots can be admitted per batch. Older exports and links without a useful
+reported capacity keep their original batching policy.
+
+The encoder uses the actual record length, including full headers and float
+fallbacks. A record that would cross the budget remains in its pool slot with
+its admission credit. A GNSS fix retains its existing two-slot representation
+and is emitted whole. A first record can exceed the budget so a narrow link
+always makes progress. Transport retries retain the immutable frame and the
+existing ordered byte stream. A capacity change updates the next batch plan
+without replacing a partial write. There are no additional worker threads,
+queues or retained payload buffers.
+
+A matched 20-second ESP32-S3 QEMU coexistence comparison used the 251-byte
+controller ACL payload, negotiated ATT MTU 247, version 4 sensor export,
+position updates and the same two-notification loss control. Both builds
+received 100 Hz from each IMU, 2 Hz GNSS and 200 position frames, with zero
+sequence gaps. Counts include transmitted retries and other traffic on the
+export characteristic, normalized to 202 sensor readings.
+
+| Metric | Standard batches | Packet-aware batches |
+| --- | ---: | ---: |
+| Notifications per 202 readings | 30.05 | 22.55 |
+| Ciphertext bytes per 202 readings | 4,742 | 5,124 |
+| Mean ciphertext bytes per notification (240 maximum) | 158 | 227 |
+
+The smaller batches transmit 25% fewer notifications. They increase
+ciphertext by 8% because each batch repeats TLS and sensor headers. The larger
+backlog batch preserves the original byte-efficiency and recovery policy when
+traffic accumulates. The matched linked firmware adds 2,976 bytes of flash
+text, with identical static SRAM and read-only data. See the
+[coexistence fixture](../../tests/nuttx-std/tracker-sim/README.md) for the
+commands.
+
+The wide-link 60-second export qualification delivered 7,114 samples per IMU
+and 142 GNSS fixes, including a PPP/TLS reconnect, three credit stalls, 12
+lost notifications and two lost acknowledgments. All sequences were complete.
+Peak capture occupancy was 164 of 982 slots, source lag peaked at 1.2 seconds
+and returned to zero. Three checked restart cycles reclaimed both heaps with
+unchanged fragmentation and at least 23.5% free communications stack. The
+existing 256-byte stack guard fault test also passed. These are single-core
+SIL measurements. Physical packet handling, CPU and power savings remain to
+be measured.
+
+### Protobuf sensor export
+
+The capability-owned [sensor.proto](proto/sensor.proto) defines the standard
+Protobuf `nxrs.telemetry.v1.SensorBatch` message. The firmware encodes it with
+micropb 0.8.0. Future applications can generate their own bounded schema-based
+protocols with the [same host tool](../../tools/protobuf-codegen/README.md). Use the owning service's schema and generate bindings
+with the peer's preferred Protobuf implementation.
+
+Notification summaries advertise `export_version:5`. A peer requests the
+Protobuf format with `NXRS 0x05` and may add the existing position (`0x40`)
+and syslog (`0x80`) flags. GNSS details are included by default. The existing
+four-byte `0xa5 0x05` header and little-endian payload length frame a
+standard `SensorBatch` payload (at most 600 bytes). Use the schema to decode
+it independently of Rust. The existing v1–v4 requests remain available to clients
+that use those formats. Clients prefer `NXRS 0x05` when the tracker advertises `export_version: 5`.
+Use `NXRS 0x06` for the same Protobuf batches with the existing phone relay;
+the frame version remains 5.
+
+Each frame includes up to two packed IMU blocks, complete GNSS fixes, and an
+optional UTC anchor. A block carries the first sequence and timestamp, packed
+sequence and time differences, and six values per reading. The float mask
+selects either lossless signed counts using the advertised scales or six
+original float32s, preserving the source data and sequence wraps. GNSS fields
+include optional capture time, altitude, velocity and accuracy. A terminal
+batch contains the `overflow` field and the first missing source and sequence.
+
+The two generated IMU blocks use a single fixed workspace reserved before
+acquisition when export storage is enabled (at most 2 KiB). A frame retains
+at most 16 existing capture slots. Encoded-size admission keeps a record in
+its pool slot until its complete message fits. The existing frame buffer,
+packet-aware deadline and capture-retirement rules apply. There is no runtime
+schema loader, allocation on the encode path, or additional worker.
+
+Regenerate the checked-in Rust message source from the repository root with
+`protoc` on `PATH` (or `PROTOC` set to the compiler executable):
+
+```sh
+cargo run --locked -p nxrs-protobuf-codegen -- encode \
+  service/telemetry/proto/sensor.proto \
+  service/telemetry/src/export/protobuf_generated.rs
+```
+
+The adjacent `sensor.toml` sets maximum collection lengths and the count
+integer storage width. The generator is a host-only dependency. Choose
+`encode`, `decode` or `both` for a capability's generated binding and enable
+only the corresponding micropb runtime operations. CI regenerates the source
+and uses the independent Python Protobuf decoder for the BLE export fixture.
+
+A matched 20-second SIL run on the ESP32-S3 coexistence profile delivered both
+100 Hz IMUs, 2 Hz GNSS and the 10 Hz position stream with no missing samples.
+The grouped Protobuf messages used 4,473 ciphertext bytes and 21.27
+notifications per 202 sensor readings, compared with 5,124 bytes and 22.55
+notifications for packet-aware version 4. The additional linked flash text
+and read-only data total 4,836 bytes and static RAM is identical. The bounded
+workspace increased active PSRAM use by approximately 1,648 bytes. The host
+capture allocation test observed zero allocation calls during first use and
+steady work, and the workspace was reclaimed on teardown. Its high-dynamic
+range and off-grid float workload used 33,274 framed Protobuf export bytes
+versus 29,600 version 4 bytes. Link admission must allow for the larger encoded size
+of these inputs. The previous wire formats remain available when required
+for a narrower bandwidth budget.
+
+The wide-link 60-second version 5 SIL qualification delivered 7,073 samples
+per IMU and 141 GNSS fixes with zero sequence gaps through the 4.8–5.5 kB/s
+link limit, three credit stalls, 12 dropped notifications, two lost
+acknowledgments and a PPP/TLS reconnect. The capture occupied at most 56 of
+982 slots and the source lag peaked at 450 ms before recovering to zero.
+The legacy reconnection and three checked restart cycles reclaimed the
+workspace and both heaps, with stable fragmentation and stack usage. The
+existing stack guard test passed.
+
+The two-core CoreS3 with PSRAM and display replayed recorded IMU and GNSS
+inputs through the production tracker and automated iPhone recorder. A passing
+80-second Protobuf recording contained 7,952 readings per IMU and 160 GNSS fixes,
+with zero gaps or interruptions during three WPA2 reconnects. The full fixture
+completed 49,503 fusion inputs with zero continuity resets, and BLE capture
+peaked at 32 of 978 slots. The internal heap had 148,912 bytes free before
+startup and 149,320 bytes free after shutdown. An earlier run reported LCD initialization failure
+and a BLE acknowledgment stall after alignment. The capture filled and only
+5,213 contiguous samples per IMU reached the recording in 80 seconds. A USB
+reset restored the display and the repeat passed on the same firmware. The
+cause of the intermittent first-run transport stall remains unconfirmed.
+The iPhone recorder now optionally checks counts against elapsed wall time, in
+addition to checking sequence continuity and the device's source cadence.
+
+
 ## Diagnostic byte stream
 
 The same authenticated connections can carry bounded chunks from a caller-owned
@@ -160,7 +297,7 @@ Requests 1, 2 and 3 retain their original behavior, and polling/dashboard-only p
 receive no diagnostic frames. A new client sets the flag only after seeing the
 advertisement, so it also works with older firmware.
 
-The notification summary advertises `"export_version":4` for full GNSS
+Notification summaries with `"export_version"` of at least 4 support full GNSS
 capture. Set request bit `0x20` on timed export (request 3, or 4 with relay)
 to receive version 4 frames. The IMU records and overflow notification keep
 their version 3 layout. Each GNSS record keeps its 20-byte latitude, longitude
@@ -175,7 +312,7 @@ and speed payload and adds 36 bytes:
 
 Absent fields have clear flags and zero payload bytes. The iPhone archive omits
 absent fields and preserves the GNSS capture epoch in microseconds. A GNSS fix
-uses two existing capture slots only in version 4 sessions. The receiver
+uses two existing capture slots in version 4 and Protobuf sessions. The receiver
 accuracy estimates and NED velocity are the same inputs consumed by navigation.
 No per-axis velocity covariance is available from this receiver.
 
@@ -197,11 +334,14 @@ behind the sensor data. The next admitted batch takes the current qualified
 estimate. The additional plaintext allowance is at most 290 bytes/s, without
 starting a separate TLS write or reserving another worker or capture queue.
 
-When the dashboard advertises `temperature_version:1`, a timed export client can
-set request bit `0x10`. Tags 4 and 5 carry primary and secondary die temperature.
-Each has an independent sequence, the same monotonic millisecond epoch and UTC
-offset as motion, followed by Celsius f32 and a u32 sub-millisecond remainder
-(0–999 µs). The canonical NaN bit pattern denotes a failed reading. The record
+When the dashboard advertises `temperature_version:1`, a timed or Protobuf
+export client can set request bit `0x10`. In v3/v4, tags 4 and 5 carry primary
+and secondary die temperature, with an independent sequence, the shared
+monotonic millisecond epoch and UTC offset, Celsius f32 and a u32 sub-millisecond
+remainder (0–999 µs). The canonical NaN denotes a failed read. In v5, repeated
+`Temperature` messages carry the IMU number, independent sequence, exact
+monotonic microseconds and optional Celsius value (absent on failure). The
+batch clock supplies UTC in both formats. The record
 uses the existing exclusive IMU capture publisher and pool; admission reserves
 one extra record per second per configured temperature-capable IMU. Older clients never receive
 temperature tags. On native CoreS3 profiles verify the matched firmware footprint
@@ -304,9 +444,10 @@ and stream behavior. Native mutex/atomic progress, NuttX ABI, target stack
 headroom, firmware footprint and physical throughput remain separate
 qualification gates.
 
-Paired notification peers may opt into a relay by requesting `NXRS\x04`
-after seeing `"relay":1` in a summary. The GNSS and diagnostic request flags
-remain independently negotiable.
+Paired notification peers may opt into a relay by requesting `NXRS\x06`
+for Protobuf or `NXRS\x04` for the earlier timed format after seeing
+`"relay":1` in a summary. Position and diagnostic flags remain independently
+negotiable.
 The relay carries one ordered stream between the tracker and a phone-approved
 IPv4 endpoint while telemetry and map responses retain their framing. Each
 frame starts with `A6`, a kind (1 open, 2 data, 3 close), a nonzero big-endian
