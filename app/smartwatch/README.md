@@ -53,7 +53,7 @@ The application uses one bounded 16-event touch inbox and the existing touch
 acquisition owner. It waits on either touch or the next clock/display retry
 deadline. A lost touch invalidates the gesture before the next admitted event.
 A partial display error invalidates the scene, retries at one-second intervals,
-and exits with the original display error after three consecutive failures.
+and exits with the last display error after three consecutive failures.
 Touch acquisition is explicitly stopped and joined on exit. The entry task
 has a provisional 12 KiB reservation; native stack high-water, actual
 display bus timing and whole-image SRAM are to be qualified on the selected
