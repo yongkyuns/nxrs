@@ -166,6 +166,8 @@ jobs:
           cargo test --locked -p nxrs-storage --features recording --test std_recording
           cargo test --locked -p nxrs-recording-service
           cargo run --locked -p nxrs-std-udp -- pass
+      - name: Voice wearable product owner and BLE framing
+        run: cargo test --locked -p nxrs-voice-wearable
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
       - name: Scan fixture single-wait owner tests
