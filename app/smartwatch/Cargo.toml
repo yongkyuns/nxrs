@@ -1,0 +1,26 @@
+[package]
+name = "nxrs-smartwatch"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.nxrs]
+required-capabilities = ["display", "touch"]
+
+[package.metadata.nxrs.firmware]
+bin = "smartwatch"
+command = "smartwatch"
+priority = 100
+stack-size = 12288
+
+[dependencies]
+nxrs-device = { path = "../../platform", features = ["battery", "display", "touch"] }
+nxrs-battery = { path = "../../hal/battery" }
+nxrs-display = { path = "../../hal/display" }
+nxrs-touch = { path = "../../hal/touch" }
+nxrs-messaging = { path = "../../shared/messaging" }
+nxrs-ui-service = { path = "../../service/ui" }
+nxrs-text = { path = "../../shared/text" }
+
+[[bin]]
+name = "smartwatch"
+path = "src/main.rs"
