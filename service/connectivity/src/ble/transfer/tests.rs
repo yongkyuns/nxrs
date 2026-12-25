@@ -243,6 +243,9 @@ fn explicit_retirement_clears_lanes_only_for_the_actual_authenticated_peer() {
     assert_eq!(peer.retirements, 0);
     assert_eq!(peer.peer(), Some(id(2)));
     transfer.service_peer(&mut peer, now).unwrap();
+    peer.input.extend(packet(1, 1, b"fragment"));
+    transfer.service_peer(&mut peer, now).unwrap();
+    assert!(transfer.incoming_pending());
     transfer.offer_control(id(2), b"current", now).unwrap();
     transfer
         .offer_live(
@@ -259,6 +262,7 @@ fn explicit_retirement_clears_lanes_only_for_the_actual_authenticated_peer() {
     assert_eq!(transfer.peer(), None);
     assert_eq!(transfer.next_deadline(), None);
     assert!(!transfer.control_pending() && !transfer.live_pending());
+    assert!(!transfer.incoming_pending());
     assert_eq!(
         transfer.offer_control(id(2), b"old", now),
         Err(OfferError::StalePeer)

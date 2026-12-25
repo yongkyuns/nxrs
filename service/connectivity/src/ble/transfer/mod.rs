@@ -284,6 +284,12 @@ impl Transfer {
         self.control.busy()
     }
 
+    /// A received frame has started but its body has not yet been admitted.
+    /// Product phase transitions can exclude the remainder of that frame.
+    pub fn incoming_pending(&self) -> bool {
+        self.receiver.deadline().is_some()
+    }
+
     /// Retire the expected authenticated connection and immediately discard
     /// its transfer state. A stale generation cannot retire its replacement.
     pub fn retire<L: Listener>(
