@@ -61,6 +61,16 @@ pub trait Imu {
         emit: impl FnMut(Measurement) -> bool,
     ) -> Result<Option<usize>, Error>;
 
+    /// Enable optional die-temperature measurements during acquisition.
+    fn enable_temperature(&mut self) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
+
+    /// Read the latest die temperature in degrees Celsius, without waiting.
+    fn temperature_c(&mut self) -> Result<f32, Error> {
+        Err(Error::Unsupported)
+    }
+
     /// Disable sampling and sensor interrupt output before resources are freed.
     fn stop(&mut self) -> Result<(), Error>;
 }
