@@ -19,7 +19,11 @@ format = "mono-pcm16"
 [kconfig.values]
 HOST_ARM64 = true
 SIM_WALLTIME_SLEEP = true
+SIM_SOUND = false
 SMP = false
+NSH_PIPELINE = false
+INIT_ENTRYPOINT = '"audio_sim_init"'
+INIT_ENTRYNAME = '"audio_sim_init"'
 AUDIO = true
 DRIVERS_AUDIO = true
 AUDIO_FAKE = true
