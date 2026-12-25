@@ -348,7 +348,10 @@ the peak touched stack against the usable capacity for the tracker and its
 workers, including both IMU tasks. The full resource qualification also checks
 the native Bluetooth, work-queue, idle and console stacks and the stack monitor
 itself. It warns below 20% free and fails below 15% free. The same workload runs
-with the hardware watchdog armed.
+with the hardware watchdog armed. The native stack monitor only publishes rows
+with both procfs stack fields read successfully. A worker may exit during a
+sample; that observation is skipped while earlier valid peaks and the complete
+active-worker sample requirement remain enforced.
 
 The coexistence fixture asks the existing low-priority work queue to sample
 NuttX's kernel SRAM (`Kmem`) and user PSRAM (`Umem`) heaps with the normal

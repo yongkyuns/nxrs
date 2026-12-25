@@ -2,10 +2,10 @@ name: Microduck controller and CoreS3 build
 
 on:
   pull_request:
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'hal/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   push:
     branches: [main]
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'hal/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   workflow_dispatch:
 
 permissions:
@@ -79,6 +79,14 @@ jobs:
         run: |
           cargo build --locked --release -p nxrs-microduck-pil
           python tools/microduck/test_pil.py -v
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Qualify the authenticated command session against native TLS
+        run: |
+          python3 -c 'import ssl; assert ssl.HAS_PSK'
+          cargo nxrs fetch tls
+          NXRS_PLATFORM=linux-tls cargo test --locked -p nxrs-microduck-pil --bin microduck-pil native_tls_peer_must_authenticate_and_answer_current_challenges
 
   cores3:
     runs-on: ubuntu-24.04
@@ -109,6 +117,9 @@ jobs:
           echo "$GITHUB_WORKSPACE/target/microduck-venv/bin" >> "$GITHUB_PATH"
       - name: Install pinned Xtensa tools
         run: bash tools/install-qemu-tools.sh
+      - name: Fetch pinned TLS source for the PIL profile
+        if: matrix.name == 'pil'
+        run: cargo nxrs fetch tls
       - name: Build the actual CoreS3 profile
         run: cargo nxrs build --manifest-path ${{ matrix.manifest }} --target "profile_${{ matrix.profile }}" ${{ matrix.flags }} --out target/microduck-cores3
       - name: Retain firmware and build records

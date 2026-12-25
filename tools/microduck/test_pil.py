@@ -11,6 +11,8 @@ import math
 import os
 from pathlib import Path
 import struct
+import stat
+import tempfile
 import select
 import subprocess
 import threading
@@ -37,6 +39,73 @@ class BytesLink:
 
     def write(self, data: bytes, deadline: float) -> None:
         self.written.extend(data)
+
+
+class PairingFileTests(unittest.TestCase):
+    def test_private_key_file_has_single_owner_and_is_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pairing.key"
+            key = bytes(range(32))
+            pairing = pil.PairingFile(path, key)
+            try:
+                self.assertEqual(path.read_bytes(), key)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                with self.assertRaises(FileExistsError):
+                    pil.PairingFile(path, bytes([1] * 32))
+                self.assertEqual(path.read_bytes(), key)
+            finally:
+                pairing.close()
+            self.assertFalse(path.exists())
+
+    @unittest.skipUnless(os.name == "posix", "PTY requires a POSIX host")
+    def test_secure_serial_key_is_read_before_binary_frames(self):
+        import pty
+        import tty
+
+        master, slave = pty.openpty()
+        tty.setraw(master)
+        key = bytes(range(32))
+        failures = []
+
+        def shell():
+            try:
+                def read_line():
+                    data = bytearray()
+                    deadline = time.perf_counter() + 3
+                    while not data.endswith(b"\n"):
+                        remaining = deadline - time.perf_counter()
+                        if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+                            raise TimeoutError("test console wait")
+                        data.extend(os.read(master, 1))
+                    return bytes(data)
+                self.assertEqual(read_line(), b"\n")
+                os.write(master, b"nsh> ")
+                self.assertEqual(read_line(), b"microduck_pil --ble\n")
+                os.write(master, b"microduck PIL secure BLE ready\n" + key + b"data")
+            except BaseException as error:
+                failures.append(error)
+
+        owner = threading.Thread(target=shell)
+        owner.start()
+        link = None
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "pairing.key"
+                try:
+                    link = pil.SerialLink(os.ttyname(slave), 2, True, path)
+                    self.assertEqual(path.read_bytes(), key)
+                    self.assertEqual(pil.read_exact(link, 4, time.perf_counter() + 2), b"data")
+                finally:
+                    if link is not None:
+                        link.close()
+                self.assertFalse(path.exists())
+        finally:
+            owner.join(timeout=4)
+            os.close(master)
+            os.close(slave)
+        self.assertFalse(owner.is_alive())
+        if failures:
+            raise failures[0]
 
 
 class KeyboardDriveTests(unittest.TestCase):
