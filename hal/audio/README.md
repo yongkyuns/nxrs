@@ -227,7 +227,8 @@ the session. The ISR queues bounded HPWORK notification. The worker returns
 completed buffers and reports the error. STOPPED and the last callback form
 the retirement barrier. STOP waits up to 100 ms and preserves unfinished
 ownership on timeout. Last close disables further upper-half notifications
-before requesting STOP and admits a new session only after DMA retires.
+before requesting STOP and admits a new session only after DMA retires. Native
+SHUTDOWN also retires the listener, so callers close and reopen afterwards.
 
 The 64 MHz Cortex-M33 qualification link used 170,748 bytes of program memory
 and 8,116 bytes of static RAM. The native driver object contains 2,287 bytes
