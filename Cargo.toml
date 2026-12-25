@@ -48,6 +48,7 @@ members = [
     "shared/lock-order",
     "shared/simulation",
     "service/imu",
+    "service/health",
     "service/gnss",
     "service/navigation",
     "service/logging",

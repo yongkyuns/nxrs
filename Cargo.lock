@@ -2193,6 +2193,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-health-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
+ "nxrs-imu",
+]
+
+[[package]]
 name = "nxrs-home-cam"
 version = "0.1.0"
 dependencies = [

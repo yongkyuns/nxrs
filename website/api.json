@@ -49,6 +49,7 @@
         {"package": "nxrs-stream-service", "crate": "stream_service", "path": "service/stream", "summary": "Bounded multipart streaming, HTTP sessions, and the versioned A/V contract."},
         {"package": "nxrs-detection-service", "crate": "detection_service", "path": "service/detection", "summary": "Bounded inference sessions, alert policy, and versioned detection metadata."},
         {"package": "nxrs-imu-service", "crate": "imu_service", "path": "service/imu", "summary": "IMU processing, publication and acquisition lifetime."},
+        {"package": "nxrs-health-service", "crate": "health_service", "path": "service/health", "summary": "Experimental wearable activity and pulse processing with timestamped observations and freshness."},
         {"package": "nxrs-gnss-service", "crate": "gnss_service", "path": "service/gnss", "summary": "GNSS publication, assistance and acquisition lifetime."},
         {"package": "nxrs-navigation-services", "crate": "navigation", "path": "service/navigation", "summary": "Sensor fusion, estimation and health."},
         {"package": "nxrs-telemetry-service", "crate": "telemetry", "path": "service/telemetry", "summary": "Fixed navigation wire formats, bounded capture and publication, and synchronous collector and BLE operations."},
