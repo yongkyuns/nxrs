@@ -79,6 +79,41 @@ and dynamic heap usage. The pinned native application host also reports a
 message queue preallocation warning (8 configured messages versus 32 BLE
 queue entries); this needs a measured resource budget before use.
 
+## NXRS BLE host link test
+
+The explicit `nrf5340-dk-ble` [test profile](../../profiles/nrf5340-dk-ble.toml)
+uses the same native app-core host and RPTUN layout through the regular NXRS
+firmware builder. It reserves 32 message queue nodes for the pinned host's
+command and connection queues, uses one LPWORK thread and leaves network-core
+GPIO permissions under app-core ownership. The ordinary nRF5340 profile is
+unchanged. Build the existing portable GATT client fixture:
+
+```sh
+cargo nxrs nuttx-build --manifest-path tests/nuttx-std/ble/Cargo.toml \
+  --app-package nxrs-std-ble --bin gatt-client --command gatt_client \
+  --priority 100 --stack-size 8192 --target nrf5340_dk_ble \
+  --out target/nrf5340-ble --size-optimized --trace-only-backtrace \
+  --panic-immediate-abort
+```
+
+The image linked with 274,952 B of flash and 18,604 B of private static SRAM.
+All 134 native ABI checks and the hard-float math check passed. The ELF
+includes `gatt_client_main`, the existing scan and GATT adapters,
+`rpmsghci_register`, and `nrf53_rptun_init`. No new BLE transport was needed.
+
+The existing TLS endpoint also linked with pinned Mbed TLS 4.3.0 in a
+temporary SDK-only test configuration using IPv4, TCP, loopback and socket
+options. It used 482,420 B of flash and 22,220 B of private static SRAM.
+The effective chip selection has no qualified nRF53 entropy source, and the
+linked TLS admission function returns false. The pinned app-core BSP exposes
+no CryptoCell entropy driver or hardware `/dev/random`. The app-core default
+software `/dev/urandom` source is unsuitable for TLS. CryptoCell 312 is the
+application-core hardware entropy candidate described in the
+[Nordic specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/cryptocell.html).
+Keep TLS unbound until a bounded, verified hardware entropy source is
+available. The temporary SDK test configuration is intentionally excluded
+from the supported profile inventory.
+
 ## Hardware qualification still needed
 
 - Boot both images with unique device identity and proper GPIO ownership.
