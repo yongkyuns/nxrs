@@ -217,6 +217,55 @@ fn unauthenticated_and_stale_lifetimes_never_use_the_wire() {
 }
 
 #[test]
+fn explicit_retirement_clears_lanes_only_for_the_actual_authenticated_peer() {
+    let now = Instant::now();
+    let mut transfer = Transfer::default();
+    let mut peer = TestPeer::new(Some(id(1)));
+    transfer.service_peer(&mut peer, now).unwrap();
+    transfer.offer_control(id(1), b"begin", now).unwrap();
+    transfer
+        .offer_live(
+            id(1),
+            meta(0),
+            &[7; 164],
+            now + Duration::from_millis(100),
+            now,
+        )
+        .unwrap();
+    peer.output_limit = 3;
+    transfer.service_peer(&mut peer, now).unwrap();
+    assert!(transfer.control_pending() && transfer.live_pending());
+    peer.replace(id(2));
+    assert_eq!(
+        transfer.retire_expected(&mut peer, id(1)),
+        Err(OfferError::StalePeer)
+    );
+    assert_eq!(peer.retirements, 0);
+    assert_eq!(peer.peer(), Some(id(2)));
+    transfer.service_peer(&mut peer, now).unwrap();
+    transfer.offer_control(id(2), b"current", now).unwrap();
+    transfer
+        .offer_live(
+            id(2),
+            meta(0),
+            &[7; 164],
+            now + Duration::from_millis(100),
+            now,
+        )
+        .unwrap();
+    assert_eq!(transfer.retire_expected(&mut peer, id(2)), Ok(()));
+    assert_eq!(peer.retirements, 1);
+    assert_eq!(peer.peer(), None);
+    assert_eq!(transfer.peer(), None);
+    assert_eq!(transfer.next_deadline(), None);
+    assert!(!transfer.control_pending() && !transfer.live_pending());
+    assert_eq!(
+        transfer.offer_control(id(2), b"old", now),
+        Err(OfferError::StalePeer)
+    );
+}
+
+#[test]
 fn split_control_replies_and_replay_are_checked_on_the_actual_owner() {
     let now = Instant::now();
     let mut transfer = Transfer::default();
