@@ -82,6 +82,17 @@ the catalogue reexports `Timing` for diagnostic callers. Sensor-reference setup 
 in catalogue diagnostics, with HAL cleanup retained on setup failure. Mock,
 simulation, unbound and non-probe acquisition reject physical diagnostics.
 
+With `probe`, `device.open_with_temperature(config, sink, observe)` also
+reports die temperature at approximately 1 Hz from a supporting physical
+sensor. It enables temperature reporting during normal setup, samples only
+after a successful FIFO drain, and dates the register read on the shared
+monotonic clock. The observation carries a typed read error if unavailable.
+Use a bounded, nonblocking observer. There is no extra worker, queue or
+allocation in the HAL, and ordinary acquisition does not read temperature.
+For the CoreS3's 400 kHz I²C bus, one two-byte register read needs about
+113 µs of wire time per second per sensor, before scheduling and adapter costs.
+The dual-IMU Allan fixture measures sample continuity with the probe enabled.
+
 Samples use SI units and one `timestamp_us` on the device's monotonic clock.
 BMI270 uses its internal counter to estimate each sample's capture time.
 Accuracy depends on host clock resolution, bus timing, sensor clock error and

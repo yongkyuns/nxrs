@@ -46,6 +46,17 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
         prepare: impl FnOnce(&mut S) -> Result<(), Error>,
         sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
+        self.start_observed(config, trace, prepare, sink, |_| {})
+    }
+
+    fn start_observed(
+        &'static self,
+        config: Config,
+        trace: Trace,
+        prepare: impl FnOnce(&mut S) -> Result<(), Error>,
+        sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
+        observe: impl FnMut(&mut S) + Send + 'static,
+    ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
         let observed = trace.clone();
         let device = device::Device::open(
             config,
@@ -74,7 +85,7 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
             storage
                 .as_mut()
                 .ok_or(DeviceError::Io)?
-                .run(stop, &wake, emit)
+                .run(stop, &wake, emit, observe)
         })
         .map(|session| (session, applied))
         .map_err(|_| DeviceError::Io)
@@ -110,5 +121,24 @@ impl<S: Imu + Send + 'static, R: 'static> Device for Instance<S, R> {
         sink: T,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
         self.start(config, Trace::for_source("imu", self.id), |_| Ok(()), sink)
+    }
+
+    #[cfg(feature = "probe")]
+    fn open_with_temperature<
+        T: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
+        U: FnMut(crate::probe::TemperatureReading) + Send + 'static,
+    >(
+        &'static self,
+        config: Config,
+        sink: T,
+        temperature: U,
+    ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
+        self.start_observed(
+            config,
+            Trace::default(),
+            Imu::enable_temperature,
+            sink,
+            crate::probe::temperature_sampler(temperature),
+        )
     }
 }

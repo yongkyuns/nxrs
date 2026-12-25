@@ -94,6 +94,7 @@ impl<S: Imu> Device<S> {
         stop: &AtomicBool,
         wake: &File,
         emit: &mut dyn FnMut(Event) -> bool,
+        mut observe: impl FnMut(&mut S),
     ) -> Result<(), DeviceError> {
         let mut sequence = 0u64;
         let sample_interval_us = 1_000_000_000u32.div_ceil(self.applied.rate_millihz);
@@ -141,6 +142,7 @@ impl<S: Imu> Device<S> {
                         let now = Instant::now();
                         if count != 0 {
                             progress_deadline = now + progress_window;
+                            observe(&mut self.sensor);
                         } else if now >= progress_deadline {
                             return Err(DeviceError::SampleTimeout);
                         } else if pending && !self.signal.retry(wake, period, progress_deadline)? {
