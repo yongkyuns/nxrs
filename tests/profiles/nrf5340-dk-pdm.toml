@@ -23,6 +23,8 @@ AUDIO_EXCLUDE_STOP = false
 SCHED_HPWORK = true
 PIPES = true
 NSH_PIPELINE = false
+# Three buffer notifications plus error and completion; three spare nodes.
+PREALLOC_MQ_MSGS = 8
 
 [kconfig.require]
 BOARD_LATE_INITIALIZE = true
@@ -34,3 +36,4 @@ NRF5340_DK_PDM_RISING_EDGE = true
 AUDIO_DRIVER_SPECIFIC_BUFFERS = true
 SCHED_HPWORK = true
 PIPES = true
+PREALLOC_MQ_MSGS = 8
