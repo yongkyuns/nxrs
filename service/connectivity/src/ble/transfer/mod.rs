@@ -273,6 +273,17 @@ impl Transfer {
         self.service_peer(pairing, now)
     }
 
+    /// An admitted live frame still has bytes or a flush outstanding.
+    /// Product terminal controls that depend on these bytes must wait.
+    pub fn live_pending(&self) -> bool {
+        self.live.busy()
+    }
+
+    /// An admitted control frame still has bytes or a flush outstanding.
+    pub fn control_pending(&self) -> bool {
+        self.control.busy()
+    }
+
     /// Earliest protocol deadline. Combine with Pairing expiry, transport
     /// readiness/retry and the product's existing event wake.
     pub fn next_deadline(&self) -> Option<Instant> {
