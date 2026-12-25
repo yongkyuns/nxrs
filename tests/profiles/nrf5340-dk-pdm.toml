@@ -1,0 +1,35 @@
+# Reference PDM microphone on nRF5340 DK A0/A1. Physical qualification pending.
+extends = "nrf5340-dk"
+
+[hal]
+audio = "nuttx"
+
+[audio]
+device = "/dev/audio/pcm_in0"
+format = "mono-pcm16"
+
+[kconfig.values]
+BOARD_LATE_INITIALIZE = true
+NRF53_HFCLK_XTAL = true
+NRF53_PDM = true
+NRF5340_DK_PDM_CLK_PIN = 4
+NRF5340_DK_PDM_DIN_PIN = 5
+NRF5340_DK_PDM_RISING_EDGE = true
+AUDIO = true
+DRIVERS_AUDIO = true
+AUDIO_DRIVER_SPECIFIC_BUFFERS = true
+AUDIO_MULTI_SESSION = false
+AUDIO_EXCLUDE_STOP = false
+SCHED_HPWORK = true
+PIPES = true
+
+[kconfig.require]
+BOARD_LATE_INITIALIZE = true
+NRF53_HFCLK_XTAL = true
+NRF53_PDM = true
+NRF5340_DK_PDM_CLK_PIN = 4
+NRF5340_DK_PDM_DIN_PIN = 5
+NRF5340_DK_PDM_RISING_EDGE = true
+AUDIO_DRIVER_SPECIFIC_BUFFERS = true
+SCHED_HPWORK = true
+PIPES = true

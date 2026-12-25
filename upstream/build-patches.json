@@ -173,7 +173,9 @@
       "0202-rp23xx-system-reset.patch",
       "0203-rp23xx-color-interrupt-stacks.patch",
       "0204-nvs-transfer-and-record-integrity.patch",
-      "0205-tickless-watchdog-use-native-tick-cancel.patch"
+      "0205-tickless-watchdog-use-native-tick-cancel.patch",
+      "0206-nrf53-pdm-capture.patch",
+      "0207-nrf5340-dk-pdm-audio.patch"
     ]
   },
   "mcuboot": {
