@@ -25,6 +25,8 @@ members = [
     "driver/pwm",
     "driver/adc",
     "driver/lsm6dso",
+    "driver/max30208",
+    "driver/max86141",
     "driver/peripheral",
     "driver/ubx",
     "driver/sim7080",
