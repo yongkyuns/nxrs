@@ -307,6 +307,7 @@ fn history_waits_for_exact_ack_and_live_control_have_priority() {
         &packet(2, 1, &reference_position(CURSOR, 0)),
     )
     .unwrap();
+    assert!(transfer.history_pending());
     let demand = transfer.take_history_request().unwrap();
     assert_eq!(demand.cursor, CURSOR);
     assert_eq!(demand.offset, 0);
@@ -355,6 +356,7 @@ fn history_waits_for_exact_ack_and_live_control_have_priority() {
     record_body.extend_from_slice(&data[..196]);
     assert_eq!(parsed[2], (5, 1, record_body.as_slice()));
     assert!(transfer.take_history_request().is_none()); // no ACK yet
+    assert!(transfer.history_pending());
 
     // A blocked ACK leaves both independent live/control lanes available.
     peer.output.clear();
@@ -394,6 +396,7 @@ fn history_waits_for_exact_ack_and_live_control_have_priority() {
     peer.replace(id(11));
     transfer.service_peer(&mut peer, now).unwrap();
     assert!(peer.output.is_empty());
+    assert!(!transfer.history_pending());
     assert_eq!(
         transfer.offer_history(demand, record, &data),
         Err(OfferError::StalePeer)
@@ -439,6 +442,7 @@ fn history_waits_for_exact_ack_and_live_control_have_priority() {
     )
     .unwrap();
     assert!(transfer.take_history_request().is_none());
+    assert!(!transfer.history_pending());
 
     // Explicit stale retention response releases the request without exporting bytes.
     let missing = Cursor {
