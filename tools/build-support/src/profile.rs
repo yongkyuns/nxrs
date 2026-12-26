@@ -21,7 +21,6 @@ pub const CAPABILITIES: &[&str] = &[
     "camera",
     "audio",
     "settings",
-    "storage",
     "led",
     "pulse",
     "imu",
@@ -39,6 +38,35 @@ pub const CAPABILITIES: &[&str] = &[
     "display",
     "touch",
 ];
+/// Independent product admissions owned by the one OS support package.
+pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time"];
+
+pub(crate) fn package_capabilities(package: &str) -> Result<Vec<&str>> {
+    let name = package.strip_prefix("nxrs-").ok_or("capability package name")?;
+    Ok(if name == "os" { OS_CAPABILITIES.to_vec() } else { vec![name] })
+}
+
+/// Resolve a named provider without exposing its directory layout to profiles.
+pub(crate) fn capability_directory(root: &Path, capability: &str) -> Result<PathBuf> {
+    let hal = root.join("hal").join(capability);
+    let shared = root.join("shared").join(capability);
+    let os = root.join("os");
+    if OS_CAPABILITIES.contains(&capability) {
+        if hal.join("Cargo.toml").is_file() || shared.join("Cargo.toml").is_file() {
+            return Err(format!("duplicate provider package: {capability}"));
+        }
+        return Ok(os);
+    }
+    if shared.join("Cargo.toml").is_file() {
+        if hal.join("Cargo.toml").is_file() {
+            return Err(format!("duplicate provider package: {capability}"));
+        }
+        Ok(shared)
+    } else {
+        Ok(hal)
+    }
+}
+
 pub const HOST_OS: &[&str] = &["linux", "macos", "windows"];
 
 /// Bounded recording storage, selected only for an instrumented product build.
@@ -1173,7 +1201,7 @@ impl Profile {
                 return Err(format!("unknown capability: {capability}"));
             }
             let provider = provider.as_str().ok_or("invalid HAL binding")?;
-            let m = manifest(&root.join("hal").join(capability).join("Cargo.toml"))?;
+            let m = manifest(&capability_directory(root, capability)?.join("Cargo.toml"))?;
             let declared = m.pointer("/package/metadata/nxrs/platforms");
             if matches!(provider, "std" | "native")
                 || (provider == "simulation" && !["imu", "gnss"].contains(&capability.as_str()))
@@ -1645,6 +1673,12 @@ impl Profile {
             .unwrap_or_else(|| crate::schema::default_value("watchdog.mode").as_str().unwrap())
     }
 
+    pub fn display_interface(&self) -> &str {
+        self.data["display"]["interface"].as_str().unwrap_or_else(|| {
+            crate::schema::default_value("display.interface").as_str().unwrap()
+        })
+    }
+
     pub fn network_initialization(&self) -> Result<&str> {
         let Some(init) = self.data.get("init") else {
             return Ok(crate::schema::default_value("init.network").as_str().unwrap());
@@ -1829,9 +1863,9 @@ impl Profile {
             .as_object()
             .unwrap()
             .keys()
-            .map(|name| root.join("hal").join(name).join("Cargo.toml"))
-            .collect();
-        manifests.insert(root.join("hal").join(capability).join("Cargo.toml"));
+            .map(|name| capability_directory(root, name).map(|path| path.join("Cargo.toml")))
+            .collect::<Result<_>>()?;
+        manifests.insert(capability_directory(root, capability)?.join("Cargo.toml"));
         output.extend(
             manifests
                 .iter()
@@ -1840,6 +1874,10 @@ impl Profile {
         let provider = self.binding(capability);
         if provider != "none" {
             output.push(format!("cargo:rustc-cfg=platform=\"{provider}\""));
+        }
+        if capability == "display" && provider == "nuttx" {
+            output.push("cargo:rustc-check-cfg=cfg(display_interface, values(\"lcddev\", \"ili9342c-spi\"))".into());
+            output.push(format!("cargo:rustc-cfg=display_interface=\"{}\"", self.display_interface()));
         }
         Ok(output)
     }
@@ -2491,6 +2529,22 @@ mod tests {
                 json!(if capability == "led" { "mock" } else { "none" });
             assert!(wrong_provider.validate_resources().is_err());
         }
+    }
+
+    #[test]
+    fn display_profile_selects_the_complete_device_interface() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "m5stack-cores3-display").unwrap();
+        assert!(profile.cargo_output(&root, "display", "nuttx").unwrap()
+            .contains(&"cargo:rustc-cfg=display_interface=\"ili9342c-spi\"".into()));
+        profile.data["display"]["interface"] = json!("lcddev");
+        profile.data["display"]["device"] = json!("/dev/lcd0");
+        profile.validate_resources().unwrap();
+        let output = profile.cargo_output(&root, "display", "nuttx").unwrap();
+        assert!(output.contains(&"cargo:rustc-cfg=display_interface=\"lcddev\"".into()));
+        assert!(output.contains(&"cargo:rustc-env=DISPLAY_DEVICE=/dev/lcd0".into()));
+        profile.data["display"]["interface"] = json!("unknown");
+        assert!(profile.validate_resources().is_err());
     }
 
     #[test]

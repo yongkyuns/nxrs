@@ -79,7 +79,7 @@ adoption gates.
 
 ### Production publication comparison
 
-`publication-progress` exercises `navigation_telemetry::observations::publication`, the
+`publication-progress` exercises `navigation::observations::publication`, the
 same fixed-reader API used by Motion Tracker. Native peer snapshots retain
 their thread IDs, FIFO policy, base/effective priority 120 and semaphore-wait
 state. The higher-priority worker completes while that peer remains paused.

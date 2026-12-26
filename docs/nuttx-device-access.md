@@ -424,7 +424,7 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
 ## RTC, watchdog and raw NOR
 
 - Use `SystemTime::now()` for OS wall time and `Instant` for elapsed time.
-  [`time::open()`](../hal/time/README.md) acquires system-clock mutation controls.
+  [`time::open()`](../os/docs/clock.md) acquires system-clock mutation controls.
   Profiles select `time = "nuttx"`. Software slew requires the repaired
   `CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME` configuration.
 - `rtc::open()` accesses the hardware clock directly when an application needs
@@ -464,7 +464,7 @@ the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.
 
 ## Native system logging
 
-[`hal/syslog`](../hal/syslog/README.md) sends already formatted, bounded bytes
+[`os::syslog`](../os/docs/syslog.md) sends already formatted, bounded bytes
 through NuttX `syslog_write`, so Rust and native C `syslog()` diagnostics share
 the selected RAMLOG channel. The Rust line retains its severity label and uses
 the Rust facade's filter; it is not formatted again by C `printf`. Private
