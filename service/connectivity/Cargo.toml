@@ -14,6 +14,7 @@ cellular = { feature = "cellular", consumer-feature = "ip" }
 default = ["ip"]
 ip = []
 ble = ["dep:nxrs-ble", "dep:nxrs-tls", "nxrs-tls/pairing"]
+ble-transfer = ["ble", "dep:nxrs-recording-service"]
 probe = ["nxrs-ble?/probe"]
 wifi = ["ip", "dep:nxrs-wifi"]
 cellular = ["ip", "dep:nxrs-cellular"]
@@ -23,3 +24,4 @@ nxrs-ble = { path = "../../hal/ble", features = ["peripheral"], optional = true 
 nxrs-tls = { path = "../../hal/tls", optional = true }
 nxrs-wifi = { path = "../../hal/wifi", features = ["managed"], optional = true }
 nxrs-cellular = { path = "../../hal/cellular", optional = true }
+nxrs-recording-service = { path = "../recording", optional = true }
