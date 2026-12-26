@@ -43,6 +43,7 @@ members = [
     "service/stream",
     "service/telemetry",
     "service/navigation-telemetry",
+    "service/recording",
     "service/ui",
     "shared/acquisition",
     "shared/delay",
