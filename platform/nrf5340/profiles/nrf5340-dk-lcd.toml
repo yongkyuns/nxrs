@@ -1,5 +1,5 @@
 # Actual 240x240 GC9A01 on dedicated DK SPIM3; no synthetic panel.
-extends = "nrf5340-dk"
+extends = "nrf5340-dk-rtc"
 hal = { display = "nuttx" }
 
 [display]

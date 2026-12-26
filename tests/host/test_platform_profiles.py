@@ -186,6 +186,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-lcd": {"display": "nuttx"},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-rtc": {},
+                            "smartwatch-nrf5340": {"display": "nuttx", "imu": "nuttx", "ppg": "nuttx"},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -340,6 +341,25 @@ class FirmwareFrontendTests(unittest.TestCase):
                     capture_output=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
+
+    def test_nrf5340_watch_combines_native_sensors_display_and_rtc(self):
+        data = PLATFORM_CONFIG.resolve("smartwatch-nrf5340")
+        self.assertEqual(data["hal"], {"display": "nuttx", "imu": "nuttx", "ppg": "nuttx"})
+        self.assert_native(native_settings(data), "NRF53_SYSTIMER_RTC=y",
+                           "NRF53_SYSTIMER_SYSTICK=n", "NRF53_RTC0=y",
+                           "NRF53_SPI2_MASTER=y", "NRF53_SPI3_MASTER=y",
+                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "NRF53_I2C1_MASTER=y", "NRF53_I2C2_MASTER=n",
+                           "NRF53_I2C3_MASTER=n", "NRF53_PWM0=n")
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["aliases"], {"display": "display", "imu": "imu", "ppg": "optical"})
+        self.assertEqual(graph["resources"],
+                         {"sensor_bus": {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000},
+                          "optical_spi": {"kind": "spi", "device": "/dev/spi2", "frequency": 2000000}})
+        self.assertEqual(data["hardware"]["hal"]["imu"]["devices"]["imu"]["implementation"], "Bmi270")
+        self.assertEqual(data["hardware"]["hal"]["ppg"]["devices"]["optical"]["implementation"], "Max86141")
+        self.assertEqual(graph["devices"]["optical"]["wake"], {"kind": "periodic"})
+        self.assertEqual(graph["native_endpoints"]["display"]["device"], "/dev/lcd0")
 
     def test_nrf5340_lcd_uses_dedicated_checked_spim3(self):
         data = PLATFORM_CONFIG.resolve("nrf5340-dk-lcd")

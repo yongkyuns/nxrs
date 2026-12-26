@@ -1,0 +1,51 @@
+# Actual DK reference watch: native LCD, IMU and optical sensor; no touch wire.
+extends = "nrf5340-dk-lcd"
+
+[hal]
+imu = "nuttx"
+ppg = "nuttx"
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.sensor_bus]
+binding = "i2c1"
+frequency = 400000
+
+[devices.imu]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x68
+wake = { kind = "periodic" }
+
+[resources.optical_spi]
+binding = "spi2"
+frequency = 2000000
+
+[devices.optical]
+compatible = "adi,max86141"
+bus = "optical_spi"
+chip-select = 0
+spi-mode = 0
+wake = { kind = "periodic" }
+ppg = { led = 1, current-code = 32, sample-rate-hz = 50, adc-range-ua = 16, capacitance-pf = 65 }
+
+[aliases]
+ppg = "optical"
+
+[kconfig.values]
+PIPES = true
+NSH_PIPELINE = false
+USEC_PER_TICK = 1000
+SENSORS_BMI270 = false
+NRF53_I2C_MASTER_COPY_BUF_SIZE = 128
+NRF53_I2C_MASTER_TIMEOUT_MS = 50
+
+[kconfig.require]
+PIPES = true
+NSH_PIPELINE = false
+USEC_PER_TICK = 1000
+SENSORS_BMI270 = false
+NRF53_I2C_MASTER_COPY_BUF_SIZE = 128
+NRF53_I2C_MASTER_TIMEOUT_MS = 50
