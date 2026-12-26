@@ -183,6 +183,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
                             "nrf5340-dk": {},
+                            "nrf5340-dk-imu": {"imu": "nuttx"},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -332,6 +333,17 @@ class FirmwareFrontendTests(unittest.TestCase):
                     capture_output=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
+
+    def test_nrf5340_imu_resource_is_interrupt_driven_i2c1(self):
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-imu")
+        self.assert_native(native_settings(data), "NRF53_I2C1_MASTER=y", "I2C_DRIVER=y",
+                           "I2C_POLLED=n", "NRF53_UART1=n", "NRF53_SPI1_MASTER=n",
+                           "BOARD_LATE_INITIALIZE=y", "NRF53_I2C_MASTER_COPY_BUF_SIZE=128")
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["resources"]["sensor_bus"],
+                         {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000})
+        self.assertEqual(graph["devices"]["imu"]["address"], 0x68)
+        self.assertEqual(graph["devices"]["imu"]["wake"], {"kind": "periodic"})
 
     def test_cores3_sensor_resources_and_invalid_bindings(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-gnss")
