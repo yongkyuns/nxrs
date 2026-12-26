@@ -23,6 +23,21 @@ pub struct Sample {
     pub relative_intensity: f32,
 }
 
+impl Sample {
+    /// Convert the captured device timestamp to the caller's wait clock.
+    /// Include the observation-derived sensor estimate uncertainty in the
+    /// conversion bound; physical optical timing still requires qualification.
+    pub fn local_instant(self) -> Option<(std::time::Instant, std::time::Duration)> {
+        let (instant, conversion) = acquisition::capture_instant(self.timestamp_us)?;
+        Some((
+            instant,
+            conversion.checked_add(std::time::Duration::from_micros(u64::from(
+                self.timestamp_uncertainty_us,
+            )))?,
+        ))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeviceError {
     Unsupported,

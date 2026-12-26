@@ -15,10 +15,10 @@ platforms = ["nuttx"]
 cfg-if = "=1.0.5"
 nxrs-peripheral = { path = "../../driver/peripheral" }
 nxrs-messaging = { path = "../../shared/messaging", default-features = false }
+nxrs-acquisition = { path = "../../shared/acquisition" }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
 nxrs-gpio = { path = "../../driver/gpio" }
-nxrs-acquisition = { path = "../../shared/acquisition" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

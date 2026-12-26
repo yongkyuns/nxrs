@@ -301,7 +301,7 @@ static struct spi_dev_s g_spi = { .ops = &g_spi_ops };
 
 int nsh_main(int argc, char *argv[]);
 
-int ppg_sim_init(int argc, char *argv[])
+int ppg_fixture_register(void)
 {
   reset_sensor();
   int ret = spi_register(&g_spi, 0);
@@ -309,5 +309,11 @@ int ppg_sim_init(int argc, char *argv[])
     {
       ret = gpio_pin_register_byname(&g_irq, "gpio-sim-ppg");
     }
+  return ret;
+}
+
+int ppg_sim_init(int argc, char *argv[])
+{
+  int ret = ppg_fixture_register();
   return ret < 0 ? ret : nsh_main(argc, argv);
 }
