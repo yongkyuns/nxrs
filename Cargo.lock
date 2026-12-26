@@ -2234,6 +2234,9 @@ version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
  "nxrs-imu",
+ "nxrs-messaging",
+ "nxrs-ppg",
+ "nxrs-temperature",
 ]
 
 [[package]]
@@ -2712,10 +2715,8 @@ dependencies = [
  "nxrs-imu",
  "nxrs-messaging",
  "nxrs-os",
- "nxrs-ppg",
  "nxrs-recording-service",
  "nxrs-settings",
- "nxrs-temperature",
  "nxrs-text",
  "nxrs-tls",
  "nxrs-touch",

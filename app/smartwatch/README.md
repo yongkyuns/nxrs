@@ -7,8 +7,11 @@ The entry point requires the display and accepts optional touch, battery,
 activity IMU, optical PPG, skin temperature, persistent history and an
 authenticated peer through portable capabilities. A watch
 without touch can still display the clock and health readings. The application
-uses the existing UI strip surface, bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
-missing or stale data represented by absent values.
+uses the existing UI strip surface, bitmap text and gesture recognizer. The
+[health service](../../service/health/README.md#live-sources) coordinates
+fresh activity, pulse and skin-temperature observations through the HALs.
+The app supplies the selected devices, maps readings into its presentation
+`Snapshot` and owns notifications, alarms and its history format.
 
 ## Try the watch without hardware
 

@@ -18,10 +18,8 @@ nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }
 nxrs-touch = { path = "../../hal/touch" }
 nxrs-imu = { path = "../../hal/imu" }
-nxrs-ppg = { path = "../../hal/ppg" }
-nxrs-temperature = { path = "../../hal/temperature" }
-nxrs-health-service = { path = "../../service/health" }
-nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
+nxrs-health-service = { path = "../../service/health", features = ["sources"] }
+nxrs-messaging = { path = "../../shared/messaging" }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
 nxrs-os = { path = "../../os" }
