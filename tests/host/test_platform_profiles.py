@@ -183,6 +183,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
                             "nrf5340-dk": {},
+                            "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-rtc": {},
                             "nrf5340-recording-lab": {"flash": "nuttx"},
                             "mps2-an521-std-overhead": {},
