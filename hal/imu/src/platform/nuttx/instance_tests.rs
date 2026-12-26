@@ -114,6 +114,8 @@ fn temperature_recording_uses_the_same_exclusive_acquisition() {
     // and interleaving independently of the temperature deadline.
     let deadline = Instant::now() + Duration::from_secs(6);
     let mut motion = 0;
+    let mut first_motion_us = None;
+    let mut last_motion_us = 0;
     let mut temperatures = Vec::with_capacity(2);
     while motion < 100 || temperatures.len() < 2 {
         assert!(
@@ -127,8 +129,12 @@ fn temperature_recording_uses_the_same_exclusive_acquisition() {
             Event::Sample(sample) => {
                 motion += 1;
                 assert_eq!(sample.sequence, motion);
+                first_motion_us.get_or_insert(sample.timestamp_us);
+                last_motion_us = sample.timestamp_us;
             }
             Event::Temperature(reading) if temperatures.len() < 2 => {
+                assert!(reading.timestamp_us >= last_motion_us);
+                assert!(reading.timestamp_us <= acquisition::monotonic_us());
                 temperatures.push((reading, motion));
             }
             Event::Temperature(_) => {}
@@ -141,7 +147,13 @@ fn temperature_recording_uses_the_same_exclusive_acquisition() {
     assert_eq!(second.sequence, 2);
     assert_eq!(first.temperature_c, Ok(25.0));
     assert_eq!(second.temperature_c, Ok(25.0));
-    assert!((950_000..=1_050_000).contains(&(second.timestamp_us - first.timestamp_us)));
+    // Sampling stays on absolute deadlines while timestamps report actual reads.
+    // The deterministic Sampler test checks exact cadence; host scheduling can
+    // shift adjacent timestamps without changing the sampling schedule.
+    let started_us = first_motion_us.unwrap();
+    assert!(first.timestamp_us >= started_us + 1_000_000);
+    assert!(second.timestamp_us >= started_us + 2_000_000);
+    assert!(second.timestamp_us > first.timestamp_us);
     assert!(first_motion > 0 && second_motion > first_motion);
     session.join().unwrap();
     DEVICE.open_default(|_| Ok(())).unwrap().join().unwrap();
