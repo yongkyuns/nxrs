@@ -331,13 +331,19 @@ def check_tracker_mapbox(browser, url, site, output):
             if (document.querySelector('#route').dataset.fusedMarker === 'true' &&
                 (originalMarker.hidden || !originalMarker.isConnected)) window.markerMissing = true;
         })""")
-        frame.wait_for_timeout(3000)
-        epochs = frame.evaluate('positionEpochs')
-        assert len(epochs) >= 24, epochs
-        rate = (len(epochs)-1) / ((epochs[-1][0]-epochs[0][0])/1000)
+        # The 100.5 ms IMU publication and 100 ms transport slots can
+        # drift in and out of phase. Measure sustained cadence and bound
+        # the delay between distinct epochs rather than relying on 3 seconds.
+        frame.wait_for_timeout(15_000)
+        epochs = frame.evaluate("positionEpochs")
+        assert len(epochs) >= 120, epochs
+        rate = (len(epochs) - 1) / ((epochs[-1][0] - epochs[0][0]) / 1000)
         assert 8 <= rate <= 11, rate
         assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
-        assert len({epoch for _, epoch in epochs}) >= 24, epochs
+        distinct = [point for index, point in enumerate(epochs)
+                    if index == 0 or point[1] != epochs[index - 1][1]]
+        assert len(distinct) >= 120, epochs
+        assert max(b[0] - a[0] for a,b in zip(distinct, distinct[1:])) <= 400, epochs
         assert not frame.evaluate('markerMissing')
         expect(marker).to_have_attribute('data-heading', 'true')
         before = int(frame.locator('#route').get_attribute('data-fused-points'))
