@@ -11,6 +11,11 @@
 
 #include "status.h"
 
+#if defined(CONFIG_AUDIO_MULTI_SESSION) || defined(CONFIG_AUDIO_EXCLUDE_STOP) || \
+    !defined(CONFIG_PIPES) || CONFIG_DEV_PIPE_SIZE == 0
+#  error "Microphone capture requires single-session audio, STOP and cancellation pipes"
+#endif
+
 _Static_assert(CONFIG_MQ_MAXMSGSIZE >= sizeof(struct audio_msg_s),
                "The message queue must fit a native audio notification");
 
@@ -37,16 +42,30 @@ int audio_capture_release(int fd)
   return status(ioctl(fd, AUDIOIOC_RELEASE, 0ul));
 }
 
-int audio_capture_configure(int fd, uint32_t rate)
+int audio_capture_configure(int fd, uint32_t rate, uint8_t channels,
+                            uint8_t bits)
 {
   struct audio_caps_desc_s desc = {0};
   desc.caps.ac_len = sizeof(desc.caps);
   desc.caps.ac_type = AUDIO_TYPE_INPUT;
   desc.caps.ac_subtype = AUDIO_FMT_PCM;
-  desc.caps.ac_format.b[0] = AUDIO_SUBFMT_PCM_S32_LE;
-  desc.caps.ac_channels = 2;
+  switch (bits)
+    {
+      case 16:
+        desc.caps.ac_format.b[0] = AUDIO_SUBFMT_PCM_S16_LE;
+        break;
+
+      case 32:
+        desc.caps.ac_format.b[0] = AUDIO_SUBFMT_PCM_S32_LE;
+        break;
+
+      default:
+        return -1;
+    }
+
+  desc.caps.ac_channels = channels;
   desc.caps.ac_controls.hw[0] = rate & 0xffffu;
-  desc.caps.ac_controls.b[2] = 32;
+  desc.caps.ac_controls.b[2] = bits;
   desc.caps.ac_controls.b[3] = rate >> 16;
   return status(ioctl(fd, AUDIOIOC_CONFIGURE, (unsigned long)&desc));
 }

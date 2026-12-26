@@ -10,6 +10,7 @@ pub(crate) mod events {
         fs::File,
         io,
         os::{fd::OwnedFd, unix::net::UnixStream},
+        sync::atomic::{AtomicBool, Ordering},
     };
 
     #[allow(dead_code)]
@@ -27,7 +28,17 @@ pub(crate) mod events {
         ))
     }
 
+    static READY: AtomicBool = AtomicBool::new(false);
+
+    pub(crate) fn ready_once() {
+        READY.store(true, Ordering::Release);
+    }
+
     pub(crate) fn poll(_: i32, _: Option<i32>, _: i32) -> io::Result<Readiness> {
-        Ok(Readiness::Cancelled)
+        Ok(if READY.swap(false, Ordering::AcqRel) {
+            Readiness::Device
+        } else {
+            Readiness::Cancelled
+        })
     }
 }
