@@ -1,7 +1,14 @@
 //! Native watch history, temperature, local alarm and reopen qualification.
+#[path = "../optical_input.rs"]
+mod optical_input;
 #[path = "../support.rs"]
 mod support;
-use std::fs;
+use std::{
+    fs,
+    sync::atomic::Ordering,
+    thread,
+    time::{Duration, Instant},
+};
 use support::*;
 
 unsafe extern "C" {
@@ -50,56 +57,78 @@ fn report_history_stack() {
 }
 
 fn main() {
+    let mode = std::env::args().nth(1).expect("first, second or full");
     unsafe {
         tracker_sim_imu_fault(false);
+        tracker_sim_imu_acceleration(0, 0, 8192);
         temperature_fixture_reset(7250, true); // 36.25°C
     }
-    for step in [false, true] {
-        unsafe { tracker_sim_imu_acceleration(0, 0, 8192) };
+    if mode == "full" {
         let watch = WatchFixture::start();
-        wait_pixels(&[pixel(21, 165, WHITE), pixel(23, 165, WHITE)]);
         watch.tap(120);
         check_page(120, activity_content());
-        // TEMP 36.3 C: independent glyph pixels for 3, 6 and the later 3.
         wait_pixels(&[
-            pixel(117, 71, WHITE),
-            pixel(121, 71, BACKGROUND),
-            pixel(125, 71, WHITE),
-            pixel(135, 71, WHITE),
+            pixel(84, 80, MUTED),
+            pixel(85, 80, BACKGROUND),
+            pixel(88, 80, MUTED),
         ]);
-        // First glyph of the independently expected HISTORY READY label.
-        wait_pixels(&[
-            pixel(81, 80, MUTED),
-            pixel(82, 80, BACKGROUND),
-            pixel(85, 80, MUTED),
-        ]);
-        if step {
-            unsafe { tracker_sim_imu_acceleration(0, 0, 10_000) };
-            wait_pixels(&[pixel(21, 165, CARD), pixel(23, 165, WHITE)]);
-        }
-        watch.tap(170);
-        // OFF: the first O has lit middle columns and a dark first column.
-        wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
-        watch.tap_at(120, 165);
-        // The armed hint is TAP TO CANCEL instead of TAP TO SET +1 MIN.
-        wait_pixels(&[pixel(64, 182, MUTED), pixel(65, 182, CARD)]);
-        // A real minute elapses, including ordinary scheduled health commit.
-        // DUE's first D has a lit left column, distinct accent color.
-        wait_pixels_for(&[pixel(19, 159, ACCENT), pixel(21, 159, ACCENT)], 65_000);
-        watch.tap_at(120, 165);
-        wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
-        report_history_stack();
         watch.finish();
         assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
+        println!("SMARTWATCH HISTORY FULL PASS");
+        return;
     }
+    assert!(matches!(mode.as_str(), "first" | "second"));
+    let (stop, injector) = optical_input::start();
     let watch = WatchFixture::start();
+    wait_pixels(&[pixel(21, 165, WHITE), pixel(23, 165, WHITE)]);
     watch.tap(120);
-    // The durable partition has two records and reopens with preservation full.
+    check_page(120, activity_content());
     wait_pixels(&[
-        pixel(84, 80, MUTED),
-        pixel(85, 80, BACKGROUND),
-        pixel(88, 80, MUTED),
+        pixel(81, 80, MUTED),
+        pixel(82, 80, BACKGROUND),
+        pixel(85, 80, MUTED),
     ]);
+    let summary_deadline = Instant::now() + Duration::from_secs(61);
+    // Real temperature model and stationary 60 BPM pulse display.
+    wait_pixels(&[
+        pixel(117, 71, WHITE),
+        pixel(121, 71, BACKGROUND),
+        pixel(125, 71, WHITE),
+        pixel(135, 71, WHITE),
+    ]);
+    wait_pixels_for(
+        &[
+            pixel(139, 165, WHITE),
+            pixel(137, 165, CARD),
+            pixel(137, 167, WHITE),
+            pixel(149, 165, WHITE),
+            pixel(147, 167, WHITE),
+        ],
+        8000,
+    );
+    if mode == "second" {
+        unsafe { tracker_sim_imu_acceleration(0, 0, 10_000) };
+        wait_pixels(&[
+            pixel(21, 165, CARD),
+            pixel(23, 165, WHITE),
+            pixel(139, 165, CARD),
+            pixel(149, 165, CARD),
+        ]);
+    }
+    watch.tap(170);
+    wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
+    watch.tap_at(120, 165);
+    wait_pixels(&[pixel(64, 182, MUTED), pixel(65, 182, CARD)]);
+    wait_pixels_for(&[pixel(19, 159, ACCENT), pixel(21, 159, ACCENT)], 65_000);
+    // A rounded whole-second alarm can fire before the monotonic summary.
+    // The fixture waits through the actual scheduled minute independently.
+    thread::sleep(summary_deadline.saturating_duration_since(Instant::now()));
+    watch.tap_at(120, 165);
+    wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
+    report_history_stack();
+    stop.store(true, Ordering::Release);
+    injector.join().unwrap();
     watch.finish();
-    println!("SMARTWATCH HISTORY PASS native alarm, temperature, two summaries and full reopen");
+    assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
+    println!("SMARTWATCH SUMMARY PASS {mode}");
 }
