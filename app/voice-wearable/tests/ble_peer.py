@@ -3,6 +3,7 @@ import socket
 import ssl
 import struct
 import sys
+import time
 
 
 def read_exact(connection, length):
@@ -41,7 +42,28 @@ context.set_psk_client_callback(lambda _hint: ("nxrs-tracker-v1", bytes([7]) * 3
 with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=8) as sock:
     with context.wrap_socket(sock) as connection:
         assert connection.cipher()[0] == "PSK-AES128-GCM-SHA256"
-        if len(sys.argv) == 3 and sys.argv[2] == "handshake-only":
+        if len(sys.argv) == 3 and sys.argv[2] == "live-rate":
+            _, begin = receive(connection, 1)
+            version, kind, generation, session, clip = struct.unpack("<BBIQQ", begin)
+            assert (version, kind) == (1, 1)
+            started = time.monotonic()
+            previous_timestamp = 0
+            for index in range(200):
+                sequence, live = receive(connection, 4)
+                stream, first, timestamp, count, missing, fmt, version = struct.unpack(
+                    "<QQQIIHH", live[:36]
+                )
+                assert sequence == 0
+                assert (stream, first, count, missing, fmt, version) == (
+                    clip, index * 320, 320, 0, 1, 1
+                )
+                assert timestamp > previous_timestamp
+                assert live[36:] == struct.pack("<hBB", 123, 0, 0) + bytes(160)
+                previous_timestamp = timestamp
+            _, finish = receive(connection, 1)
+            assert finish == struct.pack("<BBIQQQ", 1, 2, generation, session, clip, 64000)
+            print(f"PEER_RATE blocks=200 seconds={time.monotonic() - started:.3f}", file=sys.stderr)
+            connection.sendall(packet(1, 1, reply(generation, session, clip, 3, 200)))
             assert sys.stdin.buffer.readline() == b"done\n"
             sys.exit(0)
         connection.sendall(packet(2, 1, struct.pack("<QQI", 99, 1, 0)))
