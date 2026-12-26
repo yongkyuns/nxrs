@@ -85,7 +85,7 @@ struct Nor<M> {
     geometry: Geometry,
     cut: Option<Cut>,
     trace: Vec<(Operation, usize)>,
-    read_failure: bool,
+    read_failure_after: Option<usize>,
 }
 
 impl Nor<Memory<Vec<u8>>> {
@@ -112,7 +112,7 @@ impl<M: Media> Nor<M> {
             geometry,
             cut: None,
             trace: Vec::new(),
-            read_failure: false,
+            read_failure_after: None,
         }
     }
 
@@ -154,8 +154,11 @@ impl<M: Media> Partition for Nor<M> {
 
     fn read(&mut self, offset: u32, output: &mut [u8]) -> Result<(), FlashError> {
         self.check_range(offset, output.len(), 1)?;
-        if self.read_failure {
-            return Err(FlashError::Io);
+        if let Some(remaining) = &mut self.read_failure_after {
+            if *remaining == 0 {
+                return Err(FlashError::Io);
+            }
+            *remaining -= 1;
         }
         self.media
             .seek(SeekFrom::Start(u64::from(offset)))
@@ -257,11 +260,7 @@ fn file_backed_4k_nor_matches_independent_version_1_bytes_and_reopens() {
     let nor = history.into_partition();
     assert_eq!(
         nor.trace,
-        [
-            (Operation::Erase, 4096),
-            (Operation::Program, 256),
-            (Operation::Program, 256)
-        ]
+        [(Operation::Program, 256), (Operation::Program, 256)]
     );
     drop(nor);
     let image = fs::read(&path.0).unwrap();
@@ -295,9 +294,57 @@ fn file_backed_4k_nor_matches_independent_version_1_bytes_and_reopens() {
 }
 
 #[test]
+fn partially_programmed_unused_sector_requires_erase() {
+    let mut dirty = Nor::memory(SMALL).snapshot();
+    dirty[300] = 0; // Header and footer are blank, unused body is not.
+    let mut history = History::open(Nor::restore(&dirty, SMALL), ID, Retention::Preserve).unwrap();
+    history.commit(meta(1), &payload(1), &mut [0; 64]).unwrap();
+    assert_record(&mut history, 1, &payload(1), meta(1));
+    let nor = history.into_partition();
+    assert_eq!(nor.trace[0], (Operation::Erase, 512));
+    assert_eq!(nor.snapshot()[300], 0xff);
+
+    let mut nor = Nor::restore(&dirty, SMALL);
+    nor.cut = Some(Cut {
+        operation: 0,
+        bytes: 128,
+    });
+    let mut history = History::open(nor, ID, Retention::Preserve).unwrap();
+    assert_eq!(
+        history.commit(meta(1), &payload(1), &mut [0; 64]),
+        Err(Error::WriteFailed {
+            phase: WritePhase::Erase,
+            cause: FlashError::Io
+        })
+    );
+    let mut history = History::open(
+        Nor::restore(&history.into_partition().snapshot(), SMALL),
+        ID,
+        Retention::Preserve,
+    )
+    .unwrap();
+    assert_eq!(history.range().unwrap().next, cursor(1));
+    history.commit(meta(1), &payload(1), &mut [0; 64]).unwrap();
+    assert_record(&mut history, 1, &payload(1), meta(1));
+
+    // A failed blank check must not erase or program anything.
+    let mut nor = Nor::memory(SMALL);
+    nor.read_failure_after = Some(6); // Three sectors, two metadata reads each.
+    let mut history = History::open(nor, ID, Retention::Preserve).unwrap();
+    assert_eq!(
+        history.commit(meta(1), &payload(1), &mut [0; 64]),
+        Err(Error::Flash(FlashError::Io))
+    );
+    assert_eq!(history.range(), Err(Error::NeedsReopen));
+    let nor = history.into_partition();
+    assert!(nor.trace.is_empty());
+    assert!(nor.snapshot().iter().all(|byte| *byte == 0xff));
+}
+
+#[test]
 fn input_and_preserve_quota_reject_before_io_and_stale_cursors_expire() {
     let mut nor = Nor::memory(SMALL);
-    nor.read_failure = true;
+    nor.read_failure_after = Some(0);
     assert!(matches!(
         History::open(nor, ID, Retention::Preserve),
         Err(Error::Flash(FlashError::Io))
@@ -404,7 +451,6 @@ fn every_first_batch_cut_reopens_and_only_complete_footer_is_readable() {
     assert_eq!(
         trace,
         [
-            (Operation::Erase, 512),
             (Operation::Program, 64),
             (Operation::Program, 64),
             (Operation::Program, 32),

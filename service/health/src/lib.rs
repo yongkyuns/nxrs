@@ -3,6 +3,8 @@
 
 mod activity;
 mod pulse;
+pub use activity::ActivityTracker;
+pub use pulse::Pulse;
 
 /// Source data or processing state cannot support a current estimate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +33,91 @@ pub struct Activity {
     pub gaps: u32,
 }
 
+/// Motion evidence for one optical observation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MotionState {
+    Stationary,
+    Moving,
+    #[default]
+    Unknown,
+}
+
+/// A compact latest-value view of continuous stationary observations. Retains
+/// no raw acceleration or optical samples and can cross acquisition owners.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MotionWindow {
+    last: Option<Observation<Activity>>,
+    stationary_since_us: Option<u64>,
+}
+
+impl MotionWindow {
+    pub fn observe(&mut self, observation: Observation<Activity>) {
+        if self
+            .last
+            .is_some_and(|last| observation.timestamp_us <= last.timestamp_us)
+        {
+            self.clear();
+            return;
+        }
+        let continuous = self.last.is_some_and(|previous| {
+            let elapsed = observation.timestamp_us.checked_sub(previous.timestamp_us);
+            let valid = matches!((previous.value, observation.value), (Ok(a), Ok(b))
+                if !a.moving && !b.moving && a.gaps == b.gaps);
+            valid && elapsed.is_some_and(|time| time > 0 && time <= ACTIVITY_MAX_AGE_US)
+        });
+        self.stationary_since_us = match observation.value {
+            Ok(activity) if !activity.moving => {
+                if continuous {
+                    self.stationary_since_us.or(Some(observation.timestamp_us))
+                } else {
+                    Some(observation.timestamp_us)
+                }
+            }
+            _ => None,
+        };
+        self.last = Some(observation);
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Identity of this uninterrupted stationary observation interval.
+    pub fn stationary_since_us(self) -> Option<u64> {
+        self.stationary_since_us
+    }
+
+    /// Admit the complete estimated optical time interval only when it starts
+    /// after continuous stationary evidence and ends within its freshness
+    /// limit. A later movement/invalid observation suppresses older estimates.
+    pub fn motion_at(self, timestamp_us: u64, uncertainty_us: u32) -> MotionState {
+        let uncertainty_us = u64::from(uncertainty_us);
+        let Some((earliest, latest)) = timestamp_us
+            .checked_sub(uncertainty_us)
+            .zip(timestamp_us.checked_add(uncertainty_us))
+        else {
+            return MotionState::Unknown;
+        };
+        let Some(last) = self.last else {
+            return MotionState::Unknown;
+        };
+        if latest > last.timestamp_us.saturating_add(ACTIVITY_MAX_AGE_US) {
+            return MotionState::Unknown;
+        }
+        match last.value {
+            Ok(activity) if activity.moving => MotionState::Moving,
+            Ok(_)
+                if self
+                    .stationary_since_us
+                    .is_some_and(|since| earliest >= since) =>
+            {
+                MotionState::Stationary
+            }
+            _ => MotionState::Unknown,
+        }
+    }
+}
+
 /// A single selected optical channel, with native ADC units or replay signal
 /// units. A missing or invalid optical sample carries `None` rather than zero.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,8 +139,8 @@ pub struct Snapshot {
 /// delivery, recording, and the decision to publish a latest snapshot.
 #[derive(Default)]
 pub struct Health {
-    activity: activity::Estimator,
-    pulse: pulse::Estimator,
+    activity: ActivityTracker,
+    pulse: Pulse,
     latest: Snapshot,
 }
 
@@ -61,7 +148,7 @@ impl Health {
     /// Process the acceleration component of a captured 25–50 Hz IMU sample.
     /// Gyroscope values are neither used nor inferred here.
     pub fn imu(&mut self, sample: imu::ImuSample) -> Observation<Activity> {
-        let observation = self.activity.update(sample);
+        let observation = self.activity.sample(sample);
         store(&mut self.latest.activity, observation);
         match observation.value {
             Ok(activity) if !activity.moving => {}
@@ -74,10 +161,20 @@ impl Health {
     /// Process one green optical channel at 25–64 Hz, using a recent activity
     /// observation on the same device clock. No estimate is emitted during motion.
     pub fn pulse(&mut self, sample: PulseInput) -> Observation<u16> {
-        let motion = fresh(self.latest.activity, sample.timestamp_us, ACTIVITY_AGE_US)
-            .and_then(|observation| observation.value.ok())
-            .map(|activity| activity.moving);
-        let observation = self.pulse.update(sample, motion);
+        let motion = fresh(
+            self.latest.activity,
+            sample.timestamp_us,
+            ACTIVITY_MAX_AGE_US,
+        )
+        .and_then(|observation| observation.value.ok())
+        .map_or(MotionState::Unknown, |activity| {
+            if activity.moving {
+                MotionState::Moving
+            } else {
+                MotionState::Stationary
+            }
+        });
+        let observation = self.pulse.sample(sample, motion);
         store(&mut self.latest.pulse_bpm, observation);
         observation
     }
@@ -124,7 +221,7 @@ impl Health {
 
     /// Retire an optical source without retaining its previous estimate.
     pub fn pulse_stopped(&mut self, timestamp_us: u64) {
-        self.pulse = pulse::Estimator::default();
+        self.pulse = Pulse::default();
         store(
             &mut self.latest.pulse_bpm,
             Observation {
@@ -144,8 +241,8 @@ impl Health {
     /// Latest coherent view on the shared monotonic device clock. Each field
     /// retains its own observation time and expires independently.
     pub fn latest(&self, now_us: u64) -> Snapshot {
-        let activity = fresh(self.latest.activity, now_us, ACTIVITY_AGE_US);
-        let mut pulse_bpm = fresh(self.latest.pulse_bpm, now_us, PULSE_AGE_US);
+        let activity = fresh(self.latest.activity, now_us, ACTIVITY_MAX_AGE_US);
+        let mut pulse_bpm = fresh(self.latest.pulse_bpm, now_us, PULSE_MAX_AGE_US);
         if let Some(pulse) = pulse_bpm.as_mut() {
             if pulse.value.is_ok() {
                 pulse.value = match activity.and_then(|value| value.value.ok()) {
@@ -163,8 +260,9 @@ impl Health {
     }
 }
 
-const ACTIVITY_AGE_US: u64 = 200_000;
-const PULSE_AGE_US: u64 = 200_000;
+/// Maximum age of a capture-time activity observation on the device clock.
+pub const ACTIVITY_MAX_AGE_US: u64 = 200_000;
+pub const PULSE_MAX_AGE_US: u64 = 200_000;
 const TEMP_AGE_US: u64 = 15_000_000;
 
 fn store<T: Copy>(latest: &mut Option<Observation<T>>, observation: Observation<T>) {
@@ -219,5 +317,40 @@ impl Cadence {
         }
         self.0 = Some((sequence, timestamp_us, period_us));
         result
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+
+    fn activity(timestamp_us: u64, moving: bool, gaps: u32) -> Observation<Activity> {
+        Observation {
+            timestamp_us,
+            value: Ok(Activity {
+                observed_steps: 0,
+                moving,
+                gaps,
+            }),
+        }
+    }
+
+    #[test]
+    fn motion_window_requires_the_full_capture_interval_and_continuity() {
+        let mut window = MotionWindow::default();
+        window.observe(activity(100_000, false, 0));
+        window.observe(activity(140_000, false, 0));
+        assert_eq!(window.motion_at(120_000, 20_000), MotionState::Stationary);
+        assert_eq!(window.motion_at(119_999, 20_000), MotionState::Unknown);
+        assert_eq!(window.motion_at(320_001, 20_000), MotionState::Unknown);
+        window.observe(activity(180_000, true, 0));
+        assert_eq!(window.motion_at(160_000, 20_000), MotionState::Moving);
+        window.observe(activity(220_000, false, 0));
+        assert_eq!(window.stationary_since_us(), Some(220_000));
+        assert_eq!(window.motion_at(220_000, 20_000), MotionState::Unknown);
+        window.observe(activity(260_000, false, 1));
+        assert_eq!(window.stationary_since_us(), Some(260_000));
+        window.clear();
+        assert_eq!(window.motion_at(300_000, 20_000), MotionState::Unknown);
     }
 }

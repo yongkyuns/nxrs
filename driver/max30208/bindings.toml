@@ -1,0 +1,10 @@
+version = 2
+
+[[binding]]
+compatible = "adi,max30208"
+bus = "i2c"
+implementation = "Max30208"
+# Both startup and post-GPIO0 configuration use this even reference address.
+addresses = [80]
+frequencies = [100000, 400000]
+interrupt = false

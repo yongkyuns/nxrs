@@ -28,6 +28,7 @@ FIRMWARE_APPS = {
     "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
     "microduck": ("nxrs-microduck", "microduck", "microduck"),
     "smartwatch": ("nxrs-smartwatch", "smartwatch", "smartwatch"),
+    "voice-wearable": ("nxrs-voice-wearable", "voice-wearable", "voice_wearable"),
     "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
     "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
     "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
@@ -187,9 +188,14 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-ble": {"ble": "nuttx"},
                             "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-pdm": {"audio": "nuttx"},
+                            "nrf5340-dk-lcd": {"display": "nuttx"},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
+                            "nrf5340-dk-voice-offline": dict.fromkeys(
+                                ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
                             "nrf5340-dk-rtc": {},
                             "nrf5340-recording-lab": {"flash": "nuttx"},
+                            "nrf5340-dk-smartwatch": dict.fromkeys(
+                                ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"),
                             "nrf52840-dk": {},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
@@ -255,9 +261,20 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
                 expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}
+                expected["nuttx-sim-smartwatch-activity"] = {"display": "nuttx", "touch": "nuttx", "imu": "nuttx"}
+                expected["nuttx-sim-smartwatch-optical"] = {**expected["nuttx-sim-smartwatch-activity"], "ppg": "nuttx"}
+                expected["nuttx-sim-smartwatch-history"] = {
+                    **expected["nuttx-sim-smartwatch-optical"], "temperature": "nuttx",
+                    "flash": "nuttx", "settings": "nuttx",
+                }
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
                 expected["nuttx-sim-ppg"] = {"ppg": "nuttx"}
                 expected["nrf5340-codec-comparison"] = {}
+                expected["nuttx-sim-voice"] = {
+                    "audio": "nuttx", "button": "nuttx", "led": "nuttx", "battery": "nuttx",
+                    "flash": "nuttx", "settings": "nuttx",
+                }
+                expected["nuttx-sim-temperature"] = {"temperature": "nuttx"}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
@@ -345,6 +362,56 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
 
+    def test_nrf5340_watch_combines_native_sensors_display_rtc_and_storage(self):
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-smartwatch")
+        self.assertEqual(data["hal"], dict.fromkeys(
+            ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"))
+        self.assert_native(native_settings(data), "NRF53_SYSTIMER_RTC=y",
+                           "NRF53_SYSTIMER_SYSTICK=n", "NRF53_RTC0=y",
+                           "NRF53_SPI2_MASTER=y", "NRF53_SPI3_MASTER=y",
+                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "NRF53_I2C1_MASTER=y", "NRF53_I2C2_MASTER=n",
+                           "NRF53_I2C3_MASTER=n", "NRF53_PWM0=n")
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["aliases"], {"display": "display", "imu": "imu", "ppg": "optical", "battery": "pmic", "temperature": "skin"})
+        self.assertEqual(graph["resources"],
+                         {"sensor_bus": {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000},
+                          "optical_spi": {"kind": "spi", "device": "/dev/spi2", "frequency": 2000000}})
+        self.assertEqual(data["hardware"]["hal"]["imu"]["devices"]["imu"]["implementation"], "Bmi270")
+        self.assertEqual(data["hardware"]["hal"]["ppg"]["devices"]["optical"]["implementation"], "Max86141")
+        self.assertEqual(graph["devices"]["optical"]["wake"], {"kind": "periodic"})
+        self.assertEqual(graph["native_endpoints"]["display"]["device"], "/dev/lcd0")
+        self.assertEqual(data["hardware"]["hal"]["battery"]["devices"]["pmic"]["implementation"], "Npm1300")
+        self.assertEqual(graph["devices"]["pmic"]["bus"], "sensor_bus")
+        self.assertEqual(data["hardware"]["hal"]["temperature"]["devices"]["skin"]["implementation"], "Max30208")
+        self.assertEqual(graph["devices"]["skin"], {"bus": "sensor_bus", "address": 0x50,
+                                                 "compatible": "adi,max30208"})
+        self.assertEqual(data["flash"], {"device": "/dev/mtdqspi0"})
+        # Both products explicitly use the same admitted onboard NOR layout.
+        voice = PLATFORM_CONFIG.resolve("nrf5340-dk-voice-offline")
+        self.assertEqual(voice["flash"], data["flash"])
+        overlay = PLATFORMS / "nrf5340/profiles/qspi-storage.overlay.toml"
+        self.assertIn(str(overlay), data["sources"])
+        self.assertIn(str(overlay), voice["sources"])
+        self.assert_native(native_settings(data), "NRF53_QSPI=y", "MTD_CONFIG_NVS=y",
+                           "NRF5340_DK_QSPI_CONFIG_SIZE=8192", "FS_LITTLEFS=n")
+        for fixture in ("nrf5340-dk-lcd", "nrf5340-dk-buttons"):
+            profile = PLATFORM_CONFIG.resolve(fixture)
+            self.assertNotIn("flash", profile["hal"])
+            self.assertNotIn("settings", profile["hal"])
+            self.assertNotIn("NRF53_QSPI", native_settings(profile))
+
+    def test_nrf5340_lcd_uses_dedicated_checked_spim3(self):
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-lcd")
+        self.assertEqual(data["display"], {"device": "/dev/lcd0", "interface": "lcddev"})
+        self.assert_native(native_settings(data), "NRF53_SPI3_MASTER=y",
+                           "NRF53_I2C3_MASTER=n", "NRF53_SPI_MASTER_INTERRUPTS=y",
+                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "LCD_DEV=y", "LCD_NOGETRUN=y", "LCD_GC9A01=y",
+                           "LCD_GC9A01_XRES=240", "LCD_GC9A01_YRES=240",
+                           "LCD_GC9A01_FREQUENCY=8000000")
+        self.assertNotIn("NRF53_SPI2_MASTER", native_settings(data))
+
     def test_nrf5340_imu_resource_is_interrupt_driven_i2c1(self):
         data = PLATFORM_CONFIG.resolve("nrf5340-dk-imu")
         self.assert_native(native_settings(data), "NRF53_I2C1_MASTER=y", "I2C_DRIVER=y",
@@ -355,6 +422,29 @@ class FirmwareFrontendTests(unittest.TestCase):
                          {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000})
         self.assertEqual(graph["devices"]["imu"]["address"], 0x68)
         self.assertEqual(graph["devices"]["imu"]["wake"], {"kind": "periodic"})
+
+    def test_nrf5340_spi_overlay_uses_checked_interrupt_controller(self):
+        data = json.loads(self.cargo_firmware(
+            "profile", "--platform", "nrf5340-dk-imu",
+            "--manifest-path", "tests/nuttx-std/imu-qualification/Cargo.toml",
+            "--overlay", "tests/nuttx-std/imu-qualification/overlays/nrf5340-dk-bmi270-spi.toml",
+        ).stdout)
+        settings = native_settings(data)
+        self.assert_native(settings, "NRF53_SPI2_MASTER=y",
+                           "NRF53_SPI_MASTER_INTERRUPTS=y", "SPI_EXCHANGE_CHECKED=y",
+                           "SPI_DRIVER=y", "NRF53_SPI_MASTER_TIMEOUT_MS=10",
+                           "NRF53_I2C2_MASTER=n", "NRF53_PWM0=n",
+                           "BOARD_LATE_INITIALIZE=y")
+        self.assertNotIn("NRF53_I2C1_MASTER", settings)
+        self.assertNotIn("SPI_CMDDATA", settings)
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["resources"],
+                         {"sensor_spi": {"kind": "spi", "device": "/dev/spi2",
+                                         "frequency": 1000000}})
+        self.assertEqual(graph["imu_implementation"], "Bmi270Spi")
+        self.assertEqual(graph["aliases"], {"imu": "imu_spi"})
+        self.assertEqual(graph["devices"]["imu_spi"]["chip-select"], 0)
+        self.assertEqual(graph["devices"]["imu_spi"]["spi-mode"], 0)
 
     def test_cores3_sensor_resources_and_invalid_bindings(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-gnss")
@@ -682,9 +772,14 @@ class FirmwareFrontendTests(unittest.TestCase):
         profiles = {
             "home-cam": "esp32s3-camera-stream-startup",
             "motion-tracker": "m5stack-cores3-dual-imu",
-            # Capability admission for the frontend dry run; watch display geometry is tested by its host fixture.
-            "smartwatch": "m5stack-cores3-dual-imu",
+            "smartwatch": "nrf5340",
+            "voice-wearable": "nuttx-sim-voice",
         }
+        # The ordinary command has a low-level SIM device fixture. The
+        # incomplete physical board must still fail capability admission.
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.cargo_firmware("build", "voice_wearable-nrf5340_dk", "--dry-run")
+        self.assertIn("missing required capability", failure.exception.stderr)
         for app,(package,binary,command) in FIRMWARE_APPS.items():
             output = json.loads(self.cargo_firmware(
                 "build", app.replace("-", "_") + "-" + profiles.get(app, "pico2-mock").replace("-", "_"), "--dry-run",
@@ -693,6 +788,12 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertEqual(output["bin"],binary)
             self.assertEqual(output["command"],command)
             self.assertEqual(output["backend"],"nuttx")
+        watch = json.loads(self.cargo_firmware("build", "smartwatch-nrf5340", "--dry-run").stdout)
+        explicit = json.loads(self.cargo_firmware(
+            "build", "--app", "smartwatch", "--profile", "nrf5340-dk-smartwatch", "--dry-run",
+        ).stdout)
+        self.assertEqual(watch["deployment"], explicit["deployment"])
+        self.assertEqual(watch["deployment"]["platform"], "nrf5340-dk-smartwatch")
         for target in ("freenove_wroom","cores3","pico2w","nrf5340","nrf52840"):
             output=json.loads(self.cargo_firmware("build", "std_demo-" + target, "--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")

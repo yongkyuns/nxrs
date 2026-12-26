@@ -113,11 +113,14 @@ For a 4096-byte erase sector and 256-byte program unit, the usable payload
 is 3772 bytes. Twenty-two 164-byte mono IMA blocks at 20 ms/block fit, covering
 440 ms. One sector per full batch costs approximately 9.3 kB/s at that rate
 and fills a 64 MiB partition in about 2 hours or a 32 MiB partition in about
-1 hour. Smaller batches cost a higher erase rate; one 20 ms audio block per
-sector would consume 204.8 kB/s. Choose batch size from source deadlines and explicit buffer capacity. Five 640-byte PCM
-blocks fit for an uncompressed reference, using one sector per 100 ms. Each
-batch costs exactly one erase plus aligned program writes, distributed across
-the partition without a separate frequently rewritten journal.
+1 hour. Smaller batches consume space and cycle sectors faster; one 20 ms audio
+block per sector would consume 204.8 kB/s. Choose batch size from source
+deadlines and explicit buffer capacity. Five 640-byte PCM blocks fit for an
+uncompressed reference, using one sector per 100 ms. The recorder verifies
+the entire destination sector with the caller's scratch and erases only if
+any byte is programmed. Interrupted writes and overwritten records still
+require erase before reuse. Records remain distributed across the partition
+without a separate frequently rewritten journal.
 
 `History` stores fixed geometry/identity/cursor/retention state and the owned
 partition. The host test measures 56 bytes for `History<()>` (excluding the
@@ -128,7 +131,9 @@ calls. The header and footer byte arrays total 104 bytes in the encode/read
 operations. The complete compiled stack, including metadata, call frames
 and native HAL work, needs target measurement. CRC uses a 64-byte table and two
 lookups per input byte. With 256-byte scratch the 22-block example requires
-one erase, fifteen 256-byte data programs, and one 256-byte footer program.
+up to sixteen 256-byte blank-check reads, fifteen 256-byte data programs, and
+one 256-byte footer program. On dirty media it also requires one sector erase.
+A failed blank check admits no mutation and requires reopening.
 Recovery reads two fixed metadata records per sector, at most 32768 reads
 (about 1.63 MiB of logical bytes) for 64 MiB at 4 KiB/sector. Read amplification
 and latency depend on the native block device. Heap, native stack high-water,

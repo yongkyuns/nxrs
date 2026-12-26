@@ -17,8 +17,9 @@ address (`0x50`–`0x53`) and the even address with bit zero cleared for this sa
 physical device. The driver verifies part ID before configuring or retiring
 the sensor and probes only the reserved pair after an uncertain transaction.
 GPIO1 keeps its pulldown input mode and board-selected level for the remaining
-address bit. Normal profile integration must claim both addresses and provide
-the actual GPIO readiness source; this driver does not admit a board itself.
+address bit. The reference profile admits only the even address `0x50`, which remains
+stable across GPIO0 configuration. The [temperature HAL](../../hal/temperature/README.md)
+uses a bounded conversion deadline for unwired GPIO readiness.
 
 A steady-state conversion uses one three-byte I²C write (including its
 address byte), one five-byte overflow/count read and one five-byte FIFO read.

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use embedded_hal::i2c::I2c;
+use peripheral::temperature;
 
 const STATUS: u8 = 0x00;
 const INTERRUPT_ENABLE: u8 = 0x01;
@@ -172,6 +173,38 @@ impl<I: I2c> Max30208<I> {
         self.write(FIFO_CONFIG_2, FIFO_FLUSH | FIFO_READ_CLEARS_STATUS)?;
         self.read::<1>(STATUS)?;
         Ok(())
+    }
+}
+
+fn measurement_error<E>(error: Error<E>) -> temperature::Error {
+    match error {
+        Error::Bus(_) => temperature::Error::Io,
+        Error::WrongPart(_) | Error::InvalidAddress => temperature::Error::Unsupported,
+        Error::Busy => temperature::Error::Busy,
+        Error::NotPending | Error::NotReady => temperature::Error::InvalidData,
+        Error::FifoLoss => temperature::Error::Gap,
+    }
+}
+
+impl<I: I2c> temperature::Temperature for Max30208<I> {
+    // The datasheet specifies a typical 15 ms conversion. Admit one read
+    // after a 30 ms bounded wait; missing data then fails explicitly.
+    const CONVERSION_TIMEOUT_US: u32 = 30_000;
+
+    fn initialize(&mut self) -> Result<(), temperature::Error> {
+        self.initialize().map_err(measurement_error)
+    }
+
+    fn start(&mut self) -> Result<(), temperature::Error> {
+        self.start().map_err(measurement_error)
+    }
+
+    fn try_read(&mut self) -> Result<Option<f32>, temperature::Error> {
+        self.try_read().map_err(measurement_error)
+    }
+
+    fn stop(&mut self) -> Result<(), temperature::Error> {
+        self.stop().map_err(measurement_error)
     }
 }
 

@@ -2106,12 +2106,14 @@ dependencies = [
  "nxrs-imu",
  "nxrs-led",
  "nxrs-lsm6dso",
+ "nxrs-max30208",
  "nxrs-max86141",
  "nxrs-messaging",
  "nxrs-npm1300",
  "nxrs-peripheral",
  "nxrs-ppg",
  "nxrs-spi",
+ "nxrs-temperature",
  "nxrs-touch",
  "nxrs-ubx-driver",
 ]
@@ -2371,6 +2373,7 @@ name = "nxrs-max30208"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
+ "nxrs-peripheral",
 ]
 
 [[package]]
@@ -2701,10 +2704,20 @@ name = "nxrs-smartwatch"
 version = "0.1.0"
 dependencies = [
  "nxrs-battery",
+ "nxrs-connectivity-service",
  "nxrs-device",
  "nxrs-display",
+ "nxrs-flash",
+ "nxrs-health-service",
+ "nxrs-imu",
  "nxrs-messaging",
+ "nxrs-os",
+ "nxrs-ppg",
+ "nxrs-recording-service",
+ "nxrs-settings",
+ "nxrs-temperature",
  "nxrs-text",
+ "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",
 ]
@@ -2713,6 +2726,7 @@ dependencies = [
 name = "nxrs-smartwatch-qualification"
 version = "0.1.0"
 dependencies = [
+ "nxrs-device",
  "nxrs-display",
  "nxrs-smartwatch",
  "nxrs-touch",
@@ -2832,6 +2846,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-std-temperature"
+version = "0.1.0"
+dependencies = [
+ "nxrs-device",
+ "nxrs-temperature",
+]
+
+[[package]]
 name = "nxrs-std-tls-identity"
 version = "0.1.0"
 dependencies = [
@@ -2869,6 +2891,16 @@ version = "0.1.0"
 dependencies = [
  "log",
  "nxrs-tls",
+]
+
+[[package]]
+name = "nxrs-temperature"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-acquisition",
+ "nxrs-build-support",
+ "nxrs-peripheral",
 ]
 
 [[package]]
@@ -2957,6 +2989,23 @@ version = "0.1.0"
 dependencies = [
  "nxrs-display",
  "nxrs-touch",
+]
+
+[[package]]
+name = "nxrs-voice-wearable"
+version = "0.1.0"
+dependencies = [
+ "nxrs-audio",
+ "nxrs-battery",
+ "nxrs-button",
+ "nxrs-connectivity-service",
+ "nxrs-device",
+ "nxrs-flash",
+ "nxrs-led",
+ "nxrs-messaging",
+ "nxrs-recording-service",
+ "nxrs-settings",
+ "nxrs-tls",
 ]
 
 [[package]]
