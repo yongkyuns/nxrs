@@ -490,10 +490,7 @@ the same ownership principles only when that concrete boundary is introduced.
 **Capability-local provider selection is implemented.** The former global
 `nxrs-hal` / `hal/platform` binding has been removed.
 
-IMU/GNSS services acquire resources from `nxrs-imu` and `nxrs-gnss`;
-deployment binds IMU/GNSS to mock implementations for the current
-event-demo qualification profiles. This is the preferred ownership model for
-sensor services, not a rule that apps can never use HAL facades directly.
+The demos acquire sensors through `nxrs-imu` and `nxrs-gnss`. Deployment binds IMU/GNSS to mock implementations for the event-demo qualification profiles. The HALs own acquisition and normalized publication.
 
 The native camera qualification uses `nxrs-camera` and `nxrs-storage`
 for replay and recording. UDP uses `std::net::UdpSocket`. Neither app nor service manifest
@@ -507,12 +504,11 @@ that minimal images exclude unselected Rust/C providers and registrations.
 ### M4 — Prove multi-app, multi-instance configuration
 
 **Implemented.** `app/event-demo` and `app/dual-imu-demo` are separate
-ordinary Rust firmware binaries that both reuse `nxrs-imu-service` and `nxrs-navigation-services`
+ordinary Rust firmware binaries that both reuse `nxrs-imu` and `nxrs-navigation-services`
 and contain handwritten composition roots. Neither app depends on the other.
 
-The dual-IMU app creates two independent `ImuService` instances and two
-`FusionService` instances. Each IMU service independently acquires a HAL
-resource at `start_on()`; with the mock provider both resources begin at sequence
+The dual-IMU app creates two independent IMU streams and two
+`FusionService` instances. Each stream independently acquires a device; with the mock provider both resources begin at sequence
 1. The app pauses one instance while verifying the other continues, then resumes
 the paused instance. This proves multi-instance service/resource ownership
 without a registry, global HAL object, generated instance table, or universal

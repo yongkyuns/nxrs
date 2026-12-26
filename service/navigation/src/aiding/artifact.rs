@@ -67,10 +67,7 @@ impl ArtifactRequest {
         if length == 0 || length > self.max_bytes {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok((
-            decode_time(&bytes[10..22]),
-            length,
-        ))
+        Ok((decode_time(&bytes[10..22]), length))
     }
 }
 

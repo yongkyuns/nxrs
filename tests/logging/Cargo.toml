@@ -10,5 +10,3 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }
-nxrs-imu-service = { path = "../../service/imu", features = ["probe"] }
-nxrs-gnss-service = { path = "../../service/gnss", features = ["probe"] }

@@ -245,7 +245,7 @@ For NXRS, decide per consumer whether it needs current state or ordered history.
 ### Motion Tracker observations and capture
 
 Motion Tracker's acquisition callbacks publish directly through the IMU and
-GNSS services' fixed latest-value endpoints. Construction creates two independent readers
+GNSS HALs' fixed latest-value endpoints. Construction creates two independent readers
 before opening any acquisition session: one belongs to the display owner
 (including USB and satellite rendering), and one belongs to communications.
 Each `FnMut` callback exclusively owns its source publisher. The GNSS publisher

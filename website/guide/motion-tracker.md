@@ -67,9 +67,9 @@ drive runs its tracker entry directly and displays its firmware console output.
 ## What runs where
 
 <figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-product.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor services, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-product-dark.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor services, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
-  <figcaption>The quick ESP32-S3 profile selects the resources for the same portable application. The sensor services keep acquisition handles, the UI reads normalized observations, and communications owns export and pairing. The native drivers and the emulated devices run beneath those interfaces. <a href="../../docs/assets/nxrs-motion-tracker-product.svg">Open the system diagram</a>.</figcaption>
+  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-product.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor streams, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-product-dark.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor streams, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
+  <figcaption>The quick ESP32-S3 profile selects the resources for the same portable application. The application keeps sensor acquisition handles, the UI reads normalized observations, and communications owns export and pairing. The native drivers and the emulated devices run beneath those interfaces. <a href="../../docs/assets/nxrs-motion-tracker-product.svg">Open the system diagram</a>.</figcaption>
 </figure>
 
 ### How samples move between components
@@ -144,7 +144,7 @@ let primary = device::imu();
 let secondary = device::imu::secondary();
 ```
 
-The sensor composition passes these references to the IMU service, wiring the
+The sensor composition opens these references through the IMU HAL, wiring the
 portable endpoints shown above.
 
 On the [physical CoreS3 profile](../../platform/cores3/profiles/m5stack-cores3-dual-imu.toml),

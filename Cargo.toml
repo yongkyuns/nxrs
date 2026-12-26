@@ -48,8 +48,6 @@ members = [
     "shared/text",
     "shared/lock-order",
     "shared/simulation",
-    "service/imu",
-    "service/gnss",
     "service/navigation",
     "service/logging",
     "hal/radio-types",

@@ -1,7 +1,6 @@
-//! Reusable GNSS fixes, time and satellite publication, assistance and acquisition ownership.
+//! GNSS acquisition delivery, latest readings and joined shutdown.
 #![forbid(unsafe_code)]
-pub mod aiding;
-use gnss::{Device, DeviceError, Event, GnssFix, SatelliteReport, Session};
+use crate::{Device, DeviceError, Event, GnssFix, SatelliteReport, Session};
 use messaging::{
     control::{self, Control},
     reading::{self, Reading, Received, SourceState},
@@ -81,89 +80,79 @@ pub fn publication<const READERS: usize>(
     )
 }
 
-#[derive(Default)]
-pub struct GnssService;
-pub struct GnssHandle {
+pub struct Handle {
     session: Option<Box<dyn Session + Send>>,
     fault: Option<SourceState>,
 }
-// HAL delivery returns the original event by value on rejection, without allocation.
+/// Start acquisition with an ordered sink that also receives callback receipt time.
 #[allow(clippy::result_large_err)]
-impl GnssService {
-    pub fn new() -> Self {
-        #[cfg(feature = "probe")]
-        log::info!(target: "gnss-service", "configured GNSS service");
-        Self
-    }
-    pub fn start_on(
-        self,
-        device: &'static impl Device,
-        sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
-    ) -> Result<GnssHandle, DeviceError> {
-        self.open(device, None, sink)
-    }
-    /// Optional pause/status control of the same direct acquisition. No second
-    /// worker or message inbox is created. The control owner receives a retained
-    /// completion from its existing wait point.
-    pub fn start_controlled_on(
-        self,
-        device: &'static impl Device,
-        mut sink: impl FnMut(Event) -> DeliveryResult<Event> + Send + 'static,
-        wake: impl FnMut() + Send + 'static,
-    ) -> Result<(GnssHandle, Control), DeviceError> {
-        let (mut gate, control) = control::stream(wake);
-        let handle = self.start_on(device, move |event| match event.value {
-            Event::Fix(_) => gate.deliver(event.value, &mut sink),
-            Event::InvalidFrame => gate.rejected_frame(event.value),
-            _ => sink(event.value),
-        })?;
-        Ok((handle, control))
-    }
-    pub fn start_published_on<const READERS: usize>(
-        self,
-        device: &'static impl Device,
-        mut publisher: Publisher<READERS>,
-        mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
-    ) -> Result<GnssHandle, DeviceError> {
-        let fault = publisher.state();
-        self.open(device, Some(fault), move |event| {
-            publisher.record(event);
-            sink(event)
+pub fn start(
+    device: &'static impl Device,
+    sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    open(device, None, sink)
+}
+/// Optional pause/status control of the same direct acquisition. No second
+/// worker or message inbox is created. The control owner receives a retained
+/// completion from its existing wait point.
+#[allow(clippy::result_large_err)]
+pub fn start_controlled(
+    device: &'static impl Device,
+    mut sink: impl FnMut(Event) -> DeliveryResult<Event> + Send + 'static,
+    wake: impl FnMut() + Send + 'static,
+) -> Result<(Handle, Control), DeviceError> {
+    let (mut gate, control) = control::stream(wake);
+    let handle = start(device, move |event| match event.value {
+        Event::Fix(_) => gate.deliver(event.value, &mut sink),
+        Event::InvalidFrame => gate.rejected_frame(event.value),
+        _ => sink(event.value),
+    })?;
+    Ok((handle, control))
+}
+pub fn start_published<const READERS: usize>(
+    device: &'static impl Device,
+    mut publisher: Publisher<READERS>,
+    mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    let fault = publisher.state();
+    open(device, Some(fault), move |event| {
+        publisher.record(event);
+        sink(event)
+    })
+}
+#[allow(clippy::result_large_err)]
+fn open(
+    device: &'static impl Device,
+    fault: Option<SourceState>,
+    mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    let result = device.open(move |event| {
+        let original = event;
+        sink(Received {
+            value: event,
+            at: Instant::now(),
         })
-    }
-    fn open(
-        self,
-        device: &'static impl Device,
-        fault: Option<SourceState>,
-        mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
-    ) -> Result<GnssHandle, DeviceError> {
-        let result = device.open(move |event| {
-            let original = event;
-            sink(Received {
-                value: event,
-                at: Instant::now(),
-            })
-            .map_err(|error| Rejected {
-                value: original,
-                error: error.error,
-            })
-        });
-        match result {
-            Ok(session) => Ok(GnssHandle {
-                session: Some(Box::new(session)),
-                fault,
-            }),
-            Err(error) => {
-                if let Some(fault) = &fault {
-                    fault.fail();
-                }
-                Err(error)
+        .map_err(|error| Rejected {
+            value: original,
+            error: error.error,
+        })
+    });
+    match result {
+        Ok(session) => Ok(Handle {
+            session: Some(Box::new(session)),
+            fault,
+        }),
+        Err(error) => {
+            if let Some(fault) = &fault {
+                fault.fail();
             }
+            Err(error)
         }
     }
 }
-impl GnssHandle {
-    pub fn take_aiding(&mut self) -> Option<gnss::AidingHandle> {
+
+impl Handle {
+    pub fn take_aiding(&mut self) -> Option<crate::AidingHandle> {
         self.session.as_mut()?.aiding()
     }
     pub fn dropped(&self) -> u32 {
@@ -236,7 +225,7 @@ mod tests {
     #[test]
     fn explicit_join_retains_terminal_fault_for_readers() {
         let (publisher, [mut reader]) = publication::<1>(Duration::from_secs(1));
-        let mut handle = GnssHandle {
+        let mut handle = Handle {
             session: Some(Box::new(Completed)),
             fault: Some(publisher.state()),
         };

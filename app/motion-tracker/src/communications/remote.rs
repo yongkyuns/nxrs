@@ -8,7 +8,7 @@ use super::{
     aiding::{ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT},
     Endpoint, Error,
 };
-use gnss_service::aiding::{ArtifactRequest, DownloadedAssistance};
+use navigation::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
     io::{self, Read, Write},
     net::TcpStream,

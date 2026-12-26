@@ -81,7 +81,10 @@ impl Write for Stream {
     }
 }
 
-fn finish(download: &mut AssistanceDownload, stream: &mut Stream) -> io::Result<DownloadedAssistance> {
+fn finish(
+    download: &mut AssistanceDownload,
+    stream: &mut Stream,
+) -> io::Result<DownloadedAssistance> {
     for tick in 0..5000 {
         let before = stream.operations;
         let result = download.poll(stream, || 100 + tick * 10);
@@ -191,7 +194,9 @@ fn time_only_download_shares_the_bounded_transport_and_terminal_contract() {
     unavailable.extend([0; 12]);
     let mut stream = Stream::new(unavailable, 17);
     let mut download = AssistanceDownload::new(None).unwrap();
-    assert!(matches!(finish(&mut download, &mut stream), Err(error) if error.kind() == io::ErrorKind::NotFound));
+    assert!(
+        matches!(finish(&mut download, &mut stream), Err(error) if error.kind() == io::ErrorKind::NotFound)
+    );
     let operations = stream.operations;
     assert!(download.poll(&mut stream, || unreachable!()).is_err());
     assert_eq!(stream.operations, operations);
@@ -269,7 +274,11 @@ impl Drop for Directory {
 fn predicted_download_can_be_saved_and_reloaded_without_format_knowledge() {
     let query = request(Product::Predicted);
     let mut stream = Stream::new(response(query, b"opaque predicted package"), 2);
-    let received = finish(&mut AssistanceDownload::new(Some(query)).unwrap(), &mut stream).unwrap();
+    let received = finish(
+        &mut AssistanceDownload::new(Some(query)).unwrap(),
+        &mut stream,
+    )
+    .unwrap();
     let directory = Directory::new();
     let path = directory.0.join("orbits");
     let mut cache = ArtifactCache::new(&path, 4096).unwrap();

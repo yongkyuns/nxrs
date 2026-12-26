@@ -78,14 +78,14 @@ pub enum SensorFault {
 
 /// Product-selected source writers. Each writer belongs to its independent service.
 pub struct ObservationPublishers<const IMUS: usize, const READERS: usize> {
-    pub imu: [imu_service::Publisher<READERS>; IMUS],
-    pub gnss: Option<gnss_service::Publisher<READERS>>,
+    pub imu: [imu::stream::Publisher<READERS>; IMUS],
+    pub gnss: Option<gnss::stream::Publisher<READERS>>,
 }
 
 /// One consumer owns a fixed set of independent latest-value readers.
 pub struct ObservationReader<const IMUS: usize> {
-    imu: [imu_service::Reader; IMUS],
-    gnss: Option<gnss_service::Reader>,
+    imu: [imu::stream::Reader; IMUS],
+    gnss: Option<gnss::stream::Reader>,
 }
 impl<const IMUS: usize> ObservationReader<IMUS> {
     pub fn snapshot(&mut self, now: Instant) -> Snapshot<IMUS> {
@@ -114,13 +114,13 @@ pub fn publication<const IMUS: usize, const READERS: usize>(
     let mut imu_readers: [[Option<_>; READERS]; IMUS] =
         std::array::from_fn(|_| std::array::from_fn(|_| None));
     let imu = std::array::from_fn(|index| {
-        let (source, readers) = imu_service::publication(imu_fresh_for);
+        let (source, readers) = imu::stream::publication(imu_fresh_for);
         imu_readers[index] = readers.map(Some);
         source
     });
-    let mut gnss_readers: [Option<gnss_service::Reader>; READERS] = std::array::from_fn(|_| None);
+    let mut gnss_readers: [Option<gnss::stream::Reader>; READERS] = std::array::from_fn(|_| None);
     let gnss = gnss_fresh_for.map(|fresh_for| {
-        let (source, readers) = gnss_service::publication(fresh_for);
+        let (source, readers) = gnss::stream::publication(fresh_for);
         gnss_readers = readers.map(Some);
         source
     });

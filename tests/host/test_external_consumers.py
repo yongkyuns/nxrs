@@ -150,7 +150,7 @@ class ExternalConsumerTests(unittest.TestCase):
         lock = (directory / "Cargo.lock").read_bytes()
         for capability, other in (("imu", "gnss"), ("gnss", "imu")):
             tree = command("tree", "--offline", "--locked", "-e", "normal",
-                           "-p", f"nxrs-{capability}-service").stdout
+                           "-p", f"nxrs-{capability}").stdout
             for excluded in (f"nxrs-{other}", "nxrs-navigation-services",
                              "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
                 self.assertNotIn(excluded, tree)
@@ -163,8 +163,8 @@ class ExternalConsumerTests(unittest.TestCase):
                     if item.get("reason") == "compiler-artifact"}
         self.assertIn("telemetry", compiled)
         self.assertIn("navigation", compiled)
-        self.assertIn("imu_service", compiled)
-        self.assertIn("gnss_service", compiled)
+        self.assertIn("imu", compiled)
+        self.assertIn("gnss", compiled)
         self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",
                                             "execution", "linux_gio", "nxrs_motion_tracker", "sensor_fusion", "stack_algebra"}),
                         f"unexpected runtime dependencies: {sorted(compiled)}")

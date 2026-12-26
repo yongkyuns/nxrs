@@ -218,7 +218,7 @@ jobs:
           NXRS_PLATFORM: mock
         run: |
           cargo test --locked -p nxrs-simulator
-          cargo test --locked -p nxrs-imu-service -p nxrs-gnss-service --lib
+          cargo test --locked -p nxrs-imu -p nxrs-gnss --lib
           cargo test --locked -p nxrs-navigation-services --features ble --lib \
             --test active --test estimator_allocations --test collector \
             --test public_contract --test syslog_allocation

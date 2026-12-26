@@ -1,6 +1,6 @@
-//! Reusable IMU processing, latest measurements and acquisition ownership.
+//! IMU acquisition delivery, latest readings and joined shutdown.
 #![forbid(unsafe_code)]
-use imu::{Device, DeviceError, Event, ImuSample, Session};
+use crate::{Device, DeviceError, Event, ImuSample, Session};
 use messaging::{
     control::{self, Control},
     reading::{self, Reading, Received, SourceState},
@@ -42,88 +42,79 @@ pub fn publication<const READERS: usize>(
     )
 }
 
-#[derive(Default)]
-pub struct ImuService;
-pub struct ImuHandle {
+pub struct Handle {
     session: Option<Box<dyn Session + Send>>,
     fault: Option<SourceState>,
 }
-impl ImuService {
-    pub fn new() -> Self {
-        #[cfg(feature = "probe")]
-        log::info!(target: "imu-service", "configured IMU service");
-        Self
-    }
-    /// Direct ordered delivery on the HAL acquisition task. The consumer owns
-    /// its admission policy, and the HAL retains any terminal result.
-    pub fn start_on(
-        self,
-        device: &'static impl Device,
-        sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
-    ) -> Result<ImuHandle, DeviceError> {
-        self.open(device, None, sink)
-    }
-    /// Optional pause/status control of the same direct acquisition. No second
-    /// worker or message inbox is created. The control owner receives a retained
-    /// completion from its existing wait point.
-    pub fn start_controlled_on(
-        self,
-        device: &'static impl Device,
-        mut sink: impl FnMut(Event) -> DeliveryResult<Event> + Send + 'static,
-        wake: impl FnMut() + Send + 'static,
-    ) -> Result<(ImuHandle, Control), DeviceError> {
-        let (mut gate, control) = control::stream(wake);
-        let handle = self.start_on(device, move |event| match event.value {
-            Event::Sample(_) => gate.deliver(event.value, &mut sink),
-            _ => sink(event.value),
-        })?;
-        Ok((handle, control))
-    }
-    /// Publish complete latest values before calling an independent ordered sink.
-    pub fn start_published_on<const READERS: usize>(
-        self,
-        device: &'static impl Device,
-        mut publisher: Publisher<READERS>,
-        mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
-    ) -> Result<ImuHandle, DeviceError> {
-        let fault = publisher.state();
-        self.open(device, Some(fault), move |event| {
-            publisher.record(event);
-            sink(event)
+/// Start acquisition with an ordered sink that also receives callback receipt time.
+pub fn start(
+    device: &'static impl Device,
+    sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    open(device, None, sink)
+}
+/// Optional pause/status control of the same direct acquisition. No second
+/// worker or message inbox is created. The control owner receives a retained
+/// completion from its existing wait point.
+pub fn start_controlled(
+    device: &'static impl Device,
+    mut sink: impl FnMut(Event) -> DeliveryResult<Event> + Send + 'static,
+    wake: impl FnMut() + Send + 'static,
+) -> Result<(Handle, Control), DeviceError> {
+    let (mut gate, control) = control::stream(wake);
+    let handle = start(device, move |event| match event.value {
+        Event::Sample(_) => gate.deliver(event.value, &mut sink),
+        _ => sink(event.value),
+    })?;
+    Ok((handle, control))
+}
+/// Publish complete latest values before calling an independent ordered sink.
+pub fn start_published<const READERS: usize>(
+    device: &'static impl Device,
+    mut publisher: Publisher<READERS>,
+    mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    let fault = publisher.state();
+    open(device, Some(fault), move |event| {
+        publisher.record(event);
+        sink(event)
+    })
+}
+fn open(
+    device: &'static impl Device,
+    fault: Option<SourceState>,
+    mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    let result = device.open_default(move |event| {
+        let original = event;
+        sink(Received {
+            value: event,
+            at: Instant::now(),
         })
-    }
-    fn open(
-        self,
-        device: &'static impl Device,
-        fault: Option<SourceState>,
-        mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
-    ) -> Result<ImuHandle, DeviceError> {
-        let result = device.open_default(move |event| {
-            let original = event;
-            sink(Received {
-                value: event,
-                at: Instant::now(),
-            })
-            .map_err(|error| Rejected {
-                value: original,
-                error: error.error,
-            })
-        });
-        match result {
-            Ok(session) => Ok(ImuHandle {
+        .map_err(|error| Rejected {
+            value: original,
+            error: error.error,
+        })
+    });
+    match result {
+        Ok(session) => {
+            #[cfg(feature = "probe")]
+            log::info!(target: "imu", "acquisition started");
+            Ok(Handle {
                 session: Some(Box::new(session)),
                 fault,
-            }),
-            Err(error) => {
-                if let Some(fault) = &fault {
-                    fault.fail();
-                }
-                Err(error)
+            })
+        }
+        Err(error) => {
+            if let Some(fault) = &fault {
+                fault.fail();
             }
+            Err(error)
         }
     }
 }
-impl ImuHandle {
+
+impl Handle {
     pub fn dropped(&self) -> u32 {
         self.session.as_ref().map_or(0, |session| session.dropped())
     }
@@ -216,7 +207,7 @@ mod tests {
         drop(publisher);
         let finished = Arc::new(AtomicBool::new(false));
         let joins = Arc::new(AtomicUsize::new(0));
-        let mut handle = ImuHandle {
+        let mut handle = Handle {
             session: Some(Box::new(Completed(finished.clone(), joins.clone()))),
             fault: Some(fault),
         };
@@ -235,7 +226,7 @@ mod tests {
     #[test]
     fn explicit_join_retains_terminal_fault_for_readers() {
         let (publisher, [mut reader]) = publication::<1>(Duration::from_secs(1));
-        let mut handle = ImuHandle {
+        let mut handle = Handle {
             session: Some(Box::new(Completed(
                 Arc::new(AtomicBool::new(true)),
                 Arc::new(AtomicUsize::new(0)),

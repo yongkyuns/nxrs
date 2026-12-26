@@ -311,14 +311,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-gnss-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-gnss",
- "nxrs-messaging",
-]
-
-[[package]]
 name = "nxrs-gpio"
 version = "0.1.0"
 dependencies = [
@@ -337,14 +329,6 @@ dependencies = [
  "nxrs-messaging",
  "nxrs-peripheral",
  "nxrs-simulation",
-]
-
-[[package]]
-name = "nxrs-imu-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-imu",
- "nxrs-messaging",
 ]
 
 [[package]]
@@ -389,9 +373,7 @@ dependencies = [
  "micropb",
  "nxrs-connectivity-service",
  "nxrs-gnss",
- "nxrs-gnss-service",
  "nxrs-imu",
- "nxrs-imu-service",
  "nxrs-map-service",
  "nxrs-messaging",
  "nxrs-protobuf-codegen",

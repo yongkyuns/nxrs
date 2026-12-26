@@ -1,11 +1,9 @@
 //! Compose the tracker's independently owned sensor sessions and output endpoints.
-use gnss_service::{GnssHandle, GnssService};
-use imu_service::{ImuHandle, ImuService};
+use gnss::stream::Handle as GnssHandle;
+use imu::stream::Handle as ImuHandle;
 use messaging::{DeliveryError, DeliveryResult, Rejected, Sender};
+use navigation::observations::{Observation, ObservationReader, Reading, SensorFault, Snapshot};
 use navigation::FusionInputs;
-use navigation::observations::{
-    Observation, ObservationReader, Reading, SensorFault, Snapshot,
-};
 use std::sync::mpsc::TrySendError;
 use std::time::Instant;
 
@@ -28,12 +26,12 @@ impl Sensors {
         &mut self,
         index: usize,
         device: &'static impl imu::Device,
-        publisher: imu_service::Publisher<READERS>,
+        publisher: imu::stream::Publisher<READERS>,
         sender: Sender<E>,
         mut wrap: impl FnMut(Observation) -> Option<E> + Send + 'static,
     ) -> Result<(), SensorFault> {
         let fusion = self.fusion.imu(index).cloned();
-        match ImuService::new().start_published_on(device, publisher, move |event| {
+        match imu::stream::start_published(device, publisher, move |event| {
             let notice = wrap(Observation::imu(index, event.value, event.at));
             if let Some(input) = &fusion {
                 // An estimator is an independent consumer; raw measurements
@@ -55,12 +53,12 @@ impl Sensors {
     pub(super) fn start_gnss<E: Send + 'static, const READERS: usize>(
         &mut self,
         device: &'static impl gnss::Device,
-        publisher: gnss_service::Publisher<READERS>,
+        publisher: gnss::stream::Publisher<READERS>,
         sender: Sender<E>,
         mut wrap: impl FnMut(Observation) -> Option<E> + Send + 'static,
     ) -> Result<(), SensorFault> {
         let fusion = self.fusion.gnss.clone();
-        match GnssService::new().start_published_on(device, publisher, move |event| {
+        match gnss::stream::start_published(device, publisher, move |event| {
             let notice = wrap(Observation::gnss(event.value, event.at));
             let _ = fusion.accept(event.value);
             deliver(&sender, notice, event.value)

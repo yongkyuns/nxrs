@@ -2147,7 +2147,7 @@ name = "nxrs-dual-imu-demo"
 version = "0.1.0"
 dependencies = [
  "nxrs-device",
- "nxrs-imu-service",
+ "nxrs-imu",
  "nxrs-messaging",
  "nxrs-navigation-services",
 ]
@@ -2168,8 +2168,8 @@ name = "nxrs-event-demo"
 version = "0.1.0"
 dependencies = [
  "nxrs-device",
- "nxrs-gnss-service",
- "nxrs-imu-service",
+ "nxrs-gnss",
+ "nxrs-imu",
  "nxrs-messaging",
  "nxrs-navigation-services",
 ]
@@ -2217,15 +2217,6 @@ dependencies = [
  "nxrs-peripheral",
  "nxrs-simulation",
  "nxrs-ubx-driver",
-]
-
-[[package]]
-name = "nxrs-gnss-service"
-version = "0.1.0"
-dependencies = [
- "log",
- "nxrs-gnss",
- "nxrs-messaging",
 ]
 
 [[package]]
@@ -2310,15 +2301,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-imu-service"
-version = "0.1.0"
-dependencies = [
- "log",
- "nxrs-imu",
- "nxrs-messaging",
-]
-
-[[package]]
 name = "nxrs-led"
 version = "0.1.0"
 dependencies = [
@@ -2342,8 +2324,6 @@ name = "nxrs-log-qualification"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-gnss-service",
- "nxrs-imu-service",
  "nxrs-log-router",
 ]
 
@@ -2442,9 +2422,7 @@ dependencies = [
  "nxrs-display",
  "nxrs-execution",
  "nxrs-gnss",
- "nxrs-gnss-service",
  "nxrs-imu",
- "nxrs-imu-service",
  "nxrs-log-router",
  "nxrs-map-service",
  "nxrs-messaging",
@@ -2487,9 +2465,7 @@ dependencies = [
  "nxrs-connectivity-service",
  "nxrs-device",
  "nxrs-gnss",
- "nxrs-gnss-service",
  "nxrs-imu",
- "nxrs-imu-service",
  "nxrs-log-router",
  "nxrs-map-service",
  "nxrs-messaging",
@@ -2818,9 +2794,7 @@ dependencies = [
  "log",
  "nxrs-acquisition",
  "nxrs-gnss",
- "nxrs-gnss-service",
  "nxrs-imu",
- "nxrs-imu-service",
  "nxrs-log-router",
  "nxrs-navigation-services",
 ]
@@ -2832,7 +2806,6 @@ dependencies = [
  "log",
  "nxrs-device",
  "nxrs-imu",
- "nxrs-imu-service",
  "nxrs-log-router",
  "nxrs-messaging",
 ]

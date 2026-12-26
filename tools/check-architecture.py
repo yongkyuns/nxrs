@@ -83,8 +83,6 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # Numerical stack, timing and linked cost remain separately target-qualified.
     # Latest storage and acquisition ownership stay in NXRS.
     'nxrs-navigation-services': {'log', 'sensor_fusion', 'stack-algebra', 'ryu', 'micropb', 'arrayvec'},
-    'nxrs-imu-service': {'log'},
-    'nxrs-gnss-service': {'log'},
     'nxrs-log-router': {'log'},
 }
 

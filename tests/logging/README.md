@@ -1,9 +1,9 @@
-# Cross-platform service logging
+# Cross-platform logging
 
-The IMU and GNSS services emit optional diagnostics through Rust `log` with its `probe` feature.
-Qualification startup installs one logger before creating services. The IMU service's configuration
-record is the same in the desktop, browser and NuttX tests. Tracker
-measurements continue through the typed observation stream.
+Qualification installs one logger before emitting records. The desktop and
+browser fixtures emit known records through Rust `log`. The headless NuttX
+fixture checks the IMU HAL's optional acquisition-start diagnostic alongside
+real kernel and driver records. Tracker measurements use typed observations.
 
 ## Desktop
 
@@ -11,7 +11,7 @@ Call `logging::start_file(path, limit, level)` from host startup with a
 writable path and byte limit. A worker drains up to 32 queued records to
 the active file and keeps one rotated `.1` file. Call `FileLog::finish()` at
 shutdown to drain pending records and obtain any writer error or the number
-of dropped records. The file test calls the sensor services directly and
+of dropped records. The file test emits diagnostic records and
 checks that both files contain the expected records.
 
 ```sh
@@ -28,7 +28,7 @@ python tests/native/motion_tracker.py
 
 ## Browser
 
-The browser test runs the Rust service as `wasm32-unknown-unknown` in a
+The browser test runs the Rust fixture as `wasm32-unknown-unknown` in a
 dedicated worker. Open an Origin Private File System directory with
 `openArchive`, then give the Wasm instance the `nxrs_logging.emit` import
 shown in [worker.mjs](worker.mjs). The import copies each record into a

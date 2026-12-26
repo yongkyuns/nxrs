@@ -1,15 +1,13 @@
 //! Event-driven architecture demonstration.
 //!
 //! The app connects portable services and selects named IMU and GNSS devices.
-//! Services acquire and own their HAL sessions.
+//! The app owns joined HAL acquisition sessions.
 #![forbid(unsafe_code)]
 
 use std::io;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gnss_service::GnssService;
-use imu_service::ImuService;
 use messaging::control::{
     Control, ControlCompletion, ControlRequest, RequestError, RequestId, StreamStatus,
 };
@@ -139,14 +137,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let duration = duration_from_args()?;
 
     let (fusion, inputs) = FusionService::new();
-    let imu = ImuService::new();
-    let gnss = GnssService::new();
 
     let owner = thread::current();
     let wake = owner.clone();
     let mut fusion = fusion.start_with_wake(move || wake.unpark())?;
     let wake = owner.clone();
-    let (mut imu, mut imu_control) = match imu.start_controlled_on(
+    let (mut imu, mut imu_control) = match imu::stream::start_controlled(
         device::imu(),
         move |event| inputs.imu.accept(event),
         move || wake.unpark(),
@@ -160,7 +156,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err(io::Error::other(format!("sensor startup: {error:?}")).into());
         }
     };
-    let (mut gnss, mut gnss_control) = match gnss.start_controlled_on(
+    let (mut gnss, mut gnss_control) = match gnss::stream::start_controlled(
         device::gnss::primary_gnss(),
         move |event| inputs.gnss.accept(event),
         move || owner.unpark(),
@@ -180,8 +176,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     println!("EVENT_DEMO topology:");
-    println!("  ImuService  owns HAL session + typed publication on its acquisition task");
-    println!("  GnssService owns HAL session + typed publication on its acquisition task");
+    println!("  IMU HAL owns acquisition + typed publication on its acquisition task");
+    println!("  GNSS HAL owns acquisition + typed publication on its acquisition task");
     println!("  FusionService owns one bounded inbox + fusion state + owner thread");
     println!("  sensor acquisition and fusion use independent existing wait points");
     println!("  app receives retained control completions and fusion output at one wait point");

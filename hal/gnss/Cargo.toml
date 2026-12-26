@@ -22,6 +22,7 @@ cfg-if = "=1.0.5"
 nxrs-messaging = { path = "../../shared/messaging", default-features = false }
 
 [target.'cfg(not(target_os = "none"))'.dependencies]
+nxrs-messaging = { path = "../../shared/messaging", default-features = false, features = ["channels", "latest"] }
 nxrs-acquisition = { path = "../../shared/acquisition" }
 nxrs-peripheral = { path = "../../driver/peripheral" }
 

@@ -200,13 +200,13 @@ esptool.py -c esp32s3 -p PORT write_flash -fs detect -fm dio -ff 40m 0x0000 targ
 Reset the board and open NSH over USB serial. With the M135 fitted,
 use `ls /dev` to check for `i2c0`, then run `dual_imu_demo`. It reports
 `DUAL_IMU PASS` after sampling both devices and checking that one keeps
-producing output while the other sensor's service is paused. See the
+producing output while the other sensor's stream is paused. See the
 [demo source](../../app/dual-imu-demo/src/main.rs).
 
 An app with an optional IMU can use `device::imu()` on a
 profile without an IMU binding. Keep the `imu` Cargo feature enabled and
 handle `imu::DeviceError::Unsupported` from
-`ImuService::start_on()`.
+`imu::stream::start()`.
 The dual-IMU demo declares IMU as required, so the build rejects an unbound
 profile. See [Required and optional devices](profiles.md#required-and-optional-devices).
 

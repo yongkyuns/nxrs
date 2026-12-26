@@ -18,7 +18,7 @@ name = "motion-tracker"
 path = "src/main.rs"
 
 [features]
-probe = ["nxrs-navigation-services/probe", "nxrs-imu-service/probe", "nxrs-gnss-service/probe"]
+probe = ["nxrs-navigation-services/probe"]
 
 [dependencies]
 nxrs-telemetry-service = { path = "../../service/telemetry", features = ["collector-tls"] }
@@ -37,8 +37,6 @@ nxrs-boot = { path = "../../hal/boot" }
 nxrs-watchdog = { path = "../../hal/watchdog" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["channels"] }
 nxrs-navigation-services = { path = "../../service/navigation", features = ["ble"] }
-nxrs-imu-service = { path = "../../service/imu" }
-nxrs-gnss-service = { path = "../../service/gnss" }
 nxrs-time = { path = "../../hal/time" }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-execution = { path = "../../hal/execution" }

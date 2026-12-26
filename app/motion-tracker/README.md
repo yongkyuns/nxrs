@@ -87,7 +87,7 @@ aligned output and retains that selection while it remains eligible. It does
 not average the two solutions. Losing one IMU invalidates that estimator without
 transferring its calibration to the other.
 
-The app connects independent IMU and GNSS service callbacks to the bounded
+The app connects independent IMU and GNSS acquisition callbacks to the bounded
 fusion inbox during setup. Raw readings and capture continue independently of
 fusion admission. Both estimators execute sequentially on **one** worker, apart
 from display SPI transfers and communications. Inbox loss invalidates the
@@ -677,7 +677,7 @@ that expires after receiver admission is bounded by the existing receiver
 deadline; without a relay, the cache is reconsidered on the next tracker start.
 The reusable APIs also accept another caller's qualified local or phone time.
 
-The reusable APIs are `gnss_service::aiding::ArtifactRequest`,
+The reusable APIs are `navigation::aiding::ArtifactRequest`,
 `AssistanceDownload`, `AssistanceReply`, `DownloadedAssistance`, `ArtifactCache` and
 `gnss::aiding::AidingHandle::try_submit_artifact`. The shared time/orbit downloader steps a
 caller-authenticated `Read + Write` stream; it does not open a socket or own a
@@ -1061,7 +1061,7 @@ when that allowance opens. Snapshot sampling runs only after queue admission.
 Collector cadence is owned by `collector::Reports`
 and survives replacement of its TLS stream.
 
-Each sensor service publishes latest readings from its existing HAL task.
+Each sensor HAL publishes latest readings from its acquisition task.
 Telemetry combines the independent readers without depending on navigation.
 The dashboard and communications worker read them on independent deadlines.
 During full-rate export, the sensor workers also admit ordered samples to the

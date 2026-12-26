@@ -101,12 +101,12 @@ function eventCommunication(p) {
   ).join('\n    ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="680" height="644" viewBox="0 0 680 644" role="img" aria-labelledby="title description">
   <title id="title">Event-driven communication in the navigation demo</title>
-  <desc id="description">The IMU service, GNSS service and application control send typed events to a bounded inbox with 64 slots reserved at setup. One Fusion worker owns one or two independent estimators. It waits at one receive point for input or a freshness deadline, handles the input or expiry, and returns to the same wait.</desc>
+  <desc id="description">The IMU HAL, GNSS HAL and application control send typed events to a bounded inbox with 64 slots reserved at setup. One Fusion worker owns one or two independent estimators. It waits at one receive point for input or a freshness deadline, handles the input or expiry, and returns to the same wait.</desc>
 ${definitions(p, 22)}
 
   <rect width="680" height="644" rx="24" fill="${p.canvas}"/>
-  ${card({ id: 'imu', x: 24, y: 28, w: 192, h: 86, title: 'IMU service', subtitle: 'IMU samples', size: 27 })}
-  ${card({ id: 'gnss', x: 244, y: 28, w: 192, h: 86, title: 'GNSS service', subtitle: 'GNSS fixes', size: 27 })}
+  ${card({ id: 'imu', x: 24, y: 28, w: 192, h: 86, title: 'IMU HAL', subtitle: 'IMU samples', size: 27 })}
+  ${card({ id: 'gnss', x: 244, y: 28, w: 192, h: 86, title: 'GNSS HAL', subtitle: 'GNSS fixes', size: 27 })}
   ${card({ id: 'control', x: 464, y: 28, w: 192, h: 86, title: 'App control', subtitle: 'Stop request', size: 27 })}
   ${edge('imu', 'inbox', 'M120 114 V140 H214 V164')}
   ${edge('gnss', 'inbox', 'M340 114 V164')}
@@ -272,7 +272,7 @@ function trackerProduct(p) {
   ${edge('bindings','rust','M200 408 V446')}
   ${edge('config','nuttx','M776 356 H788 V844 H778',true)}
   ${group(p,'rust',24,448,752,348,'Rust application and reusable owners')}
-  ${panel({id:'sensors',x:44,y:498,w:224,h:104,title:'Sensor services',lines:['IMU / GNSS handles','Fusion inputs'],accent:p.blue})}
+  ${panel({id:'sensors',x:44,y:498,w:224,h:104,title:'Sensor streams',lines:['IMU / GNSS handles','Fusion inputs'],accent:p.blue})}
   ${panel({id:'dashboard',x:288,y:498,w:224,h:104,title:'Dashboard',lines:['Latest observations','UI and touch state']})}
   ${panel({id:'comms',x:532,y:498,w:224,h:104,title:'Communications',lines:['Telemetry capture','BLE / TLS worker']})}
   ${edge('sensors','sensor-hal','M156 602 V632')}
@@ -336,47 +336,42 @@ function homeCamProduct(p) {
 
 function trackerSoftware(p) {
   return guideFigure(p, 'Motion Tracker software communication',
-    'The IMU and GNSS HAL acquisition workers deliver typed events directly to the sensor services on those same tasks. The services publish latest observations. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs to exchange sensor data and map requests and responses.', 1070, `
-  ${group(p,'acquisition',24,20,752,296,'Acquisition tasks · HAL owns each device and worker')}
-  ${panel({id:'imu-hal',x:44,y:70,w:344,h:104,title:'IMU HAL ×2',lines:['FIFO drain on IRQ or timer','Typed imu::Event'],accent:p.blue})}
-  ${panel({id:'gnss-hal',x:412,y:70,w:344,h:104,title:'GNSS HAL',lines:['UART readiness · UBX parsing','Typed gnss::Event'],accent:p.blue})}
-  ${edge('imu-hal','imu-service','M216 174 V210')}
-  ${edge('gnss-hal','gnss-service','M584 174 V210')}
-  ${label(400,199,'Direct callbacks')}
-  ${panel({id:'imu-service',x:44,y:212,w:344,h:84,title:'IMU service',lines:['Publish latest sample']})}
-  ${panel({id:'gnss-service',x:412,y:212,w:344,h:84,title:'GNSS service',lines:['Publish fixes and status']})}
-  ${edge('imu-service','fanout','M216 296 V340 H268 V356')}
-  ${edge('gnss-service','fanout','M584 296 V340 H532 V356')}
-  ${panel({id:'fanout',x:160,y:358,w:480,h:84,title:'Publish and deliver typed events',lines:['Callbacks on the acquisition tasks']})}
-  ${panel({id:'fusion-inbox',x:44,y:532,w:224,h:92,title:'Navigation',lines:['Bounded fusion inbox'],accent:p.orange})}
-  ${panel({id:'latest',x:288,y:532,w:224,h:92,title:'Telemetry',lines:['Latest observations'],accent:p.orange})}
-  ${panel({id:'capture',x:532,y:532,w:224,h:92,title:'Telemetry',lines:['Ordered capture pool'],accent:p.orange})}
-  ${edge('fanout','fusion-inbox','M240 442 V464 H156 V530')}
-  ${edge('fanout','latest','M400 442 V530')}
-  ${edge('fanout','capture','M560 442 V464 H644 V530')}
-  ${label(168,501,'try_send','start')}
-  ${label(412,501,'publish','start')}
-  ${label(656,501,'record','start')}
-  ${panel({id:'fusion-worker',x:44,y:692,w:224,h:104,title:'Fusion worker',lines:['One computation task','Latest estimate → log'],accent:p.blue})}
-  ${panel({id:'app',x:288,y:692,w:224,h:142,title:'Application loop',lines:['32-slot event inbox','Dashboard and clock','Startup / shutdown'],accent:p.blue})}
-  ${panel({id:'comms',x:532,y:692,w:224,h:142,title:'Communications',lines:['App-owned worker','Pairs and streams','Reads capture + state'],accent:p.blue})}
-  ${edge('fusion-inbox','fusion-worker','M156 624 V690')}
-  ${edge('latest','app','M376 624 V690')}
-  ${edge('latest','comms','M424 624 V660 H600 V690')}
-  ${edge('capture','comms','M644 624 V690')}
-  ${edge('fusion-worker','app','M268 740 H286')}
-  ${edge('app','comms','M512 770 H530')}
-  ${edge('comms','app','M532 802 H514')}
-  ${panel({id:'ui-hal',x:288,y:902,w:224,h:104,title:'Display / touch HALs',lines:['Draw calls','Typed touch events']})}
-  ${panel({id:'radio',x:532,y:902,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS HALs','Sensor export ↔ maps']})}
-  ${edge('app','ui-hal','M364 834 V900')}
-  ${edge('ui-hal','app','M436 902 V836')}
-  ${edge('comms','radio','M600 834 V900')}
-  ${edge('radio','comms','M688 902 V836')}
-  ${edge('fanout','app','M160 400 H12 V856 H278 V814 H286')}
-  ${label(28,430,'Fault / clock','start')}
-  ${label(28,449,'notices','start')}
-  ${label(400,1046,'App ↔ communications: pair / stop, link notices and map exchange.')}
+    'The IMU and GNSS HAL acquisition workers publish latest observations and deliver typed events directly on their acquisition tasks. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs to exchange sensor data and map requests and responses.', 990, `
+  ${group(p,'acquisition',24,20,752,194,'Acquisition tasks · HAL owns each device and worker')}
+  ${panel({id:'imu-hal',x:44,y:70,w:344,h:129,title:'IMU HAL ×2',lines:['FIFO drain on IRQ or timer','Typed imu::Event','Publish latest sample'],accent:p.blue})}
+  ${panel({id:'gnss-hal',x:412,y:70,w:344,h:129,title:'GNSS HAL',lines:['UART readiness · UBX parsing','Typed gnss::Event','Publish fixes and status'],accent:p.blue})}
+  ${edge('imu-hal','fanout','M216 199 V256 H268 V276')}
+  ${edge('gnss-hal','fanout','M584 199 V256 H532 V276')}
+  ${panel({id:'fanout',x:160,y:278,w:480,h:84,title:'Publish and deliver typed events',lines:['Callbacks on the acquisition tasks']})}
+  ${panel({id:'fusion-inbox',x:44,y:452,w:224,h:92,title:'Navigation',lines:['Bounded fusion inbox'],accent:p.orange})}
+  ${panel({id:'latest',x:288,y:452,w:224,h:92,title:'Telemetry',lines:['Latest observations'],accent:p.orange})}
+  ${panel({id:'capture',x:532,y:452,w:224,h:92,title:'Telemetry',lines:['Ordered capture pool'],accent:p.orange})}
+  ${edge('fanout','fusion-inbox','M240 362 V384 H156 V450')}
+  ${edge('fanout','latest','M400 362 V450')}
+  ${edge('fanout','capture','M560 362 V384 H644 V450')}
+  ${label(168,421,'try_send','start')}
+  ${label(412,421,'publish','start')}
+  ${label(656,421,'record','start')}
+  ${panel({id:'fusion-worker',x:44,y:612,w:224,h:104,title:'Fusion worker',lines:['One computation task','Latest estimate → log'],accent:p.blue})}
+  ${panel({id:'app',x:288,y:612,w:224,h:142,title:'Application loop',lines:['32-slot event inbox','Dashboard and clock','Startup / shutdown'],accent:p.blue})}
+  ${panel({id:'comms',x:532,y:612,w:224,h:142,title:'Communications',lines:['App-owned worker','Pairs and streams','Reads capture + state'],accent:p.blue})}
+  ${edge('fusion-inbox','fusion-worker','M156 544 V610')}
+  ${edge('latest','app','M376 544 V610')}
+  ${edge('latest','comms','M424 544 V580 H600 V610')}
+  ${edge('capture','comms','M644 544 V610')}
+  ${edge('fusion-worker','app','M268 660 H286')}
+  ${edge('app','comms','M512 690 H530')}
+  ${edge('comms','app','M532 722 H514')}
+  ${panel({id:'ui-hal',x:288,y:822,w:224,h:104,title:'Display / touch HALs',lines:['Draw calls','Typed touch events']})}
+  ${panel({id:'radio',x:532,y:822,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS HALs','Sensor export ↔ maps']})}
+  ${edge('app','ui-hal','M364 754 V820')}
+  ${edge('ui-hal','app','M436 822 V756')}
+  ${edge('comms','radio','M600 754 V820')}
+  ${edge('radio','comms','M688 822 V756')}
+  ${edge('fanout','app','M160 320 H12 V776 H278 V734 H286')}
+  ${label(28,350,'Fault / clock','start')}
+  ${label(28,369,'notices','start')}
+  ${label(400,966,'App ↔ communications: pair / stop, link notices and map exchange.')}
 `);
 }
 
@@ -617,25 +612,22 @@ function pulseControllerCommand(p) {
 
 function navigationDataflow(p) {
   return guideFigure(p, 'Acquisition and service ownership in the navigation example',
-    'IMU IRQ or HAL timer readiness wakes a HAL worker that drains the FIFO and produces typed samples. GNSS UART readiness wakes a HAL worker that reads and parses UBX into typed fixes. The independent sensor services process normalized events in the acquisition tasks and send ordered inputs to the fusion owner. Optional stream control shares a bounded gate. Interrupts only notify acquisition.', 756, `
+    'IMU IRQ or HAL timer readiness wakes a HAL worker that drains the FIFO and produces typed samples. GNSS UART readiness wakes a HAL worker that reads and parses UBX into typed fixes. Each HAL sends ordered inputs to the fusion owner directly on its acquisition task. Optional stream control shares a bounded gate. Interrupts only notify acquisition.', 632, `
   ${panel({ id: 'imu-wake', x: 64, y: 24, w: 300, title: 'IMU readiness', lines: ['IRQ or HAL timer'] })}
   ${panel({ id: 'gnss-wake', x: 436, y: 24, w: 300, title: 'GNSS readiness', lines: ['UART readable'] })}
-  ${panel({ id: 'imu-hal', x: 64, y: 172, w: 300, title: 'IMU acquisition worker', lines: ['FIFO drain · typed Sample'], accent: p.blue })}
-  ${panel({ id: 'gnss-hal', x: 436, y: 172, w: 300, title: 'GNSS acquisition worker', lines: ['Read / UBX parse · typed Fix'], accent: p.blue })}
-  ${panel({ id: 'imu-service', x: 64, y: 324, w: 300, title: 'ImuService', lines: ['On acquisition task'] })}
-  ${panel({ id: 'gnss-service', x: 436, y: 324, w: 300, title: 'GnssService', lines: ['On acquisition task'] })}
+  ${panel({ id: 'imu-hal', x: 64, y: 172, w: 300, h: 112, title: 'IMU acquisition worker', lines: ['FIFO drain · typed Sample', 'Publish and stream control'], accent: p.blue })}
+  ${panel({ id: 'gnss-hal', x: 436, y: 172, w: 300, h: 112, title: 'GNSS acquisition worker', lines: ['Read / UBX parse · typed Fix', 'Publish and stream control'], accent: p.blue })}
   ${edge('imu-wake', 'imu-hal', 'M214 112 V170')}
   ${edge('gnss-wake', 'gnss-hal', 'M586 112 V170')}
-  ${edge('imu-hal', 'imu-service', 'M214 260 V322')}
-  ${edge('gnss-hal', 'gnss-service', 'M586 260 V322')}
-  ${label(400, 296, 'Direct acquisition callbacks')}
-  ${panel({ id: 'fusion', x: 224, y: 500, w: 352, h: 100, title: 'FusionService', lines: ['One inbox · private state'], accent: p.orange })}
-  ${edge('imu-service', 'fusion', 'M214 412 V456 H312 V498')}
-  ${edge('gnss-service', 'fusion', 'M586 412 V456 H488 V498')}
-  ${panel({ id: 'commands', x: 240, y: 656, w: 320, h: 76, title: 'Application commands', lines: ['Typed control inputs'] })}
-  ${edge('commands', 'imu-service', 'M240 694 H24 V368 H62')}
-  ${edge('commands', 'gnss-service', 'M560 694 H776 V368 H738')}
-  ${edge('commands', 'fusion', 'M400 656 V602')}
+  ${label(400, 320, 'Direct acquisition callbacks')}
+  ${panel({ id: 'fusion', x: 224, y: 376, w: 352, h: 100, title: 'FusionService', lines: ['One inbox · private state'], accent: p.orange })}
+  ${edge('imu-hal', 'fusion', 'M214 284 V344 H312 V374')}
+  ${edge('gnss-hal', 'fusion', 'M586 284 V344 H488 V374')}
+  ${panel({ id: 'commands', x: 240, y: 532, w: 320, h: 76, title: 'Application commands', lines: ['Typed control inputs'] })}
+  ${edge('commands', 'imu-hal', 'M240 570 H24 V228 H62')}
+  ${edge('commands', 'gnss-hal', 'M560 570 H776 V228 H738')}
+  ${edge('commands', 'fusion', 'M400 532 V478')}
+
 `);
 }
 

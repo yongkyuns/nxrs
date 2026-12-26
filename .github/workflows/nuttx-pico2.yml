@@ -22,8 +22,6 @@ on:
       - 'hal/pulse/**'
       - 'hal/imu/**'
       - 'hal/gnss/**'
-      - 'service/imu/**'
-      - 'service/gnss/**'
       - 'service/navigation/**'
       - 'service/logging/**'
       - 'shared/messaging/**'

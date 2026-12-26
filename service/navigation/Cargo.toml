@@ -24,8 +24,6 @@ nxrs-gnss = { path = "../../hal/gnss" }
 sensor_fusion = { git = "https://github.com/yongkyuns/imu_gnss_fusion", rev = "7364032eed356d4c6953dcae43f2687229f41feb", default-features = false, features = ["std"], optional = true }
 stack-algebra = { git = "https://github.com/yongkyuns/stack-algebra", rev = "1b56af6c405ebca63554683be78f2456662e61bf", default-features = false, features = ["robotics"], optional = true }
 
-nxrs-imu-service = { path = "../imu" }
-nxrs-gnss-service = { path = "../gnss" }
 nxrs-telemetry-service = { path = "../telemetry", optional = true }
 micropb = { version = "=0.8.0", default-features = false, features = ["encode", "enable-64bit", "container-arrayvec-0-7"], optional = true }
 arrayvec = { version = "0.7", default-features = false, optional = true }

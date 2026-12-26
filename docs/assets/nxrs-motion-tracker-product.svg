@@ -67,7 +67,7 @@
   <g id="node-sensors" data-panel="true">
     <rect x="44" y="498" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="59" y="518" width="4" height="64" rx="2" fill="#73B9E2"/>
-    <text x="156" y="530" text-anchor="middle" class="label" font-size="22">Sensor services</text>
+    <text x="156" y="530" text-anchor="middle" class="label" font-size="22">Sensor streams</text>
     <text x="156" y="557" text-anchor="middle" class="subtitle">IMU / GNSS handles</text>
     <text x="156" y="582" text-anchor="middle" class="subtitle">Fusion inputs</text>
   </g>
