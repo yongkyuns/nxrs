@@ -12,6 +12,11 @@ pub const SUPPORTED_LAYOUT_BOARDS: &[(&str, &str)] = &[
         "Raspberry Pi Pico 2 / 2 W (USB NSH)",
     ),
     ("nrf5340-dk-cpuapp", "nRF5340 DK application core"),
+    (
+        "nrf5340-dk-cpuapp-rptun",
+        "nRF5340 DK application core (RPTUN)",
+    ),
+    ("nrf52840-dk", "nRF52840 DK"),
 ];
 
 pub(super) const BUILTIN_LAYOUTS: &[BuiltinLayout] = &[
@@ -82,5 +87,29 @@ pub(super) const BUILTIN_LAYOUTS: &[BuiltinLayout] = &[
             ("CONFIG_ARCH_CHIP_NRF5340_CPUAPP", "y"),
         ],
         json: include_str!("../layouts/nrf5340-dk-cpuapp.json"),
+    },
+    BuiltinLayout {
+        id: "nrf5340-dk-cpuapp-rptun",
+        label: "nRF5340 DK application core (RPTUN)",
+        nuttx_board: "nrf5340-dk:rpmsghci_bt_cpuapp",
+        nuttx_revision: "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+        required_config: &[
+            ("CONFIG_ARCH_BOARD_NRF5340_DK", "y"),
+            ("CONFIG_ARCH_CHIP_NRF5340_CPUAPP", "y"),
+            ("CONFIG_RPTUN", "y"),
+            ("CONFIG_RAM_SIZE", "491520"),
+        ],
+        json: include_str!("../layouts/nrf5340-dk-cpuapp.json"),
+    },
+    BuiltinLayout {
+        id: "nrf52840-dk",
+        label: "nRF52840 DK",
+        nuttx_board: "nrf52840-dk:nsh",
+        nuttx_revision: "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+        required_config: &[
+            ("CONFIG_ARCH_BOARD_NRF52840_DK", "y"),
+            ("CONFIG_ARCH_CHIP_NRF52840", "y"),
+        ],
+        json: include_str!("../layouts/nrf52840-dk.json"),
     },
 ];

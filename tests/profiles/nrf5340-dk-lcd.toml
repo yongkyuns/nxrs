@@ -1,0 +1,50 @@
+# Actual 240x240 GC9A01 on dedicated DK SPIM3; no synthetic panel.
+extends = "nrf5340-dk"
+hal = { display = "nuttx" }
+
+[display]
+device = "/dev/lcd0"
+interface = "lcddev"
+
+[kconfig.values]
+NRF53_SPI3_MASTER = true
+NRF53_I2C3_MASTER = false
+NRF53_SPI_MASTER_INTERRUPTS = true
+NRF53_SPI_MASTER_TIMEOUT_MS = 10
+SPI = true
+SPI_EXCHANGE = true
+SPI_CMDDATA = true
+SPI_CALLBACK = false
+LCD = true
+LCD_DEV = true
+LCD_NOGETRUN = true
+LCD_GC9A01 = true
+LCD_GC9A01_XRES = 240
+LCD_GC9A01_YRES = 240
+LCD_GC9A01_BPP = 16
+LCD_GC9A01_SPIMODE = 0
+LCD_GC9A01_FREQUENCY = 8000000
+LCD_PORTRAIT = true
+BOARD_LATE_INITIALIZE = true
+
+[kconfig.require]
+NRF53_SPI3_MASTER = true
+NRF53_I2C3_MASTER = false
+NRF53_SPI_MASTER_INTERRUPTS = true
+NRF53_SPI_MASTER_TIMEOUT_MS = 10
+SPI = true
+SPI_EXCHANGE = true
+SPI_EXCHANGE_CHECKED = true
+SPI_CMDDATA = true
+SPI_CALLBACK = false
+LCD = true
+LCD_DEV = true
+LCD_NOGETRUN = true
+LCD_GC9A01 = true
+LCD_GC9A01_XRES = 240
+LCD_GC9A01_YRES = 240
+LCD_GC9A01_BPP = 16
+LCD_GC9A01_SPIMODE = 0
+LCD_GC9A01_FREQUENCY = 8000000
+LCD_PORTRAIT = true
+BOARD_LATE_INITIALIZE = true
