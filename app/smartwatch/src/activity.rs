@@ -90,6 +90,7 @@ impl Processor {
                 )
             }
             Event::Failed(error) => (View::Fault(error), None),
+            Event::Temperature(_) => return false,
         };
         // Publish freshness on each admitted sample. Optical processing reads
         // the motion evidence directly; the display wakes only for a visible
@@ -248,6 +249,16 @@ mod tests {
         );
         let live = reader.read();
         assert_eq!(live.steps(now), Some(1));
+        assert!(!processor.record(
+            Event::Temperature(imu::TemperatureReading {
+                sequence: 0,
+                timestamp_us: 440_000,
+                temperature_c: Ok(35.0),
+            }),
+            now,
+            |_| unreachable!(),
+        ));
+        assert_eq!(reader.read(), live);
         let expiry = now + Duration::from_micros(ACTIVITY_MAX_AGE_US - 5);
         assert_eq!(live.expiry(now), Some(expiry));
         assert_eq!(live.steps(expiry), None);
