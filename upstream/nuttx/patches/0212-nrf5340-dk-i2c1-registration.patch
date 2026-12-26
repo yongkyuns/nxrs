@@ -1,0 +1,68 @@
+diff --git a/boards/arm/nrf53/nrf5340-dk/include/board.h b/boards/arm/nrf53/nrf5340-dk/include/board.h
+index 3f448d7..26b0faf 100644
+--- a/boards/arm/nrf53/nrf5340-dk/include/board.h
++++ b/boards/arm/nrf53/nrf5340-dk/include/board.h
+@@ -128,6 +128,15 @@
+                                GPIO_VALUE_ONE | GPIO_PORT0 | GPIO_PIN(20))
+ #endif
+ 
++/* Arduino I2C pins: P1.02 SDA and P1.03 SCL, with external pull-ups. */
++
++#ifdef CONFIG_ARCH_CHIP_NRF5340_CPUAPP
++#  define BOARD_I2C1_SDA_PIN (GPIO_MCUSEL_APP | GPIO_INPUT | GPIO_FLOAT | \
++                              GPIO_DRIVE_S0D1 | GPIO_PORT1 | GPIO_PIN(2))
++#  define BOARD_I2C1_SCL_PIN (GPIO_MCUSEL_APP | GPIO_INPUT | GPIO_FLOAT | \
++                              GPIO_DRIVE_S0D1 | GPIO_PORT1 | GPIO_PIN(3))
++#endif
++
+ /* PWM Pins *****************************************************************/
+ 
+ /* PWM 0:
+diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+index 95273f3..2917cca 100644
+--- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
++++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+@@ -43,6 +43,10 @@
+ #  include <nuttx/input/buttons.h>
+ #endif
+ 
++#if defined(CONFIG_NRF53_I2C1_MASTER) && defined(CONFIG_I2C_DRIVER)
++#  include "nrf53_i2c.h"
++#endif
++
+ #ifdef CONFIG_USBMONITOR
+ #  include <nuttx/usb/usbmonitor.h>
+ #endif
+@@ -184,3 +188,6 @@ int nrf53_bringup(void)
+   int ret;
++#if defined(CONFIG_NRF53_I2C1_MASTER) && defined(CONFIG_I2C_DRIVER)
++  struct i2c_master_s *i2c;
++#endif
+ 
+ #ifdef CONFIG_FS_PROCFS
+@@ -214,6 +221,25 @@ int nrf53_bringup(void)
+     }
+ #endif /* CONFIG_DEV_GPIO */
+ 
++#if defined(CONFIG_NRF53_I2C1_MASTER) && defined(CONFIG_I2C_DRIVER)
++  /* Register the Arduino I2C bus. */
++
++  i2c = nrf53_i2cbus_initialize(1);
++  if (i2c == NULL)
++    {
++      syslog(LOG_ERR, "ERROR: Failed to initialize I2C1\n");
++      return -ENODEV;
++    }
++
++  ret = i2c_register(i2c, 1);
++  if (ret < 0)
++    {
++      nrf53_i2cbus_uninitialize(i2c);
++      syslog(LOG_ERR, "ERROR: Failed to register I2C1: %d\n", ret);
++      return ret;
++    }
++#endif
++
+ #ifdef CONFIG_INPUT_BUTTONS
+   /* Register the BUTTON driver */
+ 

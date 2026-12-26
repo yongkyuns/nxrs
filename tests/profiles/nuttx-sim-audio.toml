@@ -22,6 +22,8 @@ format = "mono-pcm16"
 [kconfig.values]
 HOST_ARM64 = true
 SIM_WALLTIME_SLEEP = true
+SCHED_TICKLESS = true
+USEC_PER_TICK = 100
 SIM_SOUND = false
 SMP = false
 NSH_PIPELINE = false
@@ -41,4 +43,6 @@ PTHREAD_STACK_DEFAULT = 32768
 
 [kconfig.require]
 HOST_MACOS = true
+SCHED_TICKLESS = true
+USEC_PER_TICK = 100
 SMP = false
