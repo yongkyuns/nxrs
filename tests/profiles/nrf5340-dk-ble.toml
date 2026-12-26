@@ -1,0 +1,49 @@
+# Native BLE HAL link qualification. The separate network-core image must
+# bring up the real Nordic controller. Hardware operation remains unqualified.
+extends = "nrf5340-dk"
+board = "nrf5340-dk:rpmsghci_bt_cpuapp"
+hal = { ble = "nuttx" }
+
+[kconfig.values]
+# The last 32 KiB of application-core SRAM is shared with the network core.
+RAM_SIZE = 491520
+NRF53_NET_BOOT = true
+NRF53_NET_POWER_ON_BOOT = true
+NRF53_NET_GPIO_ALLOW_ALL = false
+RPTUN = true
+NET = true
+NET_BLUETOOTH = true
+NETDEV_IOCTL = true
+NETDEV_LATEINIT = true
+DRIVERS_WIRELESS = true
+DRIVERS_BLUETOOTH = true
+WIRELESS = true
+WIRELESS_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+BLUETOOTH_RPMSG = true
+ALLOW_BSD_COMPONENTS = true
+SCHED_LPWORK = true
+SCHED_LPNTHREADS = 1
+SCHED_LPWORKSTACKSIZE = 4096
+BLUETOOTH_TXCMD_STACKSIZE = 4096
+BLUETOOTH_TXCONN_STACKSIZE = 4096
+BLUETOOTH_MAXSCANDATA = 64
+BLUETOOTH_MAXSCANRESULT = 32
+PREALLOC_MQ_MSGS = 32
+RPMSG_PING = false
+BTSAK = false
+
+[kconfig.require]
+RAM_SIZE = 491520
+NRF53_NET_BOOT = true
+NRF53_NET_POWER_ON_BOOT = true
+NRF53_NET_GPIO_ALLOW_ALL = false
+RPTUN = true
+NET = true
+NET_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+DRIVERS_BLUETOOTH = true
+BLUETOOTH_RPMSG = true
+SCHED_LPWORK = true
+SCHED_LPNTHREADS = 1
+PREALLOC_MQ_MSGS = 32

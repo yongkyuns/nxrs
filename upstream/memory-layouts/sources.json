@@ -115,6 +115,24 @@
     {
       "repository": "apache/nuttx",
       "revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+      "path": "boards/arm/nrf52/nrf52840-dk/configs/nsh/defconfig",
+      "url": "https://raw.githubusercontent.com/apache/nuttx/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf52/nrf52840-dk/configs/nsh/defconfig",
+      "local": "sources/nuttx/boards/arm/nrf52/nrf52840-dk/configs/nsh/defconfig",
+      "sha256": "2b6a5d5ce97a72c60870b23133054c7a336db4b5a8259e2af13e631c90c05989",
+      "bytes": 1081
+    },
+    {
+      "repository": "apache/nuttx",
+      "revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+      "path": "boards/arm/nrf52/nrf52840-dk/scripts/flash_config.ld",
+      "url": "https://raw.githubusercontent.com/apache/nuttx/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf52/nrf52840-dk/scripts/flash_config.ld",
+      "local": "sources/nuttx/boards/arm/nrf52/nrf52840-dk/scripts/flash_config.ld",
+      "sha256": "b811f4f1f16be5db39d73b38ee79c021264aa708b57d330aaa4be9aadb87179f",
+      "bytes": 3277
+    },
+    {
+      "repository": "apache/nuttx",
+      "revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
       "path": "boards/arm/nrf53/nrf5340-dk/configs/nsh_cpuapp/defconfig",
       "url": "https://raw.githubusercontent.com/apache/nuttx/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf53/nrf5340-dk/configs/nsh_cpuapp/defconfig",
       "local": "sources/nuttx/boards/arm/nrf53/nrf5340-dk/configs/nsh_cpuapp/defconfig",
