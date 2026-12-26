@@ -333,6 +333,17 @@ fallback. Native board linking, physical current and latency measurement
 remain separate qualifications.
 See the [Nordic SPIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/spim.html-concept_svj_wt2_wr).
 
+The native GC9A01 LCD lower half sends RGB565 words in panel byte order
+using 256-byte scratch and the checked SPI operation when available. Each
+rectangle holds the controller bus lock across addressing and pixel transfer.
+A failed transfer returns to the caller without marking the rectangle drawn.
+Initialization batches the panel clear and waits through the scheduler for
+reset and sleep-out timing. The write-only LCDDEV endpoint returns ENOSYS
+for unsupported reads. The native SPI model checks pixel order, bounded
+transfer counts, strided input, errors and repaint. Physical panel timing
+and current remain separate qualifications.
+See the [GC9A01 datasheet](https://www.buydisplay.com/download/ic/GC9A01A.pdf#page=38).
+
 For a complete NuttX device driver, the capability can consume that registered
 interface directly. A resource must have one active driver owner. The CoreS3
 raw-I2C profile therefore disables NuttX's BMI270 driver. Existing camera and

@@ -1,11 +1,13 @@
 //! Host-injected resource checks; no physical GPIO is accessed.
 #![cfg(unix)]
 use embedded_hal::digital::InputPin;
+use gpio::Edge;
 use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
 struct State {
     wrong_type: bool,
+    falling: bool,
     read_failed: bool,
     detach_failed: bool,
     registered: usize,
@@ -20,9 +22,9 @@ mod ffi {
     pub fn irq_timestamp(_: i32) -> io::Result<Option<(usize, u64)>> {
         Ok(None)
     }
-    pub fn irq_check(_: i32) -> io::Result<()> {
+    pub fn irq_check(_: i32, edge: Edge) -> io::Result<()> {
         STATE.with_borrow(|s| {
-            if s.wrong_type {
+            if s.wrong_type || s.falling != (edge == Edge::Falling) {
                 Err(io::Error::other("type"))
             } else {
                 Ok(())
@@ -96,4 +98,19 @@ fn drop_failure_notifies_owner_exactly_once() {
     drop(Interrupt::open_rising("/dev/null", || failures.set(failures.get() + 1)).unwrap());
     assert_eq!(failures.get(), 1);
     STATE.with_borrow(|s| assert_eq!((s.registered, s.unregisters), (1, 1)));
+}
+
+#[test]
+fn falling_edge_is_explicit_and_not_admitted_by_rising_api() {
+    STATE.set(State {
+        falling: true,
+        ..State::default()
+    });
+    assert_eq!(
+        Interrupt::open_rising("/dev/null", || {}).err(),
+        Some(gpio::Error::Unsupported)
+    );
+    let pin = Interrupt::open_falling("/dev/null", || panic!("cleanup failed")).unwrap();
+    drop(pin);
+    STATE.with_borrow(|s| assert_eq!((s.registered, s.unregisters), (0, 1)));
 }
