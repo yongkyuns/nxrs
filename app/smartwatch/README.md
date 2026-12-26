@@ -100,22 +100,19 @@ MAX30208 shares I2C1 at the stable even address 0x50, using the cooperative
 conversion deadline without an extra worker.
 The [display wiring](../../hal/display/README.md#nrf5340-dk-physical-panel-qualification)
 and [DK bus bindings](../../platform/nuttx/resources/nrf5340-dk.toml) specify
-the connections. IMU and optical
-acquisition use periodic FIFO readiness because no sensor interrupt pins
-are selected. Touch and BLE are optional and unbound in this reference.
+the connections. IMU and optical acquisition use periodic FIFO readiness
+because no sensor interrupt pins are selected. Touch and BLE are optional and unbound in this reference.
 The selected onboard QSPI NOR overlay shares an 8 KiB NVS partition and
 separate raw history partition configuration with the voice recorder.
 
-The display/IMU/optical Cortex-M33 Rust/NuttX baseline linked with 191,208 bytes of flash
-and 9,416 bytes of static SRAM; all 134 ABI checks and the target math check
-passed. The ELF contains the actual native sensor/device implementations and
-the RTC idle path executes WFI. The two SPI masters reserve 512 bytes each
-for DMA, and the I2C master reserves 128 bytes; these buffers are included
-in the static SRAM total. These measurements precede the PMIC and history
-addition. The combined storage, PMIC and temperature build, runtime heap,
-stack high-water,
-sensor timing, physical panel output and power consumption still require
-qualification.
+The normal Cortex-M33 Rust/NuttX image linked from the clean integrated
+source with 231,484 bytes of flash and 10,124 bytes of static SRAM.
+All 134 target ABI and math checks passed. The ELF and generated bindings
+confirm the selected sensors, native LCDDEV, QSPI/NVS history and tickless
+RTC idle path executing WFI. Native DMA storage includes 512 bytes for each
+of the two SPI masters and QSPI, and 128 bytes for I2C. These are part of the
+static SRAM total. Runtime heap, stack high-water, sensor timing, physical
+panel output and power consumption require physical qualification.
 
 ## Resource and lifecycle contract
 
@@ -127,9 +124,9 @@ panel keeps a full frame for verification outside firmware memory.
 
 The scene compares header, main content, health cards and tab selection.
 Unchanged scenes send zero pixel bytes; a minute change on the watch face
-transfers the 96-row main region (46,080 bytes). An assumed 32 MHz SPI panel
-would require at least 28.8 ms for a full transfer and 11.52 ms for that update,
-before commands, driver overhead and scheduling.
+transfers the 96-row main region (46,080 bytes). The reference DK's 8 MHz
+SPI panel requires at least 115.2 ms for a full transfer and 46.08 ms for
+that update on the wire, before commands, driver overhead and scheduling.
 
 The application uses one bounded 16-event inbox for the existing touch owner
 and a coalesced latest-state refresh hint. It waits on touch, health changes,
