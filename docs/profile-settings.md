@@ -59,7 +59,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `devices.*.address` | integer. Allowed 52, 104, 105, 106, 107. Minimum 0. Maximum 127 | I²C seven-bit device address. |
 | `devices.*.bus` | string | ID of the resource used by this device. |
 | `devices.*.chip-select` | integer. Minimum 0. Maximum 65535 | SPI chip-select ID as defined by the board binding. |
-| `devices.*.compatible` | string. Allowed bosch,bmi270, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
+| `devices.*.compatible` | string. Allowed bosch,bmi270, nordic,npm1300, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
 | `devices.*.navigation-period-ms` | integer. Minimum 40. Maximum 10000 | GNSS navigation period in milliseconds. |
 | `devices.*.pps` | string | Optional GNSS pulse-per-second GPIO interrupt resource ID. |
 | `devices.*.spi-mode` | integer. Allowed 0, 3. Minimum 0. Maximum 3 | SPI clock polarity and phase mode. |
@@ -199,6 +199,7 @@ The selected product catalogue determines the available drivers. The SDK catalog
 
 | Capability | Compatible | Bus | Addresses / modes | Speeds | IRQ wake |
 | --- | --- | --- | --- | --- | --- |
+| battery | `nordic,npm1300` | i2c | 0x6b | 100000, 400000 | false |
 | battery | `x-powers,axp2101-fuel-gauge` | i2c | 0x34 | 100000, 400000 | false |
 | gnss | `u-blox,neo-m9n` | uart |  | 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600 |  |
 | imu | `bosch,bmi270` | i2c | 0x68, 0x69 | 100000, 400000 | true |
