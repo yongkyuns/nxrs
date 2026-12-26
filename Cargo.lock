@@ -2700,6 +2700,7 @@ dependencies = [
  "nxrs-imu",
  "nxrs-imu-service",
  "nxrs-messaging",
+ "nxrs-ppg",
  "nxrs-text",
  "nxrs-touch",
  "nxrs-ui-service",

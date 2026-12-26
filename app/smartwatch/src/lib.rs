@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod activity;
+mod optical;
 mod runtime;
 pub use runtime::run;
 
