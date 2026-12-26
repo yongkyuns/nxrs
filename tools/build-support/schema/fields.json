@@ -20,7 +20,7 @@
     "requires-qemu": {"type": "boolean", "description": "Whether the selected configuration requires QEMU."},
     "hal": {
       "type": "object",
-      "description": "Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.",
+      "description": "Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability.",
       "additionalProperties": {"type": "string", "description": "Provider name. The value none leaves a capability unbound."},
       "x-nxrs-overlay": true
     },
@@ -281,7 +281,8 @@
       "type": "object",
       "description": "Display endpoint.",
       "properties": {
-        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "interface": {"type": "string", "description": "NuttX LCD character-device interface or ILI9342C command/data SPI interface.", "enum": ["lcddev", "ili9342c-spi"], "default": "ili9342c-spi"}
       },
       "additionalProperties": false,
       "required": ["device"]

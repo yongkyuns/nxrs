@@ -1,5 +1,5 @@
 use super::{Failure, Result};
-use detection_service::wire::{VideoFrame, MAX_VIDEO_BYTES};
+use person_detection::wire::{VideoFrame, MAX_VIDEO_BYTES};
 use std::collections::VecDeque;
 use std::io::Read;
 
@@ -127,7 +127,7 @@ pub fn insertion_point(packet: &[u8]) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use detection_service::wire::Version;
+    use person_detection::wire::Version;
 
     #[test]
     fn only_the_exact_queued_picture_can_consume_an_annotation() {

@@ -2,10 +2,12 @@
 use detector::DeviceError;
 use std::cell::Cell;
 // The host test uses the real scoped context implementation with injected ABI.
-extern crate self as execution;
-#[path = "../../execution/src/platform/nuttx/ffi/vector.rs"]
+extern crate self as os;
+#[path = "../../../os/src/platform/nuttx/ffi/vector.rs"]
 mod vector;
-pub use vector::with_vector_context;
+pub mod execution {
+    pub use crate::vector::with_vector_context;
+}
 #[path = "../src/platform/nuttx/ffi/mod.rs"]
 mod context;
 thread_local! {

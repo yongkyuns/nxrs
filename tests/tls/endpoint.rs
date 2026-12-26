@@ -95,7 +95,7 @@ fn transaction(
         }
         let start = Instant::now();
         let mut http =
-            stream_service::HttpSession::new(vec![0; 16_384], stream_service::Options::default())
+            media_stream::HttpSession::new(vec![0; 16_384], media_stream::Options::default())
                 .map_err(|_| tls::Error::Capacity)?;
         assert!(http.accept(connection, 0));
         let mut offered = None;

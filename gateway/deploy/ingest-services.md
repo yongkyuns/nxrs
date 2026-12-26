@@ -118,7 +118,7 @@ to revocation persistence or camera acquisition is made here.
 ## Interoperability and lifecycle test
 
 `gateway/tests/build_camera_source.py` compiles the actual repository
-`hal/camera/src/api.rs` and `service/stream/src/{lib,server}.rs` into a native test
+`hal/camera/src/api.rs` and `service/media-stream/src/{lib,server}.rs` into a native test
 owner. The owner supplies generated JPEGs and controls pause/resume through stdin;
 it does not reimplement HTTP or multipart framing. Source SHA-256 values are
 printed in CI. Provider selection, sensor drivers and the NuttX application are
