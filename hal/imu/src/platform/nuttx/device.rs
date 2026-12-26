@@ -75,14 +75,14 @@ impl<S: Imu> Device<S> {
     }
 
     /// Apply optional sensor setup before publication, retaining cleanup on failure.
-    pub(super) fn prepare(
+    pub(super) fn prepare<P>(
         mut self,
-        configure: impl FnOnce(&mut S) -> Result<(), peripheral::imu::Error>,
-    ) -> Result<Self, DeviceError> {
-        if let Err(error) = configure(&mut self.sensor) {
-            return Err(self.cleanup().err().unwrap_or(error.into()));
+        configure: impl FnOnce(&mut S) -> Result<P, peripheral::imu::Error>,
+    ) -> Result<(Self, P), DeviceError> {
+        match configure(&mut self.sensor) {
+            Ok(prepared) => Ok((self, prepared)),
+            Err(error) => Err(self.cleanup().err().unwrap_or(error.into())),
         }
-        Ok(self)
     }
 
     pub(super) fn applied_config(&self) -> AppliedConfig {
@@ -94,7 +94,7 @@ impl<S: Imu> Device<S> {
         stop: &AtomicBool,
         wake: &File,
         emit: &mut dyn FnMut(Event) -> bool,
-        mut observe: impl FnMut(&mut S),
+        mut observe: impl FnMut(&mut S, &mut dyn FnMut(Event) -> bool) -> bool,
     ) -> Result<(), DeviceError> {
         let mut sequence = 0u64;
         let sample_interval_us = 1_000_000_000u32.div_ceil(self.applied.rate_millihz);
@@ -142,7 +142,9 @@ impl<S: Imu> Device<S> {
                         let now = Instant::now();
                         if count != 0 {
                             progress_deadline = now + progress_window;
-                            observe(&mut self.sensor);
+                            if !observe(&mut self.sensor, emit) {
+                                break;
+                            }
                         } else if now >= progress_deadline {
                             return Err(DeviceError::SampleTimeout);
                         } else if pending && !self.signal.retry(wake, period, progress_deadline)? {
