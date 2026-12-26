@@ -180,6 +180,7 @@
       "0209-nrf5340-dk-pdm-audio.patch",
       "0210-nrf53-rtc-tickless-deadlines.patch",
       "0211-nrf53-twim-dma-completion.patch",
+      "0212-nrf5340-dk-i2c1-registration.patch",
       "0215-spi-checked-exchange.patch",
       "0216-nrf53-spim-bounded-dma.patch"
     ]
