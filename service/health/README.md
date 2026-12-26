@@ -10,8 +10,8 @@ physical sensor or clinical validation.
 
 Reuse the existing BMI270/IMU acquisition and FIFO path. Supply `Health::imu`
 with the normalized `imu::ImuSample` when capture time is available, and call
-`Health::pulse` for one selected green optical channel. The [MAX86141 chip driver](../../driver/max86141/README.md) provides raw tagged
-FIFO data. The future acquisition HAL owns channel identity, ADC validity, FIFO loss and hardware timing;
+`Health::pulse` for one selected green optical channel. The [PPG HAL](../../hal/ppg/README.md) delivers ordered normalized optical
+intensity with capture-time uncertainty and terminal signal or FIFO faults.
 `PulseInput` describes the selected algorithm input. Do not feed interleaved
 channels to this processor or convert a missing optical sample to zero. Both
 sources use the shared monotonic microsecond clock. Deliver acceleration up to
