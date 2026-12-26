@@ -90,8 +90,29 @@ pub(crate) fn render_instances(
             Some(_) => return Err("PPS requires a GPIO interrupt resource".into()),
             None => String::new(),
         };
+        let optical = if let Some(settings) = &device.ppg {
+            let fields = [
+                "led",
+                "current-code",
+                "sample-rate-hz",
+                "adc-range-ua",
+                "capacitance-pf",
+            ];
+            let values = fields
+                .iter()
+                .map(|field| {
+                    settings[field]
+                        .as_u64()
+                        .map(|value| value.to_string())
+                        .ok_or_else(|| format!("missing PPG setting {field}"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            format!(", ppg = ({})", values.join(", "))
+        } else {
+            String::new()
+        };
         source.push_str(&format!(
-            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {reference}{period}{pps});\n"
+            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {reference}{period}{pps}{optical});\n"
         ));
         instances.insert(id, name);
     }

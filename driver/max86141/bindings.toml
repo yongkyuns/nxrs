@@ -1,0 +1,10 @@
+version = 2
+
+[[binding]]
+compatible = "adi,max86141"
+bus = "spi"
+implementation = "Max86141"
+frequencies = [1_000_000, 2_000_000, 4_000_000]
+modes = [0]
+interrupt = true
+interrupt-trigger = "falling"

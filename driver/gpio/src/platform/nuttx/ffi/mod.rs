@@ -44,16 +44,16 @@ unsafe extern "C" {
     fn gpio_resource_irq_read(fd: c_int) -> c_int;
 }
 
-pub(super) fn irq_check(fd: c_int) -> io::Result<()> {
+pub(super) fn irq_check(fd: c_int, edge: crate::Edge) -> io::Result<()> {
     // SAFETY: live GPIO descriptor; checks native pin configuration without mutation.
-    if unsafe { gpio_resource_irq_check(fd) } < 0 {
+    if unsafe { gpio_resource_irq_check_edge(fd, edge == crate::Edge::Falling) } < 0 {
         Err(io::Error::last_os_error())
     } else {
         Ok(())
     }
 }
 unsafe extern "C" {
-    fn gpio_resource_irq_check(fd: c_int) -> c_int;
+    fn gpio_resource_irq_check_edge(fd: c_int, falling: bool) -> c_int;
 }
 
 pub(super) fn check_pin(fd: c_int, output: bool) -> io::Result<()> {

@@ -7,12 +7,18 @@
 #ifdef CONFIG_DEV_GPIO
 #include <nuttx/ioexpander/gpio.h>
 #include <sys/ioctl.h>
-int gpio_resource_irq_check(int fd)
+int gpio_resource_irq_check_edge(int fd, bool falling)
 {
   enum gpio_pintype_e type;
   if (ioctl(fd, GPIOC_PINTYPE, (unsigned long)(uintptr_t)&type) < 0) return -1;
-  if (type != GPIO_INTERRUPT_RISING_PIN) { errno = EINVAL; return -1; }
+  enum gpio_pintype_e expected = falling ? GPIO_INTERRUPT_FALLING_PIN :
+                                          GPIO_INTERRUPT_RISING_PIN;
+  if (type != expected) { errno = EINVAL; return -1; }
   return 0;
+}
+int gpio_resource_irq_check(int fd)
+{
+  return gpio_resource_irq_check_edge(fd, false);
 }
 int gpio_check_pin(int fd, bool output)
 {
@@ -56,8 +62,10 @@ int gpio_resource_irq_timestamp(int fd, uint64_t *time_us, size_t *sequence)
 /* The package can be linked by mock-only products without the GPIO ABI. */
 int gpio_check_pin(int fd, bool output)
 { (void)fd; (void)output; errno = ENOTSUP; return -1; }
+int gpio_resource_irq_check_edge(int fd, bool falling)
+{ (void)fd; (void)falling; errno = ENOTSUP; return -1; }
 int gpio_resource_irq_check(int fd)
-{ (void)fd; errno = ENOTSUP; return -1; }
+{ return gpio_resource_irq_check_edge(fd, false); }
 int gpio_resource_irq_register(int fd)
 { (void)fd; errno = ENOTSUP; return -1; }
 int gpio_resource_irq_unregister(int fd)

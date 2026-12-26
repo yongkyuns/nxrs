@@ -1,10 +1,11 @@
 use super::{ffi, Error};
+use crate::Edge;
 use std::{
     fs::{File, OpenOptions},
     os::fd::AsRawFd,
 };
 
-/// An owned rising-edge GPIO registration. ISR notification storage belongs to
+/// An owned GPIO edge registration. ISR notification storage belongs to
 /// NuttX; no Rust function or context is registered in interrupt context.
 pub struct Interrupt<F> {
     file: File,
@@ -17,9 +18,12 @@ impl<F: Fn()> Interrupt<F> {
     /// The supplied hook runs synchronously in task context if registration
     /// rollback or teardown fails, including during Drop. The owner must retain
     /// that uncertainty and prevent unsafe reacquisition. The hook must not panic.
-    /// Only rising-edge endpoints are currently supported.
     pub fn open_rising(path: &str, on_cleanup_failure: F) -> Result<Self, Error> {
         Self::open_rising_with_context(path, on_cleanup_failure, |notify| notify())
+    }
+
+    pub fn open_falling(path: &str, on_cleanup_failure: F) -> Result<Self, Error> {
+        Self::open_with_context(path, Edge::Falling, on_cleanup_failure, |notify| notify())
     }
 }
 
@@ -30,6 +34,16 @@ impl<F> Interrupt<F> {
         context: F,
         on_cleanup_failure: fn(&F),
     ) -> Result<Self, Error> {
+        Self::open_with_context(path, Edge::Rising, context, on_cleanup_failure)
+    }
+
+    /// The native pin must be registered with the requested polarity.
+    pub fn open_with_context(
+        path: &str,
+        edge: Edge,
+        context: F,
+        on_cleanup_failure: fn(&F),
+    ) -> Result<Self, Error> {
         let file = OpenOptions::new().read(true).open(path).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 Error::Unsupported
@@ -37,7 +51,7 @@ impl<F> Interrupt<F> {
                 Error::Io
             }
         })?;
-        ffi::irq_check(file.as_raw_fd()).map_err(|_| Error::Unsupported)?;
+        ffi::irq_check(file.as_raw_fd(), edge).map_err(|_| Error::Unsupported)?;
         let mut resource = Self {
             file,
             registered: true,
