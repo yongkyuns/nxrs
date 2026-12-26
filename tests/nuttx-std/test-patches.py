@@ -44,6 +44,67 @@ def function_definition(text, signature):
 
 
 class PatchSeriesTests(unittest.TestCase):
+    def test_nrf53_qspi_owns_dma_until_ready(self):
+        api = "include/nuttx/spi/qspi.h"
+        source, _, _, _ = self.fixture("nuttx", (api,))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        driver = source / "arch/arm/src/nrf53"
+        code = (driver / "nrf53_qspi.c").read_text()
+        registers = (driver / "hardware/nrf53_qspi.h").read_text()
+        types = (source / api).read_text()
+        (self.base / "nrf53-qspi-implementation.h").write_text(
+            code[code.index("#if ((NRF53_PCLK192M_FREQ"):])
+        (self.base / "nrf53-qspi-registers.h").write_text(
+            registers[registers.index("#define NRF53_QSPI_TASKS_ACTIVATE_OFFSET"):
+                      registers.rindex("#endif")])
+        (self.base / "nrf53-qspi-api.h").write_text(
+            types[types.index("#define QSPICMD_ADDRESS"):
+                  types.index("\n};", types.index("struct qspi_dev_s\n{")) + 3])
+        binary = self.base / "nrf53-qspi"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-Wno-unused-variable", "-Wno-sign-compare",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            "-I", str(self.base), str(ROOT / "tests/nuttx-std/nrf53-qspi.c"),
+            "-o", str(binary),
+        ], check=True)
+        subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_mx25rxx_reports_failed_media_operations(self):
+        api = "include/nuttx/spi/qspi.h"
+        mtd = "include/nuttx/mtd/mtd.h"
+        ioctl = "include/nuttx/fs/ioctl.h"
+        source, _, _, _ = self.fixture("nuttx", (api, mtd, ioctl))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        code = (source / "drivers/mtd/mx25rxx.c").read_text()
+        types = (source / api).read_text()
+        mtd_types = (source / mtd).read_text()
+        ioctls = (source / ioctl).read_text()
+        (self.base / "mx25rxx-implementation.h").write_text(
+            code[code.index("#define MX25R_READ"):])
+        (self.base / "mx25rxx-api.h").write_text(
+            types[types.index("#define QSPI_LOCK"):
+                  types.index("\n};", types.index("struct qspi_dev_s\n{")) + 3])
+        (self.base / "mx25rxx-mtd.h").write_text(
+            mtd_types[mtd_types.index("struct mtd_geometry_s\n{"):
+                      mtd_types.index("\n};", mtd_types.index("struct mtd_dev_s\n{")) + 3])
+        (self.base / "mx25rxx-partition.h").write_text(
+            ioctls[ioctls.index("struct partition_info_s\n{"):
+                   ioctls.index("\n};", ioctls.index("struct partition_info_s\n{")) + 3])
+        for mode in ([], ["-DCONFIG_MX25RXX_SECTOR512"]):
+            with self.subTest(mode=mode):
+                binary = self.base / "mx25rxx"
+                subprocess.run([
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-parameter", "-Wno-sign-compare",
+                    "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    *mode, "-I", str(self.base),
+                    str(ROOT / "tests/nuttx-std/mx25rxx.c"), "-o", str(binary),
+                ], check=True)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
         source, upstream, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
