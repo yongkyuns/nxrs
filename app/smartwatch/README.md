@@ -252,6 +252,14 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-history/nuttx/nuttx --history
 ```
 
+All three native commands passed with the current recorder. Both one-minute
+records matched the independent byte/CRC oracle, including distinct source IDs,
+36.25°C and the independent pulse validity. On SIM the history screen and return
+reached the expected LCDDEV pixels in 480 and 472 microseconds respectively.
+The storage task's observed high-water was 2,680 bytes (69,200-byte SIM reservation).
+Whole-SIM heap returned to 1,398,048 bytes after each run, 512 bytes above its
+first-use baseline, with peak 1,962,832 bytes and no retained watch tasks.
+
 Physical timing, panel/touch, power policy, secure credential provisioning and
 native radio admission remain [#674](https://github.com/yongkyuns/nxrs/issues/674)
 qualification gates. The host TLS peer and native offline SIM test exercise
