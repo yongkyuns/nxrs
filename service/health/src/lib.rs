@@ -74,9 +74,13 @@ impl Health {
     /// Process one green optical channel at 25–64 Hz, using a recent activity
     /// observation on the same device clock. No estimate is emitted during motion.
     pub fn pulse(&mut self, sample: PulseInput) -> Observation<u16> {
-        let motion = fresh(self.latest.activity, sample.timestamp_us, ACTIVITY_AGE_US)
-            .and_then(|observation| observation.value.ok())
-            .map(|activity| activity.moving);
+        let motion = fresh(
+            self.latest.activity,
+            sample.timestamp_us,
+            ACTIVITY_MAX_AGE_US,
+        )
+        .and_then(|observation| observation.value.ok())
+        .map(|activity| activity.moving);
         let observation = self.pulse.update(sample, motion);
         store(&mut self.latest.pulse_bpm, observation);
         observation
@@ -144,7 +148,7 @@ impl Health {
     /// Latest coherent view on the shared monotonic device clock. Each field
     /// retains its own observation time and expires independently.
     pub fn latest(&self, now_us: u64) -> Snapshot {
-        let activity = fresh(self.latest.activity, now_us, ACTIVITY_AGE_US);
+        let activity = fresh(self.latest.activity, now_us, ACTIVITY_MAX_AGE_US);
         let mut pulse_bpm = fresh(self.latest.pulse_bpm, now_us, PULSE_AGE_US);
         if let Some(pulse) = pulse_bpm.as_mut() {
             if pulse.value.is_ok() {
@@ -163,7 +167,8 @@ impl Health {
     }
 }
 
-const ACTIVITY_AGE_US: u64 = 200_000;
+/// Maximum age of a capture-time activity observation on the device clock.
+pub const ACTIVITY_MAX_AGE_US: u64 = 200_000;
 const PULSE_AGE_US: u64 = 200_000;
 const TEMP_AGE_US: u64 = 15_000_000;
 

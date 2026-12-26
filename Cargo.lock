@@ -2703,6 +2703,8 @@ dependencies = [
  "nxrs-battery",
  "nxrs-device",
  "nxrs-display",
+ "nxrs-health-service",
+ "nxrs-imu",
  "nxrs-messaging",
  "nxrs-text",
  "nxrs-touch",
@@ -2713,6 +2715,7 @@ dependencies = [
 name = "nxrs-smartwatch-qualification"
 version = "0.1.0"
 dependencies = [
+ "nxrs-device",
  "nxrs-display",
  "nxrs-smartwatch",
  "nxrs-touch",
