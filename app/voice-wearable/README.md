@@ -211,15 +211,24 @@ cargo nxrs build --app voice-wearable --profile nuttx-sim-voice \
 python3 tests/nuttx-std/voice/sim.py target/nuttx-sim-voice/nuttx/nuttx
 ```
 
-The AArch64 NuttX SIM run verified three clips from PTT, memo and
+Two AArch64 NuttX SIM runs verified three clips each from PTT, memo and
 extended capture with consecutive sample offsets, exact IMA bytes and
-committed terminal records. Native task stack high-water was 13,840 bytes
-for the voice owner, 1,616 for the button, 3,600 for microphone acquisition
-and 1,120 for the fake audio driver. The two audio tasks disappeared after
-capture. SIM stack reservations include host padding. These measurements
-qualify the local SIM path; Nordic memory, timing and hardware remain
-separate. The encrypted peer workflow is covered by the native host TLS
-fixture.
+committed terminal records. The extended clips contained 50,240 and 49,920
+samples and sustained 49.745–49.751 blocks/s. The batch-start timestamps give
+20,099.5–20,118.5 µs mean block intervals between adjacent committed batches.
+The original 10 ms simulator scheduler tick rounded a 20 ms fake-audio
+sleep to 30 ms (33.37 blocks/s). The shared audio fixture now selects the
+native tickless 100 µs clock. This measures source block observation, before
+encoding and commit. Physical PDM timing remains separate.
+
+Native task stack high-water was 13,840 bytes for the voice owner, 1,824
+for the button, 3,600 for microphone acquisition and 1,216 for the fake
+audio driver. The two audio tasks disappeared after capture. Whole SIM heap
+use was 1,570,800 bytes initially, 1,783,088 while recording and 1,852,360
+at peak. After every clip it returned to 1,571,480 bytes (680 bytes above
+initial use on first retirement). The larger inbox had added 2,688 bytes
+in a matched 10 ms SIM link/run. SIM stack reservations include host padding.
+The encrypted peer workflow is covered by the native host TLS fixture.
 
 ## nRF5340 DK reference build
 
@@ -249,8 +258,9 @@ recording storage explicitly; the application does not invent an identity or
 erase existing recordings. Changing the partition layout requires migration.
 
 The ordinary command cross-linked with this profile, all 134 native ABI and
-math checks passing. The image was 204,896 bytes and linked static SRAM was
-9,936 bytes (including alignment). These figures exclude allocated stacks,
+math checks passing. The image was 204,920 bytes and linked static SRAM was
+9,936 bytes (including alignment), compared with the initial 204,896/9,936 B
+configuration. These figures exclude allocated stacks,
 heap and runtime high-water; the entry stack reservation is 24 KiB. A native
 model checks the actual board registration, independent partition geometry,
 one-shot allocation and failure rollback. No physical DK run was performed.

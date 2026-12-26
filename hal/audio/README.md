@@ -194,7 +194,9 @@ python3 tests/nuttx-std/audio/sim.py target/nuttx-sim-audio/nuttx/nuttx
 
 On Apple Silicon the image passes 134 native ABI checks and negotiates three
 640-byte buffers via the stock lower half. The test verifies 4,160 signed
-samples, ordered rejection at sample 1,280, and reopening.
+samples, ordered rejection at sample 1,280, and reopening. The fixture selects
+native tickless timing with 100 µs resolution. The [voice application test](../../app/voice-wearable/README.md)
+checks sustained ordered encoding and durable recording at approximately 50 blocks/s.
 Physical PCM acquisition, sustained DMA delivery, stack and CPU cost still
 require target qualification. The ESP32-S3 workflow continues to build the
 same fixture against its existing I²S driver.
