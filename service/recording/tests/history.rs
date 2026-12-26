@@ -314,6 +314,7 @@ fn input_and_preserve_quota_reject_before_io_and_stale_cursors_expire() {
         Err(Error::InvalidGeometry)
     ));
     let mut history = History::open(Nor::memory(SMALL), ID, Retention::Preserve).unwrap();
+    assert_eq!(history.remaining_records(), Ok(Some(3)));
     let mut invalid = meta(1);
     invalid.sample_count = 0;
     assert_eq!(
@@ -345,6 +346,7 @@ fn input_and_preserve_quota_reject_before_io_and_stale_cursors_expire() {
         );
     }
     let stable = history.range().unwrap();
+    assert_eq!(history.remaining_records(), Ok(Some(0)));
     assert_eq!(
         history.commit(meta(4), &payload(4), &mut [0; 64]),
         Err(Error::Full)
@@ -425,6 +427,7 @@ fn every_first_batch_cut_reopens_and_only_complete_footer_is_readable() {
             "cut {cut:?}"
         );
         assert_eq!(history.range(), Err(Error::NeedsReopen));
+        assert_eq!(history.remaining_records(), Err(Error::NeedsReopen));
         assert_eq!(
             history.read(cursor(1), &mut [0; 91]),
             Err(Error::NeedsReopen)
@@ -442,6 +445,7 @@ fn every_first_batch_cut_reopens_and_only_complete_footer_is_readable() {
         let range = history.range().unwrap();
         assert!(!range.identity_ambiguous, "first write cut {cut:?}");
         assert_eq!(range.next, cursor(next), "cut {cut:?}");
+        assert_eq!(history.remaining_records(), Ok(Some(4 - next as u32)));
         if committed {
             assert_record(&mut history, 1, &payload(1), meta(1));
         } else {
@@ -527,6 +531,7 @@ fn every_circular_overwrite_cut_preserves_other_records_and_reopens() {
         }
         if ambiguous {
             ambiguous_cases += 1;
+            assert_eq!(history.remaining_records(), Err(Error::AmbiguousIdentity));
             assert_eq!(
                 history.read(cursor(1), &mut [0; 91]),
                 Err(Error::AmbiguousIdentity)
@@ -544,6 +549,7 @@ fn every_circular_overwrite_cut_preserves_other_records_and_reopens() {
             assert_eq!(nor.snapshot(), snapshot);
             continue;
         }
+        assert_eq!(history.remaining_records(), Ok(None));
         if next == 5 {
             assert_eq!(history.read(cursor(1), &mut [0; 91]), Err(Error::Expired));
         } else if prior {

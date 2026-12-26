@@ -1,6 +1,10 @@
 //! Device TLS credential ownership. Unbound builds acquire no SDK or entropy.
 #![deny(unsafe_code)]
 
+/// TLS 1.2 PSK AES-128-GCM pairing record overhead: 5-byte header, 8-byte
+/// explicit nonce and 16-byte authentication tag.
+pub const PAIRING_RECORD_OVERHEAD_BYTES: usize = 5 + 8 + 16;
+
 /// Maximum TLS application record payload selected by the product profile.
 pub const RECORD_BYTES: usize = match option_env!("TLS_RECORD_BYTES") {
     Some(value) => match value.as_bytes() {

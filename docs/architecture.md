@@ -279,6 +279,20 @@ Expose a protocol module independently when a peer only needs to encode or
 validate messages. The stream service's wire module defines the multipart A/V
 contract, so gateway ingest can read it with the camera-side server disabled.
 
+Use standard Protocol Buffers for new schema-based binary application protocols.
+The capability owns its `.proto` schema and adjacent fixed-capacity generator
+configuration. Firmware uses the pinned `micropb` Rust implementation with
+only the encoding or decoding operations it consumes. The host-only
+[nxrs-protobuf-codegen tool](../tools/protobuf-codegen/README.md) generates Rust
+messages into Cargo output using bounded containers. Keep generated firmware
+source out of version control and test the wire contract against independent peers. A peer can generate bindings
+with any conforming Protobuf implementation. Keep framing, message-size bounds,
+version negotiation and delivery policy with the protocol owner. Reuse existing
+I/O and workers. For high-rate paths, qualify the encoded size under realistic
+and worst-case inputs, allocations, stack and native throughput. See the
+[telemetry Protobuf export](../service/navigation-telemetry/README.md#protobuf-sensor-export)
+for an implemented example.
+
 `camera::capture::Session` owns frame validation, fixed history and stop.
 The [connectivity service](../service/connectivity/README.md) exposes one
 IP session interface for system-managed networking and one or both managed
@@ -296,13 +310,19 @@ The OS-managed route permits the ordinary OS route. Profiles enable
 the optional Wi-Fi and cellular adapters only when their HAL is bound.
 Home Cam composes the station session with streaming and detection.
 
-The [telemetry service](../service/telemetry/README.md) owns the fixed navigation
-wire schema, bounded capture and publication, and synchronous delivery
-operations. Its default core includes `collector::Reports` over a caller-owned
-`Write`; independent `ble` and `collector-tls` features add BLE and TLS
-protocol operations. The core retains the portable map codec used by its wire
-APIs. A one-IMU observation reader adapts to the fixed wire schema with the
-unused slot waiting.
+The [telemetry service](../service/telemetry/README.md) is generic over the
+caller’s message and owned frame. It owns bounded publication, partial writes,
+report cadence and optional TLS delivery. Its default core has no dependencies
+and creates no workers. Capability-owned protocols select their encoding,
+framing, delivery policy and buffer bounds. Ordered high-rate capture uses the
+shared bounded messaging pool; BLE authentication uses connectivity.
+
+The [navigation telemetry service](../service/navigation-telemetry/README.md)
+owns the navigation observation wire schema, capture policy, and BLE export,
+map and relay protocol. It uses the generic telemetry publisher and report
+operations. A one-IMU observation reader adapts to the fixed wire schema with
+the unused slot waiting. Consumers of generic telemetry need no IMU, GNSS or
+map dependency.
 
 Motion Tracker owns its communications worker, collector dial/retry and
 phone/IP protocol operations for maps and GNSS assistance. It selects from
@@ -321,7 +341,7 @@ Production CoreS3 tracker diagnostics use the
 formats a bounded line; its selected sink writes that span to NuttX's native
 RAM syslog channel. Native C diagnostics share the same ring. The application
 opens one reader during setup and moves it with the existing communications
-owner, which admits bounded byte chunks into the telemetry service's existing
+owner, which admits bounded byte chunks into the navigation protocol's existing
 transmit frame. It adds no worker or retained log queue. Native overwrite loss
 is unknown, and a chunk is not a complete log record. Product budgets,
 negotiation and failure behavior are defined in

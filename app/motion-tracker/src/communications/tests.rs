@@ -1,9 +1,11 @@
 mod capture;
 use super::*;
 use messaging::reading::Received;
+use navigation_telemetry::observations::{
+    publication, ObservationPublishers, ObservationReader, Reading,
+};
+use navigation_telemetry::{export, CapturePublisher};
 use std::sync::mpsc;
-use telemetry::observations::{publication, ObservationPublishers, ObservationReader, Reading};
-use telemetry::{export, CapturePublisher};
 
 #[test]
 fn invalid_intervals_preserve_the_callers_endpoint_before_starting_io() {
