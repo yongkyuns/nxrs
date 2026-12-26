@@ -1,0 +1,16 @@
+extends = "nrf5340-dk"
+
+# The existing init entry runs the fixture directly, without a shell.
+[init]
+args = []
+console = "uart0"
+
+[kconfig.values]
+SYSTEM_NSH = false
+NSH_BUILTIN_APPS = false
+EXAMPLES_HELLO = false
+
+[kconfig.require]
+SYSTEM_NSH = false
+NSH_BUILTIN_APPS = false
+EXAMPLES_HELLO = false
