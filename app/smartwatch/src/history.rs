@@ -163,7 +163,6 @@ impl From<recording::Error> for StorageError {
 enum Command {
     Commit(Scheduled),
     Read(HistoryDemand),
-    Stop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,7 +209,7 @@ impl<F: Fn()> Drop for NotifyOnDrop<'_, F> {
 /// display/input and authenticated peer turns. At most one summary and one
 /// history read are in flight, so a reply always has a reserved queue slot.
 pub(crate) struct Storage {
-    sender: messaging::Sender<Command>,
+    sender: Option<messaging::Sender<Command>>,
     replies: messaging::Inbox<Reply>,
     state: Arc<ThreadState>,
     worker: Option<JoinHandle<Result<(), StorageError>>>,
@@ -258,7 +257,11 @@ impl Storage {
                 scratch.resize(size, 0);
                 reply(Reply::Ready { range, full })?;
                 while !shared.stopping.load(Ordering::Acquire) {
-                    let command = requests.wait(None).map_err(|_| StorageError::Worker)?;
+                    let command = match requests.wait(None) {
+                        Ok(command) => command,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(_) => return Err(StorageError::Worker),
+                    };
                     if shared.stopping.load(Ordering::Acquire) {
                         break;
                     }
@@ -303,14 +306,13 @@ impl Storage {
                                 });
                             reply(Reply::Read { demand, result })?;
                         }
-                        Command::Stop => break,
                     }
                 }
                 Ok(())
             })
             .map_err(|_| StorageError::Worker)?;
         Ok(Self {
-            sender,
+            sender: Some(sender),
             replies,
             state,
             worker: Some(worker),
@@ -326,7 +328,11 @@ impl Storage {
         if !self.ready || self.record_pending || self.retired {
             return false;
         }
-        if self.sender.try_send(Command::Commit(record)).is_err() {
+        if !self
+            .sender
+            .as_ref()
+            .is_some_and(|sender| sender.try_send(Command::Commit(record)).is_ok())
+        {
             return false;
         }
         self.record_pending = true;
@@ -337,7 +343,11 @@ impl Storage {
         if !self.ready || self.read_pending || self.retired {
             return false;
         }
-        if self.sender.try_send(Command::Read(demand)).is_err() {
+        if !self
+            .sender
+            .as_ref()
+            .is_some_and(|sender| sender.try_send(Command::Read(demand)).is_ok())
+        {
             return false;
         }
         self.read_pending = true;
@@ -365,16 +375,25 @@ impl Storage {
     }
 
     pub(crate) fn stop(&mut self) -> Result<(), StorageError> {
-        self.retired = true;
-        self.request_stop();
-        self.join()
+        self.close_admission();
+        self.join()?;
+        // The sole sender is gone; at most one admitted summary and one read
+        // were drained. Retain any still-unobserved commit failure on exit.
+        while let Ok(reply) = self.replies.try_recv() {
+            if let Reply::Commit { result, .. } = reply {
+                self.record_pending = false;
+                if let Err(error) = result {
+                    self.result = Err(StorageError::History(error));
+                    return self.result;
+                }
+            }
+        }
+        Ok(())
     }
 
-    fn request_stop(&self) {
-        self.state.stopping.store(true, Ordering::Release);
-        // A full queue already wakes the worker. It sees stopping before
-        // acting on any pending command, including after a blocking operation.
-        let _ = self.sender.try_send(Command::Stop);
+    fn close_admission(&mut self) {
+        self.retired = true;
+        self.sender.take();
     }
 
     fn join(&mut self) -> Result<(), StorageError> {
@@ -389,7 +408,8 @@ impl Drop for Storage {
     fn drop(&mut self) {
         // Normal exit joins explicitly. Unexpected owner drop still cancels
         // without freeing a partition retained by a running storage thread.
-        self.request_stop();
+        self.state.stopping.store(true, Ordering::Release);
+        self.close_admission();
     }
 }
 
@@ -453,7 +473,20 @@ pub(crate) mod tests {
 
     pub(crate) struct TestNor {
         pub(crate) bytes: Arc<Mutex<Vec<u8>>>,
-        pub(crate) gate: Option<(SyncSender<()>, Receiver<()>)>,
+        pub(crate) gate: Option<(Option<u32>, SyncSender<()>, Receiver<()>)>,
+    }
+    impl TestNor {
+        fn wait_gate(&mut self, read_at: Option<u32>) {
+            if self
+                .gate
+                .as_ref()
+                .is_some_and(|(offset, _, _)| *offset == read_at)
+            {
+                let (_, entered, release) = self.gate.take().unwrap();
+                entered.send(()).unwrap();
+                release.recv_timeout(Duration::from_secs(2)).unwrap();
+            }
+        }
     }
     impl Partition for TestNor {
         fn geometry(&self) -> flash::Geometry {
@@ -464,6 +497,7 @@ pub(crate) mod tests {
             }
         }
         fn read(&mut self, offset: u32, output: &mut [u8]) -> Result<(), flash::Error> {
+            self.wait_gate(Some(offset));
             let start = offset as usize;
             output.copy_from_slice(&self.bytes.lock().unwrap()[start..start + output.len()]);
             Ok(())
@@ -478,10 +512,7 @@ pub(crate) mod tests {
             Ok(())
         }
         fn erase(&mut self, offset: u32, len: u32) -> Result<(), flash::Error> {
-            if let Some((entered, release)) = self.gate.take() {
-                entered.send(()).unwrap();
-                release.recv_timeout(Duration::from_secs(2)).unwrap();
-            }
+            self.wait_gate(None);
             assert!(offset.is_multiple_of(4096) && len == 4096);
             self.bytes.lock().unwrap()[offset as usize..(offset + len) as usize].fill(0xff);
             Ok(())
@@ -523,7 +554,7 @@ pub(crate) mod tests {
         let mut storage = Storage::start(
             TestNor {
                 bytes: bytes.clone(),
-                gate: Some((entered, release_wait)),
+                gate: Some((None, entered, release_wait)),
             },
             99,
             move || {
@@ -597,6 +628,81 @@ pub(crate) mod tests {
             }
         ));
         reopened.stop().unwrap();
+    }
+
+    #[test]
+    fn graceful_stop_drains_a_summary_admitted_behind_a_blocked_read() {
+        let bytes = Arc::new(Mutex::new(vec![0xff; 8192]));
+        let (wake, wait) = mpsc::sync_channel(4);
+        let signal = wake.clone();
+        let mut storage = Storage::start(
+            TestNor {
+                bytes: bytes.clone(),
+                gate: None,
+            },
+            99,
+            move || {
+                let _ = signal.try_send(());
+            },
+        )
+        .unwrap();
+        let Reply::Ready { range, .. } = next_reply(&mut storage, &wait) else {
+            panic!("ready")
+        };
+        assert!(storage.commit(make_summary(0, Gap::None)));
+        assert!(matches!(
+            next_reply(&mut storage, &wait),
+            Reply::Commit { result: Ok(_), .. }
+        ));
+        storage.stop().unwrap();
+
+        let (entered, wait_entered) = mpsc::sync_channel(1);
+        let (release, wait_release) = mpsc::sync_channel(1);
+        let signal = wake.clone();
+        let mut storage = Storage::start(
+            TestNor {
+                bytes: bytes.clone(),
+                gate: Some((Some(68), entered, wait_release)),
+            },
+            99,
+            move || {
+                let _ = signal.try_send(());
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            next_reply(&mut storage, &wait),
+            Reply::Ready { .. }
+        ));
+        assert!(storage.read(HistoryDemand {
+            peer: NonZeroU32::new(1).unwrap(),
+            id: 1,
+            cursor: range.next,
+            offset: 0
+        }));
+        wait_entered.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(storage.commit(make_summary(0, Gap::None)));
+        // Real owner close path: close admission before the queued commit can run.
+        storage.close_admission();
+        assert!(!storage.commit(make_summary(1, Gap::None)));
+        release.send(()).unwrap();
+        storage.stop().unwrap();
+
+        let mut history =
+            History::open(TestNor { bytes, gate: None }, 99, Retention::Preserve).unwrap();
+        let mut payload = [0; PAYLOAD_BYTES];
+        let record = history
+            .read(
+                Cursor {
+                    history_id: 99,
+                    record_id: 2,
+                },
+                &mut payload,
+            )
+            .unwrap();
+        assert_eq!(record.meta.stream_id, 2);
+        assert_eq!(record.meta.first_sample, 0);
+        assert_eq!(payload, make_summary(0, Gap::None).summary.encode());
     }
 
     #[test]
