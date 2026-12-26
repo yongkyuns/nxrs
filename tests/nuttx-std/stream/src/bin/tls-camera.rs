@@ -48,7 +48,7 @@ fn run() -> Result<(), String> {
                 device,
                 listener,
                 std::array::from_fn(|_| vec![0; BYTES]),
-                stream_service::Options::default(),
+                media_stream::Options::default(),
                 TlsOptions {
                     stack_bytes: 64 * 1024,
                     poll_interval: Duration::from_millis(2),

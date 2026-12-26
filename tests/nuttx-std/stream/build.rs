@@ -28,7 +28,7 @@ fn main() {
         "pub fn batch_command(_: &[String])->Option<Result<(),String>> { None }\n".into()
     };
     let source = format!(
-        "pub const ENABLED:bool = {enabled};\npub const SAMPLE_MS:u64 = {interval};\npub fn open() -> Result<impl detector::Detector, detection_service::Error> {{ {open} }}\npub fn compute_state() -> i32 {{ {context} }}\n"
+        "pub const ENABLED:bool = {enabled};\npub const SAMPLE_MS:u64 = {interval};\npub fn open() -> Result<impl detector::Detector, person_detection::Error> {{ {open} }}\npub fn compute_state() -> i32 {{ {context} }}\n"
     );
     std::fs::write(
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("stream_detector.rs"),

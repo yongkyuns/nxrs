@@ -1,5 +1,6 @@
 //! Generic authenticated BLE byte-stream session. The application supplies
 //! UUIDs and a TLS identity; the existing execution owner supplies wait turns.
+pub mod relay;
 #[cfg(feature = "ble-transfer")]
 pub mod transfer;
 
