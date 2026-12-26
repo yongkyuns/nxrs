@@ -15,6 +15,7 @@ unsafe extern "C" {
         count: usize,
         blocked: *mut u8,
     ) -> i32;
+    fn bt_att_notify_capacity(connection: *mut c_void) -> usize;
     fn peripheral_transmit_idle(connection: *mut c_void) -> bool;
     fn peripheral_pressure(connection: *mut c_void, values: *mut i32);
     fn peripheral_disconnect(connection: *mut c_void);
@@ -45,6 +46,10 @@ impl Peer {
         usize::try_from(sent)
             .map(|sent| (sent, blocked))
             .map_err(|_| std::io::ErrorKind::NotConnected.into())
+    }
+
+    pub(super) fn notification_capacity(&self) -> usize {
+        unsafe { bt_att_notify_capacity(self.0.as_ptr()) }
     }
 
     pub(super) fn transmit_idle(&self) -> bool {

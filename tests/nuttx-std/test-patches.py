@@ -1335,7 +1335,8 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(applied.returncode, 0, applied.stderr)
         att = (source / "wireless/bluetooth/bt_att.c").read_text()
         (self.base / "bt-notify-functions.h").write_text(
-            function_definition(att, "int bt_att_try_notify(") + "\n")
+            "\n\n".join(function_definition(att, signature) for signature in (
+                "size_t bt_att_notify_capacity(", "int bt_att_try_notify(")) + "\n")
         binary = self.base / "bt-notify-backpressure"
         subprocess.run(
             ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",

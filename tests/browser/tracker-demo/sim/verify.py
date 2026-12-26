@@ -165,6 +165,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                 assert not errors, errors
                 complete = next(item for item in messages if item["type"] == "complete")
                 assert complete["samples"] >= 2100 and complete["tiles"] >= 80, complete
+                # Pairing starts after the first device samples. The peer
+                # checks every received per-source sequence throughout the run.
+                imu1, imu2, gnss = complete["sensorCounts"]
+                assert min(imu1, imu2) >= 0.99 * manifest["streams"]["imu"]["rows"], complete
+                assert gnss >= 0.99 * manifest["streams"]["gnss"]["rows"], complete
                 assert complete["h4Tx"] > 0 and complete["h4Rx"] > 0 and complete["touchReads"] > 50_000, complete
                 assert page.locator("#status").get_attribute("data-phase") == "complete"
                 # The map has been drawn by the firmware's real SPI driver.

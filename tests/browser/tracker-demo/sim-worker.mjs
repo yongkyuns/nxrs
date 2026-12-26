@@ -1,5 +1,6 @@
 import createNuttX from './sim/nuttx.mjs';
 import { TrackerPeer } from './tracker-peer.mjs';
+import { BleDisconnected } from './h4.mjs';
 import { RamUart } from './ram-uart.mjs';
 import { Touchscreen } from './touchscreen.mjs';
 import { wordAt } from './panel.mjs';
@@ -25,7 +26,11 @@ const machine = {
 };
 
 function fail(error) {
-    if (!complete) postMessage({ type: 'error', message: String(error) });
+    if (complete) return;
+    // The finite sensor fixture closes BLE at end-of-input, before the app
+    // joins its remaining workers and prints its checked completion result.
+    if (error instanceof BleDisconnected && origin !== undefined && virtualMs - origin >= duration / 1000) return;
+    postMessage({ type: 'error', message: String(error) });
 }
 
 function wait(ms) {
@@ -51,7 +56,7 @@ function service(millis, memory) {
     }
     if (now >= nextStatus) {
         nextStatus = now + 100;
-        postMessage({ type: 'device', cores: 1, h4Tx: peer.h4.txBytes, h4Rx: peer.h4.rxBytes, touchReads: wordAt(machine, symbols.tracker_touch_reads), sequence: wordAt(machine, symbols.tracker_frame_sequence) });
+        postMessage({ type: 'device', sensorCounts: peer.sensorCounts, cores: 1, h4Tx: peer.h4.txBytes, h4Rx: peer.h4.rxBytes, touchReads: wordAt(machine, symbols.tracker_touch_reads), sequence: wordAt(machine, symbols.tracker_frame_sequence) });
     }
     // Keep pairing interactive. Changing rate only changes host pacing, so
     // the kernel continues to advance through every original sensor deadline.
@@ -70,6 +75,10 @@ function service(millis, memory) {
 
 function trace(line) {
     postMessage({ type: 'console', output: line + '\n' });
+    if (line.includes('Assertion failed')) {
+        fail(new Error(line));
+        return;
+    }
     if (line === 'MOTION_TRACKER start') {
         started = performance.now();
         origin = pacedFrom = virtualMs;
@@ -85,7 +94,7 @@ function trace(line) {
         }
         complete = true;
         postMessage({ type: 'complete', wallMs: performance.now() - started,
-                      virtualMs: virtualMs - origin, samples: peer.samples, tiles: peer.tiles, h4Tx: peer.h4.txBytes,
+                      virtualMs: virtualMs - origin, samples: peer.samples, sensorCounts: peer.sensorCounts, tiles: peer.tiles, h4Tx: peer.h4.txBytes,
                       h4Rx: peer.h4.rxBytes, touchReads: wordAt(machine, symbols.tracker_touch_reads) });
     }
 }

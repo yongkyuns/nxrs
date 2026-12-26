@@ -10,7 +10,7 @@ import time
 import uuid
 
 
-def verify_recording(path, status):
+def verify_recording(path, status, *, seconds=0, minimum_imu_hz=0):
     """Check the saved stream independently of the presentation counters."""
     if (not status.get("complete") or status.get("interruptions") != 0
             or len(status.get("streams", ())) != 3
@@ -40,7 +40,14 @@ def verify_recording(path, status):
             previous[source] = sequence
             counts[source] += 1
     print("Archive sensor counts:", {source: counts[(kind, source)] for kind, source in sorted(expected)}, flush=True)
-    return complete and all(counts.values())
+    # Count against the requested wall-clock recording interval as well as
+    # the device timestamps. A backed-up stream can look sequence-contiguous
+    # at its nominal source rate while delivering far fewer samples per second.
+    minimum = seconds * minimum_imu_hz
+    rate_ok = all(counts[("imu", source)] >= minimum for source in ("imu_primary", "imu_secondary"))
+    if not rate_ok:
+        print(f"IMU export fell below {minimum_imu_hz:g} samples/s for {seconds}s", flush=True)
+    return complete and all(counts.values()) and rate_ok
 
 
 def main():
@@ -49,7 +56,11 @@ def main():
     parser.add_argument("--bundle", required=True, help="installed Debug app bundle identifier")
     parser.add_argument("--seconds", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--minimum-imu-hz", type=float, default=0,
+                        help="minimum received IMU samples per wall-clock second, per source")
     args = parser.parse_args()
+    if not 0 <= args.minimum_imu_hz <= 10000:
+        parser.error("minimum IMU rate must be nonnegative and at most 10000 Hz")
     if not 5 <= args.seconds <= 600:
         parser.error("recording duration must be 5–600 seconds")
     os.umask(0o077)
@@ -128,7 +139,7 @@ def main():
             recording = args.out / "phone.ndjson"
             copy_from(f"Library/Application Support/Motion Tracker/{archive}", recording)
             print(f"iPhone recording retrieved, complete={status.get('complete')}", flush=True)
-            return 0 if verify_recording(recording, status) else 1
+            return 0 if verify_recording(recording, status, seconds=args.seconds, minimum_imu_hz=args.minimum_imu_hz) else 1
         if state not in ("pairing", "retrying", "starting", "recording", "saving"):
             raise RuntimeError(f"iPhone qualification ended in state {state}")
         time.sleep(2)
