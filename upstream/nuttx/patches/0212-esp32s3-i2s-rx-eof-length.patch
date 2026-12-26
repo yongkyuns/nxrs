@@ -1,0 +1,50 @@
+Subject: [PATCH] esp32s3: use HAL RX EOF byte length
+
+diff --git a/arch/xtensa/src/common/espressif/esp_i2s.c b/arch/xtensa/src/common/espressif/esp_i2s.c
+--- a/arch/xtensa/src/common/espressif/esp_i2s.c
++++ b/arch/xtensa/src/common/espressif/esp_i2s.c
+@@ -922,7 +922,6 @@
+   struct esp_buffer_s *bfcontainer;
+ #ifdef CONFIG_ARCH_CHIP_ESP32S3
+   size_t eof_nbytes;
+-  uint32_t eof_samples;
+   int upd_timeout;
+ #endif
+ 
+@@ -955,21 +954,11 @@
+ 
+ #ifdef CONFIG_ARCH_CHIP_ESP32S3
+ 
+-  /* rx_eof_num: on ESP32-S3 with GDMA, the I2S peripheral has an internal
+-   * RX bit counter.  When it reaches (RX_BITS_MOD+1)*(RX_EOF_NUM+1) bits,
+-   * it signals SUC_EOF to the GDMA.  So RX_EOF_NUM is a *sample count*,
+-   * not a byte count.  Convert buffer bytes → sample count:
+-   *   eof_samples = (nbytes * 8 / data_width) - 1
+-   * Max value is 12-bit (4095).
++  /* Use the ESP32-S3 HAL's byte-length EOF contract, as the pinned
++   * Espressif I2S driver does for each DMA buffer.
+    */
+ 
+   eof_nbytes = MIN(bfcontainer->nbytes, ESPRESSIF_DMA_BUFLEN_MAX);
+-
+-  eof_samples = (eof_nbytes * 8) / priv->data_width - 1;
+-  if (eof_samples > 4095)
+-    {
+-      eof_samples = 4095;
+-    }
+ 
+   /* Full channel stop + start to reinitialize I2S RX and DMA.
+    * This is required because the I2S RX byte counter does not
+@@ -981,9 +970,9 @@
+   i2s_rx_channel_stop(priv);
+   i2s_rx_channel_start(priv);
+ 
+-  /* Set RXEOF_NUM (sample count) and latch via rx_update */
+-
+-  putreg32(eof_samples, I2S_RXEOF_NUM_REG(priv->config->port));
++  /* Set the DMA buffer length and latch via rx_update */
++
++  i2s_ll_rx_set_eof_num(priv->config->ctx->dev, eof_nbytes);
+ 
+   modifyreg32(I2S_RX_CONF_REG(priv->config->port), 0, I2S_RX_UPDATE);
+   upd_timeout = 1000;

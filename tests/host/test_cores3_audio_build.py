@@ -20,9 +20,11 @@ class AudioBuildEvidenceTests(unittest.TestCase):
         self.native = self.out / "nuttx"
         self.native.mkdir()
         self.receipt = self.out / "nuttx-patches.json"
-        patch = CHECK.ROOT / "upstream/nuttx/patches" / CHECK.REQUIRED_PATCH
+        patches = [CHECK.ROOT / "upstream/nuttx/patches" / name
+                   for name in CHECK.REQUIRED_PATCHES]
         self.receipt.write_text(json.dumps({"patches": [
             {"name": patch.name, "sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
+            for patch in patches
         ]}))
 
         # Synthetic artifacts exercise the evidence validator, not a compiler.
@@ -86,7 +88,7 @@ class AudioBuildEvidenceTests(unittest.TestCase):
 
     def test_unapplied_or_wrong_codec_patch_is_rejected(self):
         self.config(self.mic)
-        for entries in ([], [{"name": CHECK.REQUIRED_PATCH, "sha256": "0" * 64}]):
+        for entries in ([], [{"name": CHECK.REQUIRED_PATCHES[0], "sha256": "0" * 64}]):
             with self.subTest(entries=entries):
                 self.receipt.write_text(json.dumps({"patches": entries}))
                 with self.assertRaisesRegex(ValueError, "patch missing"):
