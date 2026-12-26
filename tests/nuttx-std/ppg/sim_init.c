@@ -20,10 +20,13 @@
 #define FIFO_CONFIG  0x0a
 #define SYSTEM       0x0d
 #define CAPACITY     128
+#define SAMPLE_US    19989 /* 655 cycles at 32768 Hz, the 50 Hz setting. */
 
 static bool g_irq_enabled;
 static bool g_low;
 static bool g_running;
+static bool g_clocked;
+static uint64_t g_next_sample_us;
 static pin_interrupt_t g_handler;
 static uint8_t g_registers[256];
 static uint32_t g_fifo[CAPACITY];
@@ -97,6 +100,7 @@ static void reset_sensor(void)
   g_registers[0xff] = 0x25;
   g_samples = 0;
   g_running = false;
+  g_next_sample_us = 0;
   clear_fifo();
 }
 
@@ -111,24 +115,15 @@ static void append(uint32_t word)
   g_count++;
 }
 
-/* The test controller injects one real conversion at a time. The GPIO upper
- * half timestamps the falling edge. No Rust service callback is involved. */
-int ppg_fixture_push(uint32_t sample, uint64_t *observed_us)
+static uint64_t monotonic_us(void)
 {
-  irqstate_t flags = enter_critical_section();
-  if (!g_running || g_registers[0x10] != 0x80 ||
-      g_registers[WATERMARK] != 124 || g_registers[FIFO_CONFIG] != 0x0c ||
-      g_registers[0x02] != 0xaa || g_registers[0x11] != 0x0b ||
-      g_registers[0x12] != 8 || g_registers[0x23] != 32 ||
-      g_registers[0x20] != 1)
-    {
-      leave_critical_section(flags);
-      return -EINVAL;
-    }
-
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
-  *observed_us = (uint64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+  return (uint64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+static void push_sample(uint32_t sample)
+{
   unsigned previous = g_count;
   append((1u << 19) | (sample & 0x7ffffu));
   if (++g_samples % 8 == 0)
@@ -140,6 +135,54 @@ int ppg_fixture_push(uint32_t sample, uint64_t *observed_us)
     {
       assert_irq();
     }
+}
+
+/* One second of synthetic optical intensity at the nominal sample rate. */
+static const uint32_t g_pulse[50] =
+{
+  0x30000u, 0x32015u, 0x33faau, 0x35e3du, 0x37b54u, 0x39679u, 0x3af3eu, 0x3c540u,
+  0x3d825u, 0x3e7a2u, 0x3f378u, 0x3fb77u, 0x3ff7eu, 0x3ff7eu, 0x3fb77u, 0x3f378u,
+  0x3e7a2u, 0x3d825u, 0x3c540u, 0x3af3eu, 0x39679u, 0x37b54u, 0x35e3du, 0x33faau,
+  0x32015u, 0x30000u, 0x2dfeau, 0x2c055u, 0x2a1c2u, 0x284abu, 0x26986u, 0x250c1u,
+  0x23abfu, 0x227dau, 0x2185du, 0x20c87u, 0x20488u, 0x20081u, 0x20081u, 0x20488u,
+  0x20c87u, 0x2185du, 0x227dau, 0x23abfu, 0x250c1u, 0x26986u, 0x284abu, 0x2a1c2u,
+  0x2c055u, 0x2dfeau,
+};
+
+/* Periodic tests observe autonomous conversions on the device clock. A late
+ * test task cannot compress or skip sample epochs; undrained FIFO overflows
+ * remain observable. The loop is bounded by the actual FIFO capacity. */
+static void fill_clocked_fifo(void)
+{
+  if (!g_clocked || !g_running)
+    {
+      return;
+    }
+  uint64_t now = monotonic_us();
+  while (g_next_sample_us <= now && !g_overflow)
+    {
+      push_sample(g_pulse[g_samples % 50]);
+      g_next_sample_us += SAMPLE_US;
+    }
+}
+
+/* The test controller injects one real conversion at a time. The GPIO upper
+ * half timestamps the falling edge. No Rust service callback is involved. */
+int ppg_fixture_push(uint32_t sample, uint64_t *observed_us)
+{
+  irqstate_t flags = enter_critical_section();
+  if (g_clocked || !g_running || g_registers[0x10] != 0x80 ||
+      g_registers[WATERMARK] != 124 || g_registers[FIFO_CONFIG] != 0x0c ||
+      g_registers[0x02] != 0xaa || g_registers[0x11] != 0x0b ||
+      g_registers[0x12] != 8 || g_registers[0x23] != 32 ||
+      g_registers[0x20] != 1)
+    {
+      leave_critical_section(flags);
+      return -EINVAL;
+    }
+
+  *observed_us = monotonic_us();
+  push_sample(sample);
   leave_critical_section(flags);
   return 0;
 }
@@ -198,7 +241,12 @@ static void write_reg(uint8_t reg, uint8_t value)
     }
   if (reg == SYSTEM)
     {
-      g_running = (value & 2) == 0;
+      bool running = (value & 2) == 0;
+      if (g_clocked && running && !g_running)
+        {
+          g_next_sample_us = monotonic_us() + SAMPLE_US;
+        }
+      g_running = running;
       if (!g_running)
         {
           g_registers[STATUS] = 0;
@@ -212,6 +260,7 @@ static uint8_t read_reg(uint8_t reg)
 {
   if (reg == COUNT)
     {
+      fill_clocked_fifo();
       return g_count;
     }
   if (reg == OVF)
@@ -310,6 +359,12 @@ int ppg_fixture_register(void)
       ret = gpio_pin_register_byname(&g_irq, "gpio-sim-ppg");
     }
   return ret;
+}
+
+int ppg_fixture_register_clocked(void)
+{
+  g_clocked = true;
+  return ppg_fixture_register();
 }
 
 int ppg_sim_init(int argc, char *argv[])
