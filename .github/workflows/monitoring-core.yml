@@ -4,8 +4,8 @@ on:
     paths:
       - 'clients/ios/**'
       - 'gateway/**'
-      - 'service/detection/**'
-      - 'service/navigation-telemetry/proto/**'
+      - 'service/person-detection/**'
+      - 'service/navigation/proto/**'
       - 'docs/detection-protocol*'
       - 'docs/remote-monitoring.md'
       - 'docs/monitoring-api.json'

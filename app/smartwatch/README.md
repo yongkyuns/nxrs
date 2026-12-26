@@ -111,7 +111,7 @@ has a provisional 12 KiB reservation; native stack high-water, actual
 display bus timing and whole-image SRAM are to be qualified on the selected
 Nordic target.
 
-The optional primary IMU uses the existing IMU service and requests 25–50 Hz
+The optional primary IMU uses the HAL stream API and requests 25–50 Hz
 with at most 40 ms between nominal delivery opportunities. The HAL waits on
 its configured readiness source (periodic FIFO wake in this SIM profile) and
 drains the sensor on the acquisition task. The health estimator runs in the

@@ -23,7 +23,7 @@ def check_records(directory):
 
 
 def run(out):
-    EVIDENCE.run(out, ['storage'])
+    EVIDENCE.run(out, ['media-recording'])
 
 
 if __name__ == '__main__':

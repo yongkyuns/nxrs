@@ -1,7 +1,7 @@
 //! Ordered health processing on the selected IMU's acquisition task.
 use health_service::{ActivityTracker, MotionWindow, ACTIVITY_MAX_AGE_US};
+use imu::stream::{self, Handle};
 use imu::{Device, DeviceError, Event, ImuSample};
-use imu_service::{ImuHandle, ImuService};
 use messaging::latest;
 use std::time::{Duration, Instant};
 
@@ -90,6 +90,7 @@ impl Processor {
                 )
             }
             Event::Failed(error) => (View::Fault(error), None),
+            Event::Temperature(_) => return false,
         };
         // Publish freshness on each admitted sample. Optical processing reads
         // the motion evidence directly; the display wakes only for a visible
@@ -121,7 +122,7 @@ impl Processor {
 pub(super) enum Activity {
     Inactive(View),
     Running {
-        handle: ImuHandle,
+        handle: Handle,
         reader: latest::Reader<View>,
     },
 }
@@ -149,15 +150,13 @@ impl Activity {
             previous: View::Unavailable,
             motion: motion.map(|publisher| (publisher, MotionWindow::default())),
         };
-        match ImuService::new()
-            .with_config(config)
-            .start_on(device, move |event| {
-                if processor.record(event.value, event.at, ImuSample::local_instant) {
-                    wake();
-                }
-                // Latest-value delivery never rejects an ordered source sample.
-                Ok(())
-            }) {
+        match stream::start_with_config(device, config, move |event| {
+            if processor.record(event.value, event.at, ImuSample::local_instant) {
+                wake();
+            }
+            // Latest-value delivery never rejects an ordered source sample.
+            Ok(())
+        }) {
             Ok(handle) => Self::Running { handle, reader },
             Err(error) => Self::Inactive(View::Fault(error)),
         }
@@ -248,6 +247,16 @@ mod tests {
         );
         let live = reader.read();
         assert_eq!(live.steps(now), Some(1));
+        assert!(!processor.record(
+            Event::Temperature(imu::TemperatureReading {
+                sequence: 0,
+                timestamp_us: 440_000,
+                temperature_c: Ok(35.0),
+            }),
+            now,
+            |_| unreachable!(),
+        ));
+        assert_eq!(reader.read(), live);
         let expiry = now + Duration::from_micros(ACTIVITY_MAX_AGE_US - 5);
         assert_eq!(live.expiry(now), Some(expiry));
         assert_eq!(live.steps(expiry), None);

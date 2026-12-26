@@ -104,7 +104,7 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
         },
         listener,
         std::array::from_fn(|_| vec![0; 16384]),
-        stream_service::Options::default(),
+        media_stream::Options::default(),
         TlsOptions {
             stack_bytes,
             poll_interval: Duration::from_millis(if time_stall { 20 } else { 2 }),
@@ -195,13 +195,13 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
     }
     if matches!(case, Case::MediaModel) {
         // Run the selected real model alongside its normal media and TLS owners.
-        let detection = detection_service::Session::start(
-            detection_service::WorkerOptions {
+        let detection = person_detection::Session::start(
+            person_detection::WorkerOptions {
                 frame_capacity: 16384,
                 sample_interval_ms: 500,
                 stack_bytes: 128 * 1024,
             },
-            detection_service::Policy::default(),
+            person_detection::Policy::default(),
             || detector::open(detector::Config::default()).map_err(Into::into),
         )
         .unwrap();
@@ -235,13 +235,13 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
                 })
             }
         }
-        let detection = detection_service::Session::start(
-            detection_service::WorkerOptions {
+        let detection = person_detection::Session::start(
+            person_detection::WorkerOptions {
                 frame_capacity: 16384,
                 sample_interval_ms: 100,
                 stack_bytes: 65536,
             },
-            detection_service::Policy::default(),
+            person_detection::Policy::default(),
             || Ok(Synthetic),
         )
         .unwrap();
