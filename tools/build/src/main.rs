@@ -173,12 +173,34 @@ fn application_names(root: &Path) -> Result<Vec<String>> {
         {
             App::load(&manifest, None)
                 .map_err(|e| format!("invalid application {}: {e}", manifest.display()))?;
-            names.push(entry.file_name().into_string().map_err(|_| "invalid application name")?);
+            let data = nxrs_build::profile::manifest(&manifest)?;
+            let explicit = data["bin"].as_array().is_some_and(|bins| !bins.is_empty());
+            let automatic = data["package"]["autobins"].as_bool() != Some(false)
+                && (directory.join("src/main.rs").is_file() || has_auto_bins(&directory)?);
+            if explicit || automatic {
+                names.push(entry.file_name().into_string().map_err(|_| "invalid application name")?);
+            }
         }
     }
     names.sort();
     Ok(names)
 }
+fn has_auto_bins(directory: &Path) -> Result<bool> {
+    let bins = directory.join("src/bin");
+    if !bins.is_dir() {
+        return Ok(false);
+    }
+    for entry in fs::read_dir(&bins).map_err(|error| error.to_string())? {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        if (path.is_file() && path.extension().is_some_and(|extension| extension == "rs"))
+            || path.join("main.rs").is_file()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn applications(root: &Path) -> Result<()> {
     for name in application_names(root)? {
         println!("{name}");
