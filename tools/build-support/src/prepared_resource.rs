@@ -34,9 +34,12 @@ pub fn selected(
     let package = &manifest["package"];
     match package["metadata"]["nxrs"]["kind"].as_str() {
         Some("native-resource") => {}
-        Some("hal-capability") => {
+        Some("capability") => {
             let name = package["name"].as_str().ok_or("missing HAL package name")?;
-            if profile.binding(crate::capability_name(name)?) != "nuttx" {
+            if name == "nxrs-os" && profile.binding("execution") != "nuttx" {
+                return Ok(false);
+            }
+            if !crate::profile::package_capabilities(name)?.iter().any(|capability| profile.binding(capability) == "nuttx") {
                 return Ok(false);
             }
         }

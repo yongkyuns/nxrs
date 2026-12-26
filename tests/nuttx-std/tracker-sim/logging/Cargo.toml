@@ -6,8 +6,7 @@ publish = false
 
 [dependencies]
 log = "0.4"
-nxrs-imu-service = { path = "../../../../service/imu", features = ["probe"] }
-nxrs-imu = { path = "../../../../hal/imu" }
+nxrs-imu = { path = "../../../../hal/imu", features = ["probe"] }
 nxrs-device = { path = "../../../../platform", features = ["imu"] }
 nxrs-messaging = { path = "../../../../shared/messaging" }
 nxrs-log-router = { path = "../../../../service/logging" }
