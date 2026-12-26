@@ -181,7 +181,8 @@
       "0215-spi-checked-exchange.patch",
       "0216-nrf53-spim-bounded-dma.patch",
       "0217-nrf5340-dk-spim2-registration.patch",
-      "0218-gc9a01-checked-rgb565-transfers.patch"
+      "0218-gc9a01-checked-rgb565-transfers.patch",
+      "0219-nrf5340-dk-gc9a01-registration.patch"
     ]
   },
   "mcuboot": {

@@ -23,3 +23,24 @@ cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
 At the NuttX console, run `display_qualification`. On success it reports `LCDDEV PASS 240x240 RGB565 independent pixel and ownership checks`. This is the native interface test, separate from the existing ILI9342C qualification. External LCD controller behavior, SPI wire byte order, and Nordic DK board registration still require their own qualification.
 
 The Apple Silicon native SIM build passed all 134 ABI witnesses and ran the qualification command successfully twice. Each run checked the complete pixel array after full-width and edge draws, a partial failed draw and repair, invalid inputs, unsupported format, exclusive ownership, and reopen. The simulator used the production LCDDEV provider and the test-only lower half.
+
+
+## nRF5340 DK physical panel qualification
+
+The `nrf5340-dk-lcd` profile registers a write-only 240×240 GC9A01 as
+`/dev/lcd0` using dedicated interrupt-driven SPIM3 at 8 MHz. Connect SCK P1.04,
+MOSI P1.05, CS P1.06, DC P1.07 and reset P1.08 to a compatible 4-wire SPI
+module, with common ground and compatible I/O voltage. The backlight power
+circuit is outside this reference binding. SPIM2 remains available for the
+PPG or other raw SPI resources. A full RGB565 frame requires at least
+115.2 ms on the wire, and an eight-row strip requires at least 3.84 ms.
+
+```sh
+cargo nxrs build \
+  --manifest-path tests/nuttx-std/display/Cargo.toml \
+  --profile nrf5340-dk-lcd --out target/nrf5340-lcd
+```
+
+On a physically connected, flashed DK, run `display_qualification 240` to
+check the selected dimensions and display color stripes. The native link
+and physical panel measurements are separate qualifications.

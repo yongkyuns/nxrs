@@ -9,10 +9,15 @@ fn main() {
     assert!(matches!(named.open(), Err(Error::Busy)));
     assert!(matches!(display::open(), Err(Error::Busy)));
     let size = screen.size();
+    let expected_width = std::env::args()
+        .nth(1)
+        .map(|width| width.parse::<u16>().expect("expected display width"))
+        .unwrap_or(320);
+    assert!(matches!(expected_width, 240 | 320));
     assert_eq!(
         size,
         Size {
-            width: 320,
+            width: expected_width,
             height: 240
         }
     );
@@ -33,11 +38,11 @@ fn main() {
     );
 
     let mut row = [0; 320];
-    for (stripe, color) in row
-        .as_chunks_mut::<80>().0.iter_mut()
-        .zip([0xf800, 0x07e0, 0x001f, 0xffff])
-    {
-        stripe.fill(color);
+    let row = &mut row[..usize::from(size.width)];
+    let colors = [0xf800, 0x07e0, 0x001f, 0xffff];
+    let width = row.len();
+    for (index, pixel) in row.iter_mut().enumerate() {
+        *pixel = colors[index * colors.len() / width];
     }
     for y in 0..size.height {
         screen
@@ -47,7 +52,7 @@ fn main() {
                     y,
                     size: scanline,
                 },
-                &row,
+                row,
             )
             .unwrap();
     }
