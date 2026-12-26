@@ -208,7 +208,7 @@ flash and checks exact encoded block bytes and terminal sample counts.
 ```sh
 cargo nxrs build --app voice-wearable --profile nuttx-sim-voice \
   --target-c-source tests/nuttx-std/voice/sim_init.c --out target/nuttx-sim-voice
-python3 tests/nuttx-std/voice/sim.py target/nuttx-sim-voice/nuttx
+python3 tests/nuttx-std/voice/sim.py target/nuttx-sim-voice/nuttx/nuttx
 ```
 
 The AArch64 NuttX SIM run verified three clips from PTT, memo and
@@ -226,7 +226,7 @@ fixture.
 Build the ordinary local voice recorder for the DK:
 
 ```sh
-cargo nxrs build --app voice-wearable --profile nrf5340-dk-voice-offline \
+cargo nxrs build voice_wearable-nrf5340 \
   --out target/nrf5340-dk-voice-offline
 ```
 
