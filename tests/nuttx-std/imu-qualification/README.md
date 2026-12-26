@@ -36,6 +36,13 @@ ordinary acquisition uses zero-sized tracing and diagnostic opens are unsupporte
    `overlays/bmi270-periodic.toml` to switch the same DevKit and BMI270 to
    periodic wake. The LSM6DSO overlay can reuse the I²C wiring for a periodic
    run. [DevKitC-1 pin map](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/index.html)
+6. For an nRF5340 DK application-core test, use `nrf5340-dk-imu` with a BMI270
+   at `0x68` on the Arduino I²C bus (`/dev/i2c1`), SDA P1.02 and SCL P1.03.
+   Use a common ground, compatible sensor I/O voltage and external pull-ups.
+   This profile uses periodic FIFO wake because no sensor interrupt pin is
+   bound. The native TWIM interrupt handles the bus transactions. Physical
+   sensor acquisition and timing still require a connected DK and breakout.
+   [nRF5340 DK pin configuration](https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/nordic/nrf5340dk/nrf5340_cpuapp_common-pinctrl.dtsi)
 
 ## Build and capture
 
@@ -49,6 +56,9 @@ cargo +1.100.0 nxrs build \
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
   --target cores3_protected_qualification --out target/s8-imu-protected
+cargo nxrs build \
+  --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
+  --profile nrf5340-dk-imu --out target/nrf5340-imu
 ```
 
 Follow the [protected image procedure](../imu-protected/README.md#rust-runtime-witness)
