@@ -247,6 +247,11 @@ kind = "abi"
 reason = "Translate a borrowed command and bytes into the NuttX SPI command/data sequence."
 
 [[bridge]]
+path = "hal/display/src/platform/nuttx/ffi/lcd.c"
+kind = "abi"
+reason = "Translate LCD character-device information, power and rectangle ioctls. The Rust provider owns the descriptor, geometry validation, and exclusive display lease."
+
+[[bridge]]
 path = "hal/audio/src/platform/nuttx/ffi/audio.c"
 kind = "abi"
 reason = "NuttX queued audio ioctls and message queue layouts. Rust owns descriptor admission, submission, buffer identities, deadlines, sample conversion and retirement."
