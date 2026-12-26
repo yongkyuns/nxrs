@@ -1,0 +1,33 @@
+[package]
+name = "nxrs-voice-wearable"
+version.workspace = true
+edition.workspace = true
+
+[package.metadata.nxrs]
+required-capabilities = ["audio", "button", "led", "battery", "flash", "settings"]
+
+[package.metadata.nxrs.firmware]
+bin = "voice-wearable"
+command = "voice_wearable"
+stack-size = 24576
+
+[[bin]]
+name = "voice-wearable"
+path = "src/main.rs"
+
+[lib]
+name = "voice_wearable"
+
+[dependencies]
+nxrs-audio = { path = "../../hal/audio" }
+nxrs-flash = { path = "../../hal/flash" }
+nxrs-recording-service = { path = "../../service/recording" }
+nxrs-battery = { path = "../../hal/battery" }
+nxrs-device = { path = "../../platform", features = ["audio", "button", "led", "battery"] }
+nxrs-settings = { path = "../../hal/settings" }
+nxrs-button = { path = "../../hal/button" }
+nxrs-led = { path = "../../hal/led" }
+nxrs-messaging = { path = "../../shared/messaging" }
+nxrs-connectivity-service = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
+
+nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
