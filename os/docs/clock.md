@@ -1,11 +1,11 @@
 # System wall-clock control
 
 `nxrs-os` supplies the wall-clock controls that Rust `std` does not expose.
-Import its library as `time`. Continue to read wall time with
+Use the `os::clock` module. Continue to read wall time with
 `std::time::SystemTime`, measure elapsed time with `std::time::Instant`, and
 wait through ordinary std facilities.
 
-Acquire one `time::Control` through `time::open()`. The handle is exclusive
+Acquire one `os::clock::Control` through `os::clock::open()`. The handle is exclusive
 among users of this library in one linked Rust image. Native clock writers, other
 processes and hardware RTC setters require coordination by the same owner.
 Dropping the handle releases admission and leaves an ongoing correction running;
@@ -77,7 +77,7 @@ separate. Product profiles do not enable software synchronization automatically.
 that time was set. It exchanges whole-second `SystemTime` values; that indication
 alone does not establish trustworthy UTC. Its NuttX setter also changes system
 time, so it must be coordinated with the wall-clock owner. A successful
-`time::Control::set` may cause NuttX to update hardware RTC state, but does not
+`os::clock::Control::set` may cause NuttX to update hardware RTC state, but does not
 confirm that retention write.
 
 The caller decides when to correct the clock and how to establish trusted UTC.
