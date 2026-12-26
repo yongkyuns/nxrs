@@ -1,0 +1,27 @@
+# Switch the DK BMI270 fixture from Arduino I2C1 to SPIM2.
+remove-devices = ["imu"]
+remove-resources = ["sensor_bus"]
+
+[resources.sensor_spi]
+binding = "spi2"
+frequency = 1_000_000
+
+[devices.imu_spi]
+compatible = "bosch,bmi270"
+bus = "sensor_spi"
+chip-select = 0
+spi-mode = 0
+wake = { kind = "periodic" }
+
+[aliases]
+imu = "imu_spi"
+
+[kconfig.values]
+NRF53_I2C_MASTER_COPY_BUF_SIZE = "default"
+NRF53_I2C_MASTER_TIMEOUT_MS = "default"
+NRF53_SPI_MASTER_TIMEOUT_MS = 10
+
+[kconfig.require]
+NRF53_I2C_MASTER_COPY_BUF_SIZE = "default"
+NRF53_I2C_MASTER_TIMEOUT_MS = "default"
+NRF53_SPI_MASTER_TIMEOUT_MS = 10

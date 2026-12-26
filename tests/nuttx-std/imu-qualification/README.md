@@ -47,6 +47,17 @@ ordinary acquisition uses zero-sized tracing and diagnostic opens are unsupporte
    Physical sensor acquisition and timing still require a connected DK and
    breakout.
    [nRF5340 DK pin configuration](https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/nordic/nrf5340dk/nrf5340_cpuapp_common-pinctrl.dtsi)
+7. For the DK SPI path, apply `overlays/nrf5340-dk-bmi270-spi.toml` to
+   `nrf5340-dk-imu`. Connect the BMI270 to Arduino D10 (P1.12 CS), D11 (P1.13
+   MOSI), D12 (P1.14 MISO) and D13 (P1.15 SCK), with compatible I/O voltage
+   and common ground. The same firmware uses SPIM2 through `/dev/spi2`
+   at 1 MHz, mode 0, and periodic FIFO wake. This board mapping reserves
+   PWM0's overlapping pins and requires the interrupt-driven checked native
+   controller. The native link used 164,540 bytes of flash and 7,920 bytes of
+   static SRAM. The SPIM object used 1,485 bytes of code, 108 bytes of
+   initialized state and 512 bytes of DMA storage. All 134 ABI checks and
+   math validation passed. Physical sensor acquisition and timing remain
+   unqualified.
 
 ## Build and capture
 
@@ -63,6 +74,11 @@ cargo +1.100.0 nxrs build \
 cargo nxrs build \
   --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
   --profile nrf5340-dk-imu --out target/nrf5340-imu
+cargo nxrs build \
+  --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
+  --profile nrf5340-dk-imu \
+  --overlay tests/nuttx-std/imu-qualification/overlays/nrf5340-dk-bmi270-spi.toml \
+  --out target/nrf5340-imu-spi
 ```
 
 Follow the [protected image procedure](../imu-protected/README.md#rust-runtime-witness)
