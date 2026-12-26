@@ -3,17 +3,17 @@
 //! this host witness. First use is measured before any diagnostic warm-up.
 #![forbid(unsafe_code)]
 
+use navigation_telemetry::{collector::Reports, Reading, Snapshot};
 use nxrs_allocation_probe::{begin_measurement, Tracking};
 use std::alloc::System;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
-use telemetry::{collector::Reports, Reading, Snapshot};
 
 #[global_allocator]
 static ALLOCATOR: Tracking<System> = Tracking::new(System);
 
 struct Peer {
-    bytes: [u8; telemetry::wire::CELLULAR_FRAME_BYTES],
+    bytes: [u8; navigation_telemetry::wire::CELLULAR_FRAME_BYTES],
     len: usize,
     limit: usize,
     blocked: bool,
@@ -22,7 +22,7 @@ struct Peer {
 impl Peer {
     fn new(limit: usize) -> Self {
         Self {
-            bytes: [0; telemetry::wire::CELLULAR_FRAME_BYTES],
+            bytes: [0; navigation_telemetry::wire::CELLULAR_FRAME_BYTES],
             len: 0,
             limit,
             blocked: false,
@@ -57,17 +57,26 @@ fn path() {
     let now = Instant::now();
     let mut reports = Reports::new(Duration::from_secs(60), now).unwrap();
     assert!(!reports
-        .offer_syslog(now, 0, |_| panic!("due summary has priority"))
+        .offer_frame(now, || navigation_telemetry::wire::syslog_frame(
+            0,
+            |_| panic!("due summary has priority")
+        ))
         .unwrap());
     reports.service(&mut Peer::new(288), now, sample).unwrap();
     assert!(reports
-        .offer_syslog(now, u64::MAX, |bytes| {
-            bytes.fill(0xff);
-            Ok(bytes.len())
-        })
+        .offer_frame(now, || navigation_telemetry::wire::syslog_frame(
+            u64::MAX,
+            |bytes| {
+                bytes.fill(0xff);
+                Ok(bytes.len())
+            }
+        ))
         .unwrap());
     assert!(!reports
-        .offer_syslog(now, 1, |_| panic!("only one retained frame"))
+        .offer_frame(now, || navigation_telemetry::wire::syslog_frame(
+            1,
+            |_| panic!("only one retained frame")
+        ))
         .unwrap());
     let mut peer = Peer::new(7);
     assert!(!reports
@@ -88,22 +97,37 @@ fn path() {
     ));
     assert!(peer.bytes[..peer.len].ends_with(b"\"}\n"));
 
-    assert!(!reports.offer_syslog(now, 1, |_| Ok(0)).unwrap());
+    assert!(!reports
+        .offer_frame(now, || navigation_telemetry::wire::syslog_frame(1, |_| Ok(
+            0
+        )))
+        .unwrap());
     for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
-        assert!(!reports.offer_syslog(now, 1, |_| Err(kind.into())).unwrap());
+        assert!(!reports
+            .offer_frame(now, || navigation_telemetry::wire::syslog_frame(
+                1,
+                |_| Err(kind.into())
+            ))
+            .unwrap());
     }
     assert_eq!(
         reports
-            .offer_syslog(now, 1, |_| Err(io::Error::from_raw_os_error(5)))
+            .offer_frame(now, || navigation_telemetry::wire::syslog_frame(
+                1,
+                |_| Err(io::Error::from_raw_os_error(5))
+            ))
             .unwrap_err()
             .raw_os_error(),
         Some(5)
     );
     assert!(reports
-        .offer_syslog(now, 1, |bytes| {
-            bytes[0] = b'a';
-            Ok(1)
-        })
+        .offer_frame(now, || navigation_telemetry::wire::syslog_frame(
+            1,
+            |bytes| {
+                bytes[0] = b'a';
+                Ok(1)
+            }
+        ))
         .unwrap());
     assert_eq!(
         reports

@@ -1,310 +1,42 @@
-# Navigation telemetry service
+# Telemetry service
 
-`nxrs-telemetry-service` provides a fixed navigation telemetry protocol, bounded
-sensor capture and synchronous delivery operations. Its public Rust crate is
-`telemetry`. Applications own observation topology, workers, network selection
-and reconnect policy. Motion Tracker composes these operations in its
-[communications module](../../app/motion-tracker/src/communications.rs).
+How can an application send its own measurements over a nonblocking stream
+without creating another task or an unbounded queue? `nxrs-telemetry-service`
+provides bounded typed publication and report scheduling. Its default build
+has no dependencies. It uses the caller's existing owner and `std::io::Write`.
 
-The navigation telemetry protocol has two IMU channels and one GNSS channel.
-Those are protocol slots, independent of a board or concrete sensor model.
-Acquisition capabilities supply normalized measurements and source identities.
-`Snapshot::from` accepts raw observation snapshots with one or two IMUs.
-Independent IMU and GNSS readers supply the measurements; no estimator or
-numerical library is required. A one-IMU
-producer keeps its natural `ObservationReader<1>`; conversion fills the second
-wire slot with `Waiting`. Absent GNSS also becomes `Waiting`, without coordinates.
-No source is truncated. The three export versions and existing browser/collector
-formats retain their byte layout and source identifiers. More sources require a
-deliberate protocol extension.
+- `publication::Publisher<Sample, Frame>` retains one waiting sample and one
+  immutable in-flight frame. Newer waiting samples replace older ones. A
+  partial write retains its bytes until completion or stream retirement.
+- `collector::Reports<Sample>` samples a due report once, using the capability's
+  `Report` implementation to encode it. A failed attempt spends its interval;
+  missed periods do not accumulate. `offer_frame` admits a deferred ancillary
+  encoder only between reports, using the same frame storage.
+- `collector-tls` adds `collector::Upload`, an optional adapter for an already
+  connected, pinned TLS socket. Authentication and I/O advance synchronously
+  on the caller's existing service turns. The caller owns connection admission,
+  retries, deadlines and waits. BLE callers can use `Publisher` over the
+  connectivity service's paired stream.
 
-The optional BLE `position` object carries the aligned estimator position,
-its microsecond timestamp and selected IMU. Its `heading_deg` value is the
-vehicle's forward heading clockwise from north, rounded to 0–359 degrees.
-Heading is omitted when the forward direction is unqualified or when the
-existing 768-byte summary has insufficient room. The position and existing
-map/diagnostic fields retain priority. It does not extend the binary sensor
-export or the collector packet.
+A capability implements `collector::Report` for its own message type and
+selects a bounded owned frame. It owns schema, encoding, framing, size limits
+and peer compatibility. Protobuf schemas use the
+[shared host code generator](../../tools/protobuf-codegen/README.md); telemetry
+itself needs no Protobuf runtime. For ordered high-rate capture, the shared
+`messaging::pooled` API supplies bounded storage and explicit overload;
+the capability chooses the sample layout and draining policy.
 
-## Choose delivery operations
+Keep the sample and frame types fixed-size or reserved before use. The
+publisher has no allocator or worker of its own. Each service turn attempts
+at most one write and one flush. A report's in-flight frame expires after
+three seconds. Retire a failed stream and reset its publisher before sending
+to a replacement; its partial suffix must never enter the new stream. Keep
+`Reports` across reconnects to preserve the interval allowance. Actual native
+I/O progress and codec bounds require qualification on the target.
 
-The default feature set is empty. Core APIs include `wire`, `export`, `Capture`,
-`Snapshot`, `ClockAnchor`, `publication` and `collector::Reports`. They compile
-without BLE, TLS, cellular or execution runtimes. The portable map codec remains
-a dependency because the public wire APIs use `maps::Key`.
+[Navigation telemetry](../navigation-telemetry/README.md) uses these same
+operations with its own IMU/GNSS schema, capture pool and peer protocol. A
+consumer of generic telemetry does not depend on this navigation service.
 
-| Feature | Additional API | Resources supplied by the caller |
-| --- | --- | --- |
-| `ble` | `radio::Output`, `BleServices`, `BleStatus`, `BleView` | BLE listener, TLS identity, capture and service turns |
-| `collector-tls` | `collector::Upload` | Connected TCP socket, certificate pin, TLS identity and service turns |
-| `probe` | Capture diagnostics | Explicit qualification controls |
-
-`ble` and `collector-tls` are independent software features. `probe` is for
-diagnostics; normal consumers do not need it. Neither transport operation opens
-a modem, selects a route or creates a worker. `radio::pair` is a convenience for
-opening the caller-configured BLE services through the
-[connectivity service](../connectivity/README.md). `radio::Output::start` accepts
-an existing listener.
-Both return `radio::PairingError`, preserving the cause of a BLE-open or TLS
-pairing-key failure without a diagnostic string or boxed I/O error. Callers can
-match the variants directly; display keeps the `BLE: ...` and `Pairing key: ...`
-prefixes.
-
-## Compose a service
-
-Before starting acquisition, construct `Capture` from `CaptureConfig`. Supply the
-resolved IMU rates, expected GNSS rate, lossless-count scales when available,
-the time and burst that the pool must cover, and the requested-memory ceiling.
-`reserve_export: false` keeps clock/fault publication without allocating the
-full-rate export pool. The application decides whether later pairing requires a
-reserved pool.
-
-The constructor returns one exclusive consumer and three exclusive callback
-publishers in IMU 0, IMU 1, GNSS order. Connect configured sources directly to
-their acquisition callbacks. Keep the consumer in the owner that drains export.
-Encoding snapshots or sending summaries does not require a capture pool.
-
-For summaries, construct `collector::Reports` with a report interval and the
-current `Instant`. Call `service` with a nonblocking `Write` implementation,
-the current time and a closure that produces a `Snapshot`. It samples only when
-a new report is due and performs at most one write and one flush per call.
-Intervals must be greater than zero and no longer than one day
-(`collector::MAX_REPORT_INTERVAL`); construction also rejects an unrepresentable
-deadline. The first report is due immediately, and missed intervals do not
-accumulate a burst.
-
-A partial or failed report spends its interval. After a write error, discard
-that stream and call `reset_stream` before supplying its replacement. The next
-stream starts a complete frame when the retained allowance permits it; an old
-frame's suffix is never replayed. `next_report` gives the next sampling deadline,
-while `in_flight` tells the caller whether pending bytes or a flush need earlier
-service. A frame times out after three seconds.
-
-`collector::Upload::open` takes a caller-connected TCP socket, a certificate pin
-and a TLS identity. Address selection and dialing belong to the caller. Keep
-`Reports` across connection replacement to preserve the allowance.
-`Upload::open` and `Upload::service` return `collector::UploadError`: `Tls`
-retains the exact `tls::Error`, and `Io` owns the original stream/publication
-`io::Error`, preserving its kind, native code and custom source chain. Wrapping
-these failures does not create a string or allocate another error. Display
-keeps the `collector TLS: ...` diagnostic prefix; formatting an arbitrary
-wrapped I/O error retains that formatter's own behavior. TLS causes expose only
-the detail supplied by the HAL; this wrapper does not recover native codes that
-the HAL already discarded. All errors still require discarding the upload and
-resetting `Reports` before reconnecting under the caller's retry policy.
-
-The BLE operation instead accepts summaries through `radio::Output::offer`;
-the application requests their cadence. During sensor export, ordinary summaries
-are admitted at most once per second. Complete sensor batches can defer an
-ordinary summary for one further second. An overdue summary waits in the
-existing publisher until the current export frame finishes and is sent before
-the next batch. An explicit map request can still advertise its key immediately.
-`offer` reports whether the snapshot was accepted and calls its snapshot closure
-only after admission. The protocol operation owns export batching and session
-deadlines. A pending export request or an idle map or relay
-receive can defer a TLS read when TLS is waiting for input and the live BLE
-queue is empty. Ingress readiness and the existing retry deadline resume reads.
-An owner that services readiness promptly and reschedules newly queued work
-can use `next_recording_service` to avoid idle polls during export and while
-the authenticated notification stream waits for its first request. The owner
-continues to schedule dashboard summaries. Pending transport work retains its
-retry deadline.
-
-## Diagnostic byte stream
-
-The same authenticated connections can carry bounded chunks from a caller-owned
-system-log reader. `radio::Output::offer_syslog` and
-`collector::Upload::offer_syslog` accept the current time, a chunk sequence and
-one read closure. `collector::Reports::offer_syslog` supplies the same operation
-for a caller-owned nonblocking stream. A rejected offer does not call the reader.
-An admitted offer reads at most 96 bytes once, encodes them into the existing
-pending-frame storage and returns `true`. Empty, interrupted and would-block
-reads return `false`; another source error is preserved for the owner to handle.
-
-The caller supplies routing and rate policy, offers due summaries first, and
-increments its sequence only for accepted chunks. Reports independently rejects
-diagnostics while a summary is due. A pending frame prevents another read, so
-disconnected or stalled transports cannot consume the system log into an
-additional software queue. Diagnostics share the existing frame slot and do not
-add a worker, retained buffer or production dependency. Encoding uses 96 bytes
-of temporary input storage and the existing fixed text-frame capacity.
-
-Each diagnostic frame is a bounded NDJSON object:
-
-```json
-{"v":1,"kind":"syslog","seq":7,"lost":null,"hex":"00ff0ac3"}
-```
-
-The hex payload preserves arbitrary bytes, including NUL, newlines, invalid
-UTF-8 and partial codepoints. It is a fragment of a best-effort byte stream;
-frame boundaries do not identify native log records. `seq` counts admitted
-telemetry chunks from that owner, not native messages. `lost: null` means the
-source cannot quantify overwritten native bytes. Neither contiguous chunk
-sequences nor a successful TLS write prove complete retained history. If the
-owner changes routes, each destination receives only the chunks routed to it.
-
-The maximum chunk with a 64-bit sequence fits the existing 288-byte collector
-frame. Partial writes keep the same bytes until completion, with a three-second
-deadline. A due summary waits only for that already started frame; no new
-diagnostic can enter ahead of it. A failure retires the stream and its partial
-frame; the replacement never receives the old suffix. This bounds stored work,
-not the native transport's worst-case execution time.
-
-BLE diagnostics require explicit negotiation. Export summaries advertise
-`"syslog_version":1` when that optional field fits the existing 768-byte frame;
-an otherwise full summary keeps its original payload and omits the advertisement.
-A compatible client sets bit `0x80` in the final byte of
-the existing five-byte `NXRS` request. For example, `NXRS 0x83` requests timed
-sensor batches plus syslog. This flag is independent of the sensor-batch version.
-Requests 1, 2 and 3 retain their original behavior, and polling/dashboard-only peers
-receive no diagnostic frames. A new client sets the flag only after seeing the
-advertisement, so it also works with older firmware.
-
-The notification summary advertises `"export_version":4` for full GNSS
-capture. Set request bit `0x20` on timed export (request 3, or 4 with relay)
-to receive version 4 frames. The IMU records and overflow notification keep
-their version 3 layout. Each GNSS record keeps its 20-byte latitude, longitude
-and speed payload and adds 36 bytes:
-
-- A little-endian `u32` with the microsecond remainder (bits 0–9), capture-time
-  flag (10), altitude and velocity availability (11–12), and accuracy
-  availability (13–15, horizontal, vertical and speed).
-- Ellipsoid height in metres (`f64`), north/east/down velocity in m/s
-  (three `f32`), and horizontal/vertical position and speed accuracy estimates
-  (three `f32`).
-
-Absent fields have clear flags and zero payload bytes. The iPhone archive omits
-absent fields and preserves the GNSS capture epoch in microseconds. A GNSS fix
-uses two existing capture slots only in version 4 sessions. The receiver
-accuracy estimates and NED velocity are the same inputs consumed by navigation.
-No per-axis velocity covariance is available from this receiver.
-
-On notification connections, negotiated navigation updates use
-`position_version:1` and request bit `0x40`. The polling browser connection
-retains its existing `position_stream:10` JSON subscription.
-The first notification dashboard advertises support before optional pose
-metadata. A 29-byte little-endian frame follows an admitted sensor batch at
-up to 10 Hz. It contains tag `0xa7`, version `1`, one-byte IMU number,
-`u64` capture microseconds, two `f64` geodetic coordinates, and `u16` heading
-in degrees (`65535` means unavailable). IMU zero and zero remaining bytes
-indicate an unavailable position. Legacy clients continue receiving positions
-in the ordinary summary.
-
-The telemetry owner appends the frame to the existing immutable sensor batch,
-using 29 additional retained bytes and one cadence deadline. It samples only
-when a batch has been admitted. If transport stalls, no positions queue up
-behind the sensor data. The next admitted batch takes the current qualified
-estimate. The additional plaintext allowance is at most 290 bytes/s, without
-starting a separate TLS write or reserving another worker or capture queue.
-
-Collector readers must dispatch `kind: "syslog"` separately from
-`kind: "summary"`. The physical bench collector validates and records the raw
-hex chunks. The iOS client decodes negotiated chunks without refreshing sensor
-freshness or changing sensor data. While a recording is active, its existing
-bounded archive writer saves `type: "syslog"` rows with `chunk_sequence`, `hex`
-and `native_loss: "unknown"`. The recording's completeness field describes
-sensor capture; it does not claim complete native logs. If its archive queue
-is full, a diagnostic chunk is dropped without ending sensor recording. Chunk
-sequence gaps can therefore also reflect client admission or route changes;
-they do not quantify native overwrites. The legacy browser
-dashboard does not request syslog.
-
-Diagnostic frames share BLE bandwidth and service turns with sensor export.
-The owner services export before offering a diagnostic. A pending frame or a
-complete sensor batch prevents diagnostic admission. Once admitted, a small
-diagnostic frame must finish before another frame can enter the ordered byte stream. Motion Tracker
-limits attempts to ten chunks per second; this is a work and bandwidth bound,
-not a guarantee of lossless capture on an arbitrarily slow link. Physical
-throughput and capture headroom under simultaneous logging remain target
-qualification requirements.
-
-Focused host tests cover arbitrary bytes, admission, summary priority, partial
-writes, stream replacement, deadline expiry and legacy request compatibility.
-The isolated `syslog_allocation` test checks first and repeated codec,
-publication and error cases with the Rust global allocator. It excludes native
-RAMLOG/TLS heap activity, scheduling and physical timing.
-The existing QEMU tracker fixtures keep their explicit console diagnostic
-bindings; their stderr-based scenario checks do not qualify the production
-CoreS3 RAMLOG route. The HAL's native-source controls and the matched full
-production image build provide separate evidence for that route.
-
-## Compact position stream
-
-A legacy read/write GATT client can opt into compact position frames on its
-existing authenticated byte stream. A dashboard summary advertising
-`"position_stream":10` admits the single input byte `0xa7` between map
-responses. The client sends it once per connection. The device then offers
-newline-delimited `{"v":1,"kind":"position","position":...}` frames every
-100 ms of device time. The position uses the summary's existing coordinates,
-epoch and IMU fields, or is `null` when navigation is unavailable.
-
-Frames share the existing 768-byte publisher with summaries. Pending bytes
-finish before another frame is admitted; missed position slots are skipped,
-and map reads and periodic summaries retain their service turns. A compact
-frame that remains incomplete for one second retires the session to avoid
-delivering indefinitely stale data. The stream
-adds one deadline per paired session and no worker, queue or retained frame
-buffer. Notification-based recording and older clients keep their existing
-protocol. Physical radio latency and stack high-water for the new opt-in
-stream remain to be measured.
-
-## Execution and resource ownership
-
-All delivery operations run synchronously in the caller's owner. The caller
-keeps each TLS identity alive until its operations are dropped, chooses wake
-deadlines and joins acquisition before retiring its endpoints. Motion Tracker's
-[ownership and stack budgets](../../app/motion-tracker/README.md#device-composition)
-belong to that product.
-
-The capture pool is sized at startup from the caller’s admitted sensor rates
-and stall budget, up to 1,023 slots. It is shared across sources. Each source
-preserves its own order; independent sources can interleave. A paused producer cannot
-block other sources from consuming remaining capacity. Overflow retains the
-first missing identity and closes admission; the owner drains published samples
-and reports an incomplete export. The short-batch deadline limits how long a
-partially filled batch waits. While complete batches remain queued, the consumer
-continues on active transport polls so it can recover after a temporary stall.
-Closing capture does not wait for a paused
-callback: the owner continues bounded retirement before admitting a new export.
-
-`CaptureBudget` sizes the retained pool from the declared traffic and limits
-the requested allocation. The physical capacity stays fixed after startup.
-Actual overload still closes export. Pool allocator overhead, clock/wake state, TLS
-arenas, map storage and task stacks have separate budgets.
-
-The generic `publication::Publisher<Sample, Frame>` preserves partially written
-frames and coalesces only waiting samples. It retains one frame and one waiting
-sample, without creating an execution owner.
-
-## Protocol-only callers
-
-Callers can encode snapshots, drain capture or drive `collector::Reports`
-directly. `ClockAnchor::new` rejects an unrepresentable mapping;
-`utc_ms` rejects observations earlier than the anchor or arithmetic overflow.
-Map wire types and viewport/cache state are owned by `nxrs-map-service`.
-
-The public integration tests use an actual one-IMU observation reader and check
-the stable export/JSON contract, partial writes, flush backpressure, failed
-stream replacement and report cadence. The
-[independent consumer](../../tests/host/fixtures/telemetry-consumer/README.md)
-uses renamed dependencies and its own lockfile with default features disabled.
-Its host check exercises a caller-owned stream and rejects compiled BLE,
-cellular, TLS or execution runtimes. These checks establish public composition
-and stream behavior. Native mutex/atomic progress, NuttX ABI, target stack
-headroom, firmware footprint and physical throughput remain separate
-qualification gates.
-
-Paired notification peers may opt into a relay by requesting `NXRS\x04`
-after seeing `"relay":1` in a summary. The GNSS and diagnostic request flags
-remain independently negotiable.
-The relay carries one ordered stream between the tracker and a phone-approved
-IPv4 endpoint while telemetry and map responses retain their framing. Each
-frame starts with `A6`, a kind (1 open, 2 data, 3 close), a nonzero big-endian
-32-bit stream ID, and a big-endian 16-bit body length. The tracker opens with
-four address bytes and a two-byte port. Both ends send 1–512 data bytes per
-frame or an empty close. IDs prevent late bytes from entering a later stream.
-The caller owns its application deadlines and end-to-end relay authentication.
-The current BLE connection identity is available through
-`Output::authenticated_peer()`. Retiring or expiring the connection closes
-its inner relay and discards unread buffered relay bytes; an ordered peer
-CLOSE still permits already received bytes to drain.
+The [independent consumer fixture](../../tests/host/fixtures/telemetry-consumer/README.md)
+shows a capability-owned voltage Protobuf schema using generic reports.
