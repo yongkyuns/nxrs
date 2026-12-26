@@ -10,6 +10,7 @@ unsafe extern "C" {
     fn audio_capture_reserve(fd: i32) -> i32;
     fn audio_capture_release(fd: i32) -> i32;
     fn audio_capture_configure(fd: i32, rate: u32, channels: u8, bits: u8) -> i32;
+    fn audio_capture_buffer_info(fd: i32, count: *mut u32, bytes: *mut u32) -> i32;
     fn audio_capture_subscribe(fd: i32, queue: i32) -> i32;
     fn audio_capture_unsubscribe(fd: i32) -> i32;
     fn audio_capture_start(fd: i32) -> i32;
@@ -57,6 +58,18 @@ pub(super) fn configure(fd: RawFd, rate: u32, channels: u8, bits: u8) -> Result<
     status(unsafe { audio_capture_configure(fd, rate, channels, bits) })
 }
 
+pub(super) fn buffer_info(fd: RawFd) -> Result<Option<(usize, u32)>, DeviceError> {
+    let mut count = 0;
+    let mut bytes = 0;
+    // SAFETY: live exclusive descriptor and two writable output slots.
+    match unsafe { audio_capture_buffer_info(fd, &mut count, &mut bytes) } {
+        0 => Ok(Some((count as usize, bytes))),
+        2 => Ok(None),
+        1 => Err(DeviceError::Busy),
+        _ => Err(DeviceError::Io),
+    }
+}
+
 pub(super) fn subscribe(fd: RawFd, queue: RawFd) -> Result<(), DeviceError> {
     // SAFETY: both descriptors are owned until unsubscribe or quarantine.
     status(unsafe { audio_capture_subscribe(fd, queue) })
@@ -74,7 +87,10 @@ pub(super) fn start(fd: RawFd) -> Result<(), DeviceError> {
 
 pub(super) fn stop(fd: RawFd) -> Result<(), DeviceError> {
     // SAFETY: exclusive descriptor. Busy leaves native ownership unchanged.
-    status(unsafe { audio_capture_stop(fd) })
+    match unsafe { audio_capture_stop(fd) } {
+        3 => Err(DeviceError::Timeout),
+        result => status(result),
+    }
 }
 
 pub(super) struct Buffer(NonZeroUsize);

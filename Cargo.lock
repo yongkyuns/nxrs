@@ -1982,6 +1982,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-button"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-acquisition",
+ "nxrs-build-support",
+ "nxrs-messaging",
+]
+
+[[package]]
 name = "nxrs-camera"
 version = "0.1.0"
 dependencies = [
@@ -2095,6 +2105,7 @@ dependencies = [
  "nxrs-battery",
  "nxrs-bmi270",
  "nxrs-build-support",
+ "nxrs-button",
  "nxrs-camera",
  "nxrs-delay",
  "nxrs-display",
@@ -2747,6 +2758,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-std-button"
+version = "0.1.0"
+dependencies = [
+ "nxrs-button",
+ "nxrs-device",
+ "nxrs-led",
+ "nxrs-messaging",
+]
+
+[[package]]
 name = "nxrs-std-camera"
 version = "0.1.0"
 dependencies = [
@@ -2969,6 +2990,23 @@ version = "0.1.0"
 dependencies = [
  "nxrs-display",
  "nxrs-touch",
+]
+
+[[package]]
+name = "nxrs-voice-wearable"
+version = "0.1.0"
+dependencies = [
+ "nxrs-audio",
+ "nxrs-battery",
+ "nxrs-button",
+ "nxrs-connectivity-service",
+ "nxrs-device",
+ "nxrs-flash",
+ "nxrs-led",
+ "nxrs-messaging",
+ "nxrs-recording-service",
+ "nxrs-settings",
+ "nxrs-tls",
 ]
 
 [[package]]

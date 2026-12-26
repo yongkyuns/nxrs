@@ -284,6 +284,12 @@ impl Transfer {
         self.control.busy()
     }
 
+    /// A history request, output frame or acknowledgement remains outstanding.
+    /// A product revoking access can retire the authenticated connection.
+    pub fn history_pending(&self) -> bool {
+        !matches!(self.history_state, HistoryState::Idle)
+    }
+
     /// A received frame has started but its body has not yet been admitted.
     /// Product phase transitions can exclude the remainder of that frame.
     pub fn incoming_pending(&self) -> bool {
