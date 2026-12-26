@@ -16,8 +16,13 @@ library = "toolchain"
 f32 = "hardware"
 f64 = "hardware"
 
+[build]
+size-optimized = true
+
 [kconfig.values]
 HOST_ARM64 = true
+SIM_WALLTIME_SLEEP = true
+NSH_PIPELINE = false
 LCD = true
 LCD_DEV = true
 SIM_X11FB = false
