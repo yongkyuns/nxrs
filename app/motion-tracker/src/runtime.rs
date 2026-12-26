@@ -9,16 +9,19 @@ use communications::{
     AidingConfig, Collector, Communications, IpConfig, Pairing, Relays, Telemetry,
 };
 use connectivity::ble::{BleStatus, BleView};
+use connectivity::Endpoint;
 use display::Device as _;
 use maps::Zoom;
 use messaging::{bounded, Sender};
+use navigation_telemetry::observations::{
+    publication, Observation, ObservationPublishers, ObservationReader,
+};
+use navigation_telemetry::{Capture, CapturePublisher, CaptureView};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use telemetry::observations::{publication, Observation, ObservationPublishers, ObservationReader};
-use telemetry::{Capture, CapturePublisher, CaptureView, Endpoint};
 use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
 

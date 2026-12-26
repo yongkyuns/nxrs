@@ -72,7 +72,10 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # QR encoding uses caller-owned buffers in no_std Rust.
     'nxrs-motion-tracker': {'log', 'qrcodegen-no-heap'},
     # Ryu formats JSON numbers into a small stack buffer using no_std Rust.
-    'nxrs-telemetry-service': {'log', 'ryu'},
+    # Micropb encodes schema-generated messages into caller-owned slices.
+    # The ArrayVec fields have fixed schema capacities, with no allocator.
+    'nxrs-telemetry-service': {'log'},
+    'nxrs-navigation-telemetry': {'log', 'ryu', 'micropb', 'arrayvec'},
     'nxrs-map-service': {'log'},
     # Fixed-buffer PPP framing and negotiation with no host/native runtime.
     'nxrs-cellular': {'ppproto'},
@@ -164,6 +167,10 @@ def inspect(metadata: dict, root: Path) -> list[str]:
                 if (role in {'hal', 'driver', 'devices', 'support'} and dep.get('kind') == 'build'
                         and (destination == ('tools', 'build-support')
                              or (role == 'hal' and destination == ('tools', source[-1] + '-build-support')))):
+                    continue
+                # Schema owners may generate bounded Rust messages with the shared host-only tool.
+                if (role == 'service' and dep.get('kind') == 'build'
+                        and destination == ('tools', 'protobuf-codegen')):
                     continue
                 if source == ('tools', 'build-support') and roles[target] == 'build-support':
                     errors.append(f'{context}: generic build support must not depend on capability-specific tooling')

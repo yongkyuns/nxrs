@@ -19,7 +19,7 @@ harness = false
 
 [target.'cfg(not(any(target_os = "nuttx", target_os = "none")))'.dev-dependencies]
 allocation_probe = { package = "nxrs-allocation-probe", path = "../../allocation-probe" }
-telemetry = { package = "nxrs-telemetry-service", path = "../../../service/telemetry" }
+navigation_telemetry = { package = "nxrs-navigation-telemetry", path = "../../../service/navigation-telemetry", features = ["probe"] }
 imu = { package = "nxrs-imu", path = "../../../hal/imu" }
 gnss = { package = "nxrs-gnss", path = "../../../hal/gnss" }
 heapless = { version = "=0.9.4", default-features = false }
