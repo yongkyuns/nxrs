@@ -1,0 +1,3 @@
+# Keep the same optical chip and SPI path; only the wake source changes.
+[devices.optical]
+wake = { kind = "periodic" }

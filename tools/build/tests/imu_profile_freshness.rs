@@ -36,31 +36,32 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
         "[workspace.metadata.nxrs]\ndevice-catalogue='wiring'\n",
     )
     .unwrap();
-    for (relative, files) in [
-        ("hal/imu", &["Cargo.toml"][..]),
-        ("platform", &["Cargo.toml"][..]),
-        ("hal/gnss", &["Cargo.toml"][..]),
-        ("driver/axp2101", &["Cargo.toml", "bindings.toml"][..]),
-        ("driver/ubx", &["Cargo.toml", "bindings.toml"][..]),
-        ("driver/bmi270", &["Cargo.toml", "bindings.toml"][..]),
-        ("driver/lsm6dso", &["Cargo.toml", "bindings.toml"][..]),
-    ] {
-        let package = sdk.join(if relative == "platform" {
-            "wiring"
-        } else {
-            relative
-        });
-        fs::create_dir_all(&package).unwrap();
-        for file in files {
-            fs::copy(source.join(relative).join(file), package.join(file)).unwrap();
+    let board_profile = Profile::resolve(&source, "m5stack-cores3-gnss").unwrap();
+    // Include the declarations the production catalogue actually reads, so
+    // registering another driver cannot leave the detached fixture incomplete.
+    let hal_manifests =
+        ["hal/imu/Cargo.toml", "hal/gnss/Cargo.toml"].map(|relative| source.join(relative));
+    for path in board_profile
+        .catalogs()
+        .source_paths()
+        .chain(&hal_manifests)
+    {
+        let relative = path.strip_prefix(&source).unwrap();
+        if relative == Path::new("Cargo.toml") {
+            continue;
         }
+        let destination = match relative.strip_prefix("platform") {
+            Ok(relative) => sdk.join("wiring").join(relative),
+            Err(_) => sdk.join(relative),
+        };
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        fs::copy(path, destination).unwrap();
     }
     fs::copy(
         source.join("platform/cores3/profile.toml"),
         sdk.join("platform/cores3/profile.toml"),
     )
     .unwrap();
-    let board_profile = Profile::resolve(&source, "m5stack-cores3-gnss").unwrap();
     let board = board_profile.native_board().unwrap();
     for relative in board.files.keys() {
         let destination = sdk.join("platform/cores3/board").join(relative);
@@ -137,7 +138,7 @@ mod ffi {
     pub enum Readiness { Device, Cancelled, Timeout }
     pub fn poll(_: i32, _: Option<i32>, _: i32) -> std::io::Result<Readiness> { panic!("unexpected I/O") }
     pub fn tick(_: i32, _: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
-    pub fn irq_check(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
+    pub fn irq_check(_: i32, _: gpio::Edge) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_register(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_unregister(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_read(_: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }

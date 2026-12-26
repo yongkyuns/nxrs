@@ -10,8 +10,8 @@ physical sensor or clinical validation.
 
 Reuse the existing BMI270/IMU acquisition and FIFO path. Supply `Health::imu`
 with the normalized `imu::ImuSample` when capture time is available, and call
-`Health::pulse` for one selected green optical channel. The [MAX86141 chip driver](../../driver/max86141/README.md) provides raw tagged
-FIFO data. The future acquisition HAL owns channel identity, ADC validity, FIFO loss and hardware timing;
+`Health::pulse` for one selected green optical channel. The [PPG HAL](../../hal/ppg/README.md) delivers ordered normalized optical
+intensity with capture-time uncertainty and terminal signal or FIFO faults.
 `PulseInput` describes the selected algorithm input. Do not feed interleaved
 channels to this processor or convert a missing optical sample to zero. Both
 sources use the shared monotonic microsecond clock. Deliver acceleration up to
@@ -105,8 +105,8 @@ estimate at the end of the dataset's 8-second ECG window (2-second shift).
 Mixed-activity windows are grouped with transitions. Coverage counts windows
 with an available estimate; mean absolute error (MAE) covers those windows only.
 
-With NumPy installed, extract the downloaded outer archive and use the inner
-`data.zip` or an extracted subject `.pkl`:
+With Python 3.11 or newer and NumPy installed, extract the official dataset's
+outer archive and use the inner `data.zip` or an extracted subject `.pkl`:
 
 ```sh
 python service/health/tests/ppg_dalia.py data.zip --subject S10 --out /tmp/S10.csv

@@ -1,3 +1,10 @@
+/// Native registration polarity; the endpoint must already use this edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Rising,
+    Falling,
+}
+
 /// Failures of GPIO resource acquisition and access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
