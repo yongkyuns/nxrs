@@ -2467,13 +2467,19 @@ name = "nxrs-native-integration"
 version = "0.1.0"
 dependencies = [
  "nxrs-acquisition",
+ "nxrs-allocation-probe",
  "nxrs-camera",
  "nxrs-camera-test-support",
+ "nxrs-display",
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-messaging",
  "nxrs-navigation-services",
+ "nxrs-smartwatch",
  "nxrs-storage",
+ "nxrs-touch",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2635,6 +2641,19 @@ dependencies = [
  "nxrs-camera",
  "nxrs-camera-test-support",
  "nxrs-storage",
+]
+
+[[package]]
+name = "nxrs-smartwatch"
+version = "0.1.0"
+dependencies = [
+ "nxrs-battery",
+ "nxrs-device",
+ "nxrs-display",
+ "nxrs-messaging",
+ "nxrs-text",
+ "nxrs-touch",
+ "nxrs-ui-service",
 ]
 
 [[package]]
