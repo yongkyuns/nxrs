@@ -58,22 +58,23 @@ heap, peak usage and physical cycles are separate from these figures.
 | --- | ---: | ---: | --- |
 | nRF5340 std (SysTick) | 168,236 | 7,144 | [#687](https://github.com/yongkyuns/nxrs/pull/687) |
 | nRF5340 std (RTC) | 167,556 | 7,212 | [#703](https://github.com/yongkyuns/nxrs/pull/703) |
-| nRF52840 std | 166,708 | 6,988 | [#694](https://github.com/yongkyuns/nxrs/pull/694) (`a625007e`, clean) |
+| nRF52840 std | 166,700 | 6,988 | [#694](https://github.com/yongkyuns/nxrs/pull/694) (`96dcf289`, clean) |
 | nRF5340 PDM ordered audio | 170,748 | 8,116 | [#697](https://github.com/yongkyuns/nxrs/pull/697) |
 | nRF5340 external NOR recording | 137,172 | 7,704 | [#711](https://github.com/yongkyuns/nxrs/pull/711) |
 | nRF5340 app-core GATT fixture | 274,952 | 18,604 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
 | nRF5340 app-core BLE/TLS fixture | 482,420 | 22,220 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
 | nRF5340 network-core native controller | 223,392 | 18,152 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
 | nRF5340 MCUboot loader | 62,112 | 10,244 | [#715](https://github.com/yongkyuns/nxrs/pull/715) |
-| Smartwatch with panel, IMU, PPG, temperature, PMIC and history | 231,484 | 10,124 | [#726](https://github.com/yongkyuns/nxrs/pull/726) (`70fb177f`, clean) |
-| Offline voice recorder | 204,920 | 9,936 | [#724](https://github.com/yongkyuns/nxrs/pull/724) (`b872b93b`) |
+| Smartwatch with panel, IMU, PPG, temperature, PMIC and history | 231,436 | 10,124 | [#726](https://github.com/yongkyuns/nxrs/pull/726) (`4ccff75c`, clean) |
+| Offline voice recorder | 204,960 | 9,936 | [#724](https://github.com/yongkyuns/nxrs/pull/724) (`4ccff75c`, clean) |
 
 The ordinary product binary SHA-256 hashes are
-`8a9958bb2df74af684dab5616be32d74532ac23a9c1265c3430bf835606d4d2c` (watch) and
-`31e2221aaf73a129a78f67cf78f6f636da1879529546662e053360b7fa273aa8` (voice).
-Their checked native configurations use the actual DK peripherals, with all 134
-ABI and target math checks passing on both. The watch uses 22.08% of flash
-and 1.93% of SRAM at link time; the voice uses 19.54% and 1.90%. The linked
+`10e7776d82dcb3845433652ae2732d9ebebd88c85130e0b7b1c69ef962c23d8f` (watch) and
+`6dd1f0b5c5c9f1799affeeb93fc3f7c81355c115896aa51fd5013536d3ccc3ff` (voice).
+Both DK products and the nRF52840 std image were rebuilt with the current OS
+capability and libc changes (#699), passing all 142 ABI and target math
+checks. The watch uses 22.07% of flash and 1.93% of SRAM at link time; the
+voice uses 19.55% and 1.90%. The linked
 watch image includes 512 B DMA buffer storage for each native SPI master and
 128 B for the I²C master, plus 512 B for QSPI. The native link figures do
 not include dynamic stack/heap use.
@@ -151,19 +152,25 @@ isolated from application builds.
   and sticky timeout, with reported uncertainty 15,883–16,001 µs. Refer to the owning app and sensor docs for exact
   commands, observed timing and region checks. The host UI oracle reports
   535,680 B transferred across a modeled 60 s scene.
-  The final native SIM run (`d5192618`, including #724) independently checks
+  The current native SIM history run (`96dcf289`) independently checks
   both minute summaries (steps 0/pulse 60/36.25 °C, then steps 1/pulse
   unavailable/36.25 °C), their record CRCs and distinct stream IDs, full
   reopen and the saved activity rows. The history subview uses a fixed
   four-position window (48 host bytes) and the same single NOR worker.
-  Entering and leaving it took 480 and 472 µs from native UINPUT tap to the
+  Entering and leaving it took 489 and 471 µs from native UINPUT tap to the
   expected in-memory LCDDEV pixels. These times exclude physical panel wire
   transfer. The storage task used 2,680 B of its host-padded stack; its
   requested embedded reservation is 4 KiB. Whole SIM heap use was 1,397,536 B
-  initially and 1,962,832 B peak, returning to 1,398,048 B after each of
-  the three runs with all workers joined. The actual host TLS watch peer
+  initially and 1,892,136 B peak, returning to 1,398,048 B after each of
+  the three runs with all workers joined. The history fixture generates optical
+  conversions from elapsed device time through periodic FIFO acquisition; the
+  separate native PPG test verifies ordered GPIO IRQ delivery, overflow and
+  cancellation. This removes the synthetic injector task and its scheduling
+  jitter from the history fixture. A second run during the nRF52840 cross-link
+  repeated both summaries, full-storage recovery and the same warm heap.
+  The actual host TLS watch peer
   verifies authenticated notifications, time/alarm and history grant/resume,
-  including revoked access on replacement (1.02–1.03 s in final host runs).
+  including revoked access on replacement (0.94 s in the current host run).
 - The [PPG-DaLiA replay](../../service/health/README.md) evaluates one recorded
   subject (S10) with 681,472 optical and 340,736 acceleration samples. Of
   5,321 eight-second ECG-reference windows, 1,114 (20.94%) have valid pulse
@@ -218,18 +225,16 @@ well. The combined health replay reproduces the same 1,114 admitted windows
 and 1.24 bpm conditional MAE. The combined actual TLS peer repeats the checked
 voice transfer in 2.002 s.
 
-The updated integration source `c289d140` includes the detached catalogue
-fixture and typed GPIO test fixes. The same-output IMU/GNSS profile test,
-30 GPIO/IMU/PPG tests, all 33 HAL boundary tests and the 126-package
-architecture audit passed again on the Mac. The dataset extractor also rejects
-an output path that aliases its input. The target image measurements above
-remain tied to their recorded build revisions.
-
-The updated main integration `a2e5ecae` preserves Motion Tracker's IMU
-temperature support and the watch's activity freshness contract. Its runtime
-source at `49dd5b9a` passed 67 selected host tests and the profile freshness
-test. The existing Linux native qualification now installs its required GIO
-headers before compiling the wearable BLE provider.
+The integration was refreshed against #699 and current main. The watch uses
+`imu::stream::start_with_config` and `os::clock`; both apps use `shared/tls`.
+The exact common source (`4ccff75c`) passed 114 build-support unit tests,
+35 profile tests, all 33 HAL boundary checks, the same-output IMU/GNSS
+profile switch, focused wearable host tests and the 121-package architecture
+check. The host peer tests passed with the actual TLS library, and the native
+voice run at `96dcf289` repeated all three clips, 49.745 blocks/s extended
+cadence and the same observed heap usage. The existing Linux native test step
+installs required GIO headers before compiling BLE. The clocked watch and
+standalone PPG native tests passed at the same source revision.
 
 The independent fixtures, profile inspection and normal builds establish
 portable application behavior and target resource placement. Hardware
