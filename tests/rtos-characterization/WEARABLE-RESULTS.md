@@ -218,6 +218,13 @@ well. The combined health replay reproduces the same 1,114 admitted windows
 and 1.24 bpm conditional MAE. The combined actual TLS peer repeats the checked
 voice transfer in 2.002 s.
 
+The updated integration source `c289d140` includes the detached catalogue
+fixture and typed GPIO test fixes. The same-output IMU/GNSS profile test,
+30 GPIO/IMU/PPG tests, all 33 HAL boundary tests and the 126-package
+architecture audit passed again on the Mac. The dataset extractor also rejects
+an output path that aliases its input. The target image measurements above
+remain tied to their recorded build revisions.
+
 The independent fixtures, profile inspection and normal builds establish
 portable application behavior and target resource placement. Hardware
 validation priorities are the production wireless/boot providers and measured
