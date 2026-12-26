@@ -6,6 +6,8 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <string.h>
+#include <pthread.h>
+#include <time.h>
 
 #define WIDTH 240
 #define HEIGHT 240
@@ -16,6 +18,15 @@ static int g_power;
 static unsigned int g_draws;
 static bool g_wrong_format;
 static bool g_fail_next;
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_changed = PTHREAD_COND_INITIALIZER;
+
+struct lcd_lab_pixel_s
+{
+  uint16_t x;
+  uint16_t y;
+  uint16_t value;
+};
 
 static int video_info(struct lcd_dev_s *dev, struct fb_videoinfo_s *info)
 {
@@ -41,21 +52,31 @@ static int put_area(struct lcd_dev_s *dev, fb_coord_t row_start,
       return -EINVAL;
     }
 
+  int ret = pthread_mutex_lock(&g_lock);
+  if (ret != 0)
+    {
+      return -ret;
+    }
+
   g_draws++;
   if (g_fail_next)
     {
       g_fail_next = false;
       memcpy(&g_pixels[row_start][col_start], buffer, sizeof(uint16_t));
-      return -EIO;
+      ret = EIO;
     }
-
-  for (unsigned int row = row_start; row <= row_end; row++)
+  else
     {
-      memcpy(&g_pixels[row][col_start], buffer, stride);
-      buffer += stride;
+      for (unsigned int row = row_start; row <= row_end; row++)
+        {
+          memcpy(&g_pixels[row][col_start], buffer, stride);
+          buffer += stride;
+        }
     }
 
-  return 0;
+  pthread_cond_signal(&g_changed);
+  pthread_mutex_unlock(&g_lock);
+  return -ret;
 }
 
 static int plane_info(struct lcd_dev_s *dev, unsigned int plane,
@@ -126,6 +147,63 @@ void lcd_lab_wrong_format(bool wrong)
 void lcd_lab_fail_next(void)
 {
   g_fail_next = true;
+}
+
+/* Wait for independently supplied expected pixels. The model signals updates
+ * from the display task; the scenario task never polls the framebuffer.
+ */
+int lcd_lab_wait_pixels(const struct lcd_lab_pixel_s *pixels, size_t count,
+                        unsigned int timeout_ms)
+{
+  struct timespec deadline;
+  if (count == 0 || clock_gettime(CLOCK_REALTIME, &deadline) != 0)
+    {
+      return -EINVAL;
+    }
+
+  for (size_t i = 0; i < count; i++)
+    {
+      if (pixels[i].x >= WIDTH || pixels[i].y >= HEIGHT)
+        {
+          return -EINVAL;
+        }
+    }
+
+  deadline.tv_sec += timeout_ms / 1000;
+  deadline.tv_nsec += (timeout_ms % 1000) * 1000000;
+  if (deadline.tv_nsec >= 1000000000)
+    {
+      deadline.tv_sec++;
+      deadline.tv_nsec -= 1000000000;
+    }
+
+  int ret = pthread_mutex_lock(&g_lock);
+  if (ret != 0)
+    {
+      return -ret;
+    }
+
+  while (ret == 0)
+    {
+      size_t i;
+      for (i = 0; i < count; i++)
+        {
+          if (g_pixels[pixels[i].y][pixels[i].x] != pixels[i].value)
+            {
+              break;
+            }
+        }
+
+      if (i == count)
+        {
+          break;
+        }
+
+      ret = pthread_cond_timedwait(&g_changed, &g_lock, &deadline);
+    }
+
+  pthread_mutex_unlock(&g_lock);
+  return -ret;
 }
 
 int lcd_lab_check(void)
