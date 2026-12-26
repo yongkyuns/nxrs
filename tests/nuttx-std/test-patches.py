@@ -49,7 +49,8 @@ class PatchSeriesTests(unittest.TestCase):
         source = self.base / "nuttx"
         native = source / relative
         native.parent.mkdir(parents=True)
-        shutil.copyfile(ROOT / "external/nuttx" / relative, native)
+        for path in [relative, relative.with_name("Kconfig")]:
+            shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
         patch = ROOT / "upstream/nuttx/patches/0210-nrf53-rtc-tickless-deadlines.patch"
         subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
                        env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)

@@ -1,3 +1,15 @@
+diff --git a/arch/arm/src/nrf53/Kconfig b/arch/arm/src/nrf53/Kconfig
+index 501bb2d..96028c6 100644
+--- a/arch/arm/src/nrf53/Kconfig
++++ b/arch/arm/src/nrf53/Kconfig
+@@ -416,6 +416,7 @@ config NRF53_SYSTIMER_SYSTICK
+ config NRF53_SYSTIMER_RTC
+ 	bool "RTC"
+ 	select NRF53_RTC
++	select ARCH_HAVE_TICKLESS
+ 	select SCHED_TICKLESS
+ 	select SCHED_TICKLESS_ALARM
+ 	select NRF53_USE_LFCLK
 diff --git a/arch/arm/src/nrf53/nrf53_tickless_rtc.c b/arch/arm/src/nrf53/nrf53_tickless_rtc.c
 index 57c2607..a7f7c59 100644
 --- a/arch/arm/src/nrf53/nrf53_tickless_rtc.c
