@@ -1,0 +1,65 @@
+diff --git a/boot/mcuboot/Kconfig b/boot/mcuboot/Kconfig
+index 656861d..ff35ba3 100644
+--- a/boot/mcuboot/Kconfig
++++ b/boot/mcuboot/Kconfig
+@@ -55,6 +55,27 @@ config MCUBOOT_BOOTLOADER
+ 	---help---
+ 		MCUboot bootloader application.
+ 
++config MCUBOOT_SIGN_EC256
++	bool "Verify ECDSA P-256 image signatures"
++	depends on MCUBOOT_BOOTLOADER && MCUBOOT_USE_TINYCRYPT
++	default y
++	---help---
++		Link the P-256 verification key supplied by the build. The
++		key source must define bootutil_keys and bootutil_key_cnt.
++
++config MCUBOOT_FLASH_WRITE_ALIGN
++	int
++	default 32 if ESP32S3_OTA_PARTITION_ENCRYPT
++	default 4 if ESP32S3_APP_FORMAT_MCUBOOT || NRF53_APP_FORMAT_MCUBOOT
++	default 1
++	---help---
++		Minimum write size of the selected flash device in bytes.
++
++config MCUBOOT_MAX_IMG_SECTORS
++	int "Maximum number of sectors per image slot"
++	range 1 512
++	default 512
++
+ config MCUBOOT_BOOTSTRAP
+ 	bool "Bootstrap erased the primary slot from the secondary slot"
+ 	depends on MCUBOOT_BOOTLOADER
+diff --git a/boot/mcuboot/Makefile b/boot/mcuboot/Makefile
+index f3ecb1e..2e8f4cf 100644
+--- a/boot/mcuboot/Makefile
++++ b/boot/mcuboot/Makefile
+@@ -49,6 +49,7 @@ CSRCS := $(MCUBOOT_UNPACK)/boot/bootutil/src/boot_record.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_find_key.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_img_hash.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_img_security_cnt.c \
++         $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_loader.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_misc.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/bootutil_public.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/caps.c \
+@@ -65,6 +66,20 @@ CSRCS := $(MCUBOOT_UNPACK)/boot/bootutil/src/boot_record.c \
+          $(MCUBOOT_UNPACK)/boot/bootutil/src/tlv.c \
+          $(MCUBOOT_UNPACK)/boot/nuttx/src/flash_map_backend/flash_map_backend.c
+ 
++ifneq ($(CONFIG_MCUBOOT_SIGN_EC256),)
++ifeq ($(wildcard mcuboot_public_key.c),)
++$(error ECDSA loader requires mcuboot_public_key.c containing the public verification key)
++endif
++CSRCS += mcuboot_public_key.c \
++         $(MCUBOOT_UNPACK)/boot/bootutil/src/image_ecdsa.c \
++         $(MCUBOOT_UNPACK)/ext/tinycrypt/lib/source/ecc.c \
++         $(MCUBOOT_UNPACK)/ext/tinycrypt/lib/source/ecc_dsa.c \
++         $(MCUBOOT_UNPACK)/ext/tinycrypt/lib/source/ecc_platform_specific.c \
++         $(MCUBOOT_UNPACK)/ext/mbedtls-asn1/src/asn1parse.c \
++         $(MCUBOOT_UNPACK)/ext/mbedtls-asn1/src/platform_util.c
++CFLAGS += ${INCDIR_PREFIX}mcuboot/ext/mbedtls-asn1/include
++endif
++
+ ifneq ($(CONFIG_MCUBOOT_WATCHDOG),)
+ CSRCS += $(MCUBOOT_UNPACK)/boot/nuttx/src/watchdog/watchdog.c
+ endif

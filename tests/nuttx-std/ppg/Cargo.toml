@@ -1,0 +1,17 @@
+[package]
+name = "nxrs-std-ppg"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-ppg = { path = "../../../hal/ppg" }
+nxrs-device = { path = "../../../platform", features = ["ppg"] }
+nxrs-messaging = { path = "../../../shared/messaging" }
+
+[package.metadata.nxrs]
+required-capabilities = ["ppg"]
+
+[[bin]]
+name = "ppg-capture"
+path = "src/main.rs"

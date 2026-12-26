@@ -15,7 +15,8 @@ session.join()?;
 ```
 
 `Device` describes permanent identity; `Session` describes exclusive active use.
-For ordered events with their callback receipt time, use `imu::stream::start`.
+For ordered events with their callback receipt time, use `imu::stream::start`
+or `start_with_config` for explicit sampling and delivery requirements.
 For independent latest-value readers, create `imu::stream::publication::<READERS>(fresh_for)`
 and call `imu::stream::start_published(device, publisher, sink)`. Latest readers
 coalesce samples, expire stale values and retain terminal faults. The ordered
