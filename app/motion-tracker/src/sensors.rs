@@ -3,9 +3,11 @@ use gnss_service::{GnssHandle, GnssService};
 use imu_service::{ImuHandle, ImuService};
 use messaging::{DeliveryError, DeliveryResult, Rejected, Sender};
 use navigation::FusionInputs;
+use navigation_telemetry::observations::{
+    Observation, ObservationReader, Reading, SensorFault, Snapshot,
+};
 use std::sync::mpsc::TrySendError;
 use std::time::Instant;
-use telemetry::observations::{Observation, ObservationReader, Reading, SensorFault, Snapshot};
 
 pub(super) struct Sensors {
     imu: [Option<ImuHandle>; 2],

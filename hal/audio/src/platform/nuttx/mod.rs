@@ -1,7 +1,9 @@
 use super::events as nuttx;
 use crate::ownership::Lease;
 use crate::session::{decode_slots, Session, Source, BUFFER_COUNT};
-use crate::{Capture, DeviceError, Stream, SAMPLES_PER_BLOCK, SAMPLE_RATE_HZ};
+use crate::{
+    Capture, DeviceError, Event, OrderedStream, Stream, SAMPLES_PER_BLOCK, SAMPLE_RATE_HZ,
+};
 use acquisition::readiness::Cancel;
 use nuttx::Readiness;
 use std::ffi::CString;
@@ -52,6 +54,19 @@ pub fn stream() -> Result<impl Stream, DeviceError> {
     crate::worker::Buffered::start(cancel, crate::worker::CAPTURE_STACK_BYTES, move || {
         open_device(Some(reader))
     })
+}
+
+pub fn ordered(
+    sink: impl for<'a> FnMut(Event<'a>) -> messaging::DeliveryResult<Event<'a>> + Send + 'static,
+) -> Result<impl OrderedStream, DeviceError> {
+    let cancel = Cancel::new(nuttx::pipe).map_err(|_| DeviceError::Io)?;
+    let reader = cancel.reader.clone();
+    crate::worker::Ordered::start(
+        cancel,
+        crate::worker::CAPTURE_STACK_BYTES,
+        move || open_device(Some(reader)),
+        sink,
+    )
 }
 
 fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError> {
