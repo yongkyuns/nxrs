@@ -1644,6 +1644,12 @@ impl Profile {
             .unwrap_or_else(|| crate::schema::default_value("watchdog.mode").as_str().unwrap())
     }
 
+    pub fn display_interface(&self) -> &str {
+        self.data["display"]["interface"].as_str().unwrap_or_else(|| {
+            crate::schema::default_value("display.interface").as_str().unwrap()
+        })
+    }
+
     pub fn network_initialization(&self) -> Result<&str> {
         let Some(init) = self.data.get("init") else {
             return Ok(crate::schema::default_value("init.network").as_str().unwrap());
@@ -1827,11 +1833,8 @@ impl Profile {
             output.push(format!("cargo:rustc-cfg=platform=\"{provider}\""));
         }
         if capability == "display" && provider == "nuttx" {
-            let interface = self.data["display"]["interface"].as_str().unwrap_or_else(|| {
-                crate::schema::default_value("display.interface").as_str().unwrap()
-            });
             output.push("cargo:rustc-check-cfg=cfg(display_interface, values(\"lcddev\", \"ili9342c-spi\"))".into());
-            output.push(format!("cargo:rustc-cfg=display_interface=\"{interface}\""));
+            output.push(format!("cargo:rustc-cfg=display_interface=\"{}\"", self.display_interface()));
         }
         Ok(output)
     }

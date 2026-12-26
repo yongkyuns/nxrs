@@ -1,7 +1,8 @@
 /* Translate a write-only display transaction to the NuttX SPI ABI. */
 
 #include <nuttx/config.h>
-#if defined(CONFIG_SPI_DRIVER) && defined(CONFIG_SPI_CMDDATA)
+#if defined(CONFIG_SPI_DRIVER) && defined(CONFIG_SPI_EXCHANGE) && \
+    defined(CONFIG_SPI_CMDDATA)
 #include <nuttx/spi/spi_transfer.h>
 #include <sys/ioctl.h>
 

@@ -16,7 +16,7 @@ library = "toolchain"
 f32 = "hardware"
 f64 = "hardware"
 
-[kconfig.require]
+[kconfig.values]
 HOST_ARM64 = true
 LCD = true
 LCD_DEV = true
