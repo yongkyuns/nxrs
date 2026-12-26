@@ -29,6 +29,9 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `build.protected-runtime` | boolean | Select supported protected NuttX runtime. |
 | `build.size-optimized` | boolean | Select firmware size optimization. |
 | `build.trace-only-backtrace` | boolean | Use trace-only panic backtraces. |
+| `button` | object. Required fields device, index | One logical momentary button on a native input device. |
+| `button.device` | string | Registered NuttX button device path. |
+| `button.index` | integer. Minimum 0. Maximum 31 | Zero-based hardware button index exposed as the primary button. |
 | `camera` | object | Camera endpoint and bounded media resources. |
 | `camera.device` | string | Registered camera device path. |
 | `camera.dma-buffer-count` | integer. Minimum 1. Maximum 3 | Number of camera DMA buffers. |
@@ -78,6 +81,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.battery` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.ble` | string. Allowed none, nuttx, linux, macos | Provider name. The value none leaves a capability unbound. |
 | `hal.boot` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
+| `hal.button` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.camera` | string. Allowed none, mock, linux, macos, windows, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.cellular` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.console` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |

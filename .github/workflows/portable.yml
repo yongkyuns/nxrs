@@ -50,6 +50,8 @@ jobs:
         run: python -m unittest discover -s tests/host -p test_ci_apt.py -v
       - name: Enforce actual workspace dependency boundaries
         run: python tools/check-architecture.py
+      - name: Momentary button acquisition contract
+        run: cargo test --locked -p nxrs-button --lib
       - name: Qualify reusable IMU drivers and device contract
         run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition -p nxrs-touch -p nxrs-display
       - name: Wearable physiological processing and chip register contracts
@@ -167,6 +169,7 @@ jobs:
       - name: Real shared file and UDP APIs without hardware admission
         run: |
           cargo test --locked -p nxrs-media-recording --features recording --test std_recording
+          cargo test --locked -p nxrs-recording-service
           cargo run --locked -p nxrs-std-udp -- pass
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
@@ -221,9 +224,7 @@ jobs:
         run: |
           cargo test --locked -p nxrs-simulator
           cargo test --locked -p nxrs-imu -p nxrs-gnss --lib
-          cargo test --locked -p nxrs-navigation-services --features ble --lib \
-            --test active --test estimator_allocations --test collector \
-            --test public_contract --test syslog_allocation
+          cargo test --locked -p nxrs-navigation-services --features ble --lib --test active --test estimator_allocations --test collector --test public_contract --test syslog_allocation
           cargo test --locked -p nxrs-native-integration --test device_playback
           cargo test --locked -p nxrs-acquisition --features playback --lib
           python -m unittest discover -s tools/tests -p test_prepare_sensor_playback.py -v
