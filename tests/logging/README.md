@@ -61,7 +61,7 @@ portable telemetry service:
 ```sh
 python -m unittest discover -s tests/host -p test_syslog_output.py -v
 python -m unittest discover -s tests/host -p test_ramlog_buffer.py -v
-cargo test --locked -p nxrs-navigation-telemetry --features ble,collector-tls
+cargo test --locked -p nxrs-navigation-services --features ble
 ```
 
 These host controls do not establish native interrupt duration or physical

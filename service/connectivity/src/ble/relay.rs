@@ -1,4 +1,4 @@
-//! One bounded byte tunnel over the paired telemetry session.
+//! One bounded byte tunnel over a paired connection.
 use std::{
     cell::RefCell,
     io::{self, Read, Write},
@@ -6,7 +6,8 @@ use std::{
     rc::Rc,
 };
 
-pub(super) const TAG: u8 = 0xa6;
+/// Frame tag at an application protocol message boundary.
+pub const TAG: u8 = 0xa6;
 const OPEN: u8 = 1;
 const DATA: u8 = 2;
 const CLOSE: u8 = 3;
@@ -150,8 +151,10 @@ impl Drop for RelayStream {
     }
 }
 
+/// Caller-driven tunnel over an authenticated, multiplexed byte stream.
+/// The caller admits the destination and services the existing connection.
 #[derive(Default)]
-pub(super) struct Relay {
+pub struct Relay {
     next_id: u32,
     pipe: Option<Rc<RefCell<Pipe>>>,
     header: [u8; HEADER],
@@ -182,12 +185,21 @@ impl Relay {
         self.header_len != 0
     }
 
-    pub fn begin_read(&mut self) {
+    /// Begin a relay frame after the caller consumed its tag.
+    pub fn begin_read(&mut self) -> io::Result<()> {
+        if self.pending_read() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         self.header[0] = TAG;
         self.header_len = 1;
+        Ok(())
     }
 
+    /// Advance the pending relay frame. Retire the connection on a hard error.
     pub fn receive(&mut self, connection: &mut impl Read) -> io::Result<()> {
+        if !self.pending_read() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         if self.header_len < HEADER {
             self.header_len += read(connection, &mut self.header[self.header_len..])?;
             if self.header_len != HEADER {
@@ -266,7 +278,13 @@ impl Relay {
     }
 }
 
-pub(super) fn read(source: &mut impl Read, data: &mut [u8]) -> io::Result<usize> {
+/// Read one message tag at a frame boundary, retaining nonblocking behavior.
+pub fn read_tag(source: &mut impl Read) -> io::Result<Option<u8>> {
+    let mut tag = [0];
+    Ok((read(source, &mut tag)? != 0).then_some(tag[0]))
+}
+
+fn read(source: &mut impl Read, data: &mut [u8]) -> io::Result<usize> {
     match source.read(data) {
         Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
         Err(error) if retry(&error) => Ok(0),
@@ -305,7 +323,7 @@ mod tests {
         }
 
         assert_eq!(frame[0], TAG);
-        relay.begin_read();
+        relay.begin_read().unwrap();
         let mut bytes = ByteAtATime(&frame[1..]);
         while !bytes.0.is_empty() {
             relay.receive(&mut bytes).unwrap();
@@ -323,7 +341,15 @@ mod tests {
         assert_eq!(wire, [0xa6, 1, 0, 0, 0, 1, 0, 6, 192, 0, 2, 2, 0x20, 0xfc]);
 
         let mut received = Vec::new();
-        relay.begin_read();
+        assert_eq!(
+            relay.receive(&mut &[][..]).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        relay.begin_read().unwrap();
+        assert_eq!(
+            relay.begin_read().unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
         relay.receive(&mut &[2, 0, 0, 0, 1, 0, 2, 7][..]).unwrap();
         stream.read_to_end(&mut received).unwrap_err();
         relay.receive(&mut &[8][..]).unwrap();
@@ -379,7 +405,7 @@ mod tests {
             io::ErrorKind::WouldBlock
         );
 
-        relay.begin_read();
+        relay.begin_read().unwrap();
         let bad: &[u8] = &[DATA, 0, 0, 0, 2, 2, 1];
         assert_eq!(
             relay.receive(&mut &bad[..]).unwrap_err().kind(),

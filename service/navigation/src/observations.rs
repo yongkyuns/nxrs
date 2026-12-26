@@ -1,4 +1,4 @@
-//! Compose independent sensor publications into the telemetry observation layout.
+//! Independent navigation sensor observations and latest-value readers.
 //! This module owns values and adapters, with no acquisition sessions or estimator.
 pub use messaging::reading::Reading;
 use std::time::{Duration, Instant};

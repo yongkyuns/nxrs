@@ -5,7 +5,7 @@ on:
       - 'clients/ios/**'
       - 'gateway/**'
       - 'service/detection/**'
-      - 'service/navigation-telemetry/proto/**'
+      - 'service/navigation/proto/**'
       - 'docs/detection-protocol*'
       - 'docs/remote-monitoring.md'
       - 'docs/monitoring-api.json'

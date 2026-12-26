@@ -20,7 +20,6 @@ on:
       - 'service/imu/**'
       - 'service/gnss/**'
       - 'service/navigation/**'
-      - 'service/navigation-telemetry/**'
       - 'service/telemetry/**'
       - 'tools/protobuf-codegen/**'
       - 'app/motion-tracker/**'

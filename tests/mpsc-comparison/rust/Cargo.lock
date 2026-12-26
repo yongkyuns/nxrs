@@ -377,14 +377,15 @@ dependencies = [
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-messaging",
- "nxrs-navigation-telemetry",
+ "nxrs-navigation-services",
 ]
 
 [[package]]
-name = "nxrs-navigation-telemetry"
+name = "nxrs-navigation-services"
 version = "0.1.0"
 dependencies = [
  "arrayvec",
+ "log",
  "micropb",
  "nxrs-connectivity-service",
  "nxrs-gnss",

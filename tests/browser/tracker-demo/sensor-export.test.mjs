@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TrackerFrames } from './sensor-export.mjs';
 
-const fixture = JSON.parse(readFileSync(new URL('../../../service/navigation-telemetry/proto/sensor-batch-fixture.json', import.meta.url)));
+const fixture = JSON.parse(readFileSync(new URL('../../../service/navigation/proto/sensor-batch-fixture.json', import.meta.url)));
 const summary = Buffer.from(JSON.stringify(fixture.summary) + '\n');
 const bytes = name => Buffer.from(fixture[name], 'hex');
 

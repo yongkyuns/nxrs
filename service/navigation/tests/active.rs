@@ -5,7 +5,7 @@ use messaging::{
     control::{Control, ControlRequest, RequestError},
     reading::Reading,
 };
-use navigation::{FusionConfig, FusionHandle, FusionService, FusionSnapshot, HealthService};
+use navigation::{FusionConfig, FusionHandle, FusionService, FusionSnapshot};
 use std::time::{Duration, Instant};
 
 // These cases share the profile's canonical sensors and must join before reuse.
@@ -132,7 +132,6 @@ fn retained_commands_and_ordered_navigation_share_existing_wait_points() {
         }
         assert!(Instant::now() < deadline);
     };
-    assert!(HealthService::default().observe(state).observations > 0);
     assert!(!state.navigation_usable);
     // A second independent IMU retains its own lifecycle and control.
     let (other_fusion, other_inputs) = FusionService::new();

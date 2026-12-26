@@ -290,7 +290,7 @@ with any conforming Protobuf implementation. Keep framing, message-size bounds,
 version negotiation and delivery policy with the protocol owner. Reuse existing
 I/O and workers. For high-rate paths, qualify the encoded size under realistic
 and worst-case inputs, allocations, stack and native throughput. See the
-[telemetry Protobuf export](../service/navigation-telemetry/README.md#protobuf-sensor-export)
+[telemetry Protobuf export](../service/navigation/README.md#protobuf-sensor-export)
 for an implemented example.
 
 `camera::capture::Session` owns frame validation, fixed history and stop.
@@ -317,12 +317,13 @@ and creates no workers. Capability-owned protocols select their encoding,
 framing, delivery policy and buffer bounds. Ordered high-rate capture uses the
 shared bounded messaging pool; BLE authentication uses connectivity.
 
-The [navigation telemetry service](../service/navigation-telemetry/README.md)
-owns the navigation observation wire schema, capture policy, and BLE export,
-map and relay protocol. It uses the generic telemetry publisher and report
-operations. A one-IMU observation reader adapts to the fixed wire schema with
-the unused slot waiting. Consumers of generic telemetry need no IMU, GNSS or
-map dependency.
+The [navigation service](../service/navigation/README.md) owns independent
+IMU/GNSS observation grouping, ordered fusion and optional navigation telemetry.
+Its telemetry module owns the navigation wire schema, capture policy, BLE export
+and map multiplexing. It uses generic telemetry delivery, connectivity's paired
+byte relay and logging's diagnostic codec. A one-IMU observation reader adapts
+to the fixed wire schema with the unused slot waiting. A telemetry-only navigation
+consumer disables default fusion. Generic telemetry has no navigation dependency.
 
 Motion Tracker owns its communications worker, collector dial/retry and
 phone/IP protocol operations for maps and GNSS assistance. It selects from
@@ -359,7 +360,7 @@ on its existing event loop; extracting a service does not introduce a thread.
 The IMU and GNSS services publish measurements and retain terminal faults in
 independent latest-value readers. Telemetry combines these readers for its wire
 contract. Navigation consumes ordered inputs for estimation and is optional for
-raw telemetry. Sensor processing executes in the existing acquisition task.
+raw telemetry. Sensor publication executes in the existing HAL acquisition task.
 
 The [enrollment library](../shared/enrollment/src/lib.rs) shares commissioning,
 discovery and enrollment records. Home Cam owns the client workflow and gateway

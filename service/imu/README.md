@@ -2,8 +2,7 @@
 
 Use `imu_service::ImuService` for an independent IMU stream. Pass a selected
 `imu::Device` and a bounded typed event sink to `start_on`. Raw HAL values and
-metadata are preserved by default; explicit `with_processor` enables bias
-correction. For latest measurements, construct `publication::<READERS>` with
+metadata are preserved. For latest measurements, construct `publication::<READERS>` with
 an expiry duration and pass its publisher to `start_published_on`. The readers
 may skip intermediate samples, while the supplied sink receives ordered events.
 

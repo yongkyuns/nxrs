@@ -303,7 +303,7 @@ and worst-case latency remain qualification gates. Freshness thresholds describe
 which readings are usable; timing acceptance also needs a publication deadline
 and an acquisition jitter budget.
 
-Motion Tracker composes the [telemetry capture API](../service/navigation-telemetry/src/export.rs)
+Motion Tracker composes the [telemetry capture API](../service/navigation/src/telemetry/export.rs)
 for ordered export. The service uses the optional
 [`messaging::pooled`](../shared/messaging/src/pooled.rs) transport with shared
 scalar records sized at setup, three exclusive source publishers and one exclusive consumer.
@@ -349,7 +349,7 @@ joins. Acquisition only tries this lock for a terminal wake. The scalar pool
 depends on qualified atomics, and its allocation scan and admission retries
 have no per-call bound under SMP contention.
 
-The [navigation telemetry's capture admission](../service/navigation-telemetry/src/export/policy.rs)
+The [navigation telemetry's capture admission](../service/navigation/src/telemetry/export/policy.rs)
 checks the application's storage and workload configuration before sensor startup.
 [Motion Tracker's configuration](../app/motion-tracker/src/communications.rs)
 supplies the following product budget:

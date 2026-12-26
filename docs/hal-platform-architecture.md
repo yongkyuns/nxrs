@@ -285,7 +285,7 @@ a stream interface alone does not guarantee lossless native buffering.
 `hal/syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
 It uses ordinary Rust file ownership for reads and a private native binding for
 NuttX's raw syslog channel entry point and configured device name. Formatting
-stays in `service/logging`; telemetry encoding stays in `service/navigation-telemetry`;
+and diagnostic wire encoding stay in `service/logging`; navigation-specific encoding stays in `service/navigation`;
 drain cadence and destination selection belong to the product's existing
 communications owner. This boundary supplies neither a second log store nor a
 panic/OOM/ISR reporting API.

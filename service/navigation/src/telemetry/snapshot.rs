@@ -1,7 +1,7 @@
 //! The sensor layout of the versioned navigation telemetry protocol.
 
 pub use crate::observations::Reading;
-use crate::ClockAnchor;
+use crate::telemetry::ClockAnchor;
 
 /// Optional qualified navigation estimate in BLE telemetry. Coordinates are
 /// distinct from the receiver's raw GNSS fix, and the IMU number is one-based.

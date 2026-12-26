@@ -3,6 +3,7 @@
 
 mod facade;
 mod file;
+pub mod wire;
 
 pub use facade::{install, Line};
 pub use file::{start_file, FileLog};

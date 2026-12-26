@@ -1,7 +1,7 @@
 //! A separate consumer uses the public protocol without an application worker.
-use navigation_telemetry::export::{Version, MAX_BYTES};
-use navigation_telemetry::observations::{publication, Measurement, Reading};
-use navigation_telemetry::{Capture, CaptureBudget, CaptureConfig, ClockAnchor, Snapshot};
+use navigation::telemetry::export::{Version, MAX_BYTES};
+use navigation::observations::{publication, Measurement, Reading};
+use navigation::telemetry::{Capture, CaptureBudget, CaptureConfig, ClockAnchor, Snapshot};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -53,7 +53,7 @@ fn imu_only_consumer_selects_its_budget_and_uses_the_existing_wire_contract() {
     assert_eq!(snapshot.imu, [Reading::Live(sample), Reading::Waiting]);
     assert_eq!(snapshot.gnss, Reading::Waiting);
     snapshot.clock = ClockAnchor::new(1_234, 1_000_000);
-    let encoded = navigation_telemetry::wire::frame(&snapshot).unwrap();
+    let encoded = navigation::telemetry::wire::frame(&snapshot).unwrap();
     let json = std::str::from_utf8(encoded.bytes()).unwrap();
     assert!(json.contains("\"utc_ms\":1000000"));
     assert!(json.ends_with("\"gnss\":{\"state\":\"waiting\"}}\n"));
@@ -76,7 +76,7 @@ fn failed_budget_admission_returns_before_any_acquisition_endpoint_is_created() 
     .err()
     .unwrap();
     match &error {
-        navigation_telemetry::CaptureSetupError::Pool {
+        navigation::telemetry::CaptureSetupError::Pool {
             capacity: 864,
             cause: messaging::pooled::SetupError::BudgetExceeded { required, maximum },
         } => {

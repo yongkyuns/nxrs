@@ -9,24 +9,6 @@ use messaging::{
 };
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GnssProcessor {
-    course_offset_rad: f32,
-}
-impl GnssProcessor {
-    pub fn with_course_offset(course_offset_rad: f32) -> Self {
-        Self { course_offset_rad }
-    }
-    pub fn process(&mut self, mut fix: GnssFix) -> GnssFix {
-        use std::f32::consts::{PI, TAU};
-        fix.speed_mps = fix.speed_mps.max(0.0);
-        fix.course_rad = fix
-            .course_rad
-            .map(|course| (course + self.course_offset_rad + PI).rem_euclid(TAU) - PI);
-        fix
-    }
-}
-
 pub struct Publisher<const READERS: usize> {
     fixes: reading::Publisher<GnssFix, READERS>,
     satellites: reading::Publisher<SatelliteReport, READERS>,
@@ -100,9 +82,7 @@ pub fn publication<const READERS: usize>(
 }
 
 #[derive(Default)]
-pub struct GnssService {
-    processor: Option<GnssProcessor>,
-}
+pub struct GnssService;
 pub struct GnssHandle {
     session: Option<Box<dyn Session + Send>>,
     fault: Option<SourceState>,
@@ -113,11 +93,7 @@ impl GnssService {
     pub fn new() -> Self {
         #[cfg(feature = "probe")]
         log::info!(target: "gnss-service", "configured GNSS service");
-        Self::default()
-    }
-    pub fn with_processor(mut self, processor: GnssProcessor) -> Self {
-        self.processor = Some(processor);
-        self
+        Self
     }
     pub fn start_on(
         self,
@@ -156,16 +132,13 @@ impl GnssService {
         })
     }
     fn open(
-        mut self,
+        self,
         device: &'static impl Device,
         fault: Option<SourceState>,
         mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
     ) -> Result<GnssHandle, DeviceError> {
-        let result = device.open(move |mut event| {
+        let result = device.open(move |event| {
             let original = event;
-            if let (Some(processor), Event::Fix(fix)) = (&mut self.processor, &mut event) {
-                *fix = processor.process(*fix);
-            }
             sink(Received {
                 value: event,
                 at: Instant::now(),

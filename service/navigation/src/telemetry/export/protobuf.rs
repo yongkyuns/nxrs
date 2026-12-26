@@ -7,7 +7,7 @@ mod generated {
 }
 
 use super::{Sample, ACCURACY_BITS, ALTITUDE, CAPTURE_TIME, VELOCITY};
-use crate::clock::ClockAnchor;
+use crate::telemetry::clock::ClockAnchor;
 use generated::nxrs_::telemetry_::v1_ as schema;
 use micropb::{size, MessageEncode, PbEncoder, Tag};
 

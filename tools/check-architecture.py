@@ -75,7 +75,6 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # Micropb encodes schema-generated messages into caller-owned slices.
     # The ArrayVec fields have fixed schema capacities, with no allocator.
     'nxrs-telemetry-service': {'log'},
-    'nxrs-navigation-telemetry': {'log', 'ryu', 'micropb', 'arrayvec'},
     'nxrs-map-service': {'log'},
     # Fixed-buffer PPP framing and negotiation with no host/native runtime.
     'nxrs-cellular': {'ppproto'},
@@ -83,7 +82,7 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # code: fixed storage, no device/OS calls, std used only for target math.
     # Numerical stack, timing and linked cost remain separately target-qualified.
     # Latest storage and acquisition ownership stay in NXRS.
-    'nxrs-navigation-services': {'log', 'sensor_fusion', 'stack-algebra'},
+    'nxrs-navigation-services': {'log', 'sensor_fusion', 'stack-algebra', 'ryu', 'micropb', 'arrayvec'},
     'nxrs-imu-service': {'log'},
     'nxrs-gnss-service': {'log'},
     'nxrs-log-router': {'log'},

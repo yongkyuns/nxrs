@@ -3,7 +3,7 @@ use gnss_service::{GnssHandle, GnssService};
 use imu_service::{ImuHandle, ImuService};
 use messaging::{DeliveryError, DeliveryResult, Rejected, Sender};
 use navigation::FusionInputs;
-use navigation_telemetry::observations::{
+use navigation::observations::{
     Observation, ObservationReader, Reading, SensorFault, Snapshot,
 };
 use std::sync::mpsc::TrySendError;

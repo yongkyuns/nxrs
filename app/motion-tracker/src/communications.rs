@@ -14,8 +14,8 @@ use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
 use connectivity::{Endpoint, Route, RoutePolicy, Session as _, WifiAuth};
 use maps::wire::Response;
 use maps::{Key, Tile};
-use navigation_telemetry::observations::ObservationReader;
-use navigation_telemetry::{
+use navigation::observations::ObservationReader;
+use navigation::telemetry::{
     radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Position, Snapshot,
 };
 pub(super) use remote::Relays;

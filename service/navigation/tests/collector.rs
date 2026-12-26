@@ -1,5 +1,5 @@
 //! A collector consumer supplies its own byte stream and scheduling owner.
-use navigation_telemetry::{collector::Reports, Reading, Snapshot};
+use navigation::telemetry::{collector::Reports, Reading, Snapshot};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
@@ -12,11 +12,11 @@ fn report_admission_rejects_invalid_intervals_before_requesting_a_stream() {
             io::ErrorKind::InvalidInput
         );
     }
-    assert!(Reports::new(navigation_telemetry::collector::MAX_REPORT_INTERVAL, now).is_ok());
+    assert!(Reports::new(telemetry::collector::MAX_REPORT_INTERVAL, now).is_ok());
 }
 
 fn snapshot(sequence: u64) -> Snapshot {
-    Snapshot::from(navigation_telemetry::observations::Snapshot {
+    Snapshot::from(navigation::observations::Snapshot {
         imu: [Reading::Live(imu::ImuSample {
             sequence,
             timestamp_us: sequence * 1_000,
@@ -53,7 +53,7 @@ fn interrupted_connection_spends_its_interval_and_recovery_skips_missed_periods(
     let mut reports = Reports::new(interval, now).unwrap();
     let mut broken = BrokenStream(Vec::new());
     let first = snapshot(10);
-    let expected = navigation_telemetry::wire::cellular_frame(&first).unwrap();
+    let expected = navigation::telemetry::wire::cellular_frame(&first).unwrap();
     assert!(!reports.service(&mut broken, now, || first).unwrap());
     assert_eq!(broken.0, expected.bytes()[..7]);
     assert_eq!(
@@ -77,7 +77,7 @@ fn interrupted_connection_spends_its_interval_and_recovery_skips_missed_periods(
 
     let resumed = now + 3 * interval;
     let current = snapshot(99);
-    let current_frame = navigation_telemetry::wire::cellular_frame(&current).unwrap();
+    let current_frame = navigation::telemetry::wire::cellular_frame(&current).unwrap();
     assert!(reports
         .service(&mut replacement, resumed, || current)
         .unwrap());
@@ -126,7 +126,7 @@ fn partial_writes_and_flush_backpressure_complete_one_snapshot_before_resampling
     let start = Instant::now();
     let mut reports = Reports::new(Duration::from_millis(1), start).unwrap();
     let first = snapshot(5);
-    let first_frame = navigation_telemetry::wire::cellular_frame(&first).unwrap();
+    let first_frame = navigation::telemetry::wire::cellular_frame(&first).unwrap();
     let mut stream = ShortWrites {
         bytes: Vec::new(),
         limit: 7,
@@ -152,7 +152,7 @@ fn partial_writes_and_flush_backpressure_complete_one_snapshot_before_resampling
 
     stream.limit = usize::MAX;
     let second = snapshot(50);
-    let second_frame = navigation_telemetry::wire::cellular_frame(&second).unwrap();
+    let second_frame = navigation::telemetry::wire::cellular_frame(&second).unwrap();
     assert!(reports.service(&mut stream, now, || second).unwrap());
     assert_eq!(
         &stream.bytes[..first_frame.bytes().len()],
@@ -172,7 +172,7 @@ fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
     let start = Instant::now();
     let mut reports = Reports::new(Duration::from_secs(1), start).unwrap();
     assert!(!reports
-        .offer_frame(start, || navigation_telemetry::wire::syslog_frame(
+        .offer_frame(start, || logging::wire::syslog_frame(
             0,
             |_| panic!("a due summary has priority")
         ))
@@ -182,7 +182,7 @@ fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
         .service(&mut summary, start, || snapshot(1))
         .unwrap());
     assert!(reports
-        .offer_frame(start, || navigation_telemetry::wire::syslog_frame(
+        .offer_frame(start, || logging::wire::syslog_frame(
             7,
             |bytes| {
                 bytes[..4].copy_from_slice(&[0, 255, 10, 195]);
@@ -191,7 +191,7 @@ fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
         ))
         .unwrap());
     assert!(!reports
-        .offer_frame(start, || navigation_telemetry::wire::syslog_frame(
+        .offer_frame(start, || logging::wire::syslog_frame(
             8,
             |_| panic!("a pending chunk owns the only slot")
         ))
@@ -218,7 +218,7 @@ fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
         b"{\"v\":1,\"kind\":\"syslog\",\"seq\":7,\"lost\":null,\"hex\":\"00ff0ac3\"}\n"
     );
     assert!(!reports
-        .offer_frame(due, || navigation_telemetry::wire::syslog_frame(
+        .offer_frame(due, || logging::wire::syslog_frame(
             8,
             |_| panic!("summary must run next")
         ))
@@ -227,7 +227,7 @@ fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
     assert!(reports.service(&mut next, due, || snapshot(2)).unwrap());
     assert_eq!(
         next,
-        navigation_telemetry::wire::cellular_frame(&snapshot(2))
+        navigation::telemetry::wire::cellular_frame(&snapshot(2))
             .unwrap()
             .bytes()
     );
@@ -241,7 +241,7 @@ fn syslog_timeout_and_stream_replacement_never_replay_an_old_suffix() {
         .service(&mut Vec::new(), start, || snapshot(1))
         .unwrap();
     assert!(reports
-        .offer_frame(start, || navigation_telemetry::wire::syslog_frame(
+        .offer_frame(start, || logging::wire::syslog_frame(
             1,
             |bytes| {
                 bytes[0] = 0xff;
@@ -277,7 +277,7 @@ fn syslog_timeout_and_stream_replacement_never_replay_an_old_suffix() {
     assert!(replacement.is_empty());
     assert!(reports
         .offer_frame(start + Duration::from_secs(3), || {
-            navigation_telemetry::wire::syslog_frame(2, |bytes| {
+            logging::wire::syslog_frame(2, |bytes| {
                 bytes[0] = b'z';
                 Ok(1)
             })

@@ -13,10 +13,10 @@ use connectivity::Endpoint;
 use display::Device as _;
 use maps::Zoom;
 use messaging::{bounded, Sender};
-use navigation_telemetry::observations::{
+use navigation::observations::{
     publication, Observation, ObservationPublishers, ObservationReader,
 };
-use navigation_telemetry::{Capture, CapturePublisher, CaptureView};
+use navigation::telemetry::{Capture, CapturePublisher, CaptureView};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};

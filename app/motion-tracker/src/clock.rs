@@ -1,5 +1,5 @@
 use gnss::{aiding::TimeAid, PpsTime};
-use navigation_telemetry::observations::{Measurement, Observation};
+use navigation::observations::{Measurement, Observation};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use time::Control;
 

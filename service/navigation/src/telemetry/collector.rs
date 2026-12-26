@@ -1,12 +1,8 @@
 //! Navigation report codec and its concrete collector type.
-use crate::{wire, Snapshot};
+use super::{Snapshot, wire};
+use ::telemetry::collector::Report;
 use std::io;
-use telemetry::collector::Report;
 use text::Text;
-
-pub use telemetry::collector::MAX_REPORT_INTERVAL;
-#[cfg(feature = "collector-tls")]
-pub use telemetry::collector::{Upload, UploadError};
 
 impl Report for Snapshot {
     type Frame = Text<{ wire::CELLULAR_FRAME_BYTES }>;
@@ -16,4 +12,4 @@ impl Report for Snapshot {
     }
 }
 
-pub type Reports = telemetry::collector::Reports<Snapshot>;
+pub type Reports = ::telemetry::collector::Reports<Snapshot>;

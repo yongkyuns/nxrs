@@ -34,7 +34,7 @@ to a replacement; its partial suffix must never enter the new stream. Keep
 `Reports` across reconnects to preserve the interval allowance. Actual native
 I/O progress and codec bounds require qualification on the target.
 
-[Navigation telemetry](../navigation-telemetry/README.md) uses these same
+[Navigation telemetry](../navigation/README.md#navigation-telemetry) uses these same
 operations with its own IMU/GNSS schema, capture pool and peer protocol. A
 consumer of generic telemetry does not depend on this navigation service.
 

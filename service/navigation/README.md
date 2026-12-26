@@ -1,10 +1,27 @@
-# Navigation telemetry service
+# Navigation service
 
-`nxrs-navigation-telemetry` provides a fixed navigation telemetry protocol, bounded
-sensor capture and synchronous delivery operations. Its public Rust crate is
-`navigation_telemetry`. Applications own observation topology, workers, network selection
-and reconnect policy. Motion Tracker composes these operations in its
+How can an application acquire navigation observations, estimate its motion and
+export measurements without duplicating acquisition or network workers?
+`nxrs-navigation-services` (Rust crate `navigation`) provides independent
+navigation observations, sensor fusion, and optional navigation telemetry.
+
+- `navigation::observations` composes the existing IMU and GNSS publishers and
+  readers. It preserves raw measurements, receipt timestamps and terminal faults.
+- The default `fusion` feature provides the estimator and its existing ordered
+  fusion worker. It receives typed sensor events directly from the acquisition
+  services. Consumers can still use the synchronous estimator independently.
+- `navigation::telemetry` owns the navigation wire format and bounded capture
+  through the additive `telemetry` feature. `ble` enables the paired protocol. An observations or telemetry-only consumer can disable
+  the default `fusion` feature and omit the numerical dependencies.
+
+Applications select devices, inject event destinations, and own product policy,
+network selection, retry and scheduling. Generic report delivery belongs to
+[telemetry](../telemetry/README.md), authenticated links and phone byte relay to
+[connectivity](../connectivity/README.md), and diagnostic encoding to
+[logging](../logging/src/wire.rs). Motion Tracker connects these modules in its
 [communications module](../../app/motion-tracker/src/communications.rs).
+
+## Navigation telemetry
 
 The navigation telemetry protocol has two IMU channels and one GNSS channel.
 Those are protocol slots, independent of a board or concrete sensor model.
@@ -28,24 +45,24 @@ export or the collector packet.
 
 ## Choose delivery operations
 
-The default feature set is empty. Core APIs include `wire`, `export`, `Capture`,
+The `telemetry` feature exposes `wire`, `export`, `Capture`,
 `Snapshot`, `ClockAnchor` and `collector::Reports`. The [generic telemetry service](../telemetry/README.md) owns the bounded publisher and report scheduling. They compile
 without BLE, TLS, cellular or execution runtimes. The portable map codec remains
 a dependency because the public wire APIs use `maps::Key`.
 
 | Feature | Additional API | Resources supplied by the caller |
 | --- | --- | --- |
-| `ble` | `radio::Output`, `BleServices`, `BleStatus`, `BleView` | BLE listener, TLS identity, capture and service turns |
-| `collector-tls` | `collector::Upload` | Connected TCP socket, certificate pin, TLS identity and service turns |
+| `ble` | `radio::Output` | BLE listener, TLS identity, capture and service turns |
+| Generic `telemetry/collector-tls` | `telemetry::collector::Upload` | Connected TCP socket, certificate pin, TLS identity and service turns |
 | `probe` | Capture diagnostics | Explicit qualification controls |
 
-`ble` and `collector-tls` are independent software features. `probe` is for
+The paired protocol and generic TLS collector are independently selectable. `probe` is for
 diagnostics; normal consumers do not need it. Neither transport operation opens
 a modem, selects a route or creates a worker. `radio::pair` is a convenience for
 opening the caller-configured BLE services through the
 [connectivity service](../connectivity/README.md). `radio::Output::start` accepts
 an existing listener.
-Both return `radio::PairingError`, preserving the cause of a BLE-open or TLS
+Both return `connectivity::ble::PairingError`, preserving the cause of a BLE-open or TLS
 pairing-key failure without a diagnostic string or boxed I/O error. Callers can
 match the variants directly; display keeps the `BLE: ...` and `Pairing key: ...`
 prefixes.
@@ -69,7 +86,7 @@ current `Instant`. Call `service` with a nonblocking `Write` implementation,
 the current time and a closure that produces a `Snapshot`. It samples only when
 a new report is due and performs at most one write and one flush per call.
 Intervals must be greater than zero and no longer than one day
-(`collector::MAX_REPORT_INTERVAL`); construction also rejects an unrepresentable
+(`telemetry::collector::MAX_REPORT_INTERVAL`); construction also rejects an unrepresentable
 deadline. The first report is due immediately, and missed intervals do not
 accumulate a burst.
 
@@ -80,10 +97,10 @@ frame's suffix is never replayed. `next_report` gives the next sampling deadline
 while `in_flight` tells the caller whether pending bytes or a flush need earlier
 service. A frame times out after three seconds.
 
-`collector::Upload::open` takes a caller-connected TCP socket, a certificate pin
+`telemetry::collector::Upload::open` takes a caller-connected TCP socket, a certificate pin
 and a TLS identity. Address selection and dialing belong to the caller. Keep
 `Reports` across connection replacement to preserve the allowance.
-`Upload::open` and `Upload::service` return `collector::UploadError`: `Tls`
+`Upload::open` and `Upload::service` return `telemetry::collector::UploadError`: `Tls`
 retains the exact `tls::Error`, and `Io` owns the original stream/publication
 `io::Error`, preserving its kind, native code and custom source chain. Wrapping
 these failures does not create a string or allocate another error. Display
@@ -243,7 +260,7 @@ addition to checking sequence continuity and the device's source cadence.
 The same authenticated connections can carry bounded chunks from a caller-owned
 system-log reader. `radio::Output::offer_syslog` accepts the current time, a
 chunk sequence and a read closure. The collector uses the generic
-`Upload::offer_frame` or `Reports::offer_frame` with `wire::syslog_frame` as
+`Upload::offer_frame` or `Reports::offer_frame` with `logging::wire::syslog_frame` as
 the deferred encoder. A rejected offer does not call the reader.
 An admitted offer reads at most 96 bytes once, encodes them into the existing
 pending-frame storage and returns `true`. Empty, interrupted and would-block

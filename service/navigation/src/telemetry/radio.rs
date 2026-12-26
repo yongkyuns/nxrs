@@ -1,20 +1,18 @@
 //! Paired BLE telemetry sessions stepped by the caller's existing owner.
 //! This module has no worker, snapshot subscription or summary cadence. The
 //! caller opens one identity lease, chooses UUIDs and offers protocol snapshots.
-mod relay;
-pub use relay::RelayStream;
-
 use super::{
     export::{BatchPlan, Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
-    wire,
+    wire, Position, Snapshot,
 };
-use crate::{Position, Snapshot};
-use connectivity::ble::Listener;
+use connectivity::ble::{
+    relay::{self, RelayStream}, BleServices, BleView, Listener, PairingError, Pairing, Wake, listen,
+};
 use maps::wire::{Key, Receiver, Response};
 use std::io::{self, Read, Write};
 use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
-use telemetry::publication::Publisher;
+use ::telemetry::publication::Publisher;
 
 const TIMED_WITH_RELAY: u8 = 4;
 const PROTOBUF_WITH_RELAY: u8 = 6;
@@ -57,8 +55,6 @@ impl PositionStream {
 }
 use text::Text;
 
-use connectivity::ble::{listen, Pairing, Wake};
-pub use connectivity::ble::{BleServices, BleStatus, BleView, PairingError};
 
 /// Open the selected BLE services. The caller's identity outlives the session.
 pub fn pair<'a>(
@@ -742,7 +738,7 @@ impl<'a, L: Listener> Output<'a, L> {
         }
         self.publication
             .try_frame(now + Duration::from_secs(3), || {
-                wire::syslog_frame(sequence, read)
+                logging::wire::syslog_frame(sequence, read)
             })
     }
 }
@@ -756,15 +752,14 @@ fn receive_legacy(
     if !tile.at_response_boundary() {
         return tile.poll(connection, wanted);
     }
-    let mut tag = [0];
-    if relay::read(connection, &mut tag)? == 0 {
+    let Some(tag) = relay::read_tag(connection)? else {
         return Ok(None);
-    }
-    if tag[0] == LEGACY_POSITION_REQUEST {
+    };
+    if tag == LEGACY_POSITION_REQUEST {
         stream.enable(now);
         Ok(None)
     } else {
-        tile.poll(&mut io::Cursor::new(tag).chain(connection), wanted)
+        tile.poll(&mut io::Cursor::new([tag]).chain(connection), wanted)
     }
 }
 
@@ -779,12 +774,11 @@ fn receive_phone(
     } else if !tile.at_response_boundary() {
         return tile.poll(connection, wanted);
     } else {
-        let mut tag = [0];
-        if relay::read(connection, &mut tag)? != 0 {
-            if tag[0] == relay::TAG {
-                relay.begin_read();
+        if let Some(tag) = relay::read_tag(connection)? {
+            if tag == relay::TAG {
+                relay.begin_read()?;
             } else {
-                return tile.poll(&mut io::Cursor::new(tag).chain(connection), wanted);
+                return tile.poll(&mut io::Cursor::new([tag]).chain(connection), wanted);
             }
         }
     }

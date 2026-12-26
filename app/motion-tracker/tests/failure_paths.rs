@@ -137,13 +137,14 @@ mod health {
 }
 
 use error::{CommunicationsError, Error, PairingError};
-use navigation_telemetry::collector::{Reports, UploadError};
-use navigation_telemetry::observations::SensorFault;
+use navigation::observations::SensorFault;
+use navigation::telemetry::collector::Reports;
 use nxrs_allocation_probe::{begin_measurement, Tracking};
 use std::alloc::System;
 use std::error::Error as _;
 use std::fmt::{self, Write as _};
 use std::io::{self, Write};
+use telemetry::collector::UploadError;
 use std::time::{Duration, Instant};
 use text::Text;
 
@@ -467,7 +468,7 @@ impl Write for Broken {
 }
 
 struct Reconnected {
-    bytes: [u8; navigation_telemetry::wire::CELLULAR_FRAME_BYTES],
+    bytes: [u8; navigation::telemetry::wire::CELLULAR_FRAME_BYTES],
     len: usize,
 }
 impl Write for Reconnected {
@@ -486,11 +487,11 @@ fn collector_recovery() {
     let interval = Duration::from_secs(60);
     let mut reports = Reports::new(interval, now).unwrap();
     let sample =
-        navigation_telemetry::Snapshot::from(navigation_telemetry::observations::Snapshot::<1> {
-            imu: [navigation_telemetry::Reading::Waiting],
+        navigation::telemetry::Snapshot::from(navigation::observations::Snapshot::<1> {
+            imu: [navigation::telemetry::Reading::Waiting],
             gnss: None,
         });
-    let expected = navigation_telemetry::wire::cellular_frame(&sample).unwrap();
+    let expected = navigation::telemetry::wire::cellular_frame(&sample).unwrap();
     let mut broken = Broken {
         prefix: [0; 7],
         wrote: false,
@@ -510,7 +511,7 @@ fn collector_recovery() {
 
     reports.reset_stream();
     let mut replacement = Reconnected {
-        bytes: [0; navigation_telemetry::wire::CELLULAR_FRAME_BYTES],
+        bytes: [0; navigation::telemetry::wire::CELLULAR_FRAME_BYTES],
         len: 0,
     };
     assert!(!reports

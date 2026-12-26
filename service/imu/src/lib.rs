@@ -8,27 +8,6 @@ use messaging::{
 };
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ImuProcessor {
-    accel_bias: [f32; 3],
-    gyro_bias: [f32; 3],
-}
-impl ImuProcessor {
-    pub fn with_bias(accel_bias: [f32; 3], gyro_bias: [f32; 3]) -> Self {
-        Self {
-            accel_bias,
-            gyro_bias,
-        }
-    }
-    pub fn process(&mut self, mut sample: ImuSample) -> ImuSample {
-        for index in 0..3 {
-            sample.accel_mps2[index] -= self.accel_bias[index];
-            sample.gyro_rps[index] -= self.gyro_bias[index];
-        }
-        sample
-    }
-}
-
 pub struct Publisher<const READERS: usize>(reading::Publisher<ImuSample, READERS>);
 pub struct Reader {
     samples: reading::Reader<ImuSample>,
@@ -64,9 +43,7 @@ pub fn publication<const READERS: usize>(
 }
 
 #[derive(Default)]
-pub struct ImuService {
-    processor: Option<ImuProcessor>,
-}
+pub struct ImuService;
 pub struct ImuHandle {
     session: Option<Box<dyn Session + Send>>,
     fault: Option<SourceState>,
@@ -75,11 +52,7 @@ impl ImuService {
     pub fn new() -> Self {
         #[cfg(feature = "probe")]
         log::info!(target: "imu-service", "configured IMU service");
-        Self::default()
-    }
-    pub fn with_processor(mut self, processor: ImuProcessor) -> Self {
-        self.processor = Some(processor);
-        self
+        Self
     }
     /// Direct ordered delivery on the HAL acquisition task. The consumer owns
     /// its admission policy, and the HAL retains any terminal result.
@@ -120,16 +93,13 @@ impl ImuService {
         })
     }
     fn open(
-        mut self,
+        self,
         device: &'static impl Device,
         fault: Option<SourceState>,
         mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
     ) -> Result<ImuHandle, DeviceError> {
-        let result = device.open_default(move |mut event| {
+        let result = device.open_default(move |event| {
             let original = event;
-            if let (Some(processor), Event::Sample(sample)) = (&mut self.processor, &mut event) {
-                *sample = processor.process(*sample);
-            }
             sink(Received {
                 value: event,
                 at: Instant::now(),

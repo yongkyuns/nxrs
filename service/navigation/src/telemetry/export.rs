@@ -10,7 +10,7 @@ pub mod probe;
 mod protobuf;
 pub use policy::{CaptureBudget, CaptureSetupError};
 
-use crate::clock::ClockAnchor;
+use crate::telemetry::clock::ClockAnchor;
 use crate::observations::Measurement;
 use messaging::pooled::{self, Notify, StartError, Status};
 use std::io;

@@ -152,7 +152,7 @@ class ExternalConsumerTests(unittest.TestCase):
             tree = command("tree", "--offline", "--locked", "-e", "normal",
                            "-p", f"nxrs-{capability}-service").stdout
             for excluded in (f"nxrs-{other}", "nxrs-navigation-services",
-                             "nxrs-navigation-telemetry", "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
+                             "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
                 self.assertNotIn(excluded, tree)
         generic = command("tree", "--offline", "--locked", "-e", "normal",
                           "-p", "nxrs-telemetry-service", "--no-default-features").stdout
@@ -162,11 +162,11 @@ class ExternalConsumerTests(unittest.TestCase):
         compiled = {item["target"]["name"] for item in records
                     if item.get("reason") == "compiler-artifact"}
         self.assertIn("telemetry", compiled)
-        self.assertIn("navigation_telemetry", compiled)
+        self.assertIn("navigation", compiled)
         self.assertIn("imu_service", compiled)
         self.assertIn("gnss_service", compiled)
         self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",
-                                            "execution", "linux_gio", "nxrs_motion_tracker", "navigation", "sensor_fusion", "stack_algebra"}),
+                                            "execution", "linux_gio", "nxrs_motion_tracker", "sensor_fusion", "stack_algebra"}),
                         f"unexpected runtime dependencies: {sorted(compiled)}")
         binary = next(item["executable"] for item in records
                       if item.get("reason") == "compiler-artifact"

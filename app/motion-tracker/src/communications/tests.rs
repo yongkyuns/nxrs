@@ -1,10 +1,10 @@
 mod capture;
 use super::*;
 use messaging::reading::Received;
-use navigation_telemetry::observations::{
+use navigation::observations::{
     publication, ObservationPublishers, ObservationReader, Reading,
 };
-use navigation_telemetry::{export, CapturePublisher};
+use navigation::telemetry::{export, CapturePublisher};
 use std::sync::mpsc;
 
 #[test]
