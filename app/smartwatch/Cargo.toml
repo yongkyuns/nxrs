@@ -19,7 +19,6 @@ nxrs-display = { path = "../../hal/display" }
 nxrs-touch = { path = "../../hal/touch" }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-ppg = { path = "../../hal/ppg" }
-nxrs-imu-service = { path = "../../service/imu" }
 nxrs-health-service = { path = "../../service/health" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-ui-service = { path = "../../service/ui" }

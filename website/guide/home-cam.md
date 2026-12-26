@@ -82,7 +82,7 @@ skip superseded frames, and the server keeps delivery independent of the next
 capture. When the receiver reaches 40 JPEGs, the fixture joins it and stops the
 camera.
 
-The [stream service](../../service/stream/src/runtime/server.rs) writes the
+The [media-stream service](../../service/media-stream/src/runtime/server.rs) writes the
 MJPEG response. The receiving task reads the HTTP frame headers, including the
 sequence and capture timestamp, and the exact JPEG payload. It then sends a
 preview record over the firmware console. The browser decodes that payload
@@ -91,8 +91,8 @@ into pixels. The JPEG encoding and HTTP delivery took place in NuttX.
 ### How capture, inference and streaming communicate
 
 <figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-home-cam-software.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the stream service and TLS HAL to deliver video and metadata to a gateway.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-home-cam-software-dark.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the stream service and TLS HAL to deliver video and metadata to a gateway.">
+  <img class="theme-light" src="../../docs/assets/nxrs-home-cam-software.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the media-stream service and TLS HAL to deliver video and metadata to a gateway.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-home-cam-software-dark.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the media-stream service and TLS HAL to deliver video and metadata to a gateway.">
   <figcaption>On a physical camera, <code>LiveCamera</code> drives the capture session and transfers bounded copies to the independent output and inference workers. The browser fixture exercises the same capture and plain stream service through TCP loopback. <a href="../../docs/assets/nxrs-home-cam-software.svg">Open the software diagram</a>.</figcaption>
 </figure>
 
@@ -102,9 +102,9 @@ The two consumers have independent storage and progress requirements.
 
 - The [TLS output worker](../../app/home-cam/src/tls.rs) gains ownership of a
   single copied JPEG and metadata when it is ready. Capture can continue while
-  the current image is being sent. The worker drives the stream service using
+  the current image is being sent. The worker drives the media-stream service using
   the TLS HAL over a TCP socket.
-- The optional [detection session](../../service/detection/src/inference/session.rs)
+- The optional [detection session](../../service/person-detection/src/inference/session.rs)
   offers a bounded copy of a newly published image to a separate inference worker,
   which calls the detector HAL synchronously. The session applies freshness and
   confirmation policy to results and supplies observation metadata to the output.

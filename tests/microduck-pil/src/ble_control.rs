@@ -146,7 +146,7 @@ type Ready = mpsc::SyncSender<Result<[u8; 32], PairingError>>;
 
 fn run(shared: &Shared, epoch: Instant, ready: Ready) -> io::Result<Counts> {
     let setup = || {
-        execution::configure_current(execution::Priority::Background)
+        os::execution::configure_current(os::execution::Priority::Background)
             .map_err(|_| PairingError::Ble(ble::PeripheralError::Unavailable))?;
         let listener = ble::listen(
             BleServices {
