@@ -6,7 +6,7 @@ use super::{join, observe_wait, spawn, until};
 use crate::{platform, Outcome, ALLOCATOR};
 use allocation_probe::Snapshot as AllocationSnapshot;
 use messaging::reading::Received;
-use navigation_telemetry::observations::{
+use navigation::observations::{
     publication, ObservationPublishers, ObservationReader, Reading, Snapshot,
 };
 use serde::Serialize;

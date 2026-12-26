@@ -2,7 +2,7 @@
 use super::device_state::DeviceState;
 use super::{device, events};
 use crate::session;
-use crate::{AppliedConfig, Config, Device, DeviceError, Event, Session, api::Sealed};
+use crate::{api::Sealed, AppliedConfig, Config, Device, DeviceError, Event, Session};
 use acquisition::{probe::Trace, readiness};
 use peripheral::imu::{Error, Imu};
 use std::sync::Mutex;

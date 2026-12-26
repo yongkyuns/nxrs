@@ -121,17 +121,20 @@ impl<S: Imu> Device<S> {
                 }
                 self.trace.wake(ready.periodic_deadline);
                 let read_start_us = acquisition::monotonic_us();
-                let drained = self.trace.scope("drain", || self.sensor.read_available(acquisition::monotonic_us, |sample| {
-                    sequence = sequence.saturating_add(1);
-                    emit(Event::Sample(ImuSample {
-                        sequence,
-                        timestamp_us: sample.capture_us.unwrap_or(read_start_us),
-                        is_capture_time: sample.capture_us.is_some(),
-                        sample_interval_us,
-                        accel_mps2: sample.accel_mps2,
-                        gyro_rps: sample.gyro_rps,
-                    }))
-                }));
+                let drained = self.trace.scope("drain", || {
+                    self.sensor
+                        .read_available(acquisition::monotonic_us, |sample| {
+                            sequence = sequence.saturating_add(1);
+                            emit(Event::Sample(ImuSample {
+                                sequence,
+                                timestamp_us: sample.capture_us.unwrap_or(read_start_us),
+                                is_capture_time: sample.capture_us.is_some(),
+                                sample_interval_us,
+                                accel_mps2: sample.accel_mps2,
+                                gyro_rps: sample.gyro_rps,
+                            }))
+                        })
+                });
                 self.trace.drain(matches!(&drained, Ok(Some(_))));
                 match drained {
                     Ok(Some(count)) => {

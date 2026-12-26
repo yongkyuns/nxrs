@@ -20,17 +20,16 @@ nxrs-touch = { path = "../../hal/touch" }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-ppg = { path = "../../hal/ppg" }
 nxrs-temperature = { path = "../../hal/temperature" }
-nxrs-imu-service = { path = "../../service/imu" }
 nxrs-health-service = { path = "../../service/health" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
-nxrs-time = { path = "../../hal/time" }
+nxrs-os = { path = "../../os" }
 nxrs-connectivity-service = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 nxrs-flash = { path = "../../hal/flash" }
 nxrs-recording-service = { path = "../../service/recording" }
 nxrs-settings = { path = "../../hal/settings" }
-nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
+nxrs-tls = { path = "../../shared/tls", features = ["pairing"] }
 
 [[bin]]
 name = "smartwatch"

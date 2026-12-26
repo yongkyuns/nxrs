@@ -10,13 +10,13 @@ use crate::{
 use battery::Device as _;
 use connectivity::ble::{self, Listener, Pairing};
 use display::Device as _;
+use os::clock::Control as _;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::TrySendError,
     Arc,
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use time::Control as _;
 use touch::{Device as _, Session as _};
 
 fn wall_report() -> (Option<u64>, Instant) {
@@ -201,7 +201,7 @@ pub fn run_with_pairing<L: Listener>(
         reading: Snapshot::default(),
         next: Instant::now(),
     };
-    let mut control = time::open();
+    let mut control = os::clock::open();
     let mut alerts = Alerts::default();
     let mut peer = pairing.map(WatchPeer::new);
     let mut history_state = HistoryState::Unavailable;
@@ -369,7 +369,7 @@ pub fn run_with_pairing<L: Listener>(
             granted,
         };
         if let (Some(schedule), Some(storage)) = (&mut schedule, &mut storage) {
-            if let Some(summary) = schedule.due(now, time::monotonic_us(), reading) {
+            if let Some(summary) = schedule.due(now, imu::monotonic_us(), reading) {
                 let _ = storage.commit(summary);
             }
         }
