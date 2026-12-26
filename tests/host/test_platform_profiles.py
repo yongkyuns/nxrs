@@ -187,7 +187,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-lcd": {"display": "nuttx"},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-rtc": {},
-                            "smartwatch-nrf5340": dict.fromkeys(
+                            "nrf5340-dk-smartwatch": dict.fromkeys(
                                 ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"),
                             "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-pdm": {"audio": "nuttx"},
@@ -358,7 +358,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertIn("qualification composition requires", result.stderr)
 
     def test_nrf5340_watch_combines_native_sensors_display_rtc_and_storage(self):
-        data = PLATFORM_CONFIG.resolve("smartwatch-nrf5340")
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-smartwatch")
         self.assertEqual(data["hal"], dict.fromkeys(
             ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"))
         self.assert_native(native_settings(data), "NRF53_SYSTIMER_RTC=y",
@@ -758,8 +758,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         profiles = {
             "home-cam": "esp32s3-camera-stream-startup",
             "motion-tracker": "m5stack-cores3-dual-imu",
-            # Capability admission for the frontend dry run; watch display geometry is tested by its host fixture.
-            "smartwatch": "m5stack-cores3-dual-imu",
+            "smartwatch": "nrf5340",
             "voice-wearable": "nuttx-sim-voice",
         }
         # The ordinary command has a low-level SIM device fixture. The
@@ -775,6 +774,12 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertEqual(output["bin"],binary)
             self.assertEqual(output["command"],command)
             self.assertEqual(output["backend"],"nuttx")
+        watch = json.loads(self.cargo_firmware("build", "smartwatch-nrf5340", "--dry-run").stdout)
+        explicit = json.loads(self.cargo_firmware(
+            "build", "--app", "smartwatch", "--profile", "nrf5340-dk-smartwatch", "--dry-run",
+        ).stdout)
+        self.assertEqual(watch["deployment"], explicit["deployment"])
+        self.assertEqual(watch["deployment"]["platform"], "nrf5340-dk-smartwatch")
         for target in ("freenove_wroom","cores3","pico2w","nrf5340"):
             output=json.loads(self.cargo_firmware("build", "std_demo-" + target, "--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")

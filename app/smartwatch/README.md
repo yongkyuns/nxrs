@@ -87,7 +87,7 @@ python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-activity/nuttx/
 ## Build the nRF5340 DK reference watch
 
 ```sh
-cargo nxrs build --app smartwatch --profile smartwatch-nrf5340
+cargo nxrs build smartwatch-nrf5340
 ```
 
 This hardware profile inherits the DK's native tickless RTC and LCD
