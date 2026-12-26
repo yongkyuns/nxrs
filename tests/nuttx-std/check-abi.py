@@ -449,7 +449,7 @@ def run(out, target=TARGET, target_spec=None, require_finalized_context=False):
     values, commands = witness(rows, libc_artifact, 'abi')
     os_checks = []
     if 'os_libc' in artifacts:
-        # Only qualify the direct bindings actually consumed by the OS clock.
+        # Qualify the native types and constants used by direct OS calls.
         clock_rows = [row for row in rows if row[0].startswith(('timespec.', 'timeval.', 'time_t.', 'long.', 'pthread_t.', 'int.'))
                       or row[0] == 'CLOCK_REALTIME']
         for name in ('clockid_t',):

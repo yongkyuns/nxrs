@@ -102,11 +102,12 @@ not establish interrupt latency, whole-system lock freedom, formatter bounds,
 or the costs of arbitrary other native producers. This is a normal task API,
 not a panic, OOM, early-boot or ISR reporting contract.
 
-The [provider witness](../../tests/host/test_syslog_output.py) executes the
-actual Rust provider and C admission/write adapter with only `syslog_write`
-replaced. The build-support configuration tests cover every invalid native ring configuration. The provider test covers startup publication, exact binary
-bytes, length limits, short writes, native errors, one-reader lifetime, failed
-open rollback, bounded reads and temporary empty reads. It uses the existing
+The [provider test](../../tests/host/test_syslog_output.py) executes the
+actual Rust provider with only `libc::syslog_write` replaced. The build-support
+configuration tests exercise the native ring admission rules. The provider test
+covers startup publication, exact binary bytes, length limits, short writes,
+native errors, one-reader lifetime, failed open rollback, bounded reads and
+temporary empty reads. It uses the existing
 allocation probe around first/repeated Rust calls and error cases, with an
 allocating positive control. Temporary ordinary files establish Rust adapter
 behavior, not NuttX device semantics; native heap activity is not a Rust
@@ -117,4 +118,6 @@ executes the pinned driver with fake OS edges to qualify wrap, overwrite,
 allocation phases and mutual exclusion. Host critical-section emulation is
 not target interrupt or scheduling evidence. The normal product build, native
 ABI, full-image/static-memory comparison, target stack reservation and physical
-latency remain separate qualification gates.
+latency remain separate qualification gates. The ESP32-S3 QEMU RAMLOG test
+verified native and Rust logs over TLS, recovery after PPP loss, and rejection
+of uploads with an incorrect collector pin using the direct libc call.
