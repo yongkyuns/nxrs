@@ -553,6 +553,11 @@ fn check_metadata(root: &Path, cargo: &Value) -> Result<()> {
     if cargo["noDefaultFeatures"].as_bool() == Some(true) {
         command.arg("--no-default-features");
     }
+    if let Some(arguments) = cargo["extraArgs"].as_array() {
+        for argument in arguments {
+            command.arg(argument.as_str().ok_or("invalid editor Cargo argument")?);
+        }
+    }
     command.stdout(Stdio::null());
     run(&mut command).map_err(|error| format!("Editor Cargo metadata failed: {error}"))
 }
@@ -827,6 +832,7 @@ fn nuttx_settings(root: &Path, directory: &Path) -> Result<Value> {
     if Path::new(workspace.trim()).canonicalize().ok() != Some(root.join("Cargo.toml")) {
         return Err("the selected application is not a member of the Nxrs workspace".into());
     }
+    let libc_override = nxrs_build::sdk::libc_override_config(sysroot)?;
     let mut command = vec![
         cargo,
         "check",
@@ -837,6 +843,8 @@ fn nuttx_settings(root: &Path, directory: &Path) -> Result<Value> {
         target,
         "-Zbuild-std=std,panic_abort",
         "--message-format=json",
+        "--config",
+        &libc_override,
     ];
     for feature in &features {
         command.extend(["--features", feature]);
@@ -884,6 +892,7 @@ fn nuttx_settings(root: &Path, directory: &Path) -> Result<Value> {
     Ok(json!({
         "target": target,
         "sysroot": sysroot,
+        "extraArgs": ["--config", libc_override],
         "features": metadata_features,
         "noDefaultFeatures": no_defaults,
         "extraEnv": extra_env,

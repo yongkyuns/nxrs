@@ -81,7 +81,7 @@ Keep one USB owner. See [OTA delivery](../../../docs/firmware-updates.md#ota-del
 for its RAM bound, prerequisites and receipt semantics.
 
 [`app/home-cam`](../../../app/home-cam) composes the camera service
-and caller-polled [`service/stream`](../../../service/stream) server.
+and caller-polled [`service/media-stream`](../../../service/media-stream) server.
 The [Wi-Fi reconnector](../../../hal/wifi/src/reconnect.rs) owns retry and rejoin.
 These components contain no ESP pins, NuttX headers or platform feature flags.
 The fixture supplies HALs, runtime credentials and measurements. Camera and
@@ -248,7 +248,7 @@ installed SDK or tracked checkouts.
 
 ```sh
 cargo test --locked -p nxrs-camera \
-  -p nxrs-home-cam -p nxrs-stream-service -p nxrs-wifi
+  -p nxrs-home-cam -p nxrs-media-stream-service -p nxrs-wifi
 bash tests/nuttx-std/stream/build.sh --target esp32s3_camera_stream
 ```
 

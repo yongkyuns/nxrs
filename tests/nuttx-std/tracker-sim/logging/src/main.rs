@@ -4,7 +4,7 @@
 #[cfg(target_os = "nuttx")]
 mod syslog;
 
-use imu_service::{publication, ImuService};
+use imu::stream::publication;
 use messaging::reading::Reading;
 use std::fs::File;
 use std::io;
@@ -36,14 +36,13 @@ fn observe(mut args: impl Iterator<Item = String>) -> io::Result<()> {
     // The archive and this task share the installed log facade on NuttX.
     let (sender, inbox) = messaging::bounded(1);
     let (publisher, [mut reader]) = publication::<1>(Duration::from_millis(500));
-    let mut sensor = ImuService::new()
-        .start_published_on(device::imu(), publisher, move |event| {
-            if matches!(event.value, imu::Event::Failed(_)) {
-                let _ = sender.try_send(());
-            }
-            Ok(())
-        })
-        .map_err(|error| io::Error::other(format!("open IMU: {error:?}")))?;
+    let mut sensor = imu::stream::start_published(device::imu(), publisher, move |event| {
+        if matches!(event.value, imu::Event::Failed(_)) {
+            let _ = sender.try_send(());
+        }
+        Ok(())
+    })
+    .map_err(|error| io::Error::other(format!("open IMU: {error:?}")))?;
     let result = (|| {
         let mut deadline = Instant::now();
         loop {

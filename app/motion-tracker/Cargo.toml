@@ -18,14 +18,13 @@ name = "motion-tracker"
 path = "src/main.rs"
 
 [features]
-probe = ["nxrs-navigation-telemetry/probe", "nxrs-navigation-services/probe", "nxrs-imu-service/probe", "nxrs-gnss-service/probe"]
+probe = ["nxrs-navigation-services/probe"]
 
 [dependencies]
-nxrs-telemetry-service = { path = "../../service/telemetry" }
+nxrs-telemetry-service = { path = "../../service/telemetry", features = ["collector-tls"] }
 nxrs-connectivity-service = { path = "../../service/connectivity" }
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }
-nxrs-syslog = { path = "../../hal/syslog" }
 nxrs-device = { path = "../../platform", features = ["imu", "gnss", "battery", "display", "touch"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }
@@ -36,23 +35,19 @@ nxrs-imu = { path = "../../hal/imu" }
 nxrs-boot = { path = "../../hal/boot" }
 nxrs-watchdog = { path = "../../hal/watchdog" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["channels"] }
-nxrs-navigation-services = { path = "../../service/navigation" }
-nxrs-imu-service = { path = "../../service/imu" }
-nxrs-gnss-service = { path = "../../service/gnss" }
-nxrs-time = { path = "../../hal/time" }
+nxrs-navigation-services = { path = "../../service/navigation", features = ["ble"] }
+nxrs-os = { path = "../../os" }
 nxrs-settings = { path = "../../hal/settings" }
-nxrs-execution = { path = "../../hal/execution" }
 qrcodegen-no-heap = "=1.8.1"
-nxrs-navigation-telemetry = { path = "../../service/navigation-telemetry", features = ["ble", "collector-tls"] }
 nxrs-map-service = { path = "../../shared/map" }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
 
-nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
+nxrs-tls = { path = "../../shared/tls", features = ["pairing"] }
 
 [dev-dependencies]
 qrcodegen = "1.8"
-nxrs-navigation-telemetry = { path = "../../service/navigation-telemetry", features = ["probe"] }
+nxrs-navigation-services = { path = "../../service/navigation", features = ["probe"] }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
 
 [[test]]
