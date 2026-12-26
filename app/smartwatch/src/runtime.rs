@@ -1,23 +1,35 @@
 //! Portable composition and joined retirement of the watch capabilities.
 use crate::{
-    activity::{Activity, RETIRE_RETRY},
+    Action, Failure, OwnerEvent, Snapshot, Watch,
     alerts::Alerts,
     history::{HistoryState, HistoryView, Recent, Reply, Schedule, Storage},
-    optical,
     peer::{self, WatchPeer},
-    thermal, Action, Failure, OwnerEvent, Snapshot, Watch,
 };
 use battery::Device as _;
 use connectivity::ble::{self, Listener, Pairing};
 use display::Device as _;
+use health_service::sources::{self, Faults, Retirement};
 use os::clock::Control as _;
 use std::sync::{
+    Arc,
     atomic::{AtomicBool, Ordering},
     mpsc::TrySendError,
-    Arc,
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use touch::{Device as _, Session as _};
+
+fn centi_celsius(temperature: f32) -> Option<i16> {
+    let centi = (temperature * 100.0).round();
+    (centi.is_finite() && (f32::from(i16::MIN)..=f32::from(i16::MAX)).contains(&centi))
+        .then_some(centi as i16)
+}
+
+fn report_health_faults(previous: &mut Faults, current: Faults) {
+    if *previous != current {
+        eprintln!("smartwatch health: {current:?}");
+        *previous = current;
+    }
+}
 
 fn wall_report() -> (Option<u64>, Instant) {
     let wall = SystemTime::now().duration_since(UNIX_EPOCH).ok();
@@ -184,19 +196,15 @@ pub fn run_with_pairing<L: Listener>(
             Err(touch::Error::Unsupported) => None,
             Err(error) => return Err(Failure::Touch(error)),
         };
-    let (motion, [motion_reader]) =
-        messaging::latest::channel(health_service::MotionWindow::default());
-    let optical_updates = updates.clone();
-    let mut optical = optical::start(device::ppg(), motion_reader, move || {
-        optical_updates.notify()
-    });
     let health_updates = updates.clone();
-    let mut activity = Activity::start(
+    let mut health = sources::start(
         device::imu(),
-        (!optical.is_quiescent()).then_some(motion),
+        device::ppg(),
+        device::temperature(),
         move || health_updates.notify(),
     );
-    let mut thermal = thermal::start(device::temperature());
+    let mut health_faults = Faults::default();
+    report_health_faults(&mut health_faults, health.faults());
     let mut clock = ClockCache {
         reading: Snapshot::default(),
         next: Instant::now(),
@@ -343,15 +351,12 @@ pub fn run_with_pairing<L: Listener>(
         }
         let now = Instant::now();
         clock.refresh(now, clock_report);
-        let (activity_view, activity_deadline) = activity.reading(now);
-        let (pulse, pulse_deadline) = optical.reading(now);
-        let (temperature, thermal_deadline) = thermal.reading(now);
+        let observations = health.reading(now);
+        report_health_faults(&mut health_faults, health.faults());
         let mut reading = clock.reading;
-        reading.temperature_centi_c = temperature;
-        reading.steps = activity_view.steps(now);
-        reading.heart_rate_bpm = pulse.and_then(|(bpm, segment)| {
-            (activity_view.stationary_segment(now) == Some(segment)).then_some(bpm)
-        });
+        reading.temperature_centi_c = observations.skin_temperature_c.and_then(centi_celsius);
+        reading.steps = observations.steps;
+        reading.heart_rate_bpm = observations.pulse_bpm;
         let alarm_deadline = alerts
             .advance_alarm(SystemTime::now())
             .map(|delay| Instant::now() + delay);
@@ -373,10 +378,9 @@ pub fn run_with_pairing<L: Listener>(
                 let _ = storage.commit(summary);
             }
         }
-        let deadline = activity_deadline
+        let deadline = observations
+            .next_deadline
             .into_iter()
-            .chain(pulse_deadline)
-            .chain(thermal_deadline)
             .chain(alarm_deadline)
             .chain(peer.as_ref().map(WatchPeer::deadline))
             .chain(schedule.as_ref().map(Schedule::deadline))
@@ -389,30 +393,17 @@ pub fn run_with_pairing<L: Listener>(
             eprintln!("smartwatch touch stop: {error:?}");
         }
     }
-    let mut imu_error = None;
-    let mut optical_error = None;
     loop {
-        if let Err(error) = activity.stop() {
-            imu_error.get_or_insert(error);
+        match health.retire() {
+            Retirement::Pending(next) => {
+                // Retain the app's single wait point during teardown.
+                let _ = inbox.wait(Some(next.saturating_duration_since(Instant::now())));
+            }
+            Retirement::Complete(faults) => {
+                report_health_faults(&mut health_faults, faults);
+                break;
+            }
         }
-        if let Err(ppg::JoinError::Fault(fault)) = optical.stop() {
-            optical_error.get_or_insert(fault);
-        }
-        let thermal_deadline = thermal.stop();
-        let sensors_active = !activity.is_quiescent() || !optical.is_quiescent();
-        let next = thermal_deadline
-            .into_iter()
-            .chain(sensors_active.then(|| Instant::now() + RETIRE_RETRY))
-            .min();
-        let Some(next) = next else { break };
-        // The retained owner sender keeps this wait point open during teardown.
-        let _ = inbox.wait(Some(next.saturating_duration_since(Instant::now())));
-    }
-    if let Some(error) = imu_error {
-        eprintln!("smartwatch IMU join: {error:?}");
-    }
-    if let Some(fault) = optical_error {
-        eprintln!("smartwatch optical join: {fault:?}");
     }
     if let Some(storage) = &mut storage {
         if let Err(error) = storage.stop() {
@@ -434,6 +425,34 @@ pub fn run_with_pairing<L: Listener>(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn unavailable_or_unsupported_selected_imu_stays_inactive() {
+        // The normal host has no selected sensors. The explicit mock IMU
+        // offers only 100 Hz, which cannot meet the health cadence.
+        let mut health =
+            sources::start(device::imu(), device::ppg(), device::temperature(), || {
+                panic!("an unsupported source woke the owner")
+            });
+        let reading = health.reading(Instant::now());
+        assert_eq!(reading.steps, None);
+        assert!(reading.next_deadline.is_none());
+        use imu::Device as _;
+        let expected = device::imu()
+            .default_config()
+            .is_ok()
+            .then_some(imu::DeviceError::Unsupported);
+        assert_eq!(health.faults().imu, expected);
+        assert!(matches!(health.retire(), Retirement::Complete(faults) if faults.imu == expected));
+        assert_eq!(health.reading(Instant::now()).steps, None);
+    }
+
+    #[test]
+    fn temperature_uses_signed_centi_degrees_for_the_watch() {
+        assert_eq!(centi_celsius(-0.5), Some(-50));
+        assert_eq!(centi_celsius(f32::NAN), None);
+        assert_eq!(centi_celsius(400.0), None);
+    }
 
     #[test]
     fn activity_updates_do_not_refresh_clock_or_battery_early() {

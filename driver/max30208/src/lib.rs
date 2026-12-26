@@ -179,7 +179,7 @@ impl<I: I2c> Max30208<I> {
 fn measurement_error<E>(error: Error<E>) -> temperature::Error {
     match error {
         Error::Bus(_) => temperature::Error::Io,
-        Error::WrongPart(_) | Error::InvalidAddress => temperature::Error::Unsupported,
+        Error::WrongPart(_) | Error::InvalidAddress => temperature::Error::InvalidData,
         Error::Busy => temperature::Error::Busy,
         Error::NotPending | Error::NotReady => temperature::Error::InvalidData,
         Error::FifoLoss => temperature::Error::Gap,
@@ -351,6 +351,16 @@ mod tests {
         assert!(wrong.bus.0.is_empty());
         let mut invalid = Max30208::new(Bus(&[]), 0x54);
         assert_eq!(invalid.initialize(), Err(Error::InvalidAddress));
+        let mut configured = Max30208::new(Bus(&[Read(0xff, &[0xff])]), 0x50);
+        assert_eq!(
+            temperature::Temperature::initialize(&mut configured),
+            Err(temperature::Error::InvalidData)
+        );
+        assert!(configured.bus.0.is_empty());
+        assert_eq!(
+            temperature::Temperature::initialize(&mut invalid),
+            Err(temperature::Error::InvalidData)
+        );
     }
 
     #[test]

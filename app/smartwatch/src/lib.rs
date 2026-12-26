@@ -1,13 +1,10 @@
 //! Portable watch presentation. The caller owns the source observations and time.
 #![forbid(unsafe_code)]
 
-mod activity;
 mod alerts;
 mod history;
-mod optical;
 mod peer;
 mod runtime;
-mod thermal;
 pub use alerts::{Action, Alarm, Notice, NoticeKey};
 pub use history::{HistoryPoint, HistoryState, HistoryView, Recent};
 pub use runtime::{events, run, run_with_pairing, Updates};

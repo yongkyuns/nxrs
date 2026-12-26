@@ -55,11 +55,10 @@ impl Drop for Lease {
 
 type Irq = gpio::Interrupt<&'static AtomicU8>;
 
-fn gpio_error(error: gpio::Error) -> DeviceError {
-    match error {
-        gpio::Error::Unsupported => DeviceError::Unsupported,
-        gpio::Error::Io => DeviceError::Io,
-    }
+fn gpio_error(_: gpio::Error) -> DeviceError {
+    // The profile admits this interrupt explicitly. Missing native support
+    // is a configured resource failure, never an absent optional sensor.
+    DeviceError::Io
 }
 
 struct Opened<S: Ppg> {

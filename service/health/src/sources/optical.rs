@@ -1,5 +1,6 @@
 //! Ordered pulse processing directly on the selected optical acquisition task.
-use health_service::{MotionState, MotionWindow, Pulse, PulseInput, PULSE_MAX_AGE_US};
+use super::OpticalFault;
+use crate::{MotionState, MotionWindow, PULSE_MAX_AGE_US, Pulse, PulseInput};
 use messaging::latest;
 use ppg::{Device, Event, Fault, JoinError, Session};
 use std::time::{Duration, Instant};
@@ -101,6 +102,7 @@ impl Processor {
 
 pub(super) struct Optical<S> {
     running: Option<(S, latest::Reader<View>)>,
+    pub(super) fault: Option<OpticalFault>,
 }
 
 pub(super) fn start(
@@ -116,20 +118,17 @@ pub(super) fn start(
         previous: View::Unavailable,
         segment: None,
     };
-    let running = match device.open(move |event| {
+    let (running, fault) = match device.open(move |event| {
         if processor.record(event, Instant::now(), ppg::Sample::local_instant) {
             wake();
         }
         Ok(())
     }) {
-        Ok((session, _)) => Some((session, reader)),
-        Err(ppg::DeviceError::Unsupported) => None,
-        Err(error) => {
-            eprintln!("smartwatch optical open: {error:?}");
-            None
-        }
+        Ok((session, _)) => (Some((session, reader)), None),
+        Err(ppg::DeviceError::Unsupported) => (None, None),
+        Err(error) => (None, Some(OpticalFault::Open(error))),
     };
-    Optical { running }
+    Optical { running, fault }
 }
 
 impl<S: Session> Optical<S> {
@@ -142,14 +141,13 @@ impl<S: Session> Optical<S> {
             return (None, None);
         };
         let view = reader.read();
+        if let View::Fault(fault) = view {
+            self.fault.get_or_insert(OpticalFault::Capture(fault));
+        }
         if session.is_finished() || matches!(view, View::Fault(_)) {
             return match self.stop() {
                 Err(JoinError::Pending) => (None, Some(now + super::activity::RETIRE_RETRY)),
-                Err(JoinError::Fault(fault)) => {
-                    eprintln!("smartwatch optical capture: {fault:?}");
-                    (None, None)
-                }
-                Ok(()) => (None, None),
+                Err(JoinError::Fault(_)) | Ok(()) => (None, None),
             };
         }
         (view.bpm(now), view.deadline(now))
@@ -161,6 +159,10 @@ impl<S: Session> Optical<S> {
         };
         let _ = session.request_stop();
         let result = session.join();
+        if let Err(JoinError::Fault(fault)) = result {
+            // The joined HAL fault includes capture and retirement causes.
+            self.fault = Some(OpticalFault::Capture(fault));
+        }
         if result != Err(JoinError::Pending) {
             self.running = None;
         }
@@ -171,7 +173,38 @@ impl<S: Session> Optical<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use health_service::{Activity, Observation};
+    use crate::{Activity, Observation};
+
+    #[test]
+    fn joined_optical_fault_is_retained_after_the_session_finishes() {
+        struct Failed(Fault);
+        impl Session for Failed {
+            fn request_stop(&mut self) -> Result<(), ppg::DeviceError> {
+                Ok(())
+            }
+            fn is_finished(&self) -> bool {
+                true
+            }
+            fn join(&mut self) -> Result<(), JoinError> {
+                Err(JoinError::Fault(self.0))
+            }
+        }
+        let fault = Fault {
+            next_sequence: Some(7),
+            capture: Some(ppg::DeviceError::Gap),
+            retirement: Some(ppg::DeviceError::Io),
+        };
+        let (_publisher, [reader]) = latest::channel(View::Unavailable);
+        let mut optical = Optical {
+            running: Some((Failed(fault), reader)),
+            fault: None,
+        };
+        assert_eq!(optical.reading(Instant::now()), (None, None));
+        assert!(optical.is_quiescent());
+        assert_eq!(optical.fault, Some(OpticalFault::Capture(fault)));
+        assert_eq!(optical.stop(), Ok(()));
+        assert_eq!(optical.fault, Some(OpticalFault::Capture(fault)));
+    }
 
     fn motion(timestamp_us: u64, moving: bool) -> Observation<Activity> {
         Observation {
