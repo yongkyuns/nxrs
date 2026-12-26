@@ -188,6 +188,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-pdm": {"audio": "nuttx"},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
+                            "nrf5340-dk-voice-offline": dict.fromkeys(
+                                ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
                             "nrf5340-dk-rtc": {},
                             "nrf5340-recording-lab": {"flash": "nuttx"},
                             "nrf52840-dk": {},

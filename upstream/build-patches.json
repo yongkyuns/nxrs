@@ -186,7 +186,8 @@
       "0215-spi-checked-exchange.patch",
       "0216-nrf53-spim-bounded-dma.patch",
       "0218-gc9a01-checked-rgb565-transfers.patch",
-      "0220-mtd-partition-range-checks.patch"
+      "0220-mtd-partition-range-checks.patch",
+      "0221-nrf5340-dk-qspi-partitions.patch"
     ]
   },
   "mcuboot": {

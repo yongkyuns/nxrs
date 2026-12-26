@@ -512,6 +512,17 @@ previous link. All 134 ABI checks passed. Physical flash timing and larger
 address modes remain separate qualification. See the [Nordic QSPI specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/qspi.html)
 and [MX25R6435F datasheet](https://www.macronix.com/Lists/Datasheet/Attachments/8868/MX25R6435F%2C%20Wide%20Range%2C%2064Mb%2C%20v1.6.pdf).
 
+On the nRF5340 DK, `CONFIG_NRF5340_DK_QSPI_CONFIG_SIZE` explicitly reserves
+an erase-aligned NVS prefix (at least two complete NVS blocks) and exposes only
+the remaining raw partition at `/dev/mtdqspi0`. Zero keeps the stock board
+layout. Partition mode never mounts or reformats the raw partition, and normal
+NVS recovery is confined to its prefix. The stock MTD partition checks enforce
+complete ranges before translating parent offsets. The board registers both
+partitions during late initialization and rolls back the raw node if NVS
+registration fails. Since native partitions have board lifetime, a failed
+initialization can be retried only after reboot. See the [DK voice reference
+profile](../app/voice-wearable/README.md#nrf5340-dk-reference-build).
+
 The [peripheral fixture](../tests/nuttx-std/peripherals/README.md) uses
 the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.
 

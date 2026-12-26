@@ -1,0 +1,103 @@
+# DK reference local voice recorder: external PDM mic and nPM1300, onboard NOR.
+# Requires provisioned history and external power. BLE/TLS are not selected.
+extends = "nrf5340-dk-buttons"
+hal = { audio = "nuttx", battery = "nuttx", flash = "nuttx", settings = "nuttx" }
+
+[resources.power_bus]
+binding = "i2c1"
+frequency = 400000
+
+[devices.pmic]
+compatible = "nordic,npm1300"
+bus = "power_bus"
+address = 0x6b
+
+[aliases]
+battery = "pmic"
+
+[audio]
+device = "/dev/audio/pcm_in0"
+format = "mono-pcm16"
+
+[flash]
+device = "/dev/mtdqspi0"
+
+[kconfig.values]
+# PDM microphone on A0/A1; TIMER2 belongs to the native PDM driver.
+NRF53_HFCLK_XTAL = true
+NRF53_PDM = true
+NRF53_TIMER2 = false
+NRF5340_DK_PDM_CLK_PIN = 4
+NRF5340_DK_PDM_DIN_PIN = 5
+NRF5340_DK_PDM_RISING_EDGE = true
+AUDIO = true
+DRIVERS_AUDIO = true
+AUDIO_DRIVER_SPECIFIC_BUFFERS = true
+AUDIO_MULTI_SESSION = false
+AUDIO_EXCLUDE_STOP = false
+SCHED_HPWORK = true
+PREALLOC_MQ_MSGS = 8
+NRF53_I2C_MASTER_COPY_BUF_SIZE = 32
+NRF53_I2C_MASTER_TIMEOUT_MS = 50
+# 8 MiB MX25R6435F: two 4 KiB blocks reserved for named NVS settings.
+NRF53_QSPI = true
+NRF53_USE_HFCLK192M = true
+NRF53_HFCLK192M_96 = true
+MTD = true
+MTD_MX25RXX = true
+MTD_PARTITION = true
+MTD_BYTE_WRITE = false
+BCH = true
+BCH_BUFFER_ALIGNMENT = 4
+MX25RXX_QSPI_FREQUENCY = 8000000
+MX25RXX_QSPI_READ_FREQUENCY = 8000000
+MX25RXX_SECTOR512 = false
+MX25RXX_PAGE128 = false
+FS_LITTLEFS = false
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NONE = false
+MTD_CONFIG_NAMED = true
+MTD_CONFIG_NAME_LEN = 32
+MTD_CONFIG_BLOCKSIZE_MULTIPLE = 1
+NRF5340_DK_QSPI_CONFIG_SIZE = 8192
+
+[kconfig.require]
+BOARD_LATE_INITIALIZE = true
+NRF53_HFCLK_XTAL = true
+NRF53_PDM = true
+NRF53_TIMER2 = false
+NRF5340_DK_PDM_CLK_PIN = 4
+NRF5340_DK_PDM_DIN_PIN = 5
+NRF5340_DK_PDM_RISING_EDGE = true
+AUDIO_DRIVER_SPECIFIC_BUFFERS = true
+SCHED_HPWORK = true
+PREALLOC_MQ_MSGS = 8
+NRF53_I2C_MASTER_COPY_BUF_SIZE = 32
+NRF53_I2C_MASTER_TIMEOUT_MS = 50
+NRF53_QSPI = true
+NRF53_USE_HFCLK192M = true
+NRF53_HFCLK192M_96 = true
+MTD = true
+MTD_MX25RXX = true
+MTD_PARTITION = true
+MTD_BYTE_WRITE = false
+BCH = true
+BCH_BUFFER_ALIGNMENT = 4
+BCH_DEVICE_READONLY = false
+BCH_ENCRYPTION = false
+BCH_FORCE_INDIRECT = false
+FTL_BBM = false
+FTL_READAHEAD = false
+FTL_WRITEBUFFER = false
+FS_LARGEFILE = true
+FS_LITTLEFS = false
+MX25RXX_LXX = false
+MX25RXX_SECTOR512 = false
+MX25RXX_PAGE128 = false
+MX25RXX_QSPI_FREQUENCY = 8000000
+MX25RXX_QSPI_READ_FREQUENCY = 8000000
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+MTD_CONFIG_NAME_LEN = 32
+MTD_CONFIG_BLOCKSIZE_MULTIPLE = 1
+NRF5340_DK_QSPI_CONFIG_SIZE = 8192
