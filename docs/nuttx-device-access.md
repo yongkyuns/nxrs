@@ -307,6 +307,20 @@ paths. The NuttX poll/pipe ABI used by IMU, GNSS and audio lives in
 `shared/acquisition`. IMU owns readiness mode, cadence, sample admission and
 teardown ordering.
 
+The nRF53 interrupt-driven TWIM lower half uses hardware repeated-start
+shortcuts for a same-address write/read or read/write pair. The caller waits
+once for STOPPED, with a timeout based on wire time and the configured 50 ms
+stretch and interrupt allowance. The default 128-byte per-controller DMA
+buffer covers the Rust adapter's 64-byte write and 64-byte read limits
+without heap allocation. Larger native requests use owned storage. A missing
+STOPPED event retains that storage and blocks further transfers and final
+close until the hardware actually stops. Only a completed, error-free transfer
+with the expected byte counts copies read data to the caller. Unsupported
+repeated-start sequences are rejected before bus I/O. The register-model test
+checks these paths and late IRQ recovery. Native board linking and physical
+bus timing and fault measurements remain separate qualification steps.
+See the [nRF5340 TWIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/twim.html?section=register.PUBLISH_LASTRX).
+
 For nRF53 interrupt-driven SPI, the native controller uses an optional checked
 exchange operation in the standard NuttX sequence helper. The descriptor
 ioctl returns transfer faults, deselects the device and releases the bus lock.
