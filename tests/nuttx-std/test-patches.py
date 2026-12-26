@@ -1389,6 +1389,70 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(digest(witness), before)
         self.assertFalse((self.base / "nuttx-patches.json").exists())
 
+    def test_gc9a01_checked_rgb565(self):
+        source, _, _, _ = self.fixture("nuttx", (
+            "drivers/lcd/gc9a01.h", "include/nuttx/lcd/lcd.h",
+            "include/nuttx/lcd/lcd_dev.h", "include/nuttx/video/fb.h",
+        ))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+
+        spi = (source / "include/nuttx/spi/spi.h").read_text()
+        lcd = (source / "include/nuttx/lcd/lcd.h").read_text()
+        fb = (source / "include/nuttx/video/fb.h").read_text()
+        lcddev = (source / "include/nuttx/lcd/lcd_dev.h").read_text()
+        registers = (source / "drivers/lcd/gc9a01.h").read_text()
+        public = (source / "include/nuttx/lcd/gc9a01.h").read_text()
+        panel = (source / "drivers/lcd/gc9a01.c").read_text()
+        upper = (source / "drivers/lcd/lcd_dev.c").read_text()
+
+        def structure(text, name):
+            begin = text.index(f"struct {name}\n{{")
+            return text[begin:text.index("\n};", begin) + 3]
+
+        # Keep the actual LCD and SPI contracts and execute the exact
+        # native lower half and write-only read cases.
+        generated = {
+            "gc9a01-public-contract.h": public[public.index("struct lcd_dev_s;"):
+                                                public.rindex("#ifdef __cplusplus")],
+            "lcd-spi-contract.h": spi[spi.index("#define SPI_LOCK"):spi.index("#undef EXTERN")],
+            "lcd-contract.h": "\n".join([
+                *[line for line in fb.splitlines() if line.startswith((
+                    "#define FB_FMT_RGB12_444", "#define FB_FMT_RGB16_565",
+                    "typedef uint16_t fb_coord_t;",
+                ))],
+                structure(fb, "fb_videoinfo_s"),
+                lcd[lcd.index("#define LCD_FULL_OFF"):
+                    lcd.index("/****************************************************************************\n * Public Function Prototypes")],
+                structure(lcddev, "lcddev_run_s"),
+                structure(lcddev, "lcddev_area_s"),
+            ]),
+            "gc9a01-registers.h": registers[registers.index("#define GC9A01_NOP"):registers.rindex("#endif")],
+            "gc9a01-implementation.h": panel[panel.index("#ifdef CONFIG_LCD_GC9A01"):],
+            "lcddev-read-cases.h": (
+                upper[upper.index("    case LCDDEVIO_GETRUN:"):upper.index("    case LCDDEVIO_PUTRUN:")]
+                + upper[upper.index("    case LCDDEVIO_GETAREA:"):upper.index("    case LCDDEVIO_PUTAREA:")]
+            ),
+        }
+        for filename, content in generated.items():
+            (self.base / filename).write_text(content)
+        command = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                   "-Wno-unused-parameter", "-I", str(self.base),
+                   str(ROOT / "tests/nuttx-std/gc9a01.c")]
+        for name, defines in (("checked", []), ("legacy", ["-DLEGACY_SPI"]),
+                              ("readable", ["-DMODEL_READABLE"])):
+            with self.subTest(mode=name):
+                binary = self.base / f"gc9a01-{name}"
+                subprocess.run([*command, *defines,
+                                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                                "-o", str(binary)], check=True, timeout=30)
+                subprocess.run([str(binary)], check=True, timeout=10)
+        # The optional legacy 12-bit and read-capable paths retain their
+        # existing interface and also need to compile.
+        subprocess.run([*command, "-DLEGACY_SPI", "-DMODEL_READABLE",
+                        "-DCONFIG_LCD_GC9A01_BPP=12", "-fsyntax-only"],
+                       check=True, timeout=30)
+
     def test_nrf53_spim_checked_exchange(self):
         source, _, _, _ = self.fixture("nuttx", (
             "include/nuttx/spi/spi_transfer.h",
