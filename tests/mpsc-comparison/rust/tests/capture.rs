@@ -18,7 +18,7 @@ mod capture_protocol;
 use allocation_probe::{Snapshot, Tracking};
 use capture::{Capture, CaptureBudget, CaptureConfig, CapturePublisher, MAX_BYTES, Version};
 use heapless::spsc::Queue;
-use navigation_telemetry::observations::{self, Measurement};
+use navigation_telemetry::observations::Measurement;
 use std::alloc::System;
 use std::io::Write;
 use std::mem::size_of;
@@ -184,6 +184,7 @@ fn capture_config(scales: [Option<[u32; 2]>; 2]) -> CaptureConfig {
     CaptureConfig {
         scales,
         imu_rates_millihz: [Some(100_000); 2],
+        temperature_sources: [false; 2],
         gnss_rate_millihz: 2_000,
         reserve_export: true,
         budget: CaptureBudget {
@@ -309,14 +310,15 @@ fn protobuf_allocation_window() {
     let _thread = thread::current();
     let before = ALLOCATOR.snapshot();
     let scales = [0.125_f32, 0.25_f32];
-    let (mut capture, mut publishers) =
-        Capture::new(capture_config([Some(scales.map(f32::to_bits)); 2])).unwrap();
+    let mut config = capture_config([Some(scales.map(f32::to_bits)); 2]);
+    config.temperature_sources = [true; 2];
+    let (mut capture, mut publishers) = Capture::new(config).unwrap();
     capture.register_owner();
     let ready = ALLOCATOR.snapshot();
     let mut bytes = [0; MAX_BYTES];
     let mut totals = [0; 2];
     for (index, version) in [Version::Gnss, Version::Protobuf].into_iter().enumerate() {
-        assert!(capture.enable_version(version).unwrap());
+        assert!(capture::probe::enable_temperature_capture(&mut capture, version).unwrap());
         for batch in 0..128 {
             for sequence in batch * 6..batch * 6 + 6 {
                 for source in 1..=2 {
@@ -331,7 +333,22 @@ fn protobuf_allocation_window() {
                     if sequence % 7 == 0 {
                         record.values[0] = 0.1_f32.to_bits(); // force full floats
                     }
-                    publishers[usize::from(source - 1)].record(record.measurement());
+                    let lane = usize::from(source - 1);
+                    publishers[lane].record(record.measurement());
+                    if sequence % 100 == 0 {
+                        publishers[lane].record(Measurement::Temperature(
+                            lane,
+                            imu::TemperatureReading {
+                                sequence: u64::from(sequence / 100),
+                                timestamp_us: u64::from(sequence) * 10_000 + 123,
+                                temperature_c: if lane == 0 {
+                                    Ok(32.0)
+                                } else {
+                                    Err(imu::DeviceError::Io)
+                                },
+                            },
+                        ));
+                    }
                 }
                 if sequence % 50 == 0 {
                     publishers[2].record(Record::new(3, sequence / 50).measurement());

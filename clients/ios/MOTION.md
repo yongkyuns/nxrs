@@ -150,3 +150,7 @@ six-minute CoreS3 capture (35,824 samples per IMU, 466 GNSS fixes and a
 127.5-second fix outage). Grant simulator location access and start a
 simulated location route before running it. The capture and logs remain
 private local test inputs.
+
+## IMU die temperature
+
+When supported by the connected firmware, Motion Tracker recordings include separate `temperature` rows for each IMU at approximately 1 Hz. The rows carry the sensor name, independent sequence, monotonic `timestamp_us` and `received_ms`, available `utc_ms`, and `temperature_c` in Celsius. A failed read is recorded with `temperature_status:unavailable`; sequence gaps or failed reads make the recording incomplete. Existing archives still open.

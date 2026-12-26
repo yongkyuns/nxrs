@@ -2,7 +2,7 @@
 use super::device_state::DeviceState;
 use super::{device, events};
 use crate::session;
-use crate::{api::Sealed, AppliedConfig, Config, Device, DeviceError, Event, Session};
+use crate::{AppliedConfig, Config, Device, DeviceError, Event, Session, api::Sealed};
 use acquisition::{probe::Trace, readiness};
 use peripheral::imu::{Error, Imu};
 use std::sync::Mutex;
@@ -46,16 +46,16 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
         prepare: impl FnOnce(&mut S) -> Result<(), Error>,
         sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
-        self.start_observed(config, trace, prepare, sink, |_| {})
+        self.start_observed(config, trace, prepare, sink, |_, _, _| true)
     }
 
-    fn start_observed(
+    fn start_observed<P: Send + 'static>(
         &'static self,
         config: Config,
         trace: Trace,
-        prepare: impl FnOnce(&mut S) -> Result<(), Error>,
+        prepare: impl FnOnce(&mut S) -> Result<P, Error>,
         sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
-        observe: impl FnMut(&mut S) + Send + 'static,
+        mut observe: impl FnMut(&mut S, &mut dyn FnMut(Event) -> bool, &mut P) -> bool + Send + 'static,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
         let observed = trace.clone();
         let device = device::Device::open(
@@ -66,7 +66,7 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
             || (self.open_resources)(observed),
             self.initialize,
         )?;
-        let device = device.prepare(prepare)?;
+        let (device, mut prepared) = device.prepare(prepare)?;
         let applied = device.applied_config();
         {
             let mut storage = self.storage.lock().map_err(|_| {
@@ -80,13 +80,20 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
         let delivery = (sink, Retained(self));
         let cancel = readiness::Cancel::new(events::pipe).map_err(|_| DeviceError::Io)?;
         let wake = cancel.reader.clone();
-        session::start(session::ACQUISITION_STACK_BYTES, cancel, delivery, move |stop, emit| {
-            let mut storage = self.storage.lock().map_err(|_| DeviceError::Io)?;
-            storage
-                .as_mut()
-                .ok_or(DeviceError::Io)?
-                .run(stop, &wake, emit, observe)
-        })
+        session::start(
+            session::ACQUISITION_STACK_BYTES,
+            cancel,
+            delivery,
+            move |stop, emit| {
+                let mut storage = self.storage.lock().map_err(|_| DeviceError::Io)?;
+                storage
+                    .as_mut()
+                    .ok_or(DeviceError::Io)?
+                    .run(stop, &wake, emit, |sensor, emit| {
+                        observe(sensor, emit, &mut prepared)
+                    })
+            },
+        )
         .map(|session| (session, applied))
         .map_err(|_| DeviceError::Io)
     }
@@ -115,6 +122,10 @@ impl<S: Imu + Send + 'static, R: 'static> Device for Instance<S, R> {
     fn resolve(&self, config: Config) -> Result<AppliedConfig, DeviceError> {
         device::resolve::<S>(config).map(|(_, applied)| applied)
     }
+    fn supports_temperature(&self) -> bool {
+        S::TEMPERATURE_SUPPORTED
+    }
+
     fn open<T: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
         &'static self,
         config: Config,
@@ -123,42 +134,28 @@ impl<S: Imu + Send + 'static, R: 'static> Device for Instance<S, R> {
         self.start(config, Trace::for_source("imu", self.id), |_| Ok(()), sink)
     }
 
-    #[cfg(feature = "probe")]
     fn open_with_temperature<
         T: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
-        U: FnMut(crate::probe::TemperatureReading) + Send + 'static,
     >(
         &'static self,
         config: Config,
         sink: T,
-        temperature: U,
     ) -> Result<(impl Session + Send + 'static, AppliedConfig), DeviceError> {
         self.start_observed(
             config,
-            Trace::default(),
-            Imu::enable_temperature,
+            Trace::for_source("imu", self.id),
+            |sensor| match sensor.enable_temperature() {
+                Ok(()) => Ok(Some(crate::temperature::Sampler::default())),
+                Err(Error::Unsupported) => Ok(None),
+                Err(error) => Err(error),
+            },
             sink,
-            temperature_sampler(temperature),
+            |sensor, emit, sampler| {
+                sampler
+                    .as_mut()
+                    .and_then(|sampler| sampler.read(sensor))
+                    .is_none_or(|reading| emit(Event::Temperature(reading)))
+            },
         )
-    }
-}
-
-#[cfg(feature = "probe")]
-fn temperature_sampler<S: peripheral::imu::Imu>(
-    mut sink: impl FnMut(crate::probe::TemperatureReading),
-) -> impl FnMut(&mut S) {
-    let mut next_us = None;
-    move |sensor| {
-        let start = acquisition::monotonic_us();
-        if start < *next_us.get_or_insert(start + 1_000_000) {
-            return;
-        }
-        // Skip missed intervals instead of issuing a burst of diagnostic reads.
-        next_us = Some(start + 1_000_000);
-        let temperature_c = sensor.temperature_c().map_err(Into::into);
-        sink(crate::probe::TemperatureReading {
-            timestamp_us: start.midpoint(acquisition::monotonic_us()),
-            temperature_c,
-        });
     }
 }

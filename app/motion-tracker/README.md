@@ -901,7 +901,9 @@ their own costs. A headless run without `--ble` reserves no export pool; a run
 with a display reserves one so **Pair** can start export later. The
 [capture policy](../../service/navigation-telemetry/src/export/policy.rs) rejects resolved IMU rates
 that cannot fit a 4.5-second stall plus 64 burst records. At two 100 Hz IMUs
-and the current 2 Hz GNSS profile rate, the pool reserves 982 slots (two slots per full GNSS fix). This
+and the current 2 Hz GNSS profile rate, the pool reserves 982 slots (two slots
+per full GNSS fix), plus five slots per temperature-capable IMU for 1 Hz logging.
+The dual-BMI270 CoreS3 reserves 992 slots within the same 44 KiB ceiling. This
 budget accounts for the measured radio-credit stalls during combined BLE and
 Wi-Fi operation; it stays fixed for the acquisition lifetime.
 GNSS rate is an explicit profile assumption because its portable device API

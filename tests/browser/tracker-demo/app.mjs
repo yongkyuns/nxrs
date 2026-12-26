@@ -79,6 +79,13 @@ function renderTelemetry(data) {
     }, 2500);
 }
 
+function renderSensorCounts(sensorCounts) {
+    if (!sensorCounts?.some(Boolean)) return;
+    const count = element('count');
+    count.dataset.sensorCounts = sensorCounts.join(',');
+    count.textContent = `${samples} summaries · ${sensorCounts.reduce((sum, n) => sum + n, 0)} sensor readings`;
+}
+
 function failed(message) {
     worker?.terminate();
     worker = undefined;
@@ -153,11 +160,7 @@ function start() {
             core.dataset.count = data.cores;
             core.dataset.h4Tx = data.h4Tx;
             core.dataset.h4Rx = data.h4Rx;
-            const count = element('count');
-            if (data.sensorCounts?.some(Boolean)) {
-                count.dataset.sensorCounts = data.sensorCounts.join(',');
-                count.textContent = `${samples} summaries · ${data.sensorCounts.reduce((sum, n) => sum + n, 0)} sensor readings`;
-            }
+            renderSensorCounts(data.sensorCounts);
             break;
         }
         case 'console': renderSerial(data.output); break;
@@ -182,6 +185,7 @@ function start() {
         case 'complete':
             clearTimeout(freshness);
             clearTimeout(positionFreshness);
+            renderSensorCounts(data.sensorCounts);
             state('complete', 'Recording complete');
             companionMap.complete();
             element('replay').value = 1;

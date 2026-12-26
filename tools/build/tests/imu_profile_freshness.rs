@@ -1,5 +1,5 @@
 //! Compile both production sensor resource bindings in one detached Cargo output.
-use nxrs_build::{profile::Profile, TempDir};
+use nxrs_build::{TempDir, profile::Profile};
 use nxrs_build_support::{preparation, resolved};
 use std::{fs, path::Path, process::Command};
 
@@ -120,8 +120,8 @@ fn main() {
 #![allow(dead_code, unused_imports)]
 extern crate self as imu;
 #[path = @API@] mod api;
-#[cfg(feature = "probe")] #[path = @PROBE@] mod probe;
-pub use api::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session};
+#[cfg(unix)] #[path = @TEMPERATURE@] mod temperature;
+pub use api::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session, TemperatureReading};
 #[cfg(unix)] pub use api::Device;
 #[path = @SESSION@] mod session;
 #[cfg(unix)]
@@ -211,7 +211,7 @@ fn main() {
         .replace("@SESSION@", &format!("{:?}", source.join("hal/imu/src/session.rs")))
         .replace("@DEVICE_STATE@", &format!("{:?}", source.join("hal/imu/src/device_state.rs")))
         .replace("@API@", &format!("{:?}", source.join("hal/imu/src/api.rs")))
-        .replace("@PROBE@", &format!("{:?}", source.join("hal/imu/src/probe.rs")))
+        .replace("@TEMPERATURE@", &format!("{:?}", source.join("hal/imu/src/temperature.rs")))
         .replace(
             "@RESOURCE@",
             &format!("{:?}", source.join("driver/i2c/tests/support/mod.rs")),
