@@ -156,8 +156,12 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-optical/nuttx/nuttx --optical
 ```
 
-The combined native image and physical optical measurements still need
-qualification. The optional skin temperature acquisition, recorder, authenticated
+The combined AArch64 Mac NuttX SIM image passed two consecutive runs with
+no reboot, including the 60 BPM glyph, motion invalidation, and joined
+retirement. It passed all 134 ABI and math-provider checks. The Cortex-M33
+reference build also linked the selected display, BMI270 and MAX86141
+providers (191,208 bytes flash, 9,416 bytes linker static SRAM). Physical
+optical measurements and runtime budgets still need qualification. The optional skin temperature acquisition, recorder, authenticated
 peer, notification content, alarm,
 power-policy and Nordic display/touch driver work
 remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
