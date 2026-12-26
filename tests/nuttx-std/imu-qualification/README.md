@@ -40,8 +40,12 @@ ordinary acquisition uses zero-sized tracing and diagnostic opens are unsupporte
    at `0x68` on the Arduino I²C bus (`/dev/i2c1`), SDA P1.02 and SCL P1.03.
    Use a common ground, compatible sensor I/O voltage and external pull-ups.
    This profile uses periodic FIFO wake because no sensor interrupt pin is
-   bound. The native TWIM interrupt handles the bus transactions. Physical
-   sensor acquisition and timing still require a connected DK and breakout.
+   bound. The native TWIM interrupt handles the bus transactions. The normal
+   build links at 164,456 bytes of flash and 7,536 bytes of static SRAM with
+   all 134 target ABI checks passing. The TWIM driver uses 1,820 bytes of
+   code, 108 bytes of initialized state and 128 bytes of DMA storage.
+   Physical sensor acquisition and timing still require a connected DK and
+   breakout.
    [nRF5340 DK pin configuration](https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/nordic/nrf5340dk/nrf5340_cpuapp_common-pinctrl.dtsi)
 
 ## Build and capture
