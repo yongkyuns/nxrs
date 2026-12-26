@@ -53,7 +53,7 @@ jobs:
       - name: Qualify reusable IMU drivers and device contract
         run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition -p nxrs-touch -p nxrs-display
       - name: Wearable physiological processing and chip register contracts
-        run: cargo test --locked -p nxrs-health-service -p nxrs-max30208 -p nxrs-max86141 -p nxrs-ppg
+        run: cargo test --locked -p nxrs-health-service -p nxrs-max30208 -p nxrs-max86141 -p nxrs-ppg -p nxrs-temperature
       - name: Battery and PMIC driver contracts
         run: cargo test --locked -p nxrs-axp2101 -p nxrs-npm1300
       - name: Momentary button acquisition contract

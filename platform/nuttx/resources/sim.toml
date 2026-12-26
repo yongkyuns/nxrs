@@ -35,3 +35,10 @@ properties = { trigger = "falling" }
 DEV_GPIO = "y"
 DEV_GPIO_EDGE_TIMESTAMP = "y"
 DEV_GPIO_NPOLLWAITERS = "2"
+
+[resources.i2c1]
+kind = "i2c"
+device = "/dev/i2c1"
+[resources.i2c1.kconfig]
+I2C = "y"
+I2C_DRIVER = "y"
