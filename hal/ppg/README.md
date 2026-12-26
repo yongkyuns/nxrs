@@ -68,7 +68,10 @@ The AArch64 Mac NuttX SIM delivered 36 ordered samples per IRQ run and 38
 per periodic run from 40 model conversions before stopping (two runs each).
 Both measured 3,876 bytes of worker stack
 high-water (SIM's host-adjusted reservation is larger than the requested
-16 KiB). This is a firmware integration and cleanup test. Nordic interrupt
-latency, sensor electrical/optical performance, physical sample-time error and
-matched product stack/CPU load remain to be measured. The output supports
-experimental wellness processing only.
+16 KiB). The generated named constructor also links in the ordinary Nordic
+watch and has passed the [combined watch native SIM](../../app/smartwatch/README.md)
+with the actual BMI270 and MAX86141 driver paths, a 60 BPM pixel oracle and
+motion invalidation. Nordic interrupt latency, sensor electrical/optical
+performance, physical sample-time error and matched product stack/CPU load
+remain to be measured. The output supports experimental wellness processing
+only.

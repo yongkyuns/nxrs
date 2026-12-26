@@ -1,4 +1,4 @@
-use crate::Error;
+use crate::{Edge, Error};
 #[allow(unsafe_code)]
 mod ffi;
 mod interrupt;
