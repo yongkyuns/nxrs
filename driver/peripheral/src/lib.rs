@@ -5,5 +5,6 @@
 pub mod battery;
 pub mod imu;
 pub mod ppg;
+pub mod temperature;
 
 pub mod gnss;
