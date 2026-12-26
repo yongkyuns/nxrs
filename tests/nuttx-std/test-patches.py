@@ -171,6 +171,23 @@ class PatchSeriesTests(unittest.TestCase):
                 binary = self.compile_mtd_partition_model("mtd-partition.c", flags)
                 subprocess.run([str(binary)], check=True, timeout=10)
 
+    def test_nrf5340_dk_qspi_partitions(self):
+        source = self.mtd_partition_model()
+        board = (source / "boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c").read_text()
+        (self.base / "partition-board.h").write_text(
+            board[board.index("#ifdef HAVE_QSPI_CONFIG_PARTITION"):])
+        cases = ("valid", "geometry", "alignment", "small", "division", "overflow",
+                 "alloc1", "alloc2", "raw", "settings", "rollback")
+        common = ["-DTEST_LARGEFILE", "-DHAVE_QSPI_CONFIG_PARTITION",
+                  "-DCONFIG_NRF5340_DK_QSPI_CONFIG_SIZE=8192"]
+        for flags, scenarios in ((common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1"], cases),
+                                 (common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=2"], ("nvs-multiple",)),
+                                 (["-DTEST_LARGEFILE"], ("valid",))):
+            binary = self.compile_mtd_partition_model("nrf5340-dk-qspi-partitions.c", flags)
+            for case in scenarios:
+                with self.subTest(flags=flags, case=case):
+                    subprocess.run([str(binary), case], check=True, timeout=10)
+
     def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
         source, upstream, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)

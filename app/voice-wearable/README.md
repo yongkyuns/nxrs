@@ -202,10 +202,45 @@ qualify the local SIM path; Nordic memory, timing and hardware remain
 separate. The encrypted peer workflow is covered by the native host TLS
 fixture.
 
-A full Nordic product profile still requires actual flash partition
-registration, protected credential storage, entropy and power admission.
-The 24 KiB entry stack is an initial build budget. Physical input/LED, PDM,
-radio, flash latency, power read latency and queue priority/contention, stack
-high-water, allocation footprint and deadline measurements remain to be
-qualified. The eight-event inbox has no per-message allocation and shares
-the existing messaging implementation; its target wait/lock cost is unmeasured.
+## nRF5340 DK reference build
+
+Build the ordinary local voice recorder for the DK:
+
+```sh
+cargo nxrs build --app voice-wearable --profile nrf5340-dk-voice-offline \
+  --out target/nrf5340-dk-voice-offline
+```
+
+This reference profile selects the board's first button and user LED, an
+external compatible mono PDM microphone on A0 (P0.04 clock) and A1 (P0.05
+rising-edge data), and an external nPM1300 on Arduino I2C (P1.02 SDA,
+P1.03 SCL, address 0x6b). The PMIC must have valid external power input.
+Its native status reports unknown battery presence and no state-of-charge
+estimate. Battery-only capture requires a gauge reporting a valid charge.
+
+The DK's MX25R6435F has 8 MiB of external NOR and 4 KiB erase sectors. The
+first two sectors hold named NVS settings; the remaining 2,046 sectors are
+available to recording through `/dev/mtdqspi0`. At full 22-block audio batches
+and 20 ms per block, that permits at most about 15 minutes of accumulated
+capture before terminal records and partial batches reduce capacity. Preserve
+retention refuses capture when the terminal record cannot be reserved. The
+board never mounts or force-formats this partition. Before first use, provision
+a stable nonzero `voice.history-id` in settings and prepare the dedicated raw
+recording storage explicitly; the application does not invent an identity or
+erase existing recordings. Changing the partition layout requires migration.
+
+The ordinary command cross-linked with this profile, all 134 native ABI and
+math checks passing. The image was 204,896 bytes and linked static SRAM was
+9,936 bytes (including alignment). These figures exclude allocated stacks,
+heap and runtime high-water; the entry stack reservation is 24 KiB. A native
+model checks the actual board registration, independent partition geometry,
+one-shot allocation and failure rollback. No physical DK run was performed.
+The profile selects local recording without BLE or TLS. Protected credential
+storage and a qualified entropy source remain gates for authenticated sessions.
+The existing authenticated peer test covers the portable protocol on the host.
+
+Still to qualify on the reference hardware: provisioning, input/LED, PDM,
+actual NOR operations and media latency, low-power operation, power-read
+latency, queue priority/contention, stack high-water, allocation footprint and
+capture deadlines. The eight-event inbox uses no per-message allocation and
+shares the existing messaging implementation.
