@@ -5,9 +5,9 @@ estimate, wellness readings and notification count on a 240×240 RGB565
 screen. Touch switches between the watch face, activity values and alerts.
 The entry point requires the display and accepts optional touch, battery,
 activity IMU and optical PPG through the portable device catalogue. A watch
-without touch can still display the clock and health readings. The application uses the existing UI strip surface,
-bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
-missing or stale data represented by absent values.
+without touch can still display the clock and health readings. The application
+uses the existing UI strip surface, bitmap text and gesture recognizer. Source
+owners supply a `Snapshot` with missing or stale data represented by absent values.
 
 ## Try the watch without hardware
 
@@ -84,6 +84,31 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-activity/nuttx/nuttx --activity
 ```
 
+## Build the nRF5340 DK reference watch
+
+```sh
+cargo nxrs build --app smartwatch --profile smartwatch-nrf5340
+```
+
+This hardware profile inherits the DK's native tickless RTC and LCD
+configuration. It selects a GC9A01 display at 8 MHz on SPIM3, a BMI270 at
+400 kHz on I2C1 (address 0x68), and a MAX86141 at 2 MHz on SPIM2 (mode 0).
+The [display wiring](../../hal/display/README.md#nrf5340-dk-physical-panel-qualification)
+and [DK bus bindings](../../platform/nuttx/resources/nrf5340-dk.toml) specify
+the connections. IMU and optical
+acquisition use periodic FIFO readiness because no sensor interrupt pins
+are selected. Touch, battery and BLE are optional and unbound in this
+reference.
+
+The complete Cortex-M33 Rust/NuttX image linked with 191,208 bytes of flash
+and 9,416 bytes of static SRAM; all 134 ABI checks and the target math check
+passed. The ELF contains the actual native sensor/device implementations and
+the RTC idle path executes WFI. The two SPI masters reserve 512 bytes each
+for DMA, and the I2C master reserves 128 bytes; these buffers are included
+in the static SRAM total. This verifies the build and native link only.
+Runtime heap, stack high-water, sensor timing, physical panel output and
+power consumption still require physical qualification.
+
 ## Resource and lifecycle contract
 
 A 240×240 full RGB565 frame would require 115,200 payload bytes. The application's
@@ -108,8 +133,8 @@ and exits with the last display error after three consecutive failures.
 Touch acquisition is explicitly stopped and joined on exit; a worker failure
 retains its typed touch error. The entry task
 has a provisional 12 KiB reservation; native stack high-water, actual
-display bus timing and whole-image SRAM are to be qualified on the selected
-Nordic target.
+display bus timing and runtime SRAM usage are to be measured on the
+selected Nordic target.
 
 The optional primary IMU uses the existing IMU service and requests 25–50 Hz
 with at most 40 ms between nominal delivery opportunities. The HAL waits on
@@ -156,10 +181,10 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-optical/nuttx/nuttx --optical
 ```
 
-The combined native image and physical optical measurements still need
-qualification. The optional skin temperature acquisition, recorder, authenticated
-peer, notification content, alarm,
-power-policy and Nordic display/touch driver work
+The Nordic image has passed native link qualification. Physical optical
+measurements remain pending. Optional skin temperature acquisition, recorder,
+authenticated peer, notification content, alarm, power policy and physical
+Nordic touch binding
 remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
 child issues. The host test establishes portable presentation behavior and
 allocation cost at the modeled display boundary. The host fixture also drives

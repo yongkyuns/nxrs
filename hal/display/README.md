@@ -20,7 +20,7 @@ cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
 ./target/nuttx-sim-lcddev/nuttx/nuttx
 ```
 
-At the NuttX console, run `display_qualification`. On success it reports `LCDDEV PASS 240x240 RGB565 independent pixel and ownership checks`. This is the native interface test, separate from the existing ILI9342C qualification. External LCD controller behavior, SPI wire byte order, and Nordic DK board registration still require their own qualification.
+At the NuttX console, run `display_qualification`. On success it reports `LCDDEV PASS 240x240 RGB565 independent pixel and ownership checks`. This is the native interface test, separate from the existing ILI9342C qualification. External LCD controller behavior and SPI wire byte order remain physical qualification steps.
 
 The Apple Silicon native SIM build passed all 134 ABI witnesses and ran the qualification command successfully twice. Each run checked the complete pixel array after full-width and edge draws, a partial failed draw and repair, invalid inputs, unsupported format, exclusive ownership, and reopen. The simulator used the production LCDDEV provider and the test-only lower half.
 
@@ -42,12 +42,13 @@ cargo nxrs build \
 ```
 
 On a physically connected, flashed DK, run `display_qualification 240` to
-check the selected dimensions and display color stripes. The native
+check the selected dimensions and display color stripes. The earlier native
 SysTick qualification image linked using 131,628 bytes of flash and 8,220
 bytes of static SRAM, with all 134 ABI witnesses and math validation passing.
 The GC9A01 object contains 1,560 bytes of code and 536 bytes of static data;
 SPIM3 reserves 512 bytes for DMA. Physical panel output, timing and current
-remain unqualified.
+remain unqualified. The current profile extends the reusable tickless RTC
+configuration used by the [reference watch](../../app/smartwatch/README.md#build-the-nrf5340-dk-reference-watch).
 
 The Nordic watch reference leaves physical touch unbound. The pinned NuttX
 tree does not provide CST816. Its FT5x06 IRQ driver needs first/last-consumer
