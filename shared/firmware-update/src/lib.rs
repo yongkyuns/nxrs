@@ -1,5 +1,6 @@
 //! One bounded firmware upload on an already authenticated transport. The
-//! receiver acknowledges RAM delivery only; the bootloader owns authentication.
+//! receiver can retain an image in RAM or stream it to a staging owner. The
+//! bootloader owns image authentication and trial admission.
 #![forbid(unsafe_code)]
 use std::io::{self, Read, Write};
 
@@ -58,38 +59,127 @@ fn write<W: Write>(
     Ok(())
 }
 
+fn begin<T: Read + Write>(
+    io: &mut T,
+    maximum: u32,
+    check: &mut impl FnMut(&mut T) -> io::Result<()>,
+) -> io::Result<u32> {
+    let mut ready = [0; 8];
+    ready[..4].copy_from_slice(READY);
+    ready[4..].copy_from_slice(&maximum.to_be_bytes());
+    write(io, &ready, check)?;
+    let mut size = [0; 4];
+    read(io, &mut size, check)?;
+    length(size, maximum)
+}
+
+fn finish<T: Read + Write>(
+    io: &mut T,
+    check: &mut impl FnMut(&mut T) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut end = [0; 4];
+    read(io, &mut end, check)?;
+    if &end != END {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    write(io, RECEIVED, check)?;
+    // The sender must receive the receipt before the connection is retired.
+    read(io, &mut end, check)?;
+    if &end != COMMIT {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
 /// REQUEST has already been consumed. `check` must enforce cancellation and a
 /// whole-transfer deadline, refresh authentication leases and yield on retries.
+/// RECEIVED acknowledges an image retained in RAM.
 pub fn receive<T: Read + Write>(
     io: &mut T,
     maximum: u32,
     mut check: impl FnMut(&mut T) -> io::Result<()>,
 ) -> io::Result<Vec<u8>> {
-    let mut ready = [0; 8];
-    ready[..4].copy_from_slice(READY);
-    ready[4..].copy_from_slice(&maximum.to_be_bytes());
-    write(io, &ready, &mut check)?;
-    let mut size = [0; 4];
-    read(io, &mut size, &mut check)?;
-    let size = length(size, maximum)? as usize;
+    let size = begin(io, maximum, &mut check)? as usize;
     let mut image = Vec::new();
     image
         .try_reserve_exact(size)
         .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
     image.resize(size, 0);
     read(io, &mut image, &mut check)?;
-    let mut end = [0; 4];
-    read(io, &mut end, &mut check)?;
-    if &end != END {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    write(io, RECEIVED, &mut check)?;
-    // Do not retire Wi-Fi until the sender has received the RAM receipt.
-    read(io, &mut end, &mut check)?;
-    if &end != COMMIT {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
+    finish(io, &mut check)?;
     Ok(image)
+}
+
+struct Payload<'a, T, C> {
+    io: &'a mut T,
+    check: &'a mut C,
+    remaining: usize,
+    committed: bool,
+    failed: bool,
+}
+
+impl<T: Read + Write, C: FnMut(&mut T) -> io::Result<()>> Read for Payload<'_, T, C> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if self.failed {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        if bytes.is_empty() || self.committed {
+            return Ok(0);
+        }
+        let count = bytes.len().min(self.remaining);
+        let result = if count == 0 {
+            // The boot HAL probes EOF after verifying its final flash write.
+            finish(self.io, self.check).and_then(|()| (self.check)(self.io))
+        } else {
+            read(self.io, &mut bytes[..count], self.check)
+        };
+        match result {
+            Ok(()) => {
+                self.remaining -= count;
+                self.committed = count == 0;
+                Ok(count)
+            }
+            Err(error) => {
+                self.failed = true;
+                // Do not let Read::read_exact retry a cancelled check.
+                if error.kind() == io::ErrorKind::Interrupted {
+                    Err(io::ErrorKind::ConnectionAborted.into())
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+}
+
+/// Stream one authenticated upload through an exclusive staging operation.
+/// Use a fresh staging owner for each upload. The callback must verify all
+/// writes, then probe EOF with a nonempty read (as boot::Control::stage_update
+/// does), and propagate any error. The reader delivers at most the announced
+/// image, and completes END/RECEIVED/COMMIT at that final probe. A failed
+/// handshake therefore fails staging before the boot owner admits a trial.
+/// RECEIVED acknowledges verified writes. Boot state, authentication and
+/// activation are separate. The caller must qualify simultaneous flash and
+/// transport progress on the selected target.
+pub fn receive_staged<T: Read + Write>(
+    io: &mut T,
+    maximum: u32,
+    mut check: impl FnMut(&mut T) -> io::Result<()>,
+    stage: impl FnOnce(&mut dyn Read, u32) -> io::Result<()>,
+) -> io::Result<()> {
+    let size = begin(io, maximum, &mut check)?;
+    let mut payload = Payload {
+        io,
+        check: &mut check,
+        remaining: size as usize,
+        committed: false,
+        failed: false,
+    };
+    stage(&mut payload, size)?;
+    if !payload.committed || payload.failed {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -103,7 +193,9 @@ mod tests {
     impl Read for Transport {
         fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
             self.calls += 1;
-            if self.calls % 2 == 1 { return Err(io::ErrorKind::WouldBlock.into()); }
+            if self.calls % 2 == 1 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
             let n = data.len().min(7);
             self.input.read(&mut data[..n])
         }
@@ -111,13 +203,102 @@ mod tests {
     impl Write for Transport {
         fn write(&mut self, data: &[u8]) -> io::Result<usize> {
             self.calls += 1;
-            if self.calls % 2 == 1 { return Err(io::ErrorKind::Interrupted.into()); }
+            if self.calls % 2 == 1 {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
             self.output.write(&data[..data.len().min(3)])
         }
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
     }
+    fn stage(source: &mut dyn Read, size: u32) -> io::Result<()> {
+        let mut scratch = [0; 32];
+        let mut offset = 0;
+        while offset < size {
+            let count = ((size - offset) as usize).min(scratch.len());
+            source.read_exact(&mut scratch[..count])?;
+            for (index, byte) in scratch[..count].iter().enumerate() {
+                assert_eq!(*byte, ((offset as usize + index) % 251) as u8);
+            }
+            offset += count as u32;
+        }
+        assert_eq!(source.read(&mut scratch)?, 0);
+        assert_eq!(source.read(&mut scratch)?, 0);
+        Ok(())
+    }
+
+    fn staged_transport(size: u32) -> Transport {
+        let mut input = size.to_be_bytes().to_vec();
+        input.extend((0..size).map(|index| (index % 251) as u8));
+        input.extend(END);
+        input.extend(COMMIT);
+        Transport {
+            input: io::Cursor::new(input),
+            output: vec![],
+            calls: 0,
+        }
+    }
+
+    #[test]
+    fn staged_delivery_completes_handshake_at_verified_eof() {
+        let mut io = staged_transport(1025);
+        receive_staged(&mut io, 2048, |_| Ok(()), stage).unwrap();
+        assert_eq!(io.input.position(), io.input.get_ref().len() as u64);
+        assert_eq!(&io.output[..4], READY);
+        assert_eq!(&io.output[8..], RECEIVED);
+    }
+
+    #[test]
+    fn staged_failure_never_acknowledges_partial_data() {
+        let mut truncated = staged_transport(64);
+        truncated.input.get_mut().truncate(47);
+        let mut bad_commit = staged_transport(64);
+        *bad_commit.input.get_mut().last_mut().unwrap() = b'X';
+        for (mut io, completed) in [(truncated, false), (bad_commit, true)] {
+            let result = receive_staged(&mut io, 128, |_| Ok(()), stage);
+            assert!(result.is_err());
+            assert_eq!(io.output.ends_with(RECEIVED), completed);
+        }
+
+        let mut io = staged_transport(64);
+        let incomplete = receive_staged(
+            &mut io,
+            128,
+            |_| Ok(()),
+            |reader, _| {
+                reader.read_exact(&mut [0; 64])?;
+                assert_eq!(reader.read(&mut [])?, 0);
+                Ok(()) // Missing the required nonempty EOF probe.
+            },
+        );
+        assert!(incomplete.is_err());
+        assert!(!io.output.ends_with(RECEIVED));
+
+        let mut io = staged_transport(64);
+        let active = std::cell::Cell::new(false);
+        let cancelled = receive_staged(
+            &mut io,
+            128,
+            |_| {
+                if active.get() {
+                    Err(io::ErrorKind::Interrupted.into())
+                } else {
+                    Ok(())
+                }
+            },
+            |source, size| {
+                active.set(true);
+                stage(source, size)
+            },
+        );
+        assert_eq!(
+            cancelled.unwrap_err().kind(),
+            io::ErrorKind::ConnectionAborted
+        );
+        assert!(!io.output.ends_with(RECEIVED));
+    }
+
     #[test]
     fn exact_delivery_bounds_truncation_and_cancellation() {
         let frame = [32u32.to_be_bytes().as_slice(), &[42; 32], END, COMMIT].concat();
