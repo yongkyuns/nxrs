@@ -1,11 +1,25 @@
 //! Explicit capture and reopen test. Never print or persist household audio.
 use audio::{
-    Capture, Device, DeviceError, Frame, OrderedError, OrderedFault, OrderedStream,
+    Capture, Device, DeviceError, Event, Frame, OrderedError, OrderedFault, OrderedStream,
     SAMPLES_PER_BLOCK,
 };
+use messaging::{DeliveryError, Rejected};
+use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
+const BLOCKS: u64 = 4;
+
+fn fixture_samples(first_sample: u64, samples: &[i16]) -> bool {
+    samples.iter().enumerate().all(|(index, sample)| {
+        let position = first_sample + index as u64;
+        let expected = ((position * 251) % 65536) as i32 - 32768;
+        *sample == expected as i16
+    })
+}
+
 fn main() {
+    let verify_fixture = std::env::args().any(|arg| arg == "--verify-fixture");
+    let pdm_qualification = std::env::args().any(|arg| arg == "--pdm-qualification");
     for cycle in 0..2 {
         let mut capture = device::audio::primary_audio()
             .open()
@@ -25,11 +39,14 @@ fn main() {
             })
         );
         let mut samples = [0; SAMPLES_PER_BLOCK];
-        for block in 0..4 {
+        for block in 0..BLOCKS {
             let Frame { first_sample, .. } = capture
                 .read(Instant::now() + Duration::from_secs(1), &mut samples)
                 .expect("read a complete microphone block");
             assert_eq!(first_sample, block * SAMPLES_PER_BLOCK as u64);
+            if verify_fixture {
+                assert!(fixture_samples(first_sample, &samples));
+            }
         }
         capture
             .stop(Instant::now() + Duration::from_secs(1))
@@ -39,4 +56,106 @@ fn main() {
             cycle + 1
         );
     }
+    // Admit four complete blocks and deliberately reject the fifth. The
+    // callback retains only a count and publishes the terminal notification.
+    let (terminal, result) = sync_channel(1);
+    let mut accepted = 0;
+    let mut stream = audio::ordered(move |event| match event {
+        Event::Block(block) => {
+            if block.first_sample != accepted * SAMPLES_PER_BLOCK as u64
+                || (verify_fixture && !fixture_samples(block.first_sample, &block.samples))
+            {
+                return Err(Rejected {
+                    value: event,
+                    error: DeliveryError::Closed,
+                });
+            }
+            if accepted == BLOCKS {
+                return Err(Rejected {
+                    value: event,
+                    error: DeliveryError::Full,
+                });
+            }
+            accepted += 1;
+            Ok(())
+        }
+        Event::Failed(fault) => {
+            let _ = terminal.try_send(fault);
+            Ok(())
+        }
+    })
+    .expect("start ordered capture");
+    let expected = OrderedFault::Delivery {
+        first_sample: BLOCKS * SAMPLES_PER_BLOCK as u64,
+        error: DeliveryError::Full,
+    };
+    assert_eq!(
+        result.recv_timeout(Duration::from_secs(2)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        stream.join(),
+        Err(OrderedError::Interrupted {
+            fault: expected,
+            retirement: None
+        })
+    );
+    let mut reopened = audio::open().expect("reopen after ordered rejection");
+    reopened
+        .stop(Instant::now() + Duration::from_secs(1))
+        .expect("stop reopened microphone");
+    println!("audio-capture: ordered blocks verified, rejection retained, reopened");
+    if pdm_qualification {
+        qualify_pdm();
+    }
+}
+
+fn qualify_pdm() {
+    const BLOCKS: u64 = 250;
+    let mut capture = audio::open().unwrap();
+    let mut samples = [0; SAMPLES_PER_BLOCK];
+    let first = capture
+        .read(Instant::now() + Duration::from_secs(1), &mut samples)
+        .unwrap();
+    assert_eq!(first.first_sample, 0);
+    let mut previous = first.observed_at;
+    let mut max_gap = Duration::ZERO;
+    for index in 1..BLOCKS {
+        let frame = capture
+            .read(Instant::now() + Duration::from_secs(1), &mut samples)
+            .unwrap();
+        assert_eq!(frame.first_sample, index * SAMPLES_PER_BLOCK as u64);
+        max_gap = max_gap.max(frame.observed_at.duration_since(previous));
+        previous = frame.observed_at;
+    }
+    let hz = (BLOCKS - 1) as f64 / previous.duration_since(first.observed_at).as_secs_f64();
+    println!("audio-capture: {hz:.3} blocks/s, largest completion gap {max_gap:?}");
+    assert!((49.5..=50.5).contains(&hz) && max_gap < Duration::from_millis(40));
+
+    // Deliberately withhold the consumer for longer than all DMA buffers can hold.
+    std::thread::sleep(Duration::from_millis(160));
+    let mut terminal = false;
+    for _ in 0..=3 {
+        match capture.read(Instant::now() + Duration::from_secs(1), &mut samples) {
+            Ok(_) => (),
+            Err(DeviceError::Io) => {
+                terminal = true;
+                break;
+            }
+            Err(error) => panic!("unexpected starvation result: {error:?}"),
+        }
+    }
+    assert!(terminal, "DMA starvation must terminate the session");
+    capture
+        .stop(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let mut reopened = audio::open().unwrap();
+    let frame = reopened
+        .read(Instant::now() + Duration::from_secs(1), &mut samples)
+        .unwrap();
+    assert_eq!(frame.first_sample, 0);
+    reopened
+        .stop(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    println!("audio-capture: starvation reported, native capture reopened");
 }

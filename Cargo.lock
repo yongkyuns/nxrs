@@ -2679,6 +2679,7 @@ version = "0.1.0"
 dependencies = [
  "nxrs-audio",
  "nxrs-device",
+ "nxrs-messaging",
 ]
 
 [[package]]

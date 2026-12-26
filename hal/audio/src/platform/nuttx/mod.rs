@@ -1,6 +1,6 @@
 use super::events as nuttx;
 use crate::ownership::Lease;
-use crate::session::{decode_slots, Session, Source, BUFFER_COUNT};
+use crate::session::{InputFormat, Session, Source, DEFAULT_BUFFER_COUNT};
 use crate::{
     Capture, DeviceError, Event, OrderedStream, Stream, SAMPLES_PER_BLOCK, SAMPLE_RATE_HZ,
 };
@@ -16,9 +16,9 @@ use std::time::Instant;
 #[allow(unsafe_code)]
 mod ffi;
 
-const STEREO_BYTES: u16 = (SAMPLES_PER_BLOCK * 8) as u16;
 static QUEUE_NUMBER: AtomicU32 = AtomicU32::new(0);
 static RETIRING: Mutex<Option<Device>> = Mutex::new(None);
+const MAX_BUFFER_COUNT: usize = 3;
 
 pub const AVAILABLE: bool = true;
 
@@ -27,17 +27,21 @@ const DEVICE_PATH: Option<&str> = option_env!("AUDIO_DEVICE");
 #[cfg(test)]
 const DEVICE_PATH: Option<&str> = Some("/dev/null");
 #[cfg(not(test))]
+const DEVICE_FORMAT: Option<&str> = option_env!("AUDIO_FORMAT");
+#[cfg(test)]
+const DEVICE_FORMAT: Option<&str> = Some("stereo-pcm32");
+#[cfg(not(test))]
 const DEVICE_SLOT: Option<&str> = option_env!("AUDIO_SLOT");
 #[cfg(test)]
 const DEVICE_SLOT: Option<&str> = Some("left");
 
 struct Device {
     file: File,
-    queue: OwnedFd,
+    queue: Option<OwnedFd>,
     cancel: Option<Arc<File>>,
-    buffers: [Option<ffi::Buffer>; BUFFER_COUNT],
-    submitted: [bool; BUFFER_COUNT],
-    slot: usize,
+    buffers: [Option<ffi::Buffer>; MAX_BUFFER_COUNT],
+    submitted: [bool; MAX_BUFFER_COUNT],
+    format: InputFormat,
     reserved: bool,
     subscribed: bool,
     running: bool,
@@ -71,11 +75,16 @@ pub fn ordered(
 
 fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError> {
     let path = DEVICE_PATH.ok_or(DeviceError::Unsupported)?;
-    let slot = match DEVICE_SLOT {
-        Some("left") => 0,
-        Some("right") => 1,
-        _ => return Err(DeviceError::Unsupported),
-    };
+    let format =
+        InputFormat::from_profile(DEVICE_FORMAT.ok_or(DeviceError::Unsupported)?, DEVICE_SLOT)?;
+    open_configured(path, format, cancel)
+}
+
+fn open_configured(
+    path: &str,
+    format: InputFormat,
+    cancel: Option<Arc<File>>,
+) -> Result<Session<Device>, DeviceError> {
     // A previous Drop may have initiated stop without receiving its barrier.
     // Retry retirement before admitting a new owner for the same endpoint.
     let previous = RETIRING.lock().map_err(|_| DeviceError::Io)?.take();
@@ -91,18 +100,13 @@ fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError
         .write(true)
         .open(path)
         .map_err(|_| DeviceError::Io)?;
-    let number = QUEUE_NUMBER.fetch_add(1, Ordering::Relaxed);
-    let name = CString::new(format!("/nx-audio-{}-{number}", std::process::id()))
-        .map_err(|_| DeviceError::InvalidData)?;
-    // One dequeue per submitted buffer and room for completion and I/O error.
-    let queue = ffi::queue(&name, (BUFFER_COUNT + 2) as u32)?;
     Session::open(Device {
         file,
-        queue,
+        queue: None,
         cancel,
-        buffers: [None, None],
-        submitted: [false; BUFFER_COUNT],
-        slot,
+        buffers: [None, None, None],
+        submitted: [false; MAX_BUFFER_COUNT],
+        format,
         reserved: false,
         subscribed: false,
         running: false,
@@ -111,19 +115,37 @@ fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError
 }
 
 impl Source for Device {
-    fn start(&mut self) -> Result<(), DeviceError> {
+    fn start(&mut self) -> Result<usize, DeviceError> {
         let fd = self.file.as_raw_fd();
         ffi::reserve(fd)?;
         self.reserved = true;
-        ffi::configure(fd, SAMPLE_RATE_HZ)?;
-        ffi::subscribe(fd, self.queue.as_raw_fd())?;
+        let (channels, bits, bytes) = self.format.native();
+        ffi::configure(fd, SAMPLE_RATE_HZ, channels, bits)?;
+        let count = match ffi::buffer_info(fd)? {
+            Some((count, size))
+                if (DEFAULT_BUFFER_COUNT..=MAX_BUFFER_COUNT).contains(&count)
+                    && size == u32::from(bytes) =>
+            {
+                count
+            }
+            Some(_) => return Err(DeviceError::InvalidData),
+            None => DEFAULT_BUFFER_COUNT,
+        };
+        let number = QUEUE_NUMBER.fetch_add(1, Ordering::Relaxed);
+        let name = CString::new(format!("/nx-audio-{}-{number}", std::process::id()))
+            .map_err(|_| DeviceError::InvalidData)?;
+        // One dequeue per submitted buffer and room for completion and I/O error.
+        let queue = ffi::queue(&name, (count + 2) as u32)?;
+        let queue_fd = queue.as_raw_fd();
+        self.queue = Some(queue);
+        ffi::subscribe(fd, queue_fd)?;
         self.subscribed = true;
-        for buffer in &mut self.buffers {
-            *buffer = Some(ffi::Buffer::allocate(fd, STEREO_BYTES)?);
+        for buffer in &mut self.buffers[..count] {
+            *buffer = Some(ffi::Buffer::allocate(fd, bytes)?);
         }
         ffi::start(fd)?;
         self.running = true;
-        Ok(())
+        Ok(count)
     }
 
     fn submit(&mut self, index: usize) -> Result<(), DeviceError> {
@@ -139,7 +161,7 @@ impl Source for Device {
     }
 
     fn completed(&mut self, until: Instant) -> Result<usize, DeviceError> {
-        let queue = self.queue.as_raw_fd();
+        let queue = self.queue.as_ref().ok_or(DeviceError::Closed)?.as_raw_fd();
         let token = loop {
             let remaining = until.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -189,7 +211,8 @@ impl Source for Device {
         let buffer = self.buffers[index]
             .as_ref()
             .ok_or(DeviceError::InvalidData)?;
-        decode_slots(buffer.samples(STEREO_BYTES)?, self.slot, samples)
+        self.format
+            .decode(buffer.samples(self.format.native().2)?, samples)
     }
 
     fn retire(&mut self) -> Result<(), DeviceError> {

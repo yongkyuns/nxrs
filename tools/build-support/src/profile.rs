@@ -1587,10 +1587,11 @@ impl Profile {
                 if !valid {
                     return Err(format!("{capability} requires a valid profile {field}"));
                 }
-                if capability == "audio"
-                    && composition::native_path(&self.data, capability)? != "/dev/audio/pcm_in0"
-                {
-                    return Err("audio requires the I2S0 capture endpoint".into());
+                if capability == "audio" {
+                    if composition::native_path(&self.data, capability)? != "/dev/audio/pcm_in0" {
+                        return Err("audio requires the registered capture endpoint /dev/audio/pcm_in0".into());
+                    }
+                    self.audio_format()?;
                 }
                 if capability == "camera" && value["jpeg-encoding"] == "software-vector"
                     && (self.data["target"] != "xtensa-esp32s3-nuttx"
@@ -1673,6 +1674,22 @@ impl Profile {
             return Err("cpus requires a NuttX profile and one or two CPUs".into());
         }
         Ok(cpus.as_u64())
+    }
+    fn audio_format(&self) -> Result<(&str, Option<&str>)> {
+        let audio = &self.data["audio"];
+        let format = audio
+            .get("format")
+            .map(|value| value.as_str().ok_or("invalid audio.format"))
+            .transpose()?
+            .unwrap_or_else(|| crate::schema::default_value("audio.format").as_str().unwrap());
+        let slot = audio
+            .get("slot")
+            .map(|value| value.as_str().ok_or("invalid audio.slot"))
+            .transpose()?;
+        match (format, slot) {
+            ("stereo-pcm32", Some("left" | "right")) | ("mono-pcm16", None) => Ok((format, slot)),
+            _ => Err("audio requires a left/right slot for stereo-pcm32 and no slot for mono-pcm16".into()),
+        }
     }
     pub fn cargo_output(&self, root: &Path, capability: &str, os: &str) -> Result<Vec<String>> {
         if !CAPABILITIES.contains(&capability) {
@@ -1780,13 +1797,11 @@ impl Profile {
                     );
                 }
                 if capability == "audio" {
-                    env(
-                        "AUDIO_SLOT",
-                        self.data["audio"]["slot"]
-                            .as_str()
-                            .ok_or("missing audio slot")?
-                            .into(),
-                    );
+                    let (format, slot) = self.audio_format()?;
+                    env("AUDIO_FORMAT", format.into());
+                    if let Some(slot) = slot {
+                        env("AUDIO_SLOT", slot.into());
+                    }
                 }
             }
             "pulse" if self.binding(capability) == "nuttx" => {
@@ -2160,18 +2175,42 @@ mod tests {
     }
 
     #[test]
-    fn microphone_profile_admits_only_the_bound_endpoint_and_a_valid_slot() {
+    fn microphone_profile_validates_native_format_slot_and_endpoint() {
         let root = root();
         let mut profile = Profile::resolve(&root, "esp32s3-camera-microphone").unwrap();
         let output = profile.cargo_output(&root, "audio", "nuttx").unwrap();
-        assert!(output
-            .iter()
-            .any(|line| line == "cargo:rustc-env=AUDIO_DEVICE=/dev/audio/pcm_in0"));
+        assert!(output.iter().any(|line| line == "cargo:rustc-env=AUDIO_DEVICE=/dev/audio/pcm_in0"));
+        assert!(output.iter().any(|line| line == "cargo:rustc-env=AUDIO_FORMAT=stereo-pcm32"));
         assert!(output.iter().any(|line| line == "cargo:rustc-env=AUDIO_SLOT=left"));
+        assert!(profile.data["audio"].get("format").is_none());
 
-        profile.data["audio"]["slot"] = json!("center");
+        for invalid in [json!("center"), json!(false)] {
+            profile.data["audio"]["slot"] = invalid;
+            assert!(profile.validate_resources().is_err());
+            assert!(profile.cargo_output(&root, "audio", "nuttx").is_err());
+        }
+        profile.data["audio"].as_object_mut().unwrap().remove("slot");
         assert!(profile.validate_resources().is_err());
+        assert!(profile.cargo_output(&root, "audio", "nuttx").is_err());
         profile.data["audio"]["slot"] = json!("right");
+        profile.data["audio"]["format"] = json!("stereo-pcm32");
+        assert!(profile.validate_resources().is_ok());
+        assert!(profile.cargo_output(&root, "audio", "nuttx").unwrap().contains(&"cargo:rustc-env=AUDIO_SLOT=right".into()));
+
+        for invalid in [json!("floating-point"), json!(true), json!("mono-pcm16")] {
+            profile.data["audio"]["format"] = invalid;
+            assert!(profile.validate_resources().is_err());
+            assert!(profile.cargo_output(&root, "audio", "nuttx").is_err());
+        }
+        profile.data["audio"].as_object_mut().unwrap().remove("slot");
+        assert!(profile.validate_resources().is_ok());
+        let mono = profile.cargo_output(&root, "audio", "nuttx").unwrap();
+        assert!(mono.contains(&"cargo:rustc-env=AUDIO_FORMAT=mono-pcm16".into()));
+        assert!(!mono.iter().any(|line| line.starts_with("cargo:rustc-env=AUDIO_SLOT=")));
+        profile.data["audio"]["slot"] = json!(false);
+        assert!(profile.validate_resources().is_err());
+        assert!(profile.cargo_output(&root, "audio", "nuttx").is_err());
+        profile.data["audio"].as_object_mut().unwrap().remove("slot");
         profile.data["audio"]["device"] = json!("/dev/audio/pcm_in1");
         assert!(profile.validate_resources().is_err());
     }
