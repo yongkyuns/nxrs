@@ -41,6 +41,51 @@ pub trait AssistantPeer {
     fn revoke_history(&mut self, peer: NonZeroU32, now_us: u64);
 }
 
+// A missing commissioned transport is the ordinary offline state. Local
+// capture and history use the same owner; there is no fabricated peer.
+impl<T: AssistantPeer> AssistantPeer for Option<T> {
+    fn authenticated_generation(&self) -> Option<NonZeroU32> {
+        self.as_ref()?.authenticated_generation()
+    }
+
+    fn begin(&mut self, command: Command, now_us: u64) -> Result<(), PeerError> {
+        self.as_mut()
+            .ok_or(PeerError::Closed)?
+            .begin(command, now_us)
+    }
+
+    fn offer(
+        &mut self,
+        command: Command,
+        meta: RecordMeta,
+        encoded: &[u8; ima_adpcm::BLOCK_BYTES],
+        deadline_us: u64,
+        now_us: u64,
+    ) -> Result<(), PeerError> {
+        self.as_mut()
+            .ok_or(PeerError::Closed)?
+            .offer(command, meta, encoded, deadline_us, now_us)
+    }
+
+    fn finish(&mut self, command: Command, samples: u64, now_us: u64) -> Result<(), PeerError> {
+        self.as_mut()
+            .ok_or(PeerError::Closed)?
+            .finish(command, samples, now_us)
+    }
+
+    fn abort(&mut self, command: Command, now_us: u64) {
+        if let Some(peer) = self {
+            peer.abort(command, now_us);
+        }
+    }
+
+    fn revoke_history(&mut self, generation: NonZeroU32, now_us: u64) {
+        if let Some(peer) = self {
+            peer.revoke_history(generation, now_us);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reply {
     Note(u64),

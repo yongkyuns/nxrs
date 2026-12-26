@@ -28,6 +28,7 @@ FIRMWARE_APPS = {
     "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
     "microduck": ("nxrs-microduck", "microduck", "microduck"),
     "smartwatch": ("nxrs-smartwatch", "smartwatch", "smartwatch"),
+    "voice-wearable": ("nxrs-voice-wearable", "voice-wearable", "voice_wearable"),
     "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
     "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
     "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
@@ -644,6 +645,13 @@ class FirmwareFrontendTests(unittest.TestCase):
             "smartwatch": "m5stack-cores3-dual-imu",
         }
         for app,(package,binary,command) in FIRMWARE_APPS.items():
+            if app == "voice-wearable":
+                # A normal voice profile awaits registered recording flash, power
+                # and microphone devices. Reject incomplete target composition.
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    self.cargo_firmware("build", "voice_wearable-nrf5340_dk", "--dry-run")
+                self.assertIn("missing required capability", failure.exception.stderr)
+                continue
             output = json.loads(self.cargo_firmware(
                 "build", app.replace("-", "_") + "-" + profiles.get(app, "pico2-mock").replace("-", "_"), "--dry-run",
             ).stdout)

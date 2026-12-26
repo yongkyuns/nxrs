@@ -99,6 +99,7 @@ struct Peer {
     replied: bool,
     wake_test: Option<(usize, u64)>,
     history_order: Option<HistoryOrder>,
+    stop_on_revocation: bool,
 }
 
 impl Peer {
@@ -155,6 +156,9 @@ impl AssistantPeer for Peer {
     }
     fn revoke_history(&mut self, peer: NonZeroU32, _: u64) {
         self.revocations.push(peer);
+        if self.stop_on_revocation {
+            self.runtime_events.as_ref().unwrap().shutdown();
+        }
         if let Some(order) = &mut self.history_order {
             assert_eq!(order.demand.peer, peer);
             order.pending = false;
@@ -732,6 +736,35 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
             Ok(())
         }
     }
+    struct Gauge {
+        first: Result<battery::Status, battery::Error>,
+        later: Result<battery::Status, battery::Error>,
+        reads: Cell<usize>,
+    }
+    impl battery::Device for Gauge {
+        fn status(&self) -> Result<battery::Status, battery::Error> {
+            let reads = self.reads.get();
+            self.reads.set(reads + 1);
+            if reads == 0 {
+                self.first
+            } else {
+                self.later
+            }
+        }
+    }
+    let external = Ok(battery::Status {
+        external_power: true,
+        battery: None,
+    });
+    let unknown = Ok(battery::Status {
+        external_power: false,
+        battery: None,
+    });
+    let gauge = Gauge {
+        first: external,
+        later: unknown,
+        reads: Cell::new(0),
+    };
     struct Microphone {
         events: Events,
         id: SessionId,
@@ -769,7 +802,6 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         &mut scratch,
     )
     .unwrap();
-    events.local(Input::PowerAllowed(true)).unwrap();
     for pressed in [false, true] {
         events
             .button(button::Event::State(button::State {
@@ -787,6 +819,7 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         inbox,
         Indicator(indicator.clone(), false),
         Buttons(button_joined.clone()),
+        Some(&gauge),
         |id, events| {
             assert!(indicator.get());
             events
@@ -807,6 +840,7 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         },
     );
     assert_eq!(result, Ok(()));
+    assert_eq!(gauge.reads.get(), 1);
     assert!(joined.get() && button_joined.get());
     assert!(!indicator.get());
     let completed = voice.completion().unwrap();
@@ -832,6 +866,7 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         inbox,
         Indicator(indicator.clone(), true),
         Buttons(button_joined.clone()),
+        None,
         |_, _| -> Result<Microphone, DeviceError> { panic!("microphone opened without feedback") },
     );
     assert_eq!(
@@ -862,12 +897,98 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         inbox,
         Indicator(indicator.clone(), false),
         Buttons(button_joined.clone()),
+        None,
         |_, _| -> Result<Microphone, DeviceError> { panic!("readiness opened microphone") },
     );
     assert_eq!(result, Ok(()));
     assert!(button_joined.get());
     let (_, peer) = voice.into_parts();
     assert_eq!(peer.wake_test.map(|(turn, _)| turn), Some(3));
+
+    // A gauge failure or unknown/low charge denies capture, even when a
+    // stale local power event was queued before the deliberate start.
+    for status in [
+        unknown,
+        Err(battery::Error::Io),
+        Ok(battery::Status {
+            external_power: false,
+            battery: Some(battery::Battery {
+                percent: Some(9),
+                charge_state: battery::ChargeState::Discharging,
+            }),
+        }),
+    ] {
+        let gauge = Gauge {
+            first: status,
+            later: status,
+            reads: Cell::new(0),
+        };
+        let (events, inbox) = runtime::events();
+        let peer = Peer {
+            runtime_events: Some(events.clone()),
+            wake_test: Some((0, audio::monotonic_us() + 1_000_000)),
+            ..Peer::default()
+        };
+        let mut voice = product(Nor::new(4), peer, &mut batch, &mut scratch);
+        arm(&mut voice);
+        events.local(Input::PowerAllowed(true)).unwrap();
+        events.local(Input::BeginMemo).unwrap();
+        button_joined.set(false);
+        let (voice, result) = runtime::run(
+            voice,
+            events,
+            inbox,
+            Indicator(indicator.clone(), false),
+            Buttons(button_joined.clone()),
+            Some(&gauge),
+            |_, _| -> Result<Microphone, DeviceError> { panic!("unsafe power admitted capture") },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(voice.start_error(), Some(StartError::LowBattery));
+        assert_eq!(gauge.reads.get(), 1);
+        assert!(voice.completion().is_none());
+    }
+
+    // A previously granted sync must wake at its power deadline and revoke
+    // on gauge failure even when there are no input or transport events.
+    let gauge = Gauge {
+        first: Ok(battery::Status {
+            external_power: false,
+            battery: Some(battery::Battery {
+                percent: Some(10),
+                charge_state: battery::ChargeState::Discharging,
+            }),
+        }),
+        later: Err(battery::Error::Io),
+        reads: Cell::new(0),
+    };
+    let (events, inbox) = runtime::events();
+    let peer = Peer {
+        runtime_events: Some(events.clone()),
+        stop_on_revocation: true,
+        ..Peer::connected(7)
+    };
+    let mut voice = product(Nor::new(4), peer, &mut batch, &mut scratch);
+    arm(&mut voice);
+    voice.input(Input::BeginSync, 0).unwrap();
+    button_joined.set(false);
+    let start = audio::monotonic_us();
+    let (voice, result) = runtime::run(
+        voice,
+        events,
+        inbox,
+        Indicator(indicator.clone(), false),
+        Buttons(button_joined.clone()),
+        Some(&gauge),
+        |_, _| -> Result<Microphone, DeviceError> { panic!("sync opened microphone") },
+    );
+    assert_eq!(result, Ok(()));
+    assert_eq!(gauge.reads.get(), 2);
+    assert!(audio::monotonic_us() - start >= 1_000_000);
+    assert_eq!(
+        voice.into_parts().1.revocations,
+        [NonZeroU32::new(7).unwrap()]
+    );
 
     // A local EndSync or terminal shutdown is already admitted when the
     // owner prepares the next peer turn. No further partial history bytes
@@ -909,6 +1030,7 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
             inbox,
             Indicator(indicator.clone(), false),
             Buttons(button_joined.clone()),
+            None,
             |_, _| -> Result<Microphone, DeviceError> { panic!("history opened microphone") },
         );
         assert_eq!(result, Ok(()));
@@ -920,6 +1042,26 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         assert_eq!(order.fragments, 1);
         assert!(!order.pending);
     }
+}
+
+#[test]
+fn unavailable_assistant_preserves_button_clip() {
+    let history = History::open(Nor::new(4), HISTORY, Retention::Preserve).unwrap();
+    let mut batch = [0; MAX_BATCH_BYTES];
+    let mut scratch = [0; UNIT];
+    let mut voice = Voice::new(history, None::<Peer>, &mut batch, &mut scratch).unwrap();
+    voice.input(Input::PowerAllowed(true), 0).unwrap();
+    voice.input(Input::Button(false), 0).unwrap();
+    let Directive::Open(id) = voice.input(Input::Button(true), 1).unwrap() else {
+        panic!("offline button failed to start a local clip");
+    };
+    assert!(voice.block(id, &pcm(0, 17, 20_000), 20_000).admitted);
+    voice.input(Input::Button(false), 20_100).unwrap();
+    voice.capture_joined(id, Ok(()), 20_200);
+    let complete = voice.completion().unwrap();
+    assert_eq!(complete.end.committed_samples, 320);
+    assert!(complete.terminal.is_some());
+    assert_eq!(complete.live, LiveOutcome::Pending(PendingReason::NoPeer));
 }
 
 #[test]

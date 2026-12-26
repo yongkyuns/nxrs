@@ -148,10 +148,32 @@ cargo test --locked -p nxrs-voice-wearable \
   authenticated_peer_orders_finish_after_live_and_rejects_stale_replies -- --ignored
 ```
 
-The host-first entry receives real HAL interfaces and caller-owned Pairing
-and History. A normal executable entry with provisioned history and credentials,
-local gesture and power policy, and matched Nordic product profiles remain.
-Physical input/LED, PDM, radio, flash latency and queue priority/contention,
-stack high-water, allocation footprint and deadline measurements remain to be
-qualified. The eight-event inbox has no per-message allocation and shares the
-existing messaging implementation; its target wait/lock cost is unmeasured.
+The ordinary firmware command is `voice_wearable`. Profiles must supply
+audio, button, LED, battery, dedicated raw recording flash and settings.
+Provision the `voice.history-id` setting as an exact nonzero little-endian
+64-bit history ID before starting the application. Missing or invalid IDs
+fail before opening recording flash. Recovery opens existing history in
+preserve mode without erasing or provisioning it. The entry reserves the
+3,608-byte audio batch and one geometry-sized program scratch buffer.
+
+The optional assistant uses the exact 32-byte `voice.assistant-key` in a
+protected credential store. Its commissioned BLE lease lasts one hour.
+Unavailable transports, missing credentials and development-only plaintext
+credential storage leave the app offline; local button recording remains
+available. Local pairing/lease renewal and memo/extended/sync gestures
+remain future product work. No credential is embedded in firmware.
+
+The owner reads the selected battery gauge at an explicit start or sync
+action and every second during capture, reply wait or granted sync. External
+power or a known state of charge of at least 10% admits work. Unknown or
+failed readings deny it. There is no idle power polling or additional
+worker. The host fixture verifies provisioned identity and custody, offline
+capture and power failure including the active deadline.
+
+A full Nordic product profile still requires actual flash partition
+registration, protected credential storage, entropy and power admission.
+The 24 KiB entry stack is an initial build budget. Physical input/LED, PDM,
+radio, flash latency, power read latency and queue priority/contention, stack
+high-water, allocation footprint and deadline measurements remain to be
+qualified. The eight-event inbox has no per-message allocation and shares
+the existing messaging implementation; its target wait/lock cost is unmeasured.

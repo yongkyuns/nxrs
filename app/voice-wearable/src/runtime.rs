@@ -21,6 +21,8 @@ use std::{
 const CAPACITY: usize = 8;
 const START_TIMEOUT_US: u64 = 500_000;
 const BLOCK_TIMEOUT_US: u64 = 200_000;
+const POWER_REFRESH_US: u64 = 1_000_000;
+const MIN_BATTERY_PERCENT: u8 = 10;
 const RETIRE_RETRY: Duration = Duration::from_millis(20);
 
 #[derive(Default)]
@@ -44,6 +46,38 @@ pub trait RuntimePeer: AssistantPeer {
         reply: Result<(recording::Record, &[u8]), HistoryStatus>,
         now_us: u64,
     ) -> Result<(), PeerError>;
+}
+
+impl<T: RuntimePeer> RuntimePeer for Option<T> {
+    fn service(&mut self, now_us: u64) -> PeerTurn {
+        self.as_mut()
+            .map_or_else(PeerTurn::default, |peer| peer.service(now_us))
+    }
+
+    fn next_deadline_us(&self) -> Option<u64> {
+        self.as_ref()?.next_deadline_us()
+    }
+
+    fn offer_history(
+        &mut self,
+        demand: HistoryDemand,
+        reply: Result<(recording::Record, &[u8]), HistoryStatus>,
+        now_us: u64,
+    ) -> Result<(), PeerError> {
+        self.as_mut()
+            .ok_or(PeerError::Closed)?
+            .offer_history(demand, reply, now_us)
+    }
+}
+
+fn power_allowed(power: &dyn battery::Device) -> bool {
+    power.status().is_ok_and(|status| {
+        status.external_power
+            || status
+                .battery
+                .and_then(|battery| battery.percent)
+                .is_some_and(|percent| (MIN_BATTERY_PERCENT..=100).contains(&percent))
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -169,15 +203,22 @@ pub fn run_devices<'a, P: Partition, T: RuntimePeer>(
     led: impl Led,
     button: &'static impl button::Device,
     audio: &'static impl audio::Device,
+    power: &impl battery::Device,
 ) -> (Voice<'a, P, T>, Result<(), RunError>) {
     let buttons = events.clone();
     let session = match button.open(move |event| buttons.button(event)) {
         Ok(session) => session,
         Err(error) => return (voice, Err(RunError::Button(error))),
     };
-    run(voice, events, inbox, led, session, move |id, events| {
-        audio.ordered(move |event| events.audio(id, event))
-    })
+    run(
+        voice,
+        events,
+        inbox,
+        led,
+        session,
+        Some(power),
+        move |id, events| audio.ordered(move |event| events.audio(id, event)),
+    )
 }
 
 /// The same owner loop may be driven by explicit fixture devices. The session
@@ -189,14 +230,42 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
     inbox: RuntimeInbox,
     mut led: impl Led,
     mut button: impl Session,
+    power: Option<&dyn battery::Device>,
     mut open: impl FnMut(SessionId, Events) -> Result<S, DeviceError>,
 ) -> (Voice<'a, P, T>, Result<(), RunError>) {
     let mut capture: Option<Capture<S>> = None;
     let mut error = led.set(0, false).err().map(RunError::Feedback);
     let mut exit = error.is_some();
     let mut next = None;
+    let mut power_deadline = None;
     loop {
-        let now = audio::monotonic_us();
+        let mut now = audio::monotonic_us();
+        let local_start = matches!(
+            next,
+            Some(Event::Button(button::Event::State(button::State {
+                pressed: true,
+                ..
+            }))) | Some(Event::Local(
+                Input::Button(true) | Input::BeginMemo | Input::BeginExtended | Input::BeginSync
+            ))
+        );
+        let mut power_update = None;
+        if let Some(power) = power {
+            let refresh = local_start
+                || (voice.power_sensitive()
+                    && power_deadline.is_none_or(|deadline| now >= deadline));
+            if !exit
+                && refresh
+                && !inbox.signals.shutdown.load(Ordering::Acquire)
+                && !inbox.signals.input_lost.load(Ordering::Acquire)
+                && !button.is_finished()
+            {
+                power_update = Some(power_allowed(power));
+                now = audio::monotonic_us();
+                power_deadline = Some(now.saturating_add(POWER_REFRESH_US));
+            }
+        }
+        // Sample terminal state after a potentially blocking gauge read.
         let input_lost = inbox.signals.input_lost.load(Ordering::Acquire) || button.is_finished();
         let shutdown = inbox.signals.shutdown.load(Ordering::Acquire);
         if input_lost {
@@ -210,6 +279,8 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
             voice.input(Input::InputLost, now).unwrap()
         } else if exit {
             voice.input(Input::Cancel, now).unwrap()
+        } else if let Some(allowed) = power_update {
+            voice.input(Input::PowerAllowed(allowed), now).unwrap()
         } else {
             Directive::None
         };
@@ -234,12 +305,19 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                     directive = voice.input(Input::InputLost, now).unwrap();
                 }
                 Event::Button(button::Event::State(state)) if !exit => {
-                    directive = voice
+                    let action = voice
                         .input(Input::Button(state.pressed), now)
                         .unwrap_or(Directive::None);
+                    if action != Directive::None {
+                        directive = action;
+                    }
                 }
+                Event::Local(Input::PowerAllowed(_)) if power.is_some() => {}
                 Event::Local(input) if !exit => {
-                    directive = voice.input(input, now).unwrap_or(Directive::None);
+                    let action = voice.input(input, now).unwrap_or(Directive::None);
+                    if action != Directive::None {
+                        directive = action;
+                    }
                 }
                 _ => {}
             }
@@ -345,6 +423,7 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                                     .input(Input::InputLost, audio::monotonic_us())
                                     .unwrap();
                             }
+                            Ok(Event::Local(Input::PowerAllowed(_))) if power.is_some() => {}
                             Ok(Event::Local(input)) if !exit => {
                                 let _ = voice.input(input, audio::monotonic_us());
                             }
@@ -383,7 +462,11 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
             let _ = voice.serve_history(demand, audio::monotonic_us());
         }
         let now = audio::monotonic_us();
+        if !voice.power_sensitive() {
+            power_deadline = None;
+        }
         let deadline = [
+            power_deadline,
             voice.next_deadline_us(),
             voice.peer_mut().next_deadline_us(),
             capture.as_ref().map(|active| active.deadline_us),

@@ -332,6 +332,10 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
         Ok(Directive::None)
     }
 
+    fn power_sensitive(&self) -> bool {
+        !matches!(self.state, State::Idle) || self.history_peer.is_some()
+    }
+
     fn begin_sync(&mut self) -> Result<Directive, StartError> {
         if !matches!(self.state, State::Idle) {
             return Err(StartError::Busy);
