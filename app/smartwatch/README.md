@@ -1,10 +1,11 @@
 # Smartwatch
 
 The watch reference application displays the device's UTC time, battery
-estimate, wellness readings and notification count on a 240×240 RGB565
+estimate, wellness readings, notifications and alarms on a 240×240 RGB565
 screen. Touch switches between the watch face, activity values and alerts.
 The entry point requires the display and accepts optional touch, battery,
-activity IMU and optical PPG through the portable device catalogue. A watch
+activity IMU, optical PPG, skin temperature, persistent history and an
+authenticated peer through portable capabilities. A watch
 without touch can still display the clock and health readings. The application uses the existing UI strip surface,
 bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
 missing or stale data represented by absent values.
@@ -99,8 +100,9 @@ would require at least 28.8 ms for a full transfer and 11.52 ms for that update,
 before commands, driver overhead and scheduling.
 
 The application uses one bounded 16-event inbox for the existing touch owner
-and a coalesced activity refresh hint. It waits on touch, activity changes,
-capture freshness, the next minute or display retry. A lost touch invalidates
+and a coalesced latest-state refresh hint. It waits on touch, health changes,
+peer readiness, storage completion, capture freshness, conversion/alarm deadlines,
+the next minute or display retry. A lost touch invalidates
 the gesture before the next admitted event; terminal touch loss is retained
 even when the activity source is still running.
 A partial display error invalidates the scene, retries at one-second intervals,
@@ -156,14 +158,97 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-optical/nuttx/nuttx --optical
 ```
 
-The combined native image and physical optical measurements still need
-qualification. The optional skin temperature acquisition, recorder, authenticated
-peer, notification content, alarm,
-power-policy and Nordic display/touch driver work
-remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
-child issues. The host test establishes portable presentation behavior and
-allocation cost at the modeled display boundary. The host fixture also drives
-the firmware's bounded input loop through touch and closed-input exit. Native
-SIM executes the production display, touch and optional IMU interfaces with
-emulated devices. Physical panel and sensor timing and Nordic resource
-measurements remain separate gates.
+Two native optical runs passed with actual 60 BPM display, movement
+invalidation and joined retirement. Physical optical measurements remain separate.
+
+The optional MAX30208 temperature source advances one conversion on the existing
+watch wait point at 1 Hz. The HAL supplies its conversion deadline and capture-time
+uncertainty. A sample is unavailable after two seconds from its conservative
+capture time, or immediately on a fault. Close retains ownership until the HAL
+reports retirement. No worker or sample queue is added. Health history retains
+signed centi-degrees Celsius; the Activity page rounds to a tenth and refreshes
+only its 8-row temperature strip (3,840 RGB565 bytes) when that displayed value
+changes. See [temperature HAL](../../hal/temperature/README.md).
+
+## Local history and paired controls
+
+The watch can operate offline. A selected raw NOR partition and an existing,
+nonzero eight-byte little-endian `watch.history-id` setting enable local health
+history. The application never formats a real partition. An optional dedicated
+storage task reserves a 4 KiB Rust stack, one native program block of scratch,
+and two-slot command and reply channels. The display owner submits at most one
+summary and one read concurrently. It keeps the input and sensor paths independent
+of blocking erase/program operations. Normal exit closes admission, drains at
+most one admitted summary and one read, and joins.
+
+Every monotonic minute the watch attempts one summary of available steps, pulse
+and temperature. A wholly unavailable observation is skipped. The next successful
+record describes missed intervals using `Gap`; admission alone is not a durable
+commit. Preserve retention stops at full capacity. Each record uses one erase
+sector in the current recorder, so capacity planning must include this write
+amplification (one 4 KiB sector per minute). The record's cursor survives reopen;
+a new source stream ID begins at the next record ID and identifies its own
+ascending minute sequence and device-clock timestamps. No total loss is inferred
+across restarts. See [recording service](../../service/recording/README.md).
+
+Health payload format 3, version 1 is 17 bytes in little-endian order. One validity
+byte (bits 0–3: UTC minute, steps, BPM, centi-degrees Celsius), then UTC minute
+`u64`, steps `u32`, BPM `u16`, temperature `i16`. Absent fields are zero with their
+validity bit clear.
+
+The optional authenticated peer uses the existing BLE transfer and TLS-PSK owner.
+The normal firmware requires a nonzero 32-byte `watch.peer-key` from an OS-protected
+credential store and an admitted TLS provider; it otherwise stays offline. A peer
+lease lasts one hour from startup. Current peer generation scopes notifications and
+local history consent. Tap Activity's sync control to grant that peer a committed
+range; tap again to revoke. A replacement must receive fresh local consent, and a
+partially transferred record retires on revocation. Remote reads and resume offsets
+are validated against committed records; live sample export is outside this watch
+workflow.
+
+Version 1 control payloads use a version byte, an operation byte and a bounded body.
+Notifications (operation 1) carry unread `u16`, notification ID `u32`, and a title
+of at most 32 supported ASCII bytes; all-zero count/ID clears state. Tap a displayed
+notification to request dismissal (operation 0x81, ID `u32`); the peer publishes the
+updated state. Operations 2 and 3 set UTC and arm an alarm using Unix seconds `u64`.
+Operation 4 clears the alarm. A status reply (0x80) includes the request ID and one
+status byte. History grant (0x82) includes the history ID and half-open first/next
+record IDs (`u64` each) plus its ambiguity flag. The Alerts card can arm a local
+one-minute alarm, cancel it or acknowledge a fired alarm even without a peer. The
+alarm remains active across connection loss but is currently volatile and visual.
+
+The host test uses the actual TLS peer and independent Python PSK client to verify
+notification dismiss, UTC/alarm operations, denied history, exact recorded bytes,
+resume offset and reconnect generation. Use the native host TLS qualification
+profile and a Python 3.13+ executable with PSK support:
+
+```sh
+NXRS_PLATFORM=macos-tls NXRS_TEST_PYTHON=/path/to/python3.14 \
+  cargo test --locked -p nxrs-smartwatch \
+  actual_tls_peer_controls_and_resumes_committed_health_history -- --ignored
+```
+
+Native SIM exercises actual LCDDEV, UINPUT, BMI270, MAX30208 and RAMMTD/NVS
+I/O. The reused optical FIFO model supplies a stationary 60 BPM pulse for the
+first summary and motion-invalidated pulse for the second. The test uses two
+real one-minute observations with a local alarm in each run, reopens full storage and
+independently checks the raw NOR records and checksums. It also verifies joined
+retirement and samples whole-SIM heap and storage stack high-water:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
+  --bin history --profile nuttx-sim-smartwatch-history \
+  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
+  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
+  --target-c-source tests/nuttx-std/smartwatch/history_init.c \
+  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --target-c-source tests/nuttx-std/ppg/sim_init.c \
+  --target-c-source tests/nuttx-std/temperature/sim_init.c \
+  --out target/nuttx-sim-watch-history
+python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-history/nuttx/nuttx --history
+```
+
+Physical timing, panel/touch, power policy, secure credential provisioning and
+native radio admission remain [#674](https://github.com/yongkyuns/nxrs/issues/674)
+qualification gates. The host TLS peer and native offline SIM test exercise
+separate boundaries; the macOS SIM has no admitted native TLS entropy source.
