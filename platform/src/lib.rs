@@ -75,6 +75,21 @@ cfg_if::cfg_if! {
     }
 }
 
+#[cfg(feature = "ppg")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "ppg:nuttx")] {
+        #[path = "nuttx/ppg.rs"]
+        mod ppg_factory;
+        pub use ppg_factory::devices as ppg;
+    } else {
+        pub use ::ppg::construction::devices as ppg;
+    }
+}
+
+/// Default optical sensor selected by the profile.
+#[cfg(feature = "ppg")]
+pub use self::ppg::primary_ppg as ppg;
+
 #[cfg(feature = "display")]
 cfg_if::cfg_if! {
     if #[cfg(device_binding = "display:nuttx")] {

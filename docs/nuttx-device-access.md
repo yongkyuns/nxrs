@@ -307,6 +307,43 @@ paths. The NuttX poll/pipe ABI used by IMU, GNSS and audio lives in
 `shared/acquisition`. IMU owns readiness mode, cadence, sample admission and
 teardown ordering.
 
+The nRF53 interrupt-driven TWIM lower half uses hardware repeated-start
+shortcuts for a same-address write/read or read/write pair. The caller waits
+once for STOPPED, with a timeout based on wire time and the configured 50 ms
+stretch and interrupt allowance. The default 128-byte per-controller DMA
+buffer covers the Rust adapter's 64-byte write and 64-byte read limits
+without heap allocation. Larger native requests use owned storage. A missing
+STOPPED event retains that storage and blocks further transfers and final
+close until the hardware actually stops. Only a completed, error-free transfer
+with the expected byte counts copies read data to the caller. Unsupported
+repeated-start sequences are rejected before bus I/O. The register-model test
+checks these paths and late IRQ recovery. Native board linking and physical
+bus timing and fault measurements remain separate qualification steps.
+See the [nRF5340 TWIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/twim.html?section=register.PUBLISH_LASTRX).
+
+For nRF53 interrupt-driven SPI, the native controller uses an optional checked
+exchange operation in the standard NuttX sequence helper. The descriptor
+ioctl returns transfer faults, deselects the device and releases the bus lock.
+A normal DMA chunk waits for one END interrupt; timeout or cancellation
+requests STOP and requires STOPPED before reuse. Each enabled bus reserves
+512 bytes for aligned TX/RX DMA storage (256 bytes each), so a failed STOP
+cannot expose a released caller buffer. A later STOPPED permits recovery.
+The register-model test checks the actual native driver and legacy provider
+fallback. Native board linking, physical current and latency measurement
+remain separate qualifications.
+See the [Nordic SPIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/spim.html-concept_svj_wt2_wr).
+
+The native GC9A01 LCD lower half sends RGB565 words in panel byte order
+using 256-byte scratch and the checked SPI operation when available. Each
+rectangle holds the controller bus lock across addressing and pixel transfer.
+A failed transfer returns to the caller without marking the rectangle drawn.
+Initialization batches the panel clear and waits through the scheduler for
+reset and sleep-out timing. The write-only LCDDEV endpoint returns ENOSYS
+for unsupported reads. The native SPI model checks pixel order, bounded
+transfer counts, strided input, errors and repaint. Physical panel timing
+and current remain separate qualifications.
+See the [GC9A01 datasheet](https://www.buydisplay.com/download/ic/GC9A01A.pdf#page=38).
+
 For a complete NuttX device driver, the capability can consume that registered
 interface directly. A resource must have one active driver owner. The CoreS3
 raw-I2C profile therefore disables NuttX's BMI270 driver. Existing camera and
@@ -458,6 +495,22 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
   partition must be separate from firmware slots, boot metadata, and other
   consumers. Respect the reported program and erase sizes. The flash operation
   can stall other work while the chip is busy.
+
+The nRF53 QSPI lower half uses one 512-byte aligned DMA buffer, retained until
+the matching READY interrupt. A missing event times out after 100 ms and
+quarantines the buffer until a late completion. The MX25R MTD driver checks
+write/erase status and failure flags, propagates native errors, and waits on
+scheduler timers between busy-status reads. At 8 MHz quad I/O, transferring
+256 bytes needs at least 64 µs, while MX25R6435F specifies up to 10 ms page
+programming and 240 ms sector erase in low-power operation. Recording must
+budget that media stall explicitly. The existing patch-series tests exercise
+native register and status models, including late DMA, failed media operations
+and recovery. The same nRF5340 recording lab profile and effective native
+configuration linked with 137,172 bytes of flash and 7,704 bytes of static RAM,
+an increase of 1,136 flash bytes and 512 bytes of reserved DMA RAM from its
+previous link. All 134 ABI checks passed. Physical flash timing and larger
+address modes remain separate qualification. See the [Nordic QSPI specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/qspi.html)
+and [MX25R6435F datasheet](https://www.macronix.com/Lists/Datasheet/Attachments/8868/MX25R6435F%2C%20Wide%20Range%2C%2064Mb%2C%20v1.6.pdf).
 
 The [peripheral fixture](../tests/nuttx-std/peripherals/README.md) uses
 the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.

@@ -1,0 +1,608 @@
+diff --git a/arch/arm/src/nrf53/hardware/nrf53_qspi.h b/arch/arm/src/nrf53/hardware/nrf53_qspi.h
+index 7812e2b..47cc97f 100644
+--- a/arch/arm/src/nrf53/hardware/nrf53_qspi.h
++++ b/arch/arm/src/nrf53/hardware/nrf53_qspi.h
+@@ -49,8 +49,8 @@
+ #define NRF53_QSPI_READ_SRC_OFFSET          0x0504 /* Flash memory source address */
+ #define NRF53_QSPI_READ_DST_OFFSET          0x0508 /* RAM destination address */
+ #define NRF53_QSPI_READ_CNT_OFFSET          0x050c /* Read transfer length */
+-#define NRF53_QSPI_WRITE_SRC_OFFSET         0x0510 /* Flash destination address */
+-#define NRF53_QSPI_WRITE_DST_OFFSET         0x0514 /* RAM source address */
++#define NRF53_QSPI_WRITE_DST_OFFSET         0x0510 /* Flash destination address */
++#define NRF53_QSPI_WRITE_SRC_OFFSET         0x0514 /* RAM source address */
+ #define NRF53_QSPI_WRITE_CNT_OFFSET         0x0518 /* Write transfer length */
+ #define NRF53_QSPI_ERASE_PTR_OFFSET         0x051c /* Start address of flash block to be erased */
+ #define NRF53_QSPI_ERASE_LEN_OFFSET         0x0520 /* Size of block to be erased */
+@@ -140,7 +140,7 @@
+ #define QSPI_IFCONFIG1_SPIMODE_0         (0 << 25)
+ #define QSPI_IFCONFIG1_SPIMODE_3         (1 << 25)
+ #define QSPI_IFCONFIG1_SCKFREQ_SHIFT     (28)
+-#define QSPI_IFCONFIG1_SCKFREQ_MASK      (0xf << QSPI_IFCONFIG1_SCKFREQ_SHIFT)
++#define QSPI_IFCONFIG1_SCKFREQ_MASK      (0xfu << QSPI_IFCONFIG1_SCKFREQ_SHIFT)
+ 
+ /* STATUS */
+ 
+diff --git a/arch/arm/src/nrf53/nrf53_qspi.c b/arch/arm/src/nrf53/nrf53_qspi.c
+index 56883db..eba1bdf 100644
+--- a/arch/arm/src/nrf53/nrf53_qspi.c
++++ b/arch/arm/src/nrf53/nrf53_qspi.c
+@@ -28,7 +28,11 @@
+ 
+ #include <nuttx/debug.h>
+ 
++#include <string.h>
++#include <sys/param.h>
+ #include <nuttx/arch.h>
++#include <nuttx/clock.h>
++#include <nuttx/irq.h>
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/mutex.h>
+ #include <nuttx/nuttx.h>
+@@ -41,6 +45,7 @@
+ 
+ #include "nrf53_clockconfig.h"
+ #include "nrf53_gpio.h"
++#include "nrf53_irq.h"
+ #include "nrf53_qspi.h"
+ 
+ /****************************************************************************
+@@ -61,6 +66,10 @@
+ #define QSPI_SECTOR_ERASE 0x20
+ #define QSPI_BLOCK_ERASE  0xd8
+ #define QSPI_ALL_ERASE    0xc7
++#define QSPI_ENTER_4BYTE  0xb7
++
++#define QSPI_DMA_SIZE     512
++#define QSPI_TIMEOUT_MS   100
+ 
+ /****************************************************************************
+  * Private Types
+@@ -74,6 +83,8 @@ struct nrf53_qspidev_s
+   uint32_t          actual;         /* Actual clock frequency */
+   uint32_t          frequency;      /* Requested clock frequency */
+   bool              initialized;    /* TRUE: Controller has been initialized */
++  bool              init_failed;    /* Activation failure requires reset */
++  bool              pending;        /* READY has not retired the transfer */
+   uint8_t           intf;           /* QSPI controller number (0) */
+   uint8_t           mode;           /* Mode 0,3 */
+   sem_t             op_sem;         /* Block until complete */
+@@ -97,8 +108,6 @@ static void nrf53_qspi_cinstrdata_put(struct nrf53_qspidev_s *priv,
+ 
+ /* QSPI operations */
+ 
+-static int nrf53_qspi_lock(struct qspi_dev_s *dev, bool lock);
+-
+ static int nrf53_qspi_lock(struct qspi_dev_s *dev, bool lock);
+ static uint32_t nrf53_qspi_setfrequency(struct qspi_dev_s *dev,
+                                         uint32_t frequency);
+@@ -134,6 +143,10 @@ static const struct qspi_ops_s g_qspi_ops =
+   .free              = nrf53_qspi_free,
+ };
+ 
++/* A timed-out EasyDMA transfer never retains a caller-owned buffer. */
++
++static uint8_t g_qspi_dma[QSPI_DMA_SIZE] aligned_data(4);
++
+ static struct nrf53_qspidev_s g_qspi0_dev =
+ {
+   .qspi      =
+@@ -179,6 +192,55 @@ static inline uint32_t nrf53_qspi_getreg(struct nrf53_qspidev_s *priv,
+   return getreg32(priv->base + offset);
+ }
+ 
++/* The bus mutex serializes task callers.  Only the READY interrupt can
++ * retire an outstanding task, including one whose waiter timed out.
++ */
++
++static bool nrf53_qspi_pending(struct nrf53_qspidev_s *priv)
++{
++  irqstate_t flags = enter_critical_section();
++  bool pending = priv->pending;
++
++  leave_critical_section(flags);
++  return pending;
++}
++
++static int nrf53_qspi_execute(struct nrf53_qspidev_s *priv,
++                               uint32_t offset, uint32_t value)
++{
++  irqstate_t flags = enter_critical_section();
++  int ret;
++
++  if (priv->pending)
++    {
++      leave_critical_section(flags);
++      return -EBUSY;
++    }
++
++  /* A late READY can leave at most one semaphore signal. */
++
++  ret = nxsem_trywait(&priv->op_sem);
++  if (ret < 0 && ret != -EAGAIN)
++    {
++      leave_critical_section(flags);
++      return ret;
++    }
++
++  nrf53_qspi_putreg(priv, NRF53_QSPI_EVENTS_READY_OFFSET, 0);
++  (void)nrf53_qspi_getreg(priv, NRF53_QSPI_EVENTS_READY_OFFSET);
++  nrf53_clrpend(NRF53_IRQ_QSPI);
++  priv->pending = true;
++  nrf53_qspi_putreg(priv, offset, value);
++  leave_critical_section(flags);
++
++  /* No abort event is specified by the QSPI peripheral.  On timeout
++   * keep the static DMA buffer quarantined until the late READY.
++   */
++
++  return nxsem_tickwait_uninterruptible(&priv->op_sem,
++                                       MSEC2TICK(QSPI_TIMEOUT_MS) + 1);
++}
++
+ /****************************************************************************
+  * Name: nrf53_qspi_lock
+  *
+@@ -209,6 +271,11 @@ static int nrf53_qspi_lock(struct qspi_dev_s *dev, bool lock)
+   if (lock)
+     {
+       ret = nxmutex_lock(&priv->lock);
++      if (ret == OK && nrf53_qspi_pending(priv))
++        {
++          nxmutex_unlock(&priv->lock);
++          ret = -EBUSY;
++        }
+     }
+   else
+     {
+@@ -248,7 +315,7 @@ static uint32_t nrf53_qspi_setfrequency(struct qspi_dev_s *dev,
+    * selection
+    */
+ 
+-  if (priv->frequency == frequency)
++  if (nrf53_qspi_pending(priv) || priv->frequency == frequency)
+     {
+       /* We are already at this frequency.  Return the actual. */
+ 
+@@ -263,7 +330,8 @@ static uint32_t nrf53_qspi_setfrequency(struct qspi_dev_s *dev,
+     }
+   else if (frequency <= NRF53_QSPI_FREQMAX)
+     {
+-      sckfreq = ((NRF53_PCLK192M_FREQ / 2) / frequency) - 1;
++      sckfreq = ((NRF53_PCLK192M_FREQ / 2 + frequency - 1) /
++                 frequency) - 1;
+     }
+   else
+     {
+@@ -316,9 +384,10 @@ static void nrf53_qspi_setmode(struct qspi_dev_s *dev, enum qspi_mode_e mode)
+ 
+   /* Has the mode changed? */
+ 
+-  if (mode != priv->mode)
++  if (!nrf53_qspi_pending(priv) && mode != priv->mode)
+     {
+       regval = nrf53_qspi_getreg(priv, NRF53_QSPI_IFCONFIG1_OFFSET);
++      regval &= ~QSPI_IFCONFIG1_SPIMODE_3;
+ 
+       switch (mode)
+         {
+@@ -462,7 +531,7 @@ static void nrf53_qspi_cinstrdata_put(struct nrf53_qspidev_s *priv,
+     {
+       for (i = 0; (i < 4) && (i < cmdinfo->buflen); i += 1)
+         {
+-          regval |= (buffer[i] << (i * 8));
++          regval |= (uint32_t)buffer[i] << (i * 8);
+         }
+     }
+ 
+@@ -475,7 +544,7 @@ static void nrf53_qspi_cinstrdata_put(struct nrf53_qspidev_s *priv,
+     {
+       for (i = 4; (i < 8) && (i < cmdinfo->buflen); i += 1)
+         {
+-          regval |= (buffer[i] << ((i - 4) * 8));
++          regval |= (uint32_t)buffer[i] << ((i - 4) * 8);
+         }
+     }
+ 
+@@ -507,7 +576,32 @@ static int nrf53_qspi_command(struct qspi_dev_s *dev,
+   struct nrf53_qspidev_s *priv   = (struct nrf53_qspidev_s *)dev;
+   uint32_t                regval = 0;
+ 
+-  DEBUGASSERT(cmdinfo->cmd < 256);
++  int ret;
++
++  if (nrf53_qspi_pending(priv))
++    {
++      return -EBUSY;
++    }
++
++  /* This controller is configured for 24-bit addressing.  Do not send
++   * a command that would put the flash into a mismatched address mode.
++   */
++
++  if (cmdinfo->cmd == QSPI_ENTER_4BYTE)
++    {
++      return -ENOTSUP;
++    }
++
++  if (cmdinfo->cmd > 255 || cmdinfo->buflen > 8 ||
++      (cmdinfo->flags & ~(QSPICMD_ADDRESS | QSPICMD_READDATA |
++                          QSPICMD_WRITEDATA)) != 0 ||
++      (QSPICMD_ISREAD(cmdinfo->flags) && QSPICMD_ISWRITE(cmdinfo->flags)) ||
++      (cmdinfo->buflen > 0 &&
++       (cmdinfo->buffer == NULL || !QSPICMD_ISDATA(cmdinfo->flags))) ||
++      (QSPICMD_ISADDRESS(cmdinfo->flags) && QSPICMD_ISDATA(cmdinfo->flags)))
++    {
++      return -EINVAL;
++    }
+ 
+   if (QSPICMD_ISADDRESS(cmdinfo->flags))
+     {
+@@ -537,11 +631,18 @@ static int nrf53_qspi_command(struct qspi_dev_s *dev,
+             {
+               /* Not supported addressed command */
+ 
+-              DEBUGASSERT(0);
+-              return -EINVAL;
++              return -ENOTSUP;
+             }
+         }
+ 
++      /* The configured interface uses 24-bit flash addresses. */
++
++      if (cmdinfo->addrlen != 3 || cmdinfo->addr >= (1u << 24) ||
++          cmdinfo->buflen != 0)
++        {
++          return -EINVAL;
++        }
++
+       /* Configure erase length */
+ 
+       nrf53_qspi_putreg(priv, NRF53_QSPI_ERASE_LEN_OFFSET, regval);
+@@ -551,20 +652,12 @@ static int nrf53_qspi_command(struct qspi_dev_s *dev,
+       regval = cmdinfo->addr;
+       nrf53_qspi_putreg(priv, NRF53_QSPI_ERASE_PTR_OFFSET, regval);
+ 
+-      /* Start erase operation */
+-
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_TASKS_ERASESTART_OFFSET, 1);
+-
+-      /* Wait for the READY event.
+-       * TODO: add timeout.
+-       *
+-       * NOTE: READ event only signals that the erase operation
+-       *       has been started.
++      /* READY indicates the erase has started.  The flash driver checks
++       * the device's own WIP status before reporting durable completion.
+        */
+ 
+-      nxsem_wait(&priv->op_sem);
+-
+-      return OK;
++      return nrf53_qspi_execute(priv, NRF53_QSPI_TASKS_ERASESTART_OFFSET,
++                                1);
+     }
+ 
+   if (QSPICMD_ISWRITE(cmdinfo->flags))
+@@ -594,15 +687,11 @@ static int nrf53_qspi_command(struct qspi_dev_s *dev,
+ 
+   regval |= QSPI_CINSTRCONF_LIO2 | QSPI_CINSTRCONF_LIO3;
+ 
+-  /* Write CINSTRCONF register to initiate transfer */
+-
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_CINSTRCONF_OFFSET, regval);
+-
+-  /* Wait for the READY event.
+-   * TODO: add timeout.
+-   */
+-
+-  nxsem_wait(&priv->op_sem);
++  ret = nrf53_qspi_execute(priv, NRF53_QSPI_CINSTRCONF_OFFSET, regval);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   if (QSPICMD_ISREAD(cmdinfo->flags))
+     {
+@@ -634,45 +723,75 @@ static int nrf53_qspi_memory(struct qspi_dev_s *dev,
+ {
+   struct nrf53_qspidev_s *priv   = (struct nrf53_qspidev_s *)dev;
+ 
+-  DEBUGASSERT(meminfo->buffer != NULL && meminfo->buflen > 0);
++  uint8_t *buffer = meminfo->buffer;
++  uint32_t address = meminfo->addr;
++  uint32_t remaining = meminfo->buflen;
++  bool write = QSPIMEM_ISWRITE(meminfo->flags);
++  uint32_t prefix;
++  uint32_t count;
++  uint32_t span;
++  int ret;
+ 
+-  if (QSPIMEM_ISWRITE(meminfo->flags))
++  if (nrf53_qspi_pending(priv))
+     {
+-      /* Configure data transfer */
+-
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_WRITE_SRC_OFFSET,
+-                        meminfo->addr);
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_WRITE_DST_OFFSET,
+-                        (uint32_t) meminfo->buffer);
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_WRITE_CNT_OFFSET,
+-                        meminfo->buflen);
++      return -EBUSY;
++    }
+ 
+-      /* Start WRITE task */
++  /* QSPI is configured for 24-bit quad I/O.  EasyDMA requires aligned
++   * RAM and flash addresses, and lengths which are multiples of four.
++   */
+ 
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_TASKS_WRITESTART_OFFSET, 1);
++  if (meminfo->flags != (QSPIMEM_QUADIO | (write ? QSPIMEM_WRITE : 0)) ||
++      meminfo->cmd != (write ? 0x38 : 0xeb) ||
++      meminfo->addrlen != 3 || address >= (1u << 24) ||
++      remaining > (1u << 24) - address ||
++      (remaining > 0 && buffer == NULL) ||
++      (write && ((address | remaining) & 3)))
++    {
++      return -EINVAL;
+     }
+-  else
++
++  while (remaining > 0)
+     {
+-      /* Configure data transfer */
++      prefix = address & 3;
++      count = MIN(remaining, QSPI_DMA_SIZE - prefix);
++      span = ALIGN_UP(prefix + count, 4);
+ 
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_READ_SRC_OFFSET,
+-                        meminfo->addr);
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_READ_DST_OFFSET,
+-                        (uint32_t) meminfo->buffer);
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_READ_CNT_OFFSET,
+-                        meminfo->buflen);
++      if (write)
++        {
++          memcpy(g_qspi_dma, buffer, count);
++          nrf53_qspi_putreg(priv, NRF53_QSPI_WRITE_DST_OFFSET, address);
++          nrf53_qspi_putreg(priv, NRF53_QSPI_WRITE_SRC_OFFSET,
++                            (uintptr_t)g_qspi_dma);
++          nrf53_qspi_putreg(priv, NRF53_QSPI_WRITE_CNT_OFFSET, count);
++          ret = nrf53_qspi_execute(priv, NRF53_QSPI_TASKS_WRITESTART_OFFSET,
++                                   1);
++        }
++      else
++        {
++          nrf53_qspi_putreg(priv, NRF53_QSPI_READ_SRC_OFFSET,
++                            address - prefix);
++          nrf53_qspi_putreg(priv, NRF53_QSPI_READ_DST_OFFSET,
++                            (uintptr_t)g_qspi_dma);
++          nrf53_qspi_putreg(priv, NRF53_QSPI_READ_CNT_OFFSET, span);
++          ret = nrf53_qspi_execute(priv, NRF53_QSPI_TASKS_READSTART_OFFSET,
++                                   1);
++          if (ret == OK)
++            {
++              memcpy(buffer, g_qspi_dma + prefix, count);
++            }
++        }
+ 
+-      /* Start READ task */
++      if (ret < 0)
++        {
++          return ret;
++        }
+ 
+-      nrf53_qspi_putreg(priv, NRF53_QSPI_TASKS_READSTART_OFFSET, 1);
++      buffer += count;
++      address += count;
++      remaining -= count;
+     }
+ 
+-  /* Wait for the READY event.
+-   * TODO: add timeout.
+-   */
+-
+-  nxsem_wait(&priv->op_sem);
+-
+   return OK;
+ }
+ 
+@@ -743,13 +862,17 @@ static int nrf53_qspi_interrupt(int irq, void *context, void *arg)
+ {
+   struct nrf53_qspidev_s *priv = arg;
+ 
+-  /* Clear READY event */
+-
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_EVENTS_READY_OFFSET, 0);
+-
+-  /* Signal TASK complete */
++  if (nrf53_qspi_getreg(priv, NRF53_QSPI_EVENTS_READY_OFFSET))
++    {
++      nrf53_qspi_putreg(priv, NRF53_QSPI_EVENTS_READY_OFFSET, 0);
++      (void)nrf53_qspi_getreg(priv, NRF53_QSPI_EVENTS_READY_OFFSET);
+ 
+-  nxsem_post(&g_qspi0_dev.op_sem);
++      if (priv->pending)
++        {
++          priv->pending = false;
++          nxsem_post(&priv->op_sem);
++        }
++    }
+ 
+   return OK;
+ }
+@@ -771,9 +894,19 @@ static int nrf53_qspi_interrupt(int irq, void *context, void *arg)
+ static int nrf53_qspi_hw_initialize(struct nrf53_qspidev_s *priv)
+ {
+   uint32_t regval = 0;
+-  int      pin    = 0;
+-  int      port   = 0;
+-  int      ret    = 0;
++  static const uint32_t pins[] =
++  {
++    NRF53_QSPI0_SCK_PIN, NRF53_QSPI0_CSN_PIN, NRF53_QSPI0_IO0_PIN,
++    NRF53_QSPI0_IO1_PIN, NRF53_QSPI0_IO2_PIN, NRF53_QSPI0_IO3_PIN
++  };
++  static const uint32_t offsets[] =
++  {
++    NRF53_QSPI_PSEL_SCK_OFFSET, NRF53_QSPI_PSEL_CSN_OFFSET,
++    NRF53_QSPI_PSEL_IO0_OFFSET, NRF53_QSPI_PSEL_IO1_OFFSET,
++    NRF53_QSPI_PSEL_IO2_OFFSET, NRF53_QSPI_PSEL_IO3_OFFSET
++  };
++  int i;
++  int ret;
+ 
+   /* Only for QSPI0 */
+ 
+@@ -781,6 +914,12 @@ static int nrf53_qspi_hw_initialize(struct nrf53_qspidev_s *priv)
+ 
+   /* Attach the interrupt handler */
+ 
++  ret = nxsem_set_protocol(&priv->op_sem, SEM_PRIO_NONE);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
+   ret = irq_attach(NRF53_IRQ_QSPI, nrf53_qspi_interrupt, priv);
+   if (ret < 0)
+     {
+@@ -788,58 +927,33 @@ static int nrf53_qspi_hw_initialize(struct nrf53_qspidev_s *priv)
+       return ret;
+     }
+ 
+-  /* SCK pin */
+-
+-  nrf53_gpio_config(NRF53_QSPI0_SCK_PIN | GPIO_DRIVE_H0H1);
+-  pin = GPIO_PIN_DECODE(NRF53_QSPI0_SCK_PIN);
+-  port = GPIO_PORT_DECODE(NRF53_QSPI0_SCK_PIN);
+-  regval = (pin << QSPI_PSEL_PIN_SHIFT) | (port << QSPI_PSEL_PORT_SHIFT);
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_PSEL_SCK_OFFSET, regval);
+-
+-  /* CSN pin */
+-
+-  nrf53_gpio_config(NRF53_QSPI0_CSN_PIN | GPIO_DRIVE_H0H1);
+-  pin = GPIO_PIN_DECODE(NRF53_QSPI0_CSN_PIN);
+-  port = GPIO_PORT_DECODE(NRF53_QSPI0_CSN_PIN);
+-  regval = (pin << QSPI_PSEL_PIN_SHIFT) | (port << QSPI_PSEL_PORT_SHIFT);
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_PSEL_CSN_OFFSET, regval);
+-
+-  /* IO0 pin */
+-
+-  nrf53_gpio_config(NRF53_QSPI0_IO0_PIN | GPIO_DRIVE_H0H1);
+-  pin = GPIO_PIN_DECODE(NRF53_QSPI0_IO0_PIN);
+-  port = GPIO_PORT_DECODE(NRF53_QSPI0_IO0_PIN);
+-  regval = (pin << QSPI_PSEL_PIN_SHIFT) | (port << QSPI_PSEL_PORT_SHIFT);
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_PSEL_IO0_OFFSET, regval);
+-
+-  /* IO1 pin */
+-
+-  nrf53_gpio_config(NRF53_QSPI0_IO1_PIN | GPIO_DRIVE_H0H1);
+-  pin = GPIO_PIN_DECODE(NRF53_QSPI0_IO1_PIN);
+-  port = GPIO_PORT_DECODE(NRF53_QSPI0_IO1_PIN);
+-  regval = (pin << QSPI_PSEL_PIN_SHIFT) | (port << QSPI_PSEL_PORT_SHIFT);
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_PSEL_IO1_OFFSET, regval);
+-
+-  /* IO2 pin */
++  /* Configure only the board's fixed QSPI pins, rolling back a partial
++   * initialization before any EasyDMA task can start.
++   */
+ 
+-  nrf53_gpio_config(NRF53_QSPI0_IO2_PIN | GPIO_DRIVE_H0H1);
+-  pin = GPIO_PIN_DECODE(NRF53_QSPI0_IO2_PIN);
+-  port = GPIO_PORT_DECODE(NRF53_QSPI0_IO2_PIN);
+-  regval = (pin << QSPI_PSEL_PIN_SHIFT) | (port << QSPI_PSEL_PORT_SHIFT);
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_PSEL_IO2_OFFSET, regval);
++  for (i = 0; i < 6; i++)
++    {
++      ret = nrf53_gpio_config(pins[i] | GPIO_DRIVE_H0H1);
++      if (ret < 0)
++        {
++          while (i > 0)
++            {
++              nrf53_gpio_unconfig(pins[--i]);
++            }
+ 
+-  /* IO3 pin */
++          irq_detach(NRF53_IRQ_QSPI);
++          return ret;
++        }
+ 
+-  nrf53_gpio_config(NRF53_QSPI0_IO3_PIN | GPIO_DRIVE_H0H1);
+-  pin = GPIO_PIN_DECODE(NRF53_QSPI0_IO3_PIN);
+-  port = GPIO_PORT_DECODE(NRF53_QSPI0_IO3_PIN);
+-  regval = (pin << QSPI_PSEL_PIN_SHIFT) | (port << QSPI_PSEL_PORT_SHIFT);
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_PSEL_IO3_OFFSET, regval);
++      regval = (GPIO_PIN_DECODE(pins[i]) << QSPI_PSEL_PIN_SHIFT) |
++               (GPIO_PORT_DECODE(pins[i]) << QSPI_PSEL_PORT_SHIFT);
++      nrf53_qspi_putreg(priv, offsets[i], regval);
++    }
+ 
+   /* Configure quad data line SPI */
+ 
+   regval = (QSPI_IFCONFIG0_READOC_READ4IO | QSPI_IFCONFIG0_WRITEOC_PP4IO);
+-  regval |= QSPI_IFCONFIG0_PPSIZE_512;
++  /* Use the 256-byte programming page of the supported NOR. */
+   nrf53_qspi_putreg(priv, NRF53_QSPI_IFCONFIG0_OFFSET, regval);
+ 
+   /* Enable READY interrupt */
+@@ -859,16 +973,12 @@ static int nrf53_qspi_hw_initialize(struct nrf53_qspidev_s *priv)
+ 
+   nrf53_qspi_putreg(priv, NRF53_QSPI_ENABLE_OFFSET, 1);
+ 
+-  /* Activate QSPI */
+-
+-  nrf53_qspi_putreg(priv, NRF53_QSPI_TASKS_ACTIVATE_OFFSET, 1);
+-
+-  /* Wait for READY event.
+-   * TODO: add timeout.
++  /* Activation also requires a matching READY.  If it fails, leave the
++   * interrupt and state alive for late completion and reject reinitialization.
+    */
+ 
+-  nxsem_wait(&priv->op_sem);
+-
++  ret = nrf53_qspi_execute(priv, NRF53_QSPI_TASKS_ACTIVATE_OFFSET, 1);
++  priv->init_failed = ret < 0;
+   return ret;
+ }
+ 
+@@ -914,25 +1024,22 @@ struct qspi_dev_s *nrf53_qspi_initialize(int intf)
+       return NULL;
+     }
+ 
+-  /* Has the QSPI hardware been initialized? */
+-
+-  if (!priv->initialized)
++  ret = nxmutex_lock(&priv->lock);
++  if (ret < 0)
+     {
+-      /* Perform hardware initialization.  Puts the QSPI into an active
+-       * state.
+-       */
++      return NULL;
++    }
+ 
++  if (!priv->initialized && !priv->init_failed)
++    {
+       ret = nrf53_qspi_hw_initialize(priv);
+-      if (ret < 0)
+-        {
+-          spierr("ERROR: Failed to initialize QSPI hardware\n");
+-          irq_detach(NRF53_IRQ_QSPI);
+-          return NULL;
+-        }
+-
+-      /* Enable interrupts at the NVIC */
++      priv->initialized = ret == OK;
++    }
+ 
+-      priv->initialized = true;
++  nxmutex_unlock(&priv->lock);
++  if (!priv->initialized)
++    {
++      return NULL;
+     }
+ 
+   return &priv->qspi;

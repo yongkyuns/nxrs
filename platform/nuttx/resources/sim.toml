@@ -17,3 +17,21 @@ SIM_UART_NUMBER = "1"
 SIM_UART0_NAME = '"/dev/ttySIM0"'
 SIM_UART_PTY = "y"
 SERIAL_TERMIOS = "y"
+
+[resources.spi0]
+kind = "spi"
+device = "/dev/spi0"
+chip-selects = [0]
+[resources.spi0.kconfig]
+SPI = "y"
+SPI_DRIVER = "y"
+SPI_EXCHANGE = "y"
+
+[resources.gpio_ppg_falling]
+kind = "gpio-interrupt"
+device = "/dev/gpio-sim-ppg"
+properties = { trigger = "falling" }
+[resources.gpio_ppg_falling.kconfig]
+DEV_GPIO = "y"
+DEV_GPIO_EDGE_TIMESTAMP = "y"
+DEV_GPIO_NPOLLWAITERS = "2"

@@ -2106,8 +2106,11 @@ dependencies = [
  "nxrs-imu",
  "nxrs-led",
  "nxrs-lsm6dso",
+ "nxrs-max86141",
  "nxrs-messaging",
+ "nxrs-npm1300",
  "nxrs-peripheral",
+ "nxrs-ppg",
  "nxrs-spi",
  "nxrs-touch",
  "nxrs-ubx-driver",
@@ -2375,6 +2378,7 @@ name = "nxrs-max86141"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
+ "nxrs-peripheral",
 ]
 
 [[package]]
@@ -2517,6 +2521,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-npm1300"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+ "nxrs-peripheral",
+]
+
+[[package]]
 name = "nxrs-nuttx-app"
 version = "0.1.0"
 dependencies = [
@@ -2576,6 +2588,18 @@ dependencies = [
  "nxrs-detector",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "nxrs-ppg"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-acquisition",
+ "nxrs-build-support",
+ "nxrs-gpio",
+ "nxrs-messaging",
+ "nxrs-peripheral",
 ]
 
 [[package]]
@@ -2686,6 +2710,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-smartwatch-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-display",
+ "nxrs-smartwatch",
+ "nxrs-touch",
+]
+
+[[package]]
 name = "nxrs-spi"
 version = "0.1.0"
 dependencies = [
@@ -2740,6 +2773,15 @@ name = "nxrs-std-demo"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
+]
+
+[[package]]
+name = "nxrs-std-ppg"
+version = "0.1.0"
+dependencies = [
+ "nxrs-device",
+ "nxrs-messaging",
+ "nxrs-ppg",
 ]
 
 [[package]]

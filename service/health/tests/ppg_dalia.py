@@ -63,6 +63,8 @@ def main():
     parser.add_argument('--subject', required=True, choices=[f'S{i}' for i in range(1, 16)])
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args()
+    if args.out.exists() and args.out.samefile(args.input):
+        parser.error('output must differ from input dataset')
     if args.input.suffix == '.zip':
         with zipfile.ZipFile(args.input) as archive, archive.open(
             f'PPG_FieldStudy/{args.subject}/{args.subject}.pkl'

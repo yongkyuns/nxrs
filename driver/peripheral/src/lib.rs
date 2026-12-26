@@ -4,5 +4,6 @@
 
 pub mod battery;
 pub mod imu;
+pub mod ppg;
 
 pub mod gnss;
