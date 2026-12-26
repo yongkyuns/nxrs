@@ -230,6 +230,10 @@ fn encode(
     if after_position && out.bytes().len() + capability.len() + end.len() <= 768 {
         out.write_str(capability)?;
     }
+    const TEMPERATURE: &str = ",\"temperature_version\":1";
+    if scales.is_some() && out.bytes().len() + TEMPERATURE.len() + end.len() <= 768 {
+        out.write_str(TEMPERATURE)?;
+    }
     out.write_str(end)
 }
 
@@ -513,6 +517,7 @@ mod tests {
             export_frame(&snapshot, [Some([0x3c23_d70a, 0x3c23_d70a]); 2], Some(tile)).unwrap();
         let json = std::str::from_utf8(ble.bytes()).unwrap();
         assert!(json.contains("\"syslog_version\":1}"));
+        assert!(json.contains("\"temperature_version\":1"));
         assert!(json.contains("\"tile\":[18,123456,234567]"));
         assert!(json.contains("\"received_ms\":120014"));
         assert!(!json.contains("time_source"));
@@ -762,6 +767,9 @@ mod tests {
         assert_eq!(&limited.bytes()[exact.len()..], frame.bytes());
 
         let body = line.strip_suffix(",\"syslog_version\":1}\n").unwrap();
+        let body = body
+            .strip_suffix(",\"temperature_version\":1")
+            .unwrap_or(body);
         let prefix = " ".repeat(768 - body.len() - 2);
         let mut limited = Text::<768>::new();
         limited.write_str(&prefix).unwrap();

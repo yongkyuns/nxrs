@@ -9,6 +9,7 @@ fn imu_only_consumer_selects_its_budget_and_uses_the_existing_wire_contract() {
     let (mut capture, mut publishers) = Capture::new(CaptureConfig {
         scales: [None; 2],
         imu_rates_millihz: [Some(10_000), None],
+        temperature_sources: [false; 2],
         gnss_rate_millihz: 0,
         reserve_export: true,
         budget: CaptureBudget {
@@ -65,6 +66,7 @@ fn failed_budget_admission_returns_before_any_acquisition_endpoint_is_created() 
     let error = Capture::new(CaptureConfig {
         scales: [None; 2],
         imu_rates_millihz: [Some(100_000); 2],
+        temperature_sources: [false; 2],
         gnss_rate_millihz: 100_000,
         reserve_export: true,
         budget: CaptureBudget {

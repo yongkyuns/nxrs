@@ -44,6 +44,28 @@ def function_definition(text, signature):
 
 
 class PatchSeriesTests(unittest.TestCase):
+    def test_nrf53_rtc_tickless_deadlines(self):
+        relative = Path("arch/arm/src/nrf53/nrf53_tickless_rtc.c")
+        source = self.base / "nuttx"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        for path in [relative, relative.with_name("Kconfig")]:
+            shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
+        patch = ROOT / "upstream/nuttx/patches/0210-nrf53-rtc-tickless-deadlines.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        implementation = native.read_text()
+        (self.base / "nrf53-rtc-implementation.h").write_text(
+            implementation[implementation.index("#define RTC_FREQUENCY"):])
+        executable = self.base / "nrf53-rtc"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-fsanitize=address,undefined",
+            "-fno-sanitize-recover=all", "-I", str(self.base),
+            str(ROOT / "tests/nuttx-std/nrf53-rtc.c"), "-o", str(executable),
+        ], check=True, timeout=30)
+        subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
         source, upstream, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
@@ -1335,7 +1357,8 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(applied.returncode, 0, applied.stderr)
         att = (source / "wireless/bluetooth/bt_att.c").read_text()
         (self.base / "bt-notify-functions.h").write_text(
-            function_definition(att, "int bt_att_try_notify(") + "\n")
+            "\n\n".join(function_definition(att, signature) for signature in (
+                "size_t bt_att_notify_capacity(", "int bt_att_try_notify(")) + "\n")
         binary = self.base / "bt-notify-backpressure"
         subprocess.run(
             ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",

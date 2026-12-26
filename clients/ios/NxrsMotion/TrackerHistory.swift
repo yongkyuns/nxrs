@@ -59,6 +59,8 @@ struct TrackerHistory: Sendable {
         case let .imu(index, sequence, time, acceleration, gyro, utc):
             guard counts[index].accept(sequence, time: time) else { return }
             motion[index].append(Motion(sequence: sequence, receivedMS: time, utcMS: utc, acceleration: acceleration, gyro: gyro))
+        case .temperature:
+            break
         case let .fix(sequence, time, latitude, longitude, speed, utc, details):
             guard counts[2].accept(sequence, time: time) else { return }
             positions.append(Position(sequence: sequence, receivedMS: time, utcMS: utc, latitude: latitude, longitude: longitude, speed: speed, details: details))

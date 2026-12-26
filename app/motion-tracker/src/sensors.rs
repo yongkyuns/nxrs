@@ -25,13 +25,14 @@ impl Sensors {
     pub(super) fn start_imu<E: Send + 'static, const READERS: usize>(
         &mut self,
         index: usize,
+        record_temperature: bool,
         device: &'static impl imu::Device,
         publisher: imu::stream::Publisher<READERS>,
         sender: Sender<E>,
         mut wrap: impl FnMut(Observation) -> Option<E> + Send + 'static,
     ) -> Result<(), SensorFault> {
         let fusion = self.fusion.imu(index).cloned();
-        match imu::stream::start_published(device, publisher, move |event| {
+        let sink = move |event: messaging::reading::Received<imu::Event>| {
             let notice = wrap(Observation::imu(index, event.value, event.at));
             if let Some(input) = &fusion {
                 // An estimator is an independent consumer; raw measurements
@@ -39,7 +40,13 @@ impl Sensors {
                 let _ = input.accept(event.value);
             }
             deliver(&sender, notice, event.value)
-        }) {
+        };
+        let session = if record_temperature {
+            imu::stream::start_with_temperature(device, publisher, sink)
+        } else {
+            imu::stream::start_published(device, publisher, sink)
+        };
+        match session {
             Ok(handle) => {
                 self.imu[index] = Some(handle);
                 Ok(())

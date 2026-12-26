@@ -156,6 +156,10 @@ def run(out, capabilities=CAPABILITIES):
     # All HAL selectors use this pinned macro dependency.
     conditional, = (p["id"] for p in metadata["packages"]
                     if p["name"] == "cfg-if" and p["version"] == "1.0.5")
+    latest = {p["id"] for p in metadata["packages"]
+              if (p["name"], p["version"]) in {("triple_buffer", "9.0.0"),
+                                              ("crossbeam-utils", "0.8.23")}}
+    assert len(latest) == 2, "unexpected latest-reading dependencies"
     compiler = subprocess.check_output([os.environ.get("RUSTC", "rustc"), "-vV"], text=True)
     host_target = next(line.removeprefix("host: ") for line in compiler.splitlines()
                        if line.startswith("host: "))
@@ -198,6 +202,8 @@ def run(out, capabilities=CAPABILITIES):
                 expected.add("nxrs-simulation")
             expected = {workspace[name] for name in expected}
             expected.add(conditional)
+            if capability in {"imu", "gnss"} and target != "thumbv6m-none-eabi":
+                expected.update(latest)
             host = host_dependencies(metadata, expected)
             label = f"{capability}-{label}"
             target = target or host_target

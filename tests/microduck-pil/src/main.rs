@@ -3,9 +3,9 @@
 
 mod ble_control;
 
-use os::execution::probe::{self, Heap, Snapshot};
 use microduck::CONTROL_HZ;
 use microduck_pil::Session;
+use os::execution::probe::{self, Heap, Snapshot};
 use std::io::{self, Write};
 use std::mem::size_of;
 use std::process::ExitCode;

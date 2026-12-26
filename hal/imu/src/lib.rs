@@ -7,8 +7,6 @@ mod device_state;
 mod platform;
 #[cfg(feature = "playback")]
 mod playback;
-#[cfg(feature = "probe")]
-pub mod probe;
 #[cfg(any(
     test,
     feature = "playback",
@@ -18,9 +16,13 @@ pub mod probe;
 ))]
 mod session;
 pub mod stream;
+#[cfg(any(test, platform = "nuttx"))]
+mod temperature;
 #[cfg(test)]
 mod test_support;
-pub use api::{AppliedConfig, Config, Device, DeviceError, Event, ImuSample, Session};
+pub use api::{
+    AppliedConfig, Config, Device, DeviceError, Event, ImuSample, Session, TemperatureReading,
+};
 pub use messaging::{DeliveryError, Rejected};
 /// Construction for platform catalogues; applications use their named device accessors.
 pub use platform::construction;

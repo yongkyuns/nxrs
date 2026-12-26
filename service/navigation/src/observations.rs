@@ -24,6 +24,7 @@ pub struct Observation {
 #[derive(Clone, Copy)]
 pub enum Measurement {
     Imu(usize, imu::ImuSample),
+    Temperature(usize, imu::TemperatureReading),
     Gnss(gnss::GnssFix),
 }
 
@@ -64,6 +65,9 @@ impl Observation {
     pub fn measurement(&self) -> Option<Measurement> {
         match self.input {
             Input::Imu(index, imu::Event::Sample(sample)) => Some(Measurement::Imu(index, sample)),
+            Input::Imu(index, imu::Event::Temperature(reading)) => {
+                Some(Measurement::Temperature(index, reading))
+            }
             Input::Gnss(gnss::Event::Fix(fix)) => Some(Measurement::Gnss(fix)),
             _ => None,
         }

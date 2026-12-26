@@ -22,6 +22,16 @@ const ALLOC_FAILURE_DIFF: &[u8] = include_bytes!(
     "../../../upstream/rust-std/patches/0019-nuttx-immediate-allocation-failure.patch"
 );
 
+/// Use the prepared NuttX libc for ordinary Cargo dependencies as well as std.
+pub fn libc_override_config(sysroot: &Path) -> Result<String> {
+    let libc = sysroot.join(LIBRARY).join("libc-nuttx");
+    let path = libc.to_str().ok_or("prepared libc path must be UTF-8")?;
+    Ok(format!(
+        "paths=[{}]",
+        serde_json::to_string(path).map_err(|e| e.to_string())?
+    ))
+}
+
 fn allocation_blobs(sdk: &str) -> (&'static str, &'static str) {
     if sdk == "esp-1.100.0.0" {
         (

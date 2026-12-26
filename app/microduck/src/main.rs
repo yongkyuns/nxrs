@@ -3,8 +3,8 @@
 
 mod profile;
 
-use os::execution::probe::{self, Heap, Snapshot};
 use microduck::{Command, Controller, Sensors, CONTROL_HZ, JOINT_COUNT, MODEL_BYTES, MODEL_MACS};
+use os::execution::probe::{self, Heap, Snapshot};
 use profile::{next_release, Timing, PERIOD};
 use std::io::{self, Write};
 use std::mem::size_of;

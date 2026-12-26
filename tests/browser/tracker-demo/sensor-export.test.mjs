@@ -30,14 +30,14 @@ test('standard Protobuf fixture decodes across arbitrary TLS read boundaries', (
 });
 
 test('invalid batch and explicit terminal loss fail before delivery', () => {
-    for (const field of ['bad', 'overflow']) {
+    for (const field of ['bad', 'overflow', 'temperature_batch']) {
         const frames = new TrackerFrames();
         const measurements = [];
         assert.throws(() => {
             for (const frame of frames.receive(Buffer.concat([summary, bytes(field)]))) {
                 if (frame.measurements) measurements.push(...frame.measurements);
             }
-        }, field === 'bad' ? /Invalid Protobuf/ : /source 2, sequence 200/);
+        }, field === 'overflow' ? /source 2, sequence 200/ : /Invalid Protobuf/);
         assert.deepEqual(measurements, []);
     }
 });

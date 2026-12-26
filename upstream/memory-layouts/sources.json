@@ -115,6 +115,24 @@
     {
       "repository": "apache/nuttx",
       "revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+      "path": "boards/arm/nrf53/nrf5340-dk/configs/nsh_cpuapp/defconfig",
+      "url": "https://raw.githubusercontent.com/apache/nuttx/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf53/nrf5340-dk/configs/nsh_cpuapp/defconfig",
+      "local": "sources/nuttx/boards/arm/nrf53/nrf5340-dk/configs/nsh_cpuapp/defconfig",
+      "sha256": "c899222d9ac578d2c56089c51ed79b168074a8da565518885e3b975230233c51",
+      "bytes": 1142
+    },
+    {
+      "repository": "apache/nuttx",
+      "revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+      "path": "boards/arm/nrf53/nrf5340-dk/scripts/flash_app.ld",
+      "url": "https://raw.githubusercontent.com/apache/nuttx/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf53/nrf5340-dk/scripts/flash_app.ld",
+      "local": "sources/nuttx/boards/arm/nrf53/nrf5340-dk/scripts/flash_app.ld",
+      "sha256": "a5567cbaf3a3e49cdff23f4a4b494945894ebccc0a308c8a446a1b736c94a0ac",
+      "bytes": 3444
+    },
+    {
+      "repository": "apache/nuttx",
+      "revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
       "path": "boards/arm/rp23xx/raspberrypi-pico-2/configs/nsh/defconfig",
       "url": "https://raw.githubusercontent.com/apache/nuttx/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/rp23xx/raspberrypi-pico-2/configs/nsh/defconfig",
       "local": "sources/nuttx/boards/arm/rp23xx/raspberrypi-pico-2/configs/nsh/defconfig",

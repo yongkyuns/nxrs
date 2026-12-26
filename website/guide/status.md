@@ -46,6 +46,7 @@ Run `cargo nxrs platforms` in the NXRS checkout to list the platform families. T
 | `wroom` | ESP32-S3 WROOM/Freenove NuttX products | The selected product, peripherals, memory, and boot configuration |
 | `cores3` | M5Stack CoreS3 NuttX configuration | Physical shared-clock validation passed. Recorded-video tests measured 6.34–9.97 decoded FPS with detection against a 10 FPS goal. Check the selected camera, sensor module and wiring. |
 | `pico2w` | Pico 2 W / RP2350 NuttX configuration | Recorded-frame TCP loopback and Wi-Fi video at steady 17 FPS passed on hardware. The corrected recorded-navigation path passes the Cortex-M33 emulator. A complete physical Pico navigation run remains open. |
+| `nrf5340` | nRF5340 DK application-core NuttX link qualification | Rust std cross-link and hard-float ABI passed. Nordic boot, radio, RTC and peripheral operation await qualification. |
 | `web` | Emscripten thread qualification | Worker/thread setup; hardware HALs remain unbound |
 
 The ESP32-S3 and ARM QEMU profiles are explicit qualification inputs, separate from board-family defaults. Browser threading is a separate execution path from a stock `wasm32-unknown-unknown` build; blocking firmware entry points do not run on the browser UI thread. See [Browser threads](../../docs/browser-threads.md).

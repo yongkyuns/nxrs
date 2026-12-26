@@ -21,6 +21,7 @@ impl<const READERS: usize> Publisher<READERS> {
                 false
             }
             Event::Failed(_) => self.0.fail(),
+            Event::Temperature(_) => false,
         }
     }
     pub fn state(&self) -> SourceState {
@@ -51,7 +52,7 @@ pub fn start(
     device: &'static impl Device,
     sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
 ) -> Result<Handle, DeviceError> {
-    open(device, None, sink)
+    open(device, None, false, sink)
 }
 /// Optional pause/status control of the same direct acquisition. No second
 /// worker or message inbox is created. The control owner receives a retained
@@ -75,7 +76,19 @@ pub fn start_published<const READERS: usize>(
     mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
 ) -> Result<Handle, DeviceError> {
     let fault = publisher.state();
-    open(device, Some(fault), move |event| {
+    open(device, Some(fault), false, move |event| {
+        publisher.record(event);
+        sink(event)
+    })
+}
+/// Publish motion and deliver temperature events through the same ordered sink.
+pub fn start_with_temperature<const READERS: usize>(
+    device: &'static impl Device,
+    mut publisher: Publisher<READERS>,
+    mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    let fault = publisher.state();
+    open(device, Some(fault), true, move |event| {
         publisher.record(event);
         sink(event)
     })
@@ -83,9 +96,10 @@ pub fn start_published<const READERS: usize>(
 fn open(
     device: &'static impl Device,
     fault: Option<SourceState>,
+    recording: bool,
     mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
 ) -> Result<Handle, DeviceError> {
-    let result = device.open_default(move |event| {
+    let callback = move |event| {
         let original = event;
         sink(Received {
             value: event,
@@ -95,13 +109,23 @@ fn open(
             value: original,
             error: error.error,
         })
-    });
+    };
+    let result = if recording {
+        device
+            .default_config()
+            .and_then(|config| device.open_with_temperature(config, callback))
+            .map(|(session, _)| Box::new(session) as Box<dyn Session + Send>)
+    } else {
+        device
+            .open_default(callback)
+            .map(|session| Box::new(session) as Box<dyn Session + Send>)
+    };
     match result {
         Ok(session) => {
             #[cfg(feature = "probe")]
             log::info!(target: "imu", "acquisition started");
             Ok(Handle {
-                session: Some(Box::new(session)),
+                session: Some(session),
                 fault,
             })
         }

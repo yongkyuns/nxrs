@@ -12,10 +12,8 @@
     !defined(CONFIG_ESPRESSIF_I2S0_ROLE_MASTER) || \
     !defined(CONFIG_ESPRESSIF_I2S0_DATA_BIT_WIDTH_32BIT) || \
     CONFIG_ESPRESSIF_I2S0_SAMPLE_RATE != 16000 || \
-    defined(CONFIG_ESPRESSIF_I2S0_TX) || defined(CONFIG_AUDIO_MULTI_SESSION) || \
-    defined(CONFIG_AUDIO_EXCLUDE_STOP) || !defined(CONFIG_PIPES) || \
-    CONFIG_DEV_PIPE_SIZE == 0
-#  error "Microphone capture needs receive-only ESP32-S3 audio and cancellation pipes"
+    defined(CONFIG_ESPRESSIF_I2S0_TX)
+#  error "Microphone capture needs receive-only ESP32-S3 audio"
 #endif
 
 _Static_assert(CONFIG_ESPRESSIF_I2S_MAXINFLIGHT >= 4,

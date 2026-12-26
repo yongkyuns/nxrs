@@ -45,6 +45,7 @@
         {"package": "nxrs-media-stream-service", "crate": "media_stream", "path": "service/media-stream", "summary": "Bounded multipart media streaming, HTTP sessions, and the versioned A/V contract."},
         {"package": "nxrs-person-detection-service", "crate": "person_detection", "path": "service/person-detection", "summary": "Bounded person inference sessions, presence policy, and versioned detection metadata."},
         {"package": "nxrs-navigation-services", "crate": "navigation", "path": "service/navigation", "summary": "Navigation observations, sensor fusion, estimation and optional bounded telemetry."},
+        {"package": "nxrs-health-service", "crate": "health_service", "path": "service/health", "summary": "Experimental wearable activity and pulse processing with timestamped observations and freshness."},
         {"package": "nxrs-telemetry-service", "crate": "telemetry", "path": "service/telemetry", "summary": "Bounded typed publication, report cadence and optional TLS delivery."},
         {"package": "nxrs-ui-service", "crate": "ui", "path": "service/ui", "summary": "Synchronous strip rendering, bitmap text, gestures and bounded chart history."},
         {"package": "nxrs-media-recording", "crate": "media_recording", "path": "service/media-recording", "summary": "Bounded frame recording, synchronous append and rollback, and queued file publication."},

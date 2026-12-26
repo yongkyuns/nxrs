@@ -12,9 +12,10 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | --- | --- | --- |
 | `aliases` | object | Logical capability names to device IDs. A bare capability selects the primary device. |
 | `aliases.*` | string | Device ID. |
-| `audio` | object. Required fields device, slot | Native audio capture endpoint. |
+| `audio` | object. Required fields device | Native audio capture endpoint. |
 | `audio.device` | string | Registered audio capture device. |
-| `audio.slot` | string. Allowed left, right | I²S capture slot. |
+| `audio.format` | string. Allowed stereo-pcm32, mono-pcm16. Default stereo-pcm32 | Native signed little-endian PCM format. |
+| `audio.slot` | string. Allowed left, right | Capture slot, required for stereo-pcm32 and omitted for mono-pcm16. |
 | `board` | string | NuttX BSP board and configuration in board:configuration form. |
 | `board-dir` | string | Custom board source directory relative to the declaring profile. |
 | `boot-watchdog-ms` | integer. Minimum 1. Maximum 300000. Default 9000 | Inherited boot watchdog timeout in milliseconds. |

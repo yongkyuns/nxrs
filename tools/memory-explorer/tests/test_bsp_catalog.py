@@ -51,7 +51,7 @@ class CatalogGeometryTests(unittest.TestCase):
 
     def test_every_retained_source_and_rust_selector_matches_the_reviewed_catalog(self):
         result = BSP.check()
-        self.assertEqual(result["boards"], 5)
+        self.assertEqual(result["boards"], 6)
         self.assertGreater(result["sources"], 10)
         self.assertLess(result["bytes"], 512 * 1024)
         manifest = read_json(REFERENCES / "sources.json")
@@ -150,6 +150,28 @@ class CatalogGeometryTests(unittest.TestCase):
             self.assertIn(f"CONFIG_RAM_SIZE={resource['size']}\n", config.read_text())
         self.assertEqual(sram["size"], 520 * 1024)
 
+    def test_nrf5340_application_core_geometry_matches_pinned_linker(self):
+        base = REFERENCES / "sources/nuttx/boards/arm/nrf53/nrf5340-dk"
+        script = (base / "scripts/flash_app.ld").read_text()
+        layout = read_json(LAYOUTS / "nrf5340-dk-cpuapp.json")
+        regions = {region["id"]: region for region in layout["regions"]}
+        flash = regions["nrf5340-cpuapp-flash"]
+        ram = regions["nrf5340-cpuapp-sram"]
+        shared = int(re.search(r"define RPTUN_SHMEM (0x[0-9a-fA-F]+)", script).group(1), 16)
+        for name, region in (("progmem", flash), ("datamem", ram)):
+            match = re.search(
+                rf"{name}\s*\([^)]*\)\s*:\s*ORIGIN\s*=\s*(0x[0-9a-f]+),\s*LENGTH\s*=\s*(\d+)K",
+                script)
+            self.assertEqual((region["start"], region["size"]),
+                             (int(match.group(1), 16), int(match.group(2)) * 1024))
+        self.assertEqual(shared, 32 * 1024)
+        shared_start = int(re.search(r"shmem.*ORIGIN\s*=\s*(0x[0-9a-f]+)", script).group(1), 16)
+        self.assertEqual(shared_start + shared, ram["start"] + ram["size"])
+        config = (base / "configs/nsh_cpuapp/defconfig").read_text()
+        self.assertIn("CONFIG_ARCH_CHIP_NRF5340_CPUAPP=y", config)
+        self.assertIn(f"CONFIG_RAM_SIZE={ram['size']}", config)
+        self.assertEqual(layout["physical_resources"][0]["size"], ram["size"])
+
     def test_descriptor_banks_partition_storage_and_cpu_windows_are_unambiguous(self):
         catalog = read_json(LAYOUTS / "catalog.json")
         for filename in {board["layout"] for board in catalog["boards"]}:
@@ -245,7 +267,7 @@ class RefreshAdmissionTests(unittest.TestCase):
         (self.references / item["local"]).unlink()
         with mock.patch.object(BSP.urllib.request, "urlopen", side_effect=lambda request, timeout: io.BytesIO(responses[request.full_url])):
             result = BSP.download(self.layouts, self.references)
-        self.assertEqual(result["boards"], 5)
+        self.assertEqual(result["boards"], 6)
         self.assertEqual((self.references / item["local"]).read_bytes(), responses[item["url"]])
 
 
