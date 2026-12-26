@@ -14,8 +14,8 @@ use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
 use connectivity::{Endpoint, Route, RoutePolicy, Session as _, WifiAuth};
 use maps::wire::Response;
 use maps::{Key, Tile};
-use navigation_telemetry::observations::ObservationReader;
-use navigation_telemetry::{
+use navigation::observations::ObservationReader;
+use navigation::telemetry::{
     radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Position, Snapshot,
 };
 pub(super) use remote::Relays;
@@ -115,11 +115,13 @@ fn uuid(last: u8) -> Uuid {
 pub fn capture(
     scales: [Option<[u32; 2]>; 2],
     imu_rates_millihz: [Option<u32>; 2],
+    temperature_sources: [bool; 2],
     reserve_export: bool,
 ) -> CaptureConfig {
     CaptureConfig {
         scales,
         imu_rates_millihz,
+        temperature_sources,
         // The selected product profiles configure a 500 ms navigation period.
         // This is a product assumption, not a rate discovered by the GNSS HAL.
         gnss_rate_millihz: 2_000,
@@ -458,8 +460,8 @@ fn run(
 ) -> Result<(), Error> {
     // Pairing from the display can spawn this worker after the display has
     // taken its fixed background priority.
-    match execution::configure_current(execution::Priority::Normal) {
-        Ok(()) | Err(execution::Error::Unsupported) => {}
+    match os::execution::configure_current(os::execution::Priority::Normal) {
+        Ok(()) | Err(os::execution::Error::Unsupported) => {}
         Err(error) => return Err(Error::Priority(error)),
     }
     telemetry.capture.register_owner();

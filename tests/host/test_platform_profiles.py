@@ -184,6 +184,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-std-qualification": {},
                             "nrf5340-dk": {},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
+                            "nrf5340-dk-rtc": {},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -246,6 +247,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
+                expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}

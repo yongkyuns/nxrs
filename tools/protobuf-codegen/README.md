@@ -49,7 +49,7 @@ files. Include the generated module with
 the schema directory and compiler override, and fails when no schema remains. Generated firmware Rust belongs in
 build output. The host compiler and generator never enter the target binary.
 
-[Motion Tracker sensor export](../../service/navigation-telemetry/README.md#protobuf-sensor-export)
+[Motion Tracker sensor export](../../service/navigation/README.md#protobuf-sensor-export)
 uses this workflow for a real bounded telemetry protocol.
 
 For the browser tracker peer, generate the offline decoder with the pinned
@@ -57,15 +57,15 @@ JavaScript tools. From the repository root:
 
 ```sh
 pnpm --dir tools/protobuf-codegen/browser install --frozen-lockfile
-tools/protobuf-codegen/browser/generate.sh service/navigation-telemetry/proto/sensor.proto \
+tools/protobuf-codegen/browser/generate.sh service/navigation/proto/sensor.proto \
   tests/browser/tracker-demo/sensor.pb.mjs
 ```
 
 For the iPhone, use `protoc-gen-swift` from the SwiftProtobuf 1.29.0 release:
 
 ```sh
-protoc -I service/navigation-telemetry/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
-  service/navigation-telemetry/proto/sensor.proto
+protoc -I service/navigation/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
+  service/navigation/proto/sensor.proto
 ```
 
 The bundled browser decoder and Swift peer source are checked-in client

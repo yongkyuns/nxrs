@@ -67,9 +67,9 @@ drive runs its tracker entry directly and displays its firmware console output.
 ## What runs where
 
 <figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-product.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor services, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-product-dark.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor services, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
-  <figcaption>The quick ESP32-S3 profile selects the resources for the same portable application. The sensor services keep acquisition handles, the UI reads normalized observations, and communications owns export and pairing. The native drivers and the emulated devices run beneath those interfaces. <a href="../../docs/assets/nxrs-motion-tracker-product.svg">Open the system diagram</a>.</figcaption>
+  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-product.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor streams, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
+  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-product-dark.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor streams, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
+  <figcaption>The quick ESP32-S3 profile selects the resources for the same portable application. The application keeps sensor acquisition handles, the UI reads normalized observations, and communications owns export and pairing. The native drivers and the emulated devices run beneath those interfaces. <a href="../../docs/assets/nxrs-motion-tracker-product.svg">Open the system diagram</a>.</figcaption>
 </figure>
 
 ### How samples move between components
@@ -85,9 +85,9 @@ on the HAL acquisition tasks to three reusable service paths.
 
 | Data contract | Delivery and consumer |
 | --- | --- |
-| Latest observations | [Telemetry publication](../../service/navigation-telemetry/src/observations.rs) retains current readings for the dashboard and communications. |
+| Latest observations | [Navigation observations](../../service/navigation/src/observations.rs) retains current readings for the dashboard and communications. |
 | IMU and GNSS events | [Navigation fusion](../../service/navigation/src/fusion.rs) accepts events through a bounded inbox and computes estimates on one worker. |
-| Ordered measurements | [Telemetry capture](../../service/navigation-telemetry/src/export.rs) reserves a bounded pool when full-rate export is admitted. The communications worker drains it when exporting, with explicit loss and fault reporting. |
+| Ordered measurements | [Telemetry capture](../../service/navigation/src/telemetry/export.rs) reserves a bounded pool when full-rate export is admitted. The communications worker drains it when exporting, with explicit loss and fault reporting. |
 
 The [application runtime](../../app/motion-tracker/src/runtime.rs) waits on its
 32-slot inbox for touch, link changes, sensor faults and clock samples. Raw
@@ -144,7 +144,7 @@ let primary = device::imu();
 let secondary = device::imu::secondary();
 ```
 
-The sensor composition passes these references to the IMU service, wiring the
+The sensor composition opens these references through the IMU HAL, wiring the
 portable endpoints shown above.
 
 On the [physical CoreS3 profile](../../platform/cores3/profiles/m5stack-cores3-dual-imu.toml),
@@ -244,7 +244,7 @@ Bluetooth host through emulated UART2 in the quick demo or the RAM UART in
 the recorded drive. The ESP32-S3 interrupt matrix handles the quick demo
 UART interrupts. The GATT characteristics carry encrypted TLS
 records. The browser and iPhone clients prefer notification-based Protobuf
-export, using the [shared sensor schema](../../service/navigation-telemetry/README.md#protobuf-sensor-export).
+export, using the [shared sensor schema](../../service/navigation/README.md#protobuf-sensor-export).
 The central acknowledges received ciphertext offsets, and the peer checks
 consecutive sequences for each source. The sensor-reading counter advances
 with the decoded samples after TLS authentication. Radio airtime and the
