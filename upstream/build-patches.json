@@ -175,7 +175,9 @@
       "0204-nvs-transfer-and-record-integrity.patch",
       "0205-bluetooth-notification-capacity.patch",
       "0206-bluetooth-uart-complete-packets.patch",
-      "0207-tickless-watchdog-use-native-tick-cancel.patch"
+      "0207-tickless-watchdog-use-native-tick-cancel.patch",
+      "0213-nrf53-qspi-bounded-dma.patch",
+      "0214-mx25rxx-bounded-media-completion.patch"
     ]
   },
   "mcuboot": {
