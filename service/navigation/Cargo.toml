@@ -28,7 +28,7 @@ nxrs-telemetry-service = { path = "../telemetry", optional = true }
 micropb = { version = "=0.8.0", default-features = false, features = ["encode", "enable-64bit", "container-arrayvec-0-7"], optional = true }
 arrayvec = { version = "0.7", default-features = false, optional = true }
 nxrs-connectivity-service = { path = "../connectivity", default-features = false, optional = true }
-nxrs-tls = { path = "../../hal/tls", optional = true }
+nxrs-tls = { path = "../../shared/tls", optional = true }
 nxrs-map-service = { path = "../../shared/map", optional = true }
 nxrs-text = { path = "../../shared/text", optional = true }
 nxrs-log-router = { path = "../logging", optional = true }

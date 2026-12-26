@@ -24,9 +24,9 @@ The rules are defined in [HAL architecture](hal-platform-architecture.md) and
 | Operation | Canonical API | Availability |
 | --- | --- | --- |
 | File-backed frame replay | `camera::replay::open(...)` | Nondefault `nxrs-camera/replay` feature. |
-| Bounded queued directory recording | `storage::recording::FileRecorder::create_new(path, StorageLimits)` | Nondefault `nxrs-storage/recording` feature. |
-| Read one committed frame record | `storage::recording::read_record(path, max_frame_bytes)` | Same `recording` feature. |
-| Synchronous append/rollback record file | `storage::create_record_file(path, max_records, max_frame_bytes)` | Configured NuttX acquisition; `Unsupported` elsewhere. |
+| Bounded queued directory recording | `media_recording::recording::FileRecorder::create_new(path, StorageLimits)` | Nondefault `nxrs-media-recording/recording` feature. |
+| Read one committed frame record | `media_recording::recording::read_record(path, max_frame_bytes)` | Same `recording` feature. |
+| Synchronous append/rollback record file | `media_recording::recording::record_file(file, max_records, max_frame_bytes)` | Optional `recording` feature; caller supplies an exclusively created empty file. |
 | UDP datagrams | `std::net::UdpSocket` | Qualified standard-library path. |
 
 Replay and recording use explicit Rust Cargo features. UDP uses the standard
@@ -125,7 +125,7 @@ never treated as evidence that the current build succeeded.
 | [Cargo graph controls](../tools/build/tests/cargo_graph.rs) | Defaults, optional/target dependencies, aliases, compiler/configuration forwarding and excluded nonproduction edges. |
 | [Native helper ownership](../tools/build/tests/nuttx_helper_ownership.rs) and [header freshness](../tools/build/tests/native_header_freshness.rs) | Compile/link only consumed helpers; rerun or fail after header/source/configuration changes. |
 | [Reuse controls](../tools/build/src/reuse.rs) | Matching bytes, changed configuration, interrupted builds, explicit clean and unchanged-file timestamps. |
-| [Storage faults](../hal/storage/src/file_tests.rs), [worker lifecycle](../hal/storage/src/recording/writer.rs) and [UDP qualification](../tests/nuttx-std/udp) | Rollback, poisoning, bounded buffers, barriers, completion, packet bytes, rejection and distinct empty-packet behavior. |
+| [Storage faults](../service/media-recording/src/file_tests.rs), [worker lifecycle](../service/media-recording/src/recording/writer.rs) and [UDP qualification](../tests/nuttx-std/udp) | Rollback, poisoning, bounded buffers, barriers, completion, packet bytes, rejection and distinct empty-packet behavior. |
 | [Native composition](../tests/native/tests/native.rs) | Independently decode persisted frames and UDP datagrams under unset/mock/host profiles; cover consumer restart, cleanup and small-stack buffers. |
 
 The portable workflow runs native consumers on Linux, macOS and Windows and
@@ -140,7 +140,7 @@ python3 -m unittest discover -s tests/host -p test_architecture.py -v
 python3 -m unittest discover -s tests/host -p test_hal_boundaries.py -v
 python3 -m unittest discover -s tests/host -p test_hal_isolation.py -v
 cargo test --locked -p nxrs-build-support -p nxrs-detector-build-support -p nxrs-build
-cargo test --locked -p nxrs-storage --features recording
+cargo test --locked -p nxrs-media-recording --features recording
 cargo run --locked -p nxrs-std-udp -- pass
 python3 -m unittest discover -s tests/host -p test_external_consumers.py -v
 python3 tests/native/qualify.py

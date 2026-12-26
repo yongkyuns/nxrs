@@ -153,7 +153,7 @@ the same native clock at both ends and includes the trailing snapshot's work.
 Heap and stack peaks are lifetime observations, not reset for this run. The
 `after_report` snapshot also observes stack use from the preceding report output.
 Equal heap endpoints do not prove absence of temporary allocations. See the
-[execution probe](../../hal/execution/README.md) for counter scopes and overhead.
+[execution probe](../../shared/execution/README.md) for counter scopes and overhead.
 
 A physical control loop passes the end of each 20 ms period as the shared
 deadline for acquisition, inference and servo delivery. `control_tick` skips

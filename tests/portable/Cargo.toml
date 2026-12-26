@@ -8,5 +8,5 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 nxrs-camera = { path = "../../hal/camera" }
-nxrs-storage = { path = "../../hal/storage" }
+nxrs-media-recording = { path = "../../service/media-recording" }
 nxrs-camera-test-support = { path = "../camera-support" }

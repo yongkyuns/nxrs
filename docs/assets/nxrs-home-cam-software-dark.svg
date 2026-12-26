@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="1060" viewBox="0 0 800 1060" role="img" aria-labelledby="title description">
   <title id="title">Home Cam production software communication</title>
-  <desc id="description">A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the media-stream service and TLS HAL over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.</desc>
+  <desc id="description">A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the media-stream service and TLS library over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8199B1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -118,7 +118,7 @@
   <g id="node-tls" data-panel="true">
     <rect x="44" y="872" width="344" height="92" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="216" y="904" text-anchor="middle" class="label" font-size="22">TLS HAL</text>
+    <text x="216" y="904" text-anchor="middle" class="label" font-size="22">TLS library</text>
     <text x="216" y="931" text-anchor="middle" class="subtitle">Encrypted TCP via std::net</text>
   </g>
   <path id="edge-stream-tls" data-from="stream" data-to="tls" d="M216 826 V870" class="edge"/>

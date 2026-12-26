@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use camera_test_support::CameraProduct;
 use camera::{Camera, Capture, DeviceError, Format, Frame, PixelFormat, ReplayCamera};
-use storage::recording::{read_record, FileRecorder, StorageLimits};
-use storage::Storage;
+use media_recording::recording::{read_record, FileRecorder, StorageLimits};
+use media_recording::Storage;
 use camera_test_support::packet::udp::UdpTransport;
 use camera_test_support::packet::PacketSink;
 use camera_test_support::Error;
@@ -43,11 +43,11 @@ fn frame(sequence: u64) -> Frame<'static> {
     Frame { sequence, capture: Capture { format: FORMAT, len: 4, timestamp_ms: sequence * 10 }, bytes: &[7; 4] }
 }
 
-fn flush(storage: &mut FileRecorder) -> Result<(), storage::DeviceError> {
+fn flush(storage: &mut FileRecorder) -> Result<(), media_recording::DeviceError> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match storage.flush() {
-            Err(storage::DeviceError::Busy) if Instant::now() < deadline => thread::yield_now(),
+            Err(media_recording::DeviceError::Busy) if Instant::now() < deadline => thread::yield_now(),
             result => return result,
         }
     }
@@ -124,11 +124,11 @@ fn existing_session_and_committed_record_are_never_overwritten() {
     let committed = record_path(&directory, 1);
     fs::write(&committed, b"existing record").unwrap();
     storage.append(frame(1)).unwrap();
-    assert_eq!(flush(&mut storage), Err(storage::DeviceError::Io));
+    assert_eq!(flush(&mut storage), Err(media_recording::DeviceError::Io));
     assert_eq!(fs::read(committed).unwrap(), b"existing record");
     assert!(!directory.join("00000000000000000001.part").exists());
-    assert_eq!(storage.append(frame(2)), Err(storage::DeviceError::Io));
-    assert_eq!(storage.finish(), Err(storage::DeviceError::Io));
+    assert_eq!(storage.append(frame(2)), Err(media_recording::DeviceError::Io));
+    assert_eq!(storage.finish(), Err(media_recording::DeviceError::Io));
 }
 
 #[test]
@@ -136,10 +136,10 @@ fn disk_adapter_rejects_invalid_frames_and_enforces_quota() {
     let temp = Temp::new();
     let directory = temp.join("records");
     let mut storage = FileRecorder::create_new(&directory, StorageLimits { max_records: 1, ..limits() }).unwrap();
-    assert_eq!(storage.append(frame(0)), Err(storage::DeviceError::InvalidData));
-    assert_eq!(storage.append(Frame { bytes: &[7; 3], ..frame(1) }), Err(storage::DeviceError::InvalidData));
+    assert_eq!(storage.append(frame(0)), Err(media_recording::DeviceError::InvalidData));
+    assert_eq!(storage.append(Frame { bytes: &[7; 3], ..frame(1) }), Err(media_recording::DeviceError::InvalidData));
     storage.append(frame(1)).unwrap();
-    assert_eq!(storage.append(frame(2)), Err(storage::DeviceError::Full));
+    assert_eq!(storage.append(frame(2)), Err(media_recording::DeviceError::Full));
     flush(&mut storage).unwrap();
     storage.finish().unwrap();
     assert_eq!(fs::read_dir(directory).unwrap().count(), 1);
@@ -206,7 +206,7 @@ fn shared_services_compose_real_replay_disk_and_udp_adapters() {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match product.recorder.stop(&mut product.recordings) {
-            Err(Error::Recording(RecordingError::Device(storage::DeviceError::Busy))) if Instant::now() < deadline => thread::yield_now(),
+            Err(Error::Recording(RecordingError::Device(media_recording::DeviceError::Busy))) if Instant::now() < deadline => thread::yield_now(),
             result => { result.unwrap(); break; }
         }
     }
@@ -219,7 +219,7 @@ fn shared_services_compose_real_replay_disk_and_udp_adapters() {
         let report = product.shutdown();
         report.camera.unwrap();
         match report.recorder {
-            Err(Error::Recording(RecordingError::Device(storage::DeviceError::Busy))) if Instant::now() < deadline => thread::yield_now(),
+            Err(Error::Recording(RecordingError::Device(media_recording::DeviceError::Busy))) if Instant::now() < deadline => thread::yield_now(),
             result => { result.unwrap(); break; }
         }
     }

@@ -2,7 +2,7 @@
 name = "nxrs-camera"
 version.workspace = true
 edition.workspace = true
-build = "../../tools/build-support/cargo/hal.rs"
+build = "../../tools/build-support/cargo/capability.rs"
 
 [lib]
 name = "camera"
@@ -25,7 +25,7 @@ name = "native_replay"
 required-features = ["replay"]
 
 [package.metadata.nxrs]
-kind = "hal-capability"
+kind = "capability"
 platforms = ["mock", "linux", "macos", "windows", "nuttx"]
 
 [build-dependencies]
@@ -34,4 +34,4 @@ nxrs-build-support = { path = "../../tools/build-support" }
 [dependencies]
 cfg-if = "=1.0.5"
 jpeg-encoder = { path = "../../vendor/jpeg-encoder", version = "=0.6.1", default-features = false, features = ["std"], optional = true }
-nxrs-execution = { path = "../execution", optional = true }
+nxrs-execution = { path = "../../shared/execution", optional = true }

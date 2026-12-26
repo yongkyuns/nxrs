@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "hal/time/src/platform/nuttx/ffi/time.c"
+SOURCE = ROOT / "shared/time/src/platform/nuttx/ffi/time.c"
 FAKES = r"""
 #include <errno.h>
 #include <stdint.h>

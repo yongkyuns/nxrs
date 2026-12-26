@@ -15,7 +15,7 @@ default = []
 controller = ["dep:time"]
 
 [dependencies]
-time = { package = "nxrs-time", path = "../../../hal/time", optional = true }
+time = { package = "nxrs-time", path = "../../../shared/time", optional = true }
 
 [package.metadata.nxrs]
 qualification-only = true

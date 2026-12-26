@@ -180,11 +180,11 @@ heap allocation. The maintained native suite passes 14 unittest groups covering
 23 contracts at each of three tick sizes, plus six checks with adjustment
 disabled, using the actual old/new sources and nonrecovering UBSan.
 
-## Scope and planned `hal/time` boundary
+## Scope and planned `shared/time` boundary
 
 This experiment does not qualify ESP32-S3, Pico 2 W, protected builds, or another timer configuration. It has no enabled RTC or deep-sleep path. RTC validity and oscillator drift, retained time through power states, wake-up restoration, monotonic behavior across suspend, and subsequent synchronization with GNSS or NTP remain separate board and service work. The fixed seed is a test input, not time acquired from an external source.
 
-[`hal/time`](../../../hal/time/README.md) exposes clock capabilities and typed step, adjustment, query and cancellation controls. Native ABI translation stays private to its NuttX provider. Ordinary time reads and waits use Rust `std`, and hardware RTC access belongs to `hal/rtc`. This fixture establishes the backend requirements. The [time synchronization fixture](../time-sync/README.md) exercises the HAL from Rust.
+[`shared/time`](../../../shared/time/README.md) exposes clock capabilities and typed step, adjustment, query and cancellation controls. Native ABI translation stays private to its NuttX provider. Ordinary time reads and waits use Rust `std`, and hardware RTC access belongs to `hal/rtc`. This fixture establishes the backend requirements. The [time synchronization fixture](../time-sync/README.md) exercises the HAL from Rust.
 
 The first adjustment provider must require the repaired software backend and
 both public configuration flags. Other architecture/RTC adjustment paths can

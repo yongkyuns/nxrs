@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use camera_test_support::{CameraProduct, Error as AppError};
 use camera::{Camera, Capture, DeviceError, Format, PixelFormat, ReplayCamera};
-use storage::recording::{read_record, FileRecorder, StorageLimits};
+use media_recording::recording::{read_record, FileRecorder, StorageLimits};
 use camera_test_support::packet::udp::UdpTransport;
 use camera::capture::{Error as CameraError, Frames, Session};
 use camera_test_support::recording::Error as RecordingError;
@@ -54,7 +54,7 @@ fn full_sized_native_product_runs_on_a_128_kib_stack() {
             let report = product.shutdown();
             report.camera.unwrap();
             match report.recorder {
-                Err(AppError::Recording(RecordingError::Device(storage::DeviceError::Busy))) if Instant::now() < deadline => thread::yield_now(),
+                Err(AppError::Recording(RecordingError::Device(media_recording::DeviceError::Busy))) if Instant::now() < deadline => thread::yield_now(),
                 result => { result.unwrap(); break; }
             }
         }

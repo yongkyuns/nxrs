@@ -7,7 +7,7 @@ on:
       - 'app/home-cam/**'
       - 'service/person-detection/**'
       - 'hal/detector/src/api.rs'
-      - 'hal/tls/**'
+      - 'shared/tls/**'
       - 'tests/tls/**'
       - 'tests/nuttx-std/tls-identity/**'
       - 'upstream/mbedtls/**'

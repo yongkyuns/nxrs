@@ -1,7 +1,7 @@
 mod build_sdk;
 use std::{env, path::PathBuf};
 fn main() {
-    if nxrs_build_support::configure_hal().unwrap_or_else(|error| panic!("{error}")) == "none" {
+    if nxrs_build_support::configure_capability().unwrap_or_else(|error| panic!("{error}")) == "none" {
         return;
     }
     let directory = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());

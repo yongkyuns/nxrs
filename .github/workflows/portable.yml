@@ -164,7 +164,7 @@ jobs:
         run: cargo test --locked --manifest-path gateway/Cargo.toml -p nxrs-gateway-matter --lib
       - name: Real shared file and UDP APIs without hardware admission
         run: |
-          cargo test --locked -p nxrs-storage --features recording --test std_recording
+          cargo test --locked -p nxrs-media-recording --features recording --test std_recording
           cargo run --locked -p nxrs-std-udp -- pass
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
@@ -239,7 +239,7 @@ jobs:
       - name: Lint capability APIs, services and test composition
         env:
           NXRS_PLATFORM: ${{ matrix.platform }}
-        run: cargo clippy --locked -p nxrs-camera -p nxrs-storage -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
+        run: cargo clippy --locked -p nxrs-camera -p nxrs-media-recording -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
 
   no-std:
     name: No-std Cortex-M0 compile

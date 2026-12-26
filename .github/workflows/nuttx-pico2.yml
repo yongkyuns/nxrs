@@ -18,7 +18,7 @@ on:
       - 'tools/nuttx-version.py'
       - 'upstream/nuttx-apps/patches/**'
       - 'tools/apply-nuttx-patches.py'
-      - 'hal/tls/**'
+      - 'shared/tls/**'
       - 'hal/pulse/**'
       - 'hal/imu/**'
       - 'hal/gnss/**'

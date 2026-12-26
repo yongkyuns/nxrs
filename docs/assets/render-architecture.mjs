@@ -280,7 +280,7 @@ function trackerProduct(p) {
   ${edge('comms','radio-hal','M644 602 V632')}
   ${panel({id:'sensor-hal',x:44,y:634,w:224,h:144,title:'IMU / GNSS HALs',lines:['Acquisition workers','BMI270 / UBX drivers','I²C / UART handles']})}
   ${panel({id:'ui-hal',x:288,y:634,w:224,h:144,title:'UI device HALs',lines:['Display · touch · settings','Device handles','Native input / output']})}
-  ${panel({id:'radio-hal',x:532,y:634,w:224,h:144,title:'BLE / TLS HALs',lines:['GATT service','PSK TLS session','Native radio provider']})}
+  ${panel({id:'radio-hal',x:532,y:634,w:224,h:144,title:'BLE / TLS librarys',lines:['GATT service','PSK TLS session','Native radio provider']})}
   ${edge('sensor-hal','sensor-os','M156 778 V818')}
   ${edge('ui-hal','ui-os','M400 778 V818')}
   ${edge('radio-hal','radio-os','M644 778 V818')}
@@ -336,7 +336,7 @@ function homeCamProduct(p) {
 
 function trackerSoftware(p) {
   return guideFigure(p, 'Motion Tracker software communication',
-    'The IMU and GNSS HAL acquisition workers publish latest observations and deliver typed events directly on their acquisition tasks. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs to exchange sensor data and map requests and responses.', 990, `
+    'The IMU and GNSS HAL acquisition workers publish latest observations and deliver typed events directly on their acquisition tasks. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS librarys to exchange sensor data and map requests and responses.', 990, `
   ${group(p,'acquisition',24,20,752,194,'Acquisition tasks · HAL owns each device and worker')}
   ${panel({id:'imu-hal',x:44,y:70,w:344,h:129,title:'IMU HAL ×2',lines:['FIFO drain on IRQ or timer','Typed imu::Event','Publish latest sample'],accent:p.blue})}
   ${panel({id:'gnss-hal',x:412,y:70,w:344,h:129,title:'GNSS HAL',lines:['UART readiness · UBX parsing','Typed gnss::Event','Publish fixes and status'],accent:p.blue})}
@@ -363,7 +363,7 @@ function trackerSoftware(p) {
   ${edge('app','comms','M512 690 H530')}
   ${edge('comms','app','M532 722 H514')}
   ${panel({id:'ui-hal',x:288,y:822,w:224,h:104,title:'Display / touch HALs',lines:['Draw calls','Typed touch events']})}
-  ${panel({id:'radio',x:532,y:822,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS HALs','Sensor export ↔ maps']})}
+  ${panel({id:'radio',x:532,y:822,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS librarys','Sensor export ↔ maps']})}
   ${edge('app','ui-hal','M364 754 V820')}
   ${edge('ui-hal','app','M436 822 V756')}
   ${edge('comms','radio','M600 754 V820')}
@@ -377,7 +377,7 @@ function trackerSoftware(p) {
 
 function homeCamSoftware(p) {
   return guideFigure(p, 'Home Cam production software communication',
-    'A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the media-stream service and TLS HAL over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.', 1060, `
+    'A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the media-stream service and TLS library over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.', 1060, `
   ${panel({id:'camera',x:44,y:24,w:344,h:129,title:'Camera HAL',lines:['CaptureSession · camera + codec','History and staging storage','Borrowed Frame with identity'],accent:p.blue})}
   ${panel({id:'wifi',x:412,y:24,w:344,h:104,title:'Wi-Fi HAL',lines:['Station control and state','Native radio provider'],accent:p.blue})}
   ${panel({id:'connectivity',x:412,y:166,w:344,h:104,title:'Connectivity service',lines:['Caller-polled network state','Online status and deadlines']})}
@@ -407,7 +407,7 @@ function homeCamSoftware(p) {
   ${panel({id:'detector',x:412,y:722,w:344,h:104,title:'Detector HAL',lines:['Synchronous inference call','Model and compute provider']})}
   ${edge('tls-worker','stream','M216 672 V720')}
   ${edge('inference-worker','detector','M584 672 V720')}
-  ${panel({id:'tls',x:44,y:872,w:344,h:92,title:'TLS HAL',lines:['Encrypted TCP via std::net']})}
+  ${panel({id:'tls',x:44,y:872,w:344,h:92,title:'TLS library',lines:['Encrypted TCP via std::net']})}
   ${edge('stream','tls','M216 826 V870')}
   ${panel({id:'gateway',x:412,y:872,w:344,h:92,title:'Gateway',lines:['External video + metadata receiver'],accent:p.orange})}
   ${edge('tls','gateway','M388 918 H410')}
@@ -639,7 +639,7 @@ function serviceDependencies(p) {
   ${panel({ id: 'camera', x: 44, y: 204, w: 218, title: 'nxrs-camera', lines: ['capture::Session'], accent: p.blue })}
   ${panel({ id: 'recording-service', x: 290, y: 204, w: 218, title: 'Recording adapter', lines: ['Camera test support'] })}
   ${panel({ id: 'telemetry-service', x: 536, y: 204, w: 218, title: 'Packet summary', lines: ['Camera test support'] })}
-  ${panel({ id: 'storage', x: 290, y: 332, w: 218, h: 60, title: 'nxrs-storage', accent: p.blue })}
+  ${panel({ id: 'storage', x: 290, y: 332, w: 218, h: 60, title: 'Media recording', accent: p.blue })}
   ${panel({ id: 'transport', x: 536, y: 332, w: 218, h: 60, title: 'std::net / fixture' })}
   ${edge('fixture', 'camera', 'M272 148 V174 H153 V202')}
   ${edge('fixture', 'recording-service', 'M400 148 V202')}

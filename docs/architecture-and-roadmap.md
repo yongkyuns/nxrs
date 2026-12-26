@@ -119,7 +119,7 @@ This is the target structure, not a claim that these packages already exist:
 | `hal/imu/` | Public `nxrs-imu` facade |
 | `hal/imu/api/` | Common contract without backend dependencies |
 | `hal/imu/nuttx/`, `hal/imu/native/`, `hal/imu/web/`, `hal/imu/mock/` | Physical, OS and qualification providers where implemented |
-| `hal/gnss/`, `hal/camera/`, `hal/storage/` | The same capability-local organization |
+| `hal/gnss/`, `hal/camera/`, `service/media-recording/` | The same capability-local organization |
 | `driver/` | Repository-owned device protocols when needed |
 | `platform/`, `platform/nuttx/` | Board configuration and target startup/link integration |
 | `tools/` | Focused build and validation scripts |
@@ -492,7 +492,7 @@ the same ownership principles only when that concrete boundary is introduced.
 
 The demos acquire sensors through `nxrs-imu` and `nxrs-gnss`. Deployment binds IMU/GNSS to mock implementations for the event-demo qualification profiles. The HALs own acquisition and normalized publication.
 
-The native camera qualification uses `nxrs-camera` and `nxrs-storage`
+The native camera qualification uses `nxrs-camera` and `nxrs-media-recording`
 for replay and recording. UDP uses `std::net::UdpSocket`. Neither app nor service manifest
 names concrete provider packages.
 

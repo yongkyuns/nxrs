@@ -321,7 +321,7 @@ wall time added 372 B in Rust and 84 B in C. In a periodic loop, clock
 resolution and dispatch delay are more useful to measure than that flash
 difference. NXRS uses `Instant` to calculate deadlines and `SystemTime`
 for wall-clock reads. The time HAL supplies setting and adjustment.
-[Time HAL](../hal/time/README.md) · [Fixture measurements](../tests/rtos-bench/std-overhead/results/mps2-an521.json)
+[Time HAL](../shared/time/README.md) · [Fixture measurements](../tests/rtos-bench/std-overhead/results/mps2-an521.json)
 
 ## Networking
 

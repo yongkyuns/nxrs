@@ -1,7 +1,7 @@
 use camera::Camera;
 use camera::capture::{Progress as CaptureProgress, Session as CaptureSession};
 use crate::recording::RecordingService;
-use storage::Storage;
+use media_recording::Storage;
 use crate::packet_summary::TelemetryService;
 use crate::packet::PacketSink;
 use crate::{Error, Monitor, Progress, Recorder};

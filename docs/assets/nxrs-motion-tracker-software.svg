@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="990" viewBox="0 0 800 990" role="img" aria-labelledby="title description">
   <title id="title">Motion Tracker software communication</title>
-  <desc id="description">The IMU and GNSS HAL acquisition workers publish latest observations and deliver typed events directly on their acquisition tasks. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS HALs to exchange sensor data and map requests and responses.</desc>
+  <desc id="description">The IMU and GNSS HAL acquisition workers publish latest observations and deliver typed events directly on their acquisition tasks. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS librarys to exchange sensor data and map requests and responses.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -113,7 +113,7 @@
     <rect x="532" y="822" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
 
     <text x="644" y="854" text-anchor="middle" class="label" font-size="22">Connectivity service</text>
-    <text x="644" y="881" text-anchor="middle" class="subtitle">BLE / TLS HALs</text>
+    <text x="644" y="881" text-anchor="middle" class="subtitle">BLE / TLS librarys</text>
     <text x="644" y="906" text-anchor="middle" class="subtitle">Sensor export ↔ maps</text>
   </g>
   <path id="edge-app-ui-hal" data-from="app" data-to="ui-hal" d="M364 754 V820" class="edge"/>

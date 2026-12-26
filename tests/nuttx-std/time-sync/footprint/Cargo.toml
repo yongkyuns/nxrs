@@ -12,7 +12,7 @@ default = []
 controller = ["dep:time", "dep:time-sync"]
 
 [dependencies]
-time = { package = "nxrs-time", path = "../../../../hal/time", optional = true }
+time = { package = "nxrs-time", path = "../../../../shared/time", optional = true }
 time-sync = { package = "nxrs-time-sync-contract", path = "..", features = ["controller"], optional = true }
 
 [package.metadata.nxrs]

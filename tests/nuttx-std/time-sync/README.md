@@ -1,6 +1,6 @@
 # System wall-clock qualification
 
-This fixture exercises `hal/time` through its public Rust API and drives
+This fixture exercises `shared/time` through its public Rust API and drives
 Motion Tracker's [clock controller](CONTROLLER.md) with synthetic UTC
 observations. Ordinary wall-clock and monotonic reads use `SystemTime` and
 `Instant`. Fixture native code observes the independent APB timer and applies

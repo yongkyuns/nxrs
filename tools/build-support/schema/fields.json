@@ -20,7 +20,7 @@
     "requires-qemu": {"type": "boolean", "description": "Whether the selected configuration requires QEMU."},
     "hal": {
       "type": "object",
-      "description": "Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.",
+      "description": "Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability.",
       "additionalProperties": {"type": "string", "description": "Provider name. The value none leaves a capability unbound."},
       "x-nxrs-overlay": true
     },

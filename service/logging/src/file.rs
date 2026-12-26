@@ -1,10 +1,10 @@
-use crate::{archive, install, Line};
+use crate::{Line, archive, install};
 use log::LevelFilter;
 use std::io::{self, Read};
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 

@@ -98,11 +98,11 @@ Run these commands from the NXRS checkout. The camera and storage tests enable s
 
 ```sh
 cargo test --locked -p nxrs-camera --features replay
-cargo test --locked -p nxrs-storage --features recording
+cargo test --locked -p nxrs-media-recording --features recording
 cargo run --locked -p nxrs-std-udp -- pass
 ```
 
-For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../hal/storage/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
+For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../service/media-recording/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
 
 ## IoT application structure
 

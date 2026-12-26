@@ -246,7 +246,7 @@ collector uploads, and the shared map and GNSS relay can each use one connection
 On ESP32-S3 the reservation requests 9,440 bytes per role, before allocator
 overhead. The TLS identity also provides one scratch workspace for record
 processing and BLE pairing. Allocation failure is reported by the communications
-owner. See [TLS memory budgets](../../hal/tls/README.md).
+owner. See [TLS memory budgets](../../shared/tls/README.md).
 
 ## Runtime failure handling
 
@@ -306,7 +306,7 @@ watchdog-reset timing guarantee.
 ## System logs through telemetry
 
 The `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` and inherited diagnostic
-profiles select [`hal/syslog`](../../hal/syslog/README.md). Rust `log` records and
+profiles select [`shared/syslog`](../../shared/syslog/README.md). Rust `log` records and
 native NuttX `syslog()` output share one native RAMLOG buffer. Rust lines retain
 their `[LEVEL target]` prefix and enter the native `syslog_write` channel once,
 without a second C formatting pass. Startup installs this sink before ordinary

@@ -1,4 +1,5 @@
 //! Product diagnostics use the selected system log and the existing link owner.
+use logging::system_log as syslog;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};

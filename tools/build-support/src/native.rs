@@ -193,7 +193,7 @@ pub fn build(capability: &Path, os: &str, target: &str, out: &Path) -> Result<Ve
         }
         if matches!(
             m["package"]["metadata"]["nxrs"]["kind"].as_str(),
-            Some("hal-capability" | "native-resource")
+            Some("capability" | "native-resource")
         ) {
             return Err(format!(
                 "{package} requires a prepared native archive; use cargo nxrs build"

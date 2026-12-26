@@ -2,13 +2,13 @@
 name = "nxrs-imu"
 version.workspace = true
 edition.workspace = true
-build = "../../tools/build-support/cargo/hal.rs"
+build = "../../tools/build-support/cargo/capability.rs"
 
 [lib]
 name = "imu"
 
 [package.metadata.nxrs]
-kind = "hal-capability"
+kind = "capability"
 diagnostic-features = ["probe"]
 platforms = ["mock", "nuttx", "simulation"]
 

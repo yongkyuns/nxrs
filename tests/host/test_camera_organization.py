@@ -54,7 +54,7 @@ class CameraOrganizationTests(unittest.TestCase):
 
     def test_shared_qualification_composition_does_not_enable_software_io(self):
         manifest = tomllib.loads((ROOT / 'tests/camera-support/Cargo.toml').read_text())
-        for name in ('nxrs-camera', 'nxrs-storage'):
+        for name in ('nxrs-camera', 'nxrs-media-recording'):
             self.assertFalse(manifest['dependencies'][name].get('features'))
         self.assertEqual(manifest.get('features'), {'udp': []})
 

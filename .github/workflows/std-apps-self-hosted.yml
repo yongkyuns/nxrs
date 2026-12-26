@@ -169,7 +169,7 @@ jobs:
           python3 tests/native/qualify.py
           export NXRS_PLATFORM=linux
           cargo +1.100.0 clippy --locked \
-            -p nxrs-camera -p nxrs-storage \
+            -p nxrs-camera -p nxrs-media-recording \
             -p nxrs-camera-test-support -p nxrs-native-integration \
             --lib -- -D warnings
           unset NXRS_PLATFORM
@@ -187,7 +187,7 @@ jobs:
               cargo +1.100.0 nxrs build "${app//-/_}-profile_${platform//-/_}" --dry-run
             done
             cargo +1.100.0 tree --locked -p "nxrs-$app" > "/tmp/$app-tree.txt"
-            ! grep -E 'nxrs-(imu|gnss|camera|storage)' "/tmp/$app-tree.txt"
+            ! grep -E 'nxrs-(imu|gnss|camera|media-recording)' "/tmp/$app-tree.txt"
           done
       - name: Record release behavior
         shell: bash

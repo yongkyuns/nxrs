@@ -192,7 +192,7 @@ fn capability_name(package: &str) -> Result<&str> {
 
 /// Cargo adapter for shared profile, declarative configuration and native preparation.
 /// Package-local adapters remain until the pre-Cargo compiler handoff is qualified.
-pub fn configure_hal() -> Result<String> {
+pub fn configure_capability() -> Result<String> {
     use std::{env, path::PathBuf};
     println!(
         "cargo:rustc-check-cfg=cfg(platform, values(\"nuttx\", \"linux\", \"macos\", \"windows\", \"mock\", \"simulation\"))"

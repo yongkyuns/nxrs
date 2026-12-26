@@ -18,7 +18,7 @@ on:
       - 'platform/*/profiles/**'
       - 'tools/build-support/**'
       - 'hal/console/**'
-      - 'hal/execution/**'
+      - 'shared/execution/**'
       - 'tests/profiles/esp32s3-camera*.toml'
       - 'tools/build-nuttx-std-app.sh'
       - 'vendor/microflow/**'

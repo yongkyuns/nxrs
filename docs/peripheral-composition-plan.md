@@ -50,7 +50,7 @@ Read `hal/imu/src/{api,bmi270,cadence}.rs`,
 `tools/build/src/{deployment,cargo_graph}.rs` and
 `platform/cores3/profile.toml`.
 
-1. Trace profile values through `configure_hal` to resource acquisition. Record
+1. Trace profile values through `configure_capability` to resource acquisition. Record
    that driver selection currently accepts only BMI270 and construction is
    hardcoded. Record device path, address, frequency, wake and stack propagation.
 2. Inventory the current startup/configuration checks, FIFO decode/overflow tests,
@@ -187,7 +187,7 @@ the changed input/ordering appears in provenance and build identity.
 ## S6 — Connect resolution to normal builds and factories
 
 Depends on S5. Change `tools/build-support/src/lib.rs`,
-`tools/build/src/{build,reuse,cargo_graph}.rs`, `tools/build-support/cargo/hal.rs`,
+`tools/build/src/{build,reuse,cargo_graph}.rs`, `tools/build-support/cargo/capability.rs`,
 `hal/imu/src/platform/` and detached-consumer tests.
 
 1. Emit a versioned resolved-profile file atomically per build and implement

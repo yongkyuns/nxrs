@@ -2,10 +2,10 @@ name: Microduck controller and CoreS3 build
 
 on:
   pull_request:
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'hal/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'shared/execution/**', 'hal/console/**', 'hal/ble/**', 'shared/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   push:
     branches: [main]
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'hal/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'shared/execution/**', 'hal/console/**', 'hal/ble/**', 'shared/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/*.overlay.toml', 'platform/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   workflow_dispatch:
 
 permissions:

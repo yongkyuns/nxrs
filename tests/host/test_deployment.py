@@ -135,7 +135,7 @@ class DeploymentTests(unittest.TestCase):
     def test_provider_cfg_names_the_validated_binding(self):
         for name in ('linux', 'macos', 'windows'):
             profile = PLATFORM.resolve(name)
-            for capability in ('camera', 'storage', 'detector'):
+            for capability in ('camera', 'syslog', 'detector'):
                 binding = name if capability == 'detector' else None
                 self.assertEqual(profile['hal'].get(capability), binding)
                 cfgs = [line for line in PLATFORM.cargo_output(profile, capability, name)
@@ -145,8 +145,23 @@ class DeploymentTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     PLATFORM.validate_target(profile, wrong)
 
+    def test_native_support_provider_resolves_from_shared_directory(self):
+        old = self.root / "hal/syslog"
+        shared = self.root / "shared/syslog"
+        shared.parent.mkdir()
+        old.rename(shared)
+        self.profile('logging', '[hal]\nsyslog="nuttx"\n')
+        profile = PLATFORM.resolve('logging', self.root)
+        self.assertEqual(profile['hal']['syslog'], 'nuttx')
+        lines = PLATFORM.cargo_output(profile, 'syslog', 'nuttx', self.root)
+        self.assertIn(f'cargo:rerun-if-changed={shared / "Cargo.toml"}', lines)
+        old.mkdir()
+        (old / 'Cargo.toml').write_bytes((shared / 'Cargo.toml').read_bytes())
+        with self.assertRaisesRegex(ValueError, 'duplicate provider package'):
+            PLATFORM.resolve('logging', self.root)
+
     def test_real_os_bindings_cannot_target_bare_metal(self):
-        self.profile('device', '[hal]\ncamera="nuttx"\nstorage="nuttx"\n[camera]\ndevice="/dev/video0"\n')
+        self.profile('device', '[hal]\ncamera="nuttx"\nsyslog="nuttx"\n[camera]\ndevice="/dev/video0"\n')
         profile = PLATFORM.resolve('device', self.root)
         with self.assertRaisesRegex(ValueError, 'does not support target OS none'):
             PLATFORM.validate_target(profile, 'none')

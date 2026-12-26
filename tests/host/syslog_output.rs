@@ -7,9 +7,9 @@ include!(env!("SYSLOG_TEST_LIMITS"));
 
 #[path = "../allocation-probe/src/lib.rs"]
 mod allocation_probe;
-#[path = "../../hal/syslog/src/platform/nuttx/mod.rs"]
+#[path = "../../shared/syslog/src/platform/nuttx/mod.rs"]
 mod provider;
-#[path = "../../hal/syslog/src/platform/unbound.rs"]
+#[path = "../../shared/syslog/src/platform/unbound.rs"]
 mod unbound;
 
 #[global_allocator]

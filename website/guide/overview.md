@@ -126,7 +126,7 @@ Rust opens and writes through the C/POSIX interface. NuttX VFS resolves
 the path and the filesystem writes to its backing storage. The application
 chooses the file and record format. If records must survive a reset, choose
 a synchronization point, such as `File::sync_all` on a supported filesystem,
-and check that behavior on the target. Use `storage::create_record_file`
+and check that behavior on the target. Use `media_recording::recording::record_file`
 when you need bounded frame records and rollback after a partial write.
 [Files and storage](io.md#files-and-storage) also covers settings records.
 

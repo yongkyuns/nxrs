@@ -1,7 +1,7 @@
 //! Target storage failures through the real FileStorage and Recorder path.
 //! Only the input frames and selected syscall failures are synthetic.
 use camera_test_support::{AppState, Progress, Recorder};
-use storage::{Capture, DeviceError, Format, Frame, PixelFormat};
+use media_recording::{Capture, DeviceError, Format, Frame, PixelFormat};
 use nuttx_support::FileStorage;
 use camera_test_support::Error as AppError;
 use camera::capture::Frames;

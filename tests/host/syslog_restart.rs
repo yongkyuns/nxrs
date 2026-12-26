@@ -2,7 +2,11 @@
 //! Only syslog_write is substituted. Fresh processes isolate global log state.
 #![allow(dead_code)]
 
-extern crate self as syslog;
+extern crate self as logging;
+pub use logging_facade::{Line, install, wire};
+pub mod system_log {
+    pub use crate::{Reader, Sink, open, sink};
+}
 
 use std::{
     alloc::System,
@@ -18,7 +22,7 @@ include!(env!("SYSLOG_TEST_LIMITS"));
 mod allocation_probe;
 #[path = "../../app/motion-tracker/src/diagnostics.rs"]
 mod diagnostics;
-#[path = "../../hal/syslog/src/platform/nuttx/mod.rs"]
+#[path = "../../shared/syslog/src/platform/nuttx/mod.rs"]
 mod provider;
 pub use provider::{Reader, Sink, open, sink};
 

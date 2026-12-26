@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "hal/touch",
         "hal/settings",
         "hal/ble",
-        "hal/tls",
+        "shared/tls",
     ] {
         let path = root.join(directory);
         if prepared_resource::selected(&path, &profile, &BTreeSet::new())? {

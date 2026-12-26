@@ -11,5 +11,5 @@ default = []
 collector-tls = ["dep:nxrs-tls", "dep:log"]
 
 [dependencies]
-nxrs-tls = { path = "../../hal/tls", optional = true }
+nxrs-tls = { path = "../../shared/tls", optional = true }
 log = { version = "0.4", optional = true }

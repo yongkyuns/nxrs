@@ -15,7 +15,7 @@ def static_backend(directory, source, *, test=False, capability=None, linux=Fals
         messaging = directory / "libmessaging.rlib"
         subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "--crate-name=messaging", "--crate-type=rlib", str(ROOT / "shared/messaging/src/lib.rs"), "-o", str(messaging)], check=True, capture_output=True)
         radio_types = directory / "libradio_types.rlib"
-        subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "--crate-name=radio_types", "--crate-type=rlib", str(ROOT / "hal/radio-types/src/lib.rs"), "-o", str(radio_types)], check=True, capture_output=True)
+        subprocess.run([os.environ.get("RUSTC", "rustc"), "--edition=2021", "--crate-name=radio_types", "--crate-type=rlib", str(ROOT / "shared/radio-types/src/lib.rs"), "-o", str(radio_types)], check=True, capture_output=True)
         extra = ["--extern", "radio_types=" + str(radio_types), "--extern", "messaging=" + str(messaging)]
         source = f'#[path = {json.dumps(str(ROOT / ("hal/" + capability + "/src/api.rs")))}] mod api; pub use api::*;\n' + source
     if linux:

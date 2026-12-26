@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "hal/syslog/src/platform/nuttx/ffi/syslog.c"
+SOURCE = ROOT / "shared/syslog/src/platform/nuttx/ffi/syslog.c"
 REQUIRED = {
     "CONFIG_BUILD_FLAT": "1",
     "CONFIG_SYSLOG": "1",
@@ -160,7 +160,7 @@ class SyslogOutputTests(unittest.TestCase):
         rustc = shutil.which(os.environ.get("RUSTC", "rustc"))
         self.assertIsNotNone(rustc, "a host Rust compiler is required")
         limits = re.findall(r"^pub const MAX_(?:WRITE|READ)_LEN: usize = \d+;$",
-                            (ROOT / "hal/syslog/src/lib.rs").read_text(), re.MULTILINE)
+                            (ROOT / "shared/syslog/src/lib.rs").read_text(), re.MULTILINE)
         self.assertEqual(len(limits), 2, "read both real capability limits")
         limit_source = self.directory / "limits.rs"
         limit_source.write_text("\n".join(limits) + "\n")
@@ -199,17 +199,19 @@ class SyslogOutputTests(unittest.TestCase):
             "--message-format=json",
         ], cwd=ROOT)
         libraries = {}
+        dependency_dirs = set()
         for line in messages.splitlines():
             artifact = json.loads(line)
             if artifact.get("reason") != "compiler-artifact":
                 continue
             name = artifact["target"]["name"]
+            dependency_dirs.update(Path(path).parent for path in artifact["filenames"] if path.endswith(".rlib"))
             if name in ("log", "logging"):
                 libraries[name] = next(Path(path) for path in artifact["filenames"]
                                        if path.endswith(".rlib"))
         self.assertEqual(set(libraries), {"log", "logging"})
         limits = re.findall(r"^pub const MAX_(?:WRITE|READ)_LEN: usize = \d+;$",
-                            (ROOT / "hal/syslog/src/lib.rs").read_text(), re.MULTILINE)
+                            (ROOT / "shared/syslog/src/lib.rs").read_text(), re.MULTILINE)
         self.assertEqual(len(limits), 2)
         limit_source = self.directory / "restart-limits.rs"
         limit_source.write_text("\n".join(limits) + "\n")
@@ -220,8 +222,8 @@ class SyslogOutputTests(unittest.TestCase):
             str(ROOT / "tests/host/syslog_restart.rs"),
             "-C", "panic=abort",
             "--extern", f"log={libraries['log']}",
-            "--extern", f"logging={libraries['logging']}",
-            "-L", f"dependency={libraries['log'].parent}",
+            "--extern", f"logging_facade={libraries['logging']}",
+            *(arg for directory in sorted(dependency_dirs) for arg in ("-L", f"dependency={directory}")),
             "-C", f"link-arg={adapter}", "-C", f"link-arg={self.fakes}",
             "-o", str(binary),
         ], env={**os.environ, "SYSLOG_TEST_LIMITS": str(limit_source)})

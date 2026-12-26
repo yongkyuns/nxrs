@@ -1,7 +1,7 @@
 # Clock qualification controller
 
 Motion Tracker's private controller owns UTC discipline using one
-[`time::Control`](../../../hal/time/README.md) handle. The qualification fixture
+[`time::Control`](../../../shared/time/README.md) handle. The qualification fixture
 compiles the same source as `time_sync` and supplies synthetic observations.
 It selects a usable reference, seeds an unknown clock, requests bounded smooth
 corrections, and reports measured quality. The caller drives it synchronously

@@ -1,5 +1,5 @@
 /* Qualification-only observation of the independent emulated APB counter.
- * No clock mutation is implemented here: the fixture calls hal/time in Rust.
+ * No clock mutation is implemented here: the fixture calls shared/time in Rust.
  * Compile against the configured target headers to translate clock_t exactly.
  */
 #include <nuttx/config.h>

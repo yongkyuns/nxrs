@@ -248,7 +248,7 @@ fn construction_owner(
     if manifest
         .pointer("/package/metadata/nxrs/kind")
         .and_then(serde_json::Value::as_str)
-        == Some("hal-capability")
+        == Some("capability")
         && name
             .strip_prefix("nxrs-")
             .is_some_and(|capability| crate::profile::CAPABILITIES.contains(&capability))

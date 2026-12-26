@@ -49,7 +49,7 @@ where
     let storage = FileStorage::create(output, 3, 4).expect("NuttX file create");
     assert!(matches!(
         FileStorage::create(output, 3, 4),
-        Err(storage::DeviceError::Busy)
+        Err(media_recording::DeviceError::Busy)
     ));
     let mut product = CameraProduct::<_, _, _, 4, 2>::new(camera, storage, transport).unwrap();
     assert_eq!(product.camera.start(format), Ok(format));

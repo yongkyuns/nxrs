@@ -25,7 +25,6 @@ nxrs-telemetry-service = { path = "../../service/telemetry", features = ["collec
 nxrs-connectivity-service = { path = "../../service/connectivity" }
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }
-nxrs-syslog = { path = "../../hal/syslog" }
 nxrs-device = { path = "../../platform", features = ["imu", "gnss", "battery", "display", "touch"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }
@@ -37,15 +36,15 @@ nxrs-boot = { path = "../../hal/boot" }
 nxrs-watchdog = { path = "../../hal/watchdog" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["channels"] }
 nxrs-navigation-services = { path = "../../service/navigation", features = ["ble"] }
-nxrs-time = { path = "../../hal/time" }
+nxrs-time = { path = "../../shared/time" }
 nxrs-settings = { path = "../../hal/settings" }
-nxrs-execution = { path = "../../hal/execution" }
+nxrs-execution = { path = "../../shared/execution" }
 qrcodegen-no-heap = "=1.8.1"
 nxrs-map-service = { path = "../../shared/map" }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
 
-nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
+nxrs-tls = { path = "../../shared/tls", features = ["pairing"] }
 
 [dev-dependencies]
 qrcodegen = "1.8"

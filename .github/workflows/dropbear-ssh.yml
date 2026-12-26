@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/dropbear-ssh.yml'
-      - 'hal/ssh/**'
+      - 'shared/ssh/**'
       - 'tools/build/**'
       - 'tools/build-support/**'
       - 'tests/profiles/esp32s3-wifi.toml'

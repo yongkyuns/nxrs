@@ -52,7 +52,7 @@ kind = "abi"
 reason = "Target RTC ioctls and calendar ABI conversion through NuttX libc. Rust owns the descriptor, time validation and clock contract."
 
 [[bridge]]
-path = "hal/time/src/platform/nuttx/ffi/time.c"
+path = "shared/time/src/platform/nuttx/ffi/time.c"
 kind = "abi"
 reason = "Target clock configuration, timespec/timeval layouts and individual realtime set/adjust calls. Rust owns exclusive admission, validation and errors; the synchronization service owns source and correction policy."
 
@@ -62,33 +62,33 @@ kind = "abi"
 reason = "Target direct-open flags and MTD geometry, erase and cache ioctls. Rust owns the descriptor, geometry/range validation and std data transfers."
 
 [[bridge]]
-path = "hal/tls/src/platform/linux/ffi/rng.c"
+path = "shared/tls/src/platform/linux/ffi/rng.c"
 kind = "abi"
 reason = "Linux GRND_NONBLOCK and scalar getrandom ABI checks. Rust calls the OS RNG and refuses unseeded/error/partial output."
 
 [[bridge]]
-path = "hal/tls/src/sdk/ffi/sdk.c"
+path = "shared/tls/src/sdk/ffi/sdk.c"
 kind = "abi"
 reason = "Pinned PSA/X.509/TLS SDK layouts, field access, constants and enum translation. Rust owns entropy, keys, peer/time admission, socket budgets and lifetime."
 
 [[bridge]]
-path = "hal/tls/src/sdk/ffi/tcp.c"
+path = "shared/tls/src/sdk/ffi/tcp.c"
 kind = "abi"
 reason = "std::net cannot acquire an unconnected TCP socket or advance its connect operation. This uses target socket address, connect status and poll descriptor ABI. Rust owns the descriptor, deadline and completion checks."
 allowed_calls = ["socket"]
 
 [[bridge]]
-path = "hal/tls/src/sdk/ffi/crypto_config.h"
+path = "shared/tls/src/sdk/ffi/crypto_config.h"
 kind = "abi"
 reason = "Bounded SDK crypto configuration with explicit entropy callback and volatile key slots; no ambient source/storage."
 
 [[bridge]]
-path = "hal/tls/src/sdk/ffi/mbedtls_config.h"
+path = "shared/tls/src/sdk/ffi/mbedtls_config.h"
 kind = "abi"
 reason = "Pinned SDK X.509 CSR compilation settings; native calls remain in the owning Rust adapter."
 
 [[bridge]]
-path = "hal/tls/src/platform/nuttx/ffi/rng.c"
+path = "shared/tls/src/platform/nuttx/ffi/rng.c"
 kind = "abi"
 reason = "Generic NuttX descriptor open flags. Rust owns device access and entropy sampling."
 
@@ -197,27 +197,27 @@ kind = "abi"
 reason = "Target termios, poll and ioctl translation; Rust owns descriptors, mode lifetime and deadlines."
 
 [[bridge]]
-path = "hal/syslog/src/platform/nuttx/ffi/syslog.c"
+path = "shared/syslog/src/platform/nuttx/ffi/syslog.c"
 kind = "abi"
 reason = "NuttX configuration admission, native SYSLOG_DEVPATH and syslog_write errno translation only. Rust owns bounded writes, reader acquisition, lifetime and read budgets; NuttX owns its existing RAMLOG ring."
 
 [[bridge]]
-path = "hal/ssh/src/platform/nuttx/ffi/service.c"
+path = "shared/ssh/src/platform/nuttx/ffi/service.c"
 kind = "abi"
 reason = "NuttX builtin and waitpid ABI and native credential paths; Rust owns the task lifecycle."
 
 [[bridge]]
-path = "hal/execution/src/platform/nuttx/ffi/scheduling.c"
+path = "shared/execution/src/platform/nuttx/ffi/scheduling.c"
 kind = "abi"
 reason = "Calling-thread scheduler ABI only; portable scheduling intent and profile priorities remain in Rust."
 
 [[bridge]]
-path = "hal/execution/src/platform/nuttx/ffi/memory.c"
+path = "shared/execution/src/platform/nuttx/ffi/memory.c"
 kind = "abi"
 reason = "NuttX kernel and user allocation and heap-membership APIs. Rust owns placement validation, initialization and lifetime."
 
 [[bridge]]
-path = "hal/execution/src/platform/nuttx/ffi/resources.c"
+path = "shared/execution/src/platform/nuttx/ffi/resources.c"
 kind = "abi"
 reason = "Optional observations of target mallinfo, caller stack coloration and extended UP scheduler runtime. Native layouts remain private; Rust owns validation and report timing. No worker, allocation hook or retained state."
 
@@ -257,22 +257,22 @@ kind = "abi"
 reason = "Bluetooth host GATT layouts, advertising and synchronous SDK callback translations"
 
 [[bridge]]
-path = "hal/tls/src/platform/nuttx/ffi/chips/esp32s3/rng.c"
+path = "shared/tls/src/platform/nuttx/ffi/chips/esp32s3/rng.c"
 kind = "abi"
 reason = "ESP32-S3 radio or emulator entropy-source admission."
 
 [[bridge]]
-path = "hal/tls/src/platform/nuttx/ffi/chips/rp23xx/rng.c"
+path = "shared/tls/src/platform/nuttx/ffi/chips/rp23xx/rng.c"
 kind = "abi"
 reason = "RP23xx bounded hardware RNG admission."
 
 [[bridge]]
-path = "hal/tls/src/platform/nuttx/ffi/chips/sim/rng.c"
+path = "shared/tls/src/platform/nuttx/ffi/chips/sim/rng.c"
 kind = "abi"
 reason = "WebAssembly SIM host RNG admission; NuttX owns the random device."
 
 [[bridge]]
-path = "hal/tls/src/platform/nuttx/ffi/chips/unbound/rng.c"
+path = "shared/tls/src/platform/nuttx/ffi/chips/unbound/rng.c"
 kind = "abi"
 reason = "Default entropy admission for chips without a qualified provider."
 
@@ -287,12 +287,12 @@ kind = "abi"
 reason = "Default quiescence admission for drivers without a qualified barrier."
 
 [[bridge]]
-path = "hal/execution/src/platform/nuttx/ffi/chips/esp32s3/vector.c"
+path = "shared/execution/src/platform/nuttx/ffi/chips/esp32s3/vector.c"
 kind = "abi"
 reason = "ESP32-S3 Xtensa cop_ai state and context-save ABI for numerical execution."
 
 [[bridge]]
-path = "hal/execution/src/platform/nuttx/ffi/chips/unbound/vector.c"
+path = "shared/execution/src/platform/nuttx/ffi/chips/unbound/vector.c"
 kind = "abi"
 reason = "Default compute context on NuttX targets without a numerical coprocessor hook."
 
