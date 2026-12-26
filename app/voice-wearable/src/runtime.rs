@@ -197,17 +197,6 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
     let mut next = None;
     loop {
         let now = audio::monotonic_us();
-        // Consume the coalesced hint before progressing the transport. A new
-        // callback during or after this turn must be able to enqueue a wake.
-        inbox.signals.peer_ready.store(false, Ordering::Release);
-        let peer = voice.peer_mut().service(now);
-        if let Some(command) = peer.live_lost {
-            voice.live_lost(command, now);
-        }
-        if let Some((command, reply)) = peer.reply {
-            voice.reply(command, reply, now);
-        }
-        voice.tick(now);
         let input_lost = inbox.signals.input_lost.load(Ordering::Acquire) || button.is_finished();
         let shutdown = inbox.signals.shutdown.load(Ordering::Acquire);
         if input_lost {
@@ -229,17 +218,9 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
             // Only accepted source blocks are handled on retirement. No new
             // user actions once input has failed or shutdown was requested.
             match event {
-                Event::Audio(id, block) => {
-                    let result = voice.block(id, &block, now);
-                    if let Some(active) = &mut capture {
-                        if active.id == id && result.admitted {
-                            active.deadline_us = now.saturating_add(BLOCK_TIMEOUT_US);
-                        }
-                    }
-                    if result.directive != Directive::None {
-                        directive = result.directive;
-                    }
-                }
+                // Keep the previous transport progress before the next PCM
+                // admission. All local and terminal input is applied first.
+                event @ Event::Audio(_, _) => next = Some(event),
                 Event::AudioFailed(id) => {
                     if let Some(active) = &mut capture {
                         if active.id == id {
@@ -261,6 +242,34 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                     directive = voice.input(input, now).unwrap_or(Directive::None);
                 }
                 _ => {}
+            }
+        }
+        // Consume the coalesced hint before progressing the transport. A new
+        // callback during or after this turn must be able to enqueue a wake.
+        // Locally admitted revocation and terminal input take precedence over
+        // any pending history/control bytes.
+        let peer = if exit {
+            PeerTurn::default()
+        } else {
+            inbox.signals.peer_ready.store(false, Ordering::Release);
+            voice.peer_mut().service(now)
+        };
+        if let Some(command) = peer.live_lost {
+            voice.live_lost(command, now);
+        }
+        if let Some((command, reply)) = peer.reply {
+            voice.reply(command, reply, now);
+        }
+        voice.tick(now);
+        if let Some(Event::Audio(id, block)) = next.take() {
+            let result = voice.block(id, &block, now);
+            if let Some(active) = &mut capture {
+                if active.id == id && result.admitted {
+                    active.deadline_us = now.saturating_add(BLOCK_TIMEOUT_US);
+                }
+            }
+            if result.directive != Directive::None {
+                directive = result.directive;
             }
         }
         match directive {

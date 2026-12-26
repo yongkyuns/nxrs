@@ -89,8 +89,9 @@ without that grant receive `Unavailable` before the owner reads flash.
 start and peer replacement revoke it. The grant belongs to that connection
 lifetime, so a reconnect needs another explicit local action. A revoked
 outstanding history frame retires the authenticated connection to prevent
-further queued or partial export. A completed history transfer leaves the
-connection available for the next voice command.
+further queued or partial export. The owner applies admitted local input and
+sticky terminal actions before progressing transport. A completed history
+transfer leaves the connection available for the next voice command.
 
 The same storage owner reads and validates the exact committed cursor into its
 idle audio batch buffer. One cached Record metadata entry permits contiguous
@@ -134,7 +135,8 @@ revokes a pending archive before it sends. The portable policy test verifies
 unauthorized requests perform no flash reads and ACK chunks reuse the validated
 batch buffer. The owner fixture also triggers a peer readiness callback during a
 turn with an earlier coalesced wake and verifies progress before the fallback
-deadline.
+deadline. A pending partially sent history frame also verifies that a local
+end-sync or shutdown takes precedence over another transport turn.
 Select the existing `macos-tls` or `linux-tls` fixture profile and set the
 verified SDK archive and Python executable paths to repeat it.
 

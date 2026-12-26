@@ -75,6 +75,16 @@ struct HistoryReply {
     result: Result<(Record, Vec<u8>), HistoryStatus>,
 }
 
+// Runtime-only transport fixture: one history frame is partially written
+// before a local input or shutdown arrives. Any further progress is a failure.
+struct HistoryOrder {
+    demand: HistoryDemand,
+    shutdown: bool,
+    turn: usize,
+    pending: bool,
+    fragments: usize,
+}
+
 #[derive(Default)]
 struct Peer {
     generation: Option<NonZeroU32>,
@@ -88,6 +98,7 @@ struct Peer {
     runtime_events: Option<voice_wearable::runtime::Events>,
     replied: bool,
     wake_test: Option<(usize, u64)>,
+    history_order: Option<HistoryOrder>,
 }
 
 impl Peer {
@@ -144,11 +155,42 @@ impl AssistantPeer for Peer {
     }
     fn revoke_history(&mut self, peer: NonZeroU32, _: u64) {
         self.revocations.push(peer);
+        if let Some(order) = &mut self.history_order {
+            assert_eq!(order.demand.peer, peer);
+            order.pending = false;
+        }
     }
 }
 
 impl voice_wearable::runtime::RuntimePeer for Peer {
     fn service(&mut self, now_us: u64) -> voice_wearable::runtime::PeerTurn {
+        if let Some(order) = &mut self.history_order {
+            let events = self.runtime_events.as_ref().unwrap();
+            order.turn += 1;
+            return match order.turn {
+                1 => voice_wearable::runtime::PeerTurn {
+                    history: Some(order.demand),
+                    ..Default::default()
+                },
+                2 => {
+                    assert!(order.pending);
+                    order.fragments += 1;
+                    if order.shutdown {
+                        events.shutdown();
+                    } else {
+                        events.local(Input::EndSync).unwrap();
+                    }
+                    Default::default()
+                }
+                3 => {
+                    assert!(!order.shutdown, "transport advanced after shutdown");
+                    assert!(!order.pending, "history advanced before local revocation");
+                    events.shutdown();
+                    Default::default()
+                }
+                _ => panic!("extra transport progress after exit"),
+            };
+        }
         if let (Some(events), Some((turn, deadline))) = (&self.runtime_events, &mut self.wake_test)
         {
             *turn += 1;
@@ -176,6 +218,9 @@ impl voice_wearable::runtime::RuntimePeer for Peer {
         voice_wearable::runtime::PeerTurn::default()
     }
     fn next_deadline_us(&self) -> Option<u64> {
+        if let Some(order) = &self.history_order {
+            return (order.turn == 1).then(audio::monotonic_us);
+        }
         if let Some((_, deadline)) = self.wake_test {
             return Some(deadline);
         }
@@ -191,6 +236,10 @@ impl voice_wearable::runtime::RuntimePeer for Peer {
         _: u64,
     ) -> Result<(), PeerError> {
         assert_eq!(self.generation, Some(demand.peer));
+        if let Some(order) = &mut self.history_order {
+            assert!(reply.is_ok());
+            order.pending = true;
+        }
         self.history.push(HistoryReply {
             demand,
             result: reply.map(|(record, bytes)| (record, bytes.to_vec())),
@@ -819,6 +868,58 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
     assert!(button_joined.get());
     let (_, peer) = voice.into_parts();
     assert_eq!(peer.wake_test.map(|(turn, _)| turn), Some(3));
+
+    // A local EndSync or terminal shutdown is already admitted when the
+    // owner prepares the next peer turn. No further partial history bytes
+    // may advance, and capture remains closed.
+    for shutdown in [false, true] {
+        let (events, inbox) = runtime::events();
+        let generation = NonZeroU32::new(7).unwrap();
+        let peer = Peer {
+            runtime_events: Some(events.clone()),
+            history_order: Some(HistoryOrder {
+                demand: HistoryDemand {
+                    peer: generation,
+                    id: 1,
+                    cursor: Cursor {
+                        history_id: HISTORY,
+                        record_id: 1,
+                    },
+                    offset: 0,
+                },
+                shutdown,
+                turn: 0,
+                pending: false,
+                fragments: 0,
+            }),
+            ..Peer::connected(7)
+        };
+        let mut voice = product(Nor::new(4), peer, &mut batch, &mut scratch);
+        arm(&mut voice);
+        let id = begin(&mut voice, Input::BeginMemo, 0);
+        accepted(&mut voice, id, 0, 11, 20_000);
+        accepted(&mut voice, id, 1, 17, 40_000);
+        voice.input(Input::Stop, 40_100).unwrap();
+        voice.capture_joined(id, Ok(()), 40_200);
+        voice.input(Input::BeginSync, 40_300).unwrap();
+        button_joined.set(false);
+        let (voice, result) = runtime::run(
+            voice,
+            events,
+            inbox,
+            Indicator(indicator.clone(), false),
+            Buttons(button_joined.clone()),
+            |_, _| -> Result<Microphone, DeviceError> { panic!("history opened microphone") },
+        );
+        assert_eq!(result, Ok(()));
+        assert!(button_joined.get());
+        let (_, peer) = voice.into_parts();
+        assert_eq!(peer.revocations, [generation]);
+        let order = peer.history_order.unwrap();
+        assert_eq!(order.turn, if shutdown { 2 } else { 3 });
+        assert_eq!(order.fragments, 1);
+        assert!(!order.pending);
+    }
 }
 
 #[test]
