@@ -1302,6 +1302,12 @@ fn build_or_prepare(
         .env("NXRS_APP_PRIORITY", app.priority.to_string())
         .env("NXRS_APP_STACKSIZE", app.stack.to_string())
         .env("NUTTX_STD_LINK_LOG", out.join("rust-link.json"));
+    // The NuttX standard library already uses this verified private libc
+    // source. A Cargo path override also gives normal application dependencies
+    // those exact NuttX ABI fixes while retaining the checked-in lockfile.
+    let libc = sysroot.join("lib/rustlib/src/rust/library/libc-nuttx");
+    let libc_path = libc.to_str().ok_or("prepared libc path must be UTF-8")?;
+    cargo.arg("--config").arg(format!("paths=[{}]", serde_json::to_string(libc_path).map_err(|e| e.to_string())?));
     build::configure_profile(&mut cargo, &out, root, p, target, "nuttx")?;
     if tools.esp {
         cargo.env(

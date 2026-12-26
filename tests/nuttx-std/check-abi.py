@@ -280,16 +280,19 @@ def compiled_artifacts(records, target_artifacts):
         return dict(record=record, **paths)
     for name in ('core', 'compiler_builtins', 'libc'):
         matches = [m for m in artifacts if m['target']['name'] == name]
-        if name == 'libc' and len(matches) == 2:
-            # The OS library declares the pinned registry libc explicitly. The
-            # standard library still uses its own qualified private SDK copy.
-            private = [m for m in matches if 'libc-nuttx' in m['package_id']]
-            direct = [m for m in matches if m['package_id'].startswith('registry+')
-                      and m['package_id'].endswith('#libc@0.2.191')]
-            assert len(private) == len(direct) == 1, 'ambiguous target libc artifacts'
-            assert any(m['target']['name'] == 'os' for m in artifacts), 'unexpected direct libc consumer'
-            required['os_libc'] = pair(direct[0], 'OS libc')
-            matches = private
+        if name == 'libc' and any(m['target']['name'] == 'os' for m in artifacts):
+            # The application and std must use the same prepared source. Cargo
+            # can compile it separately with or without rustc-dep-of-std.
+            assert all('libc-nuttx' in m['package_id'] for m in matches), 'OS libc must use the prepared SDK copy'
+            if len(matches) == 2:
+                std = [m for m in matches if 'rustc-dep-of-std' in m.get('features', [])]
+                direct = [m for m in matches if 'rustc-dep-of-std' not in m.get('features', [])]
+                assert len(std) == len(direct) == 1 and std[0]['package_id'] == direct[0]['package_id'], 'ambiguous target libc artifacts'
+                required['os_libc'] = pair(direct[0], 'OS libc')
+                matches = std
+            else:
+                assert len(matches) == 1, 'ambiguous or missing target libc artifact'
+                required['os_libc'] = pair(matches[0], 'OS libc')
         assert len(matches) == 1, f'ambiguous or missing target {name} artifact'
         required[name] = pair(matches[0], name)
     metadata = []

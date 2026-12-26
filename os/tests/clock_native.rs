@@ -7,7 +7,8 @@ use std::sync::Mutex;
 #[path = "../src/platform/nuttx/ffi/clock.rs"]
 mod native;
 
-static STATE: Mutex<(i32, Option<(libc::clockid_t, i64, libc::c_long)>)> = Mutex::new((0, None));
+type ClockCall = (libc::clockid_t, i64, libc::c_long);
+static STATE: Mutex<(i32, Option<ClockCall>)> = Mutex::new((0, None));
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn clock_settime(
