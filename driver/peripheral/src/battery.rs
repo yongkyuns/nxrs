@@ -1,9 +1,17 @@
 /// A snapshot of the battery and its external power input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
+    /// The gauge reports usable external input. A cell may also supply current.
     pub external_power: bool,
-    /// `None` when the device reports no battery.
-    pub battery: Option<Battery>,
+    pub battery: BatteryPresence,
+}
+
+/// Cell presence is independent of whether an available gauge has a charge estimate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatteryPresence {
+    Absent,
+    Unknown,
+    Present(Battery),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

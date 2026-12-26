@@ -54,6 +54,8 @@ jobs:
         run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition -p nxrs-touch -p nxrs-display
       - name: Momentary button acquisition contract
         run: cargo test --locked -p nxrs-button --lib
+      - name: Battery and PMIC driver contracts
+        run: cargo test --locked -p nxrs-axp2101 -p nxrs-npm1300
       - name: Consolidated probes and typed experiment cases
         run: |
           cargo test --locked -p nxrs-boot --lib

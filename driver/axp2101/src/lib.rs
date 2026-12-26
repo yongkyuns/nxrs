@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use embedded_hal::i2c::I2c;
-use peripheral::battery::{Battery, ChargeState, Gauge, Status};
+use peripheral::battery::{Battery, BatteryPresence, ChargeState, Gauge, Status};
 
 const PMU_STATUS: u8 = 0x00;
 const BATTERY_PRESENT: u8 = 1 << 3;
@@ -49,12 +49,12 @@ impl<I: I2c> Gauge for Axp2101<I> {
                 2 => ChargeState::Discharging,
                 _ => ChargeState::Unknown,
             };
-            Some(Battery {
+            BatteryPresence::Present(Battery {
                 percent,
                 charge_state,
             })
         } else {
-            None
+            BatteryPresence::Absent
         };
         Ok(Status {
             external_power: power & INPUT_GOOD != 0,
@@ -113,7 +113,11 @@ mod tests {
             assert_eq!(
                 (
                     result.external_power,
-                    result.battery.map(|b| (b.percent, b.charge_state))
+                    match result.battery {
+                        BatteryPresence::Present(b) => Some((b.percent, b.charge_state)),
+                        BatteryPresence::Absent => None,
+                        BatteryPresence::Unknown => panic!("AXP2101 reports cell presence"),
+                    }
                 ),
                 expected
             );
