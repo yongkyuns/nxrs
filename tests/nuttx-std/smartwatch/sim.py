@@ -19,10 +19,10 @@ def verify_history(path, count):
         sector = raw[index * 4096:(index + 1) * 4096]
         header, footer = sector[:68], sector[-256:][:36]
         assert header[:8] == b"NXRSREC1" and footer[:8] == b"NXRCMIT1"
-        history, record, stream, first, stamp, count, gap, length, fmt, version = (
+        history, record, stream, first, stamp, sample_count, gap, length, fmt, version = (
             struct.unpack("<QQQQQIIIHH", header[8:64])
         )
-        assert (history, record, stream, first, count, gap, length, fmt, version) == (
+        assert (history, record, stream, first, sample_count, gap, length, fmt, version) == (
             99, index + 1, index + 1, 0, 1, 0, 17, 3, 1,
         )
         assert stamp > 0

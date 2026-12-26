@@ -703,6 +703,24 @@ pub(crate) mod tests {
         assert_eq!(record.meta.stream_id, 2);
         assert_eq!(record.meta.first_sample, 0);
         assert_eq!(payload, make_summary(0, Gap::None).summary.encode());
+
+        let mut full = Storage::start(history.into_partition(), 99, move || {
+            let _ = wake.try_send(());
+        })
+        .unwrap();
+        assert!(matches!(
+            next_reply(&mut full, &wait),
+            Reply::Ready { full: true, .. }
+        ));
+        assert!(full.commit(make_summary(0, Gap::None)));
+        assert_eq!(
+            full.stop(),
+            Err(StorageError::History(recording::Error::Full))
+        );
+        assert_eq!(
+            full.stop(),
+            Err(StorageError::History(recording::Error::Full))
+        );
     }
 
     #[test]
