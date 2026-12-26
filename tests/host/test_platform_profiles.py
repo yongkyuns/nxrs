@@ -195,6 +195,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
                             "nrf5340-dk-ble": {"ble": "nuttx"},
                             "nrf52840-dk": {},
+                            "nrf5340-recording-lab": {"flash": "nuttx"},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -529,6 +530,15 @@ class FirmwareFrontendTests(unittest.TestCase):
         gauge["address"] = 0x34
         with self.assertRaises(ValueError):
             PLATFORM_CONFIG.composition_config(data)
+
+    def test_nordic_recording_lab_selects_only_reserved_raw_storage(self):
+        profile = PLATFORM_CONFIG.resolve("nrf5340-recording-lab")
+        self.assertEqual(profile["flash"]["device"], "/dev/nxrs-recording-lab")
+        self.assertEqual(profile["composition"]["mode"], "qualification")
+        self.assert_native(native_settings(profile), "FS_LITTLEFS=n", "NRF53_QSPI=y",
+                           "MTD_MX25RXX=y", "MTD_PARTITION=y", "BCH=y",
+                           "BCH_BUFFER_ALIGNMENT=4", "MX25RXX_SECTOR512=n",
+                           "MX25RXX_PAGE128=n", "FS_LARGEFILE=y")
 
     def test_camera_profiles_share_smp_budget_and_keep_a_single_core_control(self):
         signed = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-startup')
