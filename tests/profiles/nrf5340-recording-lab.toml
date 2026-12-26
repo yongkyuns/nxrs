@@ -1,0 +1,53 @@
+# Dedicated external QSPI recording qualification. Never mount this raw NOR.
+extends = "nrf5340-dk"
+
+[hal]
+flash = "nuttx"
+
+[kconfig.values]
+NRF53_QSPI = true
+NRF53_USE_HFCLK192M = true
+NRF53_HFCLK192M_96 = true
+MTD = true
+MTD_MX25RXX = true
+MTD_PARTITION = true
+BCH = true
+BCH_BUFFER_ALIGNMENT = 4
+MX25RXX_QSPI_FREQUENCY = 8000000
+MX25RXX_QSPI_READ_FREQUENCY = 8000000
+FS_LITTLEFS = false
+MX25RXX_SECTOR512 = false
+MX25RXX_PAGE128 = false
+
+[kconfig.require]
+NRF53_QSPI = true
+NRF53_USE_HFCLK192M = true
+NRF53_HFCLK192M_96 = true
+MTD = true
+MTD_MX25RXX = true
+MTD_PARTITION = true
+BCH = true
+BCH_BUFFER_ALIGNMENT = 4
+BCH_DEVICE_READONLY = false
+BCH_ENCRYPTION = false
+BCH_FORCE_INDIRECT = false
+FTL_BBM = false
+FTL_READAHEAD = false
+FTL_WRITEBUFFER = false
+FS_LARGEFILE = true
+FS_LITTLEFS = false
+MX25RXX_LXX = false
+MX25RXX_SECTOR512 = false
+MX25RXX_PAGE128 = false
+MX25RXX_QSPI_FREQUENCY = 8000000
+MX25RXX_QSPI_READ_FREQUENCY = 8000000
+
+[flash]
+device = "/dev/nxrs-recording-lab"
+
+[composition]
+version = 1
+mode = "qualification"
+
+[resources]
+[devices]

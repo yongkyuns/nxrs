@@ -17,6 +17,10 @@ a small application.
 | Where are OS and board choices made? | [Platform composition](#platform-directory) and [build policy](#build-policy) |
 
 The directories identify ownership. Apps can call a HAL or Rust `std` directly.
+HALs own managed device capabilities. The `os/` crate owns clock control, scheduling, memory placement and native RAM logging beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
+uses Rust files and belongs to its own service, independent of the hardware
+profile. The existing `[hal]` bindings independently admit the OS clock, scheduling and logging operations; the selected NuttX adapter is shared.
+
 Each service, HAL and driver boundary should correspond to behavior or resources
 that its callers can use independently.
 
@@ -209,12 +213,11 @@ What portable code must not do is select the concrete realization: physical
 sensor model, mock/native/NuttX provider module, device driver, bus instance,
 address, IRQ, or other platform-specific resource.
 
-app/event-demo follows this rule. Its main creates ImuService,
-GnssService and FusionService without naming any IMU/GNSS implementation.
+app/event-demo opens IMU and GNSS streams and connects them to FusionService without naming any sensor implementation.
 
 app/dual-imu-demo is a separate ordinary firmware image that reuses the same
-IMU and navigation services but creates two ImuService/FusionService pipelines. The two
-service-owned IMU acquisitions are independent; app instances do not require a
+IMU HAL and navigation service, creating two independent IMU/fusion pipelines. The two
+acquisition sessions are independent; app instances do not require a
 global resource registry or application-defined HAL instance IDs.
 
 `app/home-cam` is the home-monitoring product. It acquires camera and radio
@@ -254,15 +257,7 @@ join workers before releasing the device. The caller still owns product
 decisions such as which service to run, what credentials to use and where to
 send the resulting data.
 
-The independent IMU and GNSS services implement this rule:
-
-| Service construction | Acquired resource | Lifetime owner |
-| --- | --- | --- |
-| `imu.start_on(device::imu(), sink)` | HAL IMU acquisition | The service owner retains the session through shutdown and join |
-| `gnss.start_on(device::gnss::primary_gnss(), sink)` | HAL GNSS acquisition | The service owner retains the session through shutdown and join |
-
-Their public constructors contain only service configuration and service
-connections.
+The IMU and GNSS HALs supply ordered acquisition, latest-value publication and optional stream control. Call `imu::stream::start_published(device, publisher, sink)` or its GNSS counterpart to connect a selected device to bounded consumers. The returned handle retains the active session through cancellation and join. Navigation owns estimation and navigation telemetry.
 
 ### Service boundaries and footprint
 
@@ -276,7 +271,7 @@ Rust `std` directly.
 Keep a service's lifecycle, policy and versioned protocol together when they
 describe the same capability. Reuse domain types with identical semantics.
 Expose a protocol module independently when a peer only needs to encode or
-validate messages. The stream service's wire module defines the multipart A/V
+validate messages. The media-stream service's wire module defines the multipart A/V
 contract, so gateway ingest can read it with the camera-side server disabled.
 
 Use standard Protocol Buffers for new schema-based binary application protocols.
@@ -290,7 +285,7 @@ with any conforming Protobuf implementation. Keep framing, message-size bounds,
 version negotiation and delivery policy with the protocol owner. Reuse existing
 I/O and workers. For high-rate paths, qualify the encoded size under realistic
 and worst-case inputs, allocations, stack and native throughput. See the
-[telemetry Protobuf export](../service/navigation-telemetry/README.md#protobuf-sensor-export)
+[telemetry Protobuf export](../service/navigation/README.md#protobuf-sensor-export)
 for an implemented example.
 
 `camera::capture::Session` owns frame validation, fixed history and stop.
@@ -317,12 +312,13 @@ and creates no workers. Capability-owned protocols select their encoding,
 framing, delivery policy and buffer bounds. Ordered high-rate capture uses the
 shared bounded messaging pool; BLE authentication uses connectivity.
 
-The [navigation telemetry service](../service/navigation-telemetry/README.md)
-owns the navigation observation wire schema, capture policy, and BLE export,
-map and relay protocol. It uses the generic telemetry publisher and report
-operations. A one-IMU observation reader adapts to the fixed wire schema with
-the unused slot waiting. Consumers of generic telemetry need no IMU, GNSS or
-map dependency.
+The [navigation service](../service/navigation/README.md) owns independent
+IMU/GNSS observation grouping, ordered fusion and optional navigation telemetry.
+Its telemetry module owns the navigation wire schema, capture policy, BLE export
+and map multiplexing. It uses generic telemetry delivery, connectivity's paired
+byte relay and logging's diagnostic codec. A one-IMU observation reader adapts
+to the fixed wire schema with the unused slot waiting. A telemetry-only navigation
+consumer disables default fusion. Generic telemetry has no navigation dependency.
 
 Motion Tracker owns its communications worker, collector dial/retry and
 phone/IP protocol operations for maps and GNSS assistance. It selects from
@@ -337,7 +333,7 @@ TLS operations. Full-rate export and limited collector summaries remain
 product policy.
 
 Production CoreS3 tracker diagnostics use the
-[`syslog` capability](../hal/syslog/README.md). The portable logging service
+[`syslog` adapter](../os/docs/syslog.md). The portable logging service
 formats a bounded line; its selected sink writes that span to NuttX's native
 RAM syslog channel. Native C diagnostics share the same ring. The application
 opens one reader during setup and moves it with the existing communications
@@ -356,10 +352,10 @@ synchronous strip rendering, text,
 gesture recognition and bounded chart mechanics. The application supplies the
 display, page layout, colors, input actions and deadlines. It continues rendering
 on its existing event loop; extracting a service does not introduce a thread.
-The IMU and GNSS services publish measurements and retain terminal faults in
+The IMU and GNSS HALs publish measurements and retain terminal faults in
 independent latest-value readers. Telemetry combines these readers for its wire
 contract. Navigation consumes ordered inputs for estimation and is optional for
-raw telemetry. Sensor processing executes in the existing acquisition task.
+raw telemetry. Sensor publication executes in the existing HAL acquisition task.
 
 The [enrollment library](../shared/enrollment/src/lib.rs) shares commissioning,
 discovery and enrollment records. Home Cam owns the client workflow and gateway
@@ -374,14 +370,14 @@ reset on communications restart. Link generation changes retire an obsolete
 exchange. Map traffic retains its existing cellular restriction. The time source
 shares the relay slot and temporary dial task; cellular use makes that task and
 one socket/TLS context reachable alongside the collector and BLE.
-The GNSS service converts a causally fresh peer sample and local exchange
-timing into the portable GNSS aiding input; the existing GNSS worker owns delivery.
+The GNSS HAL converts a qualified peer UTC sample and local exchange timing into
+the portable aiding input; its existing acquisition worker owns delivery.
 The source must supply an explicit clock error bound. Aiding does not set system
 time or feed the receiver's telemetry clock back as independent evidence. The
 [Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
 defines the wire format, policy bounds and current connectivity scope.
 The same owner can acquire live or predicted satellite assistance through
-the GNSS service's bounded `AssistanceDownload`, optionally save predicted bytes through
+Motion Tracker's bounded `AssistanceDownload`, optionally save predicted bytes through
 `ArtifactCache`, and move the complete artifact into the same GNSS request slot.
 The advertised format identifier stays opaque above HAL. Provider URLs,
 credentials and product mapping belong to the relay's source adapter; receiver
@@ -435,7 +431,7 @@ and the difference between linked and measured runtime memory.
 ### Time synchronization ownership
 
 Use `std::time::Instant` for deadlines and elapsed time, `std::time::SystemTime`
-for wall-clock reads, and std wait facilities. [`hal/time`](../hal/time/README.md)
+for wall-clock reads, and std wait facilities. [`os::clock`](../os/docs/clock.md)
 owns system wall-clock writes and gradual correction. [`hal/rtc`](../hal/rtc/src/lib.rs)
 owns direct access to the hardware clock. A product that sets the clock must
 coordinate these writes with any other clock writer.
@@ -453,10 +449,10 @@ describes the report.
 ### Camera inference
 
 `hal/detector` owns the portable detector API, models and platform-specific
-execution. `service/detection` consumes that one HAL. Its `Session` owns bounded
+execution. `service/person-detection` consumes that one HAL. Its `Session` owns bounded
 inference scheduling, alert policy, event history and metadata publication.
 Home-cam supplies captured JPEGs and forwards the metadata through the stream
-service. The gateway uses the detection service's optional `wire` module with
+service. The gateway uses the person-detection service's optional `wire` module with
 inference disabled.
 
 <figure class="architecture-art">
@@ -496,7 +492,7 @@ selection and CPU-specific compute remain below that common API. Rust owns PICO
 confidence/box decoding and bounded NMS. SDK code starts no tasks.
 The reviewed runtime correction is tracked under `upstream/microflow`;
 model identity and licenses are beside the weights. See
-[detection qualification](../service/detection/README.md) for exact bounds,
+[detection qualification](../service/person-detection/README.md) for exact bounds,
 reproduction steps, sample accuracy, physical FPS and remaining limitations.
 
 ## Event-driven service communication
@@ -549,7 +545,7 @@ The independent `latest` feature supplies fixed-reader publication when
 consumers may skip intermediate values. `latest::channel::<T, READERS>` creates
 one publisher and all readers during setup; non-cloneable endpoints require
 mutable access and copied payloads. It adds no thread or wake mechanism.
-The IMU and GNSS services use it for Motion Tracker's two telemetry readers,
+The IMU and GNSS HALs use it for Motion Tracker's two telemetry readers,
 with source-specific freshness and terminal fault policy above the generic storage.
 See [observations and capture](concurrency-event-communication.md#motion-tracker-observations-and-capture)
 for allocation, lifecycle, target progress and ordered-history boundaries.
@@ -582,8 +578,8 @@ The owner always calls the same operation:
 
 The wrapper uses std `recv` or `recv_timeout` underneath. An owner with an
 internal deadline can handle timeout expiry through its normal dispatch logic.
-The IMU and GNSS services process bounded local operations in the HAL
-acquisition callback. Fusion uses a timed wait when input freshness or a
+The IMU and GNSS HALs publish readings and invoke bounded sinks on their
+acquisition tasks. Fusion uses a timed wait when input freshness or a
 retained solution must expire. Hardware readiness and
 acquisition deadlines belong to the HAL providers.
 
@@ -701,7 +697,7 @@ provider module as a public namespace.
 
 | Consumer | Public Rust namespace | Cargo package | Implementation |
 | --- | --- | --- | --- |
-| `ImuService` | `imu` | `nxrs-imu` | Private provider selected by the profile |
+| `app/motion-tracker` | `imu` | `nxrs-imu` | Private provider selected by the profile |
 | `app/home-cam` | `camera` | `nxrs-camera` | Private provider selected by the profile |
 | `app/home-cam` | `settings` | `nxrs-settings` | Credential custody for versioned Wi-Fi and enrollment records; provider protection is explicit |
 
@@ -723,7 +719,7 @@ Without a selected profile or resolved-profile receipt, portable contracts still
 compile and no mock is selected implicitly. Acquisition reports its documented
 unavailable result when no implementation is bound.
 
-Use Rust std for time reads and waits. [`hal/time`](../hal/time/README.md) supplies
+Use Rust std for time reads and waits. [`os::clock`](../os/docs/clock.md) supplies
 system wall-clock mutation. Sensor timestamp domains remain explicit device contracts.
 
 ## Providers and drivers
@@ -824,15 +820,14 @@ Its production graph is:
 | Dependency boundary | Consumer and selected dependency |
 | --- | --- |
 | Application composition | `app/event-demo` uses IMU, GNSS and navigation services |
-| Portable device access | Each sensor service uses its own HAL; navigation accepts typed inputs |
+| Portable device access | The app opens each named sensor through its HAL; navigation accepts typed inputs |
 | Acquisition implementation | Each capability uses its build-selected provider |
 
-With `NXRS_PLATFORM=mock`, ImuService and GnssService acquire synthetic
-providers internally. The app source and manifest do not know that.
+With `NXRS_PLATFORM=mock`, the IMU and GNSS HALs acquire synthetic devices.
+The app source and manifest use the same portable capability APIs.
 
-Service tests exercise mock providers and test-only devices for controlled
-lifecycle failures. All callers acquire their selected devices through each
-service's public lifetime API.
+Tests exercise mock providers and test-only devices for controlled lifecycle
+failures. Callers acquire their selected devices through the HAL lifetime API.
 
 The acquisition and service-lifecycle graph has qualification evidence on:
 
@@ -859,7 +854,7 @@ secondary IMU is configured. Its
 [application guide](../app/motion-tracker/README.md#vehicle-navigation) records
 normal startup and operating limits.
 
-The application connects the independent sensor service callbacks directly to
+The application connects the independent sensor callbacks directly to
 typed fusion inputs at setup. The same physical samples reach raw readers and capture independently
 of fusion admission. The fusion inbox retains every admitted physical IMU
 interval. Queue overflow or a sequence gap resets that sensor's estimator.
@@ -966,9 +961,9 @@ app-to-app production dependencies.
 The dual-IMU app proves that a capability may supply more than one resource
 instance when its selected provider supports that operation. The app passes
 `device::imu()` and `device::imu::secondary()`
-to `ImuService::start_on`;
-each service owns an exclusive session for its selected device. Starting two
-services on the same device returns Busy. Pausing one does not affect the other.
+to `imu::stream::start`;
+each handle owns an exclusive session for its selected device. Opening two
+sessions on the same device returns Busy. Pausing one does not affect the other.
 
 The `host-imu` profile selects the scripted two-device mock IMU fixture; GNSS stays
 unbound. The event demo uses `mock`, which binds mock IMU and GNSS. Starting

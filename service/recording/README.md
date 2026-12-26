@@ -4,7 +4,7 @@ Voice clips and health measurements can be stored offline as bounded batches
 of opaque payload bytes. This service owns the record format, commit and
 retention policy. The existing [raw NOR HAL](../../hal/flash/src/lib.rs) owns
 partition admission, geometry and native I/O. Camera frame recording retains
-its [existing contract](../../hal/storage/README.md).
+its [existing contract](../../service/media-recording/README.md).
 
 ## Use and recovery
 

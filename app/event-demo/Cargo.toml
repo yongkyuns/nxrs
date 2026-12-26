@@ -15,9 +15,9 @@ stack-size = 65536
 [dependencies]
 nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }
 nxrs-navigation-services = { path = "../../service/navigation" }
-nxrs-imu-service = { path = "../../service/imu" }
+nxrs-imu = { path = "../../hal/imu" }
 nxrs-messaging = { path = "../../shared/messaging" }
-nxrs-gnss-service = { path = "../../service/gnss" }
+nxrs-gnss = { path = "../../hal/gnss" }
 
 [[bin]]
 name = "event-demo"
