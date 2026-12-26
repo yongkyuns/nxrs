@@ -13,17 +13,25 @@ priority = 100
 stack-size = 12288
 
 [dependencies]
-nxrs-device = { path = "../../platform", features = ["battery", "display", "touch", "imu", "ppg"] }
+nxrs-device = { path = "../../platform", features = ["battery", "display", "touch", "imu", "ppg", "temperature"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }
 nxrs-touch = { path = "../../hal/touch" }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-ppg = { path = "../../hal/ppg" }
+nxrs-temperature = { path = "../../hal/temperature" }
 nxrs-imu-service = { path = "../../service/imu" }
 nxrs-health-service = { path = "../../service/health" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
+nxrs-time = { path = "../../hal/time" }
+nxrs-acquisition = { path = "../../shared/acquisition" }
+nxrs-connectivity-service = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
+nxrs-flash = { path = "../../hal/flash" }
+nxrs-recording-service = { path = "../../service/recording" }
+nxrs-settings = { path = "../../hal/settings" }
+nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
 
 [[bin]]
 name = "smartwatch"

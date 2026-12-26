@@ -1513,7 +1513,9 @@ mod tests {
     fn fixture_catalogs() -> Catalogs {
         let sdk = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut catalogs = Catalogs::default();
-        for capability in ["imu", "gnss", "led", "display", "touch", "button", "audio", "camera", "ppg"] {
+        for capability in [
+            "imu", "gnss", "led", "display", "touch", "button", "audio", "camera", "ppg",
+        ] {
             catalogs
                 .insert(
                     capability,

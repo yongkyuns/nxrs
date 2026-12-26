@@ -331,6 +331,50 @@ impl Transfer {
         .min()
     }
 
+    /// Schedule the next bounded owner turn. A notifying authenticated link
+    /// uses its readiness wake and retained retry/receive deadlines. Only an
+    /// active handshake or transport without qualified readiness needs the
+    /// existing short fallback. Product owners combine this with local waits.
+    pub fn next_wake<L: Listener>(
+        &self,
+        pairing: &Pairing<'_, L>,
+        now: Instant,
+        progressed: bool,
+    ) -> Instant {
+        if progressed {
+            return now;
+        }
+        let poll = now + Duration::from_millis(15);
+        let transport = if pairing.active() {
+            let input_wait = pairing
+                .connection()
+                .and_then(|connection| connection.read_wait_until());
+            if pairing.notifying() {
+                let retry = pairing.notification_retry_at(poll).map(|retry| {
+                    if retry <= now {
+                        poll
+                    } else {
+                        retry
+                    }
+                });
+                input_wait.map_or(Some(poll), |deadline| {
+                    Some(retry.map_or(deadline, |retry| retry.min(deadline)))
+                })
+            } else {
+                Some(poll)
+            }
+        } else {
+            pairing
+                .idle_retry_at()
+                .map(|retry| if retry <= now { poll } else { retry })
+        };
+        [Some(pairing.expires()), self.next_deadline(), transport]
+            .into_iter()
+            .flatten()
+            .min()
+            .expect("lease has a deadline")
+    }
+
     fn check_peer(&self, peer: Peer) -> Result<(), OfferError> {
         if self.peer == Some(peer) {
             Ok(())
