@@ -1,0 +1,120 @@
+diff --git a/boards/arm/nrf53/nrf5340-dk/include/board.h b/boards/arm/nrf53/nrf5340-dk/include/board.h
+index 26b0faf..fb8f176 100644
+--- a/boards/arm/nrf53/nrf5340-dk/include/board.h
++++ b/boards/arm/nrf53/nrf5340-dk/include/board.h
+@@ -137,6 +137,19 @@
+                               GPIO_DRIVE_S0D1 | GPIO_PORT1 | GPIO_PIN(3))
+ #endif
+ 
++/* Arduino SPI pins: D10 CS, D11 MOSI, D12 MISO and D13 SCK. */
++
++#ifdef CONFIG_ARCH_CHIP_NRF5340_CPUAPP
++#  define BOARD_SPI2_CS_PIN   (GPIO_MCUSEL_APP | GPIO_OUTPUT | GPIO_VALUE_ONE | \
++                              GPIO_PORT1 | GPIO_PIN(12))
++#  define BOARD_SPI2_MOSI_PIN (GPIO_MCUSEL_APP | GPIO_OUTPUT | GPIO_PORT1 | \
++                              GPIO_PIN(13))
++#  define BOARD_SPI2_MISO_PIN (GPIO_MCUSEL_APP | GPIO_INPUT | GPIO_PORT1 | \
++                              GPIO_PIN(14))
++#  define BOARD_SPI2_SCK_PIN  (GPIO_MCUSEL_APP | GPIO_OUTPUT | GPIO_PORT1 | \
++                              GPIO_PIN(15))
++#endif
++
+ /* PWM Pins *****************************************************************/
+ 
+ /* PWM 0:
+diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+index 82feabe..62c1135 100644
+--- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
++++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+@@ -47,6 +47,14 @@
+ #  include "nrf53_i2c.h"
+ #endif
+ 
++#ifdef CONFIG_NRF53_SPI2_MASTER
++#  include <arch/board/board.h>
++#  include "nrf53_spi.h"
++#  ifdef CONFIG_SPI_DRIVER
++#    include <nuttx/spi/spi_transfer.h>
++#  endif
++#endif
++
+ #ifdef CONFIG_USBMONITOR
+ #  include <nuttx/usb/usbmonitor.h>
+ #endif
+@@ -172,6 +180,29 @@ void rpmsg_serialinit(void)
+ }
+ #endif
+ 
++#ifdef CONFIG_NRF53_SPI2_MASTER
++/****************************************************************************
++ * Name: nrf53_spi2select and nrf53_spi2status
++ *
++ * Description:
++ *   One active-low chip select is available on the Arduino header.
++ *
++ ****************************************************************************/
++
++void nrf53_spi2select(struct spi_dev_s *dev, uint32_t devid, bool selected)
++{
++  if (devid == SPIDEV_USER(0))
++    {
++      nrf53_gpio_write(BOARD_SPI2_CS_PIN, !selected);
++    }
++}
++
++uint8_t nrf53_spi2status(struct spi_dev_s *dev, uint32_t devid)
++{
++  return devid == SPIDEV_USER(0) ? SPI_STATUS_PRESENT : 0;
++}
++#endif
++
+ /****************************************************************************
+  * Name: nrf53_bringup
+  *
+@@ -187,6 +218,9 @@ int nrf53_bringup(void)
+ {
+ #if defined(CONFIG_NRF53_I2C1_MASTER) && defined(CONFIG_I2C_DRIVER)
+   struct i2c_master_s *i2c;
++#endif
++#if defined(CONFIG_NRF53_SPI2_MASTER) && defined(CONFIG_SPI_DRIVER)
++  struct spi_dev_s *spi;
+ #endif
+   int ret;
+ 
+@@ -240,6 +274,36 @@ int nrf53_bringup(void)
+     }
+ #endif
+ 
++#if defined(CONFIG_NRF53_SPI2_MASTER) && defined(CONFIG_SPI_DRIVER)
++  /* Establish the inactive chip select before enabling SPIM2. */
++
++  ret = nrf53_gpio_config(BOARD_SPI2_CS_PIN);
++  if (ret < 0)
++    {
++      syslog(LOG_ERR, "ERROR: Failed to configure SPI2 CS: %d\n", ret);
++      return ret;
++    }
++
++  spi = nrf53_spibus_initialize(2);
++  if (spi == NULL)
++    {
++      nrf53_gpio_unconfig(BOARD_SPI2_CS_PIN);
++      syslog(LOG_ERR, "ERROR: Failed to initialize SPI2\n");
++      return -ENODEV;
++    }
++
++  ret = spi_register(spi, 2);
++  if (ret < 0)
++    {
++      /* The board owns the static, idle bus.  Keep its pins reserved
++       * and chip select inactive so registration can be retried.
++       */
++
++      syslog(LOG_ERR, "ERROR: Failed to register SPI2: %d\n", ret);
++      return ret;
++    }
++#endif
++
+ #ifdef CONFIG_INPUT_BUTTONS
+   /* Register the BUTTON driver */
+ 

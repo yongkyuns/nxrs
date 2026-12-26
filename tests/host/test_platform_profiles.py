@@ -345,6 +345,28 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(graph["devices"]["imu"]["address"], 0x68)
         self.assertEqual(graph["devices"]["imu"]["wake"], {"kind": "periodic"})
 
+    def test_nrf5340_spi_overlay_uses_checked_interrupt_controller(self):
+        data = json.loads(self.cargo_firmware(
+            "profile", "--platform", "nrf5340-dk-imu",
+            "--manifest-path", "tests/nuttx-std/imu-qualification/Cargo.toml",
+            "--overlay", "tests/nuttx-std/imu-qualification/overlays/nrf5340-dk-bmi270-spi.toml",
+        ).stdout)
+        settings = native_settings(data)
+        self.assert_native(settings, "NRF53_SPI2_MASTER=y",
+                           "NRF53_SPI_MASTER_INTERRUPTS=y", "SPI_EXCHANGE_CHECKED=y",
+                           "SPI_DRIVER=y", "NRF53_SPI_MASTER_TIMEOUT_MS=10",
+                           "NRF53_I2C2_MASTER=n", "NRF53_PWM0=n",
+                           "BOARD_LATE_INITIALIZE=y")
+        self.assertNotIn("NRF53_I2C1_MASTER", settings)
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["resources"],
+                         {"sensor_spi": {"kind": "spi", "device": "/dev/spi2",
+                                         "frequency": 1000000}})
+        self.assertEqual(graph["imu_implementation"], "Bmi270Spi")
+        self.assertEqual(graph["aliases"], {"imu": "imu_spi"})
+        self.assertEqual(graph["devices"]["imu_spi"]["chip-select"], 0)
+        self.assertEqual(graph["devices"]["imu_spi"]["spi-mode"], 0)
+
     def test_cores3_sensor_resources_and_invalid_bindings(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-gnss")
         self.assert_native(native_settings(data), "USEC_PER_TICK=1000",
