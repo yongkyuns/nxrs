@@ -183,7 +183,13 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
                             "nrf5340-dk": {},
+                            "nrf5340-dk-ble": {"ble": "nuttx"},
+                            "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
+                            "nrf5340-dk-pdm": {"audio": "nuttx"},
+                            "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-rtc": {},
+                            "nrf5340-recording-lab": {"flash": "nuttx"},
+                            "nrf52840-dk": {},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -247,7 +253,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
+                expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
+                expected["nrf5340-codec-comparison"] = {}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
@@ -335,6 +343,17 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
 
+    def test_nrf5340_imu_resource_is_interrupt_driven_i2c1(self):
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-imu")
+        self.assert_native(native_settings(data), "NRF53_I2C1_MASTER=y", "I2C_DRIVER=y",
+                           "I2C_POLLED=n", "NRF53_UART1=n", "NRF53_SPI1_MASTER=n",
+                           "BOARD_LATE_INITIALIZE=y", "NRF53_I2C_MASTER_COPY_BUF_SIZE=128")
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["resources"]["sensor_bus"],
+                         {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000})
+        self.assertEqual(graph["devices"]["imu"]["address"], 0x68)
+        self.assertEqual(graph["devices"]["imu"]["wake"], {"kind": "periodic"})
+
     def test_cores3_sensor_resources_and_invalid_bindings(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-gnss")
         self.assert_native(native_settings(data), "USEC_PER_TICK=1000",
@@ -408,6 +427,27 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(data["display"]["device"], "/dev/spi2")
         self.assertEqual(data["touch"]["device"], "/dev/input0")
         self.assert_native(native_settings(data), "MTD_CONFIG_NAMED=y")
+
+    def test_nordic_recording_lab_selects_only_reserved_raw_storage(self):
+        profile = PLATFORM_CONFIG.resolve("nrf5340-recording-lab")
+        self.assertEqual(profile["flash"]["device"], "/dev/nxrs-recording-lab")
+        self.assertEqual(profile["composition"]["mode"], "qualification")
+        self.assert_native(native_settings(profile), "FS_LITTLEFS=n", "NRF53_QSPI=y",
+                           "MTD_MX25RXX=y", "MTD_PARTITION=y", "BCH=y",
+                           "BCH_BUFFER_ALIGNMENT=4", "MX25RXX_SECTOR512=n",
+                           "MX25RXX_PAGE128=n", "FS_LARGEFILE=y")
+
+    def test_battery_binding_can_select_npm1300_without_changing_the_bus(self):
+        data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
+        graph = data["resolved-composition"]["graph"]
+        gauge = data["devices"][graph["aliases"]["battery"]]
+        gauge.update(compatible="nordic,npm1300", address=0x6b)
+        resolved = PLATFORM_CONFIG.composition_config(data)
+        selected = resolved["graph"]["devices"][graph["aliases"]["battery"]]
+        self.assertEqual((selected["bus"], selected["address"]), ("sensor_bus", 0x6b))
+        gauge["address"] = 0x34
+        with self.assertRaises(ValueError):
+            PLATFORM_CONFIG.composition_config(data)
 
     def test_camera_profiles_share_smp_budget_and_keep_a_single_core_control(self):
         signed = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-startup')
@@ -541,7 +581,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(apps, sorted(FIRMWARE_APPS))
 
         platforms = self.cargo_firmware("--list-platforms").stdout.splitlines()
-        self.assertEqual(platforms, ["cores3", "linux", "macos", "nrf5340", "pico2w", "web", "windows", "wroom"])
+        self.assertEqual(platforms, ["cores3", "linux", "macos", "nrf52840", "nrf5340", "pico2w", "web", "windows", "wroom"])
         self.assertEqual(sorted(path.parent.name for path in PLATFORMS.glob("*/profile.toml")), platforms)
 
     def test_pico_radio_profile_excludes_gpio25_led_and_boot_credentials(self):
@@ -651,7 +691,7 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertEqual(output["bin"],binary)
             self.assertEqual(output["command"],command)
             self.assertEqual(output["backend"],"nuttx")
-        for target in ("freenove_wroom","cores3","pico2w","nrf5340"):
+        for target in ("freenove_wroom","cores3","pico2w","nrf5340","nrf52840"):
             output=json.loads(self.cargo_firmware("build", "std_demo-" + target, "--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")
         fixture = json.loads(self.cargo_firmware(

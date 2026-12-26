@@ -1472,6 +1472,53 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(digest(witness), before)
         self.assertFalse((self.base / "nuttx-patches.json").exists())
 
+    def test_nrf53_spim_checked_exchange(self):
+        source, _, _, _ = self.fixture("nuttx", (
+            "include/nuttx/spi/spi_transfer.h",
+            "arch/arm/src/nrf53/hardware/nrf53_spi.h",
+        ))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+
+        spi = (source / "include/nuttx/spi/spi.h").read_text()
+        sequence = (source / "include/nuttx/spi/spi_transfer.h").read_text()
+        sequence_impl = (source / "drivers/spi/spi_transfer.c").read_text()
+        registers = (source / "arch/arm/src/nrf53/hardware/nrf53_spi.h").read_text()
+        native = (source / "arch/arm/src/nrf53/nrf53_spi.c").read_text()
+        # Keep the real ABI, driver and register definitions. The C fixture
+        # replaces only the hardware and kernel services.
+        generated = {
+            "spim-spi-contract.h": spi[spi.index("#define SPI_LOCK"):spi.index("#undef EXTERN")],
+            "spim-sequence-contract.h": sequence[
+                sequence.index("struct spi_trans_s\n{"):
+                sequence.index("/****************************************************************************\n * Public Functions Definitions")
+            ],
+            "spim-sequence-implementation.h": sequence_impl[sequence_impl.index("int spi_transfer("):],
+            "nrf53-spim-registers.h": registers[
+                registers.index("#define NRF53_SPIM_TASK_START_OFFSET"):registers.rindex("#endif")
+            ],
+            "nrf53-spim-implementation.h": native[
+                native.index("#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS\n\n/* In interrupt mode"):
+            ],
+        }
+        for filename, content in generated.items():
+            (self.base / filename).write_text(content)
+        for name, options in (
+            ("interrupt", []),
+            ("polled", ["-DLEGACY_POLLED", "-Wno-unused-function",
+                        "-Wno-unused-variable", "-Wno-pointer-to-int-cast"]),
+        ):
+            with self.subTest(mode=name):
+                binary = self.base / f"nrf53-spim-{name}"
+                subprocess.run([
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-parameter", "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=all", "-I", str(self.base),
+                    *options, str(ROOT / "tests/nuttx-std/nrf53-spim.c"),
+                    "-o", str(binary),
+                ], check=True, timeout=30)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_bcmf_gspi_byte_transfers_preserve_dma_extent(self):
         source, _, _, _ = self.fixture("nuttx")
         driver = source / "drivers/wireless/ieee80211/bcm43xxx/bcmf_gspi.c"
@@ -1869,6 +1916,36 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(result.returncode, 0, result.stderr)
         result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_nrf53_pdm_direct_dma_ownership(self):
+        # Apply this driver patch to only its pinned inputs. The existing
+        # full-series test separately checks its interaction with all patches.
+        source = self.base / "nuttx"
+        native = source / "arch/arm/src/nrf53"
+        upstream = ROOT / "external/nuttx/arch/arm/src/nrf53"
+        for name in ("Kconfig", "Make.defs", "CMakeLists.txt", "hardware/nrf53_tim.h"):
+            destination = native / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(upstream / name, destination)
+        patch = ROOT / "upstream/nuttx/patches/0208-nrf53-pdm-capture.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        registers = (native / "hardware/nrf53_pdm.h").read_text()
+        registers = registers[registers.index("#define NRF53_PDM_TASKS_START"):registers.rindex("#endif")]
+        implementation = (native / "nrf53_pdm.c").read_text()
+        implementation = implementation[implementation.index("#define PDM_RATE"):]
+        timer = (native / "hardware/nrf53_tim.h").read_text()
+        timer = timer[timer.index("#define TIMER_BASE_FERQUENCY"):timer.rindex("#endif")]
+        (self.base / "nrf53-pdm-registers.h").write_text(registers + timer)
+        (self.base / "nrf53-pdm-implementation.h").write_text(implementation)
+        executable = self.base / "nrf53-pdm"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-fsanitize=address,undefined",
+            "-fno-sanitize-recover=all", "-I", str(self.base),
+            str(ROOT / "tests/nuttx-std/nrf53-pdm.c"), "-o", str(executable),
+        ], check=True, timeout=30)
+        subprocess.run([str(executable)], check=True, timeout=10)
 
     def test_rp23xx_dma_status_acknowledges_owned_mask(self):
         source, upstream, _, _ = self.fixture("nuttx")

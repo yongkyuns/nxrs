@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "qualification": {
+    "name": "nRF52840 DK BSP windows",
+    "nuttx_revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "scope": "Pinned linker geometry and chip capacity; no physical boot, RF, power or peripheral evidence.",
+    "sources": [
+      "https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf52/nrf52840-dk/scripts/flash_config.ld",
+      "https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf52/nrf52840-dk/configs/nsh/defconfig"
+    ]
+  },
+  "warnings": [
+    "The BSP linker admits 1 MiB flash and 256 KiB SRAM. The native NSH seed reports only 65535 bytes in CONFIG_RAM_SIZE; the NXRS profile sets the full linker SRAM window. Allocator usage remains distinct from this physical address map."
+  ],
+  "physical_resources": [
+    {
+      "id": "nrf52840-sram",
+      "name": "SRAM",
+      "size": 262144,
+      "banks": [
+        {
+          "name": "SRAM (linear coordinates)",
+          "offset": 0,
+          "size": 262144
+        }
+      ]
+    }
+  ],
+  "regions": [
+    {
+      "id": "nrf52840-flash",
+      "name": "Program flash (linker window)",
+      "start": 0,
+      "size": 1048576,
+      "kind": "flash",
+      "domain": "cpu_virtual"
+    },
+    {
+      "id": "nrf52840-sram",
+      "name": "SRAM",
+      "start": 536870912,
+      "size": 262144,
+      "kind": "ram",
+      "domain": "cpu_virtual",
+      "physical": {
+        "id": "nrf52840-sram",
+        "offset": 0
+      }
+    },
+    {
+      "id": "load-nrf52840-flash",
+      "name": "Linked load: Program flash (linker window)",
+      "start": 0,
+      "size": 1048576,
+      "kind": "flash",
+      "domain": "linked_load"
+    },
+    {
+      "id": "load-nrf52840-sram",
+      "name": "Linked load: SRAM",
+      "start": 536870912,
+      "size": 262144,
+      "kind": "ram",
+      "domain": "linked_load",
+      "physical": {
+        "id": "nrf52840-sram",
+        "offset": 0
+      }
+    }
+  ]
+}

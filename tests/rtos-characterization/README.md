@@ -15,6 +15,10 @@ uses the real current Rust owner/controller with synthetic Wi-Fi input; it is
 not a physical radio test. Embassy is an async RAM reference in the native
 event-service fixture, not a fourth arm of the std messaging benchmark.
 
+For the Nordic wearable reference, the [matched codec build](wearable-codec/README.md)
+is a separate compile-only nRF5340 workload with an independently checked audio
+output and separate stack and flash accounting.
+
 ## Fixed first-campaign scope
 
 | Criterion | Executable evidence | Remaining boundary |

@@ -12,6 +12,11 @@ kind = "abi"
 reason = "Target touchscreen sample offsets, event masks and nonblocking open flag. Rust owns the descriptor, reads and press delivery."
 
 [[bridge]]
+path = "hal/button/src/platform/nuttx/ffi/button.c"
+kind = "abi"
+reason = "Target button ioctl numbers, supported-mask output and press/release polling arguments. Rust owns selection, descriptor and acquisition."
+
+[[bridge]]
 path = "driver/pwm/src/platform/nuttx/ffi/pwm.c"
 kind = "abi"
 reason = "NuttX single-channel PWM layout and individual configure, start and stop ioctls."
