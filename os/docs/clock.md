@@ -29,7 +29,7 @@ unrepresentable values. `Io` can follow a native operation that already took
 effect and does not guarantee rollback. The [Rust contract](../src/clock.rs) defines
 the API.
 
-The NuttX adapter uses `libc::timespec` with a direct `clock_settime` declaration because the pinned NuttX libc omits that function. On qualified 32-bit targets it invokes `libc::adjtime` directly. LP64 NuttX has a wider native `timeval.tv_usec` than libc declares, so the target-header adapter translates that structure. The NuttX frontend gives ordinary target dependencies the same prepared libc source used by Rust std, preserving the checked-in Cargo lockfile. The ABI check compares the exact direct libc clock layouts and constants against native headers. The configured clock admission and slew policy remain explicit, and no clock-control operation creates a worker.
+The private Rust libc port provides `clock_settime` and `adjtime` directly on NuttX. Its `timeval` uses the native `long` microsecond field on both 32-bit and LP64 targets, which also corrects the layout used by Rust std socket timeouts. The NuttX frontend gives normal target dependencies the same verified libc source used by Rust std. The target ABI check validates the exact layouts and constants. Build-time configuration admits clock control only when the monotonic clock is independent of wall time and enables adjustment only when supported. The Rust owner validates and serializes changes to wall time.
 
 ## NuttX binding
 
@@ -40,8 +40,7 @@ A consuming NuttX profile selects the capability with this profile excerpt:
 time = "nuttx"
 ```
 
-Use the normal `cargo nxrs build` frontend, which prepares the owning native
-helper against configured NuttX headers and the registered patch series.
+Use the normal `cargo nxrs build` frontend, which checks the effective configuration against native headers and the registered patch series.
 No device endpoint or physical-device catalogue entry is needed for the system
 clock. An unbound build returns `Unsupported`; it does not open a host clock.
 

@@ -5,7 +5,14 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use super::ffi::syslog as ffi;
+fn device_path() -> io::Result<&'static str> {
+    if cfg!(os_ramlog) {
+        if let Some(path) = option_env!("NXRS_SYSLOG_DEVICE") {
+            return Ok(path);
+        }
+    }
+    Err(io::Error::from_raw_os_error(libc::EINVAL))
+}
 
 /// Stateless access to the admitted native diagnostic channel.
 #[derive(Clone, Copy, Debug)]
@@ -17,11 +24,30 @@ impl Sink {
     /// Success means the channel accepted the bytes. RAMLOG can overwrite
     /// unread history and does not report that loss. This never retries a
     /// partial or failed write and is not a panic or ISR API.
+    #[allow(unsafe_code)]
     pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
         if bytes.len() > crate::syslog::MAX_WRITE_LEN {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        ffi::write(bytes)
+        #[cfg(os_ramlog)]
+        {
+            // SAFETY: the native channel is admitted before constructing Sink;
+            // this synchronous call borrows one live, bounded byte span.
+            let written = unsafe { libc::syslog_write(bytes.as_ptr().cast(), bytes.len()) };
+            if written < 0 {
+                let errno = written
+                    .checked_neg()
+                    .and_then(|value| i32::try_from(value).ok())
+                    .unwrap_or(libc::EIO);
+                return Err(io::Error::from_raw_os_error(errno));
+            }
+            if written as usize != bytes.len() {
+                return Err(io::ErrorKind::WriteZero.into());
+            }
+            Ok(())
+        }
+        #[cfg(not(os_ramlog))]
+        Err(io::Error::from_raw_os_error(libc::EINVAL))
     }
 }
 
@@ -30,7 +56,7 @@ impl Sink {
 /// The short startup line is intentional: zero-length syslog writes do not
 /// enter RAMLOG, whose first real write may clear the entire native buffer.
 pub fn sink() -> io::Result<Sink> {
-    ffi::admit()?;
+    device_path()?;
     let sink = Sink(());
     sink.write(b"syslog: RAM log online\n")?;
     Ok(sink)
@@ -70,9 +96,9 @@ pub struct Reader {
 
 /// Open the configured native RAMLOG device during owner setup.
 pub fn open() -> io::Result<Reader> {
-    ffi::admit()?;
+    let path = device_path()?;
     let lease = Lease::acquire()?;
-    let file = File::open(ffi::path()?)?;
+    let file = File::open(path)?;
     Ok(Reader {
         file,
         _lease: lease,

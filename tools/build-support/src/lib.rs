@@ -9,6 +9,7 @@ mod configuration;
 mod hardware;
 pub mod native;
 mod native_nuttx;
+mod os_config;
 pub mod nuttx_resources;
 mod overlay;
 pub mod playback;
@@ -199,6 +200,8 @@ pub fn configure_capability() -> Result<String> {
         "CARGO_CFG_PLATFORM",
         "CARGO_CFG_OS_SUPPORT",
         "CARGO_CFG_OS_CLOCK_SLEW",
+        "CARGO_CFG_OS_CLOCK_AVAILABLE",
+        "CARGO_CFG_OS_RAMLOG",
     ] {
         if env::var_os(name).is_some() {
             return Err("Select one NXRS_PLATFORM, not hand-written platform cfg flags".into());
@@ -210,6 +213,8 @@ pub fn configure_capability() -> Result<String> {
     if package == "nxrs-os" {
         println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"syslog\", \"time\"))");
         println!("cargo:rustc-check-cfg=cfg(os_clock_slew)");
+        println!("cargo:rustc-check-cfg=cfg(os_clock_available)");
+        println!("cargo:rustc-check-cfg=cfg(os_ramlog)");
     }
     let Some((root, profile)) = selected_profile(&directory)? else {
         return Ok("none".into());
@@ -233,23 +238,23 @@ pub fn configure_capability() -> Result<String> {
     for line in directives {
         println!("{line}");
     }
-    if package == "nxrs-os" && profile.binding("time") == "nuttx" {
+    if package == "nxrs-os" && (profile.binding("time") == "nuttx" || profile.binding("syslog") == "nuttx") {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
         let context = PathBuf::from(env::var_os("NXRS_NUTTX_NATIVE_CONFIG").ok_or("missing NuttX native context")?);
         let native = native_nuttx::read_context(&context, &target)?;
         let header = PathBuf::from(native["include"].as_str().ok_or("native headers missing")?).join("nuttx/config.h");
         println!("cargo:rerun-if-changed={}", header.display());
-        let config = read(&header)?;
-        let enabled = |name: &str| config.lines().any(|line| line.split_whitespace().eq(["#define", name, "1"]));
-        if enabled("CONFIG_CLOCK_TIMEKEEPING") && enabled("CONFIG_CLOCK_ADJTIME") && !enabled("CONFIG_RTC_HIRES") {
-            println!("cargo:rustc-cfg=os_clock_slew");
+        for line in os_config::directives(&read(&header)?, profile.binding("time") == "nuttx", profile.binding("syslog") == "nuttx") {
+            println!("{line}");
         }
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     if binding == "simulation" {
         write_simulation_config(&profile, &out)?;
     }
-    if ["macos", "linux", "nuttx"].contains(&binding) {
+    if ["macos", "linux", "nuttx"].contains(&binding)
+        && (package != "nxrs-os" || profile.binding("execution") == "nuttx")
+    {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
         for line in native::build(&directory, &os, &target, &out)? {
             println!("{line}")

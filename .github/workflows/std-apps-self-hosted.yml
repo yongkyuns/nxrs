@@ -317,7 +317,7 @@ jobs:
           fixture=tests/nuttx-std/time-sync
           cargo +1.100.0 test --locked -p nxrs-os
           cargo +1.100.0 test --locked --manifest-path "$fixture/Cargo.toml" --features controller --lib
-          python3 -m unittest discover -s tests/host -p test_time_hal_native.py -v
+          cargo +1.100.0 test --locked -p nxrs-build-support os_config::tests
           python3 -m unittest discover -s tests/nuttx-std/time-sync -p 'test_*.py' -v
           output=target/time-sync/std-demo
           export MAKEFLAGS=EXTRALINKCMDS=--wrap=systick_initialize

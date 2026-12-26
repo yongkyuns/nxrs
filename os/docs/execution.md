@@ -6,6 +6,8 @@ supplies the selected native scheduling operation. A NuttX profile binds
 `scheduling.normal` priorities. Applications use `configure_current(Priority)`
 without selecting an OS or duplicating those priority values.
 
+The selected calling-thread priority uses `libc::pthread_setschedprio(libc::pthread_self(), priority)`. The NuttX libc port declares this scalar POSIX API, so no C scheduling-structure translation is required. NuttX preserves any other scheduler parameters.
+
 ## Numerical coprocessor context
 
 The NuttX `with_vector_context` runs synchronous numerical work with the

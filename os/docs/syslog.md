@@ -61,6 +61,8 @@ initial RAMLOG channel during native initialization. The profile and native
 configuration checks enforce the routing, rather than adding runtime provider
 inspection to applications or services.
 
+The verified effective Kconfig determines admission and the RAMLOG device path during the build. Rust submits the bounded byte span directly through `libc::syslog_write` and converts native negative errno values into Rust I/O errors. Standard `File` and `Read` own the reader.
+
 Each native `ramlog_addbuf` call copies its span under a native critical
 section. After task initialization, NuttX's SMP critical section excludes
 writers and readers on both cores; before that point only the boot CPU runs.
@@ -102,7 +104,7 @@ not a panic, OOM, early-boot or ISR reporting contract.
 
 The [provider witness](../../tests/host/test_syslog_output.py) executes the
 actual Rust provider and C admission/write adapter with only `syslog_write`
-replaced. It covers invalid configurations, startup publication, exact binary
+replaced. The build-support configuration tests cover every invalid native ring configuration. The provider test covers startup publication, exact binary
 bytes, length limits, short writes, native errors, one-reader lifetime, failed
 open rollback, bounded reads and temporary empty reads. It uses the existing
 allocation probe around first/repeated Rust calls and error cases, with an

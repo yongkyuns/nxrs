@@ -43,6 +43,7 @@ PATCHES = {
     "libc-nuttx-poll.patch": "libc/0005-current-nuttx-pollfd-abi.patch",
     "libc-nuttx-directory.patch": "libc/0006-current-nuttx-directory-inode-abi.patch",
     "libc-nuttx-wchar.patch": "libc/0007-nuttx-xtensa-wchar.patch",
+    "libc-nuttx-posix.patch": "libc/0008-nuttx-posix-clock-scheduler-syslog.patch",
     "libc-nuttx-pi-holder-capacity.patch": "libc/0005-nuttx-pi-holder-capacity.patch",
 }
 REVERSE = {

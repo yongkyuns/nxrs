@@ -61,8 +61,8 @@ def check_imports(text, poll_qualified=False):
 
 def fields(poll_fixed=False, target=TARGET):
     rows = []
-    for name in SCALARS + OPAQUE + ['timespec', 'pollfd'] + list(FILESYSTEM_FIELDS) + (['pollevent_t', 'pollcb_t'] if poll_fixed else []):
-        c_type = 'struct ' + name if name in ('timespec', 'pollfd', *FILESYSTEM_FIELDS) else name
+    for name in SCALARS + OPAQUE + ['timespec', 'timeval', 'pollfd'] + list(FILESYSTEM_FIELDS) + (['pollevent_t', 'pollcb_t'] if poll_fixed else []):
+        c_type = 'struct ' + name if name in ('timespec', 'timeval', 'pollfd', *FILESYSTEM_FIELDS) else name
         rust_type = {'int': 'c_int', 'long': 'c_long'}.get(name, name)
         for kind, c, rust in [
                 ('size', f'sizeof({c_type})', f'size_of::<libc::{rust_type}>()'),
@@ -77,11 +77,16 @@ def fields(poll_fixed=False, target=TARGET):
                          f'size_of_val(&unsafe {{ core::mem::zeroed::<libc::{name}>() }}.{member})',
                          'capacity' if member == 'd_name' else 'exact'))
     for name, members in [('timespec', ['tv_sec', 'tv_nsec']),
+                          ('timeval', ['tv_sec', 'tv_usec']),
                           ('pollfd', ['fd', 'events', 'revents'] + (['arg', 'cb', 'priv'] if poll_fixed else []))]:
         for member in members:
             rust_member = 'priv_' if member == 'priv' else member
             rows.append((f'{name}.{member}', f'offsetof(struct {name}, {member})',
                          f'offset_of!(libc::{name}, {rust_member})', 'exact'))
+    for name, members in [('timespec', ['tv_sec', 'tv_nsec']), ('timeval', ['tv_sec', 'tv_usec'])]:
+        for member in members:
+            rows.append((f'{name}.{member}.size', f'sizeof(((struct {name} *)0)->{member})',
+                         f'size_of_val(&unsafe {{ core::mem::zeroed::<libc::{name}>() }}.{member})', 'exact'))
     if poll_fixed:
         for member in ('events', 'revents'):
             rows.append((f'pollfd.{member}.size', f'sizeof(((struct pollfd *)0)->{member})',
@@ -445,7 +450,7 @@ def run(out, target=TARGET, target_spec=None, require_finalized_context=False):
     os_checks = []
     if 'os_libc' in artifacts:
         # Only qualify the direct bindings actually consumed by the OS clock.
-        clock_rows = [row for row in rows if row[0].startswith(('timespec.', 'time_t.', 'long.'))
+        clock_rows = [row for row in rows if row[0].startswith(('timespec.', 'timeval.', 'time_t.', 'long.', 'pthread_t.', 'int.'))
                       or row[0] == 'CLOCK_REALTIME']
         for name in ('clockid_t',):
             for label, operation in [('size', 'sizeof'), ('align', '_Alignof')]:
@@ -453,12 +458,6 @@ def run(out, target=TARGET, target_spec=None, require_finalized_context=False):
                 clock_rows.append((f'{name}.{label}', f'{operation}({name})', f'{rust_operation}::<libc::{name}>()', 'exact'))
         for name in ('EINVAL', 'ERANGE', 'ENOSYS', 'ENOTSUP', 'EOVERFLOW'):
             clock_rows.append((name, name, f'libc::{name}', 'exact'))
-        if not sim:
-            for label, operation, rust_operation in [('size', 'sizeof', 'size_of'), ('align', '_Alignof', 'align_of')]:
-                clock_rows.append((f'timeval.{label}', f'{operation}(struct timeval)', f'{rust_operation}::<libc::timeval>()', 'exact'))
-            for member in ('tv_sec', 'tv_usec'):
-                clock_rows.append((f'timeval.{member}', f'offsetof(struct timeval, {member})', f'offset_of!(libc::timeval, {member})', 'exact'))
-                clock_rows.append((f'timeval.{member}.size', f'sizeof(((struct timeval *)0)->{member})', f'size_of_val(&unsafe {{ core::mem::zeroed::<libc::timeval>() }}.{member})', 'exact'))
         clock_values, clock_commands = witness(clock_rows, artifacts['os_libc'], 'abi-os-libc')
         commands.extend(clock_commands)
         for name, _, _, _ in clock_rows:

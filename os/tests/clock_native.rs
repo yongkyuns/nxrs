@@ -33,18 +33,10 @@ unsafe extern "C" fn clock_settime(
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn time_control_capabilities(rate: *mut u32) -> i32 {
-    unsafe {
-        *rate = 0;
-    }
-    0
-}
-
 #[test]
 fn direct_clock_call_preserves_nanoseconds_and_errno() {
     use os::clock::Error;
-    assert_eq!(native::capabilities().unwrap().slew_rate_ppm, None);
+    assert_eq!(native::capabilities(), Err(Error::Unsupported));
     assert_eq!(native::adjust(false, 0, 0), Err(Error::Unsupported));
     assert_eq!(native::set(-2, 876_543_211), Ok(()));
     assert_eq!(

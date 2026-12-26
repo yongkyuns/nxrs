@@ -25,10 +25,12 @@ mod diagnostics;
 mod syslog {
     pub use crate::{MAX_READ_LEN, MAX_WRITE_LEN};
 }
-#[path = "../../os/src/platform/nuttx/ffi/syslog.rs"]
-mod syslog_ffi;
-mod ffi {
-    pub(crate) use crate::syslog_ffi as syslog;
+// Host fixture supplies the NuttX libc extension's exact raw symbol.
+extern crate self as libc;
+pub const EINVAL: i32 = 22;
+pub const EIO: i32 = 5;
+unsafe extern "C" {
+    pub fn syslog_write(bytes: *const std::ffi::c_char, len: usize) -> isize;
 }
 #[path = "../../os/src/platform/nuttx/syslog.rs"]
 mod provider;
