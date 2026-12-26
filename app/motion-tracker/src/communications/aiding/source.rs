@@ -1,13 +1,12 @@
-//! Opaque assistance packages over one caller-authenticated stream.
-use super::TimeSample;
-use ::gnss::aiding::{Artifact, FormatId, Product};
+//! Motion Tracker gateway assistance exchange and predicted-data cache.
+use gnss::aiding::{Artifact, FormatId, Product, TimeSample};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub const ARTIFACT_REQUEST_BYTES: usize = 13;
-pub const ARTIFACT_HEADER_BYTES: usize = 26;
+const ARTIFACT_REQUEST_BYTES: usize = 13;
+const ARTIFACT_HEADER_BYTES: usize = 26;
 /// An admission limit, not a provider response-size or orbit-coverage guarantee.
 pub const MAX_ARTIFACT_BYTES: usize = 64 * 1024;
 const MAGIC: &[u8; 4] = b"NXA1";
@@ -44,7 +43,7 @@ impl ArtifactRequest {
 
     /// Validate the envelope before allocating its body. The UTC sample is the
     /// relay's send time after acquisition; it does not date or validate orbits.
-    pub fn decode_header(
+    fn decode_header(
         &self,
         bytes: &[u8; ARTIFACT_HEADER_BYTES],
     ) -> io::Result<(TimeSample, usize)> {
@@ -371,5 +370,4 @@ fn crc32(bytes: impl Iterator<Item = u8>) -> u32 {
 }
 
 #[cfg(test)]
-#[path = "artifact_tests.rs"]
 mod tests;

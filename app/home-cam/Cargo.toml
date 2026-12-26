@@ -21,9 +21,9 @@ nxrs-settings = { path = "../../hal/settings" }
 nxrs-camera = { path = "../../hal/camera" }
 nxrs-device = { path = "../../platform", features = ["audio", "camera"] }
 nxrs-audio = { path = "../../hal/audio" }
-nxrs-stream-service = { path = "../../service/stream" }
+nxrs-media-stream-service = { path = "../../service/media-stream" }
 nxrs-firmware-update = { path = "../../shared/firmware-update" }
-nxrs-detection-service = { path = "../../service/detection", features = ["wire"] }
+nxrs-person-detection-service = { path = "../../service/person-detection", features = ["wire"] }
 nxrs-tls = { path = "../../hal/tls" }
 nxrs-boot = { path = "../../hal/boot" }
 nxrs-watchdog = { path = "../../hal/watchdog" }

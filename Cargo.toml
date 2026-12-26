@@ -34,9 +34,9 @@ members = [
     "hal/display",
     "hal/touch",
     "hal/cellular",
-    "service/detection",
+    "service/person-detection",
     "service/connectivity",
-    "service/stream",
+    "service/media-stream",
     "service/telemetry",
     "service/ui",
     "shared/acquisition",
@@ -117,9 +117,9 @@ default-members = [
     "app/ao-stress",
     "app/home-cam",
     "app/motion-tracker",
-    "service/detection",
+    "service/person-detection",
     "service/connectivity",
-    "service/stream",
+    "service/media-stream",
     "service/telemetry",
     "service/ui",
     "shared/enrollment",
@@ -183,7 +183,7 @@ opt-level = 3
 [profile.release.package.nxrs-camera]
 opt-level = 3
 
-[profile.release.package.nxrs-detection-service]
+[profile.release.package.nxrs-person-detection-service]
 opt-level = 3
 
 # Navigation propagates and conditions a fixed 21-state covariance at the

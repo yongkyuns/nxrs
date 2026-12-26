@@ -677,13 +677,14 @@ that expires after receiver admission is bounded by the existing receiver
 deadline; without a relay, the cache is reconsidered on the next tracker start.
 The reusable APIs also accept another caller's qualified local or phone time.
 
-The reusable APIs are `navigation::aiding::ArtifactRequest`,
-`AssistanceDownload`, `AssistanceReply`, `DownloadedAssistance`, `ArtifactCache` and
-`gnss::aiding::AidingHandle::try_submit_artifact`. The shared time/orbit downloader steps a
-caller-authenticated `Read + Write` stream; it does not open a socket or own a
+Motion Tracker owns the gateway exchange and predicted-data cache in
+[communications/aiding/source.rs](src/communications/aiding/source.rs). The downloader
+steps a caller-authenticated `Read + Write` stream on the existing communications
 worker. Each poll performs at most one transport operation and reads at most
-1024 body bytes. Applications can use another source by supplying a compatible
-complete `Artifact` and a fresh `TimeAid` to the same HAL API.
+1024 body bytes. The portable GNSS HAL exposes `TimeSample::into_aid` and
+`AidingHandle::try_submit_artifact` for qualified input from any source.
+Applications can use another source by supplying a compatible complete
+`Artifact` and a fresh `TimeAid` to the same HAL API.
 
 The wire envelope is versioned as `NXA1` and checks the echoed format, product
 and body length before allocating. Motion Tracker limits downloads and cached

@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use stream_service::{Failure, HttpSession, Options, Server, SessionError};
+use media_stream::{Failure, HttpSession, Options, Server, SessionError};
 
 const JPEG: &[u8] = &[0xff, 0xd8, 0x11, 0x22, 0xff, 0xd9];
 
@@ -57,7 +57,7 @@ fn completion_receipt_tracks_the_owned_frame_after_its_last_byte() {
     assert!(!progress.frame_accepted);
     assert_eq!(progress.frames_completed, 1);
     assert!(http.ready_for_frame());
-    let receipt = Some(stream_service::CompletedFrame {
+    let receipt = Some(media_stream::CompletedFrame {
         sequence: 41,
         captured_ms: 99,
         completed_ms: 110,
@@ -434,7 +434,7 @@ fn disconnect_returns_the_same_buffer_and_new_viewer_gets_only_latest() {
     assert!(!text.contains("X-Sequence: 1\r\n"));
     assert_eq!(
         server.stats().latest_completed,
-        Some(stream_service::CompletedFrame {
+        Some(media_stream::CompletedFrame {
             sequence: 9,
             captured_ms: 12,
             completed_ms: 12,
@@ -642,7 +642,7 @@ fn metadata_is_opt_in_and_each_revision_is_sent_once_per_connection() {
                 .poll_with_metadata(
                     tick,
                     (server.stats().frames_completed < 4).then(|| frame(tick, tick, JPEG)),
-                    Some(stream_service::Metadata {
+                    Some(media_stream::Metadata {
                         revision: 1,
                         content_type: "application/json",
                         bytes: b"{\"observation\":1}",

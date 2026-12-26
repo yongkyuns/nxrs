@@ -6,7 +6,7 @@ pub enum Failure {
     Camera(&'static str, camera::DeviceError),
     Product(&'static str, home_cam::Error),
     Startup(&'static str, home_cam::startup::Error),
-    Detection(&'static str, detection_service::Error),
+    Detection(&'static str, person_detection::Error),
     Settings(&'static str, settings::Error),
     NetworkProfile(&'static str, home_cam::network::Error),
     Connectivity(&'static str, connectivity::Error),

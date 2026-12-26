@@ -18,8 +18,8 @@ nxrs-detector = { path = "../../../hal/detector" }
 nxrs-camera = { path = "../../../hal/camera" }
 nxrs-wifi = { path = "../../../hal/wifi" }
 nxrs-home-cam = { path = "../../../app/home-cam" }
-nxrs-stream-service = { path = "../../../service/stream" }
-nxrs-detection-service = { path = "../../../service/detection" }
+nxrs-media-stream-service = { path = "../../../service/media-stream" }
+nxrs-person-detection-service = { path = "../../../service/person-detection" }
 nxrs-tls = { path = "../../../hal/tls" }
 nxrs-std-wifi = { path = "../wifi" }
 

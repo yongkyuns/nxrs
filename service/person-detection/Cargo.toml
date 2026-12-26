@@ -1,10 +1,10 @@
 [package]
-name = "nxrs-detection-service"
+name = "nxrs-person-detection-service"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "detection_service"
+name = "person_detection"
 
 [features]
 default = ["inference"]

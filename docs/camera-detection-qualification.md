@@ -17,7 +17,7 @@ person rates, produces no bounding boxes, and has no remote alert delivery.
 The unchanged Apache-2.0 MLPerf Tiny RGB VWW model runs through the reviewed
 Rust MicroFlow runtime and scalar Rust JPEG preprocessing. Model identity,
 licenses, source patches, input preparation and commands are in the
-[service guide](../service/detection/README.md). The entry threshold stayed at
+[service guide](../service/person-detection/README.md). The entry threshold stayed at
 500/1000 throughout evaluation; the leave threshold is 300 and transitions need
 two confirming observations.
 

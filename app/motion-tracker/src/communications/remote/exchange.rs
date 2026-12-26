@@ -1,7 +1,7 @@
 //! One bounded request and reply over an already authenticated relay stream.
 use super::{Key, Query, Receiver, Reply};
+use crate::communications::aiding::source::{AssistanceDownload, AssistanceReply};
 use maps::wire::REQUEST_BYTES;
-use navigation::aiding::{AssistanceDownload, AssistanceReply};
 use std::io::{self, Read, Write};
 
 pub(super) enum Exchange {

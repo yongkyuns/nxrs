@@ -300,7 +300,7 @@ function trackerProduct(p) {
 
 function homeCamProduct(p) {
   return guideFigure(p, 'Home Cam capture and stream ownership across profiles',
-    'The ESP32-S3 camera qualification profile chooses a compact software JPEG camera configuration and native TCP loopback; the physical WROOM profile chooses its camera controller, Wi-Fi and detector. Profile resolution supplies Rust camera settings and NuttX configuration. Home Cam LiveCamera owns the capture session and stream output. Capture owns its history and staging storage, and the stream service owns its outgoing frame. The browser firmware injects a borrowed YUYV recording at the Camera trait and the software encoder produces JPEG. The firmware streams that image over an actual NuttX TCP loopback socket to a test peer, which exposes the received bytes over UART to the browser. On hardware the camera HAL opens the video character device, whose native lower half owns sensor and DMA capture. Production output uses the TLS worker and TCP over the native Wi-Fi station; optional detection receives an independent bounded copy. The browser preview covers only the capture and cleartext loopback qualification path.', 1260, `
+    'The ESP32-S3 camera qualification profile chooses a compact software JPEG camera configuration and native TCP loopback; the physical WROOM profile chooses its camera controller, Wi-Fi and detector. Profile resolution supplies Rust camera settings and NuttX configuration. Home Cam LiveCamera owns the capture session and stream output. Capture owns its history and staging storage, and the media-stream service owns its outgoing frame. The browser firmware injects a borrowed YUYV recording at the Camera trait and the software encoder produces JPEG. The firmware streams that image over an actual NuttX TCP loopback socket to a test peer, which exposes the received bytes over UART to the browser. On hardware the camera HAL opens the video character device, whose native lower half owns sensor and DMA capture. Production output uses the TLS worker and TCP over the native Wi-Fi station; optional detection receives an independent bounded copy. The browser preview covers only the capture and cleartext loopback qualification path.', 1260, `
   ${panel({id:'profile',x:424,y:20,w:352,h:104,title:'Profile + overlays',lines:['Camera format · codec · capabilities','Native Kconfig requirements'],accent:p.orange})}
   ${panel({id:'app',x:24,y:20,w:352,h:104,title:'Home Cam core',lines:['LiveCamera · capture + output','Starts, polls and stops owners'],accent:p.blue})}
   ${edge('profile','resolve','M600 124 V158',true)}
@@ -315,7 +315,7 @@ function homeCamProduct(p) {
   ${edge('config','physical','M776 356 H796 V978 H778',true)}
   ${group(p,'runtime',24,448,752,246,'Shared Rust pipeline')}
   ${panel({id:'capture',x:44,y:498,w:344,h:144,title:'Camera HAL',lines:['CaptureSession','History + capture staging','Selected camera + JPEG codec'],accent:p.blue})}
-  ${panel({id:'stream',x:412,y:498,w:344,h:144,title:'Stream service',lines:['MJPEG server','Outgoing frame buffer','std::net socket'],accent:p.blue})}
+  ${panel({id:'stream',x:412,y:498,w:344,h:144,title:'Media stream',lines:['MJPEG server','Outgoing frame buffer','std::net socket'],accent:p.blue})}
   ${edge('capture','stream','M388 570 H410')}
   ${edge('capture','replay','M216 642 V710')}
   ${edge('stream','loopback','M584 642 V710')}
@@ -377,7 +377,7 @@ function trackerSoftware(p) {
 
 function homeCamSoftware(p) {
   return guideFigure(p, 'Home Cam production software communication',
-    'A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the stream service and TLS HAL over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.', 1060, `
+    'A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the media-stream service and TLS HAL over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.', 1060, `
   ${panel({id:'camera',x:44,y:24,w:344,h:129,title:'Camera HAL',lines:['CaptureSession · camera + codec','History and staging storage','Borrowed Frame with identity'],accent:p.blue})}
   ${panel({id:'wifi',x:412,y:24,w:344,h:104,title:'Wi-Fi HAL',lines:['Station control and state','Native radio provider'],accent:p.blue})}
   ${panel({id:'connectivity',x:412,y:166,w:344,h:104,title:'Connectivity service',lines:['Caller-polled network state','Online status and deadlines']})}
@@ -387,7 +387,7 @@ function homeCamSoftware(p) {
   ${label(228,184,'Frame','start')}
   ${edge('connectivity','live','M412 250 H390')}
   ${panel({id:'handoff',x:44,y:372,w:344,h:129,title:'TLS output handoff',lines:['One owned JPEG + metadata','try_lock · send only when ready','Busy → keep latest capture'],accent:p.orange})}
-  ${panel({id:'detection',x:412,y:372,w:344,h:129,title:'Detection service session',lines:['Optional · caller-polled','Freshness and confirmation','Encodes observation metadata']})}
+  ${panel({id:'detection',x:412,y:372,w:344,h:129,title:'Person detection',lines:['Optional · caller-polled','Freshness and confirmation','Encodes observation metadata']})}
   ${edge('live','handoff','M216 314 V370')}
   ${edge('live','detection','M388 285 H584 V370')}
   ${edge('detection','live','M412 394 H400 V326 H350 V316')}
@@ -403,7 +403,7 @@ function homeCamSoftware(p) {
   ${edge('inference-worker','detection','M680 568 V503')}
   ${label(530,537,'Owned copy','start')}
   ${label(690,536,'Result','start')}
-  ${panel({id:'stream',x:44,y:722,w:344,h:104,title:'Stream service',lines:['HTTP / MJPEG frame delivery','Outgoing buffer + metadata']})}
+  ${panel({id:'stream',x:44,y:722,w:344,h:104,title:'Media stream',lines:['HTTP / MJPEG frame delivery','Outgoing buffer + metadata']})}
   ${panel({id:'detector',x:412,y:722,w:344,h:104,title:'Detector HAL',lines:['Synchronous inference call','Model and compute provider']})}
   ${edge('tls-worker','stream','M216 672 V720')}
   ${edge('inference-worker','detector','M584 672 V720')}

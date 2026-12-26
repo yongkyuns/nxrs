@@ -181,7 +181,11 @@ keep the named primary accessor and return `Unsupported` on acquisition.
 An active session can transfer one `AidingHandle` through `Session::aiding()`.
 The portable handle reports supported hint and artifact types and admits at most one request,
 including its retained completion. Receivers without this capability return
-`None`; ordinary acquisition is unchanged. The stream handle exposes the same client through `gnss::stream::Handle::take_aiding()`. External assistance downloads and caching belong to `navigation::aiding`.
+`None`; ordinary acquisition is unchanged. The stream handle exposes the same client through
+`gnss::stream::Handle::take_aiding()`. Use `gnss::aiding::TimeSample::into_aid`
+to turn a qualified external UTC sample and a bounded exchange interval into
+a time hint with its uncertainty bound. Applications choose the assistance
+source and artifact storage. Motion Tracker owns its gateway protocol and cache.
 Applications and services use these APIs without selecting a chip protocol.
 
 The seed API accepts two inputs in `gnss::aiding`:

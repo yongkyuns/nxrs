@@ -4,9 +4,9 @@ on:
     paths:
       - '.github/scripts/install-ubuntu-packages.sh'
       - 'gateway/**'
-      - 'service/detection/**'
+      - 'service/person-detection/**'
       - 'docs/detection-protocol*'
-      - 'service/stream/**'
+      - 'service/media-stream/**'
       - 'hal/camera/src/api.rs'
       - '.github/workflows/monitoring-combined.yml'
   workflow_dispatch:

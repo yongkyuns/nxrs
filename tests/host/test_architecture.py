@@ -66,7 +66,7 @@ class ArchitectureTests(unittest.TestCase):
                                 for error in self.violations()))
 
     def test_detection_owns_only_the_optional_detector_hal(self):
-        for name, path in [('detection', 'service/detection'), ('detector', 'hal/detector')]:
+        for name, path in [('detection', 'service/person-detection'), ('detector', 'hal/detector')]:
             self.metadata['packages'].append(self.package(name, path))
             self.metadata['workspace_members'].append(name)
         self.add('detection', 'detector', optional=True)

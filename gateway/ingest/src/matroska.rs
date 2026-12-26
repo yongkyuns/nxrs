@@ -1,7 +1,7 @@
 //! Write a fixed streaming Matroska pipe. The private FFmpeg
 //! subprocess owns demuxing and encoding. This module only writes EBML.
 use crate::{Error, Result};
-use stream_service::wire::SAMPLE_RATE_HZ;
+use media_stream::wire::SAMPLE_RATE_HZ;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 fn prefix(output: &mut Vec<u8>, tag: u32, length: usize) {

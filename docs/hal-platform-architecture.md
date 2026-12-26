@@ -876,7 +876,7 @@ its implementation. Compile requested SDK/model code independently of profile
 admission. Acquisition remains platform-factory wiring and returns `Unsupported`
 when unbound. Requesting unavailable localization also returns `Unsupported`.
 
-`service/detection` owns its bounded worker, frame-copy admission, timeouts,
+`service/person-detection` owns its bounded worker, frame-copy admission, timeouts,
 failure/expiry state and temporal alert policy. It consumes the detector's common
 API. The camera HAL and capture loop do not know which detector executes the
 work. Platform identities and SDK layouts never enter those shared algorithms.

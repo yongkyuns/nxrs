@@ -1,6 +1,6 @@
 use camera::{Capture, Format, Frame, PixelFormat};
 use std::io::{self, Write};
-use stream_service::{MjpegSession, OfferResult, RejectReason, SessionError};
+use media_stream::{MjpegSession, OfferResult, RejectReason, SessionError};
 
 #[derive(Clone, Copy)]
 enum Step {
@@ -55,7 +55,7 @@ fn metadata_is_copied_and_framed_before_its_jpeg_under_partial_writes() {
         s.offer_with_metadata(
             frame(1, 1, JPEG_A),
             1,
-            Some(stream_service::Metadata {
+            Some(media_stream::Metadata {
                 revision: 1,
                 content_type: "application/json",
                 bytes: &json
@@ -76,7 +76,7 @@ fn metadata_is_copied_and_framed_before_its_jpeg_under_partial_writes() {
 fn metadata_capacity_and_header_injection_fail_without_corrupting_the_session() {
     let mut s = session();
     finish_response(&mut s);
-    let big = vec![0; stream_service::MAX_METADATA_BYTES + 1];
+    let big = vec![0; media_stream::MAX_METADATA_BYTES + 1];
     for (kind, bytes) in [
         ("application/json", big.as_slice()),
         ("application/json\r\nInjected: yes", b"{}".as_slice()),
@@ -85,7 +85,7 @@ fn metadata_capacity_and_header_injection_fail_without_corrupting_the_session() 
             s.offer_with_metadata(
                 frame(1, 1, JPEG_A),
                 1,
-                Some(stream_service::Metadata {
+                Some(media_stream::Metadata {
                     revision: 1,
                     content_type: kind,
                     bytes

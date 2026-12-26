@@ -12,7 +12,7 @@ the generated nftables policy, and a narrowly routed peer. No network dependency
 is replaced with a no-op service. Original sandbox/resource directives remain
 active. Only unit names, file paths and test namespace placement are adapted.
 
-The actual Rust `service/stream` implementation serves generated JPEG images to
+The actual Rust `service/media-stream` implementation serves generated JPEG images to
 one ingest process and its FFmpeg child. Two continuously drained WebRTC
 receivers operate in the peer namespace through verified HTTPS/WHEP and the
 VPN media path. These are Python receivers, not an iPhone. The firmware HTTP

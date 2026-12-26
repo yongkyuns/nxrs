@@ -1,5 +1,5 @@
 //! Reproduce the shared SEI fixture; contains metadata only, no encoded image.
-use detection_service::wire::{Snapshot, Version, VideoFrame};
+use person_detection::wire::{Snapshot, Version, VideoFrame};
 fn main() {
     let source: Snapshot = serde_json::from_slice(include_bytes!(
         "../../../clients/ios/Tests/NxrsMonitorCoreTests/Fixtures/detection.json"

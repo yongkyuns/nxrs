@@ -2,7 +2,7 @@
   "title": "Rust API reference",
   "features": [
     "nxrs-camera/replay",
-    "nxrs-detection-service/wire",
+    "nxrs-person-detection-service/wire",
     "nxrs-storage/recording",
     "nxrs-navigation-services/ble",
     "nxrs-telemetry-service/collector-tls",
@@ -46,9 +46,9 @@
       "id": "services",
       "title": "Reusable services",
       "packages": [
-        {"package": "nxrs-stream-service", "crate": "stream_service", "path": "service/stream", "summary": "Bounded multipart streaming, HTTP sessions, and the versioned A/V contract."},
-        {"package": "nxrs-detection-service", "crate": "detection_service", "path": "service/detection", "summary": "Bounded inference sessions, alert policy, and versioned detection metadata."},
-        {"package": "nxrs-navigation-services", "crate": "navigation", "path": "service/navigation", "summary": "Navigation observations, sensor fusion, assistance and optional bounded telemetry."},
+        {"package": "nxrs-media-stream-service", "crate": "media_stream", "path": "service/media-stream", "summary": "Bounded multipart media streaming, HTTP sessions, and the versioned A/V contract."},
+        {"package": "nxrs-person-detection-service", "crate": "person_detection", "path": "service/person-detection", "summary": "Bounded person inference sessions, presence policy, and versioned detection metadata."},
+        {"package": "nxrs-navigation-services", "crate": "navigation", "path": "service/navigation", "summary": "Navigation observations, sensor fusion, estimation and optional bounded telemetry."},
         {"package": "nxrs-telemetry-service", "crate": "telemetry", "path": "service/telemetry", "summary": "Bounded typed publication, report cadence and optional TLS delivery."},
         {"package": "nxrs-ui-service", "crate": "ui", "path": "service/ui", "summary": "Synchronous strip rendering, bitmap text, gestures and bounded chart history."}
       ]

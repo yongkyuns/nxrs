@@ -14,7 +14,10 @@ import subprocess
 def build(source_root, output):
     source_root, output = Path(source_root).resolve(), Path(output).resolve()
     camera = source_root/'hal/camera/src/api.rs'
-    stream = source_root/'service/stream/src'
+    stream = source_root/'service/media-stream/src'
+    if not stream.is_dir():
+        # Explicit historical source roots predate the service rename.
+        stream = source_root/'service/stream/src'
     stream_lib = stream/'lib.rs'
     wire = stream/'wire.rs'
     sources = [camera, stream_lib]
@@ -43,9 +46,9 @@ def build(source_root, output):
         dependencies.append('capture_wire')
         sources.append(legacy_wire)
     flags = ('--cfg', 'feature="server"') if wire.is_file() else ()
-    compile_file(stream_lib, 'stream_service', dependencies, library=True, flags=flags)
+    compile_file(stream_lib, 'media_stream', dependencies, library=True, flags=flags)
     result = compile_file(Path(__file__).with_name('camera_source.rs'), 'nxrs_camera_source',
-                          ['camera', 'stream_service'])
+                          ['camera', 'media_stream'])
     for source in sources:
         print('ACTUAL CAMERA SOURCE:', source.relative_to(source_root),
               hashlib.sha256(source.read_bytes()).hexdigest(), flush=True)

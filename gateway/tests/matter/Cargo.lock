@@ -3103,14 +3103,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-detection-service"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "nxrs-gateway-matter"
 version = "0.1.0"
 dependencies = [
@@ -3125,7 +3117,7 @@ dependencies = [
  "if-addrs",
  "libc",
  "nix 0.31.4",
- "nxrs-detection-service",
+ "nxrs-person-detection-service",
  "rcgen",
  "retina",
  "ring",
@@ -3138,6 +3130,14 @@ dependencies = [
  "url",
  "x509-parser",
  "zeroize",
+]
+
+[[package]]
+name = "nxrs-person-detection-service"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

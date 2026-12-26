@@ -1,4 +1,4 @@
-use detection_service::wire::*;
+use person_detection::wire::*;
 fn golden() -> Snapshot {
     serde_json::from_slice(include_bytes!(
         "../../../clients/ios/Tests/NxrsMonitorCoreTests/Fixtures/detection.json"

@@ -1,7 +1,7 @@
-# MJPEG streaming
+# Media streaming
 
 The service owns the multipart stream and its versioned A/V contract.
-`stream_service::wire` exposes the PCM and microphone-control types. Gateway
+`media_stream::wire` exposes the PCM and microphone-control types. Gateway
 ingest uses this module with default features disabled, which excludes the
 camera HAL and serving code.
 

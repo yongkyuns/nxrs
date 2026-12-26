@@ -69,7 +69,7 @@ pub fn demo() -> MemoryModel {
             0x0800_0280,
             384,
             SpanKind::Code,
-            Some("service/stream/worker.rs"),
+            Some("service/media-stream/worker.rs"),
             Some("text"),
         ),
         span(
@@ -79,7 +79,7 @@ pub fn demo() -> MemoryModel {
             0x0800_0400,
             512,
             SpanKind::ReadOnly,
-            Some("service/stream/config.rs"),
+            Some("service/media-stream/config.rs"),
             None,
         ),
         span(
@@ -153,7 +153,7 @@ pub fn demo() -> MemoryModel {
                 0x2000_1800,
                 1024,
                 SpanKind::Stack,
-                Some("service/stream/worker.rs"),
+                Some("service/media-stream/worker.rs"),
                 None,
             ),
             span(
@@ -163,7 +163,7 @@ pub fn demo() -> MemoryModel {
                 0x2000_1a00,
                 512,
                 SpanKind::StackUsed,
-                Some("service/stream/worker.rs"),
+                Some("service/media-stream/worker.rs"),
                 Some("stack"),
             ),
         ];
@@ -185,7 +185,7 @@ pub fn demo() -> MemoryModel {
             if index == 2 {
                 None
             } else {
-                Some("service/stream/frame.rs")
+                Some("service/media-stream/frame.rs")
             },
             Some("arena"),
         ));

@@ -594,7 +594,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             # Check public routes for acquisition, shared I/O and protocol modules.
             for route in ('camera/capture/', 'camera/replay/', 'storage/recording/',
-                          'detection_service/wire/', 'stream_service/wire/'):
+                          'person_detection/wire/', 'media_stream/wire/'):
                 page.goto(url + 'api/' + route + 'index.html', wait_until='networkidle')
                 expect(page.locator('h1')).to_contain_text(route.rstrip('/').split('/')[-1])
                 expect(api_nav.get_by_role('link', name='NXRS API reference', exact=True)).to_be_visible()

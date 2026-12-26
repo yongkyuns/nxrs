@@ -253,7 +253,7 @@ join workers before releasing the device. The caller still owns product
 decisions such as which service to run, what credentials to use and where to
 send the resulting data.
 
-The IMU and GNSS HALs supply ordered acquisition, latest-value publication and optional stream control. Call `imu::stream::start_published(device, publisher, sink)` or its GNSS counterpart to connect a selected device to bounded consumers. The returned handle retains the active session through cancellation and join. Navigation owns estimation and reusable assistance protocols.
+The IMU and GNSS HALs supply ordered acquisition, latest-value publication and optional stream control. Call `imu::stream::start_published(device, publisher, sink)` or its GNSS counterpart to connect a selected device to bounded consumers. The returned handle retains the active session through cancellation and join. Navigation owns estimation and navigation telemetry.
 
 ### Service boundaries and footprint
 
@@ -267,7 +267,7 @@ Rust `std` directly.
 Keep a service's lifecycle, policy and versioned protocol together when they
 describe the same capability. Reuse domain types with identical semantics.
 Expose a protocol module independently when a peer only needs to encode or
-validate messages. The stream service's wire module defines the multipart A/V
+validate messages. The media-stream service's wire module defines the multipart A/V
 contract, so gateway ingest can read it with the camera-side server disabled.
 
 Use standard Protocol Buffers for new schema-based binary application protocols.
@@ -366,14 +366,14 @@ reset on communications restart. Link generation changes retire an obsolete
 exchange. Map traffic retains its existing cellular restriction. The time source
 shares the relay slot and temporary dial task; cellular use makes that task and
 one socket/TLS context reachable alongside the collector and BLE.
-The navigation assistance module converts a causally fresh peer sample and local exchange
-timing into the portable GNSS aiding input; the existing GNSS worker owns delivery.
+The GNSS HAL converts a qualified peer UTC sample and local exchange timing into
+the portable aiding input; its existing acquisition worker owns delivery.
 The source must supply an explicit clock error bound. Aiding does not set system
 time or feed the receiver's telemetry clock back as independent evidence. The
 [Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
 defines the wire format, policy bounds and current connectivity scope.
 The same owner can acquire live or predicted satellite assistance through
-navigation's bounded `AssistanceDownload`, optionally save predicted bytes through
+Motion Tracker's bounded `AssistanceDownload`, optionally save predicted bytes through
 `ArtifactCache`, and move the complete artifact into the same GNSS request slot.
 The advertised format identifier stays opaque above HAL. Provider URLs,
 credentials and product mapping belong to the relay's source adapter; receiver
@@ -445,10 +445,10 @@ describes the report.
 ### Camera inference
 
 `hal/detector` owns the portable detector API, models and platform-specific
-execution. `service/detection` consumes that one HAL. Its `Session` owns bounded
+execution. `service/person-detection` consumes that one HAL. Its `Session` owns bounded
 inference scheduling, alert policy, event history and metadata publication.
 Home-cam supplies captured JPEGs and forwards the metadata through the stream
-service. The gateway uses the detection service's optional `wire` module with
+service. The gateway uses the person-detection service's optional `wire` module with
 inference disabled.
 
 <figure class="architecture-art">
@@ -488,7 +488,7 @@ selection and CPU-specific compute remain below that common API. Rust owns PICO
 confidence/box decoding and bounded NMS. SDK code starts no tasks.
 The reviewed runtime correction is tracked under `upstream/microflow`;
 model identity and licenses are beside the weights. See
-[detection qualification](../service/detection/README.md) for exact bounds,
+[detection qualification](../service/person-detection/README.md) for exact bounds,
 reproduction steps, sample accuracy, physical FPS and remaining limitations.
 
 ## Event-driven service communication

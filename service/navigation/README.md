@@ -3,7 +3,7 @@
 How can an application acquire navigation observations, estimate its motion and
 export measurements without duplicating acquisition or network workers?
 `nxrs-navigation-services` (Rust crate `navigation`) provides independent
-navigation observations, sensor fusion, receiver assistance and optional navigation telemetry.
+navigation observations, sensor fusion and optional navigation telemetry.
 
 - `navigation::observations` composes the existing IMU and GNSS publishers and
   readers. It preserves raw measurements, receipt timestamps and terminal faults.
@@ -20,13 +20,6 @@ network selection, retry and scheduling. Generic report delivery belongs to
 [connectivity](../connectivity/README.md), and diagnostic encoding to
 [logging](../logging/src/wire.rs). Motion Tracker connects these modules in its
 [communications module](../../app/motion-tracker/src/communications.rs).
-
-## Assistance
-
-`navigation::aiding` qualifies peer UTC and decodes bounded live or predicted
-satellite assistance over caller-authenticated streams. It also provides
-artifact caching. The selected GNSS HAL owns device injection. These helpers
-can be used without fusion or telemetry.
 
 ## Navigation telemetry
 

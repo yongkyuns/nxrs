@@ -1,4 +1,4 @@
-# Person detection for the camera application
+# Person detection
 
 This Rust service adds bounded inference scheduling and person-presence events
 to `app/home-cam`. The detector API, models, image preprocessing and native
@@ -28,12 +28,12 @@ promise real-time performance for those resolutions.
 
 ## Integration and ownership
 
-The app attaches a `detection_service::Session` before starting capture.
+The app attaches a `person_detection::Session` before starting capture.
 Product wiring supplies the frame capacity, sample interval, stack budget,
 alert policy and model initializer.
 
 ```rust,ignore
-use detection_service::{Policy, Session, WorkerOptions};
+use person_detection::{Policy, Session, WorkerOptions};
 
 let detection = Session::start(
     WorkerOptions {
@@ -51,7 +51,7 @@ camera.start(320, 240)?;
 ```
 
 Home-cam passes JPEGs with their source frame identity to the session and
-forwards its encoded metadata. Gateways use `detection_service::wire` with
+forwards its encoded metadata. Gateways use `person_detection::wire` with
 default features disabled to build only the [versioned protocol](../../docs/camera-detection-delivery.md).
 
 One preallocated JPEG buffer moves from producer to inference to completion and
@@ -110,9 +110,9 @@ or failed detector must never be interpreted as proof that a scene is clear.
 ## Reproduce the checks
 
 ```sh
-cargo test --locked -p nxrs-detector -p nxrs-detection-service -p nxrs-home-cam \
+cargo test --locked -p nxrs-detector -p nxrs-person-detection-service -p nxrs-home-cam \
   --features nxrs-detector/person-model
-cargo clippy --locked -p nxrs-detector -p nxrs-detection-service -p nxrs-home-cam \
+cargo clippy --locked -p nxrs-detector -p nxrs-person-detection-service -p nxrs-home-cam \
   --all-targets --features nxrs-detector/person-model -- -D warnings
 python3 tools/check-architecture.py
 python3 -m unittest discover -s tests/host -p test_architecture.py

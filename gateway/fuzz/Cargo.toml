@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 nxrs-camera-ingest = { path = "../ingest" }
-nxrs-stream-service = { path = "../../service/stream" }
+nxrs-media-stream-service = { path = "../../service/media-stream" }
 tokio = { version = "=1.51.6", features = ["rt", "io-util"] }
 
 [[bin]]

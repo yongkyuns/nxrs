@@ -10,7 +10,7 @@ The camera publishes observations and confirmed person state. The gateway authen
 wire contract. [monitoring-api.json](monitoring-api.json) describes the public
 subscription. The shared golden fixture is
 `clients/ios/Tests/NxrsMonitorCoreTests/Fixtures/detection.json`; Rust, Swift and
-JSON Schema tests consume those same bytes. `service/detection` owns the alert
+JSON Schema tests consume those same bytes. `service/person-detection` owns the alert
 policy, event history and publication. Its `wire` module owns the Rust types
 and bounded JSON codec. Home-cam sends the resulting metadata, and the gateway
 validates it with inference disabled. The detector HAL owns model execution

@@ -5,10 +5,12 @@ use exchange::Exchange;
 use maps::wire::{Key, Receiver, Response};
 
 use super::{
-    aiding::{ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT},
+    aiding::{
+        source::{ArtifactRequest, DownloadedAssistance},
+        ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT,
+    },
     Endpoint, Error,
 };
-use navigation::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
     io::{self, Read, Write},
     net::TcpStream,

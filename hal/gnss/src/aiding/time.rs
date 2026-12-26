@@ -1,11 +1,5 @@
-//! Bounded assistance acquisition, predicted-data reuse and causal time hints.
-mod artifact;
-pub use artifact::{
-    ArtifactCache, ArtifactRequest, AssistanceDownload, AssistanceReply, DownloadedAssistance,
-    ARTIFACT_HEADER_BYTES, ARTIFACT_REQUEST_BYTES, MAX_ARTIFACT_BYTES,
-};
-
-use ::gnss::aiding::{SubmitError, TimeAid};
+//! Convert a qualified external UTC sample into a receiver time hint.
+use super::{SubmitError, TimeAid};
 use std::time::Duration;
 
 /// UTC sampled after the peer receives the authenticated request.

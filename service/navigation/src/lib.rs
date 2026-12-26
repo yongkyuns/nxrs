@@ -1,7 +1,6 @@
 //! Portable navigation observations, estimation and optional delivery.
 #![forbid(unsafe_code)]
 
-pub mod aiding;
 pub mod observations;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;

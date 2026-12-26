@@ -20,5 +20,5 @@ bytes = "=1.12.1"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.12.0", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
-nxrs-detection-service = { path = "../../service/detection", default-features = false, features = ["wire"] }
+nxrs-person-detection-service = { path = "../../service/person-detection", default-features = false, features = ["wire"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }

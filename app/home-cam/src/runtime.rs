@@ -64,17 +64,17 @@ fn run_live<D: Camera, O: StreamOutput>(
 ) -> Result<Outcome, Failure> {
     let operation: Result<bool, Failure> = (|| {
         if let Some(budget) = budget {
-            let detection = detection_service::Session::start(
-                detection_service::WorkerOptions {
+            let detection = person_detection::Session::start(
+                person_detection::WorkerOptions {
                     frame_capacity: IMAGE.raw_bytes().max(BYTES),
                     sample_interval_ms: budget.sample_interval_ms,
                     stack_bytes: budget.stack_bytes,
                 },
-                detection_service::Policy::default(),
+                person_detection::Policy::default(),
                 || {
                     // Schedule the model alongside media delivery at normal priority.
                     execution::configure_current(execution::Priority::Normal)
-                        .map_err(|_| detection_service::Error::Worker)?;
+                        .map_err(|_| person_detection::Error::Worker)?;
                     detector::open(detector::Config::default()).map_err(Into::into)
                 },
             )
@@ -284,7 +284,7 @@ pub fn run<C: Camera>(
                         .try_clone()
                         .map_err(|e| Failure::Io("listener clone", e))?,
                     std::array::from_fn(|_| vec![0; BYTES]),
-                    stream_service::Options::default(),
+                    media_stream::Options::default(),
                     TlsOptions::default(),
                     move || {
                         execution::configure_current(execution::Priority::Normal)
@@ -498,7 +498,7 @@ mod tests {
             vec![0; BYTES],
             vec![0; BYTES],
             vec![0; BYTES],
-            stream_service::Options::default(),
+            media_stream::Options::default(),
         )
         .unwrap();
         let clock = Cell::new(0);
@@ -578,7 +578,7 @@ mod tests {
                     vec![0; BYTES],
                     vec![0; BYTES],
                     vec![0; BYTES],
-                    stream_service::Options::default(),
+                    media_stream::Options::default(),
                 )
                 .unwrap();
                 let origin = Instant::now();

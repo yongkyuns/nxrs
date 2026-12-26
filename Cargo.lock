@@ -2007,7 +2007,7 @@ version = "0.1.0"
 dependencies = [
  "nxrs-camera",
  "nxrs-home-cam",
- "nxrs-stream-service",
+ "nxrs-media-stream-service",
 ]
 
 [[package]]
@@ -2052,15 +2052,6 @@ name = "nxrs-delay"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
-]
-
-[[package]]
-name = "nxrs-detection-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-detector",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -2236,15 +2227,15 @@ dependencies = [
  "nxrs-camera",
  "nxrs-connectivity-service",
  "nxrs-console",
- "nxrs-detection-service",
  "nxrs-detector",
  "nxrs-device",
  "nxrs-enrollment",
  "nxrs-execution",
  "nxrs-firmware-update",
+ "nxrs-media-stream-service",
+ "nxrs-person-detection-service",
  "nxrs-settings",
  "nxrs-ssh",
- "nxrs-stream-service",
  "nxrs-tls",
  "nxrs-watchdog",
  "nxrs-wifi",
@@ -2356,6 +2347,13 @@ name = "nxrs-map-service"
 version = "0.1.0"
 dependencies = [
  "log",
+]
+
+[[package]]
+name = "nxrs-media-stream-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-camera",
 ]
 
 [[package]]
@@ -2524,6 +2522,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-person-detection-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-detector",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nxrs-protected-runtime-witness"
 version = "0.1.0"
 dependencies = [
@@ -2681,14 +2688,14 @@ dependencies = [
  "nxrs-camera",
  "nxrs-connectivity-service",
  "nxrs-console",
- "nxrs-detection-service",
  "nxrs-detector",
  "nxrs-enrollment",
  "nxrs-execution",
  "nxrs-home-cam",
+ "nxrs-media-stream-service",
+ "nxrs-person-detection-service",
  "nxrs-settings",
  "nxrs-std-wifi",
- "nxrs-stream-service",
  "nxrs-tls",
  "nxrs-watchdog",
  "nxrs-wifi",
@@ -2699,10 +2706,10 @@ name = "nxrs-std-tls-identity"
 version = "0.1.0"
 dependencies = [
  "nxrs-camera",
- "nxrs-detection-service",
  "nxrs-detector",
  "nxrs-home-cam",
- "nxrs-stream-service",
+ "nxrs-media-stream-service",
+ "nxrs-person-detection-service",
  "nxrs-tls",
 ]
 
@@ -2732,13 +2739,6 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
- "nxrs-camera",
-]
-
-[[package]]
-name = "nxrs-stream-service"
-version = "0.1.0"
-dependencies = [
  "nxrs-camera",
 ]
 
