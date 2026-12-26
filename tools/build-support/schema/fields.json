@@ -69,13 +69,26 @@
           "spi-mode": {"type": "integer", "description": "SPI clock polarity and phase mode.", "minimum": 0, "maximum": 3},
           "wake": {
             "type": "object",
-            "description": "IMU FIFO readiness. Omit when the device has no wake configuration.",
+            "description": "FIFO readiness for a sampled device. Omit when the device has no wake configuration.",
             "properties": {
               "kind": {"type": "string", "description": "Readiness source. Periodic sampling follows the accepted ODR.", "enum": ["periodic", "interrupt"]},
               "resource": {"type": "string", "description": "GPIO interrupt resource ID for interrupt wake.", "minLength": 1}
             },
             "additionalProperties": false,
             "required": ["kind"]
+          },
+          "ppg": {
+            "type": "object",
+            "description": "Optical exposure and sampling settings for the PPG device.",
+            "properties": {
+              "led": {"type": "integer", "description": "Selected board-wired LED output, numbered from one.", "enum": [1, 2, 3]},
+              "current-code": {"type": "integer", "description": "LED drive code within the reference 31 mA range. Qualify current for the actual optics.", "minimum": 1, "maximum": 255},
+              "sample-rate-hz": {"type": "integer", "description": "Nominal optical sample rate.", "enum": [25, 50]},
+              "adc-range-ua": {"type": "integer", "description": "Photodiode ADC full-scale range in microamps.", "enum": [4, 8, 16, 32]},
+              "capacitance-pf": {"type": "integer", "description": "Upper photodiode capacitance range in picofarads.", "enum": [65, 130, 260, 520]}
+            },
+            "additionalProperties": false,
+            "required": ["led", "current-code", "sample-rate-hz", "adc-range-ua", "capacitance-pf"]
           },
           "pps": {"type": "string", "description": "Optional GNSS pulse-per-second GPIO interrupt resource ID.", "minLength": 1},
           "navigation-period-ms": {"type": "integer", "description": "GNSS navigation period in milliseconds.", "minimum": 40, "maximum": 10000}
