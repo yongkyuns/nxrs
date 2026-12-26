@@ -182,7 +182,8 @@
       "0212-nrf5340-dk-i2c1-registration.patch",
       "0213-nrf53-qspi-bounded-dma.patch",
       "0214-mx25rxx-bounded-media-completion.patch",
-      "0220-mtd-partition-range-checks.patch"
+      "0220-mtd-partition-range-checks.patch",
+      "0221-nrf5340-dk-qspi-partitions.patch"
     ]
   },
   "mcuboot": {

@@ -83,10 +83,8 @@ impl<T: RuntimePeer> RuntimePeer for Option<T> {
 fn power_allowed(power: &dyn battery::Device) -> bool {
     power.status().is_ok_and(|status| {
         status.external_power
-            || status
-                .battery
-                .and_then(|battery| battery.percent)
-                .is_some_and(|percent| (MIN_BATTERY_PERCENT..=100).contains(&percent))
+            || matches!(status.battery, battery::BatteryPresence::Present(battery)
+                if battery.percent.is_some_and(|percent| (MIN_BATTERY_PERCENT..=100).contains(&percent)))
     })
 }
 

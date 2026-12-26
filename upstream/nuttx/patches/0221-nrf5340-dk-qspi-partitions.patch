@@ -1,0 +1,182 @@
+diff --git a/boards/arm/nrf53/nrf5340-dk/Kconfig b/boards/arm/nrf53/nrf5340-dk/Kconfig
+--- a/boards/arm/nrf53/nrf5340-dk/Kconfig
++++ b/boards/arm/nrf53/nrf5340-dk/Kconfig
+@@ -25,5 +25,20 @@
+ 	default y
+ 
+ endif # NRF53_PDM
+ 
++config NRF5340_DK_QSPI_CONFIG_SIZE
++	int "QSPI configuration partition size in bytes"
++	default 0
++	range 0 2147483647
++	depends on BOARD_LATE_INITIALIZE && NRF53_QSPI && MTD_MX25RXX
++	depends on MTD_PARTITION && MTD_CONFIG_NVS && !MTD_BYTE_WRITE
++	depends on !MX25RXX_SECTOR512 && !FS_LITTLEFS && !DISABLE_MOUNTPOINT
++	---help---
++		Zero retains the original whole-device registration. A positive size
++		reserves the initial erase blocks exclusively for /dev/config (NVS)
++		and registers only the remaining region as /dev/mtdqspi0. The size
++		must hold at least two complete NVS blocks and leave space for data.
++		No filesystem is mounted in this mode. Changing the partition size
++		changes the storage layout and requires explicit data migration.
++
+ endif
+diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c
+--- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c
++++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c
+@@ -27,6 +27,10 @@
+ #include <nuttx/config.h>
+ 
+ #include <nuttx/debug.h>
++#include <errno.h>
++#include <limits.h>
++#include <stdbool.h>
++#include <stdint.h>
+ #include <stdio.h>
+ #include <sys/types.h>
+ 
+@@ -35,6 +39,103 @@
+ #include <nuttx/spi/qspi.h>
+ 
+ #include "nrf53_qspi.h"
++
++#if defined(CONFIG_NRF5340_DK_QSPI_CONFIG_SIZE) && \
++    CONFIG_NRF5340_DK_QSPI_CONFIG_SIZE > 0
++#  include <nuttx/mtd/configdata.h>
++#  define HAVE_QSPI_CONFIG_PARTITION 1
++#endif
++
++/****************************************************************************
++ * Private Functions
++ ****************************************************************************/
++
++#ifdef HAVE_QSPI_CONFIG_PARTITION
++static int nrf53_mx25_partitions(struct mtd_dev_s *mtd)
++{
++  struct mtd_geometry_s geo;
++  struct mtd_dev_s *config;
++  struct mtd_dev_s *data;
++  uint32_t config_size = CONFIG_NRF5340_DK_QSPI_CONFIG_SIZE;
++  uint32_t multiple = CONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE;
++  uint32_t config_erase;
++  uint32_t blocks_per_erase;
++  uint64_t total_blocks;
++  off_t config_blocks;
++  int ret;
++
++  ret = MTD_IOCTL(mtd, MTDIOC_GEOMETRY,
++                  (unsigned long)((uintptr_t)&geo));
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  /* mtd_partition counts read/write blocks and rounds to erase boundaries.
++   * Validate the layout before allocating either partition. NVS uses
++   * 16-bit block offsets and a 16-bit startup scan index.
++   */
++
++  if (geo.blocksize == 0 || geo.erasesize == 0 ||
++      geo.erasesize % geo.blocksize != 0 ||
++      config_size % geo.erasesize != 0 || multiple == 0 ||
++      multiple > UINT16_MAX / geo.erasesize)
++    {
++      return -EINVAL;
++    }
++
++  config_erase = config_size / geo.erasesize;
++  blocks_per_erase = geo.erasesize / geo.blocksize;
++  total_blocks = (uint64_t)geo.neraseblocks * blocks_per_erase;
++  if (config_erase % multiple != 0 || config_erase / multiple < 2 ||
++      config_erase / multiple > UINT16_MAX ||
++      config_erase >= geo.neraseblocks || blocks_per_erase > UINT16_MAX ||
++      total_blocks > INT32_MAX)
++    {
++      return -EINVAL;
++    }
++
++  config_blocks = (off_t)config_erase * blocks_per_erase;
++  config = mtd_partition(mtd, 0, config_blocks);
++  if (config == NULL)
++    {
++      return -ENOMEM;
++    }
++
++  data = mtd_partition(mtd, config_blocks,
++                       (off_t)total_blocks - config_blocks);
++  if (data == NULL)
++    {
++      return -ENOMEM;
++    }
++
++  /* Register only the data suffix, then enable NVS on the reserved prefix.
++   * Board late initialization runs before the initial application, so no
++   * clients can open our new device before error rollback. The parent and
++   * its two partitions have board lifetime; MTD has no partition destroy
++   * API. Never register the whole flash or mount a filesystem here.
++   */
++
++  ret = register_mtddriver("/dev/mtdqspi0", data, 0600, NULL);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = mtdconfig_register(config);
++  if (ret < 0)
++    {
++      int cleanup = unregister_mtddriver("/dev/mtdqspi0");
++      if (cleanup < 0)
++        {
++          _err("QSPI storage rollback failed: %d\n", cleanup);
++          return cleanup;
++        }
++    }
++
++  return ret;
++}
++#endif
+ 
+ /****************************************************************************
+  * Public Functions
+@@ -52,8 +153,23 @@
+ {
+   struct qspi_dev_s *qspi_dev;
+   struct mtd_dev_s  *mtd_dev;
++#ifdef HAVE_QSPI_CONFIG_PARTITION
++  static bool attempted;
++
++  /* There is no partition destroy API. Bound even failed startup to one
++   * attempt, with board-lifetime storage, until the next reboot.
++   */
++
++  if (attempted)
++    {
++      return -EALREADY;
++    }
++
++  attempted = true;
++#else
+   char               blockdev[32];
+   int                ret = -1;
++#endif
+ 
+   /* Create an instance of the NRF53 QSPI device driver */
+ 
+@@ -75,6 +191,9 @@
+       return -1;
+     }
+ 
++#ifdef HAVE_QSPI_CONFIG_PARTITION
++  return nrf53_mx25_partitions(mtd_dev);
++#else
+   /* Configure the device with no partition support */
+ 
+   snprintf(blockdev, sizeof(blockdev), "/dev/mtdqspi%d", 0);
+@@ -106,4 +225,5 @@
+ #endif
+ 
+   return ret;
++#endif
+ }
