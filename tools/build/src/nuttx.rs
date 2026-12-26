@@ -239,7 +239,10 @@ impl Tools {
     fn select(root: &Path, target: &str, profile: &Profile, firmware: bool) -> Result<Self> {
         let esp = target == "xtensa-esp32s3-nuttx";
         let sim = target == "aarch64-nuttx-sim-darwin";
-        if !esp && !sim && !matches!(target, "thumbv8m.main-nuttx-eabi" | "thumbv8m.main-nuttx-eabihf") {
+        if !esp && !sim && !matches!(
+            target,
+            "thumbv7em-nuttx-eabihf" | "thumbv8m.main-nuttx-eabi" | "thumbv8m.main-nuttx-eabihf"
+        ) {
             return Err("unsupported NuttX std target".into());
         }
         if sim

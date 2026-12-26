@@ -14,9 +14,9 @@ PINS = {
     "ESPRESSIF_I2S0_WSPIN": "33", "ESPRESSIF_I2S0_DINPIN": "14",
 }
 SYMBOLS = {"cores3_microphone_initialize", "es7210_initialize"}
-REQUIRED_PATCHES = ("0212-es7210-startup-errors.patch",
-                    "0213-esp32s3-i2s-rx-eof-length.patch",
-                    "0214-audio-input-reservation.patch")
+REQUIRED_PATCHES = ("0230-es7210-startup-errors.patch",
+                    "0231-esp32s3-i2s-rx-eof-length.patch",
+                    "0232-audio-input-reservation.patch")
 
 
 def configuration(text):

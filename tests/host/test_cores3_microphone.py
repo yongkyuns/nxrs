@@ -213,7 +213,7 @@ class CoreS3MicrophoneTests(unittest.TestCase):
         native = self.root / "audio" / "audio.c"
         native.parent.mkdir(exist_ok=True)
         shutil.copy2(source, native)
-        patch = ROOT / "upstream/nuttx/patches/0214-audio-input-reservation.patch"
+        patch = ROOT / "upstream/nuttx/patches/0232-audio-input-reservation.patch"
         subprocess.run(["git", "apply", str(patch)], cwd=self.root,
                        check=True, capture_output=True, timeout=10)
         text = native.read_text()

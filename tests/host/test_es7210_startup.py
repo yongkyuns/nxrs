@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "upstream/nuttx/patches/0212-es7210-startup-errors.patch"
+PATCH = ROOT / "upstream/nuttx/patches/0230-es7210-startup-errors.patch"
 PINNED_BLOB = "10591f85038df00227d9415830a58de7d676d891"
 
 HARNESS = r'''

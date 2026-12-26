@@ -19,6 +19,13 @@
 _Static_assert(CONFIG_MQ_MAXMSGSIZE >= sizeof(struct audio_msg_s),
                "The message queue must fit a native audio notification");
 
+/* START, STOP and ENQUEUE require the lower half's exact OK result. */
+
+static int control_status(int ret)
+{
+  return ret > 0 ? -1 : status(ret);
+}
+
 int audio_capture_queue(const char *name, unsigned int capacity)
 {
   struct mq_attr attr = {0};
@@ -70,6 +77,29 @@ int audio_capture_configure(int fd, uint32_t rate, uint8_t channels,
   return status(ioctl(fd, AUDIOIOC_CONFIGURE, (unsigned long)&desc));
 }
 
+int audio_capture_buffer_info(int fd, uint32_t *count, uint32_t *bytes)
+{
+  struct ap_buffer_info_s info = {0};
+  int ret = ioctl(fd, AUDIOIOC_GETBUFFERINFO, (unsigned long)&info);
+  if (ret < 0)
+    {
+      /* Existing lower halves report an unsupported buffer geometry ioctl
+       * using ENOTTY, ENOSYS, or (audio_fake) EPERM.
+       */
+
+      if (errno == ENOTTY || errno == ENOSYS || errno == EPERM)
+        {
+          return 2;
+        }
+
+      return status(ret);
+    }
+
+  *count = info.nbuffers;
+  *bytes = info.buffer_size;
+  return 0;
+}
+
 int audio_capture_subscribe(int fd, int queue)
 {
   return status(ioctl(fd, AUDIOIOC_REGISTERMQ, (unsigned long)queue));
@@ -82,12 +112,13 @@ int audio_capture_unsubscribe(int fd)
 
 int audio_capture_start(int fd)
 {
-  return status(ioctl(fd, AUDIOIOC_START, 0ul));
+  return control_status(ioctl(fd, AUDIOIOC_START, 0ul));
 }
 
 int audio_capture_stop(int fd)
 {
-  return status(ioctl(fd, AUDIOIOC_STOP, 0ul));
+  int ret = ioctl(fd, AUDIOIOC_STOP, 0ul);
+  return ret < 0 && errno == ETIMEDOUT ? 3 : control_status(ret);
 }
 
 int audio_capture_free(int fd, uintptr_t buffer)
@@ -105,7 +136,7 @@ int audio_capture_submit(int fd, uintptr_t buffer)
   apb->nbytes = 0;
   apb->flags &= ~(AUDIO_APB_FINAL | AUDIO_APB_DEQUEUED);
   desc.u.buffer = apb;
-  return status(ioctl(fd, AUDIOIOC_ENQUEUEBUFFER, (unsigned long)&desc));
+  return control_status(ioctl(fd, AUDIOIOC_ENQUEUEBUFFER, (unsigned long)&desc));
 }
 
 int audio_capture_event(int queue, uintptr_t *buffer)
