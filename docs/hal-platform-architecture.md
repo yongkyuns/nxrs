@@ -13,9 +13,9 @@ may use their native OS or SDK. Native code does not all belong in `driver/`.
 | Responsibility | Owner |
 | --- | --- |
 | Ordinary files, sockets, threads, synchronization, time reads and waits | Rust `std`, used directly |
-| System wall-clock mutation | [`shared/time`](../shared/time/README.md) |
-| Native system diagnostics and bounded RAM-log acquisition | `service/logging`, using [`shared/syslog`](../shared/syslog/README.md) |
-| Scheduling, authenticated transport and maintenance access | `shared/execution`, `shared/tls`, `shared/ssh` |
+| System wall-clock mutation using qualified libc bindings | [`os::clock`](../os/docs/clock.md) |
+| Native system diagnostics and bounded RAM-log acquisition | `service/logging`, using [`os::syslog`](../os/docs/syslog.md) |
+| Scheduling, authenticated transport and maintenance access | `os::execution`, `shared/tls`, `shared/ssh` |
 | Bounded media recording and file publication | [`service/media-recording`](../service/media-recording/README.md) |
 | Direct retained hardware-clock access | `hal/rtc` |
 | Reusable chip protocols and hardware-resource adapters | `driver/<device-or-resource>` |
@@ -284,7 +284,7 @@ the stream. The provider uses native readiness with ordinary `File` I/O and
 adds no worker. A profile must reserve receive space for the largest peer burst;
 a stream interface alone does not guarantee lossless native buffering.
 
-`shared/syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
+`os::syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
 It uses ordinary Rust file ownership for reads and a private native binding for
 NuttX's raw syslog channel entry point and configured device name. Formatting
 and diagnostic wire encoding stay in `service/logging`; navigation-specific encoding stays in `service/navigation`;

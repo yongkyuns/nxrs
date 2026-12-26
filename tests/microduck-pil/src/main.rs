@@ -3,7 +3,7 @@
 
 mod ble_control;
 
-use execution::probe::{self, Heap, Snapshot};
+use os::execution::probe::{self, Heap, Snapshot};
 use microduck::CONTROL_HZ;
 use microduck_pil::Session;
 use std::io::{self, Write};
@@ -19,7 +19,7 @@ fn heap_report(output: &mut impl Write, phase: &str, arena: &str, heap: &Heap) -
 fn resource_report_to(
     output: &mut impl Write,
     phase: &str,
-    sample: &Result<Snapshot, execution::Error>,
+    sample: &Result<Snapshot, os::execution::Error>,
 ) -> io::Result<()> {
     match sample {
         Ok(sample) => {
@@ -67,7 +67,7 @@ impl Write for ProcessStream {
 fn pil_report(
     output: &mut impl Write,
     session: &Session,
-    before: &Result<Snapshot, execution::Error>,
+    before: &Result<Snapshot, os::execution::Error>,
     elapsed: Duration,
 ) -> io::Result<()> {
     let after = probe::snapshot();

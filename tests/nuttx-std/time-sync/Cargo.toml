@@ -12,10 +12,10 @@ name = "time_sync"
 
 [features]
 default = []
-controller = ["dep:time"]
+controller = ["dep:nxrs-os"]
 
 [dependencies]
-time = { package = "nxrs-time", path = "../../../shared/time", optional = true }
+nxrs-os = { path = "../../../os", optional = true }
 
 [package.metadata.nxrs]
 qualification-only = true

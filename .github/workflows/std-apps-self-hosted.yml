@@ -315,7 +315,7 @@ jobs:
           NXRS_SHARED_CARGO_TARGET_DIR: ${{ github.workspace }}/target/time-sync-cargo
         run: |
           fixture=tests/nuttx-std/time-sync
-          cargo +1.100.0 test --locked -p nxrs-time
+          cargo +1.100.0 test --locked -p nxrs-os
           cargo +1.100.0 test --locked --manifest-path "$fixture/Cargo.toml" --features controller --lib
           python3 -m unittest discover -s tests/host -p test_time_hal_native.py -v
           python3 -m unittest discover -s tests/nuttx-std/time-sync -p 'test_*.py' -v

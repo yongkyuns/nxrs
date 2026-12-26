@@ -38,10 +38,25 @@ pub const CAPABILITIES: &[&str] = &[
     "display",
     "touch",
 ];
+/// Independent product admissions owned by the one OS support package.
+pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time"];
+
+pub(crate) fn package_capabilities(package: &str) -> Result<Vec<&str>> {
+    let name = package.strip_prefix("nxrs-").ok_or("capability package name")?;
+    Ok(if name == "os" { OS_CAPABILITIES.to_vec() } else { vec![name] })
+}
+
 /// Resolve a named provider without exposing its directory layout to profiles.
 pub(crate) fn capability_directory(root: &Path, capability: &str) -> Result<PathBuf> {
     let hal = root.join("hal").join(capability);
     let shared = root.join("shared").join(capability);
+    let os = root.join("os");
+    if OS_CAPABILITIES.contains(&capability) && os.join("Cargo.toml").is_file() {
+        if hal.join("Cargo.toml").is_file() || shared.join("Cargo.toml").is_file() {
+            return Err(format!("duplicate provider package: {capability}"));
+        }
+        return Ok(os);
+    }
     if shared.join("Cargo.toml").is_file() {
         if hal.join("Cargo.toml").is_file() {
             return Err(format!("duplicate provider package: {capability}"));

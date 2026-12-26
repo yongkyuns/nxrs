@@ -189,11 +189,11 @@ fn bounded_errors() {
         ),
         (Error::InboxClosed, "tracker event inbox closed"),
         (
-            Error::ClockStop(time::Error::Io),
+            Error::ClockStop(os::clock::Error::Io),
             "stop clock correction: Io",
         ),
         (
-            Error::ClockStop(time::Error::Unsupported),
+            Error::ClockStop(os::clock::Error::Unsupported),
             "stop clock correction: Unsupported",
         ),
         (Error::TouchStop(touch::Error::Io), "stop touch: Io"),
@@ -292,7 +292,7 @@ fn communications_errors() {
             "telemetry links task panicked",
         ),
         (
-            CommunicationsError::Priority(execution::Error::Io),
+            CommunicationsError::Priority(os::execution::Error::Io),
             "telemetry links priority: Io",
         ),
         (

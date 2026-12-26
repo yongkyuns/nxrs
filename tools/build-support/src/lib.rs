@@ -183,13 +183,6 @@ pub fn configure_resource() -> Result<()> {
     Ok(())
 }
 
-fn capability_name(package: &str) -> Result<&str> {
-    let capability = package
-        .strip_prefix("nxrs-")
-        .ok_or("capability package name")?;
-    Ok(capability)
-}
-
 /// Cargo adapter for shared profile, declarative configuration and native preparation.
 /// Package-local adapters remain until the pre-Cargo compiler handoff is qualified.
 pub fn configure_capability() -> Result<String> {
@@ -204,6 +197,8 @@ pub fn configure_capability() -> Result<String> {
         "CARGO_CFG_NXRS_PROVIDER",
         "CARGO_CFG_HAL_PROVIDER",
         "CARGO_CFG_PLATFORM",
+        "CARGO_CFG_OS_SUPPORT",
+        "CARGO_CFG_OS_CLOCK_SLEW",
     ] {
         if env::var_os(name).is_some() {
             return Err("Select one NXRS_PLATFORM, not hand-written platform cfg flags".into());
@@ -211,16 +206,45 @@ pub fn configure_capability() -> Result<String> {
     }
     let directory =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("missing Cargo manifest directory")?);
+    let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
+    if package == "nxrs-os" {
+        println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"syslog\", \"time\"))");
+        println!("cargo:rustc-check-cfg=cfg(os_clock_slew)");
+    }
     let Some((root, profile)) = selected_profile(&directory)? else {
         return Ok("none".into());
     };
-    let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
-    let capability = capability_name(&package)?;
+    let capabilities = profile::package_capabilities(&package)?;
     let os = env::var("CARGO_CFG_TARGET_OS").map_err(|e| e.to_string())?;
-    for line in profile.cargo_output(&root, capability, &os)? {
-        println!("{line}")
+    let mut directives = std::collections::BTreeSet::new();
+    let mut binding = "none";
+    for capability in capabilities {
+        let selected = profile.binding(capability);
+        for line in profile.cargo_output(&root, capability, &os)? {
+            directives.insert(line);
+        }
+        if selected != "none" {
+            binding = selected;
+            if package == "nxrs-os" {
+                println!("cargo:rustc-cfg=os_support=\"{capability}\"");
+            }
+        }
     }
-    let binding = profile.binding(capability);
+    for line in directives {
+        println!("{line}");
+    }
+    if package == "nxrs-os" && profile.binding("time") == "nuttx" {
+        let target = env::var("TARGET").map_err(|e| e.to_string())?;
+        let context = PathBuf::from(env::var_os("NXRS_NUTTX_NATIVE_CONFIG").ok_or("missing NuttX native context")?);
+        let native = native_nuttx::read_context(&context, &target)?;
+        let header = PathBuf::from(native["include"].as_str().ok_or("native headers missing")?).join("nuttx/config.h");
+        println!("cargo:rerun-if-changed={}", header.display());
+        let config = read(&header)?;
+        let enabled = |name: &str| config.lines().any(|line| line.split_whitespace().eq(["#define", name, "1"]));
+        if enabled("CONFIG_CLOCK_TIMEKEEPING") && enabled("CONFIG_CLOCK_ADJTIME") && !enabled("CONFIG_RTC_HIRES") {
+            println!("cargo:rustc-cfg=os_clock_slew");
+        }
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     if binding == "simulation" {
         write_simulation_config(&profile, &out)?;

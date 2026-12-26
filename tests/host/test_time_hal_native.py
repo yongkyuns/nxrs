@@ -1,4 +1,4 @@
-"""Time HAL header/configuration translation; all clock calls are renamed fakes.
+"""OS clock header/configuration and the wide-timeval fallback use fake calls.
 
 Host headers exercise native call shape, not NuttX ABI or real clock timing.
 The separate NuttX fixture compiles the same helper against target headers.
@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "shared/time/src/platform/nuttx/ffi/time.c"
+SOURCE = ROOT / "os/src/platform/nuttx/ffi/time.c"
 FAKES = r"""
 #include <errno.h>
 #include <stdint.h>
@@ -86,7 +86,6 @@ class NativeTimeTests(unittest.TestCase):
             return kind.in_dll(native, "test_" + name)
 
         native.time_control_capabilities.argtypes = [C.POINTER(C.c_uint32)]
-        native.time_set_realtime.argtypes = [C.c_int64, C.c_uint32]
         native.time_adjust_realtime.argtypes = [
             C.c_bool, C.c_int64, C.c_int32, C.POINTER(C.c_int64), C.POINTER(C.c_int32)]
         actual_rate = C.c_uint32(0)
@@ -113,18 +112,14 @@ class NativeTimeTests(unittest.TestCase):
             self.assertEqual(adjust(False), 0)
             self.assertEqual(scalar("replace").value, 0)
 
-        if not admission:
-            self.assertEqual(native.time_set_realtime(-2, 876_543_211), 0)
-            self.assertEqual((scalar("seconds", C.c_int64).value, scalar("fraction").value), (-2, 876_543_211))
+        if rate:
             for error, status in [(errno.ENOSYS, 1), (errno.ENOTSUP, 1),
                                   (errno.EINVAL, 2), (errno.ERANGE, 2),
                                   (errno.EOVERFLOW, 2), (errno.EIO, -1)]:
                 scalar("error").value = error
-                self.assertEqual(native.time_set_realtime(0, 0), status)
-                if rate:
-                    previous_seconds.value, previous_microseconds.value = 47, 53
-                    self.assertEqual(adjust(), status)
-                    self.assertEqual((previous_seconds.value, previous_microseconds.value), (47, 53))
+                previous_seconds.value, previous_microseconds.value = 47, 53
+                self.assertEqual(adjust(), status)
+                self.assertEqual((previous_seconds.value, previous_microseconds.value), (47, 53))
 
 
 if __name__ == "__main__":

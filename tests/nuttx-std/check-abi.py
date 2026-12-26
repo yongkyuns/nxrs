@@ -269,18 +269,29 @@ def compiled_artifacts(records, target_artifacts):
                          and Path(p).resolve().is_relative_to(target_artifacts)
                          for p in m['filenames'])]
     required = {}
+    def pair(record, name):
+        paths = {}
+        for extension in ('.rlib', '.rmeta'):
+            matches = [Path(p).resolve() for p in record['filenames'] if p.endswith(extension)]
+            assert len(matches) == 1 and matches[0].is_file(), f'missing exact {name} {extension}'
+            assert matches[0].is_relative_to(target_artifacts), f'not the selected target {name}'
+            paths[extension[1:]] = matches[0]
+        assert paths['rlib'].with_suffix('.rmeta') == paths['rmeta'], f'unpaired {name} metadata'
+        return dict(record=record, **paths)
     for name in ('core', 'compiler_builtins', 'libc'):
         matches = [m for m in artifacts if m['target']['name'] == name]
+        if name == 'libc' and len(matches) == 2:
+            # The OS library declares the pinned registry libc explicitly. The
+            # standard library still uses its own qualified private SDK copy.
+            private = [m for m in matches if 'libc-nuttx' in m['package_id']]
+            direct = [m for m in matches if m['package_id'].startswith('registry+')
+                      and m['package_id'].endswith('#libc@0.2.191')]
+            assert len(private) == len(direct) == 1, 'ambiguous target libc artifacts'
+            assert any(m['target']['name'] == 'os' for m in artifacts), 'unexpected direct libc consumer'
+            required['os_libc'] = pair(direct[0], 'OS libc')
+            matches = private
         assert len(matches) == 1, f'ambiguous or missing target {name} artifact'
-        record = matches[0]
-        pair = {}
-        for extension in ('.rlib', '.rmeta'):
-            paths = [Path(p).resolve() for p in record['filenames'] if p.endswith(extension)]
-            assert len(paths) == 1 and paths[0].is_file(), f'missing exact {name} {extension}'
-            assert paths[0].is_relative_to(target_artifacts), f'not the selected target {name}'
-            pair[extension[1:]] = paths[0]
-        assert pair['rlib'].with_suffix('.rmeta') == pair['rmeta'], f'unpaired {name} metadata'
-        required[name] = dict(record=record, **pair)
+        required[name] = pair(matches[0], name)
     metadata = []
     for record in artifacts:
         for filename in record['filenames']:
@@ -380,56 +391,86 @@ def run(out, target=TARGET, target_spec=None, require_finalized_context=False):
     version = '0.2.191'
     assert libc_artifact['record']['package_id'].endswith('libc@' + version), 'review ABI checks for a new libc'
     section = '__DATA,__nxrs_abi' if sim else '.nxrs_abi'
-    c_source = ('#include <nuttx/config.h>\n#include <stdint.h>\n#include <stddef.h>\n'
-                '#include <time.h>\n#include <sys/types.h>\n#include <poll.h>\n'
-                '#include <pthread.h>\n#include <semaphore.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <signal.h>\n'
-                '#include <dirent.h>\n#include <sys/stat.h>\n#include <sys/socket.h>\n'
-                f'__attribute__((section("{section}"), used))\n'
-                'const uint32_t nxrs_abi[] = {\n'
-                + ''.join(f'  (uint32_t)({c}), /* {name} */\n' for name, c, _, _ in rows) + '};\n')
-    rust_source = ('#![no_std]\n#![feature(rustc_private)]\nextern crate libc;\n'
-                   'use core::mem::{size_of, size_of_val, align_of, offset_of};\n'
-                   f'#[used]\n#[no_mangle]\n#[link_section = "{section}"]\n'
-                   f'pub static NXRS_ABI: [u32; {len(rows)}] = [\n'
-                   + ''.join(f'    ({r}) as u32, // {name}\n' for name, _, r, _ in rows) + '];\n')
-    (out / 'abi-native.c').write_text(c_source)
-    (out / 'abi-rust.rs').write_text(rust_source)
-    compiler = [*context['cc'], *context['cflags']] if sim else [prefix + 'gcc', '-std=c11', *c_flags]
-    commands = [
-        [*compiler, '-c', '-I' + str(out / 'nuttx/include'),
-         str(out / 'abi-native.c'), '-o', str(out / 'abi-native.o')],
-        [str(rustc), '--edition=2021', '-Zunstable-options', '--target', target_arg, '--crate-type=lib', '--emit=obj',
-         '-Cpanic=abort', '--extern', 'core=' + str(artifacts['core']['rmeta']),
-         '--extern', 'compiler_builtins=' + str(artifacts['compiler_builtins']['rmeta']),
-         '--extern', 'libc=' + str(libc_artifact['rmeta']),
-         *['-Ldependency=' + directory for directory in dependency_dirs],
-         str(out / 'abi-rust.rs'), '-o', str(out / 'abi-rust.o')]]
-    for command in commands:
-        subprocess.run(command, check=True)
-    values = {}
-    for role in ('native', 'rust'):
-        obj = str(out / f'abi-{role}.o')
-        bin_path = out / f'abi-{role}.bin'
-        if sim:
-            command = ['xcrun', 'llvm-objdump', '-s', '-j', '__nxrs_abi', obj]
-            contents = subprocess.check_output(command, text=True).splitlines()
-            assert 'Contents of section __DATA,__nxrs_abi:' in contents, 'Mach-O witness section missing'
-            raw = b''.join(bytes.fromhex(line.strip().split('  ', 1)[0].split(' ', 1)[1])
-                           for line in contents if line.startswith(' '))
-            bin_path.write_bytes(raw)
-        else:
-            command = [prefix + 'objcopy', '--dump-section', f'{section}={bin_path}', obj]
+    def witness(rows, libc_artifact, tag):
+        c_source = ('#include <nuttx/config.h>\n#include <stdint.h>\n#include <stddef.h>\n'
+                    '#include <time.h>\n#include <sys/types.h>\n#include <poll.h>\n'
+                    '#include <pthread.h>\n#include <semaphore.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <signal.h>\n'
+                    '#include <dirent.h>\n#include <sys/stat.h>\n#include <sys/socket.h>\n#include <sys/time.h>\n'
+                    f'__attribute__((section("{section}"), used))\n'
+                    'const uint32_t nxrs_abi[] = {\n'
+                    + ''.join(f'  (uint32_t)({c}), /* {name} */\n' for name, c, _, _ in rows) + '};\n')
+        rust_source = ('#![no_std]\n#![feature(rustc_private)]\nextern crate libc;\n'
+                       'use core::mem::{size_of, size_of_val, align_of, offset_of};\n'
+                       f'#[used]\n#[no_mangle]\n#[link_section = "{section}"]\n'
+                       f'pub static NXRS_ABI: [u32; {len(rows)}] = [\n'
+                       + ''.join(f'    ({r}) as u32, // {name}\n' for name, _, r, _ in rows) + '];\n')
+        (out / f'{tag}-native.c').write_text(c_source)
+        (out / f'{tag}-rust.rs').write_text(rust_source)
+        compiler = [*context['cc'], *context['cflags']] if sim else [prefix + 'gcc', '-std=c11', *c_flags]
+        invocations = [
+            [*compiler, '-c', '-I' + str(out / 'nuttx/include'),
+             str(out / f'{tag}-native.c'), '-o', str(out / f'{tag}-native.o')],
+            [str(rustc), '--edition=2021', '-Zunstable-options', '--target', target_arg, '--crate-type=lib', '--emit=obj',
+             '-Cpanic=abort', '--extern', 'core=' + str(artifacts['core']['rmeta']),
+             '--extern', 'compiler_builtins=' + str(artifacts['compiler_builtins']['rmeta']),
+             '--extern', 'libc=' + str(libc_artifact['rmeta']),
+             *['-Ldependency=' + directory for directory in dependency_dirs],
+             str(out / f'{tag}-rust.rs'), '-o', str(out / f'{tag}-rust.o')]]
+        for command in invocations:
             subprocess.run(command, check=True)
-            raw = bin_path.read_bytes()
-        commands.append(command)
-        assert len(raw) == 4 * len(rows), f'wrong witness length: {role}'
-        values[role] = dict(zip([r[0] for r in rows], struct.unpack('<' + 'I' * len(rows), raw)))
+        values = {}
+        for role in ('native', 'rust'):
+            obj = str(out / f'{tag}-{role}.o')
+            bin_path = out / f'{tag}-{role}.bin'
+            if sim:
+                command = ['xcrun', 'llvm-objdump', '-s', '-j', '__nxrs_abi', obj]
+                contents = subprocess.check_output(command, text=True).splitlines()
+                assert 'Contents of section __DATA,__nxrs_abi:' in contents, 'Mach-O witness section missing'
+                raw = b''.join(bytes.fromhex(line.strip().split('  ', 1)[0].split(' ', 1)[1])
+                               for line in contents if line.startswith(' '))
+                bin_path.write_bytes(raw)
+            else:
+                command = [prefix + 'objcopy', '--dump-section', f'{section}={bin_path}', obj]
+                subprocess.run(command, check=True)
+                raw = bin_path.read_bytes()
+            invocations.append(command)
+            assert len(raw) == 4 * len(rows), f'wrong witness length: {role}'
+            values[role] = dict(zip([r[0] for r in rows], struct.unpack('<' + 'I' * len(rows), raw)))
+        return values, invocations
+
+    values, commands = witness(rows, libc_artifact, 'abi')
+    os_checks = []
+    if 'os_libc' in artifacts:
+        # Only qualify the direct bindings actually consumed by the OS clock.
+        clock_rows = [row for row in rows if row[0].startswith(('timespec.', 'time_t.', 'long.'))
+                      or row[0] == 'CLOCK_REALTIME']
+        for name in ('clockid_t',):
+            for label, operation in [('size', 'sizeof'), ('align', '_Alignof')]:
+                rust_operation = 'size_of' if label == 'size' else 'align_of'
+                clock_rows.append((f'{name}.{label}', f'{operation}({name})', f'{rust_operation}::<libc::{name}>()', 'exact'))
+        for name in ('EINVAL', 'ERANGE', 'ENOSYS', 'ENOTSUP', 'EOVERFLOW'):
+            clock_rows.append((name, name, f'libc::{name}', 'exact'))
+        if not sim:
+            for label, operation, rust_operation in [('size', 'sizeof', 'size_of'), ('align', '_Alignof', 'align_of')]:
+                clock_rows.append((f'timeval.{label}', f'{operation}(struct timeval)', f'{rust_operation}::<libc::timeval>()', 'exact'))
+            for member in ('tv_sec', 'tv_usec'):
+                clock_rows.append((f'timeval.{member}', f'offsetof(struct timeval, {member})', f'offset_of!(libc::timeval, {member})', 'exact'))
+                clock_rows.append((f'timeval.{member}.size', f'sizeof(((struct timeval *)0)->{member})', f'size_of_val(&unsafe {{ core::mem::zeroed::<libc::timeval>() }}.{member})', 'exact'))
+        clock_values, clock_commands = witness(clock_rows, artifacts['os_libc'], 'abi-os-libc')
+        commands.extend(clock_commands)
+        for name, _, _, _ in clock_rows:
+            c, rust = clock_values['native'][name], clock_values['rust'][name]
+            os_checks.append(dict(name=name, native=c, rust=rust, rule='exact', status='compatible' if c == rust else 'incompatible'))
     fixes = (
         patch.get('mode') == 'nuttx-parker-fcntl-sigign-and-libc-socket-align'
         and patch.get('startup_sig_ign') == 0
         and patch.get('libc_sockaddr_storage_alignment') == 8
     )
     result = compare(values['native'], values['rust'], fixes, poll_fixed, target)
+    if os_checks:
+        result['os_libc'] = {'package': artifacts['os_libc']['record']['package_id'], 'checks': os_checks}
+        result['errors'].extend('os_libc.' + check['name'] for check in os_checks if check['status'] != 'compatible')
+        result['probe_abi_compatible'] = not result['errors']
     result.update(target=target,
                   libc_package=libc_artifact['record']['package_id'], libc_source=str(src),
                   libc_rlib=str(library),

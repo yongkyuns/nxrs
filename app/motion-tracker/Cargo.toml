@@ -36,9 +36,8 @@ nxrs-boot = { path = "../../hal/boot" }
 nxrs-watchdog = { path = "../../hal/watchdog" }
 nxrs-messaging = { path = "../../shared/messaging", features = ["channels"] }
 nxrs-navigation-services = { path = "../../service/navigation", features = ["ble"] }
-nxrs-time = { path = "../../shared/time" }
+nxrs-os = { path = "../../os" }
 nxrs-settings = { path = "../../hal/settings" }
-nxrs-execution = { path = "../../shared/execution" }
 qrcodegen-no-heap = "=1.8.1"
 nxrs-map-service = { path = "../../shared/map" }
 nxrs-ui-service = { path = "../../service/ui" }

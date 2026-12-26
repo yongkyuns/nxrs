@@ -249,9 +249,7 @@ fn construction_owner(
         .pointer("/package/metadata/nxrs/kind")
         .and_then(serde_json::Value::as_str)
         == Some("capability")
-        && name
-            .strip_prefix("nxrs-")
-            .is_some_and(|capability| crate::profile::CAPABILITIES.contains(&capability))
+        && crate::profile::package_capabilities(name).is_ok_and(|capabilities| capabilities.iter().all(|capability| crate::profile::CAPABILITIES.contains(capability)))
     {
         // Preserve standalone and detached copies of the actual capability
         // packages. Merely adding HAL metadata to a consumer is not sufficient.

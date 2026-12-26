@@ -25,7 +25,7 @@ connectivity = { package = "nxrs-connectivity-service", path = "../../service/co
 tls = { package = "nxrs-tls", path = "../../shared/tls" }
 microduck = { package = "nxrs-microduck", path = "../../app/microduck", features = ["probe"] }
 console = { package = "nxrs-console", path = "../../hal/console" }
-execution = { package = "nxrs-execution", path = "../../shared/execution", features = ["probe"] }
+nxrs-os = { path = "../../os", features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../allocation-probe" }

@@ -7,7 +7,7 @@ pub mod wire;
 
 /// Bounded native system log access using the selected OS adapter.
 pub mod system_log {
-    pub use syslog::{MAX_READ_LEN, MAX_WRITE_LEN, Reader, Sink, open, sink};
+    pub use os::syslog::{MAX_READ_LEN, MAX_WRITE_LEN, Reader, Sink, open, sink};
 }
 
 pub use facade::{Line, install};

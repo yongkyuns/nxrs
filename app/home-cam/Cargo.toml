@@ -13,7 +13,7 @@ name = "home_cam"
 [dependencies]
 nxrs-connectivity-service = { path = "../../service/connectivity" }
 nxrs-console = { path = "../../hal/console" }
-nxrs-execution = { path = "../../shared/execution" }
+nxrs-os = { path = "../../os" }
 nxrs-ssh = { path = "../../shared/ssh" }
 nxrs-detector = { path = "../../hal/detector" }
 nxrs-enrollment = { path = "../../shared/enrollment" }

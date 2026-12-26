@@ -22,7 +22,15 @@ include!(env!("SYSLOG_TEST_LIMITS"));
 mod allocation_probe;
 #[path = "../../app/motion-tracker/src/diagnostics.rs"]
 mod diagnostics;
-#[path = "../../shared/syslog/src/platform/nuttx/mod.rs"]
+mod syslog {
+    pub use crate::{MAX_READ_LEN, MAX_WRITE_LEN};
+}
+#[path = "../../os/src/platform/nuttx/ffi/syslog.rs"]
+mod syslog_ffi;
+mod ffi {
+    pub(crate) use crate::syslog_ffi as syslog;
+}
+#[path = "../../os/src/platform/nuttx/syslog.rs"]
 mod provider;
 pub use provider::{Reader, Sink, open, sink};
 

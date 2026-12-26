@@ -62,10 +62,8 @@
         {"package": "nxrs-text", "crate": "text", "path": "shared/text", "summary": "Allocation-free, fixed-capacity UTF-8 formatting for frames and labels."},
         {"package": "nxrs-radio-types", "crate": "radio_types", "path": "shared/radio-types", "summary": "Supporting radio request identities and bounded payload types."},
         {"package": "nxrs-peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous IMU, GNSS and battery contracts shared by chip drivers and consumers."},
-        {"package": "nxrs-syslog", "crate": "syslog", "path": "shared/syslog", "summary": "A bounded native system-log sink and an exclusively owned nonblocking RAM-log reader."},
         {"package": "nxrs-tls", "crate": "tls", "path": "shared/tls", "summary": "Device TLS identity, certificates, time leases, and connection ownership."},
-        {"package": "nxrs-execution", "crate": "execution", "path": "shared/execution", "summary": "Configured scheduling policy for the calling thread."},
-        {"package": "nxrs-time", "crate": "time", "path": "shared/time", "summary": "System wall-clock adjustment and clock-control capabilities."},
+        {"package": "nxrs-os", "crate": "os", "path": "os", "summary": "OS clock control, native diagnostic logging, scheduling and memory placement."},
         {"package": "nxrs-ssh", "crate": "ssh", "path": "shared/ssh", "summary": "Selected native SSH maintenance access."}
       ]
     },

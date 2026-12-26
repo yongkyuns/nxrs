@@ -357,7 +357,7 @@ pub(crate) mod device {
                     Policy::default(),
                     || {
                         // Match the product: inference and media delivery use normal priority.
-                        execution::configure_current(execution::Priority::Normal)
+                        os::execution::configure_current(os::execution::Priority::Normal)
                             .map_err(|_| Error::Worker)?;
                         stage("detection_worker");
                         report_model_stack();
@@ -876,7 +876,7 @@ pub(crate) mod device {
                             },
                             move || {
                                 // Match the product: TLS media delivery runs at normal priority.
-                                execution::configure_current(execution::Priority::Normal)
+                                os::execution::configure_current(os::execution::Priority::Normal)
                                     .map_err(|_| home_cam::Error::Worker)?;
                                 super::console::initialize(stop)
                             },

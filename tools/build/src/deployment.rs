@@ -75,7 +75,7 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
                     ));
                 }
             }
-            let native_support = target
+            let native_support = target == hal.with_file_name("os") || target
                 .strip_prefix(hal.with_file_name("shared"))
                 .ok()
                 .is_some_and(|relative| {

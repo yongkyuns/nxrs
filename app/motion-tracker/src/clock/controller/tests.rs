@@ -25,10 +25,10 @@ impl Fake {
         }
     }
 
-    fn record(&mut self, call: Call) -> Result<(), time::Error> {
+    fn record(&mut self, call: Call) -> Result<(), os::clock::Error> {
         self.calls.push(call);
         if self.fail {
-            Err(time::Error::Io)
+            Err(os::clock::Error::Io)
         } else {
             Ok(())
         }
@@ -36,40 +36,40 @@ impl Fake {
 }
 
 impl Control for Fake {
-    fn capabilities(&self) -> time::Capabilities {
-        time::Capabilities {
+    fn capabilities(&self) -> os::clock::Capabilities {
+        os::clock::Capabilities {
             slew_rate_ppm: self.rate,
         }
     }
 
-    fn set(&mut self, utc: SystemTime) -> Result<(), time::Error> {
+    fn set(&mut self, utc: SystemTime) -> Result<(), os::clock::Error> {
         self.record(Call::Set(utc))?;
         self.pending = 0;
         Ok(())
     }
 
-    fn replace_adjustment(&mut self, us: i64) -> Result<i64, time::Error> {
+    fn replace_adjustment(&mut self, us: i64) -> Result<i64, os::clock::Error> {
         self.record(Call::Replace(us))?;
         Ok(std::mem::replace(&mut self.pending, us))
     }
 
-    fn pending_adjustment(&mut self) -> Result<i64, time::Error> {
+    fn pending_adjustment(&mut self) -> Result<i64, os::clock::Error> {
         self.record(Call::Query)?;
         Ok(self.pending)
     }
 }
 
 impl Control for &mut Fake {
-    fn capabilities(&self) -> time::Capabilities {
+    fn capabilities(&self) -> os::clock::Capabilities {
         (**self).capabilities()
     }
-    fn set(&mut self, utc: SystemTime) -> Result<(), time::Error> {
+    fn set(&mut self, utc: SystemTime) -> Result<(), os::clock::Error> {
         (**self).set(utc)
     }
-    fn replace_adjustment(&mut self, us: i64) -> Result<i64, time::Error> {
+    fn replace_adjustment(&mut self, us: i64) -> Result<i64, os::clock::Error> {
         (**self).replace_adjustment(us)
     }
-    fn pending_adjustment(&mut self) -> Result<i64, time::Error> {
+    fn pending_adjustment(&mut self) -> Result<i64, os::clock::Error> {
         (**self).pending_adjustment()
     }
 }
@@ -176,7 +176,7 @@ fn aiding_reference_rechecks_backend_and_never_uses_old_synchronized_status() {
     c.control.fail = true;
     assert_eq!(
         c.aiding_reference().unwrap_err(),
-        Error::Backend(time::Error::Io)
+        Error::Backend(os::clock::Error::Io)
     );
     assert_eq!(c.last_status().state, State::Fault);
     assert!(c.qualified_reference().is_none());
@@ -280,7 +280,7 @@ fn ambiguous_seed_failure_cannot_be_retried_after_controller_restart() {
     first.control.fail = true;
     assert_eq!(
         feed(&mut first, sample, reading(at, UNIX_EPOCH)).unwrap_err(),
-        Error::Backend(time::Error::Io)
+        Error::Backend(os::clock::Error::Io)
     );
     assert_eq!(first.control.calls, [Call::Set(utc())]);
     drop(first);
@@ -654,7 +654,7 @@ fn backend_failures_do_not_claim_the_requested_change_or_restore_seed_permission
     c.control.fail = true;
     assert_eq!(
         c.reconcile(reading(at, UNIX_EPOCH), 0).unwrap_err(),
-        Error::Backend(time::Error::Io)
+        Error::Backend(os::clock::Error::Io)
     );
     assert_eq!(c.last_status().state, State::Fault);
     assert!(!c.last_status().initialized);
@@ -685,7 +685,7 @@ fn backend_failures_do_not_claim_the_requested_change_or_restore_seed_permission
         c.control.fail = true;
         assert_eq!(
             c.reconcile(reading(at, utc()), pending).unwrap_err(),
-            Error::Backend(time::Error::Io)
+            Error::Backend(os::clock::Error::Io)
         );
         assert_eq!(c.last_status().state, State::Fault);
         assert_eq!(c.last_status().pending_us, None);
@@ -694,7 +694,7 @@ fn backend_failures_do_not_claim_the_requested_change_or_restore_seed_permission
     }
     let mut c = controller(InitialTime::Preserve);
     c.control.fail = true;
-    assert_eq!(c.poll().unwrap_err(), Error::Backend(time::Error::Io));
+    assert_eq!(c.poll().unwrap_err(), Error::Backend(os::clock::Error::Io));
     assert_eq!(c.last_status().state, State::Fault);
 }
 
@@ -706,11 +706,11 @@ fn suspend_failure_invalidates_quality_and_resume_rejects_delayed_observations()
     feed(&mut c, old, reading(at, utc())).unwrap();
     assert_eq!(c.resume(), Err(Error::NotSuspended));
     c.control.fail = true;
-    assert_eq!(c.suspend(), Err(time::Error::Io));
+    assert_eq!(c.suspend(), Err(os::clock::Error::Io));
     assert_eq!(c.last_status().state, State::Suspended);
     assert!(c.observations.iter().all(Option::is_none));
     assert_eq!(c.observe(old).unwrap_err(), Error::Suspended);
-    assert_eq!(c.resume(), Err(Error::Backend(time::Error::Io)));
+    assert_eq!(c.resume(), Err(Error::Backend(os::clock::Error::Io)));
     c.control.fail = false;
     let epoch = c.resume().unwrap();
     assert_ne!(old.epoch, epoch);

@@ -17,11 +17,9 @@ a small application.
 | Where are OS and board choices made? | [Platform composition](#platform-directory) and [build policy](#build-policy) |
 
 The directories identify ownership. Apps can call a HAL or Rust `std` directly.
-HALs own managed device capabilities. Shared libraries own reusable OS operations
-that Rust std cannot express, including system clock control, scheduling, TLS
-and SSH. Native RAM-log access sits under the logging service. Media recording
+HALs own managed device capabilities. The `os/` crate owns clock control, scheduling, memory placement and native RAM logging beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
 uses Rust files and belongs to its own service, independent of the hardware
-profile. The existing `[hal]` profile table also selects native support providers.
+profile. The existing `[hal]` bindings independently admit the OS clock, scheduling and logging operations; the selected NuttX adapter is shared.
 
 Each service, HAL and driver boundary should correspond to behavior or resources
 that its callers can use independently.
@@ -335,7 +333,7 @@ TLS operations. Full-rate export and limited collector summaries remain
 product policy.
 
 Production CoreS3 tracker diagnostics use the
-[`syslog` adapter](../shared/syslog/README.md). The portable logging service
+[`syslog` adapter](../os/docs/syslog.md). The portable logging service
 formats a bounded line; its selected sink writes that span to NuttX's native
 RAM syslog channel. Native C diagnostics share the same ring. The application
 opens one reader during setup and moves it with the existing communications
@@ -433,7 +431,7 @@ and the difference between linked and measured runtime memory.
 ### Time synchronization ownership
 
 Use `std::time::Instant` for deadlines and elapsed time, `std::time::SystemTime`
-for wall-clock reads, and std wait facilities. [`shared/time`](../shared/time/README.md)
+for wall-clock reads, and std wait facilities. [`os::clock`](../os/docs/clock.md)
 owns system wall-clock writes and gradual correction. [`hal/rtc`](../hal/rtc/src/lib.rs)
 owns direct access to the hardware clock. A product that sets the clock must
 coordinate these writes with any other clock writer.
@@ -721,7 +719,7 @@ Without a selected profile or resolved-profile receipt, portable contracts still
 compile and no mock is selected implicitly. Acquisition reports its documented
 unavailable result when no implementation is bound.
 
-Use Rust std for time reads and waits. [`shared/time`](../shared/time/README.md) supplies
+Use Rust std for time reads and waits. [`os::clock`](../os/docs/clock.md) supplies
 system wall-clock mutation. Sensor timestamp domains remain explicit device contracts.
 
 ## Providers and drivers

@@ -68,7 +68,7 @@ pub(super) fn run(core: Option<u32>, operation: impl FnOnce()) -> Result<(), Dev
     // native state. Multiple detector owners serialize only numerical execution.
     let _exclusive = COMPUTE.lock().map_err(|_| DeviceError::Model)?;
     let mut placement = core.map(Placement::enter).transpose()?;
-    execution::with_vector_context(operation);
+    os::execution::with_vector_context(operation);
     // The task coprocessor context is restored before releasing placement.
     placement.as_mut().map_or(Ok(()), Placement::restore)
 }

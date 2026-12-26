@@ -18,7 +18,7 @@ on:
       - 'platform/*/profiles/**'
       - 'tools/build-support/**'
       - 'hal/console/**'
-      - 'shared/execution/**'
+      - 'os/**'
       - 'tests/profiles/esp32s3-camera*.toml'
       - 'tools/build-nuttx-std-app.sh'
       - 'vendor/microflow/**'
@@ -101,9 +101,9 @@ jobs:
             cat "$RUNNER_TEMP/wire-deps"
             exit 1
           fi
-          cargo test --locked -p nxrs-firmware-update -p nxrs-detector -p nxrs-person-detection-service -p nxrs-media-stream-service -p nxrs-home-cam -p nxrs-audio -p nxrs-std-stream -p nxrs-console -p nxrs-execution \
+          cargo test --locked -p nxrs-firmware-update -p nxrs-detector -p nxrs-person-detection-service -p nxrs-media-stream-service -p nxrs-home-cam -p nxrs-audio -p nxrs-std-stream -p nxrs-console -p nxrs-os \
             --features nxrs-detector/pico-model,nxrs-detector/person-model,nxrs-std-stream/probe
-          cargo clippy --locked -p nxrs-detector -p nxrs-person-detection-service -p nxrs-media-stream-service -p nxrs-home-cam -p nxrs-audio -p nxrs-std-stream -p nxrs-console -p nxrs-execution \
+          cargo clippy --locked -p nxrs-detector -p nxrs-person-detection-service -p nxrs-media-stream-service -p nxrs-home-cam -p nxrs-audio -p nxrs-std-stream -p nxrs-console -p nxrs-os \
             --all-targets --features nxrs-detector/pico-model,nxrs-detector/person-model,nxrs-std-stream/probe -- -D warnings
       - name: Native SDK ownership with AddressSanitizer
         run: python3 tests/detection/check_pico_asan.py

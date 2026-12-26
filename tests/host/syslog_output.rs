@@ -7,9 +7,17 @@ include!(env!("SYSLOG_TEST_LIMITS"));
 
 #[path = "../allocation-probe/src/lib.rs"]
 mod allocation_probe;
-#[path = "../../shared/syslog/src/platform/nuttx/mod.rs"]
+mod syslog {
+    pub use crate::{MAX_READ_LEN, MAX_WRITE_LEN};
+}
+#[path = "../../os/src/platform/nuttx/ffi/syslog.rs"]
+mod syslog_ffi;
+mod ffi {
+    pub(crate) use crate::syslog_ffi as syslog;
+}
+#[path = "../../os/src/platform/nuttx/syslog.rs"]
 mod provider;
-#[path = "../../shared/syslog/src/platform/unbound.rs"]
+#[path = "../../os/src/platform/unbound/syslog.rs"]
 mod unbound;
 
 #[global_allocator]

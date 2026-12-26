@@ -165,7 +165,7 @@ impl MovementController {
     }
 
     /// Prepare weight storage for the active package before starting the loop.
-    pub fn prepare_weights(&mut self) -> Result<usize, execution::memory::Error> {
+    pub fn prepare_weights(&mut self) -> Result<usize, os::execution::memory::Error> {
         let internal = self.controller.prepare_weights()?;
         if self.controller.has_prepared_weights() {
             self.weight_cache_required = false;
@@ -180,7 +180,7 @@ impl MovementController {
     pub fn prepare_weight_cache(
         &mut self,
         cache: crate::WeightCache,
-    ) -> Result<usize, execution::memory::Error> {
+    ) -> Result<usize, os::execution::memory::Error> {
         let internal = self.controller.prepare_weight_cache(cache)?;
         if self.controller.has_prepared_weights() {
             self.weight_cache_required = false;

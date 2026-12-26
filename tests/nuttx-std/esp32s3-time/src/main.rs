@@ -15,7 +15,7 @@ mod target {
     use std::sync::Barrier;
     use std::thread;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-    use time::{Control, Error};
+    use os::clock::{Control, Error};
 
     extern "C" {
         fn esp_time_reference_start() -> i32;
@@ -225,9 +225,9 @@ mod target {
 
     pub fn run() {
         assert_eq!(unsafe { esp_time_reference_start() }, 0);
-        let mut clock = time::open().unwrap();
+        let mut clock = os::clock::open().unwrap();
         assert_eq!(clock.capabilities().slew_rate_ppm, Some(500));
-        assert!(matches!(time::open(), Err(Error::Busy)));
+        assert!(matches!(os::clock::open(), Err(Error::Busy)));
         let seed = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let before = reference();
         clock.set(seed).unwrap();
@@ -240,7 +240,7 @@ mod target {
         replacement(&mut clock);
         clock.replace_adjustment(2_000).unwrap();
         drop(clock);
-        let mut clock = time::open().unwrap();
+        let mut clock = os::clock::open().unwrap();
         assert!(clock.pending_adjustment().unwrap() > 0);
         clock
             .set(SystemTime::now() + Duration::from_secs(1))

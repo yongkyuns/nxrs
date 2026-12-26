@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "shared/syslog/src/platform/nuttx/ffi/syslog.c"
+SOURCE = ROOT / "os/src/platform/nuttx/ffi/syslog.c"
 REQUIRED = {
     "CONFIG_BUILD_FLAT": "1",
     "CONFIG_SYSLOG": "1",
@@ -160,7 +160,7 @@ class SyslogOutputTests(unittest.TestCase):
         rustc = shutil.which(os.environ.get("RUSTC", "rustc"))
         self.assertIsNotNone(rustc, "a host Rust compiler is required")
         limits = re.findall(r"^pub const MAX_(?:WRITE|READ)_LEN: usize = \d+;$",
-                            (ROOT / "shared/syslog/src/lib.rs").read_text(), re.MULTILINE)
+                            (ROOT / "os/src/syslog.rs").read_text(), re.MULTILINE)
         self.assertEqual(len(limits), 2, "read both real capability limits")
         limit_source = self.directory / "limits.rs"
         limit_source.write_text("\n".join(limits) + "\n")
@@ -211,7 +211,7 @@ class SyslogOutputTests(unittest.TestCase):
                                        if path.endswith(".rlib"))
         self.assertEqual(set(libraries), {"log", "logging"})
         limits = re.findall(r"^pub const MAX_(?:WRITE|READ)_LEN: usize = \d+;$",
-                            (ROOT / "shared/syslog/src/lib.rs").read_text(), re.MULTILINE)
+                            (ROOT / "os/src/syslog.rs").read_text(), re.MULTILINE)
         self.assertEqual(len(limits), 2)
         limit_source = self.directory / "restart-limits.rs"
         limit_source.write_text("\n".join(limits) + "\n")

@@ -373,7 +373,7 @@ fn start_sensors(
     events: &Sender<Event>,
     reserve_export: bool,
     quiescent: &mut bool,
-) -> Result<StartedSensors<impl time::Control>, Error> {
+) -> Result<StartedSensors<impl os::clock::Control>, Error> {
     use imu::Device as _;
     let primary = device::imu();
     let secondary = device::imu::secondary();
@@ -611,9 +611,9 @@ fn track(
         // fixed priority. Acquisition and transport have their own deadlines.
         match screen
             .as_ref()
-            .map(|_| execution::configure_current(execution::Priority::Background))
+            .map(|_| os::execution::configure_current(os::execution::Priority::Background))
         {
-            None | Some(Ok(()) | Err(execution::Error::Unsupported)) => {}
+            None | Some(Ok(()) | Err(os::execution::Error::Unsupported)) => {}
             Some(Err(error)) => {
                 log::warn!("motion-tracker display disabled; priority setup: {error:?}");
                 screen = None;

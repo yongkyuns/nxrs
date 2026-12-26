@@ -14,7 +14,7 @@ replay = []
 # Optional JPEG conversion for camera hardware that supplies raw frames.
 software-jpeg = ["dep:jpeg-encoder"]
 # Selected by the product profile for the ESP32-S3 numerical unit.
-vector-jpeg = ["software-jpeg", "dep:nxrs-execution"]
+vector-jpeg = ["software-jpeg", "dep:nxrs-os"]
 
 [[example]]
 name = "native_replay"
@@ -34,4 +34,4 @@ nxrs-build-support = { path = "../../tools/build-support" }
 [dependencies]
 cfg-if = "=1.0.5"
 jpeg-encoder = { path = "../../vendor/jpeg-encoder", version = "=0.6.1", default-features = false, features = ["std"], optional = true }
-nxrs-execution = { path = "../../shared/execution", optional = true }
+nxrs-os = { path = "../../os", optional = true }

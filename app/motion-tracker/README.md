@@ -306,7 +306,7 @@ watchdog-reset timing guarantee.
 ## System logs through telemetry
 
 The `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` and inherited diagnostic
-profiles select [`shared/syslog`](../../shared/syslog/README.md). Rust `log` records and
+profiles select [`os::syslog`](../../os/docs/syslog.md). Rust `log` records and
 native NuttX `syslog()` output share one native RAMLOG buffer. Rust lines retain
 their `[LEVEL target]` prefix and enter the native `syslog_write` channel once,
 without a second C formatting pass. Startup installs this sink before ordinary

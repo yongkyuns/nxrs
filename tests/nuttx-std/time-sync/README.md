@@ -1,6 +1,6 @@
 # System wall-clock qualification
 
-This fixture exercises `shared/time` through its public Rust API and drives
+This fixture exercises `os::clock` through its public Rust API and drives
 Motion Tracker's [clock controller](CONTROLLER.md) with synthetic UTC
 observations. Ordinary wall-clock and monotonic reads use `SystemTime` and
 `Instant`. Fixture native code observes the independent APB timer and applies
@@ -39,7 +39,7 @@ The workflow invokes the normal `cargo nxrs build` frontend. It retains the
 resolved profile, selected dependency graph, effective configuration, target
 ABI report, native and std patch ledgers, compiler identities, linked image
 sections, raw image and source hashes. Only the controller build resolves
-`nxrs-time`. Capture rejects stale source or a changed image. By default it
+`nxrs-os`. Capture rejects stale source or a changed image. By default it
 starts three fresh QEMU kernels and requires a complete transcript and successful
 NSH status from each.
 

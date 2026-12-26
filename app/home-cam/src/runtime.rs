@@ -73,7 +73,7 @@ fn run_live<D: Camera, O: StreamOutput>(
                 person_detection::Policy::default(),
                 || {
                     // Schedule the model alongside media delivery at normal priority.
-                    execution::configure_current(execution::Priority::Normal)
+                    os::execution::configure_current(os::execution::Priority::Normal)
                         .map_err(|_| person_detection::Error::Worker)?;
                     detector::open(detector::Config::default()).map_err(Into::into)
                 },
@@ -287,7 +287,7 @@ pub fn run<C: Camera>(
                     media_stream::Options::default(),
                     TlsOptions::default(),
                     move || {
-                        execution::configure_current(execution::Priority::Normal)
+                        os::execution::configure_current(os::execution::Priority::Normal)
                             .map_err(|_| home_cam::Error::Worker)?;
                         home_cam::bootstrap::initialize(commission)
                     },

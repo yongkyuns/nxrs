@@ -1988,7 +1988,7 @@ dependencies = [
  "cfg-if",
  "jpeg-encoder",
  "nxrs-build-support",
- "nxrs-execution",
+ "nxrs-os",
 ]
 
 [[package]]
@@ -2063,7 +2063,7 @@ dependencies = [
  "nalgebra",
  "nxrs-build-support",
  "nxrs-detector-build-support",
- "nxrs-execution",
+ "nxrs-os",
  "zune-jpeg",
 ]
 
@@ -2166,14 +2166,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-execution"
-version = "0.1.0"
-dependencies = [
- "cfg-if",
- "nxrs-build-support",
-]
-
-[[package]]
 name = "nxrs-feetech"
 version = "0.1.0"
 
@@ -2230,9 +2222,9 @@ dependencies = [
  "nxrs-detector",
  "nxrs-device",
  "nxrs-enrollment",
- "nxrs-execution",
  "nxrs-firmware-update",
  "nxrs-media-stream-service",
+ "nxrs-os",
  "nxrs-person-detection-service",
  "nxrs-settings",
  "nxrs-ssh",
@@ -2323,7 +2315,7 @@ name = "nxrs-log-router"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-syslog",
+ "nxrs-os",
  "nxrs-text",
 ]
 
@@ -2388,7 +2380,7 @@ name = "nxrs-microduck"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
- "nxrs-execution",
+ "nxrs-os",
 ]
 
 [[package]]
@@ -2409,8 +2401,8 @@ dependencies = [
  "nxrs-allocation-probe",
  "nxrs-connectivity-service",
  "nxrs-console",
- "nxrs-execution",
  "nxrs-microduck",
+ "nxrs-os",
  "nxrs-tls",
 ]
 
@@ -2426,17 +2418,16 @@ dependencies = [
  "nxrs-console",
  "nxrs-device",
  "nxrs-display",
- "nxrs-execution",
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-log-router",
  "nxrs-map-service",
  "nxrs-messaging",
  "nxrs-navigation-services",
+ "nxrs-os",
  "nxrs-settings",
  "nxrs-telemetry-service",
  "nxrs-text",
- "nxrs-time",
  "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",
@@ -2500,6 +2491,15 @@ version = "0.1.0"
 dependencies = [
  "nxrs-camera",
  "nxrs-media-recording",
+]
+
+[[package]]
+name = "nxrs-os"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "nxrs-build-support",
 ]
 
 [[package]]
@@ -2697,9 +2697,9 @@ dependencies = [
  "nxrs-console",
  "nxrs-detector",
  "nxrs-enrollment",
- "nxrs-execution",
  "nxrs-home-cam",
  "nxrs-media-stream-service",
+ "nxrs-os",
  "nxrs-person-detection-service",
  "nxrs-settings",
  "nxrs-std-wifi",
@@ -2741,14 +2741,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-syslog"
-version = "0.1.0"
-dependencies = [
- "cfg-if",
- "nxrs-build-support",
-]
-
-[[package]]
 name = "nxrs-telemetry-service"
 version = "0.1.0"
 dependencies = [
@@ -2759,14 +2751,6 @@ dependencies = [
 [[package]]
 name = "nxrs-text"
 version = "0.1.0"
-
-[[package]]
-name = "nxrs-time"
-version = "0.1.0"
-dependencies = [
- "cfg-if",
- "nxrs-build-support",
-]
 
 [[package]]
 name = "nxrs-tls"
