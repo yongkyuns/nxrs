@@ -21,3 +21,5 @@ cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
 ```
 
 At the NuttX console, run `display_qualification`. On success it reports `LCDDEV PASS 240x240 RGB565 independent pixel and ownership checks`. This is the native interface test, separate from the existing ILI9342C qualification. External LCD controller behavior, SPI wire byte order, and Nordic DK board registration still require their own qualification.
+
+The Apple Silicon native SIM build passed all 134 ABI witnesses and ran the qualification command successfully twice. Each run checked the complete pixel array after full-width and edge draws, a partial failed draw and repair, invalid inputs, unsupported format, exclusive ownership, and reopen. The simulator used the production LCDDEV provider and the test-only lower half.
