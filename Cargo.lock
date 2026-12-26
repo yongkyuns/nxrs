@@ -2729,6 +2729,7 @@ dependencies = [
  "nxrs-ppg",
  "nxrs-recording-service",
  "nxrs-settings",
+ "nxrs-temperature",
  "nxrs-text",
  "nxrs-time",
  "nxrs-tls",

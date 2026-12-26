@@ -63,11 +63,11 @@ with socket.create_connection(address, timeout=8) as sock:
         send(connection, 2, 7, struct.pack("<QQI", 99, 1, 5))
         sequence, record = receive(connection, 5)
         assert sequence == 7
-        assert struct.unpack("<QQII", record[:24]) == (99, 1, 5, 15)
+        assert struct.unpack("<QQII", record[:24]) == (99, 1, 5, 17)
         assert struct.unpack("<QQQIIHH", record[24:60]) == (1, 0, 60_000_000, 1, 0, 3, 1)
-        expected = struct.pack("<BQIH", 7, 42, 7, 80)
+        expected = struct.pack("<BQIHh", 15, 42, 7, 80, 3625)
         assert record[60:] == expected[5:]
-        send(connection, 3, 7, struct.pack("<QQI", 99, 1, 15))
+        send(connection, 3, 7, struct.pack("<QQI", 99, 1, 17))
 
 with socket.create_connection(address, timeout=8) as sock:
     with context.wrap_socket(sock) as connection:

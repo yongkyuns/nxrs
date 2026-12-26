@@ -5,7 +5,7 @@ use crate::{
     history::{HistoryState, HistoryView, Reply, Schedule, Storage},
     optical,
     peer::{self, WatchPeer},
-    Action, Failure, OwnerEvent, Snapshot, Watch,
+    thermal, Action, Failure, OwnerEvent, Snapshot, Watch,
 };
 use battery::Device as _;
 use connectivity::ble::{self, Listener, Pairing};
@@ -196,6 +196,7 @@ pub fn run_with_pairing<L: Listener>(
         (!optical.is_quiescent()).then_some(motion),
         move || health_updates.notify(),
     );
+    let mut thermal = thermal::start(device::temperature());
     let mut clock = ClockCache {
         reading: Snapshot::default(),
         next: Instant::now(),
@@ -339,7 +340,9 @@ pub fn run_with_pairing<L: Listener>(
         clock.refresh(now, clock_report);
         let (activity_view, activity_deadline) = activity.reading(now);
         let (pulse, pulse_deadline) = optical.reading(now);
+        let (temperature, thermal_deadline) = thermal.reading(now);
         let mut reading = clock.reading;
+        reading.temperature_centi_c = temperature;
         reading.steps = activity_view.steps(now);
         reading.heart_rate_bpm = pulse.and_then(|(bpm, segment)| {
             (activity_view.stationary_segment(now) == Some(segment)).then_some(bpm)
@@ -367,6 +370,7 @@ pub fn run_with_pairing<L: Listener>(
         let deadline = activity_deadline
             .into_iter()
             .chain(pulse_deadline)
+            .chain(thermal_deadline)
             .chain(alarm_deadline)
             .chain(peer.as_ref().map(WatchPeer::deadline))
             .chain(schedule.as_ref().map(Schedule::deadline))
@@ -388,11 +392,15 @@ pub fn run_with_pairing<L: Listener>(
         if let Err(ppg::JoinError::Fault(fault)) = optical.stop() {
             optical_error.get_or_insert(fault);
         }
-        if activity.is_quiescent() && optical.is_quiescent() {
-            break;
-        }
+        let thermal_deadline = thermal.stop();
+        let sensors_active = !activity.is_quiescent() || !optical.is_quiescent();
+        let next = thermal_deadline
+            .into_iter()
+            .chain(sensors_active.then(|| Instant::now() + RETIRE_RETRY))
+            .min();
+        let Some(next) = next else { break };
         // The retained owner sender keeps this wait point open during teardown.
-        let _ = inbox.wait(Some(RETIRE_RETRY));
+        let _ = inbox.wait(Some(next.saturating_duration_since(Instant::now())));
     }
     if let Some(error) = imu_error {
         eprintln!("smartwatch IMU join: {error:?}");
@@ -425,6 +433,7 @@ mod tests {
     fn activity_updates_do_not_refresh_clock_or_battery_early() {
         let start = Instant::now();
         let reads = Cell::new(0);
+        let mut thermal = thermal::start(device::temperature());
         let mut clock = ClockCache {
             reading: Snapshot::default(),
             next: start,

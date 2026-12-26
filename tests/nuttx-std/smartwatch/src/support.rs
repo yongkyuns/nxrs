@@ -109,14 +109,8 @@ impl WatchFixture {
     pub fn tap_at(&self, x: i16, y: i16) {
         // SAFETY: The fixture retains its valid UINPUT writer descriptor through both writes.
         unsafe {
-            assert_eq!(
-                smartwatch_lab_touch(self.input.as_raw_fd(), true, x, y),
-                0
-            );
-            assert_eq!(
-                smartwatch_lab_touch(self.input.as_raw_fd(), false, x, y),
-                0
-            );
+            assert_eq!(smartwatch_lab_touch(self.input.as_raw_fd(), true, x, y), 0);
+            assert_eq!(smartwatch_lab_touch(self.input.as_raw_fd(), false, x, y), 0);
         }
     }
 

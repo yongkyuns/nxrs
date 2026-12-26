@@ -33,7 +33,7 @@ pub struct HistoryView {
 const SUMMARY_INTERVAL: Duration = Duration::from_secs(60);
 const PAYLOAD_FORMAT: u16 = 3;
 const PAYLOAD_VERSION: u16 = 1;
-const PAYLOAD_BYTES: usize = 15;
+const PAYLOAD_BYTES: usize = 17;
 // Initial reservation for the synchronous History/descriptor owner. The
 // payload and scratch allocations are kept outside its steady-state stack.
 const STACK_BYTES: usize = 4096;
@@ -43,30 +43,37 @@ struct Summary {
     utc_minute: Option<u64>,
     steps: Option<u32>,
     pulse: Option<u16>,
+    temperature: Option<i16>,
 }
 
 impl Summary {
     fn from_snapshot(snapshot: Snapshot) -> Option<Self> {
-        if snapshot.steps.is_none() && snapshot.heart_rate_bpm.is_none() {
+        if snapshot.steps.is_none()
+            && snapshot.heart_rate_bpm.is_none()
+            && snapshot.temperature_centi_c.is_none()
+        {
             return None;
         }
         Some(Self {
             utc_minute: snapshot.utc_minute,
             steps: snapshot.steps,
             pulse: snapshot.heart_rate_bpm,
+            temperature: snapshot.temperature_centi_c,
         })
     }
 
     // Independent field validity; UTC is optional and never the source clock.
-    // Flags, UTC minute u64 LE, step count u32 LE, pulse bpm u16 LE.
+    // Flags, UTC minute u64 LE, step count u32 LE, pulse bpm u16 LE, temperature centi-C i16 LE.
     fn encode(self) -> [u8; PAYLOAD_BYTES] {
         let mut bytes = [0; PAYLOAD_BYTES];
         bytes[0] = u8::from(self.utc_minute.is_some())
             | (u8::from(self.steps.is_some()) << 1)
-            | (u8::from(self.pulse.is_some()) << 2);
+            | (u8::from(self.pulse.is_some()) << 2)
+            | (u8::from(self.temperature.is_some()) << 3);
         bytes[1..9].copy_from_slice(&self.utc_minute.unwrap_or_default().to_le_bytes());
         bytes[9..13].copy_from_slice(&self.steps.unwrap_or_default().to_le_bytes());
         bytes[13..15].copy_from_slice(&self.pulse.unwrap_or_default().to_le_bytes());
+        bytes[15..17].copy_from_slice(&self.temperature.unwrap_or_default().to_le_bytes());
         bytes
     }
 }
@@ -380,6 +387,7 @@ pub(crate) mod tests {
             utc_minute: Some(42),
             steps: Some(7),
             heart_rate_bpm: Some(80),
+            temperature_centi_c: Some(3625),
             ..Snapshot::default()
         };
         assert!(schedule.due(start, 0, snapshot).is_none());
@@ -389,7 +397,7 @@ pub(crate) mod tests {
         assert_eq!((first.sequence, first.gap), (0, Gap::None));
         assert_eq!(
             first.summary.encode(),
-            [7, 42, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 80, 0]
+            [15, 42, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 80, 0, 41, 14]
         );
         schedule.committed(first.sequence);
         // A missing sensor and a skipped cadence are explicit gaps, not zero steps.
@@ -413,7 +421,7 @@ pub(crate) mod tests {
         assert_eq!((partial.sequence, partial.gap), (3, Gap::Known(2)));
         assert_eq!(
             partial.summary.encode(),
-            [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 81, 0]
+            [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 81, 0, 0, 0]
         );
         assert_eq!(schedule.deadline(), start + Duration::from_secs(300));
     }
@@ -473,6 +481,7 @@ pub(crate) mod tests {
                 utc_minute: Some(42),
                 steps: Some(7),
                 pulse: Some(80),
+                temperature: Some(3625),
             },
         }
     }
@@ -526,7 +535,10 @@ pub(crate) mod tests {
             panic!("committed read");
         };
         assert_eq!(returned, demand);
-        assert_eq!(read.bytes, [7, 42, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 80, 0]);
+        assert_eq!(
+            read.bytes,
+            [15, 42, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 80, 0, 41, 14]
+        );
         assert_eq!(read.record.meta.stream_id, 1);
         assert!(storage.commit(make_summary(2, Gap::Known(1))));
         let Reply::Commit {

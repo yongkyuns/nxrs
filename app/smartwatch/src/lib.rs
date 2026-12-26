@@ -7,6 +7,7 @@ mod history;
 mod optical;
 mod peer;
 mod runtime;
+mod thermal;
 pub use alerts::{Action, Alarm, Notice, NoticeKey};
 pub use history::{HistoryState, HistoryView};
 pub use runtime::{events, run, run_with_pairing, Updates};
@@ -41,6 +42,12 @@ const BODY: Area = Area {
     y: 36,
     w: 240,
     h: 96,
+};
+const TEMPERATURE: Area = Area {
+    x: 0,
+    y: 70,
+    w: 240,
+    h: 8,
 };
 const DETAILS: Area = Area {
     x: 0,
@@ -99,6 +106,7 @@ pub struct Snapshot {
     pub connected: bool,
     pub steps: Option<u32>,
     pub heart_rate_bpm: Option<u16>,
+    pub temperature_centi_c: Option<i16>,
     pub unread_notifications: Option<u16>,
     pub notice: Option<Notice>,
     pub alarm: Alarm,
@@ -140,6 +148,8 @@ struct Scene {
     header: Header,
     body: Body,
     details: Details,
+    // Rounded tenths keep tiny sensor variation from redrawing the screen.
+    temperature: Option<i16>,
     page: Page,
 }
 
@@ -168,6 +178,10 @@ impl Scene {
                     heart_rate: reading.heart_rate_bpm,
                 })
             },
+            temperature: (page == Page::Activity)
+                .then_some(reading.temperature_centi_c)
+                .flatten()
+                .map(|centi| ((f32::from(centi) / 10.0).round()) as i16),
             page,
         }
     }
@@ -329,8 +343,16 @@ impl<D: Display> Watch<D> {
             })?;
         }
         if previous.is_none_or(|old| old.body != scene.body) {
-            self.surface
-                .draw(BODY, BACKGROUND, Some, |canvas| body(canvas, scene.body))?;
+            self.surface.draw(BODY, BACKGROUND, Some, |canvas| {
+                body(canvas, scene.body);
+                if scene.page == Page::Activity {
+                    temperature(canvas, scene.temperature);
+                }
+            })?;
+        } else if previous.is_some_and(|old| old.temperature != scene.temperature) {
+            self.surface.draw(TEMPERATURE, BACKGROUND, Some, |canvas| {
+                temperature(canvas, scene.temperature);
+            })?;
         }
         if previous.is_none_or(|old| old.details != scene.details) {
             self.surface
@@ -494,6 +516,19 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
             }
         }
     }
+}
+
+fn temperature(canvas: &mut Raster<'_>, tenths: Option<i16>) {
+    let mut label = Text::<20>::new();
+    if let Some(tenths) = tenths {
+        let magnitude = tenths.unsigned_abs();
+        let sign = if tenths < 0 { "-" } else { "" };
+        write!(label, "TEMP {sign}{}.{} C", magnitude / 10, magnitude % 10)
+            .expect("temperature fits");
+    } else {
+        label.write_str("TEMP -- C").expect("temperature fits");
+    }
+    centered(canvas, 71, label.bytes(), 1, WHITE);
 }
 
 fn alarm_card(canvas: &mut Raster<'_>, alarm: Alarm) {
