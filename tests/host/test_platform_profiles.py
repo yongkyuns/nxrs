@@ -188,7 +188,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-rtc": {},
                             "smartwatch-nrf5340": dict.fromkeys(
-                                ("display", "imu", "ppg", "battery", "flash", "settings"), "nuttx"),
+                                ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"),
                             "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-pdm": {"audio": "nuttx"},
                             "nrf5340-dk-voice-offline": dict.fromkeys(
@@ -360,7 +360,7 @@ class FirmwareFrontendTests(unittest.TestCase):
     def test_nrf5340_watch_combines_native_sensors_display_rtc_and_storage(self):
         data = PLATFORM_CONFIG.resolve("smartwatch-nrf5340")
         self.assertEqual(data["hal"], dict.fromkeys(
-            ("display", "imu", "ppg", "battery", "flash", "settings"), "nuttx"))
+            ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"))
         self.assert_native(native_settings(data), "NRF53_SYSTIMER_RTC=y",
                            "NRF53_SYSTIMER_SYSTICK=n", "NRF53_RTC0=y",
                            "NRF53_SPI2_MASTER=y", "NRF53_SPI3_MASTER=y",
@@ -368,7 +368,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                            "NRF53_I2C1_MASTER=y", "NRF53_I2C2_MASTER=n",
                            "NRF53_I2C3_MASTER=n", "NRF53_PWM0=n")
         graph = data["resolved-composition"]["graph"]
-        self.assertEqual(graph["aliases"], {"display": "display", "imu": "imu", "ppg": "optical", "battery": "pmic"})
+        self.assertEqual(graph["aliases"], {"display": "display", "imu": "imu", "ppg": "optical", "battery": "pmic", "temperature": "skin"})
         self.assertEqual(graph["resources"],
                          {"sensor_bus": {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000},
                           "optical_spi": {"kind": "spi", "device": "/dev/spi2", "frequency": 2000000}})
@@ -378,6 +378,9 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(graph["native_endpoints"]["display"]["device"], "/dev/lcd0")
         self.assertEqual(data["hardware"]["hal"]["battery"]["devices"]["pmic"]["implementation"], "Npm1300")
         self.assertEqual(graph["devices"]["pmic"]["bus"], "sensor_bus")
+        self.assertEqual(data["hardware"]["hal"]["temperature"]["devices"]["skin"]["implementation"], "Max30208")
+        self.assertEqual(graph["devices"]["skin"], {"bus": "sensor_bus", "address": 0x50,
+                                                 "compatible": "adi,max30208"})
         self.assertEqual(data["flash"], {"device": "/dev/mtdqspi0"})
         # Both products explicitly use the same admitted onboard NOR layout.
         voice = PLATFORM_CONFIG.resolve("nrf5340-dk-voice-offline")

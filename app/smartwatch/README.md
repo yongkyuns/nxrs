@@ -94,7 +94,9 @@ This hardware profile inherits the DK's native tickless RTC and LCD
 configuration. It selects a GC9A01 display at 8 MHz on SPIM3, a BMI270 at
 400 kHz on I2C1 (address 0x68), and a MAX86141 at 2 MHz on SPIM2 (mode 0).
 An nPM1300 shares the I2C bus at address 0x6b. Its read-only status indicates
-input and charger state but does not provide a battery percentage.
+input and charger state but does not provide a battery percentage. The
+MAX30208 shares I2C1 at the stable even address 0x50, using the cooperative
+conversion deadline without an extra worker.
 The [display wiring](../../hal/display/README.md#nrf5340-dk-physical-panel-qualification)
 and [DK bus bindings](../../platform/nuttx/resources/nrf5340-dk.toml) specify
 the connections. IMU and optical
@@ -109,7 +111,8 @@ passed. The ELF contains the actual native sensor/device implementations and
 the RTC idle path executes WFI. The two SPI masters reserve 512 bytes each
 for DMA, and the I2C master reserves 128 bytes; these buffers are included
 in the static SRAM total. These measurements precede the PMIC and history
-addition. The combined storage/PMIC build, runtime heap, stack high-water,
+addition. The combined storage, PMIC and temperature build, runtime heap,
+stack high-water,
 sensor timing, physical panel output and power consumption still require
 qualification.
 
