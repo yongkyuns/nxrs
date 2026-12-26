@@ -2657,6 +2657,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-smartwatch-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-display",
+ "nxrs-smartwatch",
+ "nxrs-touch",
+]
+
+[[package]]
 name = "nxrs-spi"
 version = "0.1.0"
 dependencies = [
