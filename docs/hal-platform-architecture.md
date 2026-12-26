@@ -1,6 +1,6 @@
 # HAL and platform architecture
 
-A reusable application should be able to request a capability without knowing which OS function or chip supplies it. A HAL owns that capability’s Rust contract, including the resource lifetime. Each capability lives in one crate. Applications use library names such as `wifi`, `ble`, `imu`, and `storage`. Their Cargo package names use the `nxrs-` prefix.
+A reusable application should be able to request a capability without knowing which OS function or chip supplies it. A HAL owns that capability’s Rust contract, including the resource lifetime. Each capability lives in one crate. Applications use library names such as `wifi`, `ble`, `imu`, and `camera`. Their Cargo package names use the `nxrs-` prefix.
 
 Start with [Drivers and HALs](../website/guide/hardware.md) if you are choosing an interface for an application. This reference defines the ownership and implementation rules for contributors.
 
@@ -14,7 +14,9 @@ may use their native OS or SDK. Native code does not all belong in `driver/`.
 | --- | --- |
 | Ordinary files, sockets, threads, synchronization, time reads and waits | Rust `std`, used directly |
 | System wall-clock mutation | [`shared/time`](../shared/time/README.md) |
-| Native system diagnostics and bounded RAM-log acquisition | [`shared/syslog`](../shared/syslog/README.md) |
+| Native system diagnostics and bounded RAM-log acquisition | `service/logging`, using [`shared/syslog`](../shared/syslog/README.md) |
+| Scheduling, authenticated transport and maintenance access | `shared/execution`, `shared/tls`, `shared/ssh` |
+| Bounded media recording and file publication | [`service/media-recording`](../service/media-recording/README.md) |
 | Direct retained hardware-clock access | `hal/rtc` |
 | Reusable chip protocols and hardware-resource adapters | `driver/<device-or-resource>` |
 | Managed capability behavior and private OS/SDK adapters | Owning `hal/<capability>` |

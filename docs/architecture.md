@@ -335,7 +335,7 @@ TLS operations. Full-rate export and limited collector summaries remain
 product policy.
 
 Production CoreS3 tracker diagnostics use the
-[`syslog` capability](../shared/syslog/README.md). The portable logging service
+[`syslog` adapter](../shared/syslog/README.md). The portable logging service
 formats a bounded line; its selected sink writes that span to NuttX's native
 RAM syslog channel. Native C diagnostics share the same ring. The application
 opens one reader during setup and moves it with the existing communications

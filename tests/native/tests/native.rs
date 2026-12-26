@@ -43,6 +43,29 @@ fn frame(sequence: u64) -> Frame<'static> {
     Frame { sequence, capture: Capture { format: FORMAT, len: 4, timestamp_ms: sequence * 10 }, bytes: &[7; 4] }
 }
 
+#[cfg(unix)]
+#[test]
+fn synchronous_record_file_keeps_exclusive_private_permissions() {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let directory = Temp::new();
+    let path = directory.join("private.rcam");
+    let create = || {
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+    };
+    let mut recorder = media_recording::recording::record_file(create().unwrap(), 1, 4).unwrap();
+    assert_eq!(create().unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    recorder.append(frame(1)).unwrap();
+    recorder.flush().unwrap();
+    drop(recorder);
+    assert_eq!(&fs::read(&path).unwrap()[40..], &[7; 4]);
+}
+
 fn flush(storage: &mut FileRecorder) -> Result<(), media_recording::DeviceError> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

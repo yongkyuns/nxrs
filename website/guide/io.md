@@ -106,7 +106,7 @@ selects the board and Wi-Fi HAL. NuttX Kconfig enables the native maintenance
 service. The Wi-Fi HAL owns radio
 access, and Dropbear owns the listener, authentication, and NSH terminal. The
 Rust command uses ordinary `std::io` and `std::thread`. It has no SSH dependency
-or portable SSH HAL API. The lab fixture starts and joins the native server and
+or portable SSH API. The lab fixture starts and joins the native server and
 keeps Wi-Fi available until shutdown completes.
 
 See the [Dropbear integration reference](../../docs/dropbear-ssh.md) for the
