@@ -7,7 +7,7 @@ and requires no camera gateway enrollment.
 
 The app requests the shared Protobuf sensor export when the tracker advertises
 version 5, including full GNSS fixes. Existing firmware keeps its earlier
-negotiated formats. The [telemetry schema and protocol](../../service/navigation-telemetry/README.md#protobuf-sensor-export)
+negotiated formats. The [telemetry schema and protocol](../../service/navigation/README.md#protobuf-sensor-export)
 are shared with the browser peer and generated from `sensor.proto`.
 
 ## Connect and record

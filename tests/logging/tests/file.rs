@@ -1,7 +1,7 @@
 use std::{fs, num::NonZeroU64};
 
 #[test]
-fn service_diagnostics_reach_the_desktop_rotating_archive() {
+fn diagnostics_reach_the_desktop_rotating_archive() {
     let dir = std::env::temp_dir().join(format!("nxrs-file-logging-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let active = dir.join("system.log");
@@ -23,13 +23,13 @@ fn service_diagnostics_reach_the_desktop_rotating_archive() {
     assert!(active.len() <= 256);
     assert!(std::str::from_utf8(&previous)
         .unwrap()
-        .contains("[INFO imu-service] configured IMU service\n"));
+        .contains("[INFO logging-test] IMU diagnostic sample\n"));
     assert!(std::str::from_utf8(&active)
         .unwrap()
-        .ends_with("[INFO gnss-service] configured GNSS service\n"));
+        .ends_with("[INFO logging-test] GNSS diagnostic sample\n"));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
     println!(
-        "Observation service records verified in system.log ({} bytes) and system.log.1 ({} bytes)",
+        "Diagnostic records verified in system.log ({} bytes) and system.log.1 ({} bytes)",
         active.len(),
         previous.len()
     );

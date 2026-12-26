@@ -98,7 +98,7 @@ The result is an exclusive `Session`, separate from permanent identity. Consumer
 secondary devices. The SDK catalogue’s `secondary()` accessor reports `Unsupported`
 when a profile supplies no secondary IMU, including coordinated simulation.
 Portable services
-can receive the selected reference through `ImuService::start_on(device)`.
+can receive the selected reference through `imu::stream::start(device, sink)`.
 
 Each NuttX instance owns resource-opening and initialization callbacks and a
 `Mutex<Option<device::Device<S>>>`, plus a private `DeviceState` recording
