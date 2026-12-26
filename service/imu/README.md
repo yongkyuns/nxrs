@@ -6,6 +6,8 @@ metadata are preserved by default; explicit `with_processor` enables bias
 correction. For latest measurements, construct `publication::<READERS>` with
 an expiry duration and pass its publisher to `start_published_on`. The readers
 may skip intermediate samples, while the supplied sink receives ordered events.
+Use `with_config` to supply explicit sampling and delivery requirements when
+the application needs different rates from the selected device's defaults.
 
 All forms open one HAL session and use its acquisition task. No forwarding
 worker is created. Optional stream control uses `start_controlled_on` and one

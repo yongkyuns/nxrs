@@ -247,6 +247,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
                 expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}
+                expected["nuttx-sim-smartwatch-activity"] = {"display": "nuttx", "touch": "nuttx", "imu": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}

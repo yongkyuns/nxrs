@@ -3,6 +3,7 @@ name = "nxrs-smartwatch-qualification"
 version.workspace = true
 edition.workspace = true
 publish = false
+default-run = "nxrs-smartwatch-qualification"
 
 [dependencies]
 nxrs-smartwatch = { path = "../../../app/smartwatch" }

@@ -66,6 +66,29 @@ static uint8_t g_flash[16384];
 #ifdef CONFIG_ARCH_SIM
 static bool g_inject_imu_failure;
 static bool g_stall_panel;
+static bool g_force_imu_failure;
+static bool g_accel_override;
+static int16_t g_accel[3];
+
+/* Fixture controls for a single modeled native IMU. Existing tracker and
+ * recorded-replay workloads leave the acceleration override disabled.
+ */
+void tracker_sim_imu_acceleration(int16_t x, int16_t y, int16_t z)
+{
+  nxmutex_lock(&g_i2c_lock);
+  g_accel_override = true;
+  g_accel[0] = x;
+  g_accel[1] = y;
+  g_accel[2] = z;
+  nxmutex_unlock(&g_i2c_lock);
+}
+
+void tracker_sim_imu_fault(bool failed)
+{
+  nxmutex_lock(&g_i2c_lock);
+  g_force_imu_failure = failed;
+  nxmutex_unlock(&g_i2c_lock);
+}
 
 /* Host replay preconverts samples to little-endian time and FIFO bytes. */
 struct replay_imu
@@ -502,7 +525,16 @@ static int bmi_update_fifo(struct bmi270 *chip)
     }
 
   uint64_t elapsed = now_us - chip->clock_start_us;
-  uint64_t slot = elapsed / BMI_PERIOD_US;
+  /* ACC_CONF and GYR_CONF use the same ODR field (25, 50, 100, 200 Hz).
+   * Model the selected rate without changing the 25.6 kHz sensor clock.
+   */
+  unsigned int rate = chip->registers[0x40] & 0x0f;
+  if (rate < 6 || rate > 9 || (chip->registers[0x42] & 0x0f) != rate)
+    {
+      return -EINVAL;
+    }
+  uint32_t period_us = 40000u >> (rate - 6);
+  uint64_t slot = elapsed / period_us;
   uint64_t produced = slot - chip->newest_slot;
   uint64_t pending = chip->fifo_bytes + produced * BMI_FRAME_BYTES;
   chip->ticks = elapsed * BMI_PERIOD_TICKS / BMI_PERIOD_US;
@@ -527,8 +559,8 @@ static int model_read(int address, uint8_t reg, uint8_t *data, size_t size)
         {
 #ifdef CONFIG_ARCH_SIM
           /* The host signals only after seeing a healthy tracker report. */
-          if (address == 0x69 && g_inject_imu_failure &&
-              access("/tracker-fixture/fail-imu", F_OK) == 0)
+          if (address == 0x69 && (g_force_imu_failure ||
+              (g_inject_imu_failure && access("/tracker-fixture/fail-imu", F_OK) == 0)))
             {
               return -EIO;
             }
@@ -587,6 +619,18 @@ static int model_read(int address, uint8_t reg, uint8_t *data, size_t size)
           chip->fifo_bytes -= size;
           for (size_t offset = 0; offset < size; offset += BMI_FRAME_BYTES)
             {
+#ifdef CONFIG_ARCH_SIM
+              if (g_accel_override)
+                {
+                  for (unsigned int axis = 0; axis < 3; axis++)
+                    {
+                      uint16_t value = (uint16_t)g_accel[axis];
+                      data[offset + 6 + axis * 2] = value;
+                      data[offset + 7 + axis * 2] = value >> 8;
+                    }
+                  continue;
+                }
+#endif
               /* The two sensors report opposite acceleration on X. */
               data[offset + 7] = address == 0x68 ? 0x20 : 0xe0;
               data[offset + 11] = 0x20;
@@ -813,12 +857,17 @@ static int check_tun_down_poll(void)
 }
 #endif
 
-int tracker_sim_devices(void)
+int tracker_sim_imu_register(void)
 {
   for (unsigned int i = 0; i < IMU_COUNT; i++)
     {
       g_imus[i].registers[0] = 0x24;
     }
+  return i2c_register(&g_i2c, 0);
+}
+
+int tracker_sim_devices(void)
+{
 #if defined(CONFIG_NET_TUN) && defined(CONFIG_NETUTILS_NETLIB) && \
     defined(CONFIG_BUILD_FLAT)
   int network = check_tun_down_poll();
@@ -827,7 +876,7 @@ int tracker_sim_devices(void)
       return network;
     }
 #endif
-  int ret = i2c_register(&g_i2c, 0);
+  int ret = tracker_sim_imu_register();
 #ifdef CONFIG_INPUT_FT5X06
   static const struct ft5x06_config_s touch =
   {

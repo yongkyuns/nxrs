@@ -3,7 +3,7 @@ mod wearable;
 
 use display::{Error, Size};
 use nxrs_allocation_probe::{begin_measurement, Tracking};
-use nxrs_smartwatch::{Failure, Page, Snapshot, Watch, SCREEN, STRIP_HEIGHT};
+use nxrs_smartwatch::{Failure, OwnerEvent, Page, Snapshot, Watch, SCREEN, STRIP_HEIGHT};
 use serde::Deserialize;
 use std::alloc::System;
 use std::time::{Duration, Instant};
@@ -183,17 +183,30 @@ fn entry_event_loop_drains_touch_and_retires_on_closed_input() {
         ..Snapshot::default()
     };
     let (sender, inbox) = messaging::bounded(4);
+    // A latest-value update invalidates activity while the touch owner is
+    // still issuing events. Its failure must not retire the display owner.
+    sender.try_send(OwnerEvent::Refresh).unwrap();
     sender
-        .try_send((Event::Pressed(Point { x: 120, y: 222 }), false))
+        .try_send(OwnerEvent::Touch(
+            Event::Pressed(Point { x: 120, y: 222 }),
+            false,
+        ))
         .unwrap();
-    sender.try_send((Event::Released, false)).unwrap();
+    sender
+        .try_send(OwnerEvent::Touch(Event::Released, false))
+        .unwrap();
     drop(sender);
     let before = ALLOCATOR.snapshot();
+    let mut first = true;
     assert!(matches!(
-        watch.run(&inbox, || (
-            reading,
-            Instant::now() + Duration::from_secs(60)
-        )),
+        watch.run(&inbox, || {
+            let mut current = reading;
+            if first {
+                current.steps = Some(42);
+                first = false;
+            }
+            Ok((current, Instant::now() + Duration::from_secs(60)))
+        }),
         Err(Failure::TouchClosed)
     ));
     ALLOCATOR
@@ -201,6 +214,9 @@ fn entry_event_loop_drains_touch_and_retires_on_closed_input() {
         .no_allocator_calls_since(before)
         .unwrap();
     assert_eq!(watch.page(), Page::Activity);
+    // The first row of the absent "--" step value is the card background.
+    assert_eq!(watch.display().pixels()[165 * 240 + 21], 0x1924);
+    assert_eq!(watch.display().pixels()[165 * 240 + 23], 0x1924);
     let mut full = Watch::new(Panel::new(SCREEN)).unwrap();
     full.input(Event::Pressed(Point { x: 120, y: 222 }), false);
     full.input(Event::Released, false);
