@@ -3,7 +3,7 @@ use home_cam::LiveCamera;
 use std::cell::Cell;
 use std::net::TcpListener;
 use std::rc::Rc;
-use stream_service::Options;
+use media_stream::Options;
 
 struct Source {
     format: Option<Format>,
@@ -101,7 +101,7 @@ fn non_jpeg_negotiation_stops_before_streaming() {
 
 #[test]
 fn blocked_inference_never_holds_capture_and_stop_joins_before_restart() {
-    use detection_service::{Error, Policy, Score, Session, WorkerOptions};
+    use person_detection::{Error, Policy, Score, Session, WorkerOptions};
     use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
     use std::time::Duration;
     struct Detector {
@@ -176,7 +176,7 @@ fn blocked_inference_never_holds_capture_and_stop_joins_before_restart() {
 
 #[test]
 fn camera_stop_failure_still_joins_and_releases_the_detector() {
-    use detection_service::{Policy, Score, Session, WorkerOptions};
+    use person_detection::{Policy, Score, Session, WorkerOptions};
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -246,6 +246,6 @@ fn camera_stop_failure_still_joins_and_releases_the_detector() {
     assert!(released.load(Ordering::Acquire));
     assert_eq!(
         app.detection().unwrap().snapshot().presence,
-        detection_service::Presence::Unavailable
+        person_detection::Presence::Unavailable
     );
 }

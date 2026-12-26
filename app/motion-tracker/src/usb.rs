@@ -1,6 +1,6 @@
 //! Bounded JSON publication on the display owner's existing wait point.
 
-use navigation_telemetry::{wire, Snapshot};
+use navigation::telemetry::{wire, Snapshot};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 use telemetry::publication::Publisher;
@@ -80,7 +80,7 @@ impl<W: Write> Reports<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use navigation_telemetry::Reading;
+    use navigation::telemetry::Reading;
     use std::{cell::RefCell, rc::Rc};
 
     #[derive(Default)]

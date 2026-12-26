@@ -186,6 +186,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk": {},
                             "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-pdm": {"audio": "nuttx"},
+                            "nrf5340-dk-rtc": {},
+                            "nrf5340-recording-lab": {"flash": "nuttx"},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -248,6 +250,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
+                expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
                 expected["nuttx-sim-voice"] = {
                     "audio": "nuttx", "button": "nuttx", "led": "nuttx", "battery": "nuttx",
@@ -413,6 +416,15 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(data["display"]["device"], "/dev/spi2")
         self.assertEqual(data["touch"]["device"], "/dev/input0")
         self.assert_native(native_settings(data), "MTD_CONFIG_NAMED=y")
+
+    def test_nordic_recording_lab_selects_only_reserved_raw_storage(self):
+        profile = PLATFORM_CONFIG.resolve("nrf5340-recording-lab")
+        self.assertEqual(profile["flash"]["device"], "/dev/nxrs-recording-lab")
+        self.assertEqual(profile["composition"]["mode"], "qualification")
+        self.assert_native(native_settings(profile), "FS_LITTLEFS=n", "NRF53_QSPI=y",
+                           "MTD_MX25RXX=y", "MTD_PARTITION=y", "BCH=y",
+                           "BCH_BUFFER_ALIGNMENT=4", "MX25RXX_SECTOR512=n",
+                           "MX25RXX_PAGE128=n", "FS_LARGEFILE=y")
 
     def test_camera_profiles_share_smp_budget_and_keep_a_single_core_control(self):
         signed = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-startup')
