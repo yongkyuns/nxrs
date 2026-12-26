@@ -9,7 +9,7 @@ mod peer;
 mod runtime;
 mod thermal;
 pub use alerts::{Action, Alarm, Notice, NoticeKey};
-pub use history::{HistoryState, HistoryView};
+pub use history::{HistoryPoint, HistoryState, HistoryView, Recent};
 pub use runtime::{events, run, run_with_pairing, Updates};
 
 use display::graphics::{Area, Raster};
@@ -111,6 +111,7 @@ pub struct Snapshot {
     pub notice: Option<Notice>,
     pub alarm: Alarm,
     pub history: HistoryView,
+    pub recent_history: Recent,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -124,6 +125,7 @@ struct Header {
 enum Body {
     Home(Option<u64>),
     Activity(HistoryView),
+    ActivityHistory(Recent),
     Alerts {
         count: Option<u16>,
         connected: bool,
@@ -154,7 +156,7 @@ struct Scene {
 }
 
 impl Scene {
-    fn new(page: Page, reading: Snapshot) -> Self {
+    fn new(page: Page, reading: Snapshot, history_open: bool) -> Self {
         Self {
             header: Header {
                 utc_day: reading.utc_minute.map(|minute| minute / 1440),
@@ -163,6 +165,7 @@ impl Scene {
             },
             body: match page {
                 Page::Home => Body::Home(reading.utc_minute.map(|minute| minute % 1440)),
+                Page::Activity if history_open => Body::ActivityHistory(reading.recent_history),
                 Page::Activity => Body::Activity(reading.history),
                 Page::Alerts => Body::Alerts {
                     count: reading.unread_notifications.filter(|_| reading.connected),
@@ -178,7 +181,7 @@ impl Scene {
                     heart_rate: reading.heart_rate_bpm,
                 })
             },
-            temperature: (page == Page::Activity)
+            temperature: (page == Page::Activity && !history_open)
                 .then_some(reading.temperature_centi_c)
                 .flatten()
                 .map(|centi| ((i32::from(centi) + 5 * i32::from(centi.signum())) / 10) as i16),
@@ -193,6 +196,7 @@ pub struct Watch<D> {
     surface: Surface<D>,
     gestures: Recognizer,
     page: Page,
+    history_open: bool,
     presented: Option<Scene>,
     pressed_action: Option<Action>,
 }
@@ -206,6 +210,7 @@ impl<D: Display> Watch<D> {
             surface: Surface::new(display, STRIP_HEIGHT)?,
             gestures: Recognizer::new(8, 32),
             page: Page::Home,
+            history_open: false,
             presented: None,
             pressed_action: None,
         })
@@ -268,7 +273,7 @@ impl<D: Display> Watch<D> {
         }
         let (x, y) = (i32::from(point.x), i32::from(point.y));
         if let Body::Activity(history) = scene.body {
-            if (90..132).contains(&y) && BODY.contains(x, y) {
+            if (100..132).contains(&y) && BODY.contains(x, y) {
                 return history.peer.map(|peer| Action::History {
                     peer,
                     granted: history.granted,
@@ -320,16 +325,30 @@ impl<D: Display> Watch<D> {
                 Page::ALL[index]
             }
             Gesture::Tap(point) => {
+                if self.page == Page::Activity
+                    && self.presented.is_some_and(|scene| {
+                        BODY.contains(i32::from(point.x), i32::from(point.y))
+                            && match scene.body {
+                                Body::Activity(_) => (88..100).contains(&point.y),
+                                Body::ActivityHistory(_) => point.y < 62 || point.y >= 116,
+                                _ => false,
+                            }
+                    })
+                {
+                    self.history_open = !self.history_open;
+                    return None;
+                }
                 return pressed.filter(|action| self.action_at(point) == Some(*action));
             }
             Gesture::Up => Page::ALL[(self.page.index() + 1).min(Page::ALL.len() - 1)],
             Gesture::Down => Page::ALL[self.page.index().saturating_sub(1)],
         };
+        self.history_open = false;
         None
     }
 
     pub fn present(&mut self, reading: Snapshot) -> Result<(), Error> {
-        let scene = Scene::new(self.page, reading);
+        let scene = Scene::new(self.page, reading, self.history_open);
         if self.presented == Some(scene) {
             return Ok(());
         }
@@ -345,7 +364,7 @@ impl<D: Display> Watch<D> {
         if previous.is_none_or(|old| old.body != scene.body) {
             self.surface.draw(BODY, BACKGROUND, Some, |canvas| {
                 body(canvas, scene.body);
-                if scene.page == Page::Activity {
+                if matches!(scene.body, Body::Activity(_)) {
                     temperature(canvas, scene.temperature);
                 }
             })?;
@@ -467,6 +486,7 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
                 HistoryState::Failed => b"HISTORY ERROR".as_slice(),
             };
             centered(canvas, 80, status, 1, MUTED);
+            centered(canvas, 91, b"VIEW HISTORY", 1, ACCENT);
             let (hint, color) = if history.peer.is_some() {
                 (
                     if history.granted {
@@ -481,6 +501,7 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
             };
             centered(canvas, 105, hint, 1, color);
         }
+        Body::ActivityHistory(recent) => history_rows(canvas, recent),
         Body::Alerts {
             count,
             connected,
@@ -515,6 +536,34 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
                 centered(canvas, 92, b"NO PEER CONNECTED", 2, MUTED);
             }
         }
+    }
+}
+
+fn history_rows(canvas: &mut Raster<'_>, recent: Recent) {
+    centered(canvas, 41, b"RECENT HISTORY", 2, WHITE);
+    centered(canvas, 121, b"TAP TO RETURN", 1, ACCENT);
+    if recent.points.iter().all(Option::is_none) {
+        centered(canvas, 84, b"NO AVAILABLE HISTORY", 1, MUTED);
+        return;
+    }
+    canvas.text(28, 59, b"STEPS", 1, MUTED);
+    canvas.text(132, 59, b"PULSE BPM", 1, MUTED);
+    for (index, point) in recent.points.into_iter().enumerate() {
+        let y = 72 + index as i32 * 11;
+        let mut steps = Text::<12>::new();
+        let mut pulse = Text::<6>::new();
+        if let Some(value) = point.and_then(|point| point.steps) {
+            write!(steps, "{value}").expect("steps fit");
+        } else {
+            steps.write_str("--").expect("steps fit");
+        }
+        if let Some(value) = point.and_then(|point| point.pulse) {
+            write!(pulse, "{value}").expect("pulse fits");
+        } else {
+            pulse.write_str("--").expect("pulse fits");
+        }
+        canvas.text(28, y, steps.bytes(), 1, WHITE);
+        canvas.text(132, y, pulse.bytes(), 1, WHITE);
     }
 }
 

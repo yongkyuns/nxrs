@@ -2,16 +2,16 @@
 mod wearable;
 
 use display::{Error, Size};
-use nxrs_allocation_probe::{Tracking, begin_measurement};
+use nxrs_allocation_probe::{begin_measurement, Tracking};
 use nxrs_smartwatch::{
-    Action, Alarm, Failure, Notice, NoticeKey, OwnerEvent, Page, SCREEN, STRIP_HEIGHT, Snapshot,
-    Watch,
+    Action, Alarm, Failure, Notice, NoticeKey, OwnerEvent, Page, Snapshot, Watch, SCREEN,
+    STRIP_HEIGHT,
 };
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 use std::{alloc::System, num::NonZeroU32};
 use touch::{Event, Point};
-use wearable::{Panel, scenario};
+use wearable::{scenario, Panel};
 
 #[global_allocator]
 static ALLOCATOR: Tracking<System> = Tracking::new(System);
@@ -315,6 +315,59 @@ fn temperature_rounding_refreshes_only_its_eight_row_strip() {
     assert_eq!(watch.display().bytes - before, 240 * 8 * 2);
 }
 
+fn recent_history_is_ordered_and_uses_independent_fields() {
+    use nxrs_smartwatch::{HistoryPoint, Recent};
+    const WHITE: u16 = 0xffff;
+    const BACKGROUND: u16 = 0x0841;
+    let mut watch = Watch::new(Panel::new(SCREEN)).unwrap();
+    let mut reading = Snapshot::default();
+    present(&mut watch, reading).unwrap();
+    let tap = |watch: &mut Watch<Panel>, y| {
+        watch.input(Event::Pressed(Point { x: 120, y }), false);
+        assert_eq!(watch.input(Event::Released, false), None);
+    };
+    tap(&mut watch, 222);
+    present(&mut watch, reading).unwrap();
+    tap(&mut watch, 91);
+    present(&mut watch, reading).unwrap();
+    // NO AVAILABLE HISTORY begins with N at the independently expected x=60.
+    assert_eq!(watch.display().pixels()[84 * 240 + 60], 0x9cf3);
+    tap(&mut watch, 121);
+    present(&mut watch, reading).unwrap();
+    // New history while on the latest-reading view does not redraw it.
+    let before = watch.display().bytes;
+    reading.recent_history = Recent {
+        points: [
+            None,
+            None,
+            Some(HistoryPoint {
+                steps: Some(0),
+                pulse: Some(60),
+            }),
+            Some(HistoryPoint {
+                steps: Some(1),
+                pulse: None,
+            }),
+        ],
+    };
+    present(&mut watch, reading).unwrap();
+    assert_eq!(watch.display().bytes, before);
+    tap(&mut watch, 91);
+    present(&mut watch, reading).unwrap();
+    let panel = watch.display().pixels();
+    assert_eq!(panel[94 * 240 + 28], BACKGROUND);
+    assert_eq!(panel[94 * 240 + 29], WHITE); // older zero
+    assert_eq!(panel[94 * 240 + 134], WHITE); // older pulse 60
+    assert_eq!(panel[105 * 240 + 29], BACKGROUND);
+    assert_eq!(panel[105 * 240 + 30], WHITE); // recent step 1
+    assert_eq!(panel[105 * 240 + 132], BACKGROUND);
+    assert_eq!(panel[108 * 240 + 132], WHITE); // unavailable pulse --
+    tap(&mut watch, 121);
+    present(&mut watch, reading).unwrap();
+    assert_eq!(watch.page(), Page::Activity);
+    assert_eq!(watch.display().pixels()[49 * 240 + 52], WHITE);
+}
+
 fn main() {
     begin_measurement();
     recorded_timeline_drives_watch_with_bounded_strips_and_accurate_damage();
@@ -322,5 +375,6 @@ fn main() {
     entry_event_loop_drains_touch_and_retires_on_closed_input();
     alert_controls_require_the_confirmed_scene_and_repaint_only_changed_region();
     temperature_rounding_refreshes_only_its_eight_row_strip();
+    recent_history_is_ordered_and_uses_independent_fields();
     println!("PASS: smartwatch timeline, pixel and allocation contracts, partial display recovery");
 }

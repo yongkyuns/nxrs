@@ -2,7 +2,7 @@
 use crate::{
     activity::{Activity, RETIRE_RETRY},
     alerts::Alerts,
-    history::{HistoryState, HistoryView, Reply, Schedule, Storage},
+    history::{HistoryState, HistoryView, Recent, Reply, Schedule, Storage},
     optical,
     peer::{self, WatchPeer},
     thermal, Action, Failure, OwnerEvent, Snapshot, Watch,
@@ -206,6 +206,7 @@ pub fn run_with_pairing<L: Listener>(
     let mut peer = pairing.map(WatchPeer::new);
     let mut history_state = HistoryState::Unavailable;
     let mut range = None;
+    let mut recent = Recent::default();
     let mut schedule: Option<Schedule> = None;
     let mut storage = match flash::open() {
         Ok(partition) => {
@@ -265,7 +266,9 @@ pub fn run_with_pairing<L: Listener>(
                     Some(Reply::Ready {
                         range: opened,
                         full,
+                        recent: recovered,
                     }) => {
+                        recent = recovered;
                         range = Some(opened);
                         if opened.identity_ambiguous {
                             history_state = HistoryState::Failed;
@@ -278,8 +281,10 @@ pub fn run_with_pairing<L: Listener>(
                     }
                     Some(Reply::Commit {
                         sequence,
+                        point,
                         result: Ok((_, committed, full)),
                     }) => {
+                        recent.push(Some(point));
                         range = Some(committed);
                         if let Some(schedule) = &mut schedule {
                             schedule.committed(sequence);
@@ -357,6 +362,7 @@ pub fn run_with_pairing<L: Listener>(
             reading.alarm,
         ) = alerts.view();
         let (owner, granted) = peer.as_ref().map_or((None, false), WatchPeer::view);
+        reading.recent_history = recent;
         reading.history = HistoryView {
             state: history_state,
             peer: owner.filter(|_| range.is_some()),
