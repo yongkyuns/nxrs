@@ -196,7 +196,8 @@ pub(super) mod ffi {
         }
         Ok(wake)
     }
-    pub(crate) fn irq_check(_: i32) -> io::Result<()> {
+    pub(crate) fn irq_check(_: i32, edge: gpio::Edge) -> io::Result<()> {
+        assert_eq!(edge, gpio::Edge::Rising);
         Ok(())
     }
     pub(crate) fn irq_read(_: i32) -> io::Result<bool> {

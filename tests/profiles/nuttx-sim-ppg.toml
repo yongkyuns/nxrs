@@ -1,0 +1,57 @@
+# Native GPIO/SPI model exercising the same generated device composition.
+board = "sim:nsh"
+target = "aarch64-nuttx-sim-darwin"
+crossdev = ""
+machine = "ARM64"
+image = "nuttx"
+requires-qemu = false
+hal = { ppg = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "hardware"
+
+[build]
+size-optimized = true
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.optical_spi]
+binding = "spi0"
+frequency = 2000000
+
+[resources.optical_int]
+binding = "gpio_ppg_falling"
+
+[devices.optical]
+compatible = "adi,max86141"
+bus = "optical_spi"
+chip-select = 0
+spi-mode = 0
+wake = { kind = "interrupt", resource = "optical_int" }
+ppg = { led = 1, current-code = 32, sample-rate-hz = 50, adc-range-ua = 16, capacitance-pf = 65 }
+
+[aliases]
+ppg = "optical"
+
+[kconfig.values]
+HOST_ARM64 = true
+SIM_WALLTIME_SLEEP = true
+SMP = false
+NSH_PIPELINE = false
+INIT_ENTRYPOINT = '"ppg_sim_init"'
+INIT_ENTRYNAME = '"ppg_sim_init"'
+PIPES = true
+SPI_HWFEATURES = false
+SPI_CMDDATA = false
+USEC_PER_TICK = 1000
+PTHREAD_STACK_DEFAULT = 32768
+STACK_COLORATION = true
+
+[kconfig.require]
+HOST_MACOS = true
+SMP = false
+DEV_GPIO_EDGE_TIMESTAMP = true

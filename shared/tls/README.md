@@ -22,6 +22,14 @@ image can also use host-backed randomness after the emulator signature is
 verified at runtime. Polling and interrupted reads are bounded. Contention,
 partial output and source failures close the identity.
 
+Nordic TLS entropy admission remains closed. The pinned nRF52840 RNG driver
+rejects `O_NONBLOCK` and waits without a deadline; an interrupted read can
+release its caller buffer while the interrupt handler still owns it. A
+bounded, cancel-safe driver and hardware qualification are required before
+admitting this source through `/dev/random`. The application-core nRF5340
+BSP still needs a CryptoCell entropy driver. Track both under
+[#675](https://github.com/yongkyuns/nxrs/issues/675).
+
 Only one SDK owner may exist. It cannot move between threads; native callbacks
 borrow it only during synchronous calls. Fresh reseeding is explicit and source
 failure is sticky, including automatic reseeding. Dropping retires the borrowed

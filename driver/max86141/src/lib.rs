@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use embedded_hal::spi::{Operation, SpiDevice};
+use peripheral::ppg;
 
 const STATUS: u8 = 0x00;
 const INTERRUPT_ENABLE: u8 = 0x02;
@@ -25,6 +26,8 @@ const SHUTDOWN: u8 = 0x02;
 const RESET: u8 = 0x01;
 const FIFO_FLUSH: u8 = 0x10;
 const FIFO_CLEAR_STATUS: u8 = 0x08;
+const WATERMARK_ONCE: u8 = 0x04;
+const WATERMARK_WORDS: u8 = 4;
 const SIGNAL_FAULTS: u8 = 0x2b; // ALC, LED compliance, supply range, power loss.
 const FIFO_CAPACITY: u8 = 128;
 const READ: u8 = 0x80;
@@ -42,6 +45,17 @@ pub enum Rate {
     Hz25 = 0,
     Hz50 = 1,
 }
+impl Rate {
+    // Datasheet PPG_SR table at the nominal 32768 Hz internal clock:
+    // 1311 clock cycles (24.995 Hz), 655 cycles (50.027 Hz).
+    pub const fn nominal_interval_us(self) -> u32 {
+        match self {
+            Self::Hz25 => 40_009,
+            Self::Hz50 => 19_989,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum AdcRange {
@@ -69,6 +83,17 @@ pub struct Config {
     pub rate: Rate,
     pub adc_range: AdcRange,
     pub photodiode_bias: PhotodiodeBias,
+}
+
+/// Named input from the validated device profile. Interpretation remains in
+/// this driver, so the build tooling never needs a model or field order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfileSettings {
+    pub led: u8,
+    pub current_code: u8,
+    pub sample_rate_hz: u8,
+    pub adc_range_ua: u8,
+    pub capacitance_pf: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +146,8 @@ enum State {
 pub struct Max86141<S> {
     spi: S,
     state: State,
+    interval_us: u32,
+    markers: MarkerCadence,
 }
 
 impl<S: SpiDevice<u8>> Max86141<S> {
@@ -129,6 +156,44 @@ impl<S: SpiDevice<u8>> Max86141<S> {
         Self {
             spi,
             state: State::Uninitialized,
+            interval_us: 0,
+            markers: MarkerCadence::default(),
+        }
+    }
+
+    /// Compile the validated optical profile into the chip's typed settings.
+    pub const fn profile_settings(settings: ProfileSettings) -> Config {
+        let led = match settings.led {
+            1 => Led::One,
+            2 => Led::Two,
+            3 => Led::Three,
+            _ => panic!("invalid optical LED index"),
+        };
+        let rate = match settings.sample_rate_hz {
+            25 => Rate::Hz25,
+            50 => Rate::Hz50,
+            _ => panic!("invalid optical sample rate"),
+        };
+        let adc_range = match settings.adc_range_ua {
+            4 => AdcRange::Ua4,
+            8 => AdcRange::Ua8,
+            16 => AdcRange::Ua16,
+            32 => AdcRange::Ua32,
+            _ => panic!("invalid optical ADC range"),
+        };
+        let photodiode_bias = match settings.capacitance_pf {
+            65 => PhotodiodeBias::Pf0To65,
+            130 => PhotodiodeBias::Pf65To130,
+            260 => PhotodiodeBias::Pf130To260,
+            520 => PhotodiodeBias::Pf260To520,
+            _ => panic!("invalid photodiode capacitance range"),
+        };
+        Config {
+            led,
+            current_code: settings.current_code,
+            rate,
+            adc_range,
+            photodiode_bias,
         }
     }
 
@@ -188,12 +253,17 @@ impl<S: SpiDevice<u8>> Max86141<S> {
         self.write(LED_RANGE, 0)?;
         self.write(LED_CURRENT + (config.led as u8 - 1), config.current_code)?;
         self.write(LED_SEQUENCE, config.led as u8)?;
-        self.write(FIFO_WATERMARK, FIFO_CAPACITY - 4)?;
-        self.write(FIFO_CONFIG, FIFO_FLUSH | FIFO_CLEAR_STATUS)?;
+        self.write(FIFO_WATERMARK, FIFO_CAPACITY - WATERMARK_WORDS)?;
+        self.write(FIFO_CONFIG, FIFO_FLUSH | FIFO_CLEAR_STATUS | WATERMARK_ONCE)?;
         self.write(INTERRUPT_ENABLE, 0xaa)?; // watermark and validity faults
-        if self.read(PPG_CONFIG_2)? != rate {
+        if self.read(PPG_CONFIG_2)? != rate
+            || self.read(PPG_SYNC)? != 0x80
+            || self.read(FIFO_WATERMARK)? != FIFO_CAPACITY - WATERMARK_WORDS
+            || self.read(FIFO_CONFIG)? != FIFO_CLEAR_STATUS | WATERMARK_ONCE
+        {
             return Err(Error::ConfigMismatch);
         }
+        self.interval_us = config.rate.nominal_interval_us();
         self.state = State::Configured;
         Ok(())
     }
@@ -207,6 +277,7 @@ impl<S: SpiDevice<u8>> Max86141<S> {
         if self.read(SYSTEM)? & 0x0f != SINGLE_LOW_POWER {
             return Err(Error::ConfigMismatch);
         }
+        self.markers = MarkerCadence::default();
         self.state = State::Running;
         Ok(())
     }
@@ -276,6 +347,120 @@ impl<S: SpiDevice<u8>> Max86141<S> {
     }
 }
 
+// The datasheet gives the tag cadence, but does not specify a numeric
+// time unit or exact counter advance. Accept raw rollover without using the
+// marker value as either a timestamp or proof of physical continuity.
+#[derive(Default)]
+struct MarkerCadence {
+    seen: bool,
+    optical: u8,
+}
+
+impl MarkerCadence {
+    fn observe(&mut self, word: Word) -> Result<(), ppg::Error> {
+        match word {
+            Word::Optical(_) if self.optical < 8 => {
+                self.optical += 1;
+                Ok(())
+            }
+            Word::SampleCounter(_) if !self.seen || self.optical == 8 => {
+                self.seen = true;
+                self.optical = 0;
+                Ok(())
+            }
+            _ => Err(ppg::Error::Gap),
+        }
+    }
+}
+
+fn measurement_error<E>(error: Error<E>) -> ppg::Error {
+    match error {
+        Error::Bus(_) => ppg::Error::Io,
+        Error::WrongPart(_) => ppg::Error::Unsupported,
+        Error::Busy | Error::NotReady => ppg::Error::NotReady,
+        Error::InvalidBuffer | Error::ConfigMismatch | Error::InvalidTag(_) => {
+            ppg::Error::InvalidData
+        }
+        Error::SignalFault(_) => ppg::Error::SignalFault,
+        Error::FifoLoss { .. } => ppg::Error::Gap,
+    }
+}
+
+impl<S: SpiDevice<u8>> ppg::Ppg for Max86141<S> {
+    type Settings = Config;
+    const RESET_DELAY_US: u32 = 1_000;
+
+    fn reset(&mut self) -> Result<(), ppg::Error> {
+        self.reset().map_err(measurement_error)
+    }
+
+    fn configure(&mut self, settings: Config) -> Result<ppg::AppliedConfig, ppg::Error> {
+        self.configure(settings).map_err(measurement_error)?;
+        Ok(ppg::AppliedConfig {
+            sample_interval_us: self.interval_us,
+            delivery_interval_us: self.interval_us * u32::from(WATERMARK_WORDS),
+        })
+    }
+
+    fn start(&mut self) -> Result<(), ppg::Error> {
+        self.start().map_err(measurement_error)
+    }
+
+    fn read_fifo(
+        &mut self,
+        mut now_us: impl FnMut() -> u64,
+        output: &mut [f32],
+    ) -> Result<ppg::Drain, ppg::Error> {
+        // 84 whole words plus the two-byte command fit the current 256-byte
+        // NuttX SPI transaction. No allocation or second retained FIFO.
+        let mut scratch = [0; 84 * 3];
+        let limit = output.len().min(84) * 3;
+        let before = now_us();
+        let batch = self
+            .drain(&mut scratch[..limit])
+            .map_err(measurement_error)?;
+        let after = now_us();
+        self.state = State::Uninitialized;
+        let duration = after.checked_sub(before).ok_or(ppg::Error::Timing)?;
+
+        // Overflow clears on a completed pop. Refuse an observation whose
+        // time and initial FIFO headroom cannot exclude a hidden overflow
+        // under the deliberately conservative qualification bound (twice
+        // nominal sample rate, up to two words per sample, two spare words).
+        let available = batch.words().len() + usize::from(batch.remaining);
+        let headroom = usize::from(FIFO_CAPACITY) - available;
+        let limit_us = (headroom.saturating_sub(2) / 2) as u64 * u64::from(self.interval_us / 2);
+        if duration >= limit_us {
+            return Err(ppg::Error::Gap);
+        }
+
+        let mut count = 0;
+        let mut watermark_sample = None;
+        for (index, word) in batch.words().enumerate() {
+            self.markers.observe(word)?;
+            if let Word::Optical(value) = word {
+                output[count] = value as f32 * (1.0 / 524_287.0);
+                count += 1;
+            }
+            if index + 1 == usize::from(WATERMARK_WORDS) {
+                watermark_sample = count.checked_sub(1);
+            }
+        }
+        self.state = State::Running;
+        Ok(ppg::Drain {
+            samples: count,
+            remaining: batch.remaining != 0,
+            watermark_sample,
+            observed_before_us: before,
+            observed_after_us: after,
+        })
+    }
+
+    fn stop(&mut self) -> Result<(), ppg::Error> {
+        self.stop().map_err(measurement_error)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +508,18 @@ mod tests {
         adc_range: AdcRange::Ua16,
         photodiode_bias: PhotodiodeBias::Pf0To65,
     };
+    #[test]
+    fn named_profile_settings_select_the_reference_register_configuration() {
+        const SELECTED: Config = Max86141::<Bus<'static>>::profile_settings(ProfileSettings {
+            adc_range_ua: 16,
+            capacitance_pf: 65,
+            current_code: 32,
+            led: 2,
+            sample_rate_hz: 50,
+        });
+        assert_eq!(SELECTED, CONFIG);
+    }
+
     // Register transactions are literal expected wire values, independent
     // of the driver's constants and encoding implementation.
     const RESET_START: [Step; 2] = [Step::Read(0xff, 0x25), Step::Write(0x0d, 1)];
@@ -340,11 +537,14 @@ mod tests {
         Step::Write(0x24, 32),
         Step::Write(0x20, 2),
         Step::Write(0x09, 124),
-        Step::Write(0x0a, 0x18),
+        Step::Write(0x0a, 0x1c),
         Step::Write(0x02, 0xaa),
     ];
-    const START: [Step; 3] = [
+    const START: [Step; 6] = [
         Step::Read(0x12, 8),
+        Step::Read(0x10, 0x80),
+        Step::Read(0x09, 124),
+        Step::Read(0x0a, 0x0c),
         Step::Write(0x0d, 0x0c),
         Step::Read(0x0d, 0x0c),
     ];
@@ -456,6 +656,111 @@ mod tests {
         assert_eq!(wrong.reset(), Err(Error::WrongPart(0x24)));
         assert_eq!(wrong.stop(), Err(Error::WrongPart(0x24)));
         assert!(wrong.spi.0.is_empty());
+    }
+
+    #[test]
+    fn normalized_partial_fifo_verifies_marker_cadence_across_rollover() {
+        use ppg::Ppg;
+        use Step::*;
+        let script = [
+            RESET_START.as_slice(),
+            CONFIGURE.as_slice(),
+            START.as_slice(),
+            &[
+                Read(0, 0x80),
+                Read(7, 9),
+                Read(6, 0),
+                Burst(&[8, 0, 1, 8, 0, 2, 8, 0, 3, 8, 0, 4]),
+                Read(0, 0),
+                Read(0, 0),
+                Read(7, 5),
+                Read(6, 0),
+                Burst(&[8, 0, 5, 8, 0, 6, 8, 0, 7, 8, 0, 8, 0xff, 0xff, 0xfc]),
+                Read(0, 0),
+                Read(0, 0x80),
+                Read(7, 9),
+                Read(6, 0),
+                Burst(&[
+                    8, 0, 9, 8, 0, 10, 8, 0, 11, 8, 0, 12, 8, 0, 13, 8, 0, 14, 8, 0, 15, 8, 0, 16,
+                    0xf8, 0, 4,
+                ]),
+                Read(0, 0),
+                // A second marker before eight optical words is a detected gap.
+                Read(0, 0),
+                Read(7, 1),
+                Read(6, 0),
+                Burst(&[0xf8, 0, 5]),
+                Read(0, 0),
+            ],
+            STOP.as_slice(),
+        ]
+        .concat();
+        let mut device = Max86141::new(Bus(&script));
+        Ppg::reset(&mut device).unwrap();
+        assert_eq!(
+            Ppg::configure(&mut device, CONFIG)
+                .unwrap()
+                .sample_interval_us,
+            19_989
+        );
+        Ppg::start(&mut device).unwrap();
+        let mut values = [0.0; 9];
+        let mut tick = 0;
+        let mut clock = || {
+            tick += 100;
+            tick
+        };
+        let first = device.read_fifo(&mut clock, &mut values[..4]).unwrap();
+        assert_eq!(
+            (first.samples, first.remaining, first.watermark_sample),
+            (4, true, Some(3))
+        );
+        assert_eq!(values[0], 1.0 / 524_287.0);
+        let second = device.read_fifo(&mut clock, &mut values[..5]).unwrap();
+        assert_eq!((second.samples, second.remaining), (4, false));
+        let wrapped = device.read_fifo(&mut clock, &mut values).unwrap();
+        assert_eq!(wrapped.samples, 8);
+        assert_eq!(values[7], 16.0 * (1.0 / 524_287.0));
+        assert_eq!(
+            device.read_fifo(&mut clock, &mut values),
+            Err(ppg::Error::Gap)
+        );
+        assert_eq!(
+            device.read_fifo(&mut clock, &mut values),
+            Err(ppg::Error::NotReady)
+        );
+        Ppg::stop(&mut device).unwrap();
+        assert!(device.spi.0.is_empty());
+    }
+
+    #[test]
+    fn elapsed_drain_must_not_hide_an_overflow() {
+        use ppg::Ppg;
+        use Step::*;
+        let script = [
+            RESET_START.as_slice(),
+            CONFIGURE.as_slice(),
+            START.as_slice(),
+            &[
+                Read(0, 0x80),
+                Read(7, 4),
+                Read(6, 0),
+                Burst(&[8, 0, 1, 8, 0, 2, 8, 0, 3, 8, 0, 4]),
+                Read(0, 0),
+            ],
+            STOP.as_slice(),
+        ]
+        .concat();
+        let mut device = Max86141::new(Bus(&script));
+        Ppg::reset(&mut device).unwrap();
+        Ppg::configure(&mut device, CONFIG).unwrap();
+        Ppg::start(&mut device).unwrap();
+        let mut time = [0, 1_000_000].into_iter();
+        assert_eq!(
+            device.read_fifo(|| time.next().unwrap(), &mut [0.0; 4]),
+            Err(ppg::Error::Gap)
+        );
+        Ppg::stop(&mut device).unwrap();
     }
 
     #[test]
