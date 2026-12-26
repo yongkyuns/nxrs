@@ -146,6 +146,9 @@ jobs:
         run: |
           git rev-parse HEAD
           rustc --version --verbose
+      - name: Linux native radio build dependencies
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/install-ubuntu-packages.sh build-essential pkg-config libglib2.0-dev dbus
       - name: Headless Motion Tracker and observation log rotation
         if: runner.os != 'Windows'
         run: |
@@ -215,7 +218,6 @@ jobs:
         env:
           NXRS_PLATFORM: ${{ matrix.platform }}
         run: |
-          bash .github/scripts/install-ubuntu-packages.sh build-essential pkg-config libglib2.0-dev dbus
           cargo test --locked -p nxrs-wifi -p nxrs-ble --lib --tests
           cargo clippy --locked -p nxrs-wifi -p nxrs-ble --lib --tests -- -D warnings
           cargo clippy --locked -p nxrs-std-ble --bin gatt-client -- -D warnings

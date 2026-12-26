@@ -17,7 +17,6 @@ use std::{
 
 // Existing BLE operation budget for negotiation, non-notifying links and
 // pending native/TLS work with no proven readiness-only wait.
-const ACTIVE_RETRY: Duration = Duration::from_millis(15);
 const VERSION: u8 = 1;
 const BEGIN: u8 = 1;
 const FINISH: u8 = 2;
@@ -206,47 +205,15 @@ impl<'a, L: Listener, F> BleAssistant<'a, L, F> {
             self.wake(now_us);
             return;
         }
-        let poll = now + ACTIVE_RETRY;
-        let transport = if self.pairing.active() {
-            let input_wait = self
-                .pairing
-                .connection()
-                .and_then(|connection| connection.read_wait_until());
-            if self.pairing.notifying() {
-                let retry = self.pairing.notification_retry_at(poll).map(|retry| {
-                    if retry <= now {
-                        poll
-                    } else {
-                        retry
-                    }
-                });
-                input_wait.map_or(Some(poll), |deadline| {
-                    Some(retry.map_or(deadline, |retry| retry.min(deadline)))
-                })
-            } else {
-                Some(poll)
-            }
-        } else {
-            self.pairing
-                .idle_retry_at()
-                .map(|retry| if retry <= now { poll } else { retry })
-        };
-        let instant = [
-            Some(self.pairing.expires()),
-            self.transfer.next_deadline(),
-            transport,
-        ]
-        .into_iter()
-        .flatten()
-        .min();
-        let instant_us = instant.map(|deadline| {
+        let deadline = self.transfer.next_wake(&self.pairing, now, false);
+        let instant_us = Some(
             now_us.saturating_add(
                 deadline
                     .saturating_duration_since(now)
                     .as_micros()
                     .min(u128::from(u64::MAX)) as u64,
-            )
-        });
+            ),
+        );
         self.wake_us = instant_us
             .into_iter()
             .chain(self.current.and_then(|active| active.stage.deadline()))

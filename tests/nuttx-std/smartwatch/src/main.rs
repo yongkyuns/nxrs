@@ -14,7 +14,7 @@ fn main() {
         [
             pixel(52, 49, BACKGROUND),
             pixel(70, 49, WHITE),
-            pixel(12, 190, BACKGROUND),
+            pixel(12, 190, CARD),
         ],
     );
     watch.tap(70);
