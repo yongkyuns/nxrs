@@ -9,7 +9,7 @@ use led::Led;
 use messaging::{DeliveryError, DeliveryResult, Inbox, Rejected, Sender};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{RecvTimeoutError, TrySendError},
         Arc,
     },
@@ -99,11 +99,35 @@ enum Event {
     Wake,
 }
 
+impl Event {
+    fn revokes_history(&self) -> bool {
+        matches!(
+            self,
+            Self::Button(
+                button::Event::State(button::State { pressed: true, .. }) | button::Event::Fault(_)
+            ) | Self::Local(
+                Input::Button(true)
+                    | Input::BeginMemo
+                    | Input::BeginExtended
+                    | Input::Stop
+                    | Input::Cancel
+                    | Input::EndSync
+                    | Input::InputLost
+                    | Input::FeedbackFailed
+                    | Input::PowerAllowed(false)
+            )
+        )
+    }
+}
+
 #[derive(Default)]
 struct Signals {
     input_lost: AtomicBool,
     shutdown: AtomicBool,
     peer_ready: AtomicBool,
+    // Count revoking actions until the owner consumes them. A queued BeginSync
+    // ahead of EndSync cannot re-grant history while that cutoff is pending.
+    history_revokers: AtomicUsize,
 }
 
 /// The bounded callback endpoints for local input, audio and peer readiness.
@@ -132,6 +156,13 @@ pub fn events() -> (Events, RuntimeInbox) {
 
 impl Events {
     fn send(&self, event: Event) -> Result<(), DeliveryError> {
+        if event.revokes_history() {
+            // Publish before queue admission. Rejected local input is terminal,
+            // so retain this cutoff until the owner observes its failure.
+            self.signals
+                .history_revokers
+                .fetch_add(1, Ordering::Release);
+        }
         self.sender.try_send(event).map_err(|error| match error {
             TrySendError::Full(_) => DeliveryError::Full,
             TrySendError::Disconnected(_) => DeliveryError::Closed,
@@ -240,6 +271,10 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
     let mut power_deadline = None;
     loop {
         let mut now = audio::monotonic_us();
+        if inbox.signals.history_revokers.load(Ordering::Acquire) != 0 {
+            voice.revoke_history(now);
+        }
+        let revoker = next.as_ref().is_some_and(Event::revokes_history);
         let local_start = matches!(
             next,
             Some(Event::Button(button::Event::State(button::State {
@@ -321,6 +356,15 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                 }
                 _ => {}
             }
+        }
+        if revoker {
+            inbox
+                .signals
+                .history_revokers
+                .fetch_sub(1, Ordering::Release);
+        }
+        if inbox.signals.history_revokers.load(Ordering::Acquire) != 0 {
+            voice.revoke_history(now);
         }
         // Consume the coalesced hint before progressing the transport. A new
         // callback during or after this turn must be able to enqueue a wake.
@@ -408,27 +452,36 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                     // The source cannot admit new blocks after join. Drain the
                     // at most CAPACITY events that were accepted beforehand.
                     for _ in 0..CAPACITY {
-                        match inbox.inbox.try_recv() {
-                            Ok(Event::Audio(id, block)) => {
+                        let Ok(event) = inbox.inbox.try_recv() else {
+                            break;
+                        };
+                        if event.revokes_history() {
+                            voice.revoke_history(audio::monotonic_us());
+                            inbox
+                                .signals
+                                .history_revokers
+                                .fetch_sub(1, Ordering::Release);
+                        }
+                        match event {
+                            Event::Audio(id, block) => {
                                 voice.block(id, &block, audio::monotonic_us());
                             }
-                            Ok(Event::Button(button::Event::State(state))) if !exit => {
+                            Event::Button(button::Event::State(state)) if !exit => {
                                 let _ = voice
                                     .input(Input::Button(state.pressed), audio::monotonic_us());
                             }
-                            Ok(Event::Button(button::Event::Fault(fault))) => {
+                            Event::Button(button::Event::Fault(fault)) => {
                                 error.get_or_insert(RunError::Button(fault));
                                 exit = true;
                                 voice
                                     .input(Input::InputLost, audio::monotonic_us())
                                     .unwrap();
                             }
-                            Ok(Event::Local(Input::PowerAllowed(_))) if power.is_some() => {}
-                            Ok(Event::Local(input)) if !exit => {
+                            Event::Local(Input::PowerAllowed(_)) if power.is_some() => {}
+                            Event::Local(input) if !exit => {
                                 let _ = voice.input(input, audio::monotonic_us());
                             }
-                            Ok(_) => {}
-                            Err(_) => break,
+                            _ => {}
                         }
                     }
                     let now = audio::monotonic_us();
@@ -456,9 +509,15 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
         if exit && capture.is_none() {
             break;
         }
-        // Let a newly observed local stop/start/power action revoke history
-        // before touching flash for this turn's claimed cursor.
-        if let Some(demand) = peer.history {
+        // A callback may publish revocation or terminal state during a peer
+        // turn. No subsequent history read or offer can use the old grant.
+        let terminal = inbox.signals.shutdown.load(Ordering::Acquire)
+            || inbox.signals.input_lost.load(Ordering::Acquire)
+            || button.is_finished();
+        if terminal || inbox.signals.history_revokers.load(Ordering::Acquire) != 0 {
+            voice.revoke_history(audio::monotonic_us());
+        }
+        if let Some(demand) = peer.history.filter(|_| !terminal) {
             let _ = voice.serve_history(demand, audio::monotonic_us());
         }
         let now = audio::monotonic_us();

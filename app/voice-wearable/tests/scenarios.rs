@@ -77,9 +77,16 @@ struct HistoryReply {
 
 // Runtime-only transport fixture: one history frame is partially written
 // before a local input or shutdown arrives. Any further progress is a failure.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Revocation {
+    LocalQueued,
+    ShutdownAfterFragment,
+    ShutdownInDemand,
+}
+
 struct HistoryOrder {
     demand: HistoryDemand,
-    shutdown: bool,
+    revocation: Revocation,
     turn: usize,
     pending: bool,
     fragments: usize,
@@ -172,22 +179,31 @@ impl voice_wearable::runtime::RuntimePeer for Peer {
             let events = self.runtime_events.as_ref().unwrap();
             order.turn += 1;
             return match order.turn {
-                1 => voice_wearable::runtime::PeerTurn {
-                    history: Some(order.demand),
-                    ..Default::default()
-                },
+                1 => {
+                    if order.revocation == Revocation::ShutdownInDemand {
+                        events.shutdown();
+                    }
+                    voice_wearable::runtime::PeerTurn {
+                        history: Some(order.demand),
+                        ..Default::default()
+                    }
+                }
                 2 => {
                     assert!(order.pending);
                     order.fragments += 1;
-                    if order.shutdown {
+                    if order.revocation == Revocation::ShutdownAfterFragment {
                         events.shutdown();
                     } else {
+                        events.peer_ready();
                         events.local(Input::EndSync).unwrap();
                     }
                     Default::default()
                 }
                 3 => {
-                    assert!(!order.shutdown, "transport advanced after shutdown");
+                    assert!(
+                        order.revocation == Revocation::LocalQueued,
+                        "transport advanced after shutdown"
+                    );
                     assert!(!order.pending, "history advanced before local revocation");
                     events.shutdown();
                     Default::default()
@@ -993,7 +1009,11 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
     // A local EndSync or terminal shutdown is already admitted when the
     // owner prepares the next peer turn. No further partial history bytes
     // may advance, and capture remains closed.
-    for shutdown in [false, true] {
+    for revocation in [
+        Revocation::LocalQueued,
+        Revocation::ShutdownAfterFragment,
+        Revocation::ShutdownInDemand,
+    ] {
         let (events, inbox) = runtime::events();
         let generation = NonZeroU32::new(7).unwrap();
         let peer = Peer {
@@ -1008,14 +1028,16 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
                     },
                     offset: 0,
                 },
-                shutdown,
+                revocation,
                 turn: 0,
                 pending: false,
                 fragments: 0,
             }),
             ..Peer::connected(7)
         };
-        let mut voice = product(Nor::new(4), peer, &mut batch, &mut scratch);
+        let nor = Nor::new(4);
+        let reads = nor.reads.clone();
+        let mut voice = product(nor, peer, &mut batch, &mut scratch);
         arm(&mut voice);
         let id = begin(&mut voice, Input::BeginMemo, 0);
         accepted(&mut voice, id, 0, 11, 20_000);
@@ -1023,6 +1045,7 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         voice.input(Input::Stop, 40_100).unwrap();
         voice.capture_joined(id, Ok(()), 40_200);
         voice.input(Input::BeginSync, 40_300).unwrap();
+        let reads_before = reads.get();
         button_joined.set(false);
         let (voice, result) = runtime::run(
             voice,
@@ -1038,8 +1061,25 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
         let (_, peer) = voice.into_parts();
         assert_eq!(peer.revocations, [generation]);
         let order = peer.history_order.unwrap();
-        assert_eq!(order.turn, if shutdown { 2 } else { 3 });
-        assert_eq!(order.fragments, 1);
+        assert_eq!(
+            order.turn,
+            match revocation {
+                Revocation::LocalQueued => 3,
+                Revocation::ShutdownAfterFragment => 2,
+                Revocation::ShutdownInDemand => 1,
+            }
+        );
+        assert_eq!(
+            order.fragments,
+            usize::from(revocation != Revocation::ShutdownInDemand)
+        );
+        if revocation == Revocation::ShutdownInDemand {
+            assert_eq!(
+                reads.get(),
+                reads_before,
+                "flash read after terminal demand"
+            );
+        }
         assert!(!order.pending);
     }
 }
