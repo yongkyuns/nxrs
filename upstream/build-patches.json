@@ -178,7 +178,8 @@
       "0207-tickless-watchdog-use-native-tick-cancel.patch",
       "0210-nrf53-rtc-tickless-deadlines.patch",
       "0211-es7210-startup-errors.patch",
-      "0212-esp32s3-i2s-rx-eof-length.patch"
+      "0212-esp32s3-i2s-rx-eof-length.patch",
+      "0213-audio-input-reservation.patch"
     ]
   },
   "mcuboot": {
