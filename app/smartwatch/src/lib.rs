@@ -1,6 +1,9 @@
 //! Portable watch presentation. The caller owns the source observations and time.
 #![forbid(unsafe_code)]
 
+mod runtime;
+pub use runtime::run;
+
 use display::graphics::{Area, Raster};
 use display::{Display, Error, Size};
 use std::fmt::Write as _;

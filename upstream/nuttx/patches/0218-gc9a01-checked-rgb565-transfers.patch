@@ -1,0 +1,1054 @@
+diff --git a/drivers/lcd/gc9a01.c b/drivers/lcd/gc9a01.c
+index f3b2b21..f464c94 100644
+--- a/drivers/lcd/gc9a01.c
++++ b/drivers/lcd/gc9a01.c
+@@ -35,6 +35,7 @@
+ #include <nuttx/debug.h>
+ 
+ #include <nuttx/arch.h>
++#include <nuttx/sched.h>
+ #include <nuttx/spi/spi.h>
+ #include <nuttx/lcd/lcd.h>
+ #include <nuttx/lcd/gc9a01.h>
+@@ -104,8 +105,6 @@
+ #  define CONFIG_LCD_GC9A01_YRES 320
+ #endif
+ 
+-#define GC9A01_LUT_SIZE    CONFIG_LCD_GC9A01_YRES
+-
+ #if defined(CONFIG_LCD_LANDSCAPE) || defined(CONFIG_LCD_RLANDSCAPE)
+ #  define GC9A01_XRES       CONFIG_LCD_GC9A01_YRES
+ #  define GC9A01_YRES       CONFIG_LCD_GC9A01_XRES
+@@ -118,6 +117,9 @@
+ #  define GC9A01_YOFFSET    CONFIG_LCD_GC9A01_YOFFSET
+ #endif
+ 
++#define GC9A01_LUT_SIZE GC9A01_XRES
++#define GC9A01_CHUNK    256
++
+ /* Color depth and format */
+ 
+ #ifdef CONFIG_LCD_GC9A01_BPP
+@@ -153,7 +155,7 @@ struct gc9a01_dev_s
+ 
+   FAR struct spi_dev_s *spi;  /* SPI device */
+   uint8_t bpp;                /* Selected color depth */
+-  uint8_t power;              /* Current power setting */
++  int16_t power;              /* Current power setting or error */
+ 
+   /* This is working memory allocated by the LCD driver for each LCD device
+    * and for each color plane. This memory will hold one raster line of data.
+@@ -176,28 +178,28 @@ struct gc9a01_dev_s
+ 
+ /* Misc. Helpers */
+ 
+-static void gc9a01_select(FAR struct spi_dev_s *spi, int bits);
+-static void gc9a01_deselect(FAR struct spi_dev_s *spi);
+-
+-static inline void gc9a01_sendcmd(FAR struct gc9a01_dev_s *dev, uint8_t cmd);
+-static void gc9a01_cmddata(FAR struct gc9a01_dev_s *dev, uint8_t cmd,
+-                               const uint8_t *data, int len);
+-static void gc9a01_init(FAR struct gc9a01_dev_s *dev);
+-static void gc9a01_sleep(FAR struct gc9a01_dev_s *dev, bool sleep);
+-static void gc9a01_setorientation(FAR struct gc9a01_dev_s *dev);
+-static void gc9a01_display(FAR struct gc9a01_dev_s *dev, bool on);
+-static void gc9a01_setarea(FAR struct gc9a01_dev_s *dev,
++static int gc9a01_select(FAR struct spi_dev_s *spi, int bits);
++static int gc9a01_deselect(FAR struct spi_dev_s *spi, int ret);
++
++static inline int gc9a01_sendcmd(FAR struct gc9a01_dev_s *dev, uint8_t cmd);
++static int gc9a01_cmddata(FAR struct gc9a01_dev_s *dev, uint8_t cmd,
++                               const uint8_t *data, size_t len);
++static int gc9a01_init(FAR struct gc9a01_dev_s *dev);
++static int gc9a01_sleep(FAR struct gc9a01_dev_s *dev, bool sleep);
++static int gc9a01_setorientation(FAR struct gc9a01_dev_s *dev);
++static int gc9a01_display(FAR struct gc9a01_dev_s *dev, int power);
++static int gc9a01_setarea(FAR struct gc9a01_dev_s *dev,
+                            uint16_t x0, uint16_t y0,
+                            uint16_t x1, uint16_t y1);
+-static void gc9a01_bpp(FAR struct gc9a01_dev_s *dev, int bpp);
+-static void gc9a01_wrram(FAR struct gc9a01_dev_s *dev,
+-                         FAR const uint8_t *buff, size_t size , size_t skip,
++static int gc9a01_bpp(FAR struct gc9a01_dev_s *dev, int bpp);
++static int gc9a01_wrram(FAR struct gc9a01_dev_s *dev,
++                         FAR const uint8_t *buff, size_t size, size_t skip,
+                          size_t count);
+ #ifndef CONFIG_LCD_NOGETRUN
+-static void gc9a01_rdram(FAR struct gc9a01_dev_s *dev,
++static int gc9a01_rdram(FAR struct gc9a01_dev_s *dev,
+                          FAR uint16_t *buff, size_t size);
+ #endif
+-static void gc9a01_fill(FAR struct gc9a01_dev_s *dev, uint16_t color);
++static int gc9a01_fill(FAR struct gc9a01_dev_s *dev, uint16_t color);
+ 
+ /* LCD Data Transfer Methods */
+ 
+@@ -257,22 +259,25 @@ static struct gc9a01_dev_s g_lcddev;
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_select(FAR struct spi_dev_s *spi, int bits)
++static int gc9a01_select(FAR struct spi_dev_s *spi, int bits)
+ {
+-  /* Select GC9A01 chip (locking the SPI bus in case there are multiple
+-   * devices competing for the SPI bus
+-   */
+-
+-  SPI_LOCK(spi, true);
+-  SPI_SELECT(spi, SPIDEV_DISPLAY(0), true);
++  int ret = SPI_LOCK(spi, true);
+ 
+-  /* Now make sure that the SPI bus is configured for the GC9A01 (it
+-   * might have gotten configured for a different device while unlocked)
+-   */
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   SPI_SETMODE(spi, CONFIG_LCD_GC9A01_SPIMODE);
+   SPI_SETBITS(spi, bits);
+-  SPI_SETFREQUENCY(spi, CONFIG_LCD_GC9A01_FREQUENCY);
++  if (SPI_SETFREQUENCY(spi, CONFIG_LCD_GC9A01_FREQUENCY) == 0)
++    {
++      SPI_LOCK(spi, false);
++      return -EIO;
++    }
++
++  SPI_SELECT(spi, SPIDEV_DISPLAY(0), true);
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -291,12 +296,43 @@ static void gc9a01_select(FAR struct spi_dev_s *spi, int bits)
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_deselect(FAR struct spi_dev_s *spi)
++static int gc9a01_deselect(FAR struct spi_dev_s *spi, int ret)
+ {
+-  /* De-select GC9A01 chip and relinquish the SPI bus. */
++  int unlock;
+ 
+   SPI_SELECT(spi, SPIDEV_DISPLAY(0), false);
+-  SPI_LOCK(spi, false);
++  unlock = SPI_LOCK(spi, false);
++  return ret < 0 ? ret : unlock;
++}
++
++/****************************************************************************
++ * Name: gc9a01_exchange
++ *
++ * Description:
++ *   Transfer on the locked bus and retain native errors when supported.
++ *
++ ****************************************************************************/
++
++static int gc9a01_exchange(FAR struct spi_dev_s *spi,
++                           FAR const void *tx, FAR void *rx, size_t nwords)
++{
++#ifdef CONFIG_SPI_EXCHANGE_CHECKED
++  if (spi->ops->exchange_checked != NULL)
++    {
++      return spi->ops->exchange_checked(spi, tx, rx, nwords);
++    }
++#endif
++
++  if (tx != NULL)
++    {
++      SPI_SNDBLOCK(spi, tx, nwords);
++    }
++  else
++    {
++      SPI_RECVBLOCK(spi, rx, nwords);
++    }
++
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -307,13 +343,9 @@ static void gc9a01_deselect(FAR struct spi_dev_s *spi)
+  *
+  ****************************************************************************/
+ 
+-static inline void gc9a01_sendcmd(FAR struct gc9a01_dev_s *dev, uint8_t cmd)
++static inline int gc9a01_sendcmd(FAR struct gc9a01_dev_s *dev, uint8_t cmd)
+ {
+-  gc9a01_select(dev->spi, 8);
+-  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), true);
+-  SPI_SEND(dev->spi, cmd);
+-  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), false);
+-  gc9a01_deselect(dev->spi);
++  return gc9a01_cmddata(dev, cmd, NULL, 0);
+ }
+ 
+ /****************************************************************************
+@@ -324,15 +356,42 @@ static inline void gc9a01_sendcmd(FAR struct gc9a01_dev_s *dev, uint8_t cmd)
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_cmddata(FAR struct gc9a01_dev_s *dev, uint8_t cmd,
+-                                      const uint8_t *data, int len)
++static int gc9a01_cmddata_locked(FAR struct spi_dev_s *spi, uint8_t cmd,
++                                 FAR const uint8_t *data, size_t len)
++{
++  int ret = SPI_CMDDATA(spi, SPIDEV_DISPLAY(0), true);
++
++  if (ret == OK)
++    {
++      ret = gc9a01_exchange(spi, &cmd, NULL, 1);
++    }
++
++  if (ret == OK)
++    {
++      ret = SPI_CMDDATA(spi, SPIDEV_DISPLAY(0), false);
++    }
++
++  if (ret == OK && len != 0)
++    {
++      ret = gc9a01_exchange(spi, data, NULL, len);
++    }
++
++  return ret;
++}
++
++static int gc9a01_cmddata(FAR struct gc9a01_dev_s *dev, uint8_t cmd,
++                          const uint8_t *data, size_t len)
+ {
+-  gc9a01_select(dev->spi, 8);
+-  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), true);
+-  SPI_SEND(dev->spi, cmd);
+-  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), false);
+-  SPI_SNDBLOCK(dev->spi, data, len);
+-  gc9a01_deselect(dev->spi);
++  FAR struct spi_dev_s *spi = dev->spi;
++  int ret = gc9a01_select(spi, 8);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = gc9a01_cmddata_locked(spi, cmd, data, len);
++  return gc9a01_deselect(spi, ret);
+ }
+ 
+ /****************************************************************************
+@@ -343,64 +402,88 @@ static void gc9a01_cmddata(FAR struct gc9a01_dev_s *dev, uint8_t cmd,
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_init(FAR struct gc9a01_dev_s *dev)
++static int gc9a01_init(FAR struct gc9a01_dev_s *dev)
+ {
+-  gc9a01_sendcmd(dev, GC9A01_SWRESET);
+-  up_mdelay(120);
+-  gc9a01_sendcmd(dev, GC9A01_ENIREG2);
+-  gc9a01_cmddata(dev, 0xeb, (const uint8_t *) "\x14", 1);
+-  gc9a01_sendcmd(dev, GC9A01_ENIREG1);
+-  gc9a01_sendcmd(dev, GC9A01_ENIREG2);
+-  gc9a01_cmddata(dev, 0xeb, (const uint8_t *) "\x14", 1);
+-  gc9a01_cmddata(dev, 0x84, (const uint8_t *) "\x40", 1);
+-  gc9a01_cmddata(dev, 0x85, (const uint8_t *) "\xFF", 1);
+-  gc9a01_cmddata(dev, 0x86, (const uint8_t *) "\xFF", 1);
+-  gc9a01_cmddata(dev, 0x87, (const uint8_t *) "\xFF", 1);
+-  gc9a01_cmddata(dev, 0x88, (const uint8_t *) "\x0A", 1);
+-  gc9a01_cmddata(dev, 0x89, (const uint8_t *) "\x21", 1);
+-  gc9a01_cmddata(dev, 0x8a, (const uint8_t *) "\x00", 1);
+-  gc9a01_cmddata(dev, 0x8b, (const uint8_t *) "\x80", 1);
+-  gc9a01_cmddata(dev, 0x8c, (const uint8_t *) "\x01", 1);
+-  gc9a01_cmddata(dev, 0x8d, (const uint8_t *) "\x01", 1);
+-  gc9a01_cmddata(dev, 0x8e, (const uint8_t *) "\xFF", 1);
+-  gc9a01_cmddata(dev, 0x8f, (const uint8_t *) "\xFF", 1);
+-  gc9a01_cmddata(dev, 0xb6, (const uint8_t *) "\x00\x00", 2);
+-  gc9a01_cmddata(dev, 0x3a, (const uint8_t *) "\x55", 1);
+-  gc9a01_cmddata(dev, 0x90, (const uint8_t *) "\x08\x08\x08\x08", 4);
+-  gc9a01_cmddata(dev, 0xbd, (const uint8_t *) "\x06", 1);
+-  gc9a01_cmddata(dev, 0xbc, (const uint8_t *) "\x00", 1);
+-  gc9a01_cmddata(dev, 0xff, (const uint8_t *) "\x60\x01\x04", 3);
+-  gc9a01_cmddata(dev, 0xc3, (const uint8_t *) "\x13", 1);
+-  gc9a01_cmddata(dev, 0xc4, (const uint8_t *) "\x13", 1);
+-  gc9a01_cmddata(dev, 0xc9, (const uint8_t *) "\x22", 1);
+-  gc9a01_cmddata(dev, 0xbe, (const uint8_t *) "\x11", 1);
+-  gc9a01_cmddata(dev, 0xe1, (const uint8_t *) "\x10\x0E", 2);
+-  gc9a01_cmddata(dev, 0xdf, (const uint8_t *) "\x21\x0c\x02", 3);
+-  gc9a01_cmddata(dev, 0xf0, (const uint8_t *) "\x45\x09\x08\x08\x26\x2A", 6);
+-  gc9a01_cmddata(dev, 0xf1, (const uint8_t *) "\x43\x70\x72\x36\x37\x6F", 6);
+-  gc9a01_cmddata(dev, 0xf2, (const uint8_t *) "\x45\x09\x08\x08\x26\x2A", 6);
+-  gc9a01_cmddata(dev, 0xf3, (const uint8_t *) "\x43\x70\x72\x36\x37\x6F", 6);
+-  gc9a01_cmddata(dev, 0xed, (const uint8_t *) "\x1B\x0B", 2);
+-  gc9a01_cmddata(dev, 0xae, (const uint8_t *) "\x77", 1);
+-  gc9a01_cmddata(dev, 0xcd, (const uint8_t *) "\x63", 1);
+-  gc9a01_cmddata(dev, 0x70, (const uint8_t *)
+-                 "\x07\x07\x04\x0E\x0F\x09\x07\x08\x03", 9);
+-  gc9a01_cmddata(dev, 0xe8, (const uint8_t *) "\x34", 1);
+-  gc9a01_cmddata(dev, 0x62, (const uint8_t *)
+-                 "\x18\x0D\x71\xED\x70\x70\x18\x0F\x71\xEF\x70\x70", 12);
+-  gc9a01_cmddata(dev, 0x63, (const uint8_t *)
+-                 "\x18\x11\x71\xF1\x70\x70\x18\x13\x71\xF3\x70\x70", 12);
+-  gc9a01_cmddata(dev, 0x64, (const uint8_t *)
+-                 "\x28\x29\xF1\x01\xF1\x00\x07", 7);
+-  gc9a01_cmddata(dev, 0x66, (const uint8_t *)
+-                 "\x3C\x00\xCD\x67\x45\x45\x10\x00\x00\x00", 10);
+-  gc9a01_cmddata(dev, 0x67, (const uint8_t *)
+-                 "\x00\x3C\x00\x00\x00\x01\x54\x10\x32\x98", 10);
+-  gc9a01_cmddata(dev, 0x74, (const uint8_t *)
+-                 "\x10\x85\x80\x00\x00\x4E\x00", 7);
+-  gc9a01_cmddata(dev, 0x98, (const uint8_t *) "\x3e\x07", 2);
+-  gc9a01_sendcmd(dev, GC9A01_TEON);
+-  up_mdelay(120);
++  /* Each entry is a command, parameter count and parameter bytes. */
++
++  static const uint8_t sequence[] =
++  {
++    GC9A01_ENIREG2, 0,
++    0xeb, 1, 0x14,
++    GC9A01_ENIREG1, 0,
++    GC9A01_ENIREG2, 0,
++    0xeb, 1, 0x14,
++    0x84, 1, 0x40,
++    0x85, 1, 0xff,
++    0x86, 1, 0xff,
++    0x87, 1, 0xff,
++    0x88, 1, 0x0a,
++    0x89, 1, 0x21,
++    0x8a, 1, 0x00,
++    0x8b, 1, 0x80,
++    0x8c, 1, 0x01,
++    0x8d, 1, 0x01,
++    0x8e, 1, 0xff,
++    0x8f, 1, 0xff,
++    0xb6, 2, 0x00, 0x00,
++    0x3a, 1, 0x55,
++    0x90, 4, 0x08, 0x08, 0x08, 0x08,
++    0xbd, 1, 0x06,
++    0xbc, 1, 0x00,
++    0xff, 3, 0x60, 0x01, 0x04,
++    0xc3, 1, 0x13,
++    0xc4, 1, 0x13,
++    0xc9, 1, 0x22,
++    0xbe, 1, 0x11,
++    0xe1, 2, 0x10, 0x0e,
++    0xdf, 3, 0x21, 0x0c, 0x02,
++    0xf0, 6, 0x45, 0x09, 0x08, 0x08, 0x26, 0x2a,
++    0xf1, 6, 0x43, 0x70, 0x72, 0x36, 0x37, 0x6f,
++    0xf2, 6, 0x45, 0x09, 0x08, 0x08, 0x26, 0x2a,
++    0xf3, 6, 0x43, 0x70, 0x72, 0x36, 0x37, 0x6f,
++    0xed, 2, 0x1b, 0x0b,
++    0xae, 1, 0x77,
++    0xcd, 1, 0x63,
++    0x70, 9, 0x07, 0x07, 0x04, 0x0e, 0x0f, 0x09, 0x07, 0x08, 0x03,
++    0xe8, 1, 0x34,
++    0x62, 12, 0x18, 0x0d, 0x71, 0xed, 0x70, 0x70, 0x18, 0x0f, 0x71, 0xef,
++      0x70, 0x70,
++    0x63, 12, 0x18, 0x11, 0x71, 0xf1, 0x70, 0x70, 0x18, 0x13, 0x71, 0xf3,
++      0x70, 0x70,
++    0x64, 7, 0x28, 0x29, 0xf1, 0x01, 0xf1, 0x00, 0x07,
++    0x66, 10, 0x3c, 0x00, 0xcd, 0x67, 0x45, 0x45, 0x10, 0x00, 0x00, 0x00,
++    0x67, 10, 0x00, 0x3c, 0x00, 0x00, 0x00, 0x01, 0x54, 0x10, 0x32, 0x98,
++    0x74, 7, 0x10, 0x85, 0x80, 0x00, 0x00, 0x4e, 0x00,
++    0x98, 2, 0x3e, 0x07,
++    GC9A01_TEON, 0,
++  };
++
++  size_t i = 0;
++  uint8_t cmd;
++  uint8_t len;
++  int ret = gc9a01_sendcmd(dev, GC9A01_SWRESET);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  nxsched_usleep(120000);
++  while (i < sizeof(sequence))
++    {
++      cmd = sequence[i++];
++      len = sequence[i++];
++      ret = gc9a01_cmddata(dev, cmd, &sequence[i], len);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      i += len;
++    }
++
++  nxsched_usleep(120000);
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -411,10 +494,16 @@ static void gc9a01_init(FAR struct gc9a01_dev_s *dev)
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_sleep(FAR struct gc9a01_dev_s *dev, bool sleep)
++static int gc9a01_sleep(FAR struct gc9a01_dev_s *dev, bool sleep)
+ {
+-  gc9a01_sendcmd(dev, sleep ? GC9A01_SLPIN : GC9A01_SLPOUT);
+-  up_mdelay(120);
++  int ret = gc9a01_sendcmd(dev, sleep ? GC9A01_SLPIN : GC9A01_SLPOUT);
++
++  if (ret == OK)
++    {
++      nxsched_usleep(120000);
++    }
++
++  return ret;
+ }
+ 
+ /****************************************************************************
+@@ -425,10 +514,29 @@ static void gc9a01_sleep(FAR struct gc9a01_dev_s *dev, bool sleep)
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_display(FAR struct gc9a01_dev_s *dev, bool on)
++static int gc9a01_display(FAR struct gc9a01_dev_s *dev, int power)
+ {
+-  gc9a01_sendcmd(dev, on ? GC9A01_DISPON : GC9A01_DISPOFF);
+-  gc9a01_sendcmd(dev, GC9A01_INVON);
++  FAR struct spi_dev_s *spi = dev->spi;
++  int ret = gc9a01_select(spi, 8);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = gc9a01_cmddata_locked(spi, power > 0 ?
++                              GC9A01_DISPON : GC9A01_DISPOFF, NULL, 0);
++  if (ret == OK)
++    {
++      ret = gc9a01_cmddata_locked(spi, GC9A01_INVON, NULL, 0);
++    }
++
++  /* A failed command may have reached the panel.  Only a successful
++   * power transaction establishes a new known state.
++   */
++
++  dev->power = ret == OK ? power : -EIO;
++  return gc9a01_deselect(spi, ret);
+ }
+ 
+ /****************************************************************************
+@@ -439,11 +547,9 @@ static void gc9a01_display(FAR struct gc9a01_dev_s *dev, bool on)
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_setorientation(FAR struct gc9a01_dev_s *dev)
++static int gc9a01_setorientation(FAR struct gc9a01_dev_s *dev)
+ {
+   uint8_t reg = GC9A01_MADCTL_MX;
+-  gc9a01_sendcmd(dev, GC9A01_MADCTL);
+-  gc9a01_select(dev->spi, 8);
+ 
+ #if !defined(CONFIG_LCD_PORTRAIT) || defined(CONFIG_LCD_GC9A01_BGR)
+ 
+@@ -469,41 +575,41 @@ static void gc9a01_setorientation(FAR struct gc9a01_dev_s *dev)
+ 
+ #endif
+ 
+-  SPI_SEND(dev->spi, reg);
+-  gc9a01_deselect(dev->spi);
++  return gc9a01_cmddata(dev, GC9A01_MADCTL, &reg, 1);
+ }
+ 
+ /****************************************************************************
+  * Name: gc9a01_setarea
+  *
+  * Description:
+- *   Set the rectangular area for an upcoming read or write from RAM.
++ *   Set the rectangular area with the bus locked and device selected.
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_setarea(FAR struct gc9a01_dev_s *dev,
+-                           uint16_t x0, uint16_t y0,
+-                           uint16_t x1, uint16_t y1)
++static int gc9a01_setarea(FAR struct gc9a01_dev_s *dev,
++                          uint16_t x0, uint16_t y0,
++                          uint16_t x1, uint16_t y1)
+ {
+-  /* Set row address */
+-
+-  gc9a01_sendcmd(dev, GC9A01_RASET);
+-  gc9a01_select(dev->spi, 8);
+-  SPI_SEND(dev->spi, (y0 + GC9A01_YOFFSET) >> 8);
+-  SPI_SEND(dev->spi, (y0 + GC9A01_YOFFSET) & 0xff);
+-  SPI_SEND(dev->spi, (y1 + GC9A01_YOFFSET) >> 8);
+-  SPI_SEND(dev->spi, (y1 + GC9A01_YOFFSET) & 0xff);
+-  gc9a01_deselect(dev->spi);
+-
+-  /* Set column address */
+-
+-  gc9a01_sendcmd(dev, GC9A01_CASET);
+-  gc9a01_select(dev->spi, 8);
+-  SPI_SEND(dev->spi, (x0 + GC9A01_XOFFSET) >> 8);
+-  SPI_SEND(dev->spi, (x0 + GC9A01_XOFFSET) & 0xff);
+-  SPI_SEND(dev->spi, (x1 + GC9A01_XOFFSET) >> 8);
+-  SPI_SEND(dev->spi, (x1 + GC9A01_XOFFSET) & 0xff);
+-  gc9a01_deselect(dev->spi);
++  uint8_t row[] =
++    {
++      (y0 + GC9A01_YOFFSET) >> 8, (y0 + GC9A01_YOFFSET) & 0xff,
++      (y1 + GC9A01_YOFFSET) >> 8, (y1 + GC9A01_YOFFSET) & 0xff
++    };
++
++  uint8_t col[] =
++    {
++      (x0 + GC9A01_XOFFSET) >> 8, (x0 + GC9A01_XOFFSET) & 0xff,
++      (x1 + GC9A01_XOFFSET) >> 8, (x1 + GC9A01_XOFFSET) & 0xff
++    };
++
++  int ret = gc9a01_cmddata_locked(dev->spi, GC9A01_RASET, row, sizeof(row));
++
++  if (ret == OK)
++    {
++      ret = gc9a01_cmddata_locked(dev->spi, GC9A01_CASET, col, sizeof(col));
++    }
++
++  return ret;
+ }
+ 
+ /****************************************************************************
+@@ -514,51 +620,78 @@ static void gc9a01_setarea(FAR struct gc9a01_dev_s *dev,
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_bpp(FAR struct gc9a01_dev_s *dev, int bpp)
++static int gc9a01_bpp(FAR struct gc9a01_dev_s *dev, int bpp)
+ {
+-  uint8_t depth;
+-
+-  /* Don't send any command if the depth hasn't changed. */
++  uint8_t depth = bpp / 2 - 3;
++  int ret = OK;
+ 
+   if (dev->bpp != bpp)
+     {
+-      depth = bpp / 2 - 3;
+-      gc9a01_sendcmd(dev, GC9A01_COLMOD);
+-      gc9a01_select(dev->spi, 8);
+-      SPI_SEND(dev->spi, depth);
+-      gc9a01_deselect(dev->spi);
+-
+-      /* Cache the new BPP */
+-
+-      dev->bpp = bpp;
++      ret = gc9a01_cmddata(dev, GC9A01_COLMOD, &depth, 1);
++      if (ret == OK)
++        {
++          dev->bpp = bpp;
++        }
+     }
++
++  return ret;
+ }
+ 
+ /****************************************************************************
+  * Name: gc9a01_wrram
+  *
+  * Description:
+- *   Write to the driver's RAM. It is possible to write multiples of size
+- *   while skipping some values.
++ *   Write to the driver's RAM with the bus locked, allowing a strided
++ *   source buffer.
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_wrram(FAR struct gc9a01_dev_s *dev,
+-                         FAR const uint8_t *buff, size_t size, size_t skip,
+-                         size_t count)
++static int gc9a01_wrram(FAR struct gc9a01_dev_s *dev,
++                        FAR const uint8_t *buff, size_t size, size_t skip,
++                        size_t count)
+ {
++  FAR struct spi_dev_s *spi = dev->spi;
++#if GC9A01_BPP == 16
++  uint8_t packed[GC9A01_CHUNK];
++  size_t remaining;
++  size_t chunk;
++  size_t j;
++  uint16_t pixel;
++#endif
+   size_t i;
++  int ret = gc9a01_cmddata_locked(spi, GC9A01_RAMWR, NULL, 0);
+ 
+-  gc9a01_sendcmd(dev, GC9A01_RAMWR);
+-
+-  gc9a01_select(dev->spi, 8);
+-
+-  for (i = 0; i < count; i++)
++  for (i = 0; i < count && ret == OK; i++)
+     {
+-      SPI_SNDBLOCK(dev->spi, buff + (i * (size + skip)), size);
++      FAR const uint8_t *row = buff + i * (size + skip);
++
++#if GC9A01_BPP == 16
++      /* LCD clients supply native RGB565 words.  The panel consumes the
++       * most significant byte first over its 8-bit serial interface.
++       * Leave the client's pixels intact and reuse bounded scratch.
++       */
++
++      remaining = size;
++      while (remaining > 0 && ret == OK)
++        {
++          chunk = remaining > sizeof(packed) ? sizeof(packed) : remaining;
++          for (j = 0; j < chunk; j += 2)
++            {
++              memcpy(&pixel, row + j, sizeof(pixel));
++              packed[j] = pixel >> 8;
++              packed[j + 1] = pixel & 0xff;
++            }
++
++          ret = gc9a01_exchange(spi, packed, NULL, chunk);
++          row += chunk;
++          remaining -= chunk;
++        }
++#else
++      ret = gc9a01_exchange(spi, row, NULL, size);
++#endif
+     }
+ 
+-  gc9a01_deselect(dev->spi);
++  return ret;
+ }
+ 
+ /****************************************************************************
+@@ -570,14 +703,18 @@ static void gc9a01_wrram(FAR struct gc9a01_dev_s *dev,
+  ****************************************************************************/
+ 
+ #ifndef CONFIG_LCD_NOGETRUN
+-static void gc9a01_rdram(FAR struct gc9a01_dev_s *dev,
+-                         FAR uint16_t *buff, size_t size)
++static int gc9a01_rdram(FAR struct gc9a01_dev_s *dev,
++                        FAR uint16_t *buff, size_t size)
+ {
+-  gc9a01_sendcmd(dev, GC9A01_RAMRD);
++  int ret = gc9a01_cmddata_locked(dev->spi, GC9A01_RAMRD, NULL, 0);
+ 
+-  gc9a01_select(dev->spi, GC9A01_BYTESPP * 8);
+-  SPI_RECVBLOCK(dev->spi, buff, size);
+-  gc9a01_deselect(dev->spi);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  SPI_SETBITS(dev->spi, GC9A01_BYTESPP * 8);
++  return gc9a01_exchange(dev->spi, NULL, buff, size);
+ }
+ #endif
+ 
+@@ -589,21 +726,56 @@ static void gc9a01_rdram(FAR struct gc9a01_dev_s *dev,
+  *
+  ****************************************************************************/
+ 
+-static void gc9a01_fill(FAR struct gc9a01_dev_s *dev, uint16_t color)
++static int gc9a01_fill(FAR struct gc9a01_dev_s *dev, uint16_t color)
+ {
+-  int i;
++  FAR struct spi_dev_s *spi = dev->spi;
++#if GC9A01_BPP == 16
++  uint8_t packed[GC9A01_CHUNK];
++  size_t remaining = GC9A01_XRES * GC9A01_YRES * 2;
++  size_t chunk;
++#endif
++  size_t i;
++  int ret = gc9a01_select(spi, 8);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-  gc9a01_setarea(dev, 0, 0, GC9A01_XRES - 1, GC9A01_YRES - 1);
++  ret = gc9a01_setarea(dev, 0, 0, GC9A01_XRES - 1, GC9A01_YRES - 1);
++  if (ret == OK)
++    {
++      ret = gc9a01_cmddata_locked(spi, GC9A01_RAMWR, NULL, 0);
++    }
+ 
+-  gc9a01_sendcmd(dev, GC9A01_RAMWR);
+-  gc9a01_select(dev->spi, GC9A01_BYTESPP *8);
++#if GC9A01_BPP == 16
++  for (i = 0; i < sizeof(packed); i += 2)
++    {
++      packed[i] = color >> 8;
++      packed[i + 1] = color & 0xff;
++    }
+ 
+-  for (i = 0; i < GC9A01_XRES * GC9A01_YRES; i++)
++  while (remaining > 0 && ret == OK)
+     {
+-      SPI_SEND(dev->spi, color);
++      chunk = remaining > sizeof(packed) ? sizeof(packed) : remaining;
++      ret = gc9a01_exchange(spi, packed, NULL, chunk);
++      remaining -= chunk;
+     }
++#else
++  /* Preserve the legacy non-RGB565 transfer format. */
+ 
+-  gc9a01_deselect(dev->spi);
++  if (ret == OK)
++    {
++      SPI_SETBITS(spi, GC9A01_BYTESPP * 8);
++    }
++
++  for (i = 0; i < GC9A01_XRES * GC9A01_YRES && ret == OK; i++)
++    {
++      ret = gc9a01_exchange(spi, &color, NULL, 1);
++    }
++#endif
++
++  return gc9a01_deselect(spi, ret);
+ }
+ 
+ /****************************************************************************
+@@ -626,14 +798,27 @@ static int gc9a01_putrun(FAR struct lcd_dev_s *dev,
+                          FAR const uint8_t *buffer, size_t npixels)
+ {
+   FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
++  int ret;
+ 
+-  ginfo("row: %d col: %d npixels: %d\n", row, col, npixels);
+-  DEBUGASSERT(buffer && ((uintptr_t)buffer & 1) == 0);
++  if (buffer == NULL || row >= GC9A01_YRES || col >= GC9A01_XRES ||
++      npixels == 0 || npixels > (size_t)(GC9A01_XRES - col))
++    {
++      return -EINVAL;
++    }
+ 
+-  gc9a01_setarea(priv, col, row, col + npixels - 1, row);
+-  gc9a01_wrram(priv, buffer, npixels, 0, 1);
++  ret = gc9a01_select(priv->spi, 8);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-  return OK;
++  ret = gc9a01_setarea(priv, col, row, col + npixels - 1, row);
++  if (ret == OK)
++    {
++      ret = gc9a01_wrram(priv, buffer, npixels * (priv->bpp >> 3), 0, 1);
++    }
++
++  return gc9a01_deselect(priv->spi, ret);
+ }
+ 
+ /****************************************************************************
+@@ -662,38 +847,44 @@ static int gc9a01_putarea(FAR struct lcd_dev_s *dev,
+                           FAR const uint8_t *buffer, fb_coord_t stride)
+ {
+   FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
+-  size_t cols = col_end - col_start + 1;
+-  size_t rows = row_end - row_start + 1;
+-  size_t row_size = cols * (priv->bpp >> 3);
+-
+-  ginfo("row_start: %d row_end: %d col_start: %d col_end: %d\n",
+-         row_start, row_end, col_start, col_end);
++  size_t rows;
++  size_t row_size;
++  int ret;
+ 
+-  DEBUGASSERT(buffer && ((uintptr_t)buffer & 1) == 0);
+-
+-  gc9a01_setarea(priv, col_start, row_start, col_end, row_end);
+-
+-  /* If the stride is the same of the row, a single SPI transfer is enough.
+-   * That is always true for lcddev. For framebuffer, that indicates a full
+-   * screen or full row update.
+-   */
+-
+-  if (stride == row_size)
++  if (buffer == NULL || row_start > row_end || row_end >= GC9A01_YRES ||
++      col_start > col_end || col_end >= GC9A01_XRES)
+     {
+-      /* simpler case, we can just send the whole buffer */
++      return -EINVAL;
++    }
+ 
+-      ginfo("Using full screen/full row mode\n");
+-      gc9a01_wrram(priv, buffer, rows * row_size, 0, 1);
++  rows = row_end - row_start + 1;
++  row_size = (col_end - col_start + 1) * (priv->bpp >> 3);
++  if (stride < row_size)
++    {
++      return -EINVAL;
+     }
+-  else
++
++  ret = gc9a01_select(priv->spi, 8);
++  if (ret < 0)
+     {
+-      /* We have to go row by row */
++      return ret;
++    }
+ 
+-      ginfo("Falling-back to row by row mode\n");
+-      gc9a01_wrram(priv, buffer, row_size, stride - row_size, rows);
++  ret = gc9a01_setarea(priv, col_start, row_start, col_end, row_end);
++  if (ret == OK)
++    {
++      if (stride == row_size)
++        {
++          ret = gc9a01_wrram(priv, buffer, rows * row_size, 0, 1);
++        }
++      else
++        {
++          ret = gc9a01_wrram(priv, buffer, row_size, stride - row_size,
++                              rows);
++        }
+     }
+ 
+-  return OK;
++  return gc9a01_deselect(priv->spi, ret);
+ }
+ 
+ /****************************************************************************
+@@ -717,15 +908,28 @@ static int gc9a01_getrun(FAR struct lcd_dev_s *dev,
+                          FAR uint8_t *buffer, size_t npixels)
+ {
+   FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
+-  FAR uint16_t *dest = (FAR uint16_t *)buffer;
++  int ret;
+ 
+-  ginfo("row: %d col: %d npixels: %d\n", row, col, npixels);
+-  DEBUGASSERT(buffer && ((uintptr_t)buffer & 1) == 0);
++  if (buffer == NULL || ((uintptr_t)buffer & 1) != 0 ||
++      row >= GC9A01_YRES || col >= GC9A01_XRES ||
++      npixels == 0 || npixels > (size_t)(GC9A01_XRES - col))
++    {
++      return -EINVAL;
++    }
+ 
+-  gc9a01_setarea(priv, col, row, col + npixels - 1, row);
+-  gc9a01_rdram(priv, dest, npixels);
++  ret = gc9a01_select(priv->spi, 8);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-  return OK;
++  ret = gc9a01_setarea(priv, col, row, col + npixels - 1, row);
++  if (ret == OK)
++    {
++      ret = gc9a01_rdram(priv, (FAR uint16_t *)buffer, npixels);
++    }
++
++  return gc9a01_deselect(priv->spi, ret);
+ }
+ #endif
+ 
+@@ -772,6 +976,8 @@ static int gc9a01_getplaneinfo(FAR struct lcd_dev_s *dev,
+   pinfo->putarea = gc9a01_putarea;                /* Put an area into LCD */
+ #ifndef CONFIG_LCD_NOGETRUN
+   pinfo->getrun = gc9a01_getrun;                  /* Get a run from LCD memory */
++#else
++  pinfo->getrun = NULL;
+ #endif
+   pinfo->buffer = (FAR uint8_t *)priv->runbuffer; /* Run scratch buffer */
+   pinfo->bpp    = priv->bpp;                      /* Bits-per-pixel */
+@@ -786,9 +992,17 @@ static int gc9a01_getplaneinfo(FAR struct lcd_dev_s *dev,
+ static int gc9a01_getpower(FAR struct lcd_dev_s *dev)
+ {
+   FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
++  int power;
++  int ret = SPI_LOCK(priv->spi, true);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-  lcdinfo("power: %d\n", priv->power);
+-  return priv->power;
++  power = priv->power;
++  ret = SPI_LOCK(priv->spi, false);
++  return ret < 0 ? ret : power;
+ }
+ 
+ /****************************************************************************
+@@ -799,33 +1013,12 @@ static int gc9a01_setpower(FAR struct lcd_dev_s *dev, int power)
+ {
+   FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
+ 
+-  lcdinfo("power: %d\n", power);
+-  DEBUGASSERT((unsigned)power <= CONFIG_LCD_MAXPOWER);
+-
+-  /* Set new power level */
+-
+-  if (power > 0)
++  if ((unsigned int)power > CONFIG_LCD_MAXPOWER)
+     {
+-      /* Turn on the display */
+-
+-      gc9a01_display(priv, true);
+-
+-      /* Save the power */
+-
+-      priv->power = power;
++      return -EINVAL;
+     }
+-  else
+-    {
+-      /* Turn off the display */
+-
+-      gc9a01_display(priv, false);
+-
+-      /* Save the power */
+ 
+-      priv->power = 0;
+-    }
+-
+-  return OK;
++  return gc9a01_display(priv, power);
+ }
+ 
+ /****************************************************************************
+@@ -866,8 +1059,8 @@ static int gc9a01_setcontrast(FAR struct lcd_dev_s *dev,
+  *
+  * Description:
+  *   Initialize the GC9A01 video hardware.  The initial state of the
+- *   LCD is fully initialized, display memory cleared, and the LCD ready
+- *   to use, but with the power setting at 0 (full off == sleep mode).
++ *   LCD is initialized, display memory cleared, and the LCD powered on.
++ *   Call in task context because reset and sleep-out require timed waits.
+  *
+  * Returned Value:
+  *
+@@ -879,8 +1072,12 @@ static int gc9a01_setcontrast(FAR struct lcd_dev_s *dev,
+ FAR struct lcd_dev_s *gc9a01_lcdinitialize(FAR struct spi_dev_s *spi)
+ {
+   FAR struct gc9a01_dev_s *priv = &g_lcddev;
++  int ret;
+ 
+-  /* Initialize the driver data structure */
++  if (spi == NULL)
++    {
++      return NULL;
++    }
+ 
+   priv->dev.getvideoinfo = gc9a01_getvideoinfo;
+   priv->dev.getplaneinfo = gc9a01_getplaneinfo;
+@@ -889,15 +1086,39 @@ FAR struct lcd_dev_s *gc9a01_lcdinitialize(FAR struct spi_dev_s *spi)
+   priv->dev.getcontrast  = gc9a01_getcontrast;
+   priv->dev.setcontrast  = gc9a01_setcontrast;
+   priv->spi              = spi;
++  priv->bpp              = 0;
++  priv->power            = -EIO;
+ 
+-  /* Init the hardware and clear the display */
++  ret = gc9a01_init(priv);
++  if (ret == OK)
++    {
++      ret = gc9a01_sleep(priv, false);
++    }
+ 
+-  gc9a01_init(priv);
+-  gc9a01_sleep(priv, false);
+-  gc9a01_bpp(priv, GC9A01_BPP);
+-  gc9a01_setorientation(priv);
+-  gc9a01_display(priv, true);
+-  gc9a01_fill(priv, 0xffff);
++  if (ret == OK)
++    {
++      ret = gc9a01_bpp(priv, GC9A01_BPP);
++    }
++
++  if (ret == OK)
++    {
++      ret = gc9a01_setorientation(priv);
++    }
++
++  if (ret == OK)
++    {
++      ret = gc9a01_display(priv, LCD_FULL_ON);
++    }
++
++  if (ret == OK)
++    {
++      ret = gc9a01_fill(priv, 0xffff);
++    }
++
++  if (ret < 0)
++    {
++      return NULL;
++    }
+ 
+   return &priv->dev;
+ }
+diff --git a/drivers/lcd/lcd_dev.c b/drivers/lcd/lcd_dev.c
+index c1d39ca..eccfe3d 100644
+--- a/drivers/lcd/lcd_dev.c
++++ b/drivers/lcd/lcd_dev.c
+@@ -176,6 +176,12 @@ static int lcddev_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
+         FAR struct lcddev_run_s *lcd_run =
+             (FAR struct lcddev_run_s *)arg;
+ 
++        if (priv->planeinfo.getrun == NULL)
++          {
++            ret = -ENOSYS;
++            break;
++          }
++
+         ret = priv->planeinfo.getrun(priv->lcd_ptr, lcd_run->row,
+                                      lcd_run->col, lcd_run->data,
+                                      lcd_run->npixels);
+@@ -211,7 +217,7 @@ static int lcddev_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
+                                           lcd_area->data,
+                                           row_size);
+           }
+-        else
++        else if (priv->planeinfo.getrun != NULL)
+           {
+             /* Emulate getarea() using getrun() */
+ 
+@@ -231,6 +237,10 @@ static int lcddev_ioctl(FAR struct file *filep, int cmd, unsigned long arg)
+                 buf += row_size;
+               }
+           }
++        else
++          {
++            ret = -ENOSYS;
++          }
+       }
+       break;
+     case LCDDEVIO_PUTAREA:
+diff --git a/include/nuttx/lcd/gc9a01.h b/include/nuttx/lcd/gc9a01.h
+index d97afea..556ae9e 100644
+--- a/include/nuttx/lcd/gc9a01.h
++++ b/include/nuttx/lcd/gc9a01.h
+@@ -28,6 +28,7 @@
+  ****************************************************************************/
+ 
+ #include <stdbool.h>
++#include <nuttx/compiler.h>
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -37,6 +38,9 @@
+  * Public Types
+  ****************************************************************************/
+ 
++struct lcd_dev_s;
++struct spi_dev_s;
++
+ /****************************************************************************
+  * Public Data
+  ****************************************************************************/
+@@ -55,8 +59,8 @@ extern "C"
+  *
+  * Description:
+  *   Initialize the GC9A01 video hardware.  The initial state of the
+- *   LCD is fully initialized, display memory cleared, and the LCD ready
+- *   to use, but with the power setting at 0 (full off == sleep mode).
++ *   LCD is initialized, display memory cleared, and the LCD powered on.
++ *   Call from task context because reset and sleep-out require timed waits.
+  *
+  * Returned Value:
+  *

@@ -1,0 +1,18 @@
+[package]
+name = "nxrs-smartwatch-qualification"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-smartwatch = { path = "../../../app/smartwatch" }
+nxrs-display = { path = "../../../hal/display" }
+nxrs-touch = { path = "../../../hal/touch" }
+
+[package.metadata.nxrs]
+qualification-only = true
+required-capabilities = ["display", "touch"]
+
+[package.metadata.nxrs.firmware]
+command = "smartwatch_qualification"
+stack-size = 8192

@@ -29,6 +29,9 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `build.protected-runtime` | boolean | Select supported protected NuttX runtime. |
 | `build.size-optimized` | boolean | Select firmware size optimization. |
 | `build.trace-only-backtrace` | boolean | Use trace-only panic backtraces. |
+| `button` | object. Required fields device, index | One logical momentary button on a native input device. |
+| `button.device` | string | Registered NuttX button device path. |
+| `button.index` | integer. Minimum 0. Maximum 31 | Zero-based hardware button index exposed as the primary button. |
 | `camera` | object | Camera endpoint and bounded media resources. |
 | `camera.device` | string | Registered camera device path. |
 | `camera.dma-buffer-count` | integer. Minimum 1. Maximum 3 | Number of camera DMA buffers. |
@@ -59,7 +62,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `devices.*.address` | integer. Allowed 52, 104, 105, 106, 107. Minimum 0. Maximum 127 | I²C seven-bit device address. |
 | `devices.*.bus` | string | ID of the resource used by this device. |
 | `devices.*.chip-select` | integer. Minimum 0. Maximum 65535 | SPI chip-select ID as defined by the board binding. |
-| `devices.*.compatible` | string. Allowed adi,max86141, bosch,bmi270, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
+| `devices.*.compatible` | string. Allowed adi,max86141, bosch,bmi270, nordic,npm1300, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
 | `devices.*.navigation-period-ms` | integer. Minimum 40. Maximum 10000 | GNSS navigation period in milliseconds. |
 | `devices.*.ppg` | object. Required fields led, current-code, sample-rate-hz, adc-range-ua, capacitance-pf | Optical exposure and sampling settings for the PPG device. |
 | `devices.*.ppg.adc-range-ua` | integer. Allowed 4, 8, 16, 32 | Photodiode ADC full-scale range in microamps. |
@@ -74,6 +77,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `devices.*.wake.resource` | string | GPIO interrupt resource ID for interrupt wake. |
 | `display` | object. Required fields device | Display endpoint. |
 | `display.device` | string | Registered NuttX device path. |
+| `display.interface` | string. Allowed lcddev, ili9342c-spi. Default ili9342c-spi | NuttX LCD character-device interface or ILI9342C command/data SPI interface. |
 | `execution` | string. Allowed any, std, nuttx, core, web | Execution environment. Defaults to nuttx for a board and any otherwise. |
 | `extends` | string | Parent profile name. Child settings override inherited settings. |
 | `flash` | object. Required fields device | Flash storage. |
@@ -83,6 +87,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.battery` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.ble` | string. Allowed none, nuttx, linux, macos | Provider name. The value none leaves a capability unbound. |
 | `hal.boot` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
+| `hal.button` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.camera` | string. Allowed none, mock, linux, macos, windows, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.cellular` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.console` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
@@ -204,6 +209,7 @@ The selected product catalogue determines the available drivers. The SDK catalog
 
 | Capability | Compatible | Bus | Addresses / modes | Speeds | IRQ wake |
 | --- | --- | --- | --- | --- | --- |
+| battery | `nordic,npm1300` | i2c | 0x6b | 100000, 400000 | false |
 | battery | `x-powers,axp2101-fuel-gauge` | i2c | 0x34 | 100000, 400000 | false |
 | gnss | `u-blox,neo-m9n` | uart |  | 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600 |  |
 | imu | `bosch,bmi270` | i2c | 0x68, 0x69 | 100000, 400000 | true |
@@ -239,6 +245,12 @@ Use a binding available for the selected NuttX board. Its native pin symbols ide
 | `i2c1` | i2c | `/dev/i2c1` | ESP32S3_I2C1_SCLPIN, ESP32S3_I2C1_SDAPIN |  |
 | `uart1` | uart | `/dev/ttyS1` | ESP32S3_UART1_RXPIN, ESP32S3_UART1_TXPIN |  |
 | `uart2` | uart | `/dev/ttyS2` | ESP32S3_UART2_RXPIN, ESP32S3_UART2_TXPIN |  |
+
+### nrf5340-dk
+
+| Binding | Kind | Native endpoint | Pin symbols | Chip selects |
+| --- | --- | --- | --- | --- |
+| `i2c1` | i2c | `/dev/i2c1` |  |  |
 
 ### raspberrypi-pico-2
 

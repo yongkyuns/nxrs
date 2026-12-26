@@ -38,6 +38,7 @@ pub const CAPABILITIES: &[&str] = &[
     "flash",
     "display",
     "touch",
+    "button",
 ];
 /// Independent product admissions owned by the one OS support package.
 pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time"];
@@ -77,8 +78,9 @@ pub struct Diagnostics {
     /// Saved allocation frames change the native chunk header and need a target unwinder.
     pub heap_backtrace_depth: Option<u64>,
 }
-const NUTTX_ENDPOINTS: &[&str] =
-    &["camera", "audio", "watchdog", "wifi", "rtc", "flash", "display", "touch"];
+const NUTTX_ENDPOINTS: &[&str] = &[
+    "camera", "audio", "watchdog", "wifi", "rtc", "flash", "display", "touch", "button",
+];
 #[derive(Debug, Clone)]
 pub struct Profile {
     pub data: Value,
@@ -1674,6 +1676,12 @@ impl Profile {
             .unwrap_or_else(|| crate::schema::default_value("watchdog.mode").as_str().unwrap())
     }
 
+    pub fn display_interface(&self) -> &str {
+        self.data["display"]["interface"].as_str().unwrap_or_else(|| {
+            crate::schema::default_value("display.interface").as_str().unwrap()
+        })
+    }
+
     pub fn network_initialization(&self) -> Result<&str> {
         let Some(init) = self.data.get("init") else {
             return Ok(crate::schema::default_value("init.network").as_str().unwrap());
@@ -1814,6 +1822,15 @@ impl Profile {
                             .to_string(),
                     );
                 }
+                if capability == "button" {
+                    env(
+                        "BUTTON_INDEX",
+                        self.data["button"]["index"]
+                            .as_u64()
+                            .ok_or("missing button index")?
+                            .to_string(),
+                    );
+                }
                 if capability == "audio" {
                     let (format, slot) = self.audio_format()?;
                     env("AUDIO_FORMAT", format.into());
@@ -1869,6 +1886,10 @@ impl Profile {
         let provider = self.binding(capability);
         if provider != "none" {
             output.push(format!("cargo:rustc-cfg=platform=\"{provider}\""));
+        }
+        if capability == "display" && provider == "nuttx" {
+            output.push("cargo:rustc-check-cfg=cfg(display_interface, values(\"lcddev\", \"ili9342c-spi\"))".into());
+            output.push(format!("cargo:rustc-cfg=display_interface=\"{}\"", self.display_interface()));
         }
         Ok(output)
     }
@@ -2379,6 +2400,19 @@ mod tests {
     }
 
     #[test]
+    fn button_profile_admits_one_registered_index() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "nrf5340-dk-buttons").unwrap();
+        let output = profile.cargo_output(&root, "button", "nuttx").unwrap();
+        assert!(output.contains(&"cargo:rustc-env=BUTTON_DEVICE=/dev/buttons".into()));
+        assert!(output.contains(&"cargo:rustc-env=BUTTON_INDEX=0".into()));
+        for invalid in [json!(-1), json!(32), json!("0"), Value::Null] {
+            profile.data["button"]["index"] = invalid;
+            assert!(profile.validate_resources().is_err());
+        }
+    }
+
+    #[test]
     fn disabling_a_nuttx_provider_drops_its_inherited_endpoint() {
         let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
         let root = &temp.0;
@@ -2520,6 +2554,22 @@ mod tests {
                 json!(if capability == "led" { "mock" } else { "none" });
             assert!(wrong_provider.validate_resources().is_err());
         }
+    }
+
+    #[test]
+    fn display_profile_selects_the_complete_device_interface() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "m5stack-cores3-display").unwrap();
+        assert!(profile.cargo_output(&root, "display", "nuttx").unwrap()
+            .contains(&"cargo:rustc-cfg=display_interface=\"ili9342c-spi\"".into()));
+        profile.data["display"]["interface"] = json!("lcddev");
+        profile.data["display"]["device"] = json!("/dev/lcd0");
+        profile.validate_resources().unwrap();
+        let output = profile.cargo_output(&root, "display", "nuttx").unwrap();
+        assert!(output.contains(&"cargo:rustc-cfg=display_interface=\"lcddev\"".into()));
+        assert!(output.contains(&"cargo:rustc-env=DISPLAY_DEVICE=/dev/lcd0".into()));
+        profile.data["display"]["interface"] = json!("unknown");
+        assert!(profile.validate_resources().is_err());
     }
 
     #[test]

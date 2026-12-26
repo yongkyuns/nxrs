@@ -111,6 +111,29 @@
               "additionalProperties": true,
               "properties": {
                 "compatible": {
+                  "const": "nordic,npm1300"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "address": {
+                  "enum": [
+                    107
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
                   "const": "st,lsm6dso"
                 }
               },
@@ -208,6 +231,7 @@
             "enum": [
               "adi,max86141",
               "bosch,bmi270",
+              "nordic,npm1300",
               "st,lsm6dso",
               "u-blox,neo-m9n",
               "x-powers,axp2101-fuel-gauge"
@@ -356,6 +380,14 @@
           "type": "string"
         },
         "boot": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "button": {
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",

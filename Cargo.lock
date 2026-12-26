@@ -1939,6 +1939,7 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
+ "nxrs-firmware-update",
 ]
 
 [[package]]
@@ -1979,6 +1980,16 @@ dependencies = [
  "shlex 1.3.0",
  "tar",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "nxrs-button"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-acquisition",
+ "nxrs-build-support",
+ "nxrs-messaging",
 ]
 
 [[package]]
@@ -2035,6 +2046,7 @@ version = "0.1.0"
 dependencies = [
  "nxrs-ble",
  "nxrs-cellular",
+ "nxrs-recording-service",
  "nxrs-tls",
  "nxrs-wifi",
 ]
@@ -2085,6 +2097,7 @@ dependencies = [
  "nxrs-battery",
  "nxrs-bmi270",
  "nxrs-build-support",
+ "nxrs-button",
  "nxrs-camera",
  "nxrs-delay",
  "nxrs-display",
@@ -2095,6 +2108,7 @@ dependencies = [
  "nxrs-lsm6dso",
  "nxrs-max86141",
  "nxrs-messaging",
+ "nxrs-npm1300",
  "nxrs-peripheral",
  "nxrs-ppg",
  "nxrs-spi",
@@ -2507,6 +2521,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-npm1300"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+ "nxrs-peripheral",
+]
+
+[[package]]
 name = "nxrs-nuttx-app"
 version = "0.1.0"
 dependencies = [
@@ -2619,6 +2641,22 @@ name = "nxrs-radio-types"
 version = "0.1.0"
 
 [[package]]
+name = "nxrs-recording-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-flash",
+ "nxrs-recording-service",
+]
+
+[[package]]
+name = "nxrs-recording-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
+ "nxrs-flash",
+]
+
+[[package]]
 name = "nxrs-rt-bench"
 version = "0.1.0"
 dependencies = [
@@ -2672,6 +2710,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-smartwatch-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-display",
+ "nxrs-smartwatch",
+ "nxrs-touch",
+]
+
+[[package]]
 name = "nxrs-spi"
 version = "0.1.0"
 dependencies = [
@@ -2701,6 +2748,16 @@ name = "nxrs-std-ble"
 version = "0.1.0"
 dependencies = [
  "nxrs-ble",
+]
+
+[[package]]
+name = "nxrs-std-button"
+version = "0.1.0"
+dependencies = [
+ "nxrs-button",
+ "nxrs-device",
+ "nxrs-led",
+ "nxrs-messaging",
 ]
 
 [[package]]
