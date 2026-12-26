@@ -30,4 +30,4 @@ nxrs-led = { path = "../../hal/led" }
 nxrs-messaging = { path = "../../shared/messaging" }
 nxrs-connectivity-service = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 
-nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
+nxrs-tls = { path = "../../shared/tls", features = ["pairing"] }

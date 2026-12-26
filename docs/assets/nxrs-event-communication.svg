@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="680" height="644" viewBox="0 0 680 644" role="img" aria-labelledby="title description">
   <title id="title">Event-driven communication in the navigation demo</title>
-  <desc id="description">The IMU service, GNSS service and application control send typed events to a bounded inbox with 64 slots reserved at setup. One Fusion worker owns one or two independent estimators. It waits at one receive point for input or a freshness deadline, handles the input or expiry, and returns to the same wait.</desc>
+  <desc id="description">The IMU HAL, GNSS HAL and application control send typed events to a bounded inbox with 64 slots reserved at setup. One Fusion worker owns one or two independent estimators. It waits at one receive point for input or a freshness deadline, handles the input or expiry, and returns to the same wait.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -26,13 +26,13 @@
   <g id="node-imu">
       <rect x="24" y="28" width="192" height="86" rx="15" class="card" filter="url(#shadow)"/>
 
-      <text x="120" y="63" text-anchor="middle" class="label" font-size="27">IMU service</text>
+      <text x="120" y="63" text-anchor="middle" class="label" font-size="27">IMU HAL</text>
       <text x="120" y="93" text-anchor="middle" class="subtitle">IMU samples</text>
     </g>
   <g id="node-gnss">
       <rect x="244" y="28" width="192" height="86" rx="15" class="card" filter="url(#shadow)"/>
 
-      <text x="340" y="63" text-anchor="middle" class="label" font-size="27">GNSS service</text>
+      <text x="340" y="63" text-anchor="middle" class="label" font-size="27">GNSS HAL</text>
       <text x="340" y="93" text-anchor="middle" class="subtitle">GNSS fixes</text>
     </g>
   <g id="node-control">

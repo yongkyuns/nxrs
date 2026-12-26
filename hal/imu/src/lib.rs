@@ -15,6 +15,9 @@ mod playback;
     platform = "simulation"
 ))]
 mod session;
+pub mod stream;
+/// Microseconds on the shared monotonic device clock used by sensor samples.
+pub use acquisition::monotonic_us;
 #[cfg(any(test, platform = "nuttx"))]
 mod temperature;
 #[cfg(test)]

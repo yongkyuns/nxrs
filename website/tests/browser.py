@@ -621,7 +621,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='Rust API', exact=True).click()
             expect(page.locator('h1')).to_have_text('Rust API reference')
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
-            expect(page.locator('#api-navigation_telemetry td').last).to_contain_text('collector-tls')
+            expect(page.locator('#api-navigation td').last).to_contain_text('ble')
             expect(page.locator('#api-telemetry td').last).to_contain_text('collector-tls')
             expect(page.locator('#api-led')).to_contain_text('nxrs-led')
             page.screenshot(path=str(output / 'api-catalog-desktop.png'), full_page=True)
@@ -650,8 +650,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('API catalog, public trait and method, source link, return navigation and native themes')
 
             # Check public routes for acquisition, shared I/O and protocol modules.
-            for route in ('camera/capture/', 'camera/replay/', 'storage/recording/',
-                          'detection_service/wire/', 'stream_service/wire/'):
+            for route in ('camera/capture/', 'camera/replay/', 'media_recording/recording/',
+                          'person_detection/wire/', 'media_stream/wire/'):
                 page.goto(url + 'api/' + route + 'index.html', wait_until='networkidle')
                 expect(page.locator('h1')).to_contain_text(route.rstrip('/').split('/')[-1])
                 expect(api_nav.get_by_role('link', name='NXRS API reference', exact=True)).to_be_visible()

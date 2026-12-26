@@ -24,8 +24,7 @@ To migrate existing callers, replace the `nxrs-composition` dependency with
 catalogue paths are unchanged.
 
 ```rust,ignore
-let session = imu_service::ImuService::new()
-    .start_on(device::imu(), sink)?;
+let session = imu::stream::start(device::imu(), sink)?;
 ```
 
 For named LED access, enable the `nxrs-device` crate's `led` feature and declare
