@@ -177,7 +177,8 @@
       "0206-bluetooth-uart-complete-packets.patch",
       "0207-tickless-watchdog-use-native-tick-cancel.patch",
       "0215-spi-checked-exchange.patch",
-      "0216-nrf53-spim-bounded-dma.patch"
+      "0216-nrf53-spim-bounded-dma.patch",
+      "0218-gc9a01-checked-rgb565-transfers.patch"
     ]
   },
   "mcuboot": {
