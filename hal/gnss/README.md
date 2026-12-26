@@ -56,7 +56,13 @@ declares supported receiver/resource combinations. The composition crate in `pla
 constructs the concrete receiver and exports named `&'static impl gnss::Device`
 accessors. The HAL has no production UBX dependency. Each configured receiver
 has its own static storage and ownership/fault state; aliases share that object.
-Services receive the selected device through `GnssService::start_on`. The HAL
+Call `gnss::stream::start` for ordered receiver events with receipt time.
+Create `gnss::stream::publication::<READERS>(fresh_for)` and call
+`gnss::stream::start_published(device, publisher, sink)` for independent latest
+fix and satellite readers. The ordered sink also receives UTC, aiding readiness
+and receiver faults. No-fix and freshness remain explicit. The stream handle
+retains one session and its terminal result, using one setup allocation for
+type erasure. Optional `start_controlled` uses the same acquisition task. The HAL
 reserves 6,144 bytes for each 32-bit native or recorded acquisition worker,
 including its delivery callback. The live receiver recovery qualification
 measured 4,528 of 5,912 usable bytes, leaving 23.4% headroom.
@@ -175,7 +181,11 @@ keep the named primary accessor and return `Unsupported` on acquisition.
 An active session can transfer one `AidingHandle` through `Session::aiding()`.
 The portable handle reports supported hint and artifact types and admits at most one request,
 including its retained completion. Receivers without this capability return
-`None`; ordinary acquisition is unchanged. The GNSS service exposes the same handle through `GnssHandle::take_aiding()`.
+`None`; ordinary acquisition is unchanged. The stream handle exposes the same client through
+`gnss::stream::Handle::take_aiding()`. Use `gnss::aiding::TimeSample::into_aid`
+to turn a qualified external UTC sample and a bounded exchange interval into
+a time hint with its uncertainty bound. Applications choose the assistance
+source and artifact storage. Motion Tracker owns its gateway protocol and cache.
 Applications and services use these APIs without selecting a chip protocol.
 
 The seed API accepts two inputs in `gnss::aiding`:

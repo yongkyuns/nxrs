@@ -6,7 +6,7 @@ final class TrackerProtobufTests: XCTestCase {
     private func fixture() throws -> (Data, [String: Any]) {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let path = root.appendingPathComponent("service/navigation-telemetry/proto/sensor-batch-fixture.json")
+        let path = root.appendingPathComponent("service/navigation/proto/sensor-batch-fixture.json")
         let value = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
         let summary = try JSONSerialization.data(withJSONObject: XCTUnwrap(value["summary"])) + Data([10])
         return (summary, value)
