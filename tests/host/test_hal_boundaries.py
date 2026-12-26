@@ -248,7 +248,6 @@ class HalBoundariesTests(unittest.TestCase):
                     for source in (directory / "Cargo.toml", directory / "bindings.toml"):
                         if source.is_file():
                             self.write(source.relative_to(ROOT), source.read_text())
-
         self.assertEqual(CHECK.inspect_generated_imu_factory(self.root), [])
         runtime = self.root / "hal/gnss/src/platform/nuttx/mod.rs"
         original = runtime.read_text()

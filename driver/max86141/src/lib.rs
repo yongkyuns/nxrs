@@ -376,7 +376,7 @@ impl MarkerCadence {
 fn measurement_error<E>(error: Error<E>) -> ppg::Error {
     match error {
         Error::Bus(_) => ppg::Error::Io,
-        Error::WrongPart(_) => ppg::Error::Unsupported,
+        Error::WrongPart(_) => ppg::Error::InvalidData,
         Error::Busy | Error::NotReady => ppg::Error::NotReady,
         Error::InvalidBuffer | Error::ConfigMismatch | Error::InvalidTag(_) => {
             ppg::Error::InvalidData
@@ -656,6 +656,12 @@ mod tests {
         assert_eq!(wrong.reset(), Err(Error::WrongPart(0x24)));
         assert_eq!(wrong.stop(), Err(Error::WrongPart(0x24)));
         assert!(wrong.spi.0.is_empty());
+        let mut configured = Max86141::new(Bus(&[Read(0xff, 0x24)]));
+        assert_eq!(
+            ppg::Ppg::reset(&mut configured),
+            Err(ppg::Error::InvalidData)
+        );
+        assert!(configured.spi.0.is_empty());
     }
 
     #[test]

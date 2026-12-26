@@ -7,8 +7,11 @@ The entry point requires the display and accepts optional touch, battery,
 activity IMU, optical PPG, skin temperature, persistent history and an
 authenticated peer through portable capabilities. A watch
 without touch can still display the clock and health readings. The application
-uses the existing UI strip surface, bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
-missing or stale data represented by absent values.
+uses the existing UI strip surface, bitmap text and gesture recognizer. The
+[health service](../../service/health/README.md#live-sources) coordinates
+fresh activity, pulse and skin-temperature observations through the HALs.
+The app supplies the selected devices, maps readings into its presentation
+`Snapshot` and owns notifications, alarms and its history format.
 
 ## Try the watch without hardware
 
@@ -105,10 +108,12 @@ because no sensor interrupt pins are selected. Touch and BLE are optional and un
 The selected onboard QSPI NOR overlay shares an 8 KiB NVS partition and
 separate raw history partition configuration with the voice recorder.
 
-The normal Cortex-M33 Rust/NuttX image linked from the clean integrated
-source (`4ccff75c`) with 231,436 bytes of flash and 10,124 bytes of
-static SRAM. All 142 target ABI and math checks passed after the OS capability
-and libc update. The ELF and generated bindings
+The normal Cortex-M33 Rust/NuttX image linked from clean revision `f11ece12`
+with 232,840 bytes of flash and 10,124 bytes of static SRAM. The matched
+`4ccff75c` profile used 231,436 bytes of flash and the same static SRAM.
+The health-service ownership and typed fault handling cost 1,404 bytes of
+flash with identical effective Kconfig. All 142 ABI and math checks passed.
+The ELF and generated bindings
 confirm the selected sensors, native LCDDEV, QSPI/NVS history and tickless
 RTC idle path executing WFI. Native DMA storage includes 512 bytes for each
 of the two SPI masters and QSPI, and 128 bytes for I2C. These are part of the
@@ -285,16 +290,18 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-history/nuttx/nuttx --history
 ```
 
-The clocked history fixture (`96dcf289`) passed both one-minute summaries
-and full-storage reopen. The records matched the independent byte/CRC oracle,
+The clocked history fixture passed both one-minute summaries and full-storage
+reopen on `96dcf289` and again after the health-service refactor (`f11ece12`). The records matched the independent byte/CRC oracle,
 including distinct source IDs, 36.25°C and pulse validity. On SIM the history
-screen and return reached the expected LCDDEV pixels in 489 and 471 µs.
+screen and return reached the expected LCDDEV pixels in 480 and 472 µs
+(after the refactor; previously 489 and 471 µs).
 Storage stack high-water was 2,680 bytes (69,192-byte SIM reservation).
 Whole-SIM heap returned to 1,398,048 bytes after each run, 512 bytes above its
 first-use baseline, with peak 1,892,136 bytes and no retained watch tasks.
+The refactor has the same heap peak, warm usage and storage stack high-water.
 These measurements apply to the fixture without a synthetic injector thread.
 
 Physical timing, panel/touch, power policy, secure credential provisioning and
-native radio admission remain [#674](https://github.com/yongkyuns/nxrs/issues/674)
-qualification gates. The host TLS peer and native offline SIM test exercise
+native radio admission remain [#718](https://github.com/yongkyuns/nxrs/issues/718)
+bench qualification work. The host TLS peer and native offline SIM test exercise
 separate boundaries; the macOS SIM has no admitted native TLS entropy source.

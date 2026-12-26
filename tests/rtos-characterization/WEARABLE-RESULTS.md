@@ -14,10 +14,12 @@ Both applications use the normal `cargo nxrs build` entry point and portable
 capability APIs. Profiles select concrete sensors, buses, native board
 configuration and resources. Native NuttX owns registration and interrupts;
 Rust drivers own chip protocols; HALs own acquisition and retirement. The
-watch consumes the IMU and optical streams in their existing acquisition
-owners, publishes bounded latest health state and renders damaged strips.
-Temperature conversion contributes a deadline to the same display owner's
-wait. Health history uses an independent bounded storage owner. Voice uses
+health service coordinates the IMU and optical streams on their existing
+HAL acquisition owners, publishes bounded latest health observations and
+advances cooperative temperature work on the caller's wait point. The watch
+consumes normalized readings and renders damaged strips through the UI
+service. Its product-specific health history uses an independent bounded
+storage owner. Voice uses
 one ordered acquisition session and one product owner with a shared bounded
 inbox. Both use the same recording service and authenticated connectivity
 operation. The controlled peer runs independently, with no new runtime or
@@ -65,16 +67,19 @@ heap, peak usage and physical cycles are separate from these figures.
 | nRF5340 app-core BLE/TLS fixture | 482,420 | 22,220 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
 | nRF5340 network-core native controller | 223,392 | 18,152 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
 | nRF5340 MCUboot loader | 62,112 | 10,244 | [#715](https://github.com/yongkyuns/nxrs/pull/715) |
-| Smartwatch with panel, IMU, PPG, temperature, PMIC and history | 231,436 | 10,124 | [#726](https://github.com/yongkyuns/nxrs/pull/726) (`4ccff75c`, clean) |
+| Smartwatch with panel, IMU, PPG, temperature, PMIC and history | 232,840 | 10,124 | [#730](https://github.com/yongkyuns/nxrs/pull/730) (`f11ece12`, clean) |
 | Offline voice recorder | 204,960 | 9,936 | [#724](https://github.com/yongkyuns/nxrs/pull/724) (`4ccff75c`, clean) |
 
 The ordinary product binary SHA-256 hashes are
-`10e7776d82dcb3845433652ae2732d9ebebd88c85130e0b7b1c69ef962c23d8f` (watch) and
+`071514d00faf46e52dcd629997565b7864a80c7da5d6938d593c5669558c37ff` (watch) and
 `6dd1f0b5c5c9f1799affeeb93fc3f7c81355c115896aa51fd5013536d3ccc3ff` (voice).
 Both DK products and the nRF52840 std image were rebuilt with the current OS
 capability and libc changes (#699), passing all 142 ABI and target math
-checks. The watch uses 22.07% of flash and 1.93% of SRAM at link time; the
-voice uses 19.55% and 1.90%. The linked
+checks. The watch health-service extraction and configured-source fault
+handling adds 1,404 bytes of flash compared with `4ccff75c` (231,436 B),
+with identical effective Kconfig and unchanged static SRAM. The watch uses
+22.21% of flash and 1.93% of SRAM at link time; the voice uses 19.55% and
+1.90%. The linked
 watch image includes 512 B DMA buffer storage for each native SPI master and
 128 B for the I²C master, plus 512 B for QSPI. The native link figures do
 not include dynamic stack/heap use.
@@ -152,13 +157,14 @@ isolated from application builds.
   and sticky timeout, with reported uncertainty 15,883–16,001 µs. Refer to the owning app and sensor docs for exact
   commands, observed timing and region checks. The host UI oracle reports
   535,680 B transferred across a modeled 60 s scene.
-  The current native SIM history run (`96dcf289`) independently checks
+  The native SIM history runs (`96dcf289` and `f11ece12`) independently check
   both minute summaries (steps 0/pulse 60/36.25 °C, then steps 1/pulse
   unavailable/36.25 °C), their record CRCs and distinct stream IDs, full
   reopen and the saved activity rows. The history subview uses a fixed
   four-position window (48 host bytes) and the same single NOR worker.
-  Entering and leaving it took 489 and 471 µs from native UINPUT tap to the
-  expected in-memory LCDDEV pixels. These times exclude physical panel wire
+  Entering and leaving it took 480 and 472 µs on `f11ece12` (489 and 471 µs
+  before the refactor), from native UINPUT tap to the expected in-memory
+  LCDDEV pixels. These times exclude physical panel wire
   transfer. The storage task used 2,680 B of its host-padded stack; its
   requested embedded reservation is 4 KiB. Whole SIM heap use was 1,397,536 B
   initially and 1,892,136 B peak, returning to 1,398,048 B after each of
@@ -166,11 +172,11 @@ isolated from application builds.
   conversions from elapsed device time through periodic FIFO acquisition; the
   separate native PPG test verifies ordered GPIO IRQ delivery, overflow and
   cancellation. This removes the synthetic injector task and its scheduling
-  jitter from the history fixture. A second run during the nRF52840 cross-link
-  repeated both summaries, full-storage recovery and the same warm heap.
-  The actual host TLS watch peer
+  jitter from the history fixture. The refactor repeats both one-minute
+  summaries, full-storage recovery, the same warm/peak heap and storage stack
+  high-water, with no added worker. The actual host TLS watch peer
   verifies authenticated notifications, time/alarm and history grant/resume,
-  including revoked access on replacement (0.94 s in the current host run).
+  including revoked access on replacement (0.99 s on `f11ece12`).
 - The [PPG-DaLiA replay](../../service/health/README.md) evaluates one recorded
   subject (S10) with 681,472 optical and 340,736 acceleration samples. Of
   5,321 eight-second ECG-reference windows, 1,114 (20.94%) have valid pulse
@@ -235,6 +241,17 @@ voice run at `96dcf289` repeated all three clips, 49.745 blocks/s extended
 cadence and the same observed heap usage. The existing Linux native test step
 installs required GIO headers before compiling BLE. The clocked watch and
 standalone PPG native tests passed at the same source revision.
+
+The merged firmware source `b5ded7e1` was verified against the measured
+builds and tests. The combined checks passed the 121-package architecture
+audit, 33 HAL boundary and 35 profile/frontend tests, 246 Rust tests
+(including 16 detached graph tests), all 67 native patch/model tests and
+both actual host TLS peers again. The voice peer transferred 200 blocks in
+2.001 s. The subsequent health-service refactor `f11ece12`, merged as
+`348ef9ee`, passed 29 focused health/watch/sensor-driver tests, Clippy,
+repeated architecture, HAL, profile and detached graph checks, and the
+matched 142-witness native links. It preserves the same native watch history
+outputs, worker count and observed heap/stack costs.
 
 The independent fixtures, profile inspection and normal builds establish
 portable application behavior and target resource placement. Hardware

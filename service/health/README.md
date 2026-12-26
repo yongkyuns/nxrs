@@ -6,7 +6,27 @@ samples from the caller, reports unavailable estimates explicitly and retains
 the latest observations. It is an experimental wellness processor with no
 physical sensor or clinical validation.
 
-## Caller contract
+## Live sources
+
+The optional `sources` feature connects the existing health processing to
+caller-selected IMU, PPG and temperature HAL devices. `sources::start` owns
+the motion-to-pulse freshness checks and the sensor sessions. Supply one
+bounded task-context wake callback. `Sources::reading` returns fresh steps,
+pulse in BPM, skin temperature in degrees Celsius and the next deadline for
+the caller’s existing wait point. The activity estimator requires 25–50 Hz;
+temperature uses one-second requests with two-second freshness.
+`Sources::retire` returns the next retirement deadline until the HAL owners
+are quiescent, then returns retained device faults. `Sources::faults` exposes
+initialization, acquisition and retirement faults without treating an optional
+unbound sensor as failed. Readings become unavailable once retirement starts.
+
+The service creates no acquisition worker or raw-sample queue. It processes
+ordered observations on the HAL owners and publishes through the existing
+latest-value channels. The temperature HAL owns actual conversion readiness.
+The [smartwatch](../../app/smartwatch/README.md) supplies the devices and maps
+the readings to its screen and history format.
+
+## Caller-owned samples and replay
 
 Reuse the existing BMI270/IMU acquisition and FIFO path. Supply `Health::imu`
 with the normalized `imu::ImuSample` when capture time is available, and call
@@ -40,8 +60,8 @@ for the UI. An absent snapshot field has never been observed. An unavailable
 observation has its own source time and a typed reason. Call `imu_stopped` or
 `pulse_stopped` after the respective acquisition retires, and only then start
 a new source sequence. A missing temperature measurement is `None` in
-`skin_temperature` and immediately replaces its previous estimate. No module
-creates a worker, queue or timer here.
+`skin_temperature` and immediately replaces its previous estimate. This
+synchronous API creates no worker, queue or timer.
 
 The smartwatch's optional `steps` and `heart_rate_bpm` fields can consume
 these observations without knowing the sensor implementation. A UI that shows
@@ -84,7 +104,7 @@ implementation bounds, pending target cycle and stack measurement.
 ## Repeatable host qualification
 
 ```sh
-cargo test --locked -p nxrs-health-service
+cargo test --locked -p nxrs-health-service --features sources
 ```
 
 The generated replay checks 19 labeled candidate steps at 25 and 50 Hz,

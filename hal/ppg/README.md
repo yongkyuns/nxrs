@@ -42,8 +42,9 @@ drains must pass the conservative headroom and continuity checks. On overflow,
 unknown timing, bad data, timeout or rejected delivery, acquisition stops and
 retains the first undelivered sequence and fault through join. Cancellation
 wakes the poll and retires the sensor and interrupt before releasing the lease;
-uncertain retirement quarantines the device. Absent hardware reports
-`Unsupported`.
+uncertain retirement quarantines the device. An unbound sensor reports
+`Unsupported`. A configured chip with an unexpected identity reports
+`InvalidData`, and a configured interrupt that cannot register reports `Io`.
 
 ## Qualification
 
