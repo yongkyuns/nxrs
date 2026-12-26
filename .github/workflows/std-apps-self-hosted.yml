@@ -157,6 +157,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash .github/scripts/install-ubuntu-packages.sh pkg-config libglib2.0-dev
           # Adding default workspace members must also preserve existing apps.
           cargo +1.100.0 test --locked
           cargo +1.100.0 test --locked -p nxrs-build
