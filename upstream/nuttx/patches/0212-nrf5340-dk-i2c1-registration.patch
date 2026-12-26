@@ -19,7 +19,7 @@ index 3f448d7..26b0faf 100644
  
  /* PWM 0:
 diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
-index 95273f3..82feabe 100644
+index 95273f3..2917cca 100644
 --- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
 +++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
 @@ -43,6 +43,10 @@
@@ -33,14 +33,11 @@ index 95273f3..82feabe 100644
  #ifdef CONFIG_USBMONITOR
  #  include <nuttx/usb/usbmonitor.h>
  #endif
-@@ -181,6 +185,9 @@ void rpmsg_serialinit(void)
- 
- int nrf53_bringup(void)
- {
+@@ -184,3 +188,6 @@ int nrf53_bringup(void)
+   int ret;
 +#if defined(CONFIG_NRF53_I2C1_MASTER) && defined(CONFIG_I2C_DRIVER)
 +  struct i2c_master_s *i2c;
 +#endif
-   int ret;
  
  #ifdef CONFIG_FS_PROCFS
 @@ -214,6 +221,25 @@ int nrf53_bringup(void)
