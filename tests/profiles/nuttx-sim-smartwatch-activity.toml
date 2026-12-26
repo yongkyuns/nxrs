@@ -1,0 +1,29 @@
+# Native watch with a single simulated BMI270 on the registered I2C bus.
+extends = "nuttx-sim-smartwatch"
+
+[hal]
+imu = "nuttx"
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.sensor_bus]
+binding = "tracker_i2c"
+frequency = 400000
+
+[devices.motion]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[aliases]
+imu = "motion"
+
+[kconfig.values]
+# Match the tracker SIM timing for the BMI270 register-write delays and FIFO.
+USEC_PER_TICK = 1000
+INPUT_FT5X06 = false
+INIT_ENTRYPOINT = '"smartwatch_activity_init"'
+INIT_ENTRYNAME = '"smartwatch_activity_init"'
