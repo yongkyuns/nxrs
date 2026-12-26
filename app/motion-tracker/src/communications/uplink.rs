@@ -1,9 +1,9 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
 use connectivity::AdmittedRoute;
+use navigation_telemetry::{collector, Snapshot};
 use std::io;
 use std::time::{Duration, Instant};
-use telemetry::{collector, Snapshot};
 use tls::TcpDial;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -154,7 +154,9 @@ impl<'a> Output<'a> {
         let Some(upload) = self.upload.as_mut() else {
             return Ok(false);
         };
-        let admitted = upload.offer_syslog(&mut self.reports, now, sequence, read)?;
+        let admitted = upload.offer_frame(&mut self.reports, now, || {
+            navigation_telemetry::wire::syslog_frame(sequence, read)
+        })?;
         if admitted {
             self.idle_until = None;
         }

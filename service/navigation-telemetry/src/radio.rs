@@ -6,7 +6,6 @@ pub use relay::RelayStream;
 
 use super::{
     export::{BatchPlan, Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
-    publication::Publisher,
     wire,
 };
 use crate::{Position, Snapshot};
@@ -15,6 +14,7 @@ use maps::wire::{Key, Receiver, Response};
 use std::io::{self, Read, Write};
 use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
+use telemetry::publication::Publisher;
 
 const TIMED_WITH_RELAY: u8 = 4;
 const PROTOBUF_WITH_RELAY: u8 = 6;

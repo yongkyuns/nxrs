@@ -1,3 +1,31 @@
+use micropb::{MessageEncode, PbEncoder};
+use std::io;
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    non_camel_case_types,
+    unused_parens,
+    unused_variables,
+    unused_imports
+)]
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/messages.rs"));
+}
+
+use generated::fixture_::battery_::{Status, Voltage};
+
+impl delivery::collector::Report for Status {
+    type Frame = [u8; 7];
+
+    fn encode(&self) -> io::Result<Self::Frame> {
+        let mut bytes = [0; 7];
+        MessageEncode::encode(self, &mut PbEncoder::new(bytes.as_mut_slice()))
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        Ok(bytes)
+    }
+}
+
 use reports::observations::publication;
 use reports::{collector::Reports, Reading, Snapshot};
 use std::time::{Duration, Instant};
@@ -14,7 +42,10 @@ fn main() {
         accel_mps2: [1.0, 2.0, 3.0],
         gyro_rps: [4.0, 5.0, 6.0],
     };
-    assert!(!sources.imu[0].record(messaging::reading::Received { value: inertial::Event::Sample(sample), at: now }));
+    assert!(!sources.imu[0].record(messaging::reading::Received {
+        value: inertial::Event::Sample(sample),
+        at: now
+    }));
     let snapshot = Snapshot::from(reader.snapshot(now));
     assert_eq!(snapshot.imu, [Reading::Live(sample), Reading::Waiting]);
     assert_eq!(snapshot.gnss, Reading::Waiting);
@@ -33,5 +64,16 @@ fn main() {
     assert!(!collector
         .service(&mut stream, now, || panic!("no second report is due"))
         .unwrap());
-    println!("telemetry consumer: one IMU and a caller-owned collector stream");
+    let mut voltage =
+        delivery::collector::Reports::<Status>::new(Duration::from_secs(60), now).unwrap();
+    let mut output = Vec::new();
+    assert!(voltage
+        .service(&mut output, now, || Status {
+            voltage: Some(Voltage {
+                millivolts: Some(3300)
+            })
+        })
+        .unwrap());
+    assert_eq!(output, [0x0a, 5, 0x0d, 0xe4, 0x0c, 0, 0]);
+    println!("telemetry consumer: one IMU and a caller-owned collector stream; independent Protobuf voltage report");
 }

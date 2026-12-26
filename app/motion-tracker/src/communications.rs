@@ -11,9 +11,13 @@ use crate::error::CommunicationsError as Error;
 use aiding::Aiding;
 pub(super) use aiding::Config as AidingConfig;
 use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
-use connectivity::{Route, RoutePolicy, Session as _, WifiAuth};
+use connectivity::{Endpoint, Route, RoutePolicy, Session as _, WifiAuth};
 use maps::wire::Response;
 use maps::{Key, Tile};
+use navigation_telemetry::observations::ObservationReader;
+use navigation_telemetry::{
+    radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Position, Snapshot,
+};
 pub(super) use remote::Relays;
 use remote::Reply;
 use std::cell::OnceCell;
@@ -22,10 +26,6 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use telemetry::observations::ObservationReader;
-use telemetry::{
-    radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Endpoint, Position, Snapshot,
-};
 pub use uplink::Collector;
 
 #[derive(Clone)]

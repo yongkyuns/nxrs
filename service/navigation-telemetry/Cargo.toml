@@ -1,0 +1,41 @@
+[package]
+name = "nxrs-navigation-telemetry"
+version.workspace = true
+edition.workspace = true
+build = "../../tools/protobuf-codegen/cargo/encode.rs"
+
+[lib]
+name = "navigation_telemetry"
+
+[features]
+default = []
+ble = ["dep:nxrs-connectivity-service", "nxrs-connectivity-service/ble", "dep:nxrs-tls", "nxrs-tls/pairing", "dep:log"]
+collector-tls = ["nxrs-telemetry-service/collector-tls"]
+probe = ["nxrs-messaging/probe", "nxrs-connectivity-service?/probe"]
+
+[dependencies]
+nxrs-telemetry-service = { path = "../telemetry" }
+micropb = { version = "=0.8.0", default-features = false, features = ["encode", "enable-64bit", "container-arrayvec-0-7"] }
+arrayvec = { version = "0.7", default-features = false }
+nxrs-connectivity-service = { path = "../connectivity", default-features = false, optional = true }
+log = { version = "0.4", optional = true }
+nxrs-gnss = { path = "../../hal/gnss" }
+nxrs-imu = { path = "../../hal/imu" }
+nxrs-tls = { path = "../../hal/tls", optional = true }
+nxrs-map-service = { path = "../../shared/map" }
+nxrs-imu-service = { path = "../imu" }
+nxrs-gnss-service = { path = "../gnss" }
+nxrs-messaging = { path = "../../shared/messaging", features = ["pooled"] }
+nxrs-text = { path = "../../shared/text" }
+ryu = { version = "1", features = ["small"] }
+
+[build-dependencies]
+nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen" }
+
+[dev-dependencies]
+nxrs-messaging = { path = "../../shared/messaging", features = ["pooled", "probe"] }
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "syslog_allocation"
+harness = false
