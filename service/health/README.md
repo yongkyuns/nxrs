@@ -105,8 +105,8 @@ estimate at the end of the dataset's 8-second ECG window (2-second shift).
 Mixed-activity windows are grouped with transitions. Coverage counts windows
 with an available estimate; mean absolute error (MAE) covers those windows only.
 
-With NumPy installed, extract the downloaded outer archive and use the inner
-`data.zip` or an extracted subject `.pkl`:
+With Python 3.11 or newer and NumPy installed, extract the official dataset's
+outer archive and use the inner `data.zip` or an extracted subject `.pkl`:
 
 ```sh
 python service/health/tests/ppg_dalia.py data.zip --subject S10 --out /tmp/S10.csv

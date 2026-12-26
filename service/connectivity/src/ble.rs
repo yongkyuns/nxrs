@@ -2,6 +2,7 @@
 //! UUIDs and a TLS identity; the existing execution owner supplies wait turns.
 #[cfg(feature = "ble-transfer")]
 pub mod transfer;
+pub mod relay;
 
 use ble::peripheral;
 use std::{

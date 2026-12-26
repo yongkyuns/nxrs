@@ -1,7 +1,7 @@
 //! Portable record bytes; provider validation and I/O policy stay with the writer.
 #![forbid(unsafe_code)]
 
-use ::storage::{Capture, PixelFormat};
+use ::media_recording::{Capture, PixelFormat};
 
 pub(crate) const HEADER_BYTES: usize = 40;
 pub(crate) const MAGIC: &[u8; 8] = b"RCAMREC1";
@@ -30,7 +30,7 @@ pub(crate) fn encode_header(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ::storage::Format;
+    use ::media_recording::Format;
 
     fn capture(pixels: PixelFormat) -> Capture {
         Capture {

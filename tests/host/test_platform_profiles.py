@@ -189,6 +189,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-voice-offline": dict.fromkeys(
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
+                            "nrf5340-dk-rtc": {},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},

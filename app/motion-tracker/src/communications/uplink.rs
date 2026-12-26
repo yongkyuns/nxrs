@@ -1,9 +1,10 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
 use connectivity::AdmittedRoute;
-use navigation_telemetry::{collector, Snapshot};
+use navigation::telemetry::{Snapshot, collector::Reports};
 use std::io;
 use std::time::{Duration, Instant};
+use telemetry::collector::{Upload, UploadError};
 use tls::TcpDial;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -38,10 +39,10 @@ impl Retry {
 
 pub(super) struct Output<'a> {
     endpoint: Endpoint,
-    reports: collector::Reports,
+    reports: Reports,
     route: Option<AdmittedRoute>,
     dial: Option<TcpDial>,
-    upload: Option<collector::Upload<'a>>,
+    upload: Option<Upload<'a>>,
     ingress_route: bool,
     idle_until: Option<Instant>,
     tcp_retry: Retry,
@@ -53,7 +54,7 @@ impl<'a> Output<'a> {
     pub fn new(config: Collector, now: Instant, product: &'static str) -> Self {
         Self {
             endpoint: config.endpoint,
-            reports: collector::Reports::new(config.interval, now)
+            reports: Reports::new(config.interval, now)
                 .expect("report interval validated before spawn"),
             route: None,
             dial: None,
@@ -121,11 +122,9 @@ impl<'a> Output<'a> {
                         .address()
                         .is_some_and(|address| local.ip() == std::net::IpAddr::V4(address))
                 });
-                match identity()
-                    .map_err(collector::UploadError::Tls)
-                    .and_then(|identity| {
-                        collector::Upload::open(identity, socket, self.endpoint.pin, self.product)
-                    }) {
+                match identity().map_err(UploadError::Tls).and_then(|identity| {
+                    Upload::open(identity, socket, self.endpoint.pin, self.product)
+                }) {
                     Ok(upload) => self.upload = Some(upload),
                     Err(error) => self.tls_failed(now, error),
                 }
@@ -140,9 +139,7 @@ impl<'a> Output<'a> {
     }
 
     pub fn authenticated(&self) -> bool {
-        self.upload
-            .as_ref()
-            .is_some_and(collector::Upload::is_ready)
+        self.upload.as_ref().is_some_and(Upload::is_ready)
     }
 
     pub fn offer_syslog(
@@ -155,7 +152,7 @@ impl<'a> Output<'a> {
             return Ok(false);
         };
         let admitted = upload.offer_frame(&mut self.reports, now, || {
-            navigation_telemetry::wire::syslog_frame(sequence, read)
+            logging::wire::syslog_frame(sequence, read)
         })?;
         if admitted {
             self.idle_until = None;
@@ -179,7 +176,7 @@ impl<'a> Output<'a> {
         Ok(None)
     }
 
-    fn tls_failed(&mut self, now: Instant, error: collector::UploadError) {
+    fn tls_failed(&mut self, now: Instant, error: UploadError) {
         log::warn!("{} collector retry: {error}", self.product);
         self.upload = None;
         self.idle_until = None;
