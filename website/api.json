@@ -38,6 +38,7 @@
         {"package": "nxrs-boot", "crate": "boot", "path": "hal/boot", "summary": "Reset diagnostics, image staging, trial requests, confirmation, and reboot control."},
         {"package": "nxrs-watchdog", "crate": "watchdog", "path": "hal/watchdog", "summary": "Inherited watchdog cancellation and explicit runtime watchdog control."},
         {"package": "nxrs-display", "crate": "display", "path": "hal/display", "summary": "Exclusive display ownership and synchronous RGB565 rectangle output."},
+        {"package": "nxrs-button", "crate": "button", "path": "hal/button", "summary": "Named momentary-button state, event-driven acquisition, and joined shutdown."},
         {"package": "nxrs-touch", "crate": "touch", "path": "hal/touch", "summary": "Named touchscreen access, exclusive event acquisition, and joined shutdown."},
         {"package": "nxrs-execution", "crate": "execution", "path": "hal/execution", "summary": "Configured scheduling policy for the calling thread."}
       ]
@@ -73,7 +74,7 @@
       "id": "devices",
       "title": "Device selection",
       "packages": [
-        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery, LED, display, touch, audio and camera accessors selected by product configuration."}
+        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery, LED, display, touch, button, audio and camera accessors selected by product configuration."}
       ]
     },
     {
