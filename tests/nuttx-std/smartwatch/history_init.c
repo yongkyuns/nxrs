@@ -15,7 +15,7 @@ static uint8_t g_settings[16384];
 static uint8_t g_records[8192];
 
 int tracker_sim_imu_register(void);
-int ppg_fixture_register(void);
+int ppg_fixture_register_clocked(void);
 int temperature_fixture_register(int bus);
 int nsh_main(int argc, char *argv[]);
 
@@ -70,7 +70,7 @@ int smartwatch_history_init(int argc, char *argv[])
   int ret = tracker_sim_imu_register();
   if (ret >= 0)
     {
-      ret = ppg_fixture_register();
+      ret = ppg_fixture_register_clocked();
     }
   if (ret >= 0)
     {

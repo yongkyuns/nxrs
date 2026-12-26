@@ -53,13 +53,13 @@ These are current entry points, not a universal HAL template. The [Rust API refe
 | --- | --- | --- |
 | `nxrs-messaging` / `messaging` | `bounded`, `Sender`, `Inbox::wait` | Default `channels` feature supplies a task-context wrapper around standard bounded channels |
 | Rust `std::net` | `UdpSocket` and `TcpStream` | Ordinary socket I/O |
-| `nxrs-storage` / `storage` | `Storage` | Frame-record acceptance and flush contract; ordinary files can still use std directly |
-| `nxrs-storage` / `storage` | `recording::FileRecorder::create_new` | Explicit `recording` feature; queued directory recording with bounded buffers |
-| `nxrs-storage` / `storage` | `create_record_file` | Configured synchronous NuttX record-file acquisition; unbound acquisition reports `Unsupported` |
+| `nxrs-media-recording` / `media_recording` | `Storage` | Frame-record acceptance and flush contract; ordinary files can still use std directly |
+| `nxrs-media-recording` / `media_recording` | `recording::FileRecorder::create_new` | Explicit `recording` feature; queued directory recording with bounded buffers |
+| `nxrs-media-recording` / `media_recording` | `recording::record_file` | Synchronous append and rollback to an exclusively created file |
 | `nxrs-led` / `led` | `Led::supported`, `Led::set`, `open` | Synchronous typed controls; availability and indices depend on the selected provider |
 | `nxrs-console` / `console` | `open` returning a readable/writable resource | Configured commissioning console; native setup and ownership stay in its provider |
 
-Source and detailed contracts: [messaging](../../shared/messaging/src/lib.rs), [record storage](../../hal/storage/README.md), [LED controls](../../hal/led/src/api.rs), and [console](../../hal/console/src/platform/mod.rs).
+Source and detailed contracts: [messaging](../../shared/messaging/src/lib.rs), [record storage](../../service/media-recording/README.md), [LED controls](../../hal/led/src/api.rs), and [console](../../hal/console/src/platform/mod.rs).
 
 Generate local Rust documentation for the messaging library from the NXRS checkout.
 
@@ -77,7 +77,7 @@ Check these in order when a capability is unavailable.
 2. **Does this configuration bind the hardware capability?** The profile selects supported implementations and resources.
 3. **Can it be acquired now?** The constructor or acquisition call reports actual resource availability and initialization errors.
 
-`camera::replay` and `storage::recording` are optional software features. Enable them on their respective Cargo dependencies to use real files, including in a test with a mock device binding. TCP and UDP use `std::net` on a target with the required networking support.
+`camera::replay` and `media_recording::recording` are optional software features. Enable them on their respective Cargo dependencies to use real files, including in a test with a mock device binding. TCP and UDP use `std::net` on a target with the required networking support.
 
 For a capability that must exist, an application can declare `required-capabilities` in its manifest so the build rejects a missing binding. Optional capabilities are handled at acquisition. A mock binding can satisfy configuration checks in a test profile; that check is separate from physical device operation. See [Required and optional devices](profiles.md#required-and-optional-devices).
 

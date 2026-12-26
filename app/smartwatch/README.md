@@ -233,7 +233,10 @@ NXRS_PLATFORM=macos-tls NXRS_TEST_PYTHON=/path/to/python3.14 \
 ```
 
 Native SIM exercises actual LCDDEV, UINPUT, BMI270, MAX30208 and RAMMTD/NVS
-I/O. The reused optical FIFO model supplies a stationary 60 BPM pulse for the
+I/O. The history fixture uses periodic FIFO acquisition and the optical model
+creates conversions from elapsed device time, independent of task scheduling.
+The separate optical fixture checks GPIO interrupt delivery. The history model
+supplies a stationary 60 BPM pulse for the
 first summary and motion-invalidated pulse for the second. The test uses two
 real one-minute observations with a local alarm in each run, reopens full storage and
 independently checks the raw NOR records and checksums. It also verifies joined
@@ -252,13 +255,14 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-history/nuttx/nuttx --history
 ```
 
-All three native commands passed with the current recorder. Both one-minute
-records matched the independent byte/CRC oracle, including distinct source IDs,
-36.25°C and the independent pulse validity. On SIM the history screen and return
-reached the expected LCDDEV pixels in 480 and 472 microseconds respectively.
-The storage task's observed high-water was 2,680 bytes (69,200-byte SIM reservation).
+The clocked history fixture (`96dcf289`) passed both one-minute summaries
+and full-storage reopen. The records matched the independent byte/CRC oracle,
+including distinct source IDs, 36.25°C and pulse validity. On SIM the history
+screen and return reached the expected LCDDEV pixels in 489 and 471 µs.
+Storage stack high-water was 2,680 bytes (69,192-byte SIM reservation).
 Whole-SIM heap returned to 1,398,048 bytes after each run, 512 bytes above its
-first-use baseline, with peak 1,962,832 bytes and no retained watch tasks.
+first-use baseline, with peak 1,892,136 bytes and no retained watch tasks.
+These measurements apply to the fixture without a synthetic injector thread.
 
 Physical timing, panel/touch, power policy, secure credential provisioning and
 native radio admission remain [#674](https://github.com/yongkyuns/nxrs/issues/674)

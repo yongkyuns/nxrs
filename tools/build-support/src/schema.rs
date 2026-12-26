@@ -193,7 +193,7 @@ fn length(schema: &Value, length: usize, suffix: &str) -> Result<()> {
 pub fn discover(root: &Path, selected: Option<&Profile>, manifest: Option<&Path>) -> Result<Value> {
     let mut providers = BTreeMap::new();
     for &capability in profile::CAPABILITIES {
-        let data = profile::manifest(&root.join("hal").join(capability).join("Cargo.toml"))?;
+        let data = profile::manifest(&profile::capability_directory(root, capability)?.join("Cargo.toml"))?;
         let declared = data["package"]["metadata"]["nxrs"]["platforms"]
             .as_array()
             .ok_or("HAL has no platforms")?;

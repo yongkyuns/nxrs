@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
-use time::Control;
+use os::clock::Control;
 
 const QUANTUM: Duration = Duration::from_micros(1);
 
@@ -129,7 +129,7 @@ pub enum Error {
     StepRequired {
         offset_us: i64,
     },
-    Backend(time::Error),
+    Backend(os::clock::Error),
 }
 
 /// One synchronous mutation owner with exactly N source slots, no allocations,
@@ -263,7 +263,7 @@ impl<C: Control, const N: usize> Controller<C, N> {
 
     /// Invalidate observations even when cancellation fails. The caller must
     /// handle that failure before sleeping. Drop does not perform this work.
-    pub fn suspend(&mut self) -> Result<(), time::Error> {
+    pub fn suspend(&mut self) -> Result<(), os::clock::Error> {
         self.suspended = true;
         self.observations.fill(None);
         self.status = empty_status(Instant::now(), self.status.initialized, State::Suspended);
