@@ -90,8 +90,25 @@ pub(crate) fn render_instances(
             Some(_) => return Err("PPS requires a GPIO interrupt resource".into()),
             None => String::new(),
         };
+        let optical = if let Some(settings) = &device.ppg {
+            crate::schema::validate_field(&format!("devices.{id}.ppg"), settings)?;
+            let settings_type = binding["settings-type"].as_str().ok_or("missing settings type")?;
+            crate::bindings::validate_implementation(settings_type)?;
+            let fields = settings.as_object().ok_or("invalid settings table")?;
+            let values = fields
+                .iter()
+                .map(|(field, value)| {
+                    let name = field.replace('-', "_");
+                    let value = value.as_u64().ok_or("invalid optical setting")?;
+                    Ok(format!("r#{name}: {value}"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            format!(", ppg = ::r#{dependency}::{settings_type} {{ {} }}", values.join(", "))
+        } else {
+            String::new()
+        };
         source.push_str(&format!(
-            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {reference}{period}{pps});\n"
+            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {reference}{period}{pps}{optical});\n"
         ));
         instances.insert(id, name);
     }

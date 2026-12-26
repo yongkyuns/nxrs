@@ -46,7 +46,9 @@ impl Estimator {
 
     fn process(&mut self, sample: PulseInput, moving: Option<bool>) -> Result<u16, Unavailable> {
         let period = sample.sample_interval_us;
-        if !(15_625..=40_000).contains(&period) {
+        // A nominal 25 Hz divider may produce a slightly longer period
+        // (for example 1,311 cycles of a 32,768 Hz clock).
+        if !(15_625..=40_010).contains(&period) {
             return Err(Unavailable::Invalid);
         }
         self.cadence
