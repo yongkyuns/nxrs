@@ -27,7 +27,8 @@ class AudioBuildEvidenceTests(unittest.TestCase):
             "ESP32S3_M5_CORES3_MIC", "AUDIO_ES7210", "AUDIO", "SYSTEM_NXRECORDER",
             "ESPRESSIF_I2S0_RX", "ESPRESSIF_I2S0_MCLK", "ESPRESSIF_I2S0_ROLE_MASTER")})
         self.mic.update({"ESPRESSIF_I2S0_SAMPLE_RATE": "16000",
-                         "ES7210_BUFFER_SIZE": "1024", "ES7210_NUM_BUFFERS": "4"})
+                         "ES7210_BUFFER_SIZE": "1024", "ES7210_NUM_BUFFERS": "4",
+                         "USEC_PER_TICK": "1000"})
         self.symbols = "\n".join("40000000 T " + name for name in CHECK.SYMBOLS)
 
     def config(self, settings):

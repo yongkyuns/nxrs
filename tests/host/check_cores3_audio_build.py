@@ -52,7 +52,8 @@ def verify(out, profile, nm_output):
             "ESP32S3_M5_CORES3_MIC", "AUDIO_ES7210", "AUDIO", "SYSTEM_NXRECORDER",
             "ESPRESSIF_I2S0_RX", "ESPRESSIF_I2S0_MCLK", "ESPRESSIF_I2S0_ROLE_MASTER")})
         required.update({"ESPRESSIF_I2S0_SAMPLE_RATE": "16000",
-                         "ES7210_BUFFER_SIZE": "1024", "ES7210_NUM_BUFFERS": "4"})
+                         "ES7210_BUFFER_SIZE": "1024", "ES7210_NUM_BUFFERS": "4",
+                         "USEC_PER_TICK": "1000"})
         forbidden.update({"ESPRESSIF_I2S0_TX", "ESPRESSIF_I2S1", "AUDIO_EXCLUDE_STOP",
                           "AUDIO_MULTI_SESSION", "ESP32S3_SPIRAM"})
     else:

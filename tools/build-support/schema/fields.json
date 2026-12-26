@@ -281,7 +281,8 @@
       "type": "object",
       "description": "Display endpoint.",
       "properties": {
-        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+        "device": {"type": "string", "description": "Registered NuttX device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "interface": {"type": "string", "description": "NuttX LCD character-device interface or ILI9342C command/data SPI interface.", "enum": ["lcddev", "ili9342c-spi"], "default": "ili9342c-spi"}
       },
       "additionalProperties": false,
       "required": ["device"]

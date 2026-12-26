@@ -3,6 +3,7 @@ name = "nxrs-display-qualification"
 version.workspace = true
 edition.workspace = true
 publish = false
+default-run = "nxrs-display-qualification"
 
 [dependencies]
 nxrs-device = { path = "../../../platform", features = ["display"] }

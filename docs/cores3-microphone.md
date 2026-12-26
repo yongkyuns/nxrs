@@ -112,21 +112,26 @@ independent microphone response from identical/nonzero buffers alone.
 
 ## Startup errors and firmware qualification
 
-The boot probe cannot establish codec availability at the time recording starts.
-`0211-es7210-startup-errors.patch` makes gain/reset programming return at the first
-failed I2C write and makes stream start propagate that error before entering I2S. A failed I2S setup
-also returns immediately; if START succeeded, the driver attempts STOP
-before returning. No capture buffers are submitted on these failure paths.
-A later start attempts the complete reset again. Register values, write order,
-and successful-path delays are unchanged.
+The boot probe confirms I2C acknowledgement. The startup patch
+`0211-es7210-startup-errors.patch` enables the analog supply circuitry and
+the ADC1/2 pair, gates unused ADC3/4 in stereo mode, and configures the external
+256fs clock. The original reset sequence set the analog and ADC power-down
+bits, which contradicted the ES7210 register definitions. The new sequence is
+based on those definitions and M5Stack's standard-I2S CoreS3 configuration.
+The profile uses the same 1 ms kernel tick as the other CoreS3 profiles.
 
-The native startup witness extracts the actual startup routines, applies the startup-error patch in an isolated copy, and compiles the routines with fault-injected native
-calls. Its independent oracle checks all 30 register writes. It covers 240
-write-failure/retry cases across both session signatures, two error values and
-zero/positive successful I2C return conventions. Eight success controls compare
-the original and patched sequences; two negative controls require the original
-driver to fail the same error oracle. This does not test the audio upper-half
-state machine, I2S implementation, DMA, or target ABI.
+The patch also returns the first failed I2C write or I2S setup operation.
+If START succeeded before a later I2S setup failure, the driver attempts STOP.
+No capture buffers are submitted on those paths. Retrying starts with a fresh
+codec reset.
+
+The host test extracts the actual startup routines, applies the patch to an
+isolated copy, and compiles them with fault-injected native calls. Its register
+oracle checks all 31 writes, every write failure and retry, both session
+signatures, two error values and zero/positive I2C return conventions. It checks
+the four I2S setup failure points and requires the original driver to fail the
+same oracle. Native DMA, stop and upper-half behavior still require separate
+tests.
 
 Run against the **pristine pinned submodule**, not an already-patched build tree:
 
@@ -178,8 +183,8 @@ Before promoting this path from draft/bring-up support, retain evidence for:
 4. Repeated record/stop and restart, bounded stop latency, stable free memory,
    and timeout/fault behavior. Test a second attempted recorder session.
 
-The startup-error patch fixes codec reset/gain write error propagation, not the full native
-streaming lifecycle. I2S receive failure reporting, asynchronous DMA error
+The startup patch corrects codec power and clock settings and returns startup
+errors. I2S receive failure reporting, asynchronous DMA error
 delivery, stop/callback quiescence and broader channel/format capability claims
 still need qualification or correction before a production Rust audio HAL.
 
@@ -199,5 +204,7 @@ hardware checks in this guide.
 - [M5Stack CoreS3 documentation](https://docs.m5stack.com/en/core/CoreS3).
 - [CoreS3 v1.0 schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/490/Sch_M5_CoreS3_v1.0.pdf), power and audio sheets.
 - [M5Unified AXP2101 voltage/enable implementation](https://github.com/m5stack/M5Unified/blob/master/src/utility/power/AXP2101_Class.inl).
+- [ES7210 datasheet, registers 0x00–0x08 and 0x40–0x4c](https://files.waveshare.com/wiki/common/ES7210_DS.pdf).
+- [M5Stack CoreS3 microphone configuration](https://github.com/m5stack/M5Unified/blob/master/src/M5Unified.inl).
 - [Pinned NuttX ES7210 driver](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/audio/es7210.c).
 - [Pinned NuttX ES7210 board example](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/xtensa/esp32s3/lckfb-szpi-esp32s3/src/esp32s3_board_es7210.c).
