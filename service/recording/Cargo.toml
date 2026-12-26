@@ -1,0 +1,17 @@
+[package]
+name = "nxrs-recording-service"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "recording"
+
+[dependencies]
+nxrs-flash = { path = "../../hal/flash" }
+
+[dev-dependencies]
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "allocations"
+harness = false

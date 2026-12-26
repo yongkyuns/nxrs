@@ -412,6 +412,14 @@
           ],
           "type": "string"
         },
+        "button": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
         "camera": {
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
