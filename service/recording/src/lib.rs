@@ -320,6 +320,26 @@ impl<P: Partition> History<P> {
         ))
     }
 
+    fn erase_if_needed(&mut self, start: u32, scratch: &mut [u8]) -> Result<(), Error> {
+        let size = self.layout.geometry.erase_size;
+        let mut offset = 0;
+        while offset < size {
+            let chunk = ((size - offset) as usize).min(scratch.len());
+            self.partition.read(start + offset, &mut scratch[..chunk])?;
+            if scratch[..chunk].iter().any(|byte| *byte != 0xff) {
+                return self
+                    .partition
+                    .erase(start, size)
+                    .map_err(|cause| Error::WriteFailed {
+                        phase: WritePhase::Erase,
+                        cause,
+                    });
+            }
+            offset += chunk as u32;
+        }
+        Ok(())
+    }
+
     /// Program one complete batch and its commit footer, in that order.
     ///
     /// This call is synchronous. On success the raw NOR provider has confirmed
@@ -354,15 +374,11 @@ impl<P: Partition> History<P> {
         let header = Header::encode(cursor, meta, payload.len() as u32);
         let footer = Footer::encode(cursor, &header, payload);
 
-        // Even an unused slot may contain an interrupted program. Erase
-        // once per batch; never program a region with unknown prior state.
+        // An unused ID may still contain an interrupted program. Verify
+        // the whole sector before skipping erase; header/footer alone do
+        // not establish that its payload is blank.
         let result = self
-            .partition
-            .erase(start, self.layout.geometry.erase_size)
-            .map_err(|cause| Error::WriteFailed {
-                phase: WritePhase::Erase,
-                cause,
-            })
+            .erase_if_needed(start, scratch)
             .and_then(|()| {
                 program(&mut self.partition, start, &header, payload, scratch, unit).map_err(
                     |cause| Error::WriteFailed {

@@ -17,9 +17,10 @@ use std::{
     time::Duration,
 };
 
-// Eight 20 ms PCM blocks plus shared control events. Overload ends capture
-// at its first rejected block. No per-block allocation.
-const CAPACITY: usize = 8;
+// Ten 20 ms PCM blocks cover the 200 ms recording budget, with two more
+// slots for shared control events. Overload ends capture at its first
+// rejected block. No per-block allocation.
+const CAPACITY: usize = 12;
 const START_TIMEOUT_US: u64 = 500_000;
 const BLOCK_TIMEOUT_US: u64 = 200_000;
 const POWER_REFRESH_US: u64 = 1_000_000;
