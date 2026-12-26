@@ -1,7 +1,7 @@
 //! Portable composition and joined retirement of the watch capabilities.
 use crate::{
     activity::{Activity, RETIRE_RETRY},
-    Failure, OwnerEvent, Snapshot, Watch,
+    optical, Failure, OwnerEvent, Snapshot, Watch,
 };
 use battery::Device as _;
 use display::Device as _;
@@ -103,7 +103,7 @@ impl Drop for TouchInput {
     }
 }
 
-/// Run the watch with the selected display, touch and optional battery.
+/// Run the watch with the selected display and optional sensor/input capabilities.
 pub fn run() -> Result<(), Failure> {
     let display = device::display::primary_display()
         .open()
@@ -118,11 +118,24 @@ pub fn run() -> Result<(), Failure> {
         updates: updates.clone(),
         missed: false,
     };
-    let mut touch = device::touch::primary_touch()
-        .open(move |event| touch_input.deliver(event))
-        .map_err(Failure::Touch)?;
+    let mut touch =
+        match device::touch::primary_touch().open(move |event| touch_input.deliver(event)) {
+            Ok(session) => Some(session),
+            Err(touch::Error::Unsupported) => None,
+            Err(error) => return Err(Failure::Touch(error)),
+        };
+    let (motion, [motion_reader]) =
+        messaging::latest::channel(health_service::MotionWindow::default());
+    let optical_updates = updates.clone();
+    let mut optical = optical::start(device::ppg(), motion_reader, move || {
+        optical_updates.notify()
+    });
     let health_updates = updates.clone();
-    let mut activity = Activity::start(device::imu(), move || health_updates.notify());
+    let mut activity = Activity::start(
+        device::imu(),
+        (!optical.is_quiescent()).then_some(motion),
+        move || health_updates.notify(),
+    );
     let mut clock = ClockCache {
         reading: Snapshot::default(),
         next: Instant::now(),
@@ -132,28 +145,39 @@ pub fn run() -> Result<(), Failure> {
             .signals
             .refresh_pending
             .store(false, Ordering::Release);
-        if updates.signals.touch_closed.load(Ordering::Acquire) {
+        if touch.is_some() && updates.signals.touch_closed.load(Ordering::Acquire) {
             return Err(Failure::TouchClosed);
         }
         clock.refresh(Instant::now(), clock_report);
         let now = Instant::now();
-        let (activity_view, deadline) = activity.reading(now);
+        let (activity_view, activity_deadline) = activity.reading(now);
+        let (pulse, pulse_deadline) = optical.reading(now);
         let mut reading = clock.reading;
-        reading.steps = activity_view.steps(Instant::now());
-        Ok((
-            reading,
-            deadline.map_or(clock.next, |deadline| deadline.min(clock.next)),
-        ))
+        reading.steps = activity_view.steps(now);
+        reading.heart_rate_bpm = pulse.and_then(|(bpm, segment)| {
+            (activity_view.stationary_segment(now) == Some(segment)).then_some(bpm)
+        });
+        let deadline = activity_deadline
+            .into_iter()
+            .chain(pulse_deadline)
+            .fold(clock.next, Instant::min);
+        Ok((reading, deadline))
     });
-    if let Err(error) = touch.request_stop() {
-        eprintln!("smartwatch touch stop: {error:?}");
+    if let Some(touch) = &mut touch {
+        if let Err(error) = touch.request_stop() {
+            eprintln!("smartwatch touch stop: {error:?}");
+        }
     }
     let mut imu_error = None;
+    let mut optical_error = None;
     loop {
         if let Err(error) = activity.stop() {
             imu_error.get_or_insert(error);
         }
-        if activity.is_quiescent() {
+        if let Err(ppg::JoinError::Fault(fault)) = optical.stop() {
+            optical_error.get_or_insert(fault);
+        }
+        if activity.is_quiescent() && optical.is_quiescent() {
             break;
         }
         // The retained owner sender keeps this wait point open during teardown.
@@ -162,11 +186,16 @@ pub fn run() -> Result<(), Failure> {
     if let Some(error) = imu_error {
         eprintln!("smartwatch IMU join: {error:?}");
     }
-    if let Err(error) = touch.join() {
-        if matches!(&result, Err(Failure::TouchClosed)) {
-            return Err(Failure::Touch(error));
+    if let Some(fault) = optical_error {
+        eprintln!("smartwatch optical join: {fault:?}");
+    }
+    if let Some(touch) = &mut touch {
+        if let Err(error) = touch.join() {
+            if matches!(&result, Err(Failure::TouchClosed)) {
+                return Err(Failure::Touch(error));
+            }
+            eprintln!("smartwatch touch join: {error:?}");
         }
-        eprintln!("smartwatch touch join: {error:?}");
     }
     result
 }

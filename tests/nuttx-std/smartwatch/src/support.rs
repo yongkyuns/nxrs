@@ -46,9 +46,13 @@ pub fn check_page(tab: u16, content: [Pixel; 3]) {
 }
 
 pub fn wait_pixels(expected: &[Pixel]) {
+    wait_pixels_for(expected, 5000);
+}
+
+pub fn wait_pixels_for(expected: &[Pixel], timeout_ms: u32) {
     // SAFETY: The model reads these borrowed expected pixels until the bounded wait returns.
     assert_eq!(
-        unsafe { lcd_lab_wait_pixels(expected.as_ptr(), expected.len(), 5000) },
+        unsafe { lcd_lab_wait_pixels(expected.as_ptr(), expected.len(), timeout_ms) },
         0,
         "panel did not reach expected pixels"
     );

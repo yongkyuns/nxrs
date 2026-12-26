@@ -2706,6 +2706,7 @@ dependencies = [
  "nxrs-health-service",
  "nxrs-imu",
  "nxrs-messaging",
+ "nxrs-ppg",
  "nxrs-text",
  "nxrs-touch",
  "nxrs-ui-service",

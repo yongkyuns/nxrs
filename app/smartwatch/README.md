@@ -3,8 +3,9 @@
 The watch reference application displays the device's UTC time, battery
 estimate, wellness readings and notification count on a 240×240 RGB565
 screen. Touch switches between the watch face, activity values and alerts.
-The entry point acquires the display, touch, optional battery and optional
-activity IMU through the portable device catalogue. The application uses the existing UI strip surface,
+The entry point requires the display and accepts optional touch, battery,
+activity IMU and optical PPG through the portable device catalogue. A watch
+without touch can still display the clock and health readings. The application uses the existing UI strip surface,
 bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
 missing or stale data represented by absent values.
 
@@ -122,13 +123,45 @@ touch/display owner remains active. The watch joins the failed IMU session;
 if retirement is incomplete, it retains ownership and retries after 20 ms
 through the existing inbox wait. Shutdown also joins the IMU before returning.
 
-The added estimator is 248 bytes on the host, with one setup allocation for
-the latest reader and one shared pair of notification flags. No extra worker
+Activity uses a dedicated fixed-storage estimator, a latest reader and one
+shared pair of notification flags. The original combined health estimator
+measured 248 bytes on the host; the split owners need matched measurement. No extra worker
 is added beyond the existing IMU acquisition task (3,584-byte stack reservation
 on 32-bit targets, 32 KiB on 64-bit targets). Actual target allocation sizes,
 stack high-water and cycle costs still require matched Nordic measurement.
 
-The optical pulse and skin temperature acquisition, recorder, authenticated
+The optional optical sensor owns its SPI FIFO and acquisition task. Its
+ordered callback runs the reusable pulse estimator. The IMU owner publishes
+one fixed-size latest stationary interval directly to it, so no raw sample
+queue, shared processing lock or additional service worker is needed. The
+complete estimated optical timestamp interval must have recent stationary
+evidence. A new movement segment invalidates preceding pulse estimates even
+if the optical owner missed intermediate latest-value updates. The screen
+also expires pulse values from their conservative capture age within 200 ms
+and hides them when motion evidence is unavailable. Both acquisition
+sessions retire before returning. The optical FIFO/provider tests are in
+[the PPG HAL guide](../../hal/ppg/README.md). A combined native SIM fixture
+uses the same SPI/GPIO and BMI270 I2C register models and tests the actual
+pulse glyph, motion invalidation and joined sensor retirement:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
+  --bin optical --profile nuttx-sim-smartwatch-optical \
+  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
+  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
+  --target-c-source tests/nuttx-std/smartwatch/optical_init.c \
+  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --target-c-source tests/nuttx-std/ppg/sim_init.c \
+  --out target/nuttx-sim-watch-optical
+python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-optical/nuttx/nuttx --optical
+```
+
+The combined AArch64 Mac NuttX SIM image passed two consecutive runs with
+no reboot, including the 60 BPM glyph, motion invalidation, and joined
+retirement. It passed all 134 ABI and math-provider checks. The Cortex-M33
+reference build also linked the selected display, BMI270 and MAX86141
+providers (191,208 bytes flash, 9,416 bytes linker static SRAM). Physical
+optical measurements and runtime budgets still need qualification. The optional skin temperature acquisition, recorder, authenticated
 peer, notification content, alarm,
 power-policy and Nordic display/touch driver work
 remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its

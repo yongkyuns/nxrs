@@ -258,6 +258,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
                 expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}
                 expected["nuttx-sim-smartwatch-activity"] = {"display": "nuttx", "touch": "nuttx", "imu": "nuttx"}
+                expected["nuttx-sim-smartwatch-optical"] = {**expected["nuttx-sim-smartwatch-activity"], "ppg": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
                 expected["nuttx-sim-ppg"] = {"ppg": "nuttx"}
                 expected["nrf5340-codec-comparison"] = {}
