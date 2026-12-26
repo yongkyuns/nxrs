@@ -239,7 +239,10 @@ impl Tools {
     fn select(root: &Path, target: &str, profile: &Profile, firmware: bool) -> Result<Self> {
         let esp = target == "xtensa-esp32s3-nuttx";
         let sim = target == "aarch64-nuttx-sim-darwin";
-        if !esp && !sim && !matches!(target, "thumbv8m.main-nuttx-eabi" | "thumbv8m.main-nuttx-eabihf") {
+        if !esp && !sim && !matches!(
+            target,
+            "thumbv7em-nuttx-eabihf" | "thumbv8m.main-nuttx-eabi" | "thumbv8m.main-nuttx-eabihf"
+        ) {
             return Err("unsupported NuttX std target".into());
         }
         if sim
@@ -1302,6 +1305,12 @@ fn build_or_prepare(
         .env("NXRS_APP_PRIORITY", app.priority.to_string())
         .env("NXRS_APP_STACKSIZE", app.stack.to_string())
         .env("NUTTX_STD_LINK_LOG", out.join("rust-link.json"));
+    // The NuttX standard library already uses this verified private libc
+    // source. A Cargo path override also gives normal application dependencies
+    // those exact NuttX ABI fixes while retaining the checked-in lockfile.
+    cargo
+        .arg("--config")
+        .arg(sdk::libc_override_config(&sysroot)?);
     build::configure_profile(&mut cargo, &out, root, p, target, "nuttx")?;
     if tools.esp {
         cargo.env(

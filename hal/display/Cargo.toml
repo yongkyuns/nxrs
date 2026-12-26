@@ -2,13 +2,13 @@
 name = "nxrs-display"
 version.workspace = true
 edition.workspace = true
-build = "../../tools/build-support/cargo/hal.rs"
+build = "../../tools/build-support/cargo/capability.rs"
 
 [lib]
 name = "display"
 
 [package.metadata.nxrs]
-kind = "hal-capability"
+kind = "capability"
 platforms = ["nuttx"]
 
 [dependencies]

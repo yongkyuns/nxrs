@@ -238,11 +238,17 @@ class HalBoundariesTests(unittest.TestCase):
     def test_gnss_uses_driver_declarations_and_retains_canonical_ownership(self):
         for relative in ("platform/Cargo.toml", "tools/build-support/cargo/composition.rs",
                          "platform/src/nuttx/gnss.rs", "driver/ubx/Cargo.toml",
-                         "driver/ubx/bindings.toml", "driver/bmi270/Cargo.toml",
-                         "driver/lsm6dso/Cargo.toml", "driver/axp2101/Cargo.toml",
-                         "hal/gnss/Cargo.toml",
+                         "driver/ubx/bindings.toml", "hal/gnss/Cargo.toml",
                          "hal/gnss/src/platform/nuttx/mod.rs"):
             self.write(relative, (ROOT / relative).read_text())
+        # Include manifests for registered drivers so the test remains independent
+        # of the number of other device types admitted by the catalogue.
+        manifest = tomllib.loads((ROOT / "platform/Cargo.toml").read_text())
+        dependencies = manifest["target"]['cfg(target_os = "nuttx")']["dependencies"]
+        for dependency in dependencies.values():
+            if isinstance(dependency, dict) and "package" in dependency and "path" in dependency:
+                path = (ROOT / "platform" / dependency["path"] / "Cargo.toml").resolve()
+                self.write(path.relative_to(ROOT), path.read_text())
         self.assertEqual(CHECK.inspect_generated_imu_factory(self.root), [])
         runtime = self.root / "hal/gnss/src/platform/nuttx/mod.rs"
         original = runtime.read_text()
@@ -300,7 +306,7 @@ class HalBoundariesTests(unittest.TestCase):
         self.assertTrue(any('beside its owning Rust provider' in error for error in self.errors()))
 
     def test_shared_tls_sdk_is_still_limited_to_native_abi_glue(self):
-        name = 'hal/tls/src/sdk/ffi/sdk.c'
+        name = 'shared/tls/src/sdk/ffi/sdk.c'
         self.write('hal/ffi-boundaries.toml', f'[[bridge]]\npath="{name}"\nkind="abi"\nreason="PSA header constants/layout"\n')
         source = self.write(name, 'unsigned context_size(void) { return sizeof(void *); }')
         self.assertEqual(self.errors(), [])
@@ -395,7 +401,7 @@ def capabilities(root):
         directory = root / member
         manifest = tomllib.loads((directory / 'Cargo.toml').read_text())
         metadata = manifest.get('package', {}).get('metadata', {}).get('nxrs', {})
-        if metadata.get('kind') == 'hal-capability':
+        if metadata.get('kind') == 'capability':
             yield directory
 
 
@@ -445,12 +451,12 @@ class WiringNegativeControls(unittest.TestCase):
     def test_inventory_follows_workspace_metadata_not_a_named_hal_list(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["hal/new-device","shared/data"]\n')
-            for name, metadata in [('hal/new-device', '[package.metadata.nxrs]\nkind="hal-capability"\n'), ('shared/data', '')]:
+            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["hal/new-device","shared/native-support","shared/data"]\n')
+            for name, metadata in [('hal/new-device', '[package.metadata.nxrs]\nkind="capability"\n'), ('shared/native-support', '[package.metadata.nxrs]\nkind="capability"\n'), ('shared/data', '')]:
                 path = root / name
                 path.mkdir(parents=True)
                 (path / 'Cargo.toml').write_text('[package]\nname="fixture"\n' + metadata)
-            self.assertEqual(list(capabilities(root)), [root / 'hal/new-device'])
+            self.assertEqual(list(capabilities(root)), [root / 'hal/new-device', root / 'shared/native-support'])
 
 
 class RepositoryHalOrganization(unittest.TestCase):

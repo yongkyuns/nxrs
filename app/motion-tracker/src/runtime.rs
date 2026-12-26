@@ -13,10 +13,10 @@ use connectivity::Endpoint;
 use display::Device as _;
 use maps::Zoom;
 use messaging::{bounded, Sender};
-use navigation_telemetry::observations::{
+use navigation::observations::{
     publication, Observation, ObservationPublishers, ObservationReader,
 };
-use navigation_telemetry::{Capture, CapturePublisher, CaptureView};
+use navigation::telemetry::{Capture, CapturePublisher, CaptureView};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
@@ -373,7 +373,7 @@ fn start_sensors(
     events: &Sender<Event>,
     reserve_export: bool,
     quiescent: &mut bool,
-) -> Result<StartedSensors<impl time::Control>, Error> {
+) -> Result<StartedSensors<impl os::clock::Control>, Error> {
     use imu::Device as _;
     let primary = device::imu();
     let secondary = device::imu::secondary();
@@ -387,11 +387,13 @@ fn start_sensors(
     // clock/fault state and do not reserve the full-rate export pool.
     let rates = [&primary_scale, &secondary_scale]
         .map(|applied| applied.as_ref().ok().map(|config| config.rate_millihz));
+    let temperature_sources = [primary.supports_temperature(), secondary.supports_temperature()];
     let (capture, [primary_capture, secondary_capture, gnss_capture]) =
         Capture::new(communications::capture(
             [primary_scale, secondary_scale]
                 .map(|applied| applied.ok().and_then(|config| config.counts_scale)),
             rates,
+            temperature_sources,
             reserve_export,
         ))
         .map_err(Error::Capture)?;
@@ -415,6 +417,7 @@ fn start_sensors(
     for result in [
         sensors.start_imu(
             0,
+            reserve_export && temperature_sources[0],
             primary,
             primary_publisher,
             events.clone(),
@@ -441,6 +444,7 @@ fn start_sensors(
     if required.is_ok() && secondary_present {
         if let Err(fault) = sensors.start_imu(
             1,
+            reserve_export && temperature_sources[1],
             secondary,
             secondary_publisher,
             events.clone(),
@@ -611,9 +615,9 @@ fn track(
         // fixed priority. Acquisition and transport have their own deadlines.
         match screen
             .as_ref()
-            .map(|_| execution::configure_current(execution::Priority::Background))
+            .map(|_| os::execution::configure_current(os::execution::Priority::Background))
         {
-            None | Some(Ok(()) | Err(execution::Error::Unsupported)) => {}
+            None | Some(Ok(()) | Err(os::execution::Error::Unsupported)) => {}
             Some(Err(error)) => {
                 log::warn!("motion-tracker display disabled; priority setup: {error:?}");
                 screen = None;
@@ -895,7 +899,7 @@ fn report_battery() -> Result<(), Error> {
     };
     let mut output = io::stdout().lock();
     match status.battery {
-        Some(battery) => match battery.percent {
+        battery::BatteryPresence::Present(battery) => match battery.percent {
             Some(percent) => writeln!(
                 output,
                 "Battery {percent}% ({:?}, {input})",
@@ -907,7 +911,8 @@ fn report_battery() -> Result<(), Error> {
                 battery.charge_state
             ),
         },
-        None => writeln!(output, "No battery detected ({input})"),
+        battery::BatteryPresence::Absent => writeln!(output, "No battery detected ({input})"),
+        battery::BatteryPresence::Unknown => writeln!(output, "Battery presence unavailable ({input})"),
     }
     .map_err(Error::Io)
 }

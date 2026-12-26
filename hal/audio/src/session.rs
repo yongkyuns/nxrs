@@ -1,7 +1,7 @@
 use crate::{Capture, DeviceError, Frame, SAMPLES_PER_BLOCK};
 use std::time::{Duration, Instant};
 
-pub(crate) const BUFFER_COUNT: usize = 2;
+pub(crate) const DEFAULT_BUFFER_COUNT: usize = 2;
 pub(crate) const STOP_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// The native signed little-endian PCM layout. The public capture block stays
@@ -60,7 +60,7 @@ impl InputFormat {
 
 // One execution owner performs all source operations.
 pub(crate) trait Source {
-    fn start(&mut self) -> Result<(), DeviceError>;
+    fn start(&mut self) -> Result<usize, DeviceError>;
     fn submit(&mut self, index: usize) -> Result<(), DeviceError>;
     fn completed(&mut self, until: Instant) -> Result<usize, DeviceError>;
     fn read_samples(
@@ -93,8 +93,8 @@ impl<S: Source> Session<S> {
             .source
             .as_mut()
             .expect("new session owns its source");
-        source.start()?;
-        for index in 0..BUFFER_COUNT {
+        let buffer_count = source.start()?;
+        for index in 0..buffer_count {
             source.submit(index)?;
         }
         Ok(session)

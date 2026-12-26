@@ -8,7 +8,7 @@ use crate::{
     tls::Prepared,
     Error, Result,
 };
-use detection_service::wire::{Version, VideoFrame};
+use person_detection::wire::{Version, VideoFrame};
 use std::{
     os::fd::OwnedFd, os::unix::net::UnixStream as LocalSocket, process::Stdio, time::Duration,
 };

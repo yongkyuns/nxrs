@@ -88,6 +88,29 @@
               "additionalProperties": true,
               "properties": {
                 "compatible": {
+                  "const": "nordic,npm1300"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "address": {
+                  "enum": [
+                    107
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
                   "const": "st,lsm6dso"
                 }
               },
@@ -184,6 +207,7 @@
             "description": "Driver-compatible identifier declared by a device package.",
             "enum": [
               "bosch,bmi270",
+              "nordic,npm1300",
               "st,lsm6dso",
               "u-blox,neo-m9n",
               "x-powers,axp2101-fuel-gauge"
@@ -246,7 +270,7 @@
     },
     "hal": {
       "additionalProperties": false,
-      "description": "Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.",
+      "description": "Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability.",
       "properties": {
         "audio": {
           "description": "Provider name. The value none leaves a capability unbound.",
@@ -275,6 +299,14 @@
           "type": "string"
         },
         "boot": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "button": {
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",
@@ -396,18 +428,6 @@
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",
-            "nuttx"
-          ],
-          "type": "string"
-        },
-        "storage": {
-          "description": "Provider name. The value none leaves a capability unbound.",
-          "enum": [
-            "none",
-            "mock",
-            "linux",
-            "macos",
-            "windows",
             "nuttx"
           ],
           "type": "string"
