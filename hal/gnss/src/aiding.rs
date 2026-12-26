@@ -1,5 +1,8 @@
 //! One bounded request and its retained result for an active receiver session.
 
+mod time;
+pub use time::TimeSample;
+
 use acquisition::Wake;
 use peripheral::gnss::{aiding::Progress, Error, Receiver};
 use std::{

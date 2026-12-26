@@ -16,7 +16,7 @@ fn main() {
 fn run() -> bool {
     use time_sync::{Controller, InitialTime, Observation, Policy, Source, State};
 
-    let Ok(clock) = time::open() else {
+    let Ok(clock) = os::clock::open() else {
         return false;
     };
     let policy = Policy {
