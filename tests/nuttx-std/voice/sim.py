@@ -95,6 +95,7 @@ def verify_records(path):
     expected_id = 1
     clips = []
     current_samples = 0
+    batch_times = []
     for offset in range(0, len(raw), ERASE):
         sector = raw[offset:offset + ERASE]
         if sector == bytes([255]) * ERASE:
@@ -123,6 +124,7 @@ def verify_records(path):
                 assert block == struct.pack("<hBB", 100 + source_block, 0, 0) + bytes(160), (
                     record_id, source_block, block[:4]
                 )
+            batch_times.append((first, timestamp))
             current_samples += count
         else:
             assert fmt == 2 and count == 1 and length == 17 and stream == clip + 1
@@ -130,7 +132,15 @@ def verify_records(path):
             assert reason == 1 and committed == current_samples and committed >= SAMPLES
             assert missing == 2**64 - 1
             clips.append((clip, committed))
+            if len(clips) == 3:
+                assert len(batch_times) >= 6 and committed >= 140 * SAMPLES, (batch_times, committed)
+                first_sample, first_time = batch_times[0]
+                last_sample, last_time = batch_times[-1]
+                observed_hz = (last_sample - first_sample) / SAMPLES * 1_000_000 / (last_time - first_time)
+                print(f"voice-lab extended cadence: {observed_hz:.3f} blocks/s across {len(batch_times)} durable batches")
+                assert 47 <= observed_hz <= 53, observed_hz
             current_samples = 0
+            batch_times.clear()
         expected_id += 1
     assert len(clips) == 3 and current_samples == 0, clips
     print(f"voice-lab: verified {len(clips)} committed clips, exact PCM block bytes: {clips}")
@@ -142,7 +152,7 @@ def main(image):
     with tempfile.TemporaryDirectory(prefix="nxrs-voice-") as directory:
         root = Path(directory)
         root.joinpath("pcm_in0_16000_1_16.pcm").write_bytes(
-            b"".join(struct.pack("<h", 100 + index) * SAMPLES for index in range(150))
+            b"".join(struct.pack("<h", 100 + index) * SAMPLES for index in range(250))
         )
         root.joinpath("pressed.bin").write_bytes(struct.pack("<I", 1))
         root.joinpath("released.bin").write_bytes(struct.pack("<I", 0))
@@ -188,7 +198,7 @@ def main(image):
                             assert b"microphone" in active and b"audio_fake" in active
                             assert LED_OFF not in active
                             active_used, active_peak = console.memory()
-                        console.quiet(0.12, LED_OFF)
+                        console.quiet(3.0 if taps == 2 else 0.12, LED_OFF)
                         console.led(False, console.level(True))
                         console.level(False)
                     else:
