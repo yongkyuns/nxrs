@@ -16,7 +16,7 @@ fn main() {
             "Detector dependencies do not match the product profile. Use the product build frontend, which includes its selected model automatically."
         );
     }
-    nxrs_build_support::configure_hal().unwrap_or_else(|error| panic!("{error}"));
+    nxrs_build_support::configure_capability().unwrap_or_else(|error| panic!("{error}"));
     let value = budget.as_ref().map_or("None".to_owned(), |b| {
         format!(
             "Some({})", b.sample_ms

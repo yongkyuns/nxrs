@@ -1,10 +1,10 @@
-//! Native test owner for the ACTUAL service/stream implementation.
+//! Native test owner for the ACTUAL service/media-stream implementation.
 //! Only image generation/control is synthetic; no HTTP or multipart writer lives here.
 #![forbid(unsafe_code)]
 use camera::{Capture, Format, Frame, PixelFormat};
 use std::{env, fs, io::{self, BufRead, Write}, net::TcpListener, sync::mpsc,
     thread, time::{Duration, Instant}};
-use stream_service::{Options, Server};
+use media_stream::{Options, Server};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut paths: Vec<_> = env::args_os().skip(1).collect();
@@ -80,7 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let objects = if person { r#"[{"class":"person","score_permille":900,"bounds":{"left":100,"top":100,"right":900,"bottom":900}}]"# } else { "[]" };
             format!(r#"{{"api_version":"1","publication_id":{sequence},"emitted_ms":{capture_ms},"presence":"{presence}","localization":true,"latest":{{"frame_sequence":{sequence},"captured_ms":{capture_ms},"inference_us":0,"person_score_permille":{},"objects":{objects},"truncated":false}},"event_count":0,"events":[]}}"#, if person {900} else {100})
         });
-        active = server.poll_with_metadata(now, latest, metadata.as_ref().map(|json| stream_service::Metadata {
+        active = server.poll_with_metadata(now, latest, metadata.as_ref().map(|json| media_stream::Metadata {
             revision: sequence, content_type: "application/vnd.nxrs.detection+json", bytes: json.as_bytes(),
         }))?.active;
         let stats = server.stats();

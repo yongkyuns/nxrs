@@ -150,7 +150,7 @@ fn main() {
         vec![0; BYTES],
         vec![0; BYTES],
         vec![0; BYTES],
-        stream_service::Options::default(),
+        media_stream::Options::default(),
     )
     .unwrap();
     live.start(FORMAT.width, FORMAT.height).unwrap();

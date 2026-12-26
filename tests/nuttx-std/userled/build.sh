@@ -76,7 +76,7 @@ qualification=userled-esp32s3
 provider_path=/dev/nxrs-userled
 lower_half=instrumented-test-not-physical-gpio
 USERLED_PROVENANCE
-sha256sum hal/led/Cargo.toml tools/build-support/cargo/hal.rs hal/led/src/lib.rs hal/led/src/api.rs \
+sha256sum hal/led/Cargo.toml tools/build-support/cargo/capability.rs hal/led/src/lib.rs hal/led/src/api.rs \
   hal/led/src/ownership.rs platform/Cargo.toml platform/src/lib.rs platform/src/nuttx/led.rs \
   hal/led/src/platform/mod.rs hal/led/src/platform/nuttx/mod.rs \
   hal/led/src/platform/nuttx/ffi/userled.c \
