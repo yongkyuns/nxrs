@@ -1157,7 +1157,15 @@ fn app_discovery_reports_a_malformed_manifest() {
     let root = fixture();
     fs::write(root.0.join("app/README.md"), "application examples\n").unwrap();
     fs::create_dir(root.0.join("app/assets")).unwrap();
-    assert_eq!(success(frontend(&root.0, &root.0, &["apps"])), "probe\n");
+    let library = root.0.join("app/library");
+    fs::create_dir_all(library.join("src")).unwrap();
+    fs::write(library.join("Cargo.toml"), "[package]\nname = \"library\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(library.join("src/lib.rs"), "").unwrap();
+    let implicit = root.0.join("app/implicit");
+    fs::create_dir_all(implicit.join("src/bin")).unwrap();
+    fs::write(implicit.join("Cargo.toml"), "[package]\nname = \"implicit\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(implicit.join("src/bin/one.rs"), "fn main() {}\n").unwrap();
+    assert_eq!(success(frontend(&root.0, &root.0, &["apps"])), "implicit\nprobe\n");
 
     fs::create_dir(root.0.join("app/broken")).unwrap();
     let manifest = root.0.join("app/broken/Cargo.toml");

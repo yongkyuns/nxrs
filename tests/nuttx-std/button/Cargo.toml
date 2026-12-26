@@ -1,0 +1,23 @@
+[package]
+name = "nxrs-std-button"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[package.metadata.nxrs]
+qualification-only = true
+required-capabilities = ["button", "led"]
+
+[package.metadata.nxrs.firmware]
+command = "button_capture"
+stack-size = 8192
+
+[dependencies]
+nxrs-button = { path = "../../../hal/button" }
+nxrs-device = { path = "../../../platform", features = ["button", "led"] }
+nxrs-led = { path = "../../../hal/led" }
+nxrs-messaging = { path = "../../../shared/messaging" }
+
+[[bin]]
+name = "button-capture"
+path = "src/main.rs"

@@ -119,6 +119,100 @@ deadline, connection teardown, and lease expiry as ephemeral pairing.
 Credential generation, storage, rotation and subsequent listener admission
 remain product policy.
 
+## Bounded control, live data and history transfer
+
+The optional `ble-transfer` feature exposes `ble::transfer::Transfer` for
+products that need both current samples and resumable committed recordings.
+It advances the existing caller-owned `Pairing` and its TLS byte stream.
+No second radio owner or worker is created.
+
+Call `Transfer::service(&mut pairing, now)` on the product's communication
+turn. When `Turn.progressed` is true, service another bounded turn after
+handling product events; buffered TLS bytes and a completed write may have no
+further readiness notification. When false, wait on existing readiness,
+product wakes, or the earliest `next_deadline()` and Pairing deadlines.
+WouldBlock alone does not request another turn. A returned control carries
+its authenticated peer lifetime
+and monotonically increasing command ID. The product defines the payload
+meaning and verifies the current `pairing.authenticated_peer()` again before
+performing a delayed action. Use that identity when offering any response
+or live block. Queue admission returns Busy without changing the pending
+message. A disconnected or replaced peer discards all of its pending frames,
+control IDs and record progress; the next authenticated peer explicitly resumes.
+There is no unauthenticated transfer entry point.
+
+For a history request, claim `take_history_request()` and send the cursor to
+the storage owner. That owner uses the [recording service](../recording/README.md)
+to read and validate a complete committed batch. Supply its returned metadata
+and payload to `offer_history(demand, record, bytes)`, which retains only a
+bounded chunk. Use `offer_history_status` when the record cannot be read. A
+peer must acknowledge the exact next byte offset of each chunk before the
+next demand is issued. After the final acknowledgement, the peer requests
+the next record or stops. A replacement peer can explicitly resume a
+committed record at an offset it saved. User/peer authorization beyond the
+authenticated Pairing lease, capture session meaning, command execution, local
+record selection and retention policy remain the product's responsibility.
+
+### Version 1 plaintext frame inside TLS
+
+Each little-endian frame has a ten-byte header, containing magic `NW` (two
+bytes), version (one byte, value 1), kind (one byte), body length (`u16`)
+and ID (`u32`). Bodies have these bounds and directions.
+
+| Kind | Direction | Body |
+| --- | --- | --- |
+| 1 Control | Both | 1–64 opaque product bytes; independent control IDs increase per lifetime |
+| 2 Resume | Peer to device | History ID (`u64`), record ID (`u64`), offset (`u32`); nonzero request ID strictly increases across incoming Control and Resume |
+| 3 ACK | Peer to device | Same cursor and next contiguous offset; ID equals the current Resume ID |
+| 4 Live | Device to peer | Source metadata plus 1–220 opaque payload bytes; header ID zero |
+| 5 Record | Device to peer | Cursor and byte offset, total record length (`u32`), source metadata, 1–196 payload bytes; ID equals the current Resume ID |
+| 6 Status | Device to peer | Cursor and requested offset plus one status byte; ID equals the Resume ID, ends request without another ACK |
+
+Source metadata is 36 bytes. It contains stream ID, first sample index and
+monotonic observation time in microseconds (three `u64`), sample count and
+preceding missing count (two `u32`, missing count zero means none and
+`u32::MAX` means unknown), payload format and payload version (two `u16`).
+A 20 ms IMA ADPCM block of 164 bytes uses 210 plaintext bytes with this
+metadata and frame header. Status codes 1 through 8 respectively mean
+Expired, NotCommitted, Incomplete, Corrupt, AmbiguousIdentity, Unavailable,
+WrongHistory and InvalidOffset. Invalid or replayed requests and wrong ACKs
+retire the peer. Product-level application integrity relies on the existing
+authenticated TLS connection.
+
+### Progress and footprint
+
+There is one control, live and history output slot and one small input frame.
+Finish any immutable partial TLS frame and flush before selecting the next
+control, live or history slot, in that priority order. A slow history ACK
+does not block the other slots. A queued history chunk waits for spare
+capacity; once selected, its write/flush has a 100 ms deadline so a stalled
+partial history frame cannot monopolize the stream. At the modeled 10.5 kB/s
+live rate a maximum-size history frame represents about 25 ms of progress;
+the 100 ms deadline is an initial bound with margin, pending RF qualification.
+Control writes have a 500 ms deadline from offer. A live block carries its own
+freshness deadline capped at 500 ms from offer. An expired untouched live block
+is reported explicitly; expiry of a partially admitted frame retires the peer.
+A partial received frame has a two-second deadline. History must progress
+within five seconds from Resume or the previous exact ACK, including a storage
+read, waiting for spare capacity, and the next ACK. A timeout retires the
+peer; the replacement can resume at its last verified offset. Only the existing
+execution owner performs I/O; radio service does not read or erase flash.
+
+The host `Transfer` state is 944 bytes, including 680 bytes of frame storage
+(74-byte control and input frames and two 266-byte output frames). The
+record provider's read buffer is caller-owned. At 50 audio blocks/s the
+wire carries 10.5 kB/s of application plaintext, plus TLS and BLE framing.
+Each offer copies at most one bounded payload into its fixed slot. There is
+no per-frame heap allocation in the protocol code. The deterministic local
+peer tests deliver 1,000 IMA-sized blocks on a controlled 20 ms timeline
+with 64-byte write progress and five 2 ms service turns per block. They
+check independent wire bytes, partial reads and writes, flush stalls,
+prioritized live/control during missing history ACK, bounded history and
+partial-write progress, live expiry, exact resume offsets, retirement and
+invalid/replayed frames. This covers the portable protocol
+state machine. The native authenticated BLE data-plane rate, target stack,
+linked bytes and physical RF are still qualification gates.
+
 ## Build selection
 
 Applications declare the connectivity service dependency. The Wi-Fi and

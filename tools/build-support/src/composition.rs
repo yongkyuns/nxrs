@@ -39,7 +39,8 @@ pub(crate) struct NativeEndpoint {
 }
 
 /// These HALs own one configured endpoint and expose its permanent instance.
-pub(crate) const NATIVE_CAPABILITIES: &[&str] = &["led", "display", "touch", "audio", "camera"];
+pub(crate) const NATIVE_CAPABILITIES: &[&str] =
+    &["led", "display", "touch", "button", "audio", "camera"];
 
 pub(crate) fn native_path(data: &Value, capability: &str) -> Result<String> {
     let path = match data.get(capability) {
@@ -1467,7 +1468,9 @@ mod tests {
     fn fixture_catalogs() -> Catalogs {
         let sdk = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut catalogs = Catalogs::default();
-        for capability in ["imu", "gnss", "led", "display", "touch", "audio", "camera"] {
+        for capability in [
+            "imu", "gnss", "led", "display", "touch", "button", "audio", "camera",
+        ] {
             catalogs
                 .insert(
                     capability,
@@ -1504,6 +1507,7 @@ mod tests {
             ("led", "/dev/userleds"),
             ("display", "/dev/spi2"),
             ("touch", "/dev/input0"),
+            ("button", "/dev/buttons"),
             ("audio", "/dev/audio/pcm_in0"),
             ("camera", "/dev/video0"),
         ] {

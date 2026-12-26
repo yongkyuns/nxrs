@@ -52,6 +52,8 @@ jobs:
         run: python tools/check-architecture.py
       - name: Qualify reusable IMU drivers and device contract
         run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition -p nxrs-touch -p nxrs-display
+      - name: Momentary button acquisition contract
+        run: cargo test --locked -p nxrs-button --lib
       - name: Consolidated probes and typed experiment cases
         run: |
           cargo test --locked -p nxrs-boot --lib
@@ -164,7 +166,10 @@ jobs:
       - name: Real shared file and UDP APIs without hardware admission
         run: |
           cargo test --locked -p nxrs-storage --features recording --test std_recording
+          cargo test --locked -p nxrs-recording-service
           cargo run --locked -p nxrs-std-udp -- pass
+      - name: Voice wearable product owner and BLE framing
+        run: cargo test --locked -p nxrs-voice-wearable
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
       - name: Scan fixture single-wait owner tests

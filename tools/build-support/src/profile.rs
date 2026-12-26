@@ -38,6 +38,7 @@ pub const CAPABILITIES: &[&str] = &[
     "flash",
     "display",
     "touch",
+    "button",
 ];
 pub const HOST_OS: &[&str] = &["linux", "macos", "windows"];
 
@@ -48,8 +49,9 @@ pub struct Diagnostics {
     /// Saved allocation frames change the native chunk header and need a target unwinder.
     pub heap_backtrace_depth: Option<u64>,
 }
-const NUTTX_ENDPOINTS: &[&str] =
-    &["camera", "audio", "watchdog", "wifi", "rtc", "flash", "display", "touch"];
+const NUTTX_ENDPOINTS: &[&str] = &[
+    "camera", "audio", "watchdog", "wifi", "rtc", "flash", "display", "touch", "button",
+];
 #[derive(Debug, Clone)]
 pub struct Profile {
     pub data: Value,
@@ -1785,6 +1787,15 @@ impl Profile {
                             .to_string(),
                     );
                 }
+                if capability == "button" {
+                    env(
+                        "BUTTON_INDEX",
+                        self.data["button"]["index"]
+                            .as_u64()
+                            .ok_or("missing button index")?
+                            .to_string(),
+                    );
+                }
                 if capability == "audio" {
                     let (format, slot) = self.audio_format()?;
                     env("AUDIO_FORMAT", format.into());
@@ -2347,6 +2358,19 @@ mod tests {
             .contains(&"cargo:rustc-env=WATCHDOG_MODE=runtime".into()));
         profile.data["watchdog"]["mode"] = json!("auto");
         assert!(profile.validate_resources().is_err());
+    }
+
+    #[test]
+    fn button_profile_admits_one_registered_index() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "nrf5340-dk-buttons").unwrap();
+        let output = profile.cargo_output(&root, "button", "nuttx").unwrap();
+        assert!(output.contains(&"cargo:rustc-env=BUTTON_DEVICE=/dev/buttons".into()));
+        assert!(output.contains(&"cargo:rustc-env=BUTTON_INDEX=0".into()));
+        for invalid in [json!(-1), json!(32), json!("0"), Value::Null] {
+            profile.data["button"]["index"] = invalid;
+            assert!(profile.validate_resources().is_err());
+        }
     }
 
     #[test]

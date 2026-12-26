@@ -28,6 +28,7 @@ FIRMWARE_APPS = {
     "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
     "microduck": ("nxrs-microduck", "microduck", "microduck"),
     "smartwatch": ("nxrs-smartwatch", "smartwatch", "smartwatch"),
+    "voice-wearable": ("nxrs-voice-wearable", "voice-wearable", "voice_wearable"),
     "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
     "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
     "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
@@ -183,6 +184,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
                             "nrf5340-dk": {},
+                            "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
+                            "nrf5340-dk-pdm": {"audio": "nuttx"},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -246,6 +249,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
+                expected["nuttx-sim-voice"] = {
+                    "audio": "nuttx", "button": "nuttx", "led": "nuttx", "battery": "nuttx",
+                    "flash": "nuttx", "settings": "nuttx",
+                }
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
@@ -640,7 +647,13 @@ class FirmwareFrontendTests(unittest.TestCase):
             "motion-tracker": "m5stack-cores3-dual-imu",
             # Capability admission for the frontend dry run; watch display geometry is tested by its host fixture.
             "smartwatch": "m5stack-cores3-dual-imu",
+            "voice-wearable": "nuttx-sim-voice",
         }
+        # The ordinary command has a low-level SIM device fixture. The
+        # incomplete physical board must still fail capability admission.
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.cargo_firmware("build", "voice_wearable-nrf5340_dk", "--dry-run")
+        self.assertIn("missing required capability", failure.exception.stderr)
         for app,(package,binary,command) in FIRMWARE_APPS.items():
             output = json.loads(self.cargo_firmware(
                 "build", app.replace("-", "_") + "-" + profiles.get(app, "pico2-mock").replace("-", "_"), "--dry-run",
