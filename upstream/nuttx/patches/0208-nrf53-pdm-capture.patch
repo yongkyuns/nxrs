@@ -1,0 +1,1087 @@
+diff --git a/arch/arm/src/nrf53/CMakeLists.txt b/arch/arm/src/nrf53/CMakeLists.txt
+index 497c7a48..c8f2121c 100644
+--- a/arch/arm/src/nrf53/CMakeLists.txt
++++ b/arch/arm/src/nrf53/CMakeLists.txt
+@@ -91,6 +91,10 @@ if(CONFIG_NRF53_PWM)
+   list(APPEND SRCS nrf53_pwm.c)
+ endif()
+ 
++if(CONFIG_NRF53_PDM)
++  list(APPEND SRCS nrf53_pdm.c)
++endif()
++
+ if(CONFIG_NRF53_SAADC)
+   list(APPEND SRCS nrf53_adc.c)
+ endif()
+diff --git a/arch/arm/src/nrf53/Kconfig b/arch/arm/src/nrf53/Kconfig
+index 501bb2d3..07982efb 100644
+--- a/arch/arm/src/nrf53/Kconfig
++++ b/arch/arm/src/nrf53/Kconfig
+@@ -296,6 +296,19 @@ config NRF53_SAADC
+ 	bool "SAADC"
+ 	default n
+ 
++config NRF53_PDM
++	bool "PDM microphone capture"
++	default n
++	depends on NRF53_APPCORE && NRF53_HFCLK_XTAL
++	depends on AUDIO && !AUDIO_MULTI_SESSION && !AUDIO_EXCLUDE_STOP
++	depends on SCHED_HPWORK && !SMP && !NRF53_TIMER2
++	select AUDIO_DRIVER_SPECIFIC_BUFFERS
++	---help---
++		Support 16 kHz, mono, signed PCM16 input using EasyDMA.  The
++		board must register the lower half and specify the GPIO pins
++		and sample edge.  The microphone must support a 1.28 MHz clock.
++		TIMER2 is dedicated to capture deadline checking.
++
+ config NRF53_RTC0
+ 	bool "RTC0"
+ 	select NRF53_RTC
+diff --git a/arch/arm/src/nrf53/Make.defs b/arch/arm/src/nrf53/Make.defs
+index 9a0a6382..581a0d45 100644
+--- a/arch/arm/src/nrf53/Make.defs
++++ b/arch/arm/src/nrf53/Make.defs
+@@ -77,6 +77,10 @@ ifeq ($(CONFIG_NRF53_PWM),y)
+ CHIP_CSRCS += nrf53_pwm.c
+ endif
+ 
++ifeq ($(CONFIG_NRF53_PDM),y)
++CHIP_CSRCS += nrf53_pdm.c
++endif
++
+ ifeq ($(CONFIG_NRF53_SAADC),y)
+ CHIP_CSRCS += nrf53_adc.c
+ endif
+diff --git a/arch/arm/src/nrf53/hardware/nrf53_pdm.h b/arch/arm/src/nrf53/hardware/nrf53_pdm.h
+new file mode 100644
+index 00000000..0b915bdb
+--- /dev/null
++++ b/arch/arm/src/nrf53/hardware/nrf53_pdm.h
+@@ -0,0 +1,59 @@
++/****************************************************************************
++ * arch/arm/src/nrf53/hardware/nrf53_pdm.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++#ifndef __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H
++#define __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H
++
++#include "hardware/nrf53_memorymap.h"
++
++#define NRF53_PDM_TASKS_START       (NRF53_PDM0_BASE + 0x000)
++#define NRF53_PDM_TASKS_STOP        (NRF53_PDM0_BASE + 0x004)
++#define NRF53_PDM_EVENTS_STARTED    (NRF53_PDM0_BASE + 0x100)
++#define NRF53_PDM_EVENTS_STOPPED    (NRF53_PDM0_BASE + 0x104)
++#define NRF53_PDM_EVENTS_END        (NRF53_PDM0_BASE + 0x108)
++#define NRF53_PDM_INTENSET          (NRF53_PDM0_BASE + 0x304)
++#define NRF53_PDM_INTENCLR          (NRF53_PDM0_BASE + 0x308)
++#define NRF53_PDM_ENABLE            (NRF53_PDM0_BASE + 0x500)
++#define NRF53_PDM_PDMCLKCTRL        (NRF53_PDM0_BASE + 0x504)
++#define NRF53_PDM_MODE              (NRF53_PDM0_BASE + 0x508)
++#define NRF53_PDM_GAINL             (NRF53_PDM0_BASE + 0x518)
++#define NRF53_PDM_RATIO             (NRF53_PDM0_BASE + 0x520)
++#define NRF53_PDM_PSEL_CLK          (NRF53_PDM0_BASE + 0x540)
++#define NRF53_PDM_PSEL_DIN          (NRF53_PDM0_BASE + 0x544)
++#define NRF53_PDM_MCLKCONFIG        (NRF53_PDM0_BASE + 0x54c)
++#define NRF53_PDM_SAMPLE_PTR        (NRF53_PDM0_BASE + 0x560)
++#define NRF53_PDM_SAMPLE_MAXCNT     (NRF53_PDM0_BASE + 0x564)
++
++#define PDM_INT_STARTED             (1 << 0)
++#define PDM_INT_STOPPED             (1 << 1)
++#define PDM_INT_END                 (1 << 2)
++#define PDM_INT_CAPTURE             (PDM_INT_STARTED | PDM_INT_STOPPED)
++#define PDM_INT_ALL                 (PDM_INT_CAPTURE | PDM_INT_END)
++#define PDM_ENABLE                  1
++#define PDM_CLK_1280KHZ             0x0a000000 /* 1280K, 32 MHz PCLK / 25 */
++#define PDM_MODE_MONO               (1 << 0)
++#define PDM_MODE_LEFT_RISING        (1 << 1)
++#define PDM_GAIN_DEFAULT            0x28
++#define PDM_RATIO_80                1
++#define PDM_MCLK_PCLK32M            0
++
++#endif /* __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H */
+diff --git a/arch/arm/src/nrf53/nrf53_pdm.c b/arch/arm/src/nrf53/nrf53_pdm.c
+new file mode 100644
+index 00000000..8525bec5
+--- /dev/null
++++ b/arch/arm/src/nrf53/nrf53_pdm.c
+@@ -0,0 +1,914 @@
++/****************************************************************************
++ * arch/arm/src/nrf53/nrf53_pdm.c
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++/****************************************************************************
++ * Included Files
++ ****************************************************************************/
++
++#include <nuttx/config.h>
++#include <nuttx/audio/audio.h>
++#include <nuttx/clock.h>
++#include <nuttx/irq.h>
++#include <nuttx/semaphore.h>
++#include <nuttx/wqueue.h>
++#include <arch/irq.h>
++#include <arch/barriers.h>
++
++#include <assert.h>
++#include <errno.h>
++#include <stdint.h>
++#include <stdbool.h>
++#include <sched.h>
++
++#include "arm_internal.h"
++#include "nrf53_pdm.h"
++#include "hardware/nrf53_pdm.h"
++#include "hardware/nrf53_tim.h"
++#include "hardware/nrf53_utils.h"
++
++/****************************************************************************
++ * Pre-processor Definitions
++ ****************************************************************************/
++
++#define PDM_RATE          16000
++#define PDM_SAMPLES       320
++#define PDM_BYTES         (PDM_SAMPLES * sizeof(int16_t))
++#define PDM_BUFFERS       3
++#define PDM_WARMUP        3       /* 60 ms for microphone/filter startup */
++#define PDM_PERIOD_US     20000u
++#define PDM_LATE_US       12000
++#define PDM_EARLY_US      2000
++#define PDM_TIMER(reg)    (NRF53_TIMER2_BASE + NRF53_TIM_##reg##_OFFSET)
++#define PDM_TIMER_CAPTURE (NRF53_TIMER2_BASE + NRF53_TIM_TASKS_CAPTURE_OFFSET(0))
++#define PDM_TIMER_CC      (NRF53_TIMER2_BASE + NRF53_TIM_CC_OFFSET(0))
++#define PDM_STOP_TICKS    MSEC2TICK(100)
++#define PDM_PIN_MASK      (GPIO_PIN_MASK | GPIO_PORT_MASK)
++
++/****************************************************************************
++ * Private Types
++ ****************************************************************************/
++
++struct pdm_queue_s
++{
++  FAR struct ap_buffer_s *apb[PDM_BUFFERS];
++  uint8_t count;
++};
++
++struct nrf53_pdm_s
++{
++  struct audio_lowerhalf_s dev;
++  struct work_s work;
++  sem_t retired;
++  struct pdm_queue_s pending;
++  struct pdm_queue_s ready;
++  FAR struct ap_buffer_s *active;
++  FAR struct ap_buffer_s *next;
++  FAR struct ap_buffer_s *delivering;
++  uint32_t end_time;
++  uint16_t fault;
++  uint8_t warmup;
++  bool initialised;
++  bool reserved;
++  bool configured;
++  bool started;
++  bool running;
++  bool stopping;
++  bool first_started;
++  bool working;
++  bool reported;
++  bool orphaned;
++};
++
++/****************************************************************************
++ * Private Function Prototypes
++ ****************************************************************************/
++
++static void pdm_worker(FAR void *arg);
++
++/* The permanently owned scratch DMA buffer is zero-initialized in BSS. */
++
++static uint32_t g_pdm_scratch[PDM_BYTES / sizeof(uint32_t)];
++
++/****************************************************************************
++ * Private Functions
++ ****************************************************************************/
++
++/* The app core is one CPU; the network core does not access PDM.  Every
++ * queue, pointer and state transition below is protected by a NuttX critical
++ * section.  Only STARTED grants permission to write the next DMA pointer.
++ * A NULL active/next denotes the permanently owned scratch buffer.
++ */
++
++static void pdm_clear(uintptr_t reg)
++{
++  putreg32(0, reg);
++  (void)getreg32(reg);
++}
++
++static bool pdm_event(uintptr_t reg)
++{
++  if (getreg32(reg) == 0)
++    {
++      return false;
++    }
++
++  pdm_clear(reg);
++  return true;
++}
++
++static void pdm_push(FAR struct pdm_queue_s *queue,
++                     FAR struct ap_buffer_s *apb)
++{
++  DEBUGASSERT(queue->count < PDM_BUFFERS);
++  queue->apb[queue->count++] = apb;
++}
++
++static FAR struct ap_buffer_s *pdm_pop(FAR struct pdm_queue_s *queue)
++{
++  FAR struct ap_buffer_s *apb;
++  unsigned int i;
++
++  if (queue->count == 0)
++    {
++      return NULL;
++    }
++
++  apb = queue->apb[0];
++  queue->count--;
++  for (i = 0; i < queue->count; i++)
++    {
++      queue->apb[i] = queue->apb[i + 1];
++    }
++
++  return apb;
++}
++
++static unsigned int pdm_owned(FAR struct nrf53_pdm_s *priv)
++{
++  return priv->pending.count + priv->ready.count +
++         (priv->active != NULL) + (priv->next != NULL) +
++         (priv->delivering != NULL);
++}
++
++static bool pdm_overlap(FAR struct ap_buffer_s *a,
++                        FAR struct ap_buffer_s *b)
++{
++  return a != NULL && b != NULL &&
++         (a == b || ((uintptr_t)a->samp < (uintptr_t)b->samp + PDM_BYTES &&
++                     (uintptr_t)b->samp < (uintptr_t)a->samp + PDM_BYTES));
++}
++
++static bool pdm_contains(FAR struct nrf53_pdm_s *priv,
++                         FAR struct ap_buffer_s *apb)
++{
++  unsigned int i;
++
++  if (pdm_overlap(apb, priv->active) || pdm_overlap(apb, priv->next) ||
++      pdm_overlap(apb, priv->delivering))
++    {
++      return true;
++    }
++
++  for (i = 0; i < priv->pending.count; i++)
++    {
++      if (pdm_overlap(apb, priv->pending.apb[i]))
++        {
++          return true;
++        }
++    }
++
++  for (i = 0; i < priv->ready.count; i++)
++    {
++      if (pdm_overlap(apb, priv->ready.apb[i]))
++        {
++          return true;
++        }
++    }
++
++  return false;
++}
++
++static bool pdm_valid(FAR struct ap_buffer_s *apb)
++{
++  uintptr_t addr;
++
++  if (apb == NULL || apb->nmaxbytes != PDM_BYTES)
++    {
++      return false;
++    }
++
++  addr = (uintptr_t)apb->samp;
++  return (addr & 3) == 0 && addr >= CONFIG_RAM_START &&
++         addr <= (uintptr_t)CONFIG_RAM_START + CONFIG_RAM_SIZE - PDM_BYTES;
++}
++
++static void pdm_notify(FAR struct nrf53_pdm_s *priv)
++{
++  /* HPWORK queues the embedded work structure and posts its semaphore.
++   * It does not allocate or execute the audio upper-half in the ISR.
++   */
++
++  if (!priv->working)
++    {
++      priv->working = true;
++      if (work_queue(HPWORK, &priv->work, pdm_worker, priv, 0) < 0)
++        {
++          /* Keep the APBs and the original fault.  STOPPED or a retry of
++           * STOP can schedule the worker again.  The pinned queue can only
++           * fail for invalid arguments; never assume a callback was queued.
++           */
++
++          priv->working = false;
++          if (priv->fault == 0)
++            {
++              priv->fault = EIO;
++            }
++
++          if (!priv->stopping)
++            {
++              priv->stopping = true;
++              if (priv->running)
++                {
++                  putreg32(1, NRF53_PDM_TASKS_STOP);
++                }
++            }
++        }
++    }
++}
++
++static void pdm_request_stop(FAR struct nrf53_pdm_s *priv, uint16_t fault)
++{
++  if (fault != 0 && priv->fault == 0)
++    {
++      priv->fault = fault;
++    }
++
++  if (!priv->stopping)
++    {
++      priv->stopping = true;
++      if (priv->running)
++        {
++          putreg32(1, NRF53_PDM_TASKS_STOP);
++        }
++    }
++
++  if (!priv->running || priv->fault != 0)
++    {
++      pdm_notify(priv);
++    }
++}
++
++static void pdm_begin(FAR struct nrf53_pdm_s *priv)
++{
++  if (!priv->started || priv->running || priv->stopping ||
++      priv->pending.count != PDM_BUFFERS)
++    {
++      return;
++    }
++
++  pdm_clear(NRF53_PDM_EVENTS_STARTED);
++  pdm_clear(NRF53_PDM_EVENTS_END);
++  pdm_clear(NRF53_PDM_EVENTS_STOPPED);
++  nrf53_clrpend(NRF53_IRQ_PDM);
++  priv->warmup = PDM_WARMUP;
++  priv->first_started = true;
++  priv->running = true;
++  putreg32((uintptr_t)g_pdm_scratch, NRF53_PDM_SAMPLE_PTR);
++  putreg32(PDM_SAMPLES, NRF53_PDM_SAMPLE_MAXCNT);
++  putreg32(PDM_ENABLE, NRF53_PDM_ENABLE);
++  putreg32(PDM_INT_CAPTURE, NRF53_PDM_INTENSET);
++  up_enable_irq(NRF53_IRQ_PDM);
++  /* TIMER2 is reserved by Kconfig.  Run it at 1 MHz without an IRQ or
++   * dependency on scheduler ticks, which can be lost if IRQs are masked.
++   */
++
++  putreg32(1, PDM_TIMER(TASKS_STOP));
++  putreg32(0, PDM_TIMER(SHORTS));
++  putreg32(UINT32_MAX, PDM_TIMER(INTCLR));
++  putreg32(TIM_MODE_TIMER, PDM_TIMER(MODE));
++  putreg32(TIM_BITMODE_32B, PDM_TIMER(BITMODE));
++  putreg32(4, PDM_TIMER(PRESCALER));
++  putreg32(1, PDM_TIMER(TASKS_CLEAR));
++  priv->end_time = 0;
++  putreg32(1, PDM_TIMER(TASKS_START));
++  putreg32(1, NRF53_PDM_TASKS_START);
++}
++
++static int pdm_interrupt(int irq, FAR void *context, FAR void *arg)
++{
++  FAR struct nrf53_pdm_s *priv = arg;
++  irqstate_t flags = enter_critical_section();
++  bool stopped = pdm_event(NRF53_PDM_EVENTS_STOPPED);
++  bool started = pdm_event(NRF53_PDM_EVENTS_STARTED);
++  uint32_t now;
++  int32_t late;
++
++  if (stopped)
++    {
++      /* END after STOP may be partial.  Never expose it as a full block.
++       * STOPPED is the hardware barrier for both active and next pointers.
++       */
++
++      putreg32(PDM_INT_ALL, NRF53_PDM_INTENCLR);
++      putreg32(0, NRF53_PDM_ENABLE);
++      up_disable_irq(NRF53_IRQ_PDM);
++      pdm_clear(NRF53_PDM_EVENTS_END);
++      putreg32(1, PDM_TIMER(TASKS_STOP));
++      priv->running = false;
++      pdm_request_stop(priv, priv->stopping ? 0 : EIO);
++    }
++  else if (priv->running && !priv->stopping && started)
++    {
++      putreg32(1, PDM_TIMER_CAPTURE);
++      now = getreg32(PDM_TIMER_CC);
++
++      /* STARTED of the next buffer proves the previous transfer ended,
++       * as used by Nordic's PDM driver.  STARTED is a sticky bit, not a
++       * counter.  Validate its absolute timeline against TIMER2 before
++       * releasing any APB.  Signed modular differences allow timer wrap;
++       * an interrupt must be serviced within half a wrap (35 minutes).
++       */
++
++      late = (int32_t)(now - priv->end_time);
++      if (late < -PDM_EARLY_US || late > PDM_LATE_US)
++        {
++          pdm_request_stop(priv, EOVERFLOW);
++          goto out;
++        }
++
++      if (priv->first_started)
++        {
++          priv->first_started = false;
++        }
++      else
++        {
++          if (priv->active != NULL)
++            {
++              UP_DMB();
++              pdm_push(&priv->ready, priv->active);
++            }
++          else if (priv->warmup > 0)
++            {
++              priv->warmup--;
++            }
++
++          priv->active = priv->next;
++        }
++
++      priv->end_time += PDM_PERIOD_US;
++      priv->next = NULL;
++      if (priv->warmup <= 1)
++        {
++          priv->next = pdm_pop(&priv->pending);
++          if (priv->next == NULL)
++            {
++              /* Park the next DMA at a buffer which is never published.
++               * An application-held APB must never be used again until
++               * it is explicitly enqueued.  Stop on starvation.
++               */
++
++              putreg32((uintptr_t)g_pdm_scratch, NRF53_PDM_SAMPLE_PTR);
++              pdm_request_stop(priv, EOVERFLOW);
++              goto out;
++            }
++        }
++
++      putreg32(priv->next == NULL ? (uintptr_t)g_pdm_scratch :
++               (uintptr_t)priv->next->samp, NRF53_PDM_SAMPLE_PTR);
++      if (priv->ready.count != 0)
++        {
++          pdm_notify(priv);
++        }
++    }
++
++out:
++  leave_critical_section(flags);
++  return OK;
++}
++
++static void pdm_worker(FAR void *arg)
++{
++  FAR struct nrf53_pdm_s *priv = arg;
++  FAR struct ap_buffer_s *apb;
++  irqstate_t flags;
++  uint16_t reason;
++  uint16_t status;
++  unsigned int i;
++
++  /* At most one callback per accepted APB, one error and one COMPLETE.
++   * Never wait for the consumer under a critical section or in the ISR.
++   */
++
++  for (i = 0; i < PDM_BUFFERS + 2; i++)
++    {
++      /* On this single CPU, keep the notification and release of delivery
++       * ownership together.  A woken consumer may re-enqueue immediately
++       * after the callback; it cannot run before the ownership clears.
++       * IRQs remain enabled throughout the upper callback.  The audio
++       * client supplies a nonblocking queue with room for all completions.
++       */
++
++      sched_lock();
++      flags = enter_critical_section();
++      if (priv->orphaned)
++        {
++          /* The audio upper half can discard its status on last close
++           * even if shutdown times out.  Do not dereference APBs or notify
++           * that listener.  Only STOPPED permits abandoning DMA ownership.
++           * The buffers themselves remain caller-owned allocations.
++           */
++
++          if (!priv->running)
++            {
++              priv->pending.count = 0;
++              priv->ready.count = 0;
++              priv->active = NULL;
++              priv->next = NULL;
++              priv->started = false;
++              priv->reserved = false;
++              priv->configured = false;
++              nxsem_post(&priv->retired);
++            }
++
++          priv->working = false;
++          leave_critical_section(flags);
++          sched_unlock();
++          return;
++        }
++
++      apb = pdm_pop(&priv->ready);
++      reason = AUDIO_CALLBACK_DEQUEUE;
++      status = OK;
++
++      if (apb == NULL && priv->fault != 0 && !priv->reported)
++        {
++          reason = AUDIO_CALLBACK_IOERR;
++          status = priv->fault;
++          priv->reported = true;
++        }
++      else if (apb == NULL && priv->stopping && !priv->running)
++        {
++          status = ECANCELED;
++          if (priv->active != NULL)
++            {
++              apb = priv->active;
++              priv->active = NULL;
++            }
++          else if (priv->next != NULL)
++            {
++              apb = priv->next;
++              priv->next = NULL;
++            }
++          else
++            {
++              apb = pdm_pop(&priv->pending);
++            }
++
++          if (apb == NULL)
++            {
++              reason = AUDIO_CALLBACK_COMPLETE;
++              status = OK;
++            }
++        }
++      else if (apb == NULL)
++        {
++          priv->working = false;
++          leave_critical_section(flags);
++          sched_unlock();
++          return;
++        }
++
++      priv->delivering = apb;
++      leave_critical_section(flags);
++
++      if (apb != NULL)
++        {
++          apb->nbytes = status == OK ? PDM_BYTES : 0;
++          apb->curbyte = 0;
++        }
++
++      priv->dev.upper(priv->dev.priv, reason, apb, status);
++      flags = enter_critical_section();
++      priv->delivering = NULL;
++
++      if (reason == AUDIO_CALLBACK_COMPLETE)
++        {
++          /* All DMA and APB callbacks are finished before COMPLETE.
++           * Release and a subsequent start also wait for this final state.
++           */
++
++          priv->started = false;
++          priv->working = false;
++          nxsem_post(&priv->retired);
++          leave_critical_section(flags);
++          sched_unlock();
++          return;
++        }
++
++      leave_critical_section(flags);
++      sched_unlock();
++    }
++
++  flags = enter_critical_section();
++  priv->working = false;
++  if (priv->ready.count != 0 ||
++      (priv->fault != 0 && !priv->reported) ||
++      (priv->stopping && !priv->running))
++    {
++      pdm_notify(priv);
++    }
++
++  leave_critical_section(flags);
++}
++
++static int pdm_getcaps(FAR struct audio_lowerhalf_s *dev, int type,
++                       FAR struct audio_caps_s *caps)
++{
++  if (caps->ac_len < sizeof(*caps))
++    {
++      return -EINVAL;
++    }
++
++  caps->ac_format.hw = 0;
++  caps->ac_controls.w = 0;
++  caps->ac_channels = 0x11;
++  if (caps->ac_type == AUDIO_TYPE_QUERY)
++    {
++      if (caps->ac_subtype == AUDIO_TYPE_QUERY)
++        {
++          caps->ac_format.hw = 1 << (AUDIO_FMT_PCM - 1);
++          caps->ac_controls.b[0] = AUDIO_TYPE_INPUT;
++        }
++      else if (caps->ac_subtype == AUDIO_FMT_PCM)
++        {
++          caps->ac_controls.b[0] = AUDIO_SUBFMT_PCM_S16_LE;
++          caps->ac_controls.b[1] = AUDIO_SUBFMT_END;
++        }
++    }
++  else if (caps->ac_type == AUDIO_TYPE_INPUT)
++    {
++      caps->ac_controls.hw[0] = AUDIO_SAMP_RATE_16K;
++    }
++  else
++    {
++      caps->ac_channels = 0;
++    }
++
++  return caps->ac_len;
++}
++
++static int pdm_configure(FAR struct audio_lowerhalf_s *dev,
++                         FAR const struct audio_caps_s *caps)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags;
++  int ret = OK;
++
++  if (caps->ac_len < sizeof(*caps) || caps->ac_type != AUDIO_TYPE_INPUT ||
++      caps->ac_subtype != AUDIO_FMT_PCM || caps->ac_channels != 1 ||
++      caps->ac_format.b[0] != AUDIO_SUBFMT_PCM_S16_LE ||
++      caps->ac_controls.hw[0] != PDM_RATE ||
++      caps->ac_controls.b[2] != 16 || caps->ac_controls.b[3] != 0)
++    {
++      return -EINVAL;
++    }
++
++  flags = enter_critical_section();
++  if (!priv->reserved || priv->started || priv->working || pdm_owned(priv))
++    {
++      ret = -EBUSY;
++    }
++  else
++    {
++      priv->configured = true;
++      priv->stopping = false;
++      priv->fault = 0;
++      priv->reported = false;
++      nxsem_reset(&priv->retired, 0);
++    }
++
++  leave_critical_section(flags);
++  return ret;
++}
++
++static int pdm_start(FAR struct audio_lowerhalf_s *dev)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags = enter_critical_section();
++  int ret = OK;
++
++  if (!priv->reserved || !priv->configured || priv->started || priv->stopping)
++    {
++      ret = -EINVAL;
++    }
++  else
++    {
++      priv->started = true;
++      pdm_begin(priv);
++    }
++
++  leave_critical_section(flags);
++  return ret;
++}
++
++static int pdm_stop(FAR struct audio_lowerhalf_s *dev)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags = enter_critical_section();
++  int ret;
++
++  if (!priv->started && !priv->working && pdm_owned(priv) == 0)
++    {
++      leave_critical_section(flags);
++      return OK;
++    }
++
++  pdm_request_stop(priv, 0);
++  leave_critical_section(flags);
++
++  /* The worker signals once the hardware STOPPED barrier and every upper
++   * callback are finished.  On timeout keep all unfinished ownership so
++   * that a later STOP can retry.  No asynchronous DMA pointer is freed.
++   */
++
++  ret = nxsem_tickwait_uninterruptible(&priv->retired, PDM_STOP_TICKS);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  return OK;
++}
++
++static int pdm_alloc(FAR struct audio_lowerhalf_s *dev,
++                     FAR struct audio_buf_desc_s *desc)
++{
++  int ret;
++
++  if (desc->u.pbuffer == NULL || desc->numbytes != PDM_BYTES)
++    {
++      return -EINVAL;
++    }
++
++  ret = apb_alloc(desc);
++  if (ret >= 0 && !pdm_valid(*desc->u.pbuffer))
++    {
++      if (*desc->u.pbuffer != NULL)
++        {
++          apb_free(*desc->u.pbuffer);
++          *desc->u.pbuffer = NULL;
++        }
++      return -EINVAL;
++    }
++
++  return ret;
++}
++
++static int pdm_free(FAR struct audio_lowerhalf_s *dev,
++                    FAR struct audio_buf_desc_s *desc)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags;
++  bool owned;
++
++  if (desc->u.buffer == NULL)
++    {
++      return -EINVAL;
++    }
++
++  flags = enter_critical_section();
++  owned = pdm_contains(priv, desc->u.buffer);
++  leave_critical_section(flags);
++  if (owned)
++    {
++      return -EBUSY;
++    }
++
++  apb_free(desc->u.buffer);
++  return sizeof(*desc);
++}
++
++static int pdm_enqueue(FAR struct audio_lowerhalf_s *dev,
++                        FAR struct ap_buffer_s *apb)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags;
++  int ret = OK;
++
++  if (!pdm_valid(apb))
++    {
++      return -EINVAL;
++    }
++
++  flags = enter_critical_section();
++  if (!priv->reserved || !priv->configured || priv->stopping)
++    {
++      ret = -EPIPE;
++    }
++  else if (pdm_contains(priv, apb))
++    {
++      ret = -EBUSY;
++    }
++  else if (pdm_owned(priv) >= PDM_BUFFERS)
++    {
++      ret = -ENOMEM;
++    }
++  else
++    {
++      pdm_push(&priv->pending, apb);
++      pdm_begin(priv);
++    }
++
++  leave_critical_section(flags);
++  return ret;
++}
++
++#ifndef CONFIG_AUDIO_EXCLUDE_PAUSE_RESUME
++static int pdm_unsupported(FAR struct audio_lowerhalf_s *dev)
++{
++  return -ENOSYS;
++}
++#endif
++
++static int pdm_cancel(FAR struct audio_lowerhalf_s *dev,
++                       FAR struct ap_buffer_s *apb)
++{
++  return -ENOSYS;
++}
++
++static int pdm_ioctl(FAR struct audio_lowerhalf_s *dev, int cmd,
++                     unsigned long arg)
++{
++  FAR struct ap_buffer_info_s *info = (FAR struct ap_buffer_info_s *)arg;
++
++  if (cmd != AUDIOIOC_GETBUFFERINFO)
++    {
++      return -ENOTTY;
++    }
++
++  if (info == NULL)
++    {
++      return -EINVAL;
++    }
++
++  info->nbuffers = PDM_BUFFERS;
++  info->buffer_size = PDM_BYTES;
++  return OK;
++}
++
++static int pdm_reserve(FAR struct audio_lowerhalf_s *dev)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags = enter_critical_section();
++  int ret = OK;
++
++  if (priv->reserved)
++    {
++      ret = -EBUSY;
++    }
++  else
++    {
++      priv->reserved = true;
++      priv->orphaned = false;
++    }
++
++  leave_critical_section(flags);
++  return ret;
++}
++
++static int pdm_release(FAR struct audio_lowerhalf_s *dev)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  int ret = pdm_stop(dev);
++  irqstate_t flags;
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  flags = enter_critical_section();
++  priv->reserved = false;
++  priv->configured = false;
++  leave_critical_section(flags);
++  return OK;
++}
++
++/* Shutdown is the audio upper half's last-close operation.  Unlike STOP,
++ * it discards the listener.  Mark that before requesting STOP so even a
++ * failed last close cannot result in a later callback into freed state.
++ */
++
++static int pdm_shutdown(FAR struct audio_lowerhalf_s *dev)
++{
++  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  irqstate_t flags = enter_critical_section();
++
++  priv->orphaned = true;
++  leave_critical_section(flags);
++  return pdm_release(dev);
++}
++
++/****************************************************************************
++ * Private Data
++ ****************************************************************************/
++
++static const struct audio_ops_s g_pdm_ops =
++{
++  .getcaps       = pdm_getcaps,
++  .configure     = pdm_configure,
++  .shutdown      = pdm_shutdown,
++  .start         = pdm_start,
++  .stop          = pdm_stop,
++#ifndef CONFIG_AUDIO_EXCLUDE_PAUSE_RESUME
++  .pause         = pdm_unsupported,
++  .resume        = pdm_unsupported,
++#endif
++  .allocbuffer   = pdm_alloc,
++  .freebuffer    = pdm_free,
++  .enqueuebuffer = pdm_enqueue,
++  .cancelbuffer  = pdm_cancel,
++  .ioctl         = pdm_ioctl,
++  .reserve       = pdm_reserve,
++  .release       = pdm_release,
++};
++
++static struct nrf53_pdm_s g_pdm =
++{
++  .dev.ops = &g_pdm_ops,
++  .retired = SEM_INITIALIZER(0),
++};
++
++/****************************************************************************
++ * Public Functions
++ ****************************************************************************/
++
++FAR struct audio_lowerhalf_s *
++nrf53_pdm_initialize(nrf53_pinset_t clkpin, nrf53_pinset_t dinpin,
++                     bool rising_edge)
++{
++  FAR struct nrf53_pdm_s *priv = &g_pdm;
++
++  if (priv->initialised || (clkpin & PDM_PIN_MASK) == (dinpin & PDM_PIN_MASK) ||
++      (GPIO_PORT_DECODE(clkpin) == 1 && GPIO_PIN_DECODE(clkpin) >= 16) ||
++      (GPIO_PORT_DECODE(dinpin) == 1 && GPIO_PIN_DECODE(dinpin) >= 16))
++    {
++      return NULL;
++    }
++
++  clkpin = (clkpin & (PDM_PIN_MASK | GPIO_DRIVE_MASK | GPIO_MODE_MASK)) |
++           GPIO_OUTPUT | GPIO_VALUE_ZERO;
++  dinpin = (dinpin & (PDM_PIN_MASK | GPIO_DRIVE_MASK | GPIO_MODE_MASK)) |
++           GPIO_INPUT;
++  if (nrf53_gpio_config(clkpin) < 0)
++    {
++      return NULL;
++    }
++
++  if (nrf53_gpio_config(dinpin) < 0)
++    {
++      nrf53_gpio_unconfig(clkpin);
++      return NULL;
++    }
++
++  putreg32(0, NRF53_PDM_ENABLE);
++  putreg32(PDM_INT_ALL, NRF53_PDM_INTENCLR);
++  putreg32(clkpin & PDM_PIN_MASK, NRF53_PDM_PSEL_CLK);
++  putreg32(dinpin & PDM_PIN_MASK, NRF53_PDM_PSEL_DIN);
++  putreg32(PDM_MCLK_PCLK32M, NRF53_PDM_MCLKCONFIG);
++  putreg32(PDM_CLK_1280KHZ, NRF53_PDM_PDMCLKCTRL);
++  putreg32(PDM_RATIO_80, NRF53_PDM_RATIO);
++  putreg32(PDM_MODE_MONO | (rising_edge ? PDM_MODE_LEFT_RISING : 0),
++           NRF53_PDM_MODE);
++  putreg32(PDM_GAIN_DEFAULT, NRF53_PDM_GAINL);
++  nxsem_set_protocol(&priv->retired, SEM_PRIO_NONE);
++  if (irq_attach(NRF53_IRQ_PDM, pdm_interrupt, priv) < 0)
++    {
++      nrf53_gpio_unconfig(clkpin);
++      nrf53_gpio_unconfig(dinpin);
++      return NULL;
++    }
++
++  up_disable_irq(NRF53_IRQ_PDM);
++  priv->initialised = true;
++  return &priv->dev;
++}
+diff --git a/arch/arm/src/nrf53/nrf53_pdm.h b/arch/arm/src/nrf53/nrf53_pdm.h
+new file mode 100644
+index 00000000..7800c78d
+--- /dev/null
++++ b/arch/arm/src/nrf53/nrf53_pdm.h
+@@ -0,0 +1,42 @@
++/****************************************************************************
++ * arch/arm/src/nrf53/nrf53_pdm.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++#ifndef __ARCH_ARM_SRC_NRF53_NRF53_PDM_H
++#define __ARCH_ARM_SRC_NRF53_NRF53_PDM_H
++
++#include <nuttx/config.h>
++#include <stdbool.h>
++#include <nuttx/audio/audio.h>
++#include "nrf53_gpio.h"
++
++/* Initialize the single app-core PDM input for 16 kHz mono signed PCM16.
++ * The board owns the two pins and microphone select edge.  Supply the GPIO
++ * port and pin encodings, optionally with drive/mode settings.  The driver
++ * sets clock output-low and data input.  Register the returned lower half
++ * with audio_register().  NULL indicates initialization failure.
++ */
++
++FAR struct audio_lowerhalf_s *
++nrf53_pdm_initialize(nrf53_pinset_t clkpin, nrf53_pinset_t dinpin,
++                     bool rising_edge);
++
++#endif /* __ARCH_ARM_SRC_NRF53_NRF53_PDM_H */

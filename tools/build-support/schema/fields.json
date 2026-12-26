@@ -309,6 +309,16 @@
       "additionalProperties": false,
       "required": ["device"]
     },
+    "button": {
+      "type": "object",
+      "description": "One logical momentary button on a native input device.",
+      "properties": {
+        "device": {"type": "string", "description": "Registered NuttX button device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "index": {"type": "integer", "description": "Zero-based hardware button index exposed as the primary button.", "minimum": 0, "maximum": 31}
+      },
+      "additionalProperties": false,
+      "required": ["device", "index"]
+    },
     "led": {
       "type": "object",
       "description": "LED set. Defaults to /dev/userleds.",

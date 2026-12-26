@@ -1,0 +1,6 @@
+/* This workload uses only the application core. Match the full SRAM region. */
+/ {
+    chosen {
+        zephyr,sram = &sram0;
+    };
+};
