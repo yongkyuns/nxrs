@@ -1,11 +1,11 @@
 use crate::target::{observe, reference, wall_ns, SECOND, SEED};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use time::{Control, Error};
+use os::clock::{Control, Error};
 
 pub fn run() {
-    let mut clock = time::open().unwrap();
+    let mut clock = os::clock::open().unwrap();
     assert_eq!(clock.capabilities().slew_rate_ppm, Some(500));
-    assert!(matches!(time::open(), Err(Error::Busy)));
+    assert!(matches!(os::clock::open(), Err(Error::Busy)));
 
     // A fractional pre-epoch value exercises Rust-to-timespec normalization.
     let mono = Instant::now();
@@ -50,7 +50,7 @@ pub fn run() {
 
     clock.replace_adjustment(2_000).unwrap();
     drop(clock);
-    let mut clock = time::open().unwrap();
+    let mut clock = os::clock::open().unwrap();
     assert!(clock.pending_adjustment().unwrap() > 1_900);
     clock.set(UNIX_EPOCH + Duration::from_secs(SEED)).unwrap();
     assert_eq!(clock.pending_adjustment().unwrap(), 0);

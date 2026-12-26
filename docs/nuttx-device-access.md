@@ -307,6 +307,32 @@ paths. The NuttX poll/pipe ABI used by IMU, GNSS and audio lives in
 `shared/acquisition`. IMU owns readiness mode, cadence, sample admission and
 teardown ordering.
 
+The nRF53 interrupt-driven TWIM lower half uses hardware repeated-start
+shortcuts for a same-address write/read or read/write pair. The caller waits
+once for STOPPED, with a timeout based on wire time and the configured 50 ms
+stretch and interrupt allowance. The default 128-byte per-controller DMA
+buffer covers the Rust adapter's 64-byte write and 64-byte read limits
+without heap allocation. Larger native requests use owned storage. A missing
+STOPPED event retains that storage and blocks further transfers and final
+close until the hardware actually stops. Only a completed, error-free transfer
+with the expected byte counts copies read data to the caller. Unsupported
+repeated-start sequences are rejected before bus I/O. The register-model test
+checks these paths and late IRQ recovery. Native board linking and physical
+bus timing and fault measurements remain separate qualification steps.
+See the [nRF5340 TWIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/twim.html?section=register.PUBLISH_LASTRX).
+
+For nRF53 interrupt-driven SPI, the native controller uses an optional checked
+exchange operation in the standard NuttX sequence helper. The descriptor
+ioctl returns transfer faults, deselects the device and releases the bus lock.
+A normal DMA chunk waits for one END interrupt; timeout or cancellation
+requests STOP and requires STOPPED before reuse. Each enabled bus reserves
+512 bytes for aligned TX/RX DMA storage (256 bytes each), so a failed STOP
+cannot expose a released caller buffer. A later STOPPED permits recovery.
+The register-model test checks the actual native driver and legacy provider
+fallback. Native board linking, physical current and latency measurement
+remain separate qualifications.
+See the [Nordic SPIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/spim.html-concept_svj_wt2_wr).
+
 For a complete NuttX device driver, the capability can consume that registered
 interface directly. A resource must have one active driver owner. The CoreS3
 raw-I2C profile therefore disables NuttX's BMI270 driver. Existing camera and
@@ -424,7 +450,7 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
 ## RTC, watchdog and raw NOR
 
 - Use `SystemTime::now()` for OS wall time and `Instant` for elapsed time.
-  [`time::open()`](../hal/time/README.md) acquires system-clock mutation controls.
+  [`time::open()`](../os/docs/clock.md) acquires system-clock mutation controls.
   Profiles select `time = "nuttx"`. Software slew requires the repaired
   `CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME` configuration.
 - `rtc::open()` accesses the hardware clock directly when an application needs
@@ -464,7 +490,7 @@ the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.
 
 ## Native system logging
 
-[`hal/syslog`](../hal/syslog/README.md) sends already formatted, bounded bytes
+[`os::syslog`](../os/docs/syslog.md) sends already formatted, bounded bytes
 through NuttX `syslog_write`, so Rust and native C `syslog()` diagnostics share
 the selected RAMLOG channel. The Rust line retains its severity label and uses
 the Rust facade's filter; it is not formatted again by C `printf`. Private

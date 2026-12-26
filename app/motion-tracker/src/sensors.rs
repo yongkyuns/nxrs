@@ -1,11 +1,9 @@
 //! Compose the tracker's independently owned sensor sessions and output endpoints.
-use gnss_service::{GnssHandle, GnssService};
-use imu_service::{ImuHandle, ImuService};
+use gnss::stream::Handle as GnssHandle;
+use imu::stream::Handle as ImuHandle;
 use messaging::{DeliveryError, DeliveryResult, Rejected, Sender};
+use navigation::observations::{Observation, ObservationReader, Reading, SensorFault, Snapshot};
 use navigation::FusionInputs;
-use navigation_telemetry::observations::{
-    Observation, ObservationReader, Reading, SensorFault, Snapshot,
-};
 use std::sync::mpsc::TrySendError;
 use std::time::Instant;
 
@@ -27,13 +25,14 @@ impl Sensors {
     pub(super) fn start_imu<E: Send + 'static, const READERS: usize>(
         &mut self,
         index: usize,
+        record_temperature: bool,
         device: &'static impl imu::Device,
-        publisher: imu_service::Publisher<READERS>,
+        publisher: imu::stream::Publisher<READERS>,
         sender: Sender<E>,
         mut wrap: impl FnMut(Observation) -> Option<E> + Send + 'static,
     ) -> Result<(), SensorFault> {
         let fusion = self.fusion.imu(index).cloned();
-        match ImuService::new().start_published_on(device, publisher, move |event| {
+        let sink = move |event: messaging::reading::Received<imu::Event>| {
             let notice = wrap(Observation::imu(index, event.value, event.at));
             if let Some(input) = &fusion {
                 // An estimator is an independent consumer; raw measurements
@@ -41,7 +40,13 @@ impl Sensors {
                 let _ = input.accept(event.value);
             }
             deliver(&sender, notice, event.value)
-        }) {
+        };
+        let session = if record_temperature {
+            imu::stream::start_with_temperature(device, publisher, sink)
+        } else {
+            imu::stream::start_published(device, publisher, sink)
+        };
+        match session {
             Ok(handle) => {
                 self.imu[index] = Some(handle);
                 Ok(())
@@ -55,12 +60,12 @@ impl Sensors {
     pub(super) fn start_gnss<E: Send + 'static, const READERS: usize>(
         &mut self,
         device: &'static impl gnss::Device,
-        publisher: gnss_service::Publisher<READERS>,
+        publisher: gnss::stream::Publisher<READERS>,
         sender: Sender<E>,
         mut wrap: impl FnMut(Observation) -> Option<E> + Send + 'static,
     ) -> Result<(), SensorFault> {
         let fusion = self.fusion.gnss.clone();
-        match GnssService::new().start_published_on(device, publisher, move |event| {
+        match gnss::stream::start_published(device, publisher, move |event| {
             let notice = wrap(Observation::gnss(event.value, event.at));
             let _ = fusion.accept(event.value);
             deliver(&sender, notice, event.value)

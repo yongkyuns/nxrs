@@ -183,6 +183,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
                             "nrf5340-dk": {},
+                            "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
+                            "nrf5340-dk-rtc": {},
+                            "nrf5340-recording-lab": {"flash": "nuttx"},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -245,7 +248,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
+                expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
+                expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
+                expected["nrf5340-codec-comparison"] = {}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
@@ -406,6 +412,15 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(data["display"]["device"], "/dev/spi2")
         self.assertEqual(data["touch"]["device"], "/dev/input0")
         self.assert_native(native_settings(data), "MTD_CONFIG_NAMED=y")
+
+    def test_nordic_recording_lab_selects_only_reserved_raw_storage(self):
+        profile = PLATFORM_CONFIG.resolve("nrf5340-recording-lab")
+        self.assertEqual(profile["flash"]["device"], "/dev/nxrs-recording-lab")
+        self.assertEqual(profile["composition"]["mode"], "qualification")
+        self.assert_native(native_settings(profile), "FS_LITTLEFS=n", "NRF53_QSPI=y",
+                           "MTD_MX25RXX=y", "MTD_PARTITION=y", "BCH=y",
+                           "BCH_BUFFER_ALIGNMENT=4", "MX25RXX_SECTOR512=n",
+                           "MX25RXX_PAGE128=n", "FS_LARGEFILE=y")
 
     def test_battery_binding_can_select_npm1300_without_changing_the_bus(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")

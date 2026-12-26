@@ -9,7 +9,7 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use stream_service::{HttpSession, Metadata, Options, Progress, ServerStats};
+use media_stream::{HttpSession, Metadata, Options, Progress, ServerStats};
 
 /// Allow the TLS owner to service its current connection between time I/O
 /// and handshake steps. An error cancels the exchange.
@@ -324,7 +324,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
                 free: Some(Packet {
                     bytes: handoff,
                     frame: None,
-                    metadata: vec![0; stream_service::MAX_METADATA_BYTES].into_boxed_slice(),
+                    metadata: vec![0; media_stream::MAX_METADATA_BYTES].into_boxed_slice(),
                     description: None,
                     epoch: 0,
                 }),

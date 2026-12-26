@@ -8,7 +8,7 @@ build = "../tools/build-support/cargo/composition.rs"
 name = "device"
 
 [package.metadata.nxrs]
-device-capabilities = ["imu", "gnss", "battery", "led", "display", "touch", "audio", "camera"]
+device-capabilities = ["imu", "gnss", "battery", "led", "display", "touch", "button", "audio", "camera"]
 resource-features = { i2c = "i2c", spi = "spi", "gnss/gpio-interrupt" = "gnss-pps" }
 diagnostic-features = ["probe"]
 
@@ -22,6 +22,7 @@ battery = ["dep:nxrs-battery"]
 led = ["dep:nxrs-led"]
 display = ["dep:nxrs-display"]
 touch = ["dep:nxrs-touch"]
+button = ["dep:nxrs-button"]
 audio = ["dep:nxrs-audio"]
 camera = ["dep:nxrs-camera"]
 # Diagnostics follow selected capabilities; weak edges never acquire another HAL.
@@ -41,6 +42,7 @@ nxrs-imu = { path = "../hal/imu", optional = true }
 nxrs-led = { path = "../hal/led", optional = true }
 nxrs-messaging = { path = "../shared/messaging", optional = true, default-features = false }
 nxrs-touch = { path = "../hal/touch", optional = true }
+nxrs-button = { path = "../hal/button", optional = true }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
 nxrs-delay = { path = "../shared/delay", optional = true }

@@ -270,7 +270,7 @@
     },
     "hal": {
       "additionalProperties": false,
-      "description": "Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.",
+      "description": "Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability.",
       "properties": {
         "audio": {
           "description": "Provider name. The value none leaves a capability unbound.",
@@ -299,6 +299,14 @@
           "type": "string"
         },
         "boot": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "button": {
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",
@@ -420,18 +428,6 @@
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",
-            "nuttx"
-          ],
-          "type": "string"
-        },
-        "storage": {
-          "description": "Provider name. The value none leaves a capability unbound.",
-          "enum": [
-            "none",
-            "mock",
-            "linux",
-            "macos",
-            "windows",
             "nuttx"
           ],
           "type": "string"

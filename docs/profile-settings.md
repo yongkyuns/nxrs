@@ -29,6 +29,9 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `build.protected-runtime` | boolean | Select supported protected NuttX runtime. |
 | `build.size-optimized` | boolean | Select firmware size optimization. |
 | `build.trace-only-backtrace` | boolean | Use trace-only panic backtraces. |
+| `button` | object. Required fields device, index | One logical momentary button on a native input device. |
+| `button.device` | string | Registered NuttX button device path. |
+| `button.index` | integer. Minimum 0. Maximum 31 | Zero-based hardware button index exposed as the primary button. |
 | `camera` | object | Camera endpoint and bounded media resources. |
 | `camera.device` | string | Registered camera device path. |
 | `camera.dma-buffer-count` | integer. Minimum 1. Maximum 3 | Number of camera DMA buffers. |
@@ -68,15 +71,17 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `devices.*.wake.resource` | string | GPIO interrupt resource ID for interrupt wake. |
 | `display` | object. Required fields device | Display endpoint. |
 | `display.device` | string | Registered NuttX device path. |
+| `display.interface` | string. Allowed lcddev, ili9342c-spi. Default ili9342c-spi | NuttX LCD character-device interface or ILI9342C command/data SPI interface. |
 | `execution` | string. Allowed any, std, nuttx, core, web | Execution environment. Defaults to nuttx for a board and any otherwise. |
 | `extends` | string | Parent profile name. Child settings override inherited settings. |
 | `flash` | object. Required fields device | Flash storage. |
 | `flash.device` | string | Registered NuttX device path. |
-| `hal` | object | Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability. |
+| `hal` | object | Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability. |
 | `hal.audio` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.battery` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.ble` | string. Allowed none, nuttx, linux, macos | Provider name. The value none leaves a capability unbound. |
 | `hal.boot` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
+| `hal.button` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.camera` | string. Allowed none, mock, linux, macos, windows, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.cellular` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.console` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
@@ -91,7 +96,6 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.rtc` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.settings` | string. Allowed none, nuttx, macos | Provider name. The value none leaves a capability unbound. |
 | `hal.ssh` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
-| `hal.storage` | string. Allowed none, mock, linux, macos, windows, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.syslog` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.time` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.tls` | string. Allowed none, linux, macos, nuttx | Provider name. The value none leaves a capability unbound. |
@@ -184,7 +188,7 @@ These top-level fields are admitted by an overlay, subject to the merge and owne
 - `cargo` — Additive ordinary Cargo feature requests.
 - `console` — Console endpoint.
 - `devices` — Product-defined physical device IDs. Each device claims its endpoint once.
-- `hal` — Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.
+- `hal` — Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability.
 - `kconfig` — Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.
 - `playback` — Recorded IMU and GNSS device inputs for firmware qualification.
 - `remove-aliases` — Remove inherited aliases by ID.

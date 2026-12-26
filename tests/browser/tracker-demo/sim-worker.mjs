@@ -92,6 +92,9 @@ function trace(line) {
             fail(new Error('Motion Tracker exited without processing the complete recording'));
             return;
         }
+        // The final native frame may arrive between periodic panel reads.
+        // Publish it before announcing completion to the browser.
+        peer.servicePanel(machine, symbols);
         complete = true;
         postMessage({ type: 'complete', wallMs: performance.now() - started,
                       virtualMs: virtualMs - origin, samples: peer.samples, sensorCounts: peer.sensorCounts, tiles: peer.tiles, h4Tx: peer.h4.txBytes,
