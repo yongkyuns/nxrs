@@ -105,6 +105,43 @@ class PatchSeriesTests(unittest.TestCase):
                 ], check=True)
                 subprocess.run([str(binary)], check=True, timeout=10)
 
+    def test_mtd_partitions_keep_native_storage_disjoint(self):
+        mtd = "include/nuttx/mtd/mtd.h"
+        ioctl = "include/nuttx/fs/ioctl.h"
+        source, _, _, _ = self.fixture("nuttx", (mtd, ioctl))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        code = (source / "drivers/mtd/mtd_partition.c").read_text()
+        board = (source / "boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c").read_text()
+        types = (source / mtd).read_text()
+        ioctls = (source / ioctl).read_text()
+        (self.base / "partition-implementation.h").write_text(
+            code[code.index("#define PART_NAME_MAX"):])
+        (self.base / "partition-board.h").write_text(
+            board[board.index("#ifdef HAVE_QSPI_CONFIG_PARTITION"):])
+        (self.base / "partition-mtd.h").write_text(
+            types[types.index("struct mtd_geometry_s\n{"):
+                  types.index("\n};", types.index("struct mtd_dev_s\n{")) + 3])
+        (self.base / "partition-info.h").write_text(
+            ioctls[ioctls.index("struct partition_info_s\n{"):
+                   ioctls.index("\n};", ioctls.index("struct partition_info_s\n{")) + 3])
+        for partitioned in (True, False):
+            binary = self.base / "mtd-partition"
+            flags = ["-DHAVE_QSPI_CONFIG_PARTITION", "-DCONFIG_NRF5340_DK_QSPI_CONFIG_SIZE=8192",
+                     "-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1"] if partitioned else []
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-sign-compare",
+                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                *flags, "-I", str(self.base), str(ROOT / "tests/nuttx-std/mtd-partition.c"),
+                "-o", str(binary),
+            ], check=True)
+            cases = ("valid", "geometry", "alignment", "small", "division", "overflow",
+                     "alloc1", "alloc2", "raw", "settings", "rollback") if partitioned else ("valid",)
+            for case in cases:
+                with self.subTest(partitioned=partitioned, case=case):
+                    subprocess.run([str(binary), case], check=True, timeout=10)
+
     def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
         source, upstream, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)

@@ -1,0 +1,280 @@
+diff --git a/drivers/mtd/mtd_partition.c b/drivers/mtd/mtd_partition.c
+--- a/drivers/mtd/mtd_partition.c
++++ b/drivers/mtd/mtd_partition.c
+@@ -28,6 +28,7 @@
+ 
+ #include <sys/types.h>
+ #include <inttypes.h>
++#include <limits.h>
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <errno.h>
+@@ -50,6 +51,7 @@
+  ****************************************************************************/
+ 
+ #define PART_NAME_MAX           15
++#define PART_OFF_MAX (sizeof(off_t) == sizeof(int32_t) ? INT32_MAX : INT64_MAX)
+ 
+ /****************************************************************************
+  * Private Types
+@@ -173,35 +175,19 @@
+ #endif
+ 
+ /****************************************************************************
+- * Name: part_blockcheck
++ * Name: part_rangecheck
+  *
+  * Description:
+- *   Check if the provided block offset lies within the partition
+- *
+- ****************************************************************************/
+-
+-static bool part_blockcheck(FAR struct mtd_partition_s *priv, off_t block)
+-{
+-  off_t partsize;
+-
+-  partsize = priv->geo.neraseblocks * priv->blkpererase;
+-  return block < partsize;
+-}
+-
+-/****************************************************************************
+- * Name: part_bytecheck
+- *
+- * Description:
+- *   Check if the provided byte offset lies within the partition
+- *
+- ****************************************************************************/
+-
+-static bool part_bytecheck(FAR struct mtd_partition_s *priv, off_t byoff)
+-{
+-  off_t readend;
+-
+-  readend   = (byoff + priv->geo.erasesize - 1) / priv->geo.erasesize;
+-  return readend <= priv->geo.neraseblocks;
++ *   Check a complete range without overflowing its end address. A zero
++ *   count at the end of the partition is valid and must not access the
++ *   parent device.
++ *
++ ****************************************************************************/
++
++static bool part_rangecheck(off_t start, size_t count, uint64_t capacity)
++{
++  return start >= 0 && (uint64_t)start <= capacity &&
++         count <= capacity - (uint64_t)start;
+ }
+ 
+ /****************************************************************************
+@@ -226,10 +212,15 @@
+ 
+   /* Make sure that erase would not extend past the end of the partition */
+ 
+-  if (!part_blockcheck(priv, (startblock + nblocks - 1) * priv->blkpererase))
++  if (!part_rangecheck(startblock, nblocks, priv->geo.neraseblocks))
+     {
+       ferr("ERROR: Erase beyond the end of the partition\n");
+       return -ENXIO;
++    }
++
++  if (nblocks == 0)
++    {
++      return 0;
+     }
+ 
+   /* Just add the partition offset to the requested block and let the
+@@ -261,10 +252,16 @@
+ 
+   /* Make sure that read would not extend past the end of the partition */
+ 
+-  if (!part_blockcheck(priv, startblock + nblocks - 1))
++  if (!part_rangecheck(startblock, nblocks,
++                       (uint64_t)priv->geo.neraseblocks * priv->blkpererase))
+     {
+       ferr("ERROR: Read beyond the end of the partition\n");
+       return -ENXIO;
++    }
++
++  if (nblocks == 0)
++    {
++      return 0;
+     }
+ 
+   /* Just add the partition offset to the requested block and let the
+@@ -292,10 +289,16 @@
+ 
+   /* Make sure that write would not extend past the end of the partition */
+ 
+-  if (!part_blockcheck(priv, startblock + nblocks - 1))
++  if (!part_rangecheck(startblock, nblocks,
++                       (uint64_t)priv->geo.neraseblocks * priv->blkpererase))
+     {
+       ferr("ERROR: Write beyond the end of the partition\n");
+       return -ENXIO;
++    }
++
++  if (nblocks == 0)
++    {
++      return 0;
+     }
+ 
+   /* Just add the partition offset to the requested block and let the
+@@ -318,7 +321,7 @@
+                          size_t nbytes, FAR uint8_t *buffer)
+ {
+   FAR struct mtd_partition_s *priv = (FAR struct mtd_partition_s *)dev;
+-  off_t newoffset;
++  uint64_t newoffset;
+ 
+   DEBUGASSERT(priv && (buffer || nbytes == 0));
+ 
+@@ -328,18 +331,30 @@
+     {
+       /* Make sure that read would not extend past the end of the partition */
+ 
+-      if (!part_bytecheck(priv, offset + nbytes - 1))
++      if (!part_rangecheck(offset, nbytes,
++                           (uint64_t)priv->geo.neraseblocks *
++                           priv->geo.erasesize))
+         {
+           ferr("ERROR: Read beyond the end of the partition\n");
+           return -ENXIO;
+         }
+ 
+-      /* Just add the partition offset to the requested block and let the
+-       * underlying MTD driver perform the read.
+-       */
+-
+-      newoffset = offset + priv->firstblock * priv->geo.blocksize;
+-      return priv->parent->read(priv->parent, newoffset, nbytes, buffer);
++      if (nbytes == 0)
++        {
++          return 0;
++        }
++
++      /* Check the translated byte address before converting to off_t. */
++
++      newoffset = (uint64_t)offset +
++                  (uint64_t)priv->firstblock * priv->geo.blocksize;
++      if (newoffset > PART_OFF_MAX || nbytes - 1 > PART_OFF_MAX - newoffset)
++        {
++          return -ENXIO;
++        }
++
++      return priv->parent->read(priv->parent, (off_t)newoffset, nbytes,
++                                buffer);
+     }
+ 
+   /* The underlying MTD driver does not support the read() method */
+@@ -356,7 +371,7 @@
+                           size_t nbytes, FAR const uint8_t *buffer)
+ {
+   FAR struct mtd_partition_s *priv = (FAR struct mtd_partition_s *)dev;
+-  off_t newoffset;
++  uint64_t newoffset;
+ 
+   DEBUGASSERT(priv && (buffer || nbytes == 0));
+ 
+@@ -368,18 +383,30 @@
+        * partition
+        */
+ 
+-      if (!part_bytecheck(priv, offset + nbytes - 1))
++      if (!part_rangecheck(offset, nbytes,
++                           (uint64_t)priv->geo.neraseblocks *
++                           priv->geo.erasesize))
+         {
+           ferr("ERROR: Write beyond the end of the partition\n");
+           return -ENXIO;
+         }
+ 
+-      /* Just add the partition offset to the requested block and let the
+-       * underlying MTD driver perform the write.
+-       */
+-
+-      newoffset = offset + priv->firstblock * priv->geo.blocksize;
+-      return priv->parent->write(priv->parent, newoffset, nbytes, buffer);
++      if (nbytes == 0)
++        {
++          return 0;
++        }
++
++      /* Check the translated byte address before converting to off_t. */
++
++      newoffset = (uint64_t)offset +
++                  (uint64_t)priv->firstblock * priv->geo.blocksize;
++      if (newoffset > PART_OFF_MAX || nbytes - 1 > PART_OFF_MAX - newoffset)
++        {
++          return -ENXIO;
++        }
++
++      return priv->parent->write(priv->parent, (off_t)newoffset, nbytes,
++                                buffer);
+     }
+ 
+   /* The underlying MTD driver does not support the write() method */
+@@ -458,9 +485,7 @@
+         {
+           /* Erase the entire partition */
+ 
+-          ret = priv->parent->erase(priv->parent,
+-                                    priv->firstblock / priv->blkpererase,
+-                                    priv->geo.neraseblocks);
++          ret = part_erase(dev, 0, priv->geo.neraseblocks);
+         }
+         break;
+ 
+@@ -470,10 +495,11 @@
+ 
+           FAR struct mtd_erase_s *erase = (FAR struct mtd_erase_s *)arg;
+ 
+-          ret = priv->parent->erase(priv->parent,
+-                                    priv->firstblock / priv->blkpererase +
+-                                    erase->startblock,
+-                                    erase->nblocks);
++          if (erase != NULL && erase->startblock <= PART_OFF_MAX)
++            {
++              ret = part_erase(dev, (off_t)erase->startblock,
++                               erase->nblocks);
++            }
+         }
+         break;
+ 
+@@ -847,6 +873,11 @@
+ 
+   DEBUGASSERT(mtd);
+ 
++  if (firstblock < 0 || nblocks <= 0 || firstblock > PART_OFF_MAX - nblocks)
++    {
++      return NULL;
++    }
++
+   /* Allocate a partition device structure */
+ 
+   part = (FAR struct mtd_partition_s *)
+@@ -872,9 +903,15 @@
+    * blocks in one erase blocks.
+    */
+ 
++  if (part->geo.blocksize == 0 || part->geo.erasesize == 0 ||
++      part->geo.erasesize % part->geo.blocksize != 0 ||
++      part->geo.erasesize / part->geo.blocksize > UINT16_MAX)
++    {
++      kmm_free(part);
++      return NULL;
++    }
++
+   part->blkpererase = part->geo.erasesize / part->geo.blocksize;
+-  DEBUGASSERT(part->blkpererase * part->geo.blocksize ==
+-              part->geo.erasesize);
+ 
+   /* Adjust the offset and size if necessary so that they are multiples of
+    * the erase block size (making sure that we do not go outside of the
+@@ -882,7 +919,8 @@
+    * beyond the sub-region.
+    */
+ 
+-  erasestart = (firstblock + part->blkpererase - 1) / part->blkpererase;
++  erasestart = firstblock / part->blkpererase +
++               (firstblock % part->blkpererase != 0);
+   eraseend   = (firstblock + nblocks) / part->blkpererase;
+ 
+   if (erasestart >= eraseend)
