@@ -2687,13 +2687,17 @@ dependencies = [
 name = "nxrs-smartwatch"
 version = "0.1.0"
 dependencies = [
+ "nxrs-acquisition",
  "nxrs-battery",
+ "nxrs-connectivity-service",
  "nxrs-device",
  "nxrs-display",
+ "nxrs-flash",
  "nxrs-health-service",
  "nxrs-imu",
  "nxrs-imu-service",
  "nxrs-messaging",
+ "nxrs-recording-service",
  "nxrs-text",
  "nxrs-time",
  "nxrs-touch",

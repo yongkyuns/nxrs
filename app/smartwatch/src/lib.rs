@@ -3,6 +3,7 @@
 
 mod activity;
 mod alerts;
+mod history;
 mod runtime;
 pub use alerts::{Action, Alarm, Notice, NoticeKey};
 pub use runtime::run;
