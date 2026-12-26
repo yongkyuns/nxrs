@@ -51,12 +51,15 @@ HEAP_PEAK_BUDGET = {'Kmem': 28 * 1024, 'Umem': 292 * 1024}
 # exact placement of temporary allocations in a recreated TLS session.
 ACTIVE_FRAGMENT_BUDGET = {'Kmem': 1024, 'Umem': 20 * 1024}
 # The dual-IMU tracker admission contract reserves a 4.5-second stall
-# plus 64 burst records, using the configured source periods.
+# plus 64 burst records, using the configured source periods. Each BMI270
+# adds a reserved 1 Hz temperature record even before a peer requests it.
 SOURCE_PERIOD_MS = (10, 10, 500)
+TEMPERATURE_PERIOD_MS = 1_000
 EXPORT_RETENTION_MS = 4_500
 EXPORT_BURST_RECORDS = 64
 EXPORT_CAPACITY = sum((EXPORT_RETENTION_MS + period - 1) // period
-                      for period in (*SOURCE_PERIOD_MS, SOURCE_PERIOD_MS[2])) + EXPORT_BURST_RECORDS
+                      for period in (*SOURCE_PERIOD_MS, SOURCE_PERIOD_MS[2],
+                                     TEMPERATURE_PERIOD_MS, TEMPERATURE_PERIOD_MS)) + EXPORT_BURST_RECORDS
 CATCH_UP_MS = 2 * INTERVAL_MS
 DASHBOARD_GAP_MS = 4_000
 EXPORT_FAULTS = (

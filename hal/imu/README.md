@@ -4,7 +4,7 @@ This HAL manages acquisition over `peripheral::imu::Imu`. It has no production
 sensor-driver or I²C/SPI adapter dependency. Concrete selection and resource
 construction live in the [platform composition crate](../../platform/README.md).
 
-Applications select a named device and pass it to a service, or use the HAL API:
+Applications select a named device and open it through the HAL API:
 
 ```rust,ignore
 use imu::{Device, Session};
@@ -15,8 +15,14 @@ session.join()?;
 ```
 
 `Device` describes permanent identity; `Session` describes exclusive active use.
-`ImuService::start_on(device)` accepts the selected reference. Services do not
-look up profiles or choose concrete devices. Unbound acquisition returns
+For ordered events with their callback receipt time, use `imu::stream::start`.
+For independent latest-value readers, create `imu::stream::publication::<READERS>(fresh_for)`
+and call `imu::stream::start_published(device, publisher, sink)`. Latest readers
+coalesce samples, expire stale values and retain terminal faults. The ordered
+sink still receives every admitted event. Optional `start_controlled` pauses
+delivery through a bounded gate. Both use the acquisition task; the returned
+handle retains one session, with one existing setup allocation for type erasure.
+Services receive selected device references from callers. Unbound acquisition returns
 `Unsupported`; mocks and coordinated simulation require explicit profiles.
 
 Drivers resolve `Config` into supported settings and SI measurements. The HAL
@@ -82,16 +88,16 @@ the catalogue reexports `Timing` for diagnostic callers. Sensor-reference setup 
 in catalogue diagnostics, with HAL cleanup retained on setup failure. Mock,
 simulation, unbound and non-probe acquisition reject physical diagnostics.
 
-With `probe`, `device.open_with_temperature(config, sink, observe)` also
-reports die temperature at approximately 1 Hz from a supporting physical
-sensor. It enables temperature reporting during normal setup, samples only
-after a successful FIFO drain, and dates the register read on the shared
-monotonic clock. The observation carries a typed read error if unavailable.
-Use a bounded, nonblocking observer. There is no extra worker, queue or
-allocation in the HAL, and ordinary acquisition does not read temperature.
-For the CoreS3's 400 kHz I²C bus, one two-byte register read needs about
-113 µs of wire time per second per sensor, before scheduling and adapter costs.
-The dual-IMU Allan fixture measures sample continuity with the probe enabled.
+Call `device.open_with_temperature(config, sink)` to request optional die temperature
+at approximately 1 Hz alongside unchanged motion events. Supporting sensors enable
+temperature during normal setup and read it after a successful FIFO drain on the
+same acquisition worker. The `Event::Temperature` observation has its own sequence,
+the register read's midpoint on the shared monotonic clock, and a typed result.
+Sensors without temperature support continue delivering motion. Ordinary
+`open` does not read temperature. There is no additional worker or queue.
+On a 400 kHz I²C bus, the two-byte register read needs about 113 µs of wire time
+per second per sensor before adapter and scheduling costs. The Allan fixture
+qualifies this path with actual dual-IMU measurements.
 
 Samples use SI units and one `timestamp_us` on the device's monotonic clock.
 BMI270 uses its internal counter to estimate each sample's capture time.
