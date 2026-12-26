@@ -114,7 +114,7 @@ independent microphone response from identical/nonzero buffers alone.
 ## Startup errors and firmware qualification
 
 The boot probe confirms I2C acknowledgement. The startup patch
-`0211-es7210-startup-errors.patch` enables the analog supply circuitry and
+`0212-es7210-startup-errors.patch` enables the analog supply circuitry and
 the ADC1/2 pair, gates unused ADC3/4 in stereo mode, and configures the external
 256fs clock. The original reset sequence set the analog and ADC power-down
 bits, which contradicted the ES7210 register definitions. The new sequence is
@@ -167,6 +167,8 @@ not a successful firmware build.
 ## Physical qualification
 
 A CoreS3 K128 was tested with build `e06dfa68` on December 26, 2026.
+The three microphone patches were renumbered after this test to accommodate
+an nRF53 patch; their contents are identical.
 The verified backup was restored after each trial; the full 16 MiB flash
 digest matched the original after the final restore.
 
