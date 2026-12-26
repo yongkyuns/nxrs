@@ -1,9 +1,10 @@
 //! Standard Protobuf sensor-batch fields, appended directly to the retained
 //! frame. The two bounded generated IMU blocks are reserved once with capture.
-#[path = "protobuf_generated.rs"]
 #[rustfmt::skip]
 #[allow(dead_code, non_snake_case, non_camel_case_types, unused_parens, unused_variables, unused_imports)]
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/messages.rs"));
+}
 
 use super::{Sample, ACCURACY_BITS, ALTITUDE, CAPTURE_TIME, VELOCITY};
 use crate::clock::ClockAnchor;

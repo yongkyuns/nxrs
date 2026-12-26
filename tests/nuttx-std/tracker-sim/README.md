@@ -314,8 +314,8 @@ service schema before running the fixture:
 ```sh
 mkdir -p target/tracker-proto
 target/tracker-peer/bin/pip install grpcio-tools==1.76.0 protobuf==6.33.6
-target/tracker-peer/bin/python -m grpc_tools.protoc -I service/telemetry/proto \
-  --python_out=target/tracker-proto service/telemetry/proto/sensor.proto
+target/tracker-peer/bin/python -m grpc_tools.protoc -I service/navigation-telemetry/proto \
+  --python_out=target/tracker-proto service/navigation-telemetry/proto/sensor.proto
 PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python \
   tests/nuttx-std/tracker-sim/coexist.py target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
   --export --protobuf --acl-payload 251 --export-seconds 60 --ppp-reconnects 1 --timeout 480

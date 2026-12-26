@@ -85,9 +85,9 @@ on the HAL acquisition tasks to three reusable service paths.
 
 | Data contract | Delivery and consumer |
 | --- | --- |
-| Latest observations | [Telemetry publication](../../service/telemetry/src/observations.rs) retains current readings for the dashboard and communications. |
+| Latest observations | [Telemetry publication](../../service/navigation-telemetry/src/observations.rs) retains current readings for the dashboard and communications. |
 | IMU and GNSS events | [Navigation fusion](../../service/navigation/src/fusion.rs) accepts events through a bounded inbox and computes estimates on one worker. |
-| Ordered measurements | [Telemetry capture](../../service/telemetry/src/export.rs) reserves a bounded pool when full-rate export is admitted. The communications worker drains it when exporting, with explicit loss and fault reporting. |
+| Ordered measurements | [Telemetry capture](../../service/navigation-telemetry/src/export.rs) reserves a bounded pool when full-rate export is admitted. The communications worker drains it when exporting, with explicit loss and fault reporting. |
 
 The [application runtime](../../app/motion-tracker/src/runtime.rs) waits on its
 32-slot inbox for touch, link changes, sensor faults and clock samples. Raw
@@ -244,7 +244,7 @@ Bluetooth host through emulated UART2 in the quick demo or the RAM UART in
 the recorded drive. The ESP32-S3 interrupt matrix handles the quick demo
 UART interrupts. The GATT characteristics carry encrypted TLS
 records. The browser and iPhone clients prefer notification-based Protobuf
-export, using the [shared sensor schema](../../service/telemetry/README.md#protobuf-sensor-export).
+export, using the [shared sensor schema](../../service/navigation-telemetry/README.md#protobuf-sensor-export).
 The central acknowledges received ciphertext offsets, and the peer checks
 consecutive sequences for each source. The sensor-reading counter advances
 with the decoded samples after TLS authentication. Radio airtime and the
