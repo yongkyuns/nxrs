@@ -85,6 +85,17 @@ pub struct Config {
     pub photodiode_bias: PhotodiodeBias,
 }
 
+/// Named input from the validated device profile. Interpretation remains in
+/// this driver, so the build tooling never needs a model or field order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfileSettings {
+    pub led: u8,
+    pub current_code: u8,
+    pub sample_rate_hz: u8,
+    pub adc_range_ua: u8,
+    pub capacitance_pf: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error<E> {
     Bus(E),
@@ -151,32 +162,26 @@ impl<S: SpiDevice<u8>> Max86141<S> {
     }
 
     /// Compile the validated optical profile into the chip's typed settings.
-    pub const fn profile_settings(
-        led: u8,
-        current_code: u8,
-        sample_rate_hz: u8,
-        adc_range_ua: u8,
-        capacitance_pf: u16,
-    ) -> Config {
-        let led = match led {
+    pub const fn profile_settings(settings: ProfileSettings) -> Config {
+        let led = match settings.led {
             1 => Led::One,
             2 => Led::Two,
             3 => Led::Three,
             _ => panic!("invalid optical LED index"),
         };
-        let rate = match sample_rate_hz {
+        let rate = match settings.sample_rate_hz {
             25 => Rate::Hz25,
             50 => Rate::Hz50,
             _ => panic!("invalid optical sample rate"),
         };
-        let adc_range = match adc_range_ua {
+        let adc_range = match settings.adc_range_ua {
             4 => AdcRange::Ua4,
             8 => AdcRange::Ua8,
             16 => AdcRange::Ua16,
             32 => AdcRange::Ua32,
             _ => panic!("invalid optical ADC range"),
         };
-        let photodiode_bias = match capacitance_pf {
+        let photodiode_bias = match settings.capacitance_pf {
             65 => PhotodiodeBias::Pf0To65,
             130 => PhotodiodeBias::Pf65To130,
             260 => PhotodiodeBias::Pf130To260,
@@ -185,7 +190,7 @@ impl<S: SpiDevice<u8>> Max86141<S> {
         };
         Config {
             led,
-            current_code,
+            current_code: settings.current_code,
             rate,
             adc_range,
             photodiode_bias,
@@ -503,6 +508,18 @@ mod tests {
         adc_range: AdcRange::Ua16,
         photodiode_bias: PhotodiodeBias::Pf0To65,
     };
+    #[test]
+    fn named_profile_settings_select_the_reference_register_configuration() {
+        const SELECTED: Config = Max86141::<Bus<'static>>::profile_settings(ProfileSettings {
+            adc_range_ua: 16,
+            capacitance_pf: 65,
+            current_code: 32,
+            led: 2,
+            sample_rate_hz: 50,
+        });
+        assert_eq!(SELECTED, CONFIG);
+    }
+
     // Register transactions are literal expected wire values, independent
     // of the driver's constants and encoding implementation.
     const RESET_START: [Step; 2] = [Step::Read(0xff, 0x25), Step::Write(0x0d, 1)];

@@ -423,6 +423,8 @@ struct CatalogBinding {
     interrupt: bool,
     #[serde(default, rename = "interrupt-trigger")]
     interrupt_trigger: Option<Trigger>,
+    #[serde(default, rename = "settings-type")]
+    settings_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1128,6 +1130,12 @@ fn validate_graph(
             .binding(capability, &device.compatible, kind)
             .map_err(|error| diagnostic(origins, &format!("devices.{id}.compatible"), &error))?;
         let binding: CatalogBinding = decode(binding, "invalid register-bus binding")?;
+        if device.ppg.is_some() {
+            let settings_type = binding.settings_type.as_deref().ok_or_else(|| {
+                diagnostic(origins, &format!("devices.{id}.ppg"), "driver must declare a settings type")
+            })?;
+            crate::bindings::validate_implementation(settings_type)?;
+        }
         let label = if capability == "imu" {
             "IMU"
         } else {
@@ -1553,7 +1561,8 @@ mod tests {
         });
         let graph = resolve(&data, "none", &catalogs).unwrap().unwrap();
         let source = crate::configuration::render_instances(&graph, &catalogs, "ppg").unwrap();
-        assert!(source.contains("ppg = (1, 32, 50, 16, 65)"));
+        let settings = "ppg = ::r#max86141::ProfileSettings { r#adc_range_ua: 16, r#capacitance_pf: 65, r#current_code: 32, r#led: 1, r#sample_rate_hz: 50 }";
+        assert!(source.contains(settings));
         assert!(source.contains("Some(\"/dev/gpio0\")"));
         let mut wrong_edge = data.clone();
         wrong_edge["resources"]["irq"]["trigger"] = json!("rising");
@@ -1564,12 +1573,15 @@ mod tests {
         let mut bad_rate = data.clone();
         bad_rate["devices"]["optical"]["ppg"]["sample-rate-hz"] = json!(100);
         assert!(resolve(&bad_rate, "none", &catalogs).unwrap_err().contains("sample-rate-hz"));
+        let mut unknown = data.clone();
+        unknown["devices"]["optical"]["ppg"]["unexpected"] = json!(1);
+        assert!(resolve(&unknown, "none", &catalogs).unwrap_err().contains("ppg.unexpected"));
         let mut periodic = data;
         periodic["devices"]["optical"]["wake"] = json!({"kind":"periodic"});
         periodic["resources"].as_object_mut().unwrap().remove("irq");
         let graph = resolve(&periodic, "none", &catalogs).unwrap().unwrap();
         let source = crate::configuration::render_instances(&graph, &catalogs, "ppg").unwrap();
-        assert!(source.contains("None, false, ppg = (1, 32, 50, 16, 65)"));
+        assert!(source.contains(&format!("None, false, {settings}")));
     }
 
     #[test]

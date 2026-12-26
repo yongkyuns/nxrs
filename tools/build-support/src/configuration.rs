@@ -91,23 +91,19 @@ pub(crate) fn render_instances(
             None => String::new(),
         };
         let optical = if let Some(settings) = &device.ppg {
-            let fields = [
-                "led",
-                "current-code",
-                "sample-rate-hz",
-                "adc-range-ua",
-                "capacitance-pf",
-            ];
+            crate::schema::validate_field(&format!("devices.{id}.ppg"), settings)?;
+            let settings_type = binding["settings-type"].as_str().ok_or("missing settings type")?;
+            crate::bindings::validate_implementation(settings_type)?;
+            let fields = settings.as_object().ok_or("invalid settings table")?;
             let values = fields
                 .iter()
-                .map(|field| {
-                    settings[field]
-                        .as_u64()
-                        .map(|value| value.to_string())
-                        .ok_or_else(|| format!("missing PPG setting {field}"))
+                .map(|(field, value)| {
+                    let name = field.replace('-', "_");
+                    let value = value.as_u64().ok_or("invalid optical setting")?;
+                    Ok(format!("r#{name}: {value}"))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            format!(", ppg = ({})", values.join(", "))
+            format!(", ppg = ::r#{dependency}::{settings_type} {{ {} }}", values.join(", "))
         } else {
             String::new()
         };

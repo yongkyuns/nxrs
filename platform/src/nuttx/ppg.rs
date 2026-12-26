@@ -15,13 +15,12 @@ mod resources {
 
 macro_rules! declare_device {
     ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $binding:expr,
-     $irq:expr, $_reference:tt, ppg = ($led:literal, $current:literal, $rate:literal,
-                                        $range:literal, $capacitance:literal)) => {
+     $irq:expr, $_reference:tt, ppg = $settings:expr) => {
         static $name: Instance<$sensor, $resource> = Instance::new(
             $id,
             $irq,
             $binding,
-            <$sensor>::profile_settings($led, $current, $rate, $range, $capacitance),
+            <$sensor>::profile_settings($settings),
             |binding| $open(binding).map(<$sensor>::new),
         );
     };
