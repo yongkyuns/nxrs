@@ -134,10 +134,16 @@ def verify_records(path):
             clips.append((clip, committed))
             if len(clips) == 3:
                 assert len(batch_times) >= 6 and committed >= 140 * SAMPLES, (batch_times, committed)
+                intervals = []
+                for (first, start), (last, end) in zip(batch_times, batch_times[1:]):
+                    assert last > first and end > start, batch_times
+                    intervals.append((end - start) * SAMPLES / (last - first))
                 first_sample, first_time = batch_times[0]
                 last_sample, last_time = batch_times[-1]
                 observed_hz = (last_sample - first_sample) / SAMPLES * 1_000_000 / (last_time - first_time)
-                print(f"voice-lab extended cadence: {observed_hz:.3f} blocks/s across {len(batch_times)} durable batches")
+                print(f"voice-lab extended cadence: {observed_hz:.3f} blocks/s across "
+                      f"{len(batch_times)} durable batch starts, mean block intervals "
+                      f"{min(intervals):.1f}–{max(intervals):.1f} us")
                 assert 47 <= observed_hz <= 53, observed_hz
             current_samples = 0
             batch_times.clear()
