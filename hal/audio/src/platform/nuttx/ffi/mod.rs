@@ -9,7 +9,7 @@ unsafe extern "C" {
     fn audio_capture_unlink(name: *const std::ffi::c_char) -> i32;
     fn audio_capture_reserve(fd: i32) -> i32;
     fn audio_capture_release(fd: i32) -> i32;
-    fn audio_capture_configure(fd: i32, rate: u32) -> i32;
+    fn audio_capture_configure(fd: i32, rate: u32, channels: u8, bits: u8) -> i32;
     fn audio_capture_subscribe(fd: i32, queue: i32) -> i32;
     fn audio_capture_unsubscribe(fd: i32) -> i32;
     fn audio_capture_start(fd: i32) -> i32;
@@ -52,9 +52,9 @@ pub(super) fn release(fd: RawFd) -> Result<(), DeviceError> {
     status(unsafe { audio_capture_release(fd) })
 }
 
-pub(super) fn configure(fd: RawFd, rate: u32) -> Result<(), DeviceError> {
+pub(super) fn configure(fd: RawFd, rate: u32, channels: u8, bits: u8) -> Result<(), DeviceError> {
     // SAFETY: exclusive descriptor and synchronous format configuration.
-    status(unsafe { audio_capture_configure(fd, rate) })
+    status(unsafe { audio_capture_configure(fd, rate, channels, bits) })
 }
 
 pub(super) fn subscribe(fd: RawFd, queue: RawFd) -> Result<(), DeviceError> {

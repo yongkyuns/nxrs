@@ -226,7 +226,7 @@ jobs:
           python -m unittest discover -s tools/tests -p test_prepare_sensor_playback.py -v
           python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_playback.py -v
           python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stack_headroom.py -v
-          cargo test --locked -p nxrs-event-demo -p nxrs-dual-imu-demo
+          cargo test --locked -p nxrs-event-demo -p nxrs-dual-imu-demo -p nxrs-smartwatch
           cargo run --locked -p nxrs-simulator --bin nxrs-simulator
       - name: Navigation with the release worker stack budget
         if: runner.os == 'Linux'

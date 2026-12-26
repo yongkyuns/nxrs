@@ -349,6 +349,7 @@ struct Peripheral {
     retry_advertise: Instant,
     timing_stamp: u32,
     observed_interval: u16,
+    notification_payload_bytes: usize,
 }
 
 pub(crate) fn open_peripheral(
@@ -425,6 +426,7 @@ pub(crate) fn open_peripheral(
         retry_advertise: Instant::now(),
         timing_stamp: 0,
         observed_interval: 0,
+        notification_payload_bytes: 0,
     })
 }
 
@@ -433,6 +435,13 @@ impl Listener for Peripheral {
 
     fn notifying(&self) -> bool {
         peripheral_notifications_rust()
+    }
+
+    fn notification_payload_capacity(&self) -> Option<usize> {
+        (self.timing_stamp == STAMP.load(Ordering::Acquire)
+            && self.notifying()
+            && self.notification_payload_bytes != 0)
+            .then_some(self.notification_payload_bytes)
     }
 
     fn take_ready(&self) -> bool {
@@ -470,6 +479,10 @@ impl Listener for Peripheral {
         if STAMP.load(Ordering::Acquire) != stamp {
             return Ok(());
         }
+        self.notification_payload_bytes = peer
+            .notification_capacity()
+            .min(STREAM_CHUNK)
+            .saturating_sub(OFFSET_BYTES);
         let interval = peer.interval();
         if self.timing_stamp != stamp {
             self.timing_stamp = stamp;

@@ -21,6 +21,7 @@ The build identifier has two fields, `app-target`. Use underscores for words wit
 | `freenove_wroom` | ESP32-S3 WROOM / Freenove N16R8, NuttX | `esp32s3-camera-stream-startup` |
 | `cores3` | M5Stack CoreS3, NuttX | `m5stack-cores3-gnss` |
 | `pico2w` | Raspberry Pi Pico 2 W / RP2350, NuttX | `pico2w-radio` |
+| `nrf5340` | nRF5340 DK application core, NuttX (link qualification) | `nrf5340-dk` |
 | `linux` | Native Linux | `linux` |
 | `macos` | Native macOS | `macos` |
 | `windows` | Native Windows | `windows` |
@@ -55,6 +56,35 @@ camera replay, recording, and UDP use portable Cargo features. The Windows
 profile admits detector acquisition. Web currently builds
 the Emscripten thread qualification; hardware HALs are unbound. Stock
 `wasm32-unknown-unknown` does not provide these std threads.
+
+## Nordic application-core link qualification
+
+The [nRF5340 DK profile](../platform/nrf5340/profile.toml) uses the pinned
+NuttX `nrf5340-dk:nsh_cpuapp` board and the existing Cortex-M33 hard-float
+Rust std toolchain. Use the ordinary ARM build path:
+
+```sh
+cargo nxrs build std_demo-nrf5340 --out target/firmware/std-demo/nrf5340-dk
+cargo nxrs build ao_stress-nrf5340 --out target/firmware/ao-stress/nrf5340-dk
+```
+
+The application core uses tickless SysTick and its independent UART NSH
+console. The current NuttX SysTick driver implements the timer API in
+scheduler ticks. The watchdog cancellation fix uses that same API, avoiding
+an unresolved timespec cancellation symbol. This BSP's SysTick idle loop
+does not enter WFI/WFE. The RTC tickless path needs a separate review and
+qualification of its Kconfig capability selection, counter wrap and compare
+programming before it can serve a battery-powered product.
+
+The app-core linker window is 1 MiB flash and 512 KiB SRAM. The base profile
+does not start the network core or select RPTUN; enabling the latter reserves
+32 KiB of app-core SRAM. The network core needs its own controller image
+and qualification. HALs are unbound until their concrete native resources
+are supported and selected. A link-checked ELF is evidence of compilation,
+ABI and memory placement. Boot, interrupt timing, RF, power and peripheral
+operation remain unqualified on Nordic hardware. Track further work in
+[#675](https://github.com/yongkyuns/nxrs/issues/675) and its
+[parent](https://github.com/yongkyuns/nxrs/issues/674).
 
 ## Accepted follow-up and current behavior
 
@@ -664,7 +694,7 @@ The `.flash.text` section shrank by 59,596 B and `.flash.rodata` grew by
 736 B. The communications worker and tracker loop shrank by 18,796 B and
 17,580 B respectively. Those functions include inlined code from dependencies.
 In the compact build, nine sites share one 107-byte display bounds check, and
-six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/telemetry/src/export.rs)
+six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/navigation-telemetry/src/export.rs)
 
 The gain depends on the compiler settings and workload. A later matched
 CoreS3 + Stamp CatM comparison at `50260e5f` used `opt-level = "s"` for the

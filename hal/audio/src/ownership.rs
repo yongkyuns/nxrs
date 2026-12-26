@@ -1,5 +1,5 @@
 //! Permanent identity and exclusive acquisition of the configured microphone.
-use crate::{Capture, DeviceError, Stream};
+use crate::{Capture, DeviceError, Event, OrderedStream, Stream};
 use core::sync::atomic::{AtomicBool, Ordering};
 
 pub trait Sealed {}
@@ -27,6 +27,16 @@ impl crate::Device for Configured {
     #[inline]
     fn stream(&'static self) -> Result<impl Stream, DeviceError> {
         crate::platform::stream()
+    }
+
+    #[inline]
+    fn ordered<
+        S: for<'a> FnMut(Event<'a>) -> messaging::DeliveryResult<Event<'a>> + Send + 'static,
+    >(
+        &'static self,
+        sink: S,
+    ) -> Result<impl OrderedStream, DeviceError> {
+        crate::platform::ordered(sink)
     }
 }
 

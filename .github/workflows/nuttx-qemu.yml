@@ -357,14 +357,29 @@ jobs:
           TRACKER_PYTHON: ${{ steps.tracker-python.outputs.python-path }}
         run: |
           "$TRACKER_PYTHON" -m venv target/tracker-peer
-          target/tracker-peer/bin/pip install bumble==0.0.236 pillow==13.0.0 zxing-cpp==3.0.0
+          target/tracker-peer/bin/pip install bumble==0.0.236 pillow==13.0.0 zxing-cpp==3.0.0 grpcio-tools==1.76.0 protobuf==6.33.6
           target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_coexist.py
+          mkdir -p target/tracker-proto
+          target/tracker-peer/bin/python -m grpc_tools.protoc -I service/navigation-telemetry/proto \
+            --python_out=target/tracker-proto service/navigation-telemetry/proto/sensor.proto
           source target/qemu-tools/environment.sh
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --export --ppp-reconnects 3 --timeout 480 --log target/tracker-coexist-sim/coexist.log
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --export --packing-only --extended-gnss --acl-payload 251 \
+            --export-seconds 20 --ppp-reconnects 0 --timeout 120 --log target/tracker-coexist-sim/packing.log
+          PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --export --protobuf --packing-only --acl-payload 251 \
+            --export-seconds 20 --ppp-reconnects 0 --timeout 120 --log target/tracker-coexist-sim/protobuf.log
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
@@ -531,6 +546,10 @@ jobs:
             target/tracker-coexist-sim/coexist.log
             target/tracker-coexist-sim/source-faults.log
             target/tracker-coexist-sim/coexist.resources.json
+            target/tracker-coexist-sim/packing.log
+            target/tracker-coexist-sim/packing.resources.json
+            target/tracker-coexist-sim/protobuf.log
+            target/tracker-coexist-sim/protobuf.resources.json
             target/tracker-fusion-input/*.json
             target/tracker-fusion-input/*.toml
             target/tracker-fusion-build.log

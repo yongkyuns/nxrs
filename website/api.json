@@ -4,8 +4,8 @@
     "nxrs-camera/replay",
     "nxrs-detection-service/wire",
     "nxrs-storage/recording",
-    "nxrs-telemetry-service/ble",
-    "nxrs-telemetry-service/collector-tls",
+    "nxrs-navigation-telemetry/ble",
+    "nxrs-navigation-telemetry/collector-tls",
     "nxrs-device/imu",
     "nxrs-device/gnss",
     "nxrs-device/battery",
@@ -52,7 +52,8 @@
         {"package": "nxrs-health-service", "crate": "health_service", "path": "service/health", "summary": "Experimental wearable activity and pulse processing with timestamped observations and freshness."},
         {"package": "nxrs-gnss-service", "crate": "gnss_service", "path": "service/gnss", "summary": "GNSS publication, assistance and acquisition lifetime."},
         {"package": "nxrs-navigation-services", "crate": "navigation", "path": "service/navigation", "summary": "Sensor fusion, estimation and health."},
-        {"package": "nxrs-telemetry-service", "crate": "telemetry", "path": "service/telemetry", "summary": "Fixed navigation wire formats, bounded capture and publication, and synchronous collector and BLE operations."},
+        {"package": "nxrs-telemetry-service", "crate": "telemetry", "path": "service/telemetry", "summary": "Bounded typed publication, report cadence and optional TLS delivery."},
+        {"package": "nxrs-navigation-telemetry", "crate": "navigation_telemetry", "path": "service/navigation-telemetry", "summary": "Navigation wire formats, bounded high-rate capture, and paired BLE protocol over generic telemetry delivery."},
         {"package": "nxrs-ui-service", "crate": "ui", "path": "service/ui", "summary": "Synchronous strip rendering, bitmap text, gestures and bounded chart history."}
       ]
     },
