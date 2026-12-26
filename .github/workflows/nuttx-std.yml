@@ -5,7 +5,7 @@ on:
       - '.github/scripts/install-ubuntu-packages.sh'
       - 'tests/nuttx-std/**'
       - 'hal/camera/**'
-      - 'hal/storage/**'
+      - 'service/media-recording/**'
       - 'tools/build-support/**'
       - 'platform/*/profile.toml'
       - 'platform/*/profiles/**'

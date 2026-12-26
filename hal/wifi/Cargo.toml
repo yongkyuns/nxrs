@@ -2,7 +2,7 @@
 name = "nxrs-wifi"
 version.workspace = true
 edition.workspace = true
-build = "../../tools/build-support/cargo/hal.rs"
+build = "../../tools/build-support/cargo/capability.rs"
 
 [features]
 probe = []
@@ -13,11 +13,11 @@ name = "wifi"
 
 [dependencies]
 cfg-if = "=1.0.5"
-nxrs-radio-types = { path = "../radio-types" }
+nxrs-radio-types = { path = "../../shared/radio-types" }
 nxrs-messaging = { path = "../../shared/messaging", default-features = false }
 
 [package.metadata.nxrs]
-kind = "hal-capability"
+kind = "capability"
 platforms = ["nuttx", "linux", "macos"]
 
 [package.metadata.nxrs.platform.macos]
