@@ -65,6 +65,13 @@ class Console:
         self.pending.clear()
         return result
 
+    def memory(self):
+        row, = (line.split() for line in self.command(b"free").splitlines()
+                if line.rstrip().endswith(b"Umem"))
+        total, used, free, peak = map(int, row[:4])
+        assert used + free == total and used <= peak <= total, row
+        return used, peak
+
     def level(self, pressed):
         file = b"/audio-fixture/pressed.bin" if pressed else b"/audio-fixture/released.bin"
         output = self.command(b"dd if=" + file + b" of=/dev/ubutton bs=4 count=1")
@@ -154,6 +161,8 @@ def main(image):
                 baseline = console.command(b"ps")
                 assert b"voice_wearable" in baseline and b"button" in baseline
                 assert b"microphone" not in baseline and b"audio_fake" not in baseline
+                idle_used, _ = console.memory()
+                warm_used = None
 
                 # Taps alone do not open the microphone. After selection
                 # timeout the first held press is ignored until release.
@@ -178,11 +187,17 @@ def main(image):
                             active = console.command(b"ps")
                             assert b"microphone" in active and b"audio_fake" in active
                             assert LED_OFF not in active
+                            active_used, active_peak = console.memory()
                         console.quiet(0.12, LED_OFF)
                         console.led(False, console.level(True))
                         console.level(False)
                     else:
                         console.led(False, output)
+                    used, _ = console.memory()
+                    if warm_used is None:
+                        warm_used = used
+                    else:
+                        assert used == warm_used, (used, warm_used)
 
                 # Sync cannot grant an absent authenticated peer and never
                 # activates the microphone.
@@ -198,6 +213,11 @@ def main(image):
                 retired = console.command(b"ps")
                 assert b"voice_wearable" in retired and b"button" in retired
                 assert b"microphone" not in retired and b"audio_fake" not in retired
+                final_used, peak = console.memory()
+                assert final_used == warm_used and active_used > warm_used
+                print(f"voice-lab heap: idle={idle_used} warm={warm_used} "
+                      f"active={active_used} active_peak={active_peak} "
+                      f"final={final_used} peak={peak} bytes (whole SIM)")
             finally:
                 process.terminate()
                 try:
