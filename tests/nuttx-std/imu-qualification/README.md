@@ -53,7 +53,11 @@ ordinary acquisition uses zero-sized tracing and diagnostic opens are unsupporte
    and common ground. The same firmware uses SPIM2 through `/dev/spi2`
    at 1 MHz, mode 0, and periodic FIFO wake. This board mapping reserves
    PWM0's overlapping pins and requires the interrupt-driven checked native
-   controller. Native linking and physical SPI measurements are pending.
+   controller. The native link used 164,540 bytes of flash and 7,920 bytes of
+   static SRAM. The SPIM object used 1,485 bytes of code, 108 bytes of
+   initialized state and 512 bytes of DMA storage. All 134 ABI checks and
+   math validation passed. Physical sensor acquisition and timing remain
+   unqualified.
 
 ## Build and capture
 
