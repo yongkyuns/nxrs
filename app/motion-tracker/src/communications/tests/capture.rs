@@ -1,11 +1,11 @@
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
-use telemetry::observations::Measurement;
-use telemetry::{
+use navigation_telemetry::observations::Measurement;
+use navigation_telemetry::{
     export::probe::{self, Stage},
     CapturePublisher,
 };
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 pub(crate) fn imu(source: usize, sequence: u64, time: u64) -> Measurement {
     Measurement::Imu(

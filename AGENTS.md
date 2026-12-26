@@ -72,6 +72,9 @@ coordinate startup and shutdown, and own product-specific workflows and policy.
 
 For new schema-based binary protocols, use capability-owned Protobuf schemas
 with bounded `micropb` firmware codecs and the `nxrs-protobuf-codegen` host tool.
+Generate firmware bindings into Cargo output; keep the schema and its bounds
+with the capability. Reuse generic telemetry for bounded stream delivery without
+requiring unrelated sensor or application protocols.
 Keep length limits, version negotiation and transport ownership explicit. See
 [Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint).
 

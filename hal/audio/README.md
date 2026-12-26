@@ -28,6 +28,77 @@ acquires inside its worker, so `stream()` can return before admission succeeds;
 `Stream::take()` and `Stream::stop()` report admission or startup errors. Named
 access preserves this behavior and returns the existing capture or stream directly.
 
+## Ordered recording
+
+For voice commands and stored audio, use `Device::ordered` (or `audio::ordered`)
+with an existing consumer-owned endpoint. The capture worker offers each complete
+320-sample PCM block in order. Its callback receives a borrowed block, valid
+until the callback returns.
+
+```rust,ignore
+use audio::{Device, Event, OrderedStream};
+
+fn start_capture(
+    sink: impl for<'a> FnMut(Event<'a>) -> messaging::DeliveryResult<Event<'a>> + Send + 'static,
+) -> Result<impl OrderedStream, audio::DeviceError> {
+    device::audio::audio().ordered(sink)
+}
+```
+
+The sink must copy accepted blocks into bounded destination storage, return
+rejected events immediately and keep encoding, flash writes, and network I/O
+outside the callback. Admission confirms that the destination owns a copy;
+durable recording and transfer acknowledgement belong to their respective owners.
+The operation uses the same native device, cancellation and worker budget as
+latest-block streaming, without a HAL output queue or another worker.
+
+Every block has a session-relative first sample offset and a shared monotonic
+completion observation in microseconds. Native buffering, copying and requeue
+time affect that observation; it is not a hardware capture epoch. The first
+unavailable offset is retained if a read fails or the destination rejects a
+block. A discontinuous source offset also ends the session. Previously admitted
+blocks remain available in their original order. Native faults do not imply a
+known lost sample count; the existing I²S provider counts successfully captured
+blocks. A loss-sensitive lower half must explicitly report overruns rather than
+silently resume after dropped DMA samples.
+
+On a fault the worker offers `Event::Failed` once. A full or closed destination
+can reject that notification; the outcome remains available from `join()`.
+Call `request_stop()` to wake acquisition and keep the destination alive until
+`join()` completes. A complete in-flight read can still be admitted during
+cancellation. `stop()` combines both operations. `OrderedError::Pending` means
+the bounded join wait elapsed; retry join while the source and callback context
+remain retained. A joined failure preserves both the original fault and a
+possible native retirement error.
+
+The payload rate is 50 blocks/second or 32,000 PCM bytes/second. An eight-block
+destination reserves 5,120 payload bytes (plus metadata) and covers only 160 ms
+of stalled consumption. Choose capacity from the consumer's worst-case stall
+and outstanding work. The HAL reserves no destination slots. Its steady-state
+path reads one 640-byte PCM block, offers a borrow after the native buffer
+returns to capture, and constructs typed failures without allocation.
+Fixed-priority destination admission and target stack/latency still need
+qualification with the selected product.
+
+### Compact audio payload
+
+`audio::codec::ima_adpcm::encode` and `decode` convert one PCM block to or
+from 164 bytes using a portable integer IMA ADPCM codec. The format is
+independently decodable per block. Its four-byte header contains a signed
+little-endian PCM predictor, initial index (0–88), and zero reserved byte.
+There are 319 low-nibble-first codes followed by one zero padding nibble.
+Malformed header/padding is rejected before producing samples. This is a
+lossy codec; timestamps, sequence, identities and recording format remain
+consumer-owned metadata.
+
+Storage/transport carries 8,200 bytes/second before its own framing, about
+one quarter of PCM. Encoding and decoding operate on fixed caller arrays.
+At 128 MHz, a target budget of 100 cycles per sample corresponds to 0.25 ms
+per 20 ms block (1.25% of one CPU). Host tests verify an independent IMA
+ADPCM reference vector and exact ordered fixture PCM, plus saturation,
+discontinuity, cancellation, retirement and terminal loss retention.
+Actual Nordic cycle cost, PDM DMA and physical audio remain unqualified.
+
 ## Profile and aliases
 
 The implemented NuttX capture path uses `[audio].device = "/dev/audio/pcm_in0"`

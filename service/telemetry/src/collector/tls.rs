@@ -1,6 +1,5 @@
 //! TLS adapter for a caller-connected collector socket.
-use super::Reports;
-use crate::Snapshot;
+use super::{Report, Reports};
 use std::fmt;
 use std::io;
 use std::net::TcpStream;
@@ -86,24 +85,21 @@ impl<'a> Upload<'a> {
         self.ready
     }
 
-    /// Admit a diagnostic chunk only after authentication. Its reader is
-    /// called only if Reports can accept it without delaying a due summary.
-    /// Read errors belong to the diagnostic source, not the TLS connection.
-    pub fn offer_syslog(
+    /// Admit an ancillary frame only on an authenticated, idle stream.
+    pub fn offer_frame<Sample: Report>(
         &mut self,
-        reports: &mut Reports,
+        reports: &mut Reports<Sample>,
         now: Instant,
-        sequence: u64,
-        read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+        encode: impl FnOnce() -> io::Result<Option<Sample::Frame>>,
     ) -> io::Result<bool> {
         if !self.ready {
             return Ok(false);
         }
-        reports.offer_syslog(now, sequence, read)
+        reports.offer_frame(now, encode)
     }
 
     /// Advance the handshake or a due report without waiting for the socket.
-    /// A true result means one complete summary or syslog frame was written and flushed. False
+    /// A true result means one complete summary or ancillary frame was written and flushed. False
     /// means the handshake, write or flush needs another turn, or no report is
     /// due. The snapshot closure runs only when a ready stream needs a report.
     ///
@@ -111,11 +107,11 @@ impl<'a> Upload<'a> {
     /// report deadline alone does not describe pending TLS or write work. On an
     /// error, drop this upload, call [`Reports::reset_stream`], then reconnect
     /// under the caller's retry policy. The report allowance is not refreshed.
-    pub fn service(
+    pub fn service<Sample: Report>(
         &mut self,
-        reports: &mut Reports,
+        reports: &mut Reports<Sample>,
         now: Instant,
-        snapshot: impl FnOnce() -> Snapshot,
+        snapshot: impl FnOnce() -> Sample,
     ) -> Result<bool, UploadError> {
         self.service_with_ingress(reports, now, snapshot)
             .map(|(sent, _)| sent)
@@ -126,11 +122,11 @@ impl<'a> Upload<'a> {
     /// stalled on actual ingress. The caller must also service report and
     /// transport fault deadlines and wake for link changes or locally queued
     /// output.
-    pub fn service_with_ingress(
+    pub fn service_with_ingress<Sample: Report>(
         &mut self,
-        reports: &mut Reports,
+        reports: &mut Reports<Sample>,
         now: Instant,
-        snapshot: impl FnOnce() -> Snapshot,
+        snapshot: impl FnOnce() -> Sample,
     ) -> Result<(bool, Option<Instant>), UploadError> {
         if !self.ready {
             if !self.connection.poll().map_err(UploadError::Tls)? {

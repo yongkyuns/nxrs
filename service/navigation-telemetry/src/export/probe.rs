@@ -1,6 +1,6 @@
 //! Optional instrumentation of the actual capture publication boundary.
 //! Test orchestration belongs to the consumer; normal record calls are unchanged.
-use super::{offer_measurement, CapturePublisher};
+use super::{offer_measurement, Capture, CapturePublisher};
 use crate::observations::Measurement;
 pub use messaging::pooled::{Rejected, Stage};
 
@@ -43,4 +43,9 @@ pub fn record_with_hooks(
         extended,
         |publisher, epoch, record| publisher.offer_with_hooks(epoch, record, &mut hook),
     )
+}
+
+/// Number of published slots awaiting the encoder.
+pub fn ready_slots(capture: &Capture) -> usize {
+    capture.ready_slots()
 }

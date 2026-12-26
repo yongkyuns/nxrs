@@ -1,0 +1,6 @@
+syntax = "proto2";
+package fixture.battery;
+
+message Voltage {
+  required fixed32 millivolts = 1;
+}
