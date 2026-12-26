@@ -78,8 +78,10 @@ enter WFI. The RTC driver uses absolute tick deadlines and a bounded
 compare-programming path, with no wait loop. Its 24-bit counter wraps every
 512 seconds, so the overflow interrupt must run at least once per wrap.
 The register-model test covers long alarms, pending wrap, compare races and
-cancellation. Native linking, clock accuracy, wake latency and idle-current
-measurements remain to be qualified before selecting RTC for products.
+cancellation. The normal `std-demo` build with `--profile nrf5340-dk-rtc`
+links and passes the target ABI checks; its idle function executes WFI.
+Clock accuracy, wake latency and idle current still need physical measurement
+before selecting RTC for products.
 See the [nRF5340 RTC specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/rtc.html-compare_feature).
 
 The app-core linker window is 1 MiB flash and 512 KiB SRAM. The base profile
