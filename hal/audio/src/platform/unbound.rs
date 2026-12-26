@@ -1,4 +1,7 @@
-use crate::{Block, Capture, DeviceError, Frame, Stream, SAMPLES_PER_BLOCK};
+use crate::{
+    Block, Capture, DeviceError, Event, Frame, OrderedError, OrderedStream, Stream,
+    SAMPLES_PER_BLOCK,
+};
 use std::time::Instant;
 
 pub fn open() -> Result<impl Capture, DeviceError> {
@@ -8,6 +11,12 @@ pub fn open() -> Result<impl Capture, DeviceError> {
 pub const AVAILABLE: bool = false;
 
 pub fn stream() -> Result<impl Stream, DeviceError> {
+    Err::<Unavailable, _>(DeviceError::Unsupported)
+}
+
+pub fn ordered(
+    _: impl for<'a> FnMut(Event<'a>) -> messaging::DeliveryResult<Event<'a>> + Send + 'static,
+) -> Result<impl OrderedStream, DeviceError> {
     Err::<Unavailable, _>(DeviceError::Unsupported)
 }
 
@@ -30,5 +39,15 @@ impl Stream for Unavailable {
 
     fn stop(&mut self) -> Result<(), DeviceError> {
         Err(DeviceError::Unsupported)
+    }
+}
+
+impl OrderedStream for Unavailable {
+    fn request_stop(&mut self) {}
+    fn is_finished(&self) -> bool {
+        true
+    }
+    fn join(&mut self) -> Result<(), OrderedError> {
+        Err(OrderedError::Retirement(DeviceError::Unsupported))
     }
 }

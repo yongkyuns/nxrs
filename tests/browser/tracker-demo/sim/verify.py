@@ -164,13 +164,18 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     page.wait_for_timeout(15_000)
                     epochs = page.evaluate("positionCounts.epochs")
                     assert len(epochs) >= 120, epochs
-                    rate = (len(epochs) - 1) / ((epochs[-1][0] - epochs[0][0]) / 1000)
+                    elapsed_ms = epochs[-1][0] - epochs[0][0]
+                    rate = (len(epochs) - 1) / (elapsed_ms / 1000)
                     assert 8 <= rate <= 11, rate
                     assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
+                    source_rate = (epochs[-1][1] - epochs[0][1]) / (elapsed_ms * 1000)
+                    assert 0.8 <= source_rate <= 1.2, epochs
                     distinct = [point for index, point in enumerate(epochs)
                                 if index == 0 or point[1] != epochs[index - 1][1]]
                     assert len(distinct) >= 120, epochs
-                    assert max(b[0] - a[0] for a,b in zip(distinct, distinct[1:])) <= 400, epochs
+                    gaps_ms = [b[0] - a[0] for a,b in zip(distinct, distinct[1:])]
+                    gaps_ms.append(epochs[-1][0] - distinct[-1][0])
+                    assert max(gaps_ms) <= 400, epochs
                     print(f"position stream {rate:.2f} Hz at 1×", flush=True)
                     speed.fill("7")  # Max
                     assert page.locator("#speed-value").inner_text() == "Max"

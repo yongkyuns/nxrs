@@ -331,19 +331,24 @@ def check_tracker_mapbox(browser, url, site, output):
             if (document.querySelector('#route').dataset.fusedMarker === 'true' &&
                 (originalMarker.hidden || !originalMarker.isConnected)) window.markerMissing = true;
         })""")
-        # The 100.5 ms IMU publication and 100 ms transport slots can
-        # drift in and out of phase. Measure sustained cadence and bound
-        # the delay between distinct epochs rather than relying on 3 seconds.
+        # The 100.5 ms IMU publication and 100 ms transport slots drift in
+        # and out of phase. Measure sustained cadence, real-time source
+        # progress and the delay between distinct epochs.
         frame.wait_for_timeout(15_000)
-        epochs = frame.evaluate("positionEpochs")
+        epochs = frame.evaluate('positionEpochs')
         assert len(epochs) >= 120, epochs
-        rate = (len(epochs) - 1) / ((epochs[-1][0] - epochs[0][0]) / 1000)
+        elapsed_ms = epochs[-1][0] - epochs[0][0]
+        rate = (len(epochs) - 1) / (elapsed_ms / 1000)
         assert 8 <= rate <= 11, rate
         assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
+        source_rate = (epochs[-1][1] - epochs[0][1]) / (elapsed_ms * 1000)
+        assert 0.8 <= source_rate <= 1.2, epochs
         distinct = [point for index, point in enumerate(epochs)
                     if index == 0 or point[1] != epochs[index - 1][1]]
         assert len(distinct) >= 120, epochs
-        assert max(b[0] - a[0] for a,b in zip(distinct, distinct[1:])) <= 400, epochs
+        gaps_ms = [b[0] - a[0] for a,b in zip(distinct, distinct[1:])]
+        gaps_ms.append(epochs[-1][0] - distinct[-1][0])
+        assert max(gaps_ms) <= 400, epochs
         assert not frame.evaluate('markerMissing')
         expect(marker).to_have_attribute('data-heading', 'true')
         before = int(frame.locator('#route').get_attribute('data-fused-points'))
@@ -616,6 +621,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='Rust API', exact=True).click()
             expect(page.locator('h1')).to_have_text('Rust API reference')
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
+            expect(page.locator('#api-navigation_telemetry td').last).to_contain_text('collector-tls')
             expect(page.locator('#api-telemetry td').last).to_contain_text('collector-tls')
             expect(page.locator('#api-led')).to_contain_text('nxrs-led')
             page.screenshot(path=str(output / 'api-catalog-desktop.png'), full_page=True)
