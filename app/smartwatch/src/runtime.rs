@@ -18,8 +18,10 @@ fn report() -> (Snapshot, Instant) {
         battery_percent: device::battery::primary_battery()
             .status()
             .ok()
-            .and_then(|status| status.battery)
-            .and_then(|battery| battery.percent),
+            .and_then(|status| match status.battery {
+                battery::BatteryPresence::Present(battery) => battery.percent,
+                _ => None,
+            }),
         ..Snapshot::default()
     };
     (reading, next)
